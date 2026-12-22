@@ -276,7 +276,7 @@ describe('period views, history, allowance, act answers', () => {
     }
     expect(parseAdminSpendResponse(old)).toEqual(old)
     const withFields = {
-      ...old, ruleOn: true, defaults: PLAN, largestCallMicroUsd: 2_500_000,
+      ...old, ruleOn: true, defaults: PLAN, largestCallMicroUsd: 2_500_000, smallestDraftCallMicroUsd: 42_000,
       periods: [{ ...entry, ownPlan: { draftsPerDay: 7, autoRenew: true } }],
       limitHits: [{ email: EMAIL, limit: 'day_drafts', count: 2, lastMs: AT, dry: true }],
     }
@@ -333,12 +333,18 @@ describe('period views, history, allowance, act answers', () => {
     expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: -1 })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: 1.5 })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, largestCallMicroUsd: '5' })).toBeNull()
+    // smallestDraftCallMicroUsd is read the same way: a positive whole number, or refused.
+    expect(parseAdminSpendResponse({ ...old, smallestDraftCallMicroUsd: 0 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, smallestDraftCallMicroUsd: -1 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, smallestDraftCallMicroUsd: 1.5 })).toBeNull()
+    expect(parseAdminSpendResponse({ ...old, smallestDraftCallMicroUsd: '5' })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, periods: [{ ...entry, ownPlan: { draftsPerDay: -1 } }] })).toBeNull()
     expect(parseAdminSpendResponse({ ...old, unreadable: { emails: [], split: true } })).not.toBeNull()
     // Optional fields stay absent when the relay did not send them.
     const parsed = parseAdminSpendResponse(old)
     expect(parsed !== null && 'defaults' in parsed).toBe(false)
     expect(parsed !== null && 'largestCallMicroUsd' in parsed).toBe(false)
+    expect(parsed !== null && 'smallestDraftCallMicroUsd' in parsed).toBe(false)
     expect(parsed?.periods[0] !== undefined && 'ownPlan' in parsed.periods[0]).toBe(false)
   })
 })

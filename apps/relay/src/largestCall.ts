@@ -95,6 +95,82 @@ const largest = (bounds: readonly (number | null)[]): number | null => {
   return best
 }
 
+/** The smallest usable limit under the given rule, or null when none is usable. */
+const smallestLimit = (
+  limits: readonly number[],
+  limitOf: (value: unknown) => number | null,
+): number | null => {
+  let best: number | null = null
+  for (const limit of limits) {
+    const usable = limitOf(limit)
+    if (usable !== null && (best === null || usable < best)) best = usable
+  }
+  return best
+}
+
+const smallest = (bounds: readonly (number | null)[]): number | null => {
+  let best: number | null = null
+  for (const bound of bounds) {
+    if (bound !== null && (best === null || bound < best)) best = bound
+  }
+  return best
+}
+
+/**
+ * The smallest reserve one call can send: the least input tokens the route reserves (the 1000-token envelope,
+ * reserveInputTokens with no measured bytes, capped by the input ceiling, as on a tiny request) priced with the
+ * smallest output limit. A real draft request carries prompt and document bytes and reserves at least this much.
+ */
+function smallestReserveOf(price: ModelPrice | undefined, ceiling: unknown, outputLimit: unknown): number | null {
+  if (!isObject(price)) return null
+  if (typeof ceiling !== 'number' || !Number.isSafeInteger(ceiling) || ceiling <= 0) return null
+  const limit = usableOutputLimitOf(outputLimit)
+  if (limit === null) return null
+  try {
+    const maxInputTokens = reserveInputTokens({ systemBytes: 0, userBytes: 0, toolBytes: 0, ceiling })
+    if (!Number.isSafeInteger(maxInputTokens) || maxInputTokens <= 0) return null
+    if (!Number.isSafeInteger(maxInputTokens + limit)) return null
+    const bound = estimateMaxCost({ maxInputTokens, maxOutputTokens: limit, price })
+    return Number.isSafeInteger(bound) && bound > 0 ? bound : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The smallest reserve a real draft claim can send, or null when no setting it needs can be read. A draft claim
+ * reserves estimateMaxCost over the measured request (at least the 1000-token envelope) and the task prompt's
+ * output limit, at the model its configured use picks (routes/model.ts), so the least of those configured bounds
+ * is the smallest reserve any draft claim sends.
+ */
+export function smallestDraftCallMicroUsdOf(input: LargestCallInput): number | null {
+  const { prices, config, models } = input
+  if (prices === null || !isObject(prices.models)) return null
+
+  if (models !== null) {
+    const promptLimit = smallestLimit(input.promptOutputTokens, clampedOutputLimitOf)
+    if (models.whole !== null || typeof models.timeoutMs !== 'number' || isBadChoice(models.tasks)) return null
+    const choices: unknown[] = [models.uses.drafting, models.uses.light]
+    if (isObject(models.tasks)) choices.push(...Object.values(models.tasks))
+    const bounds: (number | null)[] = []
+    for (const choice of choices) {
+      if (!isChoice(choice)) continue
+      const outputLimit = clampedOutputLimitOf(choice.maxOutputTokens) ?? promptLimit
+      bounds.push(smallestReserveOf(prices.models[choice.model], choice.maxInputTokens, outputLimit))
+    }
+    return smallest(bounds)
+  }
+
+  if (config === null) return null
+  const promptLimit = smallestLimit(input.promptOutputTokens, usableOutputLimitOf)
+  const ceilings = isObject(config.maxInputTokens) ? config.maxInputTokens : {}
+  const bounds: (number | null)[] = []
+  for (const model of [config.drafting, config.light]) {
+    bounds.push(smallestReserveOf(prices.models[model], ceilings[model], promptLimit))
+  }
+  return smallest(bounds)
+}
+
 /** The largest reserve of one configured call, or null when no setting it needs can be read. */
 export function largestCallMicroUsdOf(input: LargestCallInput): number | null {
   const { prices, config, models } = input

@@ -44,7 +44,7 @@ import type { AdminLaterLedger } from '../signaturesAdminLater'
 import { checkAdmin } from '../admin/adminAuth'
 import { issueAdminNonce } from '../admin/adminNonce'
 import { utcDayKey } from './dictate'
-import { handleAdminLater } from './adminLater'
+import { handleAdminLater, smallestDraftCallOf } from './adminLater'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 export const MESSAGES = {
@@ -413,7 +413,9 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
-    const read: AdminRead = { view: 'overview', advocates, ...limits }
+    const read: AdminRead = {
+      view: 'overview', advocates, ...limits, smallestDraftCallMicroUsd: await smallestDraftCallOf(env),
+    }
     try {
       const answer = await ledger.read(session, nowMs, read)
       if (!answer.ok) return refused(answer.reason)
@@ -453,7 +455,10 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     // Fix AF1 (DeepSeek M2, Fable L3): the preview refuses an unbound advocate with the same 400 as give-bonus, so
     // the drawer never promises a bonus the grant would refuse.
     if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
-    const read: AdminRead = { view: 'preview', advocate, kind: parsed.kind, amount: parsed.amount, ...limits }
+    const read: AdminRead = {
+      view: 'preview', advocate, kind: parsed.kind, amount: parsed.amount, ...limits,
+      smallestDraftCallMicroUsd: await smallestDraftCallOf(env),
+    }
     try {
       const answer = await ledger.read(session, nowMs, read)
       if (!answer.ok) return refused(answer.reason)

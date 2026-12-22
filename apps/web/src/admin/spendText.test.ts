@@ -1,7 +1,7 @@
 // Admin spend texts (spend-text piece): exact plain-English words for money, averages, drafts per allowance,
 // days, overspend and Indian dates. Pure functions, no clock, no I/O. All numbers here are invented.
 import { describe, expect, it } from 'vitest';
-import { averageText, daysText, draftsPerText, indiaDate, moneyText, overText } from './spendText';
+import { averageText, daysText, draftsPerText, indiaDate, moneyText, overText, windowText } from './spendText';
 
 const COMPANY = /Anthropic|Claude|OpenAI|GPT|Gemini|Google AI|DeepSeek/i;
 
@@ -191,5 +191,46 @@ describe('every text is plain English with no company name and no stray NaN', ()
       expect(text).not.toContain('undefined');
       expect(text.replace(/\$[\d.]+/g, '')).not.toContain('-');
     }
+  });
+});
+
+describe('windowText: the counting window of an allowance', () => {
+  const START = Date.UTC(2026, 11, 20, 18, 30); // 21 Dec 2026 00:00 IST
+  const END = START + 30 * 86_400_000; // 20 Jan 2027 00:00 IST
+
+  it('names the start, the end and both caps when all are set', () => {
+    expect(windowText(START, END, 25_000_000, 100)).toBe(
+      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, At $25.00 or at 100 drafts, whichever comes first.',
+    );
+  });
+
+  it('shows No limit and no end date when every cap is 0 and days is 0', () => {
+    const text = windowText(START, START, 0, 0);
+    expect(text).toBe('Counting since 21 Dec 2026. No limit and no end date.');
+    expect(text).not.toContain('$0.00');
+    expect(text).not.toContain('would end');
+  });
+
+  it('shows No limit for a 0 cap beside a real one, only for that part', () => {
+    // Decision (admin-allowance-2, LOW): one 0 cap says "no limit" for that part alone; there is nothing to compare
+    // "whichever comes first" against.
+    expect(windowText(START, END, 0, 100)).toBe(
+      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, at 100 drafts (no limit on dollars).',
+    );
+    expect(windowText(START, END, 25_000_000, 0)).toBe(
+      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, at $25.00 (no limit on drafts).',
+    );
+    expect(windowText(START, START, 0, 100)).toBe(
+      'Counting since 21 Dec 2026. No end date. At 100 drafts (no limit on dollars).',
+    );
+    expect(windowText(START, START, 25_000_000, 0)).toBe(
+      'Counting since 21 Dec 2026. No end date. At $25.00 (no limit on drafts).',
+    );
+  });
+
+  it('shows no end date when days is 0 even with limits', () => {
+    expect(windowText(START, START, 25_000_000, 100)).toBe(
+      'Counting since 21 Dec 2026. No end date. At $25.00 or at 100 drafts.',
+    );
   });
 });

@@ -95,7 +95,7 @@ export type AdminLaterRead =
    *  the route from its configured prices, input ceiling, output limit and measured-request bound; absent when the
    *  settings it needs are missing or damaged, and the answer then leaves the field out. */
   | { view: 'spend'; month: MonthKey; advocates: AdvocateRef[]; setting?: DraftPeriodSetting;
-    largestCallMicroUsd?: number | null }
+    largestCallMicroUsd?: number | null; smallestDraftCallMicroUsd?: number | null }
   /** PLAN3 3b period-history read: the account's closed periods, newest first (ledgerAdminPeriod.ts). */
   | { view: 'periodHistory'; email: string; account: AccountId }
   /** PLAN3 3c more-requests read: the open requests, oldest first, with the advocate's email (not the account). */

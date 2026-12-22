@@ -364,6 +364,10 @@ export function periodViewOf(record: PeriodRecord, own: Partial<PeriodPlan>): Pe
     settledMicroUsd: record.settledMicroUsd,
     calls: record.calls,
     drafts: record.drafts,
+    // Open places are a running call's drafts not counted yet (capsOf leaves counted matters out): a draft check
+    // counts them with record.drafts.
+    openDrafts: Object.keys(record.open)
+      .filter((matterId) => (record.open[matterId] ?? 0) > 0 && !record.draftIds.includes(matterId)).length,
     usedDays: record.usedDays,
     endedMs: record.endedMs,
     endedBy: record.endedBy,

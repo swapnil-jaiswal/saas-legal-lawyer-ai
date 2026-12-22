@@ -92,7 +92,12 @@ export type FindDone = (values: ReadonlyMap<string, unknown>, idempotencyId: str
 
 /** account null: allowed but never signed in, so every count reads 0. */
 export interface AdvocateRef { email: string; account: AccountId | null; allowed: boolean; bound: boolean }
-export interface AdminLimits { month: MonthKey; day: string; limits: Limits; dictationLimits: DictationLimits | null }
+export interface AdminLimits { month: MonthKey; day: string; limits: Limits; dictationLimits: DictationLimits | null
+  /** The smallest reserve a real draft claim can send (largestCall.ts), computed from the configured prices, input
+   *  ceilings, prompt output limits and the measured-request bound. The overview's 'Blocked now' label and the
+   *  bonus preview judge the allowance with it, so a dollar cap counts as reached only when even the smallest
+   *  draft is refused. Absent or null: the check uses the least call (1). */
+  smallestDraftCallMicroUsd?: number | null }
 export type AdminRead =
   | ({ view: 'overview'; advocates: AdvocateRef[] } & AdminLimits)
   | ({ view: 'preview'; advocate: AdvocateRef; kind: BonusKind; amount: number } & AdminLimits)
@@ -161,6 +166,10 @@ export interface RefusalInput {
   allowed: boolean; paused: PauseFlags; counts: AdvocateCounts
   totals: { modelSpendMicroUsd: number; ikSpendMicroUsd: number; dictationSeconds: number }
   limits: Limits; dictationLimits: DictationLimits | null
+  /** True when the drafting-allowance rule is on and the same capCheck a new draft claim runs would stop a draft
+   *  now (ledgerAdmin's overview computes it from the advocate's period, plan and throttle). Ignored while the rule
+   *  is off. */
+  allowanceBlocked?: boolean
 }
 export type WouldRefuse = (input: RefusalInput) => AdvocateRefusals
 /** The refusal of the next call of ONE bonus kind only (fix round AF2, Fable M5): drafts: not_allowed, paused, drafts,

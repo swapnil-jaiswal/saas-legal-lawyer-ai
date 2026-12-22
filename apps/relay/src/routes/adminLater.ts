@@ -28,7 +28,7 @@ import type {
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
 import { parseModelConfig } from '../config'
-import { largestCallMicroUsdOf } from '../largestCall'
+import { largestCallMicroUsdOf, smallestDraftCallMicroUsdOf } from '../largestCall'
 import { parseModelsConfig } from '../modelsConfig'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
@@ -202,9 +202,11 @@ async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<n
   return limits
 }
 
-/** The largest reserve of one model call from this request's configuration, or null when a setting it needs is
- *  missing or damaged (prices, ceilings, output limits, measured-request bound). Never throws. */
-async function largestCallOf(env: Env): Promise<number | null> {
+/** Both call bounds of this request's configuration from one prompt read: the largest reserve of one model call
+ *  and the smallest reserve a real draft claim can send. Each is null when a setting it needs is missing or
+ *  damaged (prices, ceilings, output limits, measured-request bound). Never throws. */
+export async function callBoundsOf(env: Env): Promise<{
+  largestCallMicroUsd: number | null; smallestDraftCallMicroUsd: number | null }> {
   let prices: ReturnType<typeof parsePrices> | null
   try {
     prices = parsePrices(env.PRICES_JSON ?? '')
@@ -212,14 +214,30 @@ async function largestCallOf(env: Env): Promise<number | null> {
     prices = null
   }
   const promptOutputTokens = await promptOutputTokensOf(env.ARZI_PROMPTS)
-  // An incomplete prompt read leaves the highest output limit unknown, so claim no figure rather than a low one.
-  if (promptOutputTokens === null) return null
-  return largestCallMicroUsdOf({
+  // An incomplete prompt read leaves the highest and smallest output limits unknown, so claim no figure for either.
+  if (promptOutputTokens === null) return { largestCallMicroUsd: null, smallestDraftCallMicroUsd: null }
+  const input = {
     prices,
     config: parseModelConfig(env.MODEL_CONFIG_JSON),
     models: parseModelsConfig(env.MODELS_JSON),
     promptOutputTokens,
-  })
+  }
+  return {
+    largestCallMicroUsd: largestCallMicroUsdOf(input),
+    smallestDraftCallMicroUsd: smallestDraftCallMicroUsdOf(input),
+  }
+}
+
+/** The largest reserve of one model call from this request's configuration, or null when a setting it needs is
+ *  missing or damaged. Never throws. */
+export async function largestCallOf(env: Env): Promise<number | null> {
+  return (await callBoundsOf(env)).largestCallMicroUsd
+}
+
+/** The smallest reserve a real draft claim can send from this request's configuration, or null when a setting it
+ *  needs is missing or damaged. Never throws. */
+export async function smallestDraftCallOf(env: Env): Promise<number | null> {
+  return (await callBoundsOf(env)).smallestDraftCallMicroUsd
 }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
@@ -389,9 +407,10 @@ export async function handleAdminLater(
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
+    const bounds = await callBoundsOf(env)
     const read: AdminLaterRead = {
       view: 'spend', month: monthKey(new Date(nowMs)), advocates, setting: limits.limits.draftPeriod,
-      largestCallMicroUsd: await largestCallOf(env),
+      ...bounds,
     }
     try {
       const answer = await ledger.read(session, nowMs, read)

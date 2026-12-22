@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PeriodCard, type PeriodCardProps, type PeriodInfo, type PeriodPlan } from './PeriodCard';
+import { renderHindi } from '../i18n/testing';
 
 const EMAIL = 'advocate@example.com';
 const PLAN: PeriodPlan = { microUsd: 50_000_000, drafts: 40, days: 30 };
@@ -446,5 +447,22 @@ describe('PeriodCard', () => {
       error: 'The allowance could not be renewed.',
     })} />);
     expect(view.container.textContent ?? '').not.toMatch(/Anthropic|Claude|OpenAI|GPT|Gemini|Google AI|DeepSeek/i);
+  });
+});
+
+describe('PeriodCard: a used-up allowance', () => {
+  it('says the allowance is used up in English', () => {
+    render(<PeriodCard {...baseProps({ period: period({ usedUp: true }) })} />);
+    expect(screen.getByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('says it in Hindi too', () => {
+    renderHindi(<PeriodCard {...baseProps({ period: period({ usedUp: true }) })} />);
+    expect(screen.getByText('यह सीमा पूरी हो गई है।')).toBeInTheDocument();
+  });
+
+  it('does not say it while the allowance still has room', () => {
+    render(<PeriodCard {...baseProps()} />);
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
   });
 });

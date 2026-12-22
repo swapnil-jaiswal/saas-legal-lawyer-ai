@@ -3,6 +3,7 @@
 // fields, names bad input beside its field and sends nothing until all three are valid. Dates are India dates.
 import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { toIndiaTime } from '@arzi/core/indiaTime';
+import { useT } from '../i18n/language';
 import './PeriodCard.css';
 
 export type PeriodEnded = 'dollars' | 'drafts' | 'days';
@@ -15,6 +16,8 @@ export interface PeriodInfo {
   activeDays: number;
   ended: null | PeriodEnded;
   endedMs: number | null;
+  /** True when the running allowance has reached one of its caps (dollars, drafts or days). */
+  usedUp?: boolean;
 }
 
 export interface PeriodPlan {
@@ -109,6 +112,7 @@ const endedReason = (ended: PeriodEnded, days: number): string => {
 export const PeriodCard: FC<PeriodCardProps> = ({
   email, period, plan, busy, error, onRenew,
 }) => {
+  const t = useT();
   const baseId = useId();
   const titleId = `${baseId}-title`;
   const dollarsId = `${baseId}-dollars`;
@@ -268,6 +272,9 @@ export const PeriodCard: FC<PeriodCardProps> = ({
         <>
           <p className="period-card__facts">{facts}</p>
           {endedLine !== null ? <p className="period-card__ended">{endedLine}</p> : null}
+          {period.ended === null && period.usedUp === true ? (
+            <p className="period-card__used-up" role="status">{t('admin.allowance.used_up')}</p>
+          ) : null}
         </>
       )}
 

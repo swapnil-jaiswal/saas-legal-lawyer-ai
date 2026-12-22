@@ -470,3 +470,118 @@ describe('AdvocateDrawer: allowance wiring', () => {
     expect(within(form).queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
   });
 });
+
+describe('AdvocateDrawer: the card says when the allowance is used up', () => {
+  // Decision (admin-allowance-2, M2): the used-up line follows the draft check a claim runs, so the rule must be on
+  // (`ruleOn: true`) and the period enforced. The old fixture was an unenforced counting period.
+  const RULE_ON = { ruleOn: true } as const;
+  const ENFORCED: PeriodView = { ...PERIOD, enforced: true };
+
+  it('shows the used-up line when the period has spent its dollar cap', async () => {
+    const spent = { ...ENFORCED, spentMicroUsd: PLAN.microUsd };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('shows no used-up line one micro-dollar before the cap', async () => {
+    const spent = { ...ENFORCED, spentMicroUsd: PLAN.microUsd - 1 };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+  });
+
+  it('the dollar part is used up only when spent + the smallest draft reserve is above the cap, on both sides', async () => {
+    // Decision (admin-allowance-3, M2): the same rule as a draft claim, spent + smallestDraftCallMicroUsd > cap.
+    const RESERVE = 40_000;
+    const cases = [
+      // One micro less than the smallest reserve left: spent + reserve is above the cap, used up.
+      ['less than a reserve left', PLAN.microUsd - RESERVE + 1, true],
+      ['exactly one reserve below', PLAN.microUsd - RESERVE, false],
+      ['above one reserve left', PLAN.microUsd - RESERVE - 1, false],
+      ['at the cap', PLAN.microUsd, true],
+    ] as const;
+    for (const [name, spentMicroUsd, usedUp] of cases) {
+      const spent = { ...ENFORCED, spentMicroUsd };
+      // A larger largest call is present too: only the smallest draft reserve decides the used-up line.
+      const spend = () => ok({
+        ...SPEND, ...RULE_ON, largestCallMicroUsd: 5_000_000, smallestDraftCallMicroUsd: RESERVE,
+        periods: [{ ...ENTRY, period: spent }],
+      });
+      const { later } = makeLater({ spend });
+      const { unmount } = renderDrawer(later);
+      await screen.findByRole('heading', { name: 'Drafting allowance' });
+      if (usedUp) expect(screen.getByText('This allowance is used up.'), name).toBeInTheDocument();
+      else expect(screen.queryByText('This allowance is used up.'), name).toBeNull();
+      unmount();
+    }
+  });
+
+  it('shows the used-up line when the period has used its draft cap', async () => {
+    const spent = { ...ENFORCED, drafts: PLAN.drafts };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('(a) shows no used-up line when the rule is off or the period is not enforced', async () => {
+    const atCap = { ...ENFORCED, spentMicroUsd: PLAN.microUsd };
+    for (const answer of [
+      { ...SPEND, periods: [{ ...ENTRY, period: atCap }] },
+      { ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: { ...atCap, enforced: false } }] },
+    ]) {
+      const { later } = makeLater({ spend: () => ok(answer) });
+      const { unmount } = renderDrawer(later);
+      await screen.findByRole('heading', { name: 'Drafting allowance' });
+      expect(screen.queryByText('This allowance is used up.')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('(b) shows no used-up line when autoRenew would renew the period', async () => {
+    const spent = { ...ENFORCED, plan: { ...PLAN, autoRenew: true }, drafts: PLAN.drafts };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+  });
+
+  it('(c) counts days from the exact start: not used up until start + days x 24 h', async () => {
+    const oneDay = { ...ENFORCED, plan: { ...PLAN, days: 1 } };
+    const early = { ...oneDay, startMs: Date.now() - 23 * 3_600_000 };
+    const exact = { ...oneDay, startMs: Date.now() - 24 * 3_600_000 - 1000 };
+    const { later: earlyLater } = makeLater({
+      spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, daysSince: 1, period: early }] }),
+    });
+    const earlyRender = renderDrawer(earlyLater);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+    earlyRender.unmount();
+    const { later: exactLater } = makeLater({
+      spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, daysSince: 1, period: exact }] }),
+    });
+    renderDrawer(exactLater);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('(d) counts open places with the drafts: 9 drafts and 1 open place of 10 is used up', async () => {
+    const ten = { ...PLAN, drafts: 10 };
+    const open = { ...ENFORCED, plan: ten, drafts: 9, openDrafts: 1 };
+    const { later } = makeLater({ spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: open }] }) });
+    const first = renderDrawer(later);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+    first.unmount();
+    const none = { ...ENFORCED, plan: ten, drafts: 9, openDrafts: 0 };
+    const { later: laterNone } = makeLater({
+      spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: none }] }),
+    });
+    renderDrawer(laterNone);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+  });
+});

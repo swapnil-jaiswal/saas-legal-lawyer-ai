@@ -41,6 +41,8 @@ export interface SpendRead {
   /** The largest reserve of one model call, from the relay's configured prices, input ceiling, output limit and
    *  measured-request bound (largestCall.ts). Absent or not a positive whole number: the answer leaves the field out. */
   largestCallMicroUsd?: number | null
+  /** The smallest reserve a real draft claim can send (largestCall.ts). Absent or damaged: left out. */
+  smallestDraftCallMicroUsd?: number | null
 }
 
 /** The keys readSpend needs: the month's own three keys and, for every advocate with a bound account, its spendBy,
@@ -164,6 +166,8 @@ export function readSpend(values: ReadonlyMap<string, unknown>, read: SpendRead)
     defaults: planOf(read.setting, undefined),
     ...(typeof read.largestCallMicroUsd === 'number' && Number.isSafeInteger(read.largestCallMicroUsd)
       && read.largestCallMicroUsd > 0 ? { largestCallMicroUsd: read.largestCallMicroUsd } : {}),
+    ...(typeof read.smallestDraftCallMicroUsd === 'number' && Number.isSafeInteger(read.smallestDraftCallMicroUsd)
+      && read.smallestDraftCallMicroUsd > 0 ? { smallestDraftCallMicroUsd: read.smallestDraftCallMicroUsd } : {}),
     unreadable,
   }
 }

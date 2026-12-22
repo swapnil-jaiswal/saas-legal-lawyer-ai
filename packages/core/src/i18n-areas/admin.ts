@@ -27,4 +27,25 @@ export const adminWords: UiCatalogue = {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
     hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',
   },
+  // The allowance card when the current allowance has reached one of its caps.
+  'admin.allowance.used_up': {
+    en: 'This allowance is used up.',
+    hi: 'यह सीमा पूरी हो गई है।',
+  },
+  // The drafting refusal when only a new matter is blocked: a matter already counted or open can still go on.
+  'admin.refusal.drafts_new_matter': {
+    en: 'Drafts on matters already started can continue.',
+    hi: 'जिन मामलों पर काम पहले शुरू हो चुका है, उन पर मसौदा जारी रह सकता है।',
+  },
+  // One advocate's drafting counters could not be read (a damaged period, plan or throttle record).
+  'admin.refusal.unreadable': {
+    en: 'Could not be read',
+    hi: 'पढ़ा नहीं जा सका',
+  },
+  // The drafting block is judged on the smallest reserve a real draft claim can send. The Hindi text waits for a
+  // check by a native speaker.
+  'admin.refusal.smallest_draft': {
+    en: 'On the smallest draft; a larger document may be stopped earlier.',
+    hi: 'सबसे छोटे मसौदे के आधार पर; बड़ा दस्तावेज़ पहले भी रुक सकता है।',
+  },
 }

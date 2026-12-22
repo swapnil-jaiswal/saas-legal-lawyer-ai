@@ -98,8 +98,8 @@ describe('POST /v1/admin/spend', () => {
       [AdminSessionClaim, number, AdminLaterRead]
     expect(sentSession.email).toBe(ADMIN_EMAIL)
     expect(nowMs).toBe(NOW_MS)
-    // The decision behind largestCallMicroUsd: no configured settings in this env (no prices, no model config,
-    // no prompts), so the route sends null and the ledger leaves the field out of its answer.
+    // The decision behind largestCallMicroUsd and smallestDraftCallMicroUsd: no configured settings in this env (no
+    // prices, no model config, no prompts), so the route sends null and the ledger leaves both fields out.
     expect(read).toEqual({
       view: 'spend', month: MONTH,
       advocates: [
@@ -107,6 +107,7 @@ describe('POST /v1/admin/spend', () => {
         { email: UNBOUND, account: null, allowed: true, bound: false },
       ],
       largestCallMicroUsd: null,
+      smallestDraftCallMicroUsd: null,
     })
   })
 
@@ -129,8 +130,11 @@ describe('POST /v1/admin/spend', () => {
     await handleAdminLater(req(), env, deps, 'spend', session, {})
     const [, , read] = (laterLedger.read as ReturnType<typeof vi.fn>).mock.calls[0] as
       [AdminSessionClaim, number, AdminLaterRead]
-    // Ceiling 200_000 x 2 + output 4_000 x 10 = 400_000 + 40_000 micro-USD.
-    expect(read).toMatchObject({ view: 'spend', largestCallMicroUsd: 440_000 })
+    // Largest: ceiling 200_000 x 2 + output 4_000 x 10 = 400_000 + 40_000 micro-USD.
+    // Smallest draft: the 1000-token envelope x 2 + output 4_000 x 10 = 2_000 + 40_000 micro-USD.
+    expect(read).toMatchObject({
+      view: 'spend', largestCallMicroUsd: 440_000, smallestDraftCallMicroUsd: 42_000,
+    })
   })
 
   it('carries LIMITS_JSON draftPeriod: absent when not set, the parsed setting when set (rule on)', async () => {

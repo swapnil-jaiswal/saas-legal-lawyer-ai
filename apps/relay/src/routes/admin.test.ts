@@ -440,10 +440,13 @@ describe('handleAdminRoute: preview-bonus and give-bonus', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(preview)
     const [, , read] = ledger.read.mock.calls[0] as [AdminSessionClaim, number, Record<string, unknown>]
+    // Decision (admin-allowance-3): the preview carries the smallest reserve a real draft claim can send (here
+    // null: no prices are configured in this env), the figure the allowance check judges with.
     expect(read).toEqual({
       view: 'preview',
       advocate: { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
       kind: 'drafts', amount: 3, month: '2030-01', day: '2030-01-15', limits, dictationLimits,
+      smallestDraftCallMicroUsd: null,
     })
   })
 

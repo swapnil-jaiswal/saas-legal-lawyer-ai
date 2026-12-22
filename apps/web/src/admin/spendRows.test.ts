@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
 import {
   advocatePeriodOf, unreadableText, paperName, periodReached, spendChartData, spendIsEmpty, spendTableData,
-  capsDefaultsOf, capsOwnPlanOf, largestCallOf,
+  capsDefaultsOf, capsOwnPlanOf, largestCallOf, smallestDraftCallOf,
 } from './spendRows';
 
 const EMAIL = 'advocate@example.com';
@@ -235,6 +235,16 @@ describe('capsDefaultsOf and capsOwnPlanOf', () => {
     expect(capsOwnPlanOf(periodEntry())).toBeNull();
     expect(capsOwnPlanOf(periodEntry({ ownPlan: { draftsPerDay: 7, microUsd: 1 } }))).toEqual({ draftsPerDay: 7 });
     expect(capsOwnPlanOf(periodEntry({ ownPlan: {} }))).toEqual({});
+  });
+});
+
+describe('smallestDraftCallOf', () => {
+  it('reads smallestDraftCallMicroUsd, and null from an old relay answer without it or a damaged value', () => {
+    expect(smallestDraftCallOf(answerOf({ smallestDraftCallMicroUsd: 42_000 }))).toBe(42_000);
+    expect(smallestDraftCallOf(answerOf())).toBeNull();
+    expect(smallestDraftCallOf({ ...answerOf(), smallestDraftCallMicroUsd: 0 })).toBeNull();
+    expect(smallestDraftCallOf({ ...answerOf(), smallestDraftCallMicroUsd: -1 })).toBeNull();
+    expect(smallestDraftCallOf({ ...answerOf(), smallestDraftCallMicroUsd: Number.NaN })).toBeNull();
   });
 });
 

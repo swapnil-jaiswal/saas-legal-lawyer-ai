@@ -168,10 +168,11 @@ const SPEC_INPUTS: readonly SpecInput[] = [
       ruleOn: true,
       defaults: PLAN,
       largestCallMicroUsd: 2_500_000,
+      smallestDraftCallMicroUsd: 42_000,
       limitHits: [{ email: EMAIL, limit: 'day_drafts', count: 2, lastMs: AT, dry: true }],
     },
     overrides: {
-      root: { optional: ['limitHits', 'ruleOn', 'defaults', 'largestCallMicroUsd'], nullable: ['fromMs'] },
+      root: { optional: ['limitHits', 'ruleOn', 'defaults', 'largestCallMicroUsd', 'smallestDraftCallMicroUsd'], nullable: ['fromMs'] },
       'periods/0': {
         optional: ['ownPlan'],
         nullable: ['period', 'averagePerDraftMicroUsd'],

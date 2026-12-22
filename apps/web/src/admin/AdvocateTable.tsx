@@ -4,6 +4,7 @@ import { useMemo, type FC } from 'react';
 import type {
   AdminService, AdvocateCounts, AdvocateRefusals, AdvocateRow, BonusKind, RefusedBy,
 } from '@arzi/core/apiAdmin';
+import { useT } from '../i18n/language';
 import { formatCount, kindLabel, refusalLabel, unitSuffix } from './adminAct';
 
 export interface AdvocateTableProps {
@@ -90,6 +91,7 @@ export const AdvocateTable: FC<AdvocateTableProps> = ({
   onSelect,
 }) => {
   const shown = useMemo(() => sortAdvocates(filterAdvocates(rows, query, blockedOnly)), [rows, query, blockedOnly]);
+  const t = useT();
 
   if (rows.length === 0) {
     return <p className="admin-advocates__empty">No advocates yet.</p>;
@@ -127,7 +129,21 @@ export const AdvocateTable: FC<AdvocateTableProps> = ({
                 </td>
                 <td>{accessText(row)}</td>
                 <td>{limitText(nearestLimit(row.counts))}</td>
-                <td>{refusalText(row.refusedBy)}</td>
+                <td>
+                  {row.draftingUnreadable === true
+                    ? t('admin.refusal.unreadable')
+                    : (
+                      <>
+                        {refusalText(row.refusedBy)}
+                        {row.draftingNewMatterOnly === true ? (
+                          <span className="admin-advocates__note">{t('admin.refusal.drafts_new_matter')}</span>
+                        ) : null}
+                        {row.draftingSmallestDraft === true ? (
+                          <span className="admin-advocates__note">{t('admin.refusal.smallest_draft')}</span>
+                        ) : null}
+                      </>
+                    )}
+                </td>
               </tr>
             );
           })}
