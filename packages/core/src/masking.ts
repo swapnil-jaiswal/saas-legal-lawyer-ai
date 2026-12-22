@@ -1,11 +1,14 @@
 import type { Party } from './matter';
 import { allPublicBodyWords, isReadablePhrase, KNOWN_PUBLIC_PLACE_PHRASES, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES, PUBLIC_PLACES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
-export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
+export interface MaskEntry { original: string; token: string; hidden?: true; forumWord?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
   entries: MaskEntry[];
   // The app's own codes (citations, paragraph references). Masking never rewrites a span inside one of them.
   keepIds?: string[];
+  // Forum vocabulary of the drafting layer, for hidden single words that are also forum words. Such a word is hidden
+  // only as a name (Title Case or ALL CAPS) and stays readable after an article or inside a recognised forum phrase.
+  forumWords?: { heads: string[]; designations: string[] };
 }
 
 const KEEP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -224,7 +227,7 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean }
+interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean; forum: boolean }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
@@ -232,6 +235,8 @@ interface Matcher {
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
+  forumHeads: ReadonlySet<string>;   // forum vocabulary, for hidden single words that are forum words
+  forumDesignations: ReadonlySet<string>;
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -427,6 +432,57 @@ const isQuestionStart = (text: string, from: number, to: number): boolean => {
 };
 const commonWordIsClear = (text: string, from: number, to: number, key: string): boolean =>
   isQuestionStart(text, from, to) || isPublicPhraseAt(text, from, to, key);
+// An article right before a forum word keeps the forum readable ("The Board met later", "The Commission record").
+const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this', 'that', 'said']);
+// A hidden word that is also a forum designation or head word stays readable when an article stands before it, when
+// it is part of a recognised forum phrase ("Family Court", "Board of Revenue", "Delhi Jal Board") or, for "sales",
+// when "tax" follows it ("Sales Tax Tribunal"). Otherwise a bare repeated word ("Board signed", "SALES signed") is
+// hidden as the name it repeats.
+const forumWordIsClear = (text: string, from: number, to: number, key: string,
+  heads: ReadonlySet<string>, designations: ReadonlySet<string>): boolean => {
+  const before = neighborBefore(text, from);
+  if (before !== null && FORUM_ARTICLES.has(before.word)) return true;
+  if (key === 'sales') {
+    const after = neighborAfter(text, to);
+    if (after !== null && after.word === 'tax') return true;
+  }
+  const left: string[] = [];
+  let at = from;
+  while (left.length < 4) {
+    const found = neighborBefore(text, at);
+    if (found === null) break;
+    left.push(found.word);
+    at = found.start;
+  }
+  const right: string[] = [];
+  let end = to;
+  while (right.length < 4) {
+    const found = neighborAfter(text, end);
+    if (found === null) break;
+    right.push(found.word);
+    end = found.end;
+  }
+  const words = [...left.slice().reverse(), key, ...right];
+  const centre = left.length;
+  for (let start = 0; start <= centre; start += 1) {
+    for (let finish = centre; finish < words.length; finish += 1) {
+      if (finish === start) continue;
+      const span = words.slice(start, finish + 1);
+      const designationOk = (word: string, index: number): boolean => {
+        if (!designations.has(word)) return false;
+        // "Small" and "Sales" are designations only in "Small Causes" and "Sales Tax", as in the drafting lists.
+        if (word === 'small') return span[index + 1] === 'cause' || span[index + 1] === 'causes';
+        if (word === 'sales') return span[index + 1] === 'tax';
+        return true;
+      };
+      const specialOk = span.every((word, index) => (word !== 'small' && word !== 'sales') || designationOk(word, index));
+      if (specialOk && allPublicBodyWords(span) && publicBodyAnchor(span)) return true;
+      if (span.some((word) => heads.has(word))
+        && span.every((word, index) => heads.has(word) || designationOk(word, index) || PUBLIC_PLACES.has(word))) return true;
+    }
+  }
+  return false;
+};
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
@@ -441,6 +497,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
   const exact = new Map<string, string>();
+  const forumHeads: ReadonlySet<string> = new Set((map.forumWords?.heads ?? []).map(keyOf));
+  const forumDesignations: ReadonlySet<string> = new Set((map.forumWords?.designations ?? []).map(keyOf));
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
@@ -460,9 +518,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
       const common = digits === null && isCommonNameKey(key);
-      const source = common ? namePattern(titleCaseOf(key)) : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
+      const forum = digits === null && !key.includes(' ') && entry.forumWord === true;
+      const source = forum
+        ? `(?:${namePattern(titleCaseOf(key))})|(?:${namePattern(key.toUpperCase())})`
+        : common ? namePattern(titleCaseOf(key)) : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
-      hidden.push({ key, regex: new RegExp(source, common ? 'gu' : 'giu'), token: entry.token, weight, common });
+      hidden.push({ key, regex: new RegExp(source, forum || common ? 'gu' : 'giu'), token: entry.token, weight, common, forum });
     } else if (isCommonNameKey(key)) {
       titled.push({ key, regex: new RegExp(`(?:${namePattern(titleCaseOf(key))})(?:['’]s)?`, 'gu'), weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
@@ -488,7 +549,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, titled, byKey, hidden, hiddenKeys, alt, exact };
+  return { keep, regex, titled, byKey, hidden, hiddenKeys, alt, exact, forumHeads, forumDesignations };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -748,12 +809,13 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token, key, common } of matcher.hidden) {
+    for (const { regex, token, key, common, forum } of matcher.hidden) {
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
         if (common && commonWordIsClear(shadow.text, from, to, key)) continue;
+        if (forum && forumWordIsClear(shadow.text, from, to, key, matcher.forumHeads, matcher.forumDesignations)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -876,6 +938,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   const readings = readingsOf(text);
   const hits: string[] = [];
   const seen = new Set<string>();
+  const forumHeads: ReadonlySet<string> = new Set((map.forumWords?.heads ?? []).map(keyOf));
+  const forumDesignations: ReadonlySet<string> = new Set((map.forumWords?.designations ?? []).map(keyOf));
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '') continue;
@@ -883,6 +947,16 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
     if (isPublicPhraseKey(key)) continue;
+    if (entry.hidden === true && entry.forumWord === true && !key.includes(' ')) {
+      const source = `(?:${namePattern(titleCaseOf(key))})|(?:${namePattern(key.toUpperCase())})`;
+      const pattern = new RegExp(source, 'gu');
+      const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
+        const at = match.index ?? 0;
+        return !forumWordIsClear(reading, at, at + match[0].length, key, forumHeads, forumDesignations);
+      }));
+      if (found) hits.push(entry.original);
+      continue;
+    }
     if (isCommonNameKey(key)) {
       const pattern = new RegExp(namePattern(titleCaseOf(key)), 'gu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {

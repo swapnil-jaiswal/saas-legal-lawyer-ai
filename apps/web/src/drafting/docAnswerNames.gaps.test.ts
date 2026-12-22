@@ -98,6 +98,30 @@ describe('gap (a): a later standalone surname that is also a forum designation w
   it('keeps a real Sales Tax Tribunal phrase clear', () => {
     expectClear('The Sales Tax Tribunal heard the appeal.', 'Sales Tax Tribunal');
   });
+
+  it.each([
+    'Judge Kelvar Sales Tribunal heard it. Sales signed.',
+    'Judge Kelvar Sales Tribunal heard it. SALES signed.',
+  ])('hides the later bare Sales in "%s"', (text) => {
+    const sent = expectHidden(text, /Sales/iu);
+    expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. \[\[PARTY_\d+\]\] signed\.$/);
+    expect(sent.restored).toBe(text);
+    expect(sent.restoredInstruction).toBe(text);
+  });
+
+  it('keeps the later Sales of a Sales Tax Tribunal phrase readable after a known name', () => {
+    const text = 'Judge Kelvar Sales Tribunal heard it. the Sales Tax Tribunal sat.';
+    const sent = sentOf(text);
+    expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. the Sales Tax Tribunal /);
+    expect(sent.json).toContain('the Sales Tax Tribunal ');
+    expect(sent.json).not.toContain('Kelvar');
+    expect(sent.instruction).toContain('the Sales Tax Tribunal ');
+    expect(sent.instruction).not.toContain('Kelvar');
+    expect(sent.paragraph).toContain('the Sales Tax Tribunal ');
+    expect(sent.paragraph).not.toContain('Kelvar');
+    expect(sent.restored).toBe(text);
+    expect(sent.restoredInstruction).toBe(text);
+  });
 });
 
 describe('gap (b): a name after Justice with no forum is hidden', () => {
@@ -173,13 +197,35 @@ describe('gap (e): a place after a forum stays readable while the surname stays 
 describe('gap (f): a surname that is also a forum word is hidden when it repeats a known name', () => {
   it.each([
     'Dr Daniel Board signed the affidavit. Board met later.',
-    'Dr Daniel Board signed the affidavit. The Board met later.',
     'Dr Daniel Board, the manager, signed. Board met later.',
   ])('hides the later Board in "%s"', (text) => {
     expectHidden(text, /Board/u);
   });
 
-  it('keeps the real Delhi Jal Board phrase clear', () => {
+  it('keeps an article before a forum word readable after a known name', () => {
+    // ruling 22 Dec: an article before a forum word keeps the forum readable
+    const text = 'Dr Daniel Board signed the affidavit. The Board met later.';
+    const sent = sentOf(text);
+    expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed the affidavit\. The Board met later\.$/);
+    expect(sent.json).toContain('The Board met later.');
+    expect(sent.json).not.toContain('Daniel');
+    expect(sent.instruction).toContain('The Board met later.');
+    expect(sent.instruction).not.toContain('Daniel');
+    expect(sent.paragraph).toContain('The Board met later.');
+    expect(sent.paragraph).not.toContain('Daniel');
+    expect(sent.restored).toBe(text);
+    expect(sent.restoredInstruction).toBe(text);
+  });
+
+  it('hides a bare later Board after a known name', () => {
+    const text = 'Dr Daniel Board signed the affidavit. Board signed the reply.';
+    const sent = expectHidden(text, /Board/u);
+    expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed the affidavit\. \[\[PARTY_\d+\]\] signed the reply\.$/);
+    expect(sent.restored).toBe(text);
+    expect(sent.restoredInstruction).toBe(text);
+  });
+
+  it('keeps a real Delhi Jal Board phrase clear', () => {
     expectClear('Delhi Jal Board issued the notice.', 'Delhi Jal Board');
   });
 });

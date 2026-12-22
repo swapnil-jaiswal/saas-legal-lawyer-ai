@@ -895,9 +895,17 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
   }
   const extra: MaskEntry[] = add.map((original) => {
     next += 1;
-    return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
+    const entry: MaskEntry = { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
+    // A single forum designation or head word registered as a name keeps a context check in the masker and the
+    // guard, so a real forum phrase or an article before it stays readable.
+    const key = normalWord(original);
+    if (!original.includes(' ') && key !== '' && (FORUM_HEAD_WORDS.has(key) || FORUM_DESIGNATION_WORDS.has(key))) {
+      entry.forumWord = true;
+    }
+    return entry;
   });
-  return { entries: [...map.entries, ...extra], ...(keep.length === 0 ? {} : { keepIds: keep }) };
+  const forumWords = { heads: [...FORUM_HEAD_WORDS], designations: [...FORUM_DESIGNATION_WORDS] };
+  return { entries: [...map.entries, ...extra], forumWords, ...(keep.length === 0 ? {} : { keepIds: keep }) };
 };
 
 const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined): string | undefined => {
