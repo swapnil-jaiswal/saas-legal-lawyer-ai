@@ -1,6 +1,7 @@
 // Tests of the review findings on the case register wiring: account and case keys, abandoned work,
 // errors per task, a sync after a write and one sentence for each failure.
 import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { AT, caseRecordOf, paperOf } from '@arzi/core/caseFixtures';
 import type { CaseRecord } from '@arzi/core/caseTypes';
@@ -673,5 +674,316 @@ describe('useCaseRegister, review findings', () => {
       }))).toBe(true);
     });
     expect(result.current.error).toBeNull();
+  });
+
+  it('ignores a refresh read that started before a successful save of the same case', async () => {
+    const account = newAccount('m1-read-save');
+    let held: CaseRecord = caseRecordOf({ id: 'd1', name: { value: 'Invented old', at: AT, device: 'dev-a' } });
+    const pendingList = deferred<RemoteCaseFile[]>();
+    const pendingRead = deferred<CaseRecord | null>();
+    let listCalls = 0;
+    let d1Reads = 0;
+    const store: CaseStore = {
+      get: vi.fn((id: string) => {
+        if (id !== 'd1') return Promise.resolve(null);
+        d1Reads += 1;
+        if (d1Reads === 2) return pendingRead.promise;
+        return Promise.resolve(held);
+      }),
+      all: vi.fn(async () => [held]),
+      update: vi.fn(async (_id, change) => {
+        const next = change(held);
+        if (next !== null) held = next;
+        return held;
+      }),
+      close: vi.fn(),
+    };
+    const drive: CaseDriveApi = {
+      listCases: vi.fn(() => {
+        listCalls += 1;
+        if (listCalls === 1) return pendingList.promise;
+        return new Promise<RemoteCaseFile[]>(() => undefined);
+      }),
+      downloadCase: vi.fn(async () => null),
+      uploadCase: vi.fn(async (one: CaseRecord) => ({ fileId: 'f-a', caseId: one.id })),
+      removeCase: vi.fn(async () => undefined),
+    };
+    const deps: CaseRegisterDeps = {
+      openStore: vi.fn(async () => store),
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result } = renderHook(() => useCaseRegister({
+      deps, accountKey: account, email: 'advocate@example.com', caseId: 'd1', drafts, now,
+    }));
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented old' } }));
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      pendingList.resolve([]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(d1Reads).toBe(2));
+    await act(async () => {
+      expect(await result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented saved', at: AT },
+      }))).toBe(true);
+    });
+    expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented saved' } });
+    await act(async () => {
+      pendingRead.resolve(caseRecordOf({ id: 'd1', name: { value: 'Invented old', at: AT, device: 'dev-a' } }));
+      await Promise.resolve();
+    });
+    expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented saved' } });
+    expect(held.name.value).toBe('Invented saved');
+  });
+
+  it('ignores a read of d1 that started before a save of d1, across a case switch', async () => {
+    const account = newAccount('m1-switch-save');
+    const held = new Map<string, CaseRecord | null>([
+      ['d1', caseRecordOf({ id: 'd1', name: { value: 'Invented old', at: AT, device: 'dev-a' } })],
+      ['d2', caseRecordOf({ id: 'd2', name: { value: 'Invented two', at: AT, device: 'dev-a' } })],
+    ]);
+    let d1Reads = 0;
+    const pendingD1Read = deferred<CaseRecord | null>();
+    const store: CaseStore = {
+      get: vi.fn((id: string) => {
+        if (id === 'd1') {
+          d1Reads += 1;
+          if (d1Reads === 2) return pendingD1Read.promise;
+        }
+        return Promise.resolve(held.get(id) ?? null);
+      }),
+      all: vi.fn(async () => [...held.values()].filter((value): value is CaseRecord => value !== null)),
+      update: vi.fn(async (id, change) => {
+        const next = change(held.get(id) ?? null);
+        if (next !== null) held.set(id, next);
+        return next;
+      }),
+      close: vi.fn(),
+    };
+    const deps: CaseRegisterDeps = { openStore: vi.fn(async () => store) };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ caseId }: { caseId: string }) => useCaseRegister({ deps, accountKey: account, email: null, caseId, drafts, now }),
+      { initialProps: { caseId: 'd1' } },
+    );
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented old' } }));
+    rerender({ caseId: 'd2' });
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd2', name: { value: 'Invented two' } }));
+    rerender({ caseId: 'd1' });
+    await waitFor(() => expect(d1Reads).toBe(2));
+    await act(async () => {
+      expect(await result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented saved', at: AT },
+      }))).toBe(true);
+    });
+    expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented saved' } });
+    await act(async () => {
+      pendingD1Read.resolve(caseRecordOf({ id: 'd1', name: { value: 'Invented old', at: AT, device: 'dev-a' } }));
+      await Promise.resolve();
+    });
+    expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented saved' } });
+  });
+
+  it('refreshes the reopened account view and syncs when a write from the earlier visit lands', async () => {
+    const accountA = newAccount('m2-a');
+    const accountB = newAccount('m2-b');
+    let heldA: CaseRecord | null = caseRecordOf({
+      id: 'd1', name: { value: 'Invented A old', at: AT, device: 'dev-a' },
+    });
+    let releaseUpdate: (() => void) | null = null;
+    const updateA: UpdateFn = vi.fn((id: string, change: (stored: CaseRecord | null) => CaseRecord | null) => {
+      const next = change(heldA);
+      if (id !== 'd1' || next === null) return Promise.resolve(heldA);
+      return new Promise<CaseRecord | null>((resolve) => {
+        releaseUpdate = () => {
+          heldA = next;
+          resolve(next);
+        };
+      });
+    }) as unknown as UpdateFn;
+    const storeA = fakeStore(() => heldA, updateA);
+    const storeB = fakeStore(() => null, vi.fn(async () => null));
+    const openStore = vi.fn(async (accountKey: string) => (accountKey === accountA ? storeA : storeB));
+    const drive = quietDrive();
+    const deps: CaseRegisterDeps = {
+      openStore,
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ accountKey }: { accountKey: string }) => useCaseRegister({
+        deps, accountKey, email: 'advocate@example.com', caseId: 'd1', drafts, now,
+      }),
+      { initialProps: { accountKey: accountA } },
+    );
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented A old' } }));
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(1));
+
+    let pending: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      pending = result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented A new', at: AT },
+      }));
+    });
+    await waitFor(() => expect(releaseUpdate).not.toBeNull());
+
+    rerender({ accountKey: accountB });
+    await waitFor(() => expect(result.current.record).toBe('missing'));
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(2));
+    rerender({ accountKey: accountA });
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented A old' } }));
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(3));
+    expect(result.current.busy).toBe(false);
+
+    let answer = false;
+    await act(async () => {
+      releaseUpdate?.();
+      answer = await pending;
+    });
+    expect(answer).toBe(true);
+    expect(heldA?.name.value).toBe('Invented A new');
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented A new' } }));
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(4));
+  });
+
+  it('refuses a change callback kept from before an account was closed and reopened', async () => {
+    const accountA = newAccount('low-callback-a');
+    const accountB = newAccount('low-callback-b');
+    let heldA: CaseRecord | null = caseRecordOf({ id: 'd1', name: { value: 'Invented old', at: AT, device: 'dev-a' } });
+    const updateA = vi.fn(async (_id: string, change: (stored: CaseRecord | null) => CaseRecord | null) => {
+      const next = change(heldA);
+      if (next !== null) heldA = next;
+      return heldA;
+    });
+    const storeA = fakeStore(() => heldA, updateA as unknown as UpdateFn);
+    const storeB = fakeStore(() => null, vi.fn(async () => null));
+    const openStore = vi.fn(async (accountKey: string) => (accountKey === accountA ? storeA : storeB));
+    const deps: CaseRegisterDeps = { openStore };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ accountKey }: { accountKey: string }) => useCaseRegister({
+        deps, accountKey, email: null, caseId: 'd1', drafts, now,
+      }),
+      { initialProps: { accountKey: accountA } },
+    );
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1' }));
+    const changeOldA = result.current.change;
+
+    rerender({ accountKey: accountB });
+    await waitFor(() => expect(result.current.record).toBe('missing'));
+    rerender({ accountKey: accountA });
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented old' } }));
+
+    const callsBefore = updateA.mock.calls.length;
+    await act(async () => {
+      expect(await changeOldA((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented stale callback write', at: AT },
+      }))).toBe(false);
+    });
+    expect(updateA.mock.calls.length).toBe(callsBefore);
+    expect(heldA?.name.value).toBe('Invented old');
+    expect(result.current.record).toMatchObject({ id: 'd1', name: { value: 'Invented old' } });
+  });
+
+  it('writes a change made from the first render and from a mount effect of the open case', async () => {
+    const account = newAccount('med-first-render');
+    let held: CaseRecord | null = caseRecordOf({
+      id: 'd1', name: { value: 'Invented one', at: AT, device: 'dev-a' },
+    });
+    const update: UpdateFn = vi.fn(async (_id, change) => {
+      const next = change(held);
+      if (next !== null) held = next;
+      return held;
+    }) as unknown as UpdateFn;
+    const store = fakeStore(() => held, update);
+    const deps: CaseRegisterDeps = { openStore: vi.fn(async () => store) };
+    const drafts = [paperOf('d1')];
+    let latest: ReturnType<typeof useCaseRegister> | null = null;
+    let firstChange: ReturnType<typeof useCaseRegister>['change'] | null = null;
+    let effectAnswer: Promise<boolean> | null = null;
+    const started = { effect: false };
+    const MountWriter = ({ state }: { state: ReturnType<typeof useCaseRegister> }) => {
+      useEffect(() => {
+        if (started.effect) return;
+        started.effect = true;
+        effectAnswer = state.change((one) => ({
+          ...one,
+          name: { ...one.name, value: 'Invented from effect', at: AT },
+        }));
+      }, [state]);
+      return null;
+    };
+    const Probe = () => {
+      const state = useCaseRegister({ deps, accountKey: account, email: null, caseId: 'd1', drafts, now });
+      latest = state;
+      if (firstChange === null) firstChange = state.change;
+      return <MountWriter state={state} />;
+    };
+    render(<Probe />);
+    await waitFor(() => expect(effectAnswer).not.toBeNull());
+    await act(async () => {
+      expect(await effectAnswer).toBe(true);
+    });
+    await act(async () => {
+      expect(await firstChange!((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented from first render', at: AT },
+      }))).toBe(true);
+    });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(held?.name.value).toBe('Invented from first render');
+    await waitFor(() => expect(latest?.record).toMatchObject({
+      id: 'd1', name: { value: 'Invented from first render' },
+    }));
+  });
+
+  it('refuses a change callback kept from a case that is no longer open', async () => {
+    const account = newAccount('low-case-switch');
+    const held = new Map<string, CaseRecord | null>([
+      ['d1', caseRecordOf({ id: 'd1', name: { value: 'Invented one', at: AT, device: 'dev-a' } })],
+      ['d2', caseRecordOf({ id: 'd2', name: { value: 'Invented two', at: AT, device: 'dev-a' } })],
+    ]);
+    const update = vi.fn(async (id: string, change: (stored: CaseRecord | null) => CaseRecord | null) => {
+      const next = change(held.get(id) ?? null);
+      if (next !== null) held.set(id, next);
+      return next;
+    });
+    const store: CaseStore = {
+      get: vi.fn(async (id: string) => held.get(id) ?? null),
+      all: vi.fn(async () => [...held.values()].filter((value): value is CaseRecord => value !== null)),
+      update: update as unknown as UpdateFn,
+      close: vi.fn(),
+    };
+    const deps: CaseRegisterDeps = { openStore: vi.fn(async () => store) };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ caseId }: { caseId: string }) => useCaseRegister({
+        deps, accountKey: account, email: null, caseId, drafts, now,
+      }),
+      { initialProps: { caseId: 'd1' } },
+    );
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1' }));
+    const changeOfD1 = result.current.change;
+
+    rerender({ caseId: 'd2' });
+    await waitFor(() => expect(result.current.record).toMatchObject({
+      id: 'd2', name: { value: 'Invented two' },
+    }));
+    const callsBefore = update.mock.calls.length;
+    await act(async () => {
+      expect(await changeOfD1((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented stale d1 write', at: AT },
+      }))).toBe(false);
+    });
+    expect(update.mock.calls.length).toBe(callsBefore);
+    expect(held.get('d1')?.name.value).toBe('Invented one');
+    expect(held.get('d2')?.name.value).toBe('Invented two');
+    expect(result.current.record).toMatchObject({ id: 'd2', name: { value: 'Invented two' } });
   });
 });
