@@ -1,6 +1,8 @@
 // Closing the sheet of a party Add just made drops its row only while every field is blank. A row with any one typed
-// field stays: the name, the description, the age, the address, the parentage, a spelling or a chosen role. Spaces alone count as
-// blank. The role starts unchosen (roleChosen false), so it counts as blank until the advocate picks one.
+// field stays: the name, the description, the age, the address, the parentage, a spelling or a chosen role. A name of
+// spaces alone is blank. A spelling of spaces alone stores no spelling: the sheet's editor trims each row and drops a
+// blank one before storing, so the party's aliases stay empty. The role starts unchosen (roleChosen false), so it
+// counts as blank until the advocate picks one.
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -129,7 +131,9 @@ describe('PartyRegister: closing a new party keeps a row with any typed field', 
     expect(lastSaved(saved)[1]).toMatchObject({ name: '', aliases: ['Z. Q'] });
   });
 
-  it('drops the row when the only spelling is spaces', async () => {
+  // The sheet's spelling editor trims each row and drops a blank one before storing (PartySheet cleanSpellings), so
+  // spaces typed here never reach party.aliases. The row is dropped because every field, aliases included, stays blank.
+  it('drops the row when the only spelling typed is spaces, which the editor stores as no spelling', async () => {
     const saved = setup();
     const sheet = await addParty();
     await openAddress(sheet);
@@ -159,6 +163,19 @@ describe('PartyRegister: closing a new party keeps a row with any typed field', 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(items()).toHaveLength(2);
     expect(lastSaved(saved)[1]).toMatchObject({ name: '', role: 'respondent' });
+    expect(lastSaved(saved)[1]?.roleChosen).toBeUndefined();
+  });
+
+  // Other person is the value a new party is stored with as a placeholder (roleChosen false). Picking it by hand is a
+  // chosen role like any other, so the row stays; a check keyed on that placeholder value instead of roleChosen fails.
+  it('keeps the row when the role is chosen as Other person', async () => {
+    const saved = setup();
+    const sheet = await addParty();
+    await userEvent.selectOptions(within(sheet).getByRole('combobox', { name: 'Choose the role' }), 'other_person');
+    await closeSheet(sheet);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(items()).toHaveLength(2);
+    expect(lastSaved(saved)[1]).toMatchObject({ name: '', role: 'other_person' });
     expect(lastSaved(saved)[1]?.roleChosen).toBeUndefined();
   });
 });
