@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { DeviceId, DraftRecord } from '@arzi/core/types';
 import type { DraftStore, OpenDraftStore } from '../contract';
 
@@ -11,7 +11,7 @@ const STORE_NAME = 'drafts';
 const DB_PREFIX = 'arzi-';
 const DB_VERSION = 1;
 
-const openDb = (name: string): Promise<IDBPDatabase<DraftDb>> =>
+const openDb = (name: string, onDropped: () => void): Promise<IDBPDatabase<DraftDb>> =>
   openDB<DraftDb>(name, DB_VERSION, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -20,7 +20,15 @@ const openDb = (name: string): Promise<IDBPDatabase<DraftDb>> =>
         db.createObjectStore(STORE_NAME);
       }
     },
+    // Another tab is upgrading or deleting the database, or the browser dropped
+    // the connection: let go of it so the next call opens it again.
+    blocking: onDropped,
+    terminated: onDropped,
   });
+
+/** The error db.transaction throws when the browser has dropped the connection without an event. */
+const isDroppedConnection = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'InvalidStateError';
 
 /** Same keys and the same count for each: order never matters. */
 const sameVersions = (a: Record<string, number>, b: Record<string, number>): boolean => {
@@ -48,16 +56,60 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
     throw new TypeError('openDraftStore needs a non-empty account key');
   }
 
-  const db = await openDb(DB_PREFIX + accountKey);
+  const name = DB_PREFIX + accountKey;
+  // The live connection, as one promise, so calls made together share one opening.
+  let current: Promise<IDBPDatabase<DraftDb>> | null = null;
+
+  // Lets go of a connection that is dead or must be closed. Only the current one is
+  // cleared, so a late event from an older connection never throws away a newer one.
+  const forget = (conn: Promise<IDBPDatabase<DraftDb>>): void => {
+    if (current === conn) current = null;
+    conn.then((db) => db.close(), () => undefined);
+  };
+
+  const connect = (): Promise<IDBPDatabase<DraftDb>> => {
+    if (current) return current;
+    const conn: Promise<IDBPDatabase<DraftDb>> = openDb(name, () => forget(conn));
+    // A failed opening is not kept: the next call tries again.
+    conn.catch(() => {
+      if (current === conn) current = null;
+    });
+    current = conn;
+    return conn;
+  };
+
+  // Starts one transaction and runs the call in it. When the browser has dropped the
+  // connection, db.transaction throws before anything was read or written: then the
+  // connection is reopened and the transaction started once more. Nothing is retried
+  // after the transaction has started, because a write may already have landed.
+  const withTx = async <M extends 'readonly' | 'readwrite', T>(
+    mode: M,
+    body: (tx: IDBPTransaction<DraftDb, [typeof STORE_NAME], M>) => Promise<T>,
+  ): Promise<T> => {
+    const first = connect();
+    const db = await first;
+    let tx: IDBPTransaction<DraftDb, [typeof STORE_NAME], M>;
+    try {
+      tx = db.transaction(STORE_NAME, mode);
+    } catch (err) {
+      if (!isDroppedConnection(err)) throw err;
+      forget(first);
+      tx = (await connect()).transaction(STORE_NAME, mode);
+    }
+    return body(tx);
+  };
+
+  // The first opening: its failure rejects this call, as before.
+  await connect();
 
   const store: DraftStore = {
     async list() {
-      const records = await db.getAll(STORE_NAME);
+      const records = await withTx('readonly', (tx) => tx.store.getAll());
       return records.map((record) => record.meta);
     },
 
     async get(id) {
-      const record = await db.get(STORE_NAME, id);
+      const record = await withTx('readonly', (tx) => tx.store.get(id));
       return record ?? null;
     },
 
@@ -68,60 +120,63 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       }
       // put creates only: an id that is already stored, tombstone included, keeps
       // its record and this call writes nothing.
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const existing = await tx.store.get(id);
-      if (existing !== undefined) {
+      await withTx('readwrite', async (tx) => {
+        const existing = await tx.store.get(id);
+        if (existing !== undefined) {
+          await tx.done;
+          throw new Error(`a draft with id ${id} is already stored`);
+        }
+        await tx.store.put(record, id);
         await tx.done;
-        throw new Error(`a draft with id ${id} is already stored`);
-      }
-      await tx.store.put(record, id);
-      await tx.done;
+      });
     },
 
     async replaceIf(id, expected, next) {
       // Read the stored record and write `next` in one readwrite transaction, so
       // no other write can slip in between the check and the write.
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const existing = await tx.store.get(id);
+      return withTx('readwrite', async (tx) => {
+        const existing = await tx.store.get(id);
 
-      const matches = expected === null ? existing === undefined : existing !== undefined && sameVersions(existing.meta.versions, expected);
-      if (!matches) {
+        const matches = expected === null ? existing === undefined : existing !== undefined && sameVersions(existing.meta.versions, expected);
+        if (!matches) {
+          await tx.done;
+          return false;
+        }
+
+        await tx.store.put(next, id);
         await tx.done;
-        return false;
-      }
-
-      await tx.store.put(next, id);
-      await tx.done;
-      return true;
+        return true;
+      });
     },
 
     async remove(id, expected, device, now) {
       // The tombstone is written over the record read in the same transaction, and only when it
       // still holds the versions the advocate saw: an edit made elsewhere is never deleted unseen.
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const existing = await tx.store.get(id);
-      // Nothing to mark deleted: a missing id, or one already deleted.
-      if (existing === undefined || existing.meta.deleted) {
+      return withTx('readwrite', async (tx) => {
+        const existing = await tx.store.get(id);
+        // Nothing to mark deleted: a missing id, or one already deleted.
+        if (existing === undefined || existing.meta.deleted) {
+          await tx.done;
+          return true;
+        }
+        if (!sameVersions(existing.meta.versions, expected)) {
+          await tx.done;
+          return false;
+        }
+
+        const versions = bumpVersions(existing.meta.versions, device);
+        const revision = Object.values(versions).reduce((sum, count) => sum + count, 0);
+        await tx.store.put(
+          { ...existing, meta: { ...existing.meta, deleted: true, versions, revision, updatedAt: now } },
+          id,
+        );
         await tx.done;
         return true;
-      }
-      if (!sameVersions(existing.meta.versions, expected)) {
-        await tx.done;
-        return false;
-      }
-
-      const versions = bumpVersions(existing.meta.versions, device);
-      const revision = Object.values(versions).reduce((sum, count) => sum + count, 0);
-      await tx.store.put(
-        { ...existing, meta: { ...existing.meta, deleted: true, versions, revision, updatedAt: now } },
-        id,
-      );
-      await tx.done;
-      return true;
+      });
     },
 
     async all() {
-      return db.getAll(STORE_NAME);
+      return withTx('readonly', (tx) => tx.store.getAll());
     },
   };
 
