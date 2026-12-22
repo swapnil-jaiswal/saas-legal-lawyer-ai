@@ -227,7 +227,7 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean; forum: boolean }
+interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean; forum: boolean; place: boolean }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
@@ -397,7 +397,7 @@ const COMMON_CUE_WORDS: ReadonlySet<string> = new Set([
 ]);
 const cueWordBefore = (text: string, at: number): boolean => {
   const before = text.slice(Math.max(0, at - 80), at);
-  if (/(?:^|[^\p{L}\p{M}])(?:[sdwcrh]\.?\s*\/\s*o\.?|(?:son|daughter|wife|husband|widow|father|mother|brother|sister|legal|natural)\s+of)\s*[.,:-]?\s*$/iu.test(before)) return true;
+  if (/(?:^|[^\p{L}\p{M}])(?:[sdwcrh]\.?\s*\/\s*o\.?|(?:son|daughter|wife|husband|widow|father|mother|brother|sister|legal|natural)\s+of\s+(?:the\s+)?)\s*[.,:-]?\s*$/iu.test(before)) return true;
   const last = /([\p{L}\p{M}]+)\.?[\s,"'“”‘’()\-\u2010-\u2015]*$/u.exec(before);
   return last !== null && COMMON_CUE_WORDS.has((last[1] as string).toLowerCase());
 };
@@ -496,6 +496,8 @@ const isQuestionStart = (text: string, from: number, to: number, key: string): b
   const next = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(to, to + 80));
   return next !== null && QUESTION_SUBJECTS.has((next[1] as string).toLowerCase());
 };
+// A whole place phrase ("West Bengal", "West Delhi") as the run itself, never after a title, relation or role word.
+const publicPlaceIsClear = (text: string, from: number): boolean => !cueWordBefore(text, from);
 const commonWordIsClear = (text: string, from: number, to: number, key: string): boolean =>
   isQuestionStart(text, from, to, key) || isModalWillOrMay(text, from, to, key)
   || isRoseVerb(text, from, to, key) || isRealPlacePhraseAt(text, from, to, key);
@@ -571,7 +573,6 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
     if (key === '') continue;
-    if (entry.hidden === true && isPublicPhraseKey(key)) continue;
     if (!exact.has(original)) exact.set(original, entry.token);
     if (seen.has(key)) {
       if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
@@ -586,10 +587,11 @@ const buildMatcher = (map: MaskMap): Matcher => {
       const digits = numericDigitsOf(original);
       const common = digits === null && isCommonNameKey(key);
       const forum = digits === null && !key.includes(' ') && entry.forumWord === true;
+      const place = digits === null && isPublicPhraseKey(key);
       const source = forum || common ? commonNamePattern(key)
         : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
-      hidden.push({ key, regex: new RegExp(source, forum && !common ? 'gu' : 'giu'), token: entry.token, weight, common, forum });
+      hidden.push({ key, regex: new RegExp(source, forum && !common ? 'gu' : 'giu'), token: entry.token, weight, common, forum, place });
     } else if (isCommonNameKey(key)) {
       titled.push({ key, regex: new RegExp(`${commonNamePattern(key)}(?:['’]s)?`, 'giu'), weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
@@ -875,13 +877,14 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token, key, common, forum } of matcher.hidden) {
+    for (const { regex, token, key, common, forum, place } of matcher.hidden) {
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
         if (common && commonWordIsClear(shadow.text, from, to, key)) continue;
         if (forum && forumWordIsClear(shadow.text, from, to, key, matcher.forumHeads, matcher.forumDesignations)) continue;
+        if (place && publicPlaceIsClear(shadow.text, from)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -1012,21 +1015,27 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
-    if (entry.hidden === true && isPublicPhraseKey(key)) continue;
-    if (entry.hidden === true && entry.forumWord === true && !key.includes(' ')) {
-      const pattern = new RegExp(commonNamePattern(key), 'gu');
+    if (entry.hidden === true && isPublicPhraseKey(key)) {
+      const pattern = new RegExp(namePattern(original), 'giu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
-        return !forumWordIsClear(reading, at, at + match[0].length, key, forumHeads, forumDesignations);
+        return !publicPlaceIsClear(reading, at);
       }));
       if (found) hits.push(entry.original);
       continue;
     }
-    if (isCommonNameKey(key)) {
-      const pattern = new RegExp(commonNamePattern(key), 'giu');
+    if (isCommonNameKey(key) || (entry.hidden === true && entry.forumWord === true && !key.includes(' '))) {
+      const isCommonEntry = isCommonNameKey(key);
+      const isForumEntry = entry.hidden === true && entry.forumWord === true && !key.includes(' ');
+      // An ordinary common word or forum word stays clear by grammar or by an article or a known forum phrase;
+      // the masker makes the same two checks, so what it hides the guard reports.
+      const pattern = new RegExp(commonNamePattern(key), isCommonEntry ? 'giu' : 'gu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
-        return !commonWordIsClear(reading, at, at + match[0].length, key);
+        const to = at + match[0].length;
+        const clearCommon = isCommonEntry && commonWordIsClear(reading, at, to, key);
+        const clearForum = isForumEntry && forumWordIsClear(reading, at, to, key, forumHeads, forumDesignations);
+        return !clearCommon && !clearForum;
       }));
       if (found) hits.push(entry.original);
       continue;

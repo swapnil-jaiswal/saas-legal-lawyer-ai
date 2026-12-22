@@ -199,8 +199,11 @@ describe('p98-w1 place and public-body phrases never exempt after a title, relat
 });
 
 describe('p98-w1 the masker hides what the guard sees and the send is not refused', () => {
+  const REFUSED = 'Judge Agra West Family Court heard it. West signed; Agra then filed.';
   it('hides both names in "Judge Agra West Family Court heard it. West signed; Agra then filed." on every path', () => {
-    expectHidden(two('West', 'Agra'), 'Judge Agra West Family Court heard it. West signed; Agra then filed.',
-      /\b(?:West|Agra)\b/iu);
+    expectHidden(two('West', 'Agra'), REFUSED, /\b(?:West|Agra)\b/iu);
+  });
+  it('still hides West in the same text when Agra is not registered', () => {
+    expectHidden(one('West'), REFUSED, /\bWest\b/iu);
   });
 });
