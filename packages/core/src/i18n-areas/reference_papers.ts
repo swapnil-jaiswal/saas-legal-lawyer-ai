@@ -70,6 +70,16 @@ export const referencePapersWords: UiCatalogue = {
     en: 'Your typed words are kept on this screen and not saved while reference papers are off. Nothing is written to the draft.',
     hi: 'आपके टाइप किए शब्द इसी स्क्रीन पर रखे रहते हैं और संदर्भ काग़ज़ात बंद रहने पर सहेजे नहीं जाते। मसौदे में कुछ नहीं लिखा जाता।',
   },
+  // Words typed for an earlier file of the same paper, or for a paper no longer in the case. Hindi to be checked by
+  // a native speaker.
+  'reference_papers.typed_earlier_file': {
+    en: 'Your typed words were written for an earlier file of this paper and are not saved to the new file. They are kept on this screen. Type them again for the new file or delete them.',
+    hi: 'आपके टाइप किए शब्द इस काग़ज़ की पहले की फ़ाइल के लिए लिखे गए थे और नई फ़ाइल में सहेजे नहीं गए। वे इसी स्क्रीन पर रखे हैं। नई फ़ाइल के लिए उन्हें फिर से टाइप करें या मिटा दें।',
+  },
+  'reference_papers.typed_paper_removed': {
+    en: 'Your typed words were written for a paper that is no longer in this case and are not saved. They are kept on this screen until you delete them.',
+    hi: 'आपके टाइप किए शब्द ऐसे काग़ज़ के लिए लिखे गए थे जो अब इस मामले में नहीं है और सहेजे नहीं गए। वे मिटाने तक इसी स्क्रीन पर रखे हैं।',
+  },
   'reference_papers.typed_empty': { en: 'Type the text first or mark it not needed.', hi: 'पहले पाठ टाइप करें या इसे ज़रूरी नहीं चिह्नित करें।' },
   'reference_papers.mark_not_needed': { en: '{place}: not needed', hi: '{place}: ज़रूरी नहीं' },
   'reference_papers.leave_out': { en: '{place}: leave out', hi: '{place}: छोड़ दें' },

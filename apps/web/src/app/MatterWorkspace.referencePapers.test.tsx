@@ -291,6 +291,47 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     expect(screen.getByText(translate('en', 'reference_papers.typed_kept_off'))).toBeInTheDocument()
   })
 
+  // M1: after the switches are turned back on, a draft refused because its paper was removed or replaced names that
+  // reason and never repeats the kept-while-off note; the live region was on the screen before its words changed.
+  it('switch back on: a replaced file says why the words are kept, not that papers are off', async () => {
+    const p12 = paper({ unitCount: 13, unread: [{ n: 12, status: 'scanned' }], name: 'gone.pdf' })
+    const { flip } = mountCase([p12], true); await pause()
+    fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'My words' } })
+    await flip(false)
+    await tab('Draft')
+    const liveBefore = document.querySelector('[role="status"][data-save-refused-note]')
+    expect(liveBefore).not.toBeNull()
+    await press(btn('Save changes'))
+    expect(liveBefore).toHaveTextContent(translate('en', 'reference_papers.typed_kept_off'))
+    await flip(true)
+    expect(screen.queryByText(translate('en', 'reference_papers.typed_kept_off'))).toBeNull()
+    const better = new File(['Invented words of the better file.'], 'better.txt', { type: 'text/plain' })
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Replace gone.pdf with a better file'), { target: { files: [better] } })
+    })
+    await waitFor(() => expect(screen.getByRole('article', { name: 'better.txt' })).toBeInTheDocument())
+    await tab('Draft')
+    await press(btn('Save changes'))
+    expect(screen.queryByText(translate('en', 'reference_papers.typed_kept_off'))).toBeNull()
+    expect(screen.getByText(translate('en', 'reference_papers.typed_earlier_file'))).toBeInTheDocument()
+  })
+
+  it('the kept-words note goes when the box saves the words after the switch is back on', async () => {
+    const p12 = paper({ unitCount: 13, unread: [{ n: 12, status: 'scanned' }], name: 'back.pdf' })
+    const { flip, rows } = mountCase([p12], true); await pause()
+    fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'My words' } })
+    await flip(false)
+    await tab('Draft')
+    await press(btn('Save changes'))
+    expect(screen.getByText(translate('en', 'reference_papers.typed_kept_off'))).toBeInTheDocument()
+    await flip(true)
+    await press(screen.getAllByRole('button', { name: translate('en', 'reference_papers.typed_save') })[0]!)
+    await waitFor(() => expect(storedPapers(rows)[0]?.decisions).toEqual([
+      expect.objectContaining({ kind: 'typed', n: 12, text: 'My words' }),
+    ]))
+    expect(screen.queryByText(translate('en', 'reference_papers.typed_kept_off'))).toBeNull()
+  })
+
   // Every other way the hidden panels can ask for a change while the switch is off: none writes the draft's field.
   it('switch off: the hidden decisions and paper list write nothing', async () => {
     const leftOutPaper = paper({ id: uuid(3), name: 'Read paper.pdf', fingerprint: print('c'), unitCount: 2, unread: [] })

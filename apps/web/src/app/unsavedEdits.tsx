@@ -75,6 +75,7 @@ export function useReportUnsaved(id: string, entry: UnsavedEntry | null, label?:
     discard: () => latest.current?.discard(),
     get label() { return labelRef.current; },
     reveal: () => latest.current?.reveal?.(),
+    refusedNote: () => latest.current?.refusedNote?.() ?? null,
   });
   const present = entry !== null;
   const reported = useRef<{ edits: UnsavedEdits; id: string } | null>(null);
@@ -111,6 +112,7 @@ interface Asking {
 const ALL = (): boolean => true;
 
 const refusedLineStyle: CSSProperties = { margin: '4px 0 8px' };
+const emptyRefusedLineStyle: CSSProperties = { margin: 0 };
 
 /**
  * For the workspace: `guard(action)` runs the action, or first shows `choice` while any edit is unsaved. When
@@ -123,14 +125,31 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const entries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
   const [refusalNote, setRefusalNote] = useState<string | null>(null);
+  // The pending edit the refusal note talks about: the note goes when that edit is saved or discarded by any path.
+  const refusalId = useRef<string | null>(null);
   const askingRef = useRef<Asking | null>(asking);
   askingRef.current = asking;
 
   // Stable for the life of the workspace: effects and providers may hold on to it.
   const edits = useMemo<UnsavedEdits>(() => ({
     report: (id, entry) => {
-      if (entry === null) entries.current.delete(id);
-      else entries.current.set(id, entry);
+      if (entry === null) {
+        entries.current.delete(id);
+        if (refusalId.current === id) {
+          refusalId.current = null;
+          setRefusalNote(null);
+        }
+      } else {
+        entries.current.set(id, entry);
+        // The editor may have cleared why it refused (the switches came back on): the note goes with it.
+        if (refusalId.current === id) {
+          const note = entry.refusedNote?.() ?? null;
+          if (note === null) {
+            refusalId.current = null;
+            setRefusalNote(null);
+          } else setRefusalNote((current) => (current === note ? current : note));
+        }
+      }
     },
     pending: () => [...entries.current.keys()],
   }), []);
@@ -158,6 +177,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       return false;
     }
     setRefusalNote(null);
+    refusalId.current = null;
     const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
     if (first === undefined) {
       action();
@@ -206,6 +226,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     askingRef.current = null;
     setAsking(null);
     setRefusalNote(null);
+    refusalId.current = null;
     keepFocus(ask);
     ask.onKeep?.();
   };
@@ -214,14 +235,22 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   // why, the action is not run); otherwise the next pending edit is asked about, and once none is left the kept
   // action runs exactly once.
   // Save all and Discard all answer every pending edit at once: a refused save stops there, as one by one does.
+  const noteRefusal = (id: string, entry: UnsavedEntry): void => {
+    const note = entry.refusedNote?.() ?? null;
+    refusalId.current = note === null ? null : id;
+    setRefusalNote(note);
+    if (note !== null) announce(note);
+  };
+
   const finishAll = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
     setRefusalNote(null);
+    refusalId.current = null;
     for (const [id, entry] of asked(ask.only)) {
       if (kind === 'save') {
         if (entry.save() === false) {
-          setRefusalNote(entry.refusedNote?.() ?? null);
+          noteRefusal(id, entry);
           entry.reveal?.();
           askingRef.current = null;
           setAsking(null);
@@ -243,12 +272,13 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     const ask = askingRef.current;
     if (ask === null) return;
     setRefusalNote(null);
+    refusalId.current = null;
     const first = asked(ask.only)[0];
     if (first !== undefined) {
       const [id, entry] = first;
       if (kind === 'save') {
         if (entry.save() === false) {
-          setRefusalNote(entry.refusedNote?.() ?? null);
+          noteRefusal(id, entry);
           entry.reveal?.();
           askingRef.current = null;
           setAsking(null);
@@ -276,29 +306,32 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
 
   const askedNow = asking === null ? [] : asked(asking.only);
   const firstPending = askedNow[0];
-  const choice = asking === null ? (
-    refusalNote === null ? null : (
-      <p role="status" className="muted" style={refusedLineStyle} data-save-refused-note="">{refusalNote}</p>
-    )
-  ) : (
+  // The save-refused live region is always drawn, so its words arrive in a region that was already there.
+  const choice = (
     <>
-      <UnsavedChoice
-        key={asking.turn}
-        kind={firstPending === undefined ? 'edit' : kindOfUnsaved(firstPending[0])}
-        label={firstPending?.[1].label}
-        count={askedNow.length}
-        onSaveAll={() => finishAll('save')}
-        onDiscardAll={() => finishAll('discard')}
-        onSave={() => finish('save')}
-        onKeep={keep}
-        onDiscard={() => finish('discard')}
-      />
-      {/* Seen as well as heard: the announcer reads the same words, so this line is not a live region itself. */}
-      {asking.refused === true ? (
-        <p className="muted" style={refusedLineStyle} data-open-question-first="">
-          {t('design_n.answer_open_question_first')}
-        </p>
-      ) : null}
+      {asking === null ? null : (
+        <>
+          <UnsavedChoice
+            key={asking.turn}
+            kind={firstPending === undefined ? 'edit' : kindOfUnsaved(firstPending[0])}
+            label={firstPending?.[1].label}
+            count={askedNow.length}
+            onSaveAll={() => finishAll('save')}
+            onDiscardAll={() => finishAll('discard')}
+            onSave={() => finish('save')}
+            onKeep={keep}
+            onDiscard={() => finish('discard')}
+          />
+          {/* Seen as well as heard: the announcer reads the same words, so this line is not a live region itself. */}
+          {asking.refused === true ? (
+            <p className="muted" style={refusedLineStyle} data-open-question-first="">
+              {t('design_n.answer_open_question_first')}
+            </p>
+          ) : null}
+        </>
+      )}
+      <p role="status" className="muted" style={refusalNote === null ? emptyRefusedLineStyle : refusedLineStyle}
+        data-save-refused-note="">{refusalNote ?? ''}</p>
     </>
   );
 

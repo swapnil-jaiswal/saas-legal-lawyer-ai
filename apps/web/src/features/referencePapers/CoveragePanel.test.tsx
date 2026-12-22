@@ -119,6 +119,58 @@ describe('CoveragePanel', () => {
     expect(screen.queryByText('My words')).not.toBeInTheDocument()
   })
 
+  // After the switches are on again, an earlier-file or removed-paper refusal names its own reason and never repeats
+  // the note that says reference papers are off.
+  it('names the earlier-file reason, not the switches being off, when the file is replaced and the switches are on', () => {
+    const report = vi.fn()
+    const off = props({ onDecide: vi.fn(() => null) })
+    const { rerender } = render(
+      <UnsavedEditsContext.Provider value={{ report, pending: (): string[] => [] }}>
+        <CoveragePanel {...off} />
+      </UnsavedEditsContext.Provider>,
+    )
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'My words' } })
+    const id = `reference_paper:${one.id}:12`
+    const before = report.mock.calls.filter(([key]) => key === id).at(-1)?.[1] as UnsavedEntry
+    expect(before.save()).toBe(false)
+    expect(before.refusedNote?.()).toBe(translate('en', 'reference_papers.typed_kept_off'))
+    rerender(
+      <UnsavedEditsContext.Provider value={{ report, pending: (): string[] => [] }}>
+        <CoveragePanel {...props()} entries={[entry(paper({ fingerprint: print('f'), name: 'better.pdf' }))]} />
+      </UnsavedEditsContext.Provider>,
+    )
+    const laterId = `reference_paper:${one.id}:${print('a')}:12`
+    const later = report.mock.calls.filter(([key]) => key === laterId).at(-1)?.[1] as UnsavedEntry
+    expect(later).toBeTruthy()
+    expect(later.save()).toBe(false)
+    expect(later.refusedNote?.()).toBe(translate('en', 'reference_papers.typed_earlier_file'))
+  })
+
+  it('names the removed-paper reason, not the switches being off, when the paper is gone', () => {
+    const report = vi.fn()
+    const off = props({ onDecide: vi.fn(() => null) })
+    const { rerender } = render(
+      <UnsavedEditsContext.Provider value={{ report, pending: (): string[] => [] }}>
+        <CoveragePanel {...off} />
+      </UnsavedEditsContext.Provider>,
+    )
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'My words' } })
+    const id = `reference_paper:${one.id}:12`
+    const before = report.mock.calls.filter(([key]) => key === id).at(-1)?.[1] as UnsavedEntry
+    expect(before.save()).toBe(false)
+    expect(before.refusedNote?.()).toBe(translate('en', 'reference_papers.typed_kept_off'))
+    rerender(
+      <UnsavedEditsContext.Provider value={{ report, pending: (): string[] => [] }}>
+        <CoveragePanel {...props()} entries={[]} />
+      </UnsavedEditsContext.Provider>,
+    )
+    const laterId = `reference_paper:${one.id}:${print('a')}:12`
+    const later = report.mock.calls.filter(([key]) => key === laterId).at(-1)?.[1] as UnsavedEntry
+    expect(later).toBeTruthy()
+    expect(later.save()).toBe(false)
+    expect(later.refusedNote?.()).toBe(translate('en', 'reference_papers.typed_paper_removed'))
+  })
+
   it('keeps the box open when its page gets a typed choice, and asks before saving over it', () => {
     const own = props()
     const { rerender } = render(<CoveragePanel {...own} />)

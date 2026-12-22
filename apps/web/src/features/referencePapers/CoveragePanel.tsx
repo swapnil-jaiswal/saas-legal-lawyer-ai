@@ -63,8 +63,12 @@ export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null =>
   const edits = useContext(UnsavedEditsContext)
   const words = useRef(new Map<string, Draft>())
   const reported = useRef(new Set<string>())
-  // Words whose save was refused because the reference-paper switches are off: kept in memory, not written.
-  const offKept = useRef(new Set<string>())
+  // Why a held save was refused and the words kept in memory: the switches being off, an earlier file or a removed
+  // paper. It is replaced on every save, so a stale reason is never shown for a later refusal.
+  const keptBecause = useRef(new Map<string, 'off' | 'earlier_file' | 'paper_removed'>())
+  // The entries list object last seen. When it changes, the switches may have come back on: the off reason no longer
+  // holds, and the guard drops the kept-while-off note on the report that follows.
+  const lastEntries = useRef(props.entries)
   const latest = useRef(props)
   latest.current = props
   const [, setRevision] = useState(0)
@@ -92,10 +96,13 @@ export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null =>
     const draft = words.current.get(key)
     if (draft === undefined) return true
     const paper = paperNow(draft.paperId)
-    // Words of an earlier file stay until they are discarded: they never reach the file that replaced it.
-    if (paper === undefined || paper.fingerprint !== draft.fingerprint) return false
+    // Words of an earlier file stay until they are discarded: they never reach the file that replaced it, and the
+    // reason is the file or the paper itself, not the switches, which may be on again by now.
+    if (paper === undefined) { keptBecause.current.set(key, 'paper_removed'); return false }
+    if (paper.fingerprint !== draft.fingerprint) { keptBecause.current.set(key, 'earlier_file'); return false }
     const prior = paper.decisions.find((decision) => decision.n === draft.n)
     if (prior?.kind === 'typed' && !draft.asking) {
+      keptBecause.current.delete(key)
       words.current.set(key, { ...draft, asking: true })
       bump()
       return false
@@ -103,24 +110,30 @@ export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null =>
     const outcome = latest.current.onDecide(paper.id, { kind: 'typed', n: draft.n, text: draft.text, at: latest.current.now() })
     if (outcome !== null && outcome.ok) {
       words.current.delete(key)
-      offKept.current.delete(key)
+      keptBecause.current.delete(key)
       bump()
       return true
     }
-    if (outcome === null) offKept.current.add(key)
-    else offKept.current.delete(key)
+    if (outcome === null) keptBecause.current.set(key, 'off')
+    else keptBecause.current.delete(key)
     words.current.set(key, { ...draft, refusal: outcome === null ? null : outcome.reason })
     bump()
     return false
   }
   const discard = (key: string): void => {
     words.current.delete(key)
-    offKept.current.delete(key)
+    keptBecause.current.delete(key)
     bump()
   }
   const actions: WordsActions = { type, save, discard }
   // The guard hears of every held text, also while the list is empty or the words belong to an earlier file.
   useEffect(() => {
+    if (entries !== lastEntries.current) {
+      lastEntries.current = entries
+      for (const [key, reason] of keptBecause.current) {
+        if (reason === 'off') keptBecause.current.delete(key)
+      }
+    }
     if (edits === null) return
     const wanted = new Map<string, UnsavedEntry>()
     for (const draft of words.current.values()) {
@@ -130,7 +143,14 @@ export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null =>
         save: () => save(draft.key),
         discard: () => { discard(draft.key) },
         label: placeIn(latest.current.t, draft.unit, draft.n),
-        refusedNote: () => (offKept.current.has(draft.key) ? latest.current.t('reference_papers.typed_kept_off') : null),
+        refusedNote: () => {
+          const reason = keptBecause.current.get(draft.key)
+          const tNow = latest.current.t
+          if (reason === 'off') return tNow('reference_papers.typed_kept_off')
+          if (reason === 'earlier_file') return tNow('reference_papers.typed_earlier_file')
+          if (reason === 'paper_removed') return tNow('reference_papers.typed_paper_removed')
+          return null
+        },
       })
     }
     for (const id of reported.current) {

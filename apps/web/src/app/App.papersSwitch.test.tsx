@@ -21,6 +21,7 @@ afterEach(() => { cleanup(); localStorage.clear(); });
 const ON: RelayResult<MeResponse> = { ok: true, data: { ...meOk, referencePapers: true } };
 const OFF: RelayResult<MeResponse> = { ok: true, data: meOk };
 const DOWN: RelayResult<MeResponse> = { ok: false, status: 503, code: 'upstream_unavailable', message: '' };
+const FORBIDDEN: RelayResult<MeResponse> = { ok: false, status: 403, code: 'not_allowed', message: 'Not allowed' };
 
 /** Opens the draft. The first /v1/me answers `first`; each later one waits for the test. */
 const open = async (first: RelayResult<MeResponse>) => {
@@ -67,6 +68,14 @@ describe('the switch on its way to the workspace', () => {
     expect(seen.props?.referencePapers).toBeUndefined();
     await (await refresh())(ON);
     expect(seen.props?.referencePapers).toBe(true);
+  });
+
+  it('a 403 not_allowed answer turns it off and closes the workspace', async () => {
+    const { refresh } = await open(ON);
+    expect(seen.props?.referencePapers).toBe(true);
+    await (await refresh())(FORBIDDEN);
+    expect(await screen.findByText(/This account is not on the approved list/)).toBeInTheDocument();
+    expect(screen.queryByText('workspace')).toBeNull();
   });
 });
 
@@ -136,5 +145,20 @@ describe('signing out, another account and a bad answer', () => {
     await act(async () => { h.waiting.shift()?.resolve(DOWN); });
     await waitFor(() => expect(seen.props?.referencePapers).toBeUndefined());
     expect(screen.getByText('workspace')).toBeInTheDocument();
+  });
+
+  it('a late rejection after the effect was cancelled does not set the switch', async () => {
+    const h = await setup(ON);
+    await h.startNext();
+    act(() => { h.emit(sessionB); });
+    await waitFor(() => expect(h.waiting).toHaveLength(2));
+    if (screen.queryByText('workspace') === null) await h.openDraft();
+    await act(async () => { h.waiting[1]?.resolve(ON); });
+    await waitFor(() => expect(seen.props?.referencePapers).toBe(true));
+    await act(async () => {
+      h.waiting[0]?.reject(new Error('invented late failure'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(seen.props?.referencePapers).toBe(true);
   });
 });

@@ -16,7 +16,7 @@ const Reporter = ({ id, entry }: { id: string; entry: UnsavedEntry | null }) => 
 };
 
 interface HarnessProps {
-  entries: readonly (readonly [string, UnsavedEntry])[];
+  entries: readonly (readonly [string, UnsavedEntry | null])[];
   action: () => void;
   onKeep?: () => void;
   handleRef?: RefObject<UnsavedGuardHandle | null>;
@@ -70,6 +70,22 @@ describe('the unsaved-edits guard after review 6', () => {
     expect(onKeep).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('group', GROUP)).not.toBeInTheDocument();
     expect(handleRef.current?.pending()).toEqual(['p1']);
+  });
+
+  it('shows a save-refused note in a live region that was already there, and clears it when its edit goes', async () => {
+    const entry = { save: vi.fn(() => false), discard: vi.fn(), refusedNote: () => 'Kept words reason.' };
+    const action = vi.fn();
+    const entries = [['p1', entry]] as const;
+    const view = render(<Harness entries={entries} action={action} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    const live = document.querySelector('[role="status"][data-save-refused-note]');
+    expect(live).not.toBeNull();
+    expect(live).toHaveTextContent('');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(live).toHaveTextContent('Kept words reason.');
+    expect(action).not.toHaveBeenCalled();
+    view.rerender(<Harness entries={[['p1', null]]} action={action} />);
+    expect(document.querySelector('[role="status"][data-save-refused-note]')).toBeEmptyDOMElement();
   });
 
   it('Keep editing puts the keyboard back on the control that held it and calls onKeep', async () => {
