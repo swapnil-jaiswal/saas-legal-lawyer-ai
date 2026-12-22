@@ -1,0 +1,2 @@
+apps/web/src/drafting/p98.w4.test.ts: "keeps ALL CAPS WILL before a base verb for a registered Will" (now hides it; round 3 ruling: ALL CAPS WILL/MAY is the registered name and stays hidden)
+apps/web/src/drafting/p98.w4.test.ts: "keeps ALL CAPS MAY before a base verb for a registered May" (now hides it; round 3 ruling: ALL CAPS WILL/MAY is the registered name and stays hidden)
