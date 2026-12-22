@@ -78,6 +78,18 @@ const matterWithFacts = (): MatterBodyV1 => ({
   },
 })
 
+/** Focus a box and wait until the header names it as the dictation target. */
+const focusNamedBox = async (label: string, expected: string | RegExp): Promise<HTMLTextAreaElement> => {
+  const box = (await screen.findByLabelText(label)) as HTMLTextAreaElement
+  // BoxDictation attaches its focus listener in an effect after the box first renders; under load the focus
+  // can land before that effect runs, so focus again until the header names the box.
+  await waitFor(() => {
+    fireEvent.focus(box)
+    expect(screen.getByText(expected)).toBeTruthy()
+  })
+  return box
+}
+
 const mount = (onClose: () => void = () => undefined) =>
   render(
     <MatterWorkspace
@@ -123,9 +135,7 @@ describe('MatterWorkspace: Show brings a paragraph box on screen where the advoc
     // Open the paragraph editor: its box is the dictation target.
     const facts = await screen.findByRole('region', { name: 'Facts' })
     fireEvent.click(within(facts).getByRole('button', { name: 'Edit' }))
-    const box = (await screen.findByLabelText('Paragraph text')) as HTMLTextAreaElement
-    fireEvent.focus(box)
-    expect(screen.getByText(/^Dictate into /)).toBeTruthy()
+    await focusNamedBox('Paragraph text', /^Dictate into /)
 
     // The Reading view is chosen: the open editor goes with the advocate to the paper, and the card's is closed.
     fireEvent.click(screen.getByRole('button', { name: 'Reading view' }))
@@ -157,8 +167,7 @@ describe('MatterWorkspace: Show brings a paragraph box on screen where the advoc
     fireEvent.click(await screen.findByRole('button', { name: 'Edit sections' }))
     const facts = await screen.findByRole('region', { name: 'Facts' })
     fireEvent.click(within(facts).getByRole('button', { name: 'Edit' }))
-    const box = (await screen.findByLabelText('Paragraph text')) as HTMLTextAreaElement
-    fireEvent.focus(box)
+    await focusNamedBox('Paragraph text', /^Dictate into /)
     fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy())
     fireEvent.click(screen.getByRole('tab', { name: 'Brief' }))
@@ -175,9 +184,7 @@ describe('MatterWorkspace: Close without saving goes through the dictation guard
   it('stops the microphone and asks before leaving when speech is pending', async () => {
     const onClose = vi.fn()
     mount(onClose)
-    const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement
-    fireEvent.focus(facts)
-    expect(screen.getByText('Dictate into Bare facts')).toBeTruthy()
+    await focusNamedBox('Bare facts', 'Dictate into Bare facts')
 
     // Close with no dictation pending: the save is refused and the close-unsaved notice is shown.
     hook.flush.mockImplementationOnce(async () => false)
@@ -213,8 +220,7 @@ describe('MatterWorkspace: Close without saving goes through the dictation guard
   it('closes the draft at once when no speech is pending', async () => {
     const onClose = vi.fn()
     mount(onClose)
-    const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement
-    fireEvent.focus(facts)
+    await focusNamedBox('Bare facts', 'Dictate into Bare facts')
 
     hook.flush.mockImplementationOnce(async () => false)
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
