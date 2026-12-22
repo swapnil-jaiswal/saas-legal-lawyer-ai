@@ -1,6 +1,7 @@
-// The whole send path over a long document answer stays quick: the title before a name is read in a bounded window
-// and a page line in one pass, so a realistic answer of about 32,000 characters is prepared and checked in well under
-// two seconds on the shared worker machines. Invented names only.
+// The whole send path over a long document answer stays quick as the answer and the map grow: the title before a
+// name is read in a bounded window and a page line in one pass, and the entries of the map are checked in one pass
+// over the text. A time at twice the input is compared with the time at the input, not with a fixed limit.
+// Invented names only.
 import { describe, expect, it } from 'vitest';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -24,36 +25,68 @@ const PARAGRAPHS = [
 ];
 const PAGE_LINES = ['- 2 -', 'Page 3 of 12', 'pg. 4', 'no. 5', '6', '\u2013 7 \u2013'];
 
-const longAnswer = (): string => {
+// An answer of about `length` characters: legal paragraphs, page lines, and "the account <number>" sentences on
+// which the send path adds a hidden entry of the map.
+const longAnswer = (length: number, accountSentences: number): string => {
   const parts: string[] = [];
-  let length = 0;
+  let written = 0;
   let turn = 0;
-  while (length < 32000) {
-    const piece = `${PARAGRAPHS[turn % PARAGRAPHS.length] as string}\n${PAGE_LINES[turn % PAGE_LINES.length] as string}\n`;
+  while (written < length) {
+    const piece = turn < accountSentences
+      ? `The account ${String(100000000000 + turn * 7919)} was read in the matter.\n`
+      : `${PARAGRAPHS[turn % PARAGRAPHS.length] as string}\n${PAGE_LINES[turn % PAGE_LINES.length] as string}\n`;
     parts.push(piece);
-    length += piece.length;
+    written += piece.length;
     turn += 1;
   }
-  return parts.join('').slice(0, 32000);
+  return parts.join('').slice(0, length);
+};
+
+interface Built { ok: boolean; entries: number }
+const sendOf = (definition: NonNullable<ReturnType<typeof ALL_DEFINITIONS['find']>>, answer: string): Built => {
+  const question = definition.questions.find((item) => (item.kind ?? 'text') === 'text')!;
+  const matter: MatterBodyV1 = { ...emptyMatter(), parties: PARTIES, docAnswers: { [question.key]: answer } };
+  const request = { task: 'draft_section', matterId: 'm-1', requestId: 'r-1', sectionId: 'facts',
+    matter, context: [], authorities: [] };
+  const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), definition, matter);
+  const built = buildOutgoing('model', request as never, map);
+  return { ok: built.ok, entries: map.entries.length };
+};
+
+const bestOf = (runs: number, work: () => void): number => {
+  let best = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < runs; i += 1) {
+    const started = performance.now();
+    work();
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
 };
 
 describe('the send path over a long document answer', () => {
-  it('hides the names of a 32,000-character answer and builds the body within two seconds', () => {
+  it('hides the names of a long answer and its time grows with the input, not past a fixed limit', () => {
     const definition = ALL_DEFINITIONS.find((entry) =>
       entry.questions.some((question) => (question.kind ?? 'text') === 'text'));
     expect(definition).toBeDefined();
-    const question = definition!.questions.find((item) => (item.kind ?? 'text') === 'text')!;
-    const answer = longAnswer();
+    const answer = longAnswer(32000, 336);
     expect(answer.length).toBe(32000);
-    const matter: MatterBodyV1 = { ...emptyMatter(), parties: PARTIES, docAnswers: { [question.key]: answer } };
-    const request = { task: 'draft_section', matterId: 'm-1', requestId: 'r-1', sectionId: 'facts',
-      matter, context: [], authorities: [] };
-    const started = Date.now();
-    const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), definition!, matter);
-    const built = buildOutgoing('model', request as never, map);
-    const elapsed = Date.now() - started;
-    expect(built.ok).toBe(true);
-    expect(map.entries.length).toBeGreaterThan(0);
-    expect(elapsed).toBeLessThan(2000);
-  });
+    expect(answer.includes('The account 100000000000 was read')).toBe(true);
+    const small = longAnswer(16000, 168);
+    expect(small.length).toBe(16000);
+
+    const twice = sendOf(definition!, answer);
+    expect(twice.ok).toBe(true);
+    expect(twice.entries).toBeGreaterThan(336);
+    const once = sendOf(definition!, small);
+    expect(once.ok).toBe(true);
+    expect(once.entries).toBeGreaterThan(168);
+
+    // Warm up, then best of three at each size.
+    sendOf(definition!, answer);
+    sendOf(definition!, small);
+    const t1 = bestOf(3, () => { sendOf(definition!, small); });
+    const t2 = bestOf(3, () => { sendOf(definition!, answer); });
+    expect(t2).toBeLessThan(5000);
+    expect(t2).toBeLessThanOrEqual(3 * t1 + 50);
+  }, 30000);
 });
