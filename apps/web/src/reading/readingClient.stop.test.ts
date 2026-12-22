@@ -228,3 +228,101 @@ describe('runReading stopped-reading review cases', () => {
     expect(joins).toHaveLength(1)
   })
 })
+
+// A part that failed after earlier parts finished keeps those finished parts, so Try again sends only what is missing.
+// Decision: a part that finished was paid for and must never be sent again; the retry then joins every part once.
+describe('runReading retry after a late failure keeps the finished parts', () => {
+  const busy = { ok: false as const, status: 502, code: 'upstream_error', message: 'The reading service did not answer.' }
+  const joinedOutput = { points: [{ heading: 'facts', text: 'Joined point of seven parts.', page: 1, quote: QUOTE }] }
+  const sevenParts = (): ReadDocument => docOf(7)
+
+  it('the last part fails: Retry sends only part 7 and the join, and the answer is complete', async () => {
+    const doc = sevenParts()
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 6 ? busy : { ok: true as const, body: reply(b, pointFor(index + 1)) })
+    const failed = await runReading({ ...base(), doc },
+      { transport: first.t, approve: async () => true, pending: store })
+    expect(failed).toMatchObject({ ok: false, stage: 'refused', code: 'upstream_error' })
+    expect(first.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
+      .toEqual([0, 1, 2, 3, 4, 5, 6])
+
+    const second = scripted((b) => ({ ok: true as const,
+      body: reply(b, b.task === 'reading_join' ? joinedOutput : pointFor(7)) }))
+    const out = await runReading({ ...base(), doc },
+      { transport: second.t, approve: async () => true, pending: store })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    const result = out.result as typeof out.result & { incomplete?: boolean }
+    expect(result.incomplete).toBeUndefined()
+    expect(out.result.points.map((p) => p.text)).toEqual(['Joined point of seven parts.'])
+    expect(second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index)).toEqual([6])
+    const joins = second.sent.filter((b) => b.task === 'reading_join')
+    expect(joins).toHaveLength(1)
+    expect(joins[0]?.partResults).toHaveLength(7)
+    expect(second.sent.every((b) => b.docId === DOC_ID)).toBe(true)
+  })
+
+  it('a middle part fails: Retry sends only that part and the later unsent ones, then the join', async () => {
+    const doc = sevenParts()
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 3 ? busy : { ok: true as const, body: reply(b, pointFor(index + 1)) })
+    const failed = await runReading({ ...base(DOC_ID_2), doc },
+      { transport: first.t, approve: async () => true, pending: store })
+    expect(failed).toMatchObject({ ok: false, stage: 'refused', code: 'upstream_error' })
+
+    const second = scripted((b) => ({ ok: true as const,
+      body: reply(b, b.task === 'reading_join' ? joinedOutput : pointFor(4)) }))
+    const out = await runReading({ ...base(DOC_ID_2), doc },
+      { transport: second.t, approve: async () => true, pending: store })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    expect((out.result as typeof out.result & { incomplete?: boolean }).incomplete).toBeUndefined()
+    expect(second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
+      .toEqual([3, 4, 5, 6])
+    const joins = second.sent.filter((b) => b.task === 'reading_join')
+    expect(joins).toHaveLength(1)
+    expect(joins[0]?.partResults).toHaveLength(7)
+  })
+
+  it('the first part fails: nothing finished, so Retry sends every part and the join', async () => {
+    const doc = sevenParts()
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 0 ? busy : { ok: true as const, body: reply(b, pointFor(index + 1)) })
+    const failed = await runReading({ ...base(DOC_ID_3), doc },
+      { transport: first.t, approve: async () => true, pending: store })
+    expect(failed).toMatchObject({ ok: false, stage: 'refused', code: 'upstream_error' })
+
+    const second = scripted((b) => ({ ok: true as const,
+      body: reply(b, b.task === 'reading_join' ? joinedOutput : pointFor(1)) }))
+    const out = await runReading({ ...base(DOC_ID_3), doc },
+      { transport: second.t, approve: async () => true, pending: store })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    expect(second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
+      .toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(second.sent.filter((b) => b.task === 'reading_join')).toHaveLength(1)
+  })
+
+  it('the join fails after all seven parts: Retry sends only the join and never a part again', async () => {
+    const doc = sevenParts()
+    const store = createReadingPendingStore()
+    const first = scripted((b) => b.task === 'reading_join'
+      ? busy
+      : { ok: true as const, body: reply(b, pointFor(1)) })
+    const failed = await runReading({ ...base(), doc },
+      { transport: first.t, approve: async () => true, pending: store })
+    expect(failed).toMatchObject({ ok: false, stage: 'refused', code: 'upstream_error' })
+
+    const second = scripted((b) => ({ ok: true as const, body: reply(b, joinedOutput) }))
+    const out = await runReading({ ...base(), doc },
+      { transport: second.t, approve: async () => true, pending: store })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    expect((out.result as typeof out.result & { incomplete?: boolean }).incomplete).toBeUndefined()
+    expect(second.sent.map((b) => b.task)).toEqual(['reading_join'])
+    expect(second.sent[0]?.partResults).toHaveLength(7)
+  })
+})
