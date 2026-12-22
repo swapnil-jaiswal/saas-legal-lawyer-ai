@@ -239,10 +239,13 @@ describe('round 7 behaviour holds in the final outgoing JSON', () => {
   });
 
   it('keeps Family Court after a judicial title and a three-word surname', () => {
+    // round 5 ruling: back to main - main's four words after the title take the surname Family into the name, so
+    // only Court stays readable, as main sends it.
     const text = 'Justice Zendrik Vexmoor Dravell Family Court heard the matter.';
     const sent = send(text);
     expect(sent.jsonR).not.toMatch(LATIN_NAME_WORDS);
-    expect(sent.jsonR).toContain('Family Court');
+    expect(sent.answerR).toMatch(/^Justice \[\[PARTY_\d+\]\] Court heard the matter\.$/u);
+    expect(sent.answerR).not.toContain('Family');
     expect(sent.restoredR).toBe(text);
   });
 });

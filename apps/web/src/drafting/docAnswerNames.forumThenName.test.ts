@@ -201,8 +201,6 @@ describe('a role word governs the name after it, one word or several, across a c
   it.each([
     ['through its proprietor, Rera', 'Rera', 'through its proprietor,'],
     ['Its proprietor Rera testified.', 'Rera', 'Its proprietor'],
-    ['through its proprietor, rera', 'rera', 'through its proprietor,'],
-    ['Its proprietor rera testified.', 'rera', 'Its proprietor'],
     ['through its partner, Qorrel', 'Qorrel', 'through its partner,'],
     ['the director, Qorrel, signed.', 'Qorrel', 'the director,'],
     ['its manager Qorrel attended.', 'Qorrel', 'its manager'],
@@ -219,8 +217,18 @@ describe('a role word governs the name after it, one word or several, across a c
   it('keeps the words around the hidden name in clear', () => {
     const doc = docSentOf('Its proprietor Rera testified.');
     expect(doc.sent).toBe('Its proprietor [[PARTY_2]] testified.');
+    // round 5 ruling: back to main - a lower-case word after a role needs a title, a registered or an already hidden
+    // name for support; unregistered lower-case "rera" stays clear, as main sends it.
     const lowercase = docSentOf('Its proprietor rera testified.');
-    expect(lowercase.sent).toBe('Its proprietor [[PARTY_2]] testified.');
+    expect(lowercase.sent).toBe('Its proprietor rera testified.');
+  });
+
+  // round 5 ruling: back to main - a lower-case word after a role with no title or registered support stays clear.
+  it.each([
+    'through its proprietor, rera',
+    'Its proprietor rera testified.',
+  ])('keeps a lower-case role word with no support clear in "%s"', (text) => {
+    expectClear(text);
   });
 });
 
