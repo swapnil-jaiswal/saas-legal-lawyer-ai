@@ -17,7 +17,14 @@ import { UnsavedChoice } from '../ui/UnsavedChoice';
  * `label` names the edit in the choice (the paragraph, question or section label); without one the kind of edit is
  * named from its id. `reveal` brings the stage or step holding the edit in front before the choice asks about it.
  */
-export interface UnsavedEntry { save(): boolean | void; discard(): void; label?: string; reveal?(): void }
+export interface UnsavedEntry {
+  save(): boolean | void;
+  discard(): void;
+  label?: string;
+  reveal?(): void;
+  /** Plain words the guard shows after save() refuses, when the editor itself is hidden or cannot show them. */
+  refusedNote?(): string | null;
+}
 
 /** The word the choice names an edit by when its registration gave no label: from the kind its id starts with. */
 export type UnsavedKind = 'paragraph' | 'question' | 'instruction' | 'edit';
@@ -115,6 +122,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const t = useT();
   const entries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [refusalNote, setRefusalNote] = useState<string | null>(null);
   const askingRef = useRef<Asking | null>(asking);
   askingRef.current = asking;
 
@@ -149,6 +157,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       }
       return false;
     }
+    setRefusalNote(null);
     const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
     if (first === undefined) {
       action();
@@ -196,6 +205,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     if (ask === null) return;
     askingRef.current = null;
     setAsking(null);
+    setRefusalNote(null);
     keepFocus(ask);
     ask.onKeep?.();
   };
@@ -207,9 +217,11 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const finishAll = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
+    setRefusalNote(null);
     for (const [id, entry] of asked(ask.only)) {
       if (kind === 'save') {
         if (entry.save() === false) {
+          setRefusalNote(entry.refusedNote?.() ?? null);
           entry.reveal?.();
           askingRef.current = null;
           setAsking(null);
@@ -230,11 +242,13 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const finish = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
+    setRefusalNote(null);
     const first = asked(ask.only)[0];
     if (first !== undefined) {
       const [id, entry] = first;
       if (kind === 'save') {
         if (entry.save() === false) {
+          setRefusalNote(entry.refusedNote?.() ?? null);
           entry.reveal?.();
           askingRef.current = null;
           setAsking(null);
@@ -262,7 +276,11 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
 
   const askedNow = asking === null ? [] : asked(asking.only);
   const firstPending = askedNow[0];
-  const choice = asking === null ? null : (
+  const choice = asking === null ? (
+    refusalNote === null ? null : (
+      <p role="status" className="muted" style={refusedLineStyle} data-save-refused-note="">{refusalNote}</p>
+    )
+  ) : (
     <>
       <UnsavedChoice
         key={asking.turn}

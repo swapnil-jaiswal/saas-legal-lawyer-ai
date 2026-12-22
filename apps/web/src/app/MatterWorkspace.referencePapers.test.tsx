@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { emptyMatter } from '@arzi/core/matterOps'
+import { translate } from '@arzi/core/i18n'
 import type { Fact, Party, SectionDraft } from '@arzi/core/matter'
 import { AT, paper, print, uuid } from '@arzi/core/referencePapers/testPapers'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
@@ -272,10 +273,11 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     expect(box()!.value).toBe('Half typed page.')
   })
 
-  // Switch off: the words typed while it was on are still unsaved. The question asks about them as it does for any
-  // other unsaved words. While either switch is off the draft's referencePapers field is never written: Save changes
-  // leaves the words in memory only and the question stays open; Discard changes drops them.
-  it('switch off: typed words ask before a stage change; Save changes writes nothing to the draft', async () => {
+  // Switch off: the words typed while it was on are still unsaved, and the question asks about them as it does for
+  // any other unsaved words. While either switch is off the draft's referencePapers field is never written. Save
+  // changes writes nothing, leaves the words in memory only, closes the question and says plainly that the words
+  // are kept on this screen and not saved while reference papers are off; Discard changes drops them.
+  it('switch off: typed words ask before a stage change; Save changes keeps them on screen and writes nothing', async () => {
     const { flip, rows } = mountCase([unread], true); await pause()
     const before = JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)
     fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
@@ -285,6 +287,8 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
     expect((document.querySelector('#reference-papers textarea') as HTMLTextAreaElement).value).toBe('Half typed page.')
     expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(screen.getByText(translate('en', 'reference_papers.typed_kept_off'))).toBeInTheDocument()
   })
 
   // Every other way the hidden panels can ask for a change while the switch is off: none writes the draft's field.

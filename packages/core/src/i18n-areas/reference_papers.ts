@@ -64,6 +64,12 @@ export const referencePapersWords: UiCatalogue = {
   // The advocate's decisions on one page. {place} is "Page 12" or "Para 12" (reading.place.*).
   'reference_papers.type_in': { en: '{place}: type its text', hi: '{place}: इसका पाठ टाइप करें' },
   'reference_papers.typed_save': { en: 'Save the typed text', hi: 'टाइप किया पाठ सहेजें' },
+  // While either switch is off, Save changes writes nothing to the draft and the typed words stay on this screen.
+  // Hindi to be checked by a native speaker.
+  'reference_papers.typed_kept_off': {
+    en: 'Your typed words are kept on this screen and not saved while reference papers are off. Nothing is written to the draft.',
+    hi: 'आपके टाइप किए शब्द इसी स्क्रीन पर रखे रहते हैं और संदर्भ काग़ज़ात बंद रहने पर सहेजे नहीं जाते। मसौदे में कुछ नहीं लिखा जाता।',
+  },
   'reference_papers.typed_empty': { en: 'Type the text first or mark it not needed.', hi: 'पहले पाठ टाइप करें या इसे ज़रूरी नहीं चिह्नित करें।' },
   'reference_papers.mark_not_needed': { en: '{place}: not needed', hi: '{place}: ज़रूरी नहीं' },
   'reference_papers.leave_out': { en: '{place}: leave out', hi: '{place}: छोड़ दें' },

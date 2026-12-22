@@ -181,16 +181,38 @@ describe('CoveragePanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
   })
 
-  it('disables the action when it cannot apply and says why', () => {
+  // L2: a reason that is there from the first render is plain text linked to the disabled button, not a live alert.
+  it('disables the action when it cannot apply and links the plain reason to it', () => {
     const own = props({
       entries: [entry(paper({ setAside: [{ kind: 'not_needed', n: 5, at: AT }] }))],
     })
     render(<CoveragePanel {...own} />)
     const button = screen.getByRole('button', { name: 'Page 5: use this choice again' })
     expect(button).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
+    expect(button).toHaveAccessibleDescription(translate('en', 'reference_papers.refusal_unit_was_read'))
+    expect(screen.getByText(translate('en', 'reference_papers.refusal_unit_was_read'))).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(button)
     expect(own.onUseSetAside).not.toHaveBeenCalled()
+  })
+
+  it('links the reason to a disabled leave out chip and to a disabled not needed button', () => {
+    const stale = paper({ unitCount: 2, unread: [], decisions: [{ kind: 'not_needed', n: 1, at: AT }] })
+    render(<CoveragePanel {...props({ entries: [entry(stale)] })} />)
+    const chip = screen.getByRole('button', { name: 'Page 1: leave out' })
+    expect(chip).toBeDisabled()
+    expect(chip).toHaveAccessibleDescription(translate('en', 'reference_papers.refusal_already_decided'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    cleanup()
+    const typedOnUnread = paper({ decisions: [{ kind: 'typed', n: 12, text: 'Old', at: AT }] })
+    const own = props()
+    const r2 = render(<CoveragePanel {...own} />)
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'My words' } })
+    r2.rerender(<CoveragePanel {...own} entries={[entry(typedOnUnread)]} />)
+    const mark = screen.getByRole('button', { name: 'Page 12: not needed' })
+    expect(mark).toBeDisabled()
+    expect(mark).toHaveAccessibleDescription(translate('en', 'reference_papers.refusal_already_decided'))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('shows the refusal words in Hindi', () => {
