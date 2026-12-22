@@ -11,6 +11,7 @@ import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isRe
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { withHindiTitleHidden } from './hindiTitleNames';
+import { withRoleNamesHidden } from './roleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -694,10 +695,15 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
-/** The request map with the Devanagari names after Hindi titles added beside the entries of withRequestHiddenBase. */
+/**
+ * The request map with the added entries beside the entries of withRequestHiddenBase: Devanagari names after Hindi
+ * titles, names after a court, authority or role word. The same map unmasks the reply.
+ */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  request: unknown): MaskMap =>
-  withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), requestFreeTexts(request));
+  request: unknown): MaskMap => {
+  const texts = requestFreeTexts(request);
+  return withRoleNamesHidden(withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), texts), texts);
+};
 
 /**
  * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known
@@ -710,5 +716,5 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
     : (() => {
       const texts = outgoingFreeTexts(definition, matter, instruction);
       const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
-      return withHindiTitleHidden(base, texts);
+      return withRoleNamesHidden(withHindiTitleHidden(base, texts), texts);
     })();
