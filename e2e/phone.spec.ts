@@ -18,6 +18,45 @@ import {
   addParty, BARE_FACTS, docMeta, fakeWorld, NAME_A, NAME_B, expectNoHorizontalScroll, openNewDraft, openStep, openTab,
   PASSAGE, selectInJudgment, showDrafts, signIn,
 } from './fixtures/flow';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+
+/** A two-page PDF: the first page holds readable text, the second page is blank. */
+const partlyBlankPdf = async (): Promise<Buffer> => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage([595.28, 841.89]).drawText(
+    'Zorvan Quillfeather filed this invented order on the first page.', { x: 50, y: 700, size: 12, font });
+  doc.addPage([595.28, 841.89]);
+  return Buffer.from(await doc.save());
+};
+
+test('360 px: the import notice for pages with no readable text fits, before Keep imported text', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented no text pages writ');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Upload the order' }).click(),
+  ]);
+  await chooser.setFiles({ name: 'invented-order.pdf', mimeType: 'application/pdf', buffer: await partlyBlankPdf() });
+  const notice = page.getByText('Page 2 had no readable text. Type or paste it.');
+  await expect(notice).toBeVisible();
+  const keep = page.getByRole('button', { name: 'Keep imported text' });
+  await expect(keep).toBeVisible();
+  const geometry = await page.evaluate<string>(`(() => {
+    const el = document.querySelector('.import-panel__no-text');
+    if (el === null) return '{"missing":true}';
+    const box = el.getBoundingClientRect();
+    return JSON.stringify({ left: box.left, right: box.right, width: window.innerWidth });
+  })()`);
+  const g = JSON.parse(geometry) as { left: number; right: number; width: number };
+  expect(g.left).toBeGreaterThanOrEqual(0);
+  expect(g.right).toBeLessThanOrEqual(g.width);
+  await expectNoHorizontalScroll(page, 360, 'Import notice 360');
+});
 
 const SIZES = [
   { width: 360, height: 740, label: '360x740' },

@@ -43,6 +43,25 @@ describe('the import box reads a PDF with readDocumentFile', () => {
     expect(out.annexure).toEqual({ description: 'PDF attachment', scanned: false })
   })
 
+  it('names the pages with no readable text, in page order, beside the text it read', async () => {
+    const SECOND = 'Another long invented order line that passes the readable text count.'
+    const out = await readImportText(input(pdfBytes, 'order.pdf', 'application/pdf'),
+      deps([[line(LINE, 700)], [], [line(SECOND, 690)], []]))
+    expect(out.kind).toBe('pdf')
+    expect(out.messageKey).toBe('imported')
+    expect(out.noTextPages).toEqual([2, 4])
+    expect(out.text).toContain(LINE)
+    expect(out.text).toContain(SECOND)
+    expect(out.text).not.toContain('\n\n\n\n')
+  })
+
+  it('leaves the field off when every page gave text', async () => {
+    const out = await readImportText(input(pdfBytes, 'order.pdf', 'application/pdf'),
+      deps([[line(LINE, 700)]]))
+    expect(out.messageKey).toBe('imported')
+    expect('noTextPages' in out).toBe(false)
+  })
+
   it('a scanned PDF says it gave no text, is still an annexure, and offers nothing invented', async () => {
     const out = await readImportText(input(pdfBytes, 'scan.pdf', 'application/pdf'), deps([[]]))
     expect(out).toEqual({ kind: 'pdf', text: '', paragraphCount: 0,
