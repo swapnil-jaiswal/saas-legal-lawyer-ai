@@ -12,6 +12,8 @@ const NO_REGISTER = 'No party name is in the register yet, so no request can be 
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
 const LEFT_OUT = 'A fact or date was left out because it named a person who is not in your list of parties. Is everyone in the order listed as a party?';
 const CUT_OFF = 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?';
+// A cut-off answer with no readable output: told in the same words the cut-off fault shows, never as a bad answer.
+const CUT_OFF_FAILED = 'The answer stopped before its end, so no facts or dates were read. Try again, or paste a shorter order.';
 const INVALID_OUTPUT = 'The model answer is not an extraction this app can read';
 
 /** A refusal before or during the call. The matter is never touched on this path. */
@@ -198,10 +200,18 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   if (deps.signal?.aborted) return failed('network', '', false);
   if (!answer.ok) return failed(answer.code, answer.message, answer.retryable);
 
+  // L4: the reply must belong to this very request and task before any of its marks are read, so a cut-off answer
+  // meant for another request is refused as a wrong answer, never shown as this request's cut-off.
   if (!answersThis(body.body.json, answer.data)) return failed('invalid_output', INVALID_OUTPUT, false);
 
+  // The cut-off mark is read next: a cut-off reply may carry no output at all, and that must still be told as cut
+  // off, not as an answer this app cannot read.
+  if (answer.data.truncated && answer.data.output === null) return failed('invalid_output', CUT_OFF_FAILED, false);
+
   const parsed = core.parseExtractOutput(answer.data.output);
-  if (parsed === null) return failed('invalid_output', INVALID_OUTPUT, false);
+  if (parsed === null) {
+    return failed('invalid_output', answer.data.truncated ? CUT_OFF_FAILED : INVALID_OUTPUT, false);
+  }
 
   // A placeholder of no party here stands for nobody, so what carries it is left out and asked about.
   const known = new Set(map.entries.map((entry) => entry.token));

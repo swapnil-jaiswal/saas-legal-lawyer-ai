@@ -97,6 +97,34 @@ describe('RelayFaultNotice', () => {
   })
 })
 
+describe('RelayFaultNotice: a paused service', () => {
+  it('reads the pause words on drafting, reading and Indian Kanoon, with no Try again button, in English and Hindi', () => {
+    const routes = ['model', 'reading', 'ik'] as const;
+    for (const route of routes) {
+      const onTryAgain = vi.fn();
+      const { unmount } = render(<RelayFaultNotice fault={relayFault(route, 'service_paused')} onTryAgain={onTryAgain} />);
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent(
+        'This service is paused for now by the person who runs the app, so this call was not made.');
+      expect(notice).not.toHaveTextContent('Something went wrong on the app side');
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      unmount();
+    }
+    for (const route of routes) {
+      const onTryAgain = vi.fn();
+      const { unmount } = renderHindi(
+        <RelayFaultNotice fault={relayFault(route, 'service_paused')} onTryAgain={onTryAgain} />);
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent('ऐप चलाने वाले ने यह सेवा अभी रोकी हुई है, इसलिए यह कॉल नहीं हुई।');
+      expect(notice).toHaveTextContent('बाद में दोबारा कोशिश करें, जब यह फिर चालू हो।');
+      expect(notice).not.toHaveTextContent('ऐप की ओर से कुछ गड़बड़ हुई');
+      expect(englishLeft(notice)).toEqual([]);
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
 describe('RelayFaultNotice: a section cut at the output limit', () => {
   it('says the answer was too long and cut off, advises a shorter section, and offers Try again', async () => {
     const onTryAgain = vi.fn();

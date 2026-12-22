@@ -69,6 +69,14 @@ export const relayFaultWords: UiCatalogue = {
     en: 'If it happens again, tell the person who runs the app what you were doing.',
     hi: 'अगर यह दोबारा हो तो ऐप चलाने वाले को बताएँ कि आप क्या कर रहे थे।',
   },
+  'relay_fault.shared.paused.happened': {
+    en: 'This service is paused for now by the person who runs the app, so this call was not made.',
+    hi: 'ऐप चलाने वाले ने यह सेवा अभी रोकी हुई है, इसलिए यह कॉल नहीं हुई।',
+  },
+  'relay_fault.shared.paused.now': {
+    en: 'Try again later, once it is running again.',
+    hi: 'बाद में दोबारा कोशिश करें, जब यह फिर चालू हो।',
+  },
 
   // Drafting: the monthly drafts, the spending limit, the setup, the length and an answer that could not be used.
   'relay_fault.model.allowance.happened': {
@@ -118,6 +126,15 @@ export const relayFaultWords: UiCatalogue = {
   'relay_fault.model.cut_off.now': {
     en: 'Press Try again and send a shorter section.',
     hi: '"फिर कोशिश करें" दबाएँ और छोटा भाग भेजें।',
+  },
+  // A facts reading has no section to shorten: its cut-off says what to do with the order itself.
+  'relay_fault.model.cut_off_facts.happened': {
+    en: 'The answer was cut off before it finished, so no facts or dates were read.',
+    hi: 'जवाब पूरा होने से पहले काट दिया गया, इसलिए कोई तथ्य या तारीखें नहीं पढ़ी गईं।',
+  },
+  'relay_fault.model.cut_off_facts.now': {
+    en: 'Press Try again, or paste a shorter order.',
+    hi: '"फिर कोशिश करें" दबाएँ, या छोटा आदेश चिपकाएँ।',
   },
 
   // Reading a document: its own allowance and its own units.

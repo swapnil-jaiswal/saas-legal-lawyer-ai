@@ -105,9 +105,12 @@ describe('useReading cost notice', () => {
     await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
     expect(relay.estimateCalls()).toHaveLength(1)
     expect(relay.readingCalls()).toHaveLength(0)
-    const request = JSON.parse(relay.estimateCalls()[0]?.body ?? '{}') as { pages: number; purpose: string }
+    const request = JSON.parse(relay.estimateCalls()[0]?.body ?? '{}') as
+      { pages: number; purpose: string; plannedParts?: number; totalBytes?: number }
     expect(relay.estimateCalls()[0]?.url).toContain('/v1/reading/estimate')
-    expect(request).toEqual({ pages: 51, purpose: 'summary' })
+    // M3: the client sends the part count and total bytes it planned (this ASCII doc is one short part).
+    const totalBytes = docOf(51).pages.reduce((sum, page) => sum + page.text.length, 0)
+    expect(request).toEqual({ pages: 51, purpose: 'summary', plannedParts: 1, totalBytes })
     expect(h.result.current.reading.costNotice).toMatchObject({
       pages: 51, estimateMicroUsd: 2_500_000, leftMicroUsd: 9_000_000, fileName: 'long-document.pdf',
     })
@@ -587,7 +590,7 @@ describe('useReading stopped-reading and cost review cases', () => {
   })
 
   it('every page of the document counts, also one that could not be read, so 51 pages ask the cost question', async () => {
-    const estimateBodies: { pages: number; purpose: string }[] = []
+    const estimateBodies: { pages: number; purpose: string; plannedParts?: number; totalBytes?: number }[] = []
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/v1/me')) return json(me)
@@ -608,7 +611,9 @@ describe('useReading stopped-reading and cost review cases', () => {
         text: i === 7 ? '' : `Page ${i + 1}. ${LONG_SENTENCE}` })) }
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
-    expect(estimateBodies).toEqual([{ pages: 51, purpose: 'summary' }])
+    // M3: the planned part count and total bytes of the pages that can be sent go with the estimate request.
+    const totalBytes = doc.pages.reduce((sum, page) => sum + page.text.length, 0)
+    expect(estimateBodies).toEqual([{ pages: 51, purpose: 'summary', plannedParts: 1, totalBytes }])
     expect(h.result.current.reading.costNotice?.pages).toBe(51)
   })
 

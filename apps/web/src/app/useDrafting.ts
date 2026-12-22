@@ -58,6 +58,9 @@ const SECTION_FAILED = 'workspace.msg.section_failed';
 const CUT_OFF_MESSAGE = /stopped before its end|was cut off/i;
 const sectionFaultCode = (code: string, message: string): string =>
   code === 'invalid_output' && CUT_OFF_MESSAGE.test(message) ? 'truncated' : code;
+// M4: a facts reading cut at the output limit has no section to shorten, so it has its own cut-off words.
+const factsFaultCode = (code: string, message: string): string =>
+  code === 'invalid_output' && CUT_OFF_MESSAGE.test(message) ? 'extract_cut_off' : code;
 // The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
 const BASIS_MISSING = 'workspace.msg.basis_missing';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
@@ -837,8 +840,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         setStatusTab('entry');
       }
     } else {
-      // N5: a refused extraction is told from its code, in the advocate's words.
-      if (!stopped()) setFault(relayFault('model', result.code));
+      // N5: a refused extraction is told from its code, in the advocate's words. A cut-off answer is told in the
+      // facts cut-off words, not as a general bad answer.
+      if (!stopped()) setFault(relayFault('model', factsFaultCode(result.code, result.message)));
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus]);
 
