@@ -891,6 +891,21 @@ export const PAGES: readonly PageSpec[] = [
       'The rule is off now: counts from now on are only a trial.',
     ],
   },
+  {
+    file: '34-case-register.md',
+    subject: 'the case register',
+    mustSay: ['behind a switch', 'Nothing enters the register by itself', 'does not write a summary'],
+    mustQuote: [
+      'Add to a case',
+      'Start a new case',
+      'Add to case register',
+      'Our fact',
+      'Use the new words',
+      "Keep this paper's words",
+      'Take out of this case',
+      'Delete this case',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -900,7 +915,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(33);
+    expect(PAGES).toHaveLength(34);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
