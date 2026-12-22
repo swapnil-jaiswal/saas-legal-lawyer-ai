@@ -21,6 +21,8 @@ const show = (w: ReturnType<typeof world>) => {
 const make = (over: Parameters<typeof caseRecordOf>[0] = {}) => world({ records: [caseRecordOf({ entries: [e1], ...over })],
   drafts: [inCase('d1'), inCase('d2')], matter: linkPaper(matterOf(), 'd1', 'd1') });
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+// The papers above have a Save of their own for their purpose line.
+const save = () => fireEvent.click(within(screen.getByLabelText('Words').closest('form')!).getByRole('button', { name: 'Save' }));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 it('shows the papers and the entries of the case', () => {
@@ -34,12 +36,12 @@ it('a typed entry is stored with the names ticked, and a refusal of the rules sh
   const { again } = show(w);
   press('New entry');
   type('Words', 'The lease ended.');
-  press('Save');
+  save();
   expect(await screen.findByText('Choose a standing.')).toBeTruthy();
   expect((screen.getByLabelText('Words') as HTMLTextAreaElement).value).toBe('The lease ended.');
   fireEvent.change(screen.getByLabelText('Standing'), { target: { value: 'ours' } });
   type('Source document', 'Lease deed');
-  press('Save');
+  save();
   await waitFor(() => expect(w.rows.get('d1')!.entries).toHaveLength(2));
   await waitFor(() => expect(screen.queryByLabelText('Words')).toBeNull());
   again();
@@ -53,7 +55,7 @@ it('Change this entry opens on the present words and adds a version with its rea
   type('Words', 'The shop was sealed twice.');
   if ((screen.getByLabelText('Source document') as HTMLInputElement).value === '') type('Source document', 'Notice');
   fireEvent.change(screen.getByLabelText('Reason for the change'), { target: { value: 'corrected' } });
-  press('Save');
+  save();
   await waitFor(() => expect(w.rows.get('d1')!.entries[0]!.versions).toHaveLength(2));
   expect(entryState(w.rows.get('d1')!.entries[0]!)).toMatchObject({ kind: 'usable', version: { reason: 'corrected', after: ['v1'] } });
 });
@@ -85,7 +87,7 @@ it('settles a conflict by picking one side, and by typing other words', async ()
   fireEvent.change(screen.getByLabelText('Standing'), { target: { value: 'ours' } });
   type('Source document', 'Notice');
   fireEvent.change(screen.getByLabelText('Reason for the change'), { target: { value: 'corrected' } });
-  press('Save');
+  save();
   await waitFor(() => expect(entryState(typed.rows.get('d1')!.entries[0]!)).toMatchObject({ kind: 'usable', version: { content: { text: 'Third words.' } } }));
 });
 it('Cancel of the form goes through the guard, and typed words outlive a new record from a sync', () => {

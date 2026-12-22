@@ -91,7 +91,7 @@ it('an order picked as the impugned order replaces the held one, which is shown 
   const matter = inCase([], { impugnedOrder: { text: 'Held order words.', date: null, authority: 'Invented Office', reference: '' } });
   const w = world({ records: [caseRecordOf({ entries: [entryOf('e1', versionOf('v1', { content: orderOf('New order words.') }))] })], matter });
   show(w);
-  expect(screen.getByText(/Held order words\./)).toBeTruthy();
+  expect(screen.getByText(/already has an order.*Held order words\./)).toBeTruthy();
   fireEvent.click(screen.getAllByRole('radio')[0]!);
   press('Put these into this paper');
   await waitFor(() => expect(w.matter.impugnedOrder?.text).toBe('New order words.'));

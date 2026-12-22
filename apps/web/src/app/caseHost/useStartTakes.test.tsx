@@ -48,7 +48,7 @@ it('reads the register again at Create: a changed entry answers null, says so an
   fireEvent.click(screen.getByRole('checkbox', { name: /The shop was sealed/ }));
   w.rows.set('d1', caseRecordOf({ entries: [entryOf('e1', v1, versionOf('v2', { content: factOf('The shop was sealed twice.'), reason: 'corrected', after: ['v1'] }))] }));
   expect(await apply()).toBeNull();
-  expect(screen.getByRole('alert').textContent).toMatch(/has changed/);
+  expect(latest.error).toMatch(/has changed/);
   expect(w.reload).toHaveBeenCalled();
   again();
   expect((screen.getByRole('checkbox', { name: /The shop was sealed twice/ }) as HTMLInputElement).checked).toBe(false);
