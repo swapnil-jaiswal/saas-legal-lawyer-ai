@@ -181,7 +181,9 @@ describe('a new paper from an earlier case: backup, restore and sync', () => {
     await restoreInto(opened.drafts, restored.store);
     expect(source).toEqual(before);
     expect(rows.get(SOURCE_ID)).toEqual(before);
-    expect(restored.rows.get(SOURCE_ID)).toEqual(before);
+    // A draft brought back where the device had none carries the local-only restore mark (bug 21); every other
+    // field is the file's own.
+    expect(restored.rows.get(SOURCE_ID)).toEqual({ ...before, meta: { ...before.meta, restoredAt: NOW } });
 
     const { drive, files } = fakeDrive([]);
     await syncDrafts(store, drive, mergeDrafts, () => NOW, () => 'copy-1');

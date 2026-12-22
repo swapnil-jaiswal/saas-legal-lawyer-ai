@@ -230,7 +230,10 @@ describe('an extra body key (caseLink) through backup, sync and an older build\'
 
     const restored = fakeStore([]);
     await restoreInto(exported, restored.store);
-    expect(JSON.stringify(restored.rows.get(SOURCE_ID))).toBe(before);
+    // A draft brought back where the device had none carries the local-only restore mark (bug 21); every other
+    // field is byte-identical to the source record.
+    expect(JSON.stringify(restored.rows.get(SOURCE_ID)))
+      .toBe(JSON.stringify({ ...source, meta: { ...source.meta, restoredAt: NOW } }));
     expect(JSON.stringify(source)).toBe(before);
 
     const { drive, files } = fakeDrive([]);
