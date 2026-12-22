@@ -1319,7 +1319,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const importBackup = useCallback(
     async (file: File, password: string): Promise<{
-      imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[];
+      imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[];
     }> => {
       if (account === null) throw new Error('No account is open');
       const store = account.store;
@@ -1358,6 +1358,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         failed: isOpen(store) ? outcome.failed : 0,
         ...(outcome.defaultPaperTitles === undefined ? {} : { defaultPaperTitles: outcome.defaultPaperTitles }),
         ...(outcome.clearedDateTitles === undefined ? {} : { clearedDateTitles: outcome.clearedDateTitles }),
+        // Like the failure above, a removal is named only while its own account is still open.
+        ...(isOpen(store) && outcome.removedTitles !== undefined ? { removedTitles: outcome.removedTitles } : {}),
       };
     },
     [account, isOpen, now, newId, reload],

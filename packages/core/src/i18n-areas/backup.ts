@@ -85,6 +85,16 @@ export const backupWords: UiCatalogue = {
     en: 'The saved date in {titles} was not a real date, so it was cleared. You can set the date again on the Dates form.',
     hi: '{titles} की सहेजी गई तारीख असली तारीख नहीं थी, इसलिए उसे हटा दिया गया। आप तारीखें फ़ॉर्म पर तारीख फिर से भर सकते हैं।',
   },
+  // A live draft on this device that the backup deletes later. The sentence names each one it removed; {count} and
+  // {titles} are filled in by the panel.
+  'backup.removed_one': {
+    en: '{count} draft was removed because the backup holds a later deletion of it: {titles}.',
+    hi: '{count} मसौदा हटा दिया गया, क्योंकि बैकअप में उसका बाद का हटाया जाना दर्ज है: {titles}।',
+  },
+  'backup.removed_many': {
+    en: '{count} drafts were removed because the backup holds later deletions of them: {titles}.',
+    hi: '{count} मसौदे हटा दिए गए, क्योंकि बैकअप में उनका बाद का हटाया जाना दर्ज है: {titles}।',
+  },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',

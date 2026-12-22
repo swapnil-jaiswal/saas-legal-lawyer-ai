@@ -25,6 +25,8 @@ export interface RestoreOutcome {
   defaultPaperTitles?: string[];
   /** Titles of the drafts whose dueDate or nextDate was cleared because the file held no real date there. */
   clearedDateTitles?: string[];
+  /** Titles of the live drafts on this device that a later deletion in the backup removed. One entry per draft. */
+  removedTitles?: string[];
 }
 
 export interface RestoreDeps {
@@ -63,6 +65,8 @@ interface OneDraft {
   defaultedPaper: boolean;
   /** The draft came in with a bad date that was cleared on the way in. */
   clearedDate: boolean;
+  /** The written record deletes a draft that was live on this device when it was read. */
+  removedTitle?: string;
 }
 
 // A copy of a draft with the A4 default, used only when neither the backup nor the device has a size.
@@ -162,7 +166,11 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
     if (!d.isCurrent()) return giveUp();
     // A tombstone is written so the deletion carries over, but nothing on screen shows it: it is not counted as
     // imported and the A4 note names only drafts the advocate can see.
-    if (written) return done(record.meta.deleted ? 0 : 1, defaultedPaper);
+    // A deletion that replaces a live draft on screen is reported by its title, so the advocate knows it went away.
+    if (written) {
+      const removedTitle = record.meta.deleted && local !== null && !local.meta.deleted ? local.meta.title : undefined;
+      return { ...done(record.meta.deleted ? 0 : 1, defaultedPaper), removedTitle };
+    }
     // Another tab saved first: read the draft again and merge onto that copy.
   }
 
@@ -185,6 +193,7 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
   const restoreAt = d.now();
   const defaultPaperTitles: string[] = [];
   const clearedDateTitles: string[] = [];
+  const removedTitles: string[] = [];
   for (const remote of records) {
     if (!d.isCurrent()) break;
     const one = await restoreOne(remote, restoreAt, d);
@@ -197,9 +206,12 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
     if (one.clearedDate && !clearedDateTitles.includes(remote.meta.title)) {
       clearedDateTitles.push(remote.meta.title);
     }
+    // Two drafts with the same title are two removals, so this list is not de-duplicated.
+    if (one.removedTitle !== undefined) removedTitles.push(one.removedTitle);
   }
   if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
   if (clearedDateTitles.length > 0) outcome.clearedDateTitles = clearedDateTitles;
+  if (removedTitles.length > 0) outcome.removedTitles = removedTitles;
 
   return outcome;
 };

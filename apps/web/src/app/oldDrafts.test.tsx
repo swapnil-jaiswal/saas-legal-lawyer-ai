@@ -608,7 +608,8 @@ describe('restoring an old draft record with no paper size', () => {
 
     const { outcome } = await restoreFrom([gone], store);
 
-    expect(outcome.imported).toBe(1);
+    // A tombstone is written but not counted as imported, since nothing on screen shows it.
+    expect(outcome.imported).toBe(0);
     const stored = await store.get('old-petition');
     expect(stored?.meta.paperSize).toBe('A4');
     expect(stored?.meta.deleted).toBe(true);
