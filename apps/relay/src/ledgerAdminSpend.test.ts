@@ -2,6 +2,7 @@
 // Real ledgerPeriod / ledgerSpendBy readers (the stand-ins of 3a are gone).
 import { describe, expect, it } from 'vitest'
 import type { AdminSpendResponse, PeriodRecord, PeriodPlan } from '@arzi/core/period'
+import { parseAdminSpendResponse } from '@arzi/core/limits'
 import { daysSince } from '@arzi/core/periodFigures'
 import type { AdminSessionClaim, AdvocateRef } from './signaturesAdmin'
 import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
@@ -203,6 +204,23 @@ describe('readSpend', () => {
     expect(out.byAdvocate[0]!.microUsd).toBe(7_000_000)
     expect(out.periods[0]!.period?.settledMicroUsd).toBe(5_000_000)
     expect(out.periods[0]!.outsideMicroUsd).toBe(2_000_000)
+  })
+
+  it('a draftsPer value above Number.MAX_SAFE_INTEGER becomes the no-figure shape and the answer still parses', () => {
+    // Decision: parseDraftsPer refuses a value above Number.MAX_SAFE_INTEGER and that refusal blanks the whole
+    // Spending answer, so one damaged record (400,000,000 drafts, 1 micro-USD settled = 1e16) shows no figure for
+    // that entry only and every other advocate's line and the answer itself stay intact.
+    const values = seed()
+    values.set('period:sub-1', periodOf({ drafts: 400_000_000, settledMicroUsd: 1, papers: { petition: { calls: 1, microUsd: 1, drafts: 400_000_000 } } }))
+    values.set('period:sub-2', periodOf({ drafts: 6, settledMicroUsd: 1_000_000, papers: { petition: { calls: 2, microUsd: 1_000_000, drafts: 6 } } }))
+    const out = readSpend(values, { month: MONTH, advocates: ADVOCATES, nowMs: NOW })
+    expect(out.periods[0]!.draftsPer25).toEqual({ tooEarly: true, drafts: 400_000_000 })
+    expect(out.periods[1]!.draftsPer25).toEqual({ tooEarly: false, drafts: 6, value: 150 })
+    const parsed = parseAdminSpendResponse(out)
+    expect(parsed).not.toBeNull()
+    expect(parsed!.periods.map((entry) => entry.email)).toEqual([A1, A2, NEW])
+    expect(parsed!.periods[0]!.draftsPer25).toEqual({ tooEarly: true, drafts: 400_000_000 })
+    expect(parsed!.periods[1]!.draftsPer25).toEqual({ tooEarly: false, drafts: 6, value: 150 })
   })
 
   it('nothing stored: zeros, null fromMs and empty lists (never a throw)', () => {

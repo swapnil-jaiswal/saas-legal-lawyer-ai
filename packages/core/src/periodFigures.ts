@@ -17,11 +17,15 @@ export const averageCostPerDraft = (r: PeriodRecord): number | null => {
 }
 
 /** How many drafts `microUsd` buys at this period's rate: drafts / settled money x microUsd, one decimal. Based on
- *  r.drafts; fewer than 5 drafts (or no settled money) is too early. */
+ *  r.drafts; fewer than 5 drafts (or no settled money) is too early. A computed value that is not finite, is
+ *  negative or is above Number.MAX_SAFE_INTEGER (the Spending parser's bound, limits.ts parseDraftsPer) is shown as
+ *  no figure for this entry only, so one damaged record never blanks the whole Spending answer. */
 export const draftsPer = (r: PeriodRecord, microUsd: number): DraftsPer => {
   const drafts = r.drafts
   if (drafts < DRAFTS_PER_MIN_BASIS || r.settledMicroUsd <= 0) return { tooEarly: true, drafts }
-  return { tooEarly: false, drafts, value: Math.round((drafts / r.settledMicroUsd) * microUsd * 10) / 10 }
+  const value = Math.round((drafts / r.settledMicroUsd) * microUsd * 10) / 10
+  if (!Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return { tooEarly: true, drafts }
+  return { tooEarly: false, drafts, value }
 }
 
 const istDayIndex = (ms: number): number => Math.floor((ms + INDIA_OFFSET_MS) / DAY_MS)
