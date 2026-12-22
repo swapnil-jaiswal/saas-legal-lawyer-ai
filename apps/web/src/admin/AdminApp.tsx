@@ -189,37 +189,47 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   }, [onSignOut]);
 
   // Each overview read has a sequence number; an answer older than the newest applied one is ignored, so two
-  // Refreshes answered out of order always leave the newer answer on screen.
+  // Refreshes answered out of order always leave the newer answer on screen. A failed answer does not count as
+  // applied: an older good answer may still arrive if nothing newer was applied.
   const loadSeq = useRef(0);
   const loadAppliedSeq = useRef(0);
+  const overviewRef = useRef<AdminOverviewResponse | null>(null);
+  // The newest Refresh whose duty to clear older kept ids is still owed. A later-sent read that succeeds settles it
+  // even if the Refresh itself was overtaken and ignored.
+  const pendingRefreshRef = useRef<{ seq: number; mark: number } | null>(null);
 
   const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
     loadSeq.current += 1;
     const seq = loadSeq.current;
     // Captured when the Refresh is sent: only ids kept before this moment are dropped when its answer is applied.
     const pendingMark = clearPending ? pending.mark() : null;
+    if (pendingMark !== null) pendingRefreshRef.current = { seq, mark: pendingMark };
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
     if (goneRef.current) return null;
-    if (seq <= loadAppliedSeq.current) return null;
-    loadAppliedSeq.current = seq;
+    if (!answer.ok && answer.kind === 'gone') {
+      failClosed();
+      return null;
+    }
+    if (seq <= loadAppliedSeq.current) return overviewRef.current;
     if (answer.ok) {
+      loadAppliedSeq.current = seq;
+      overviewRef.current = answer.value;
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
       // Only Refresh also bumps reloadSeq, so a reload after a change (or a refusal's re-read) never wipes a
       // failure box and its Retry. A Refresh clears only the ids kept before it was sent: an id kept while it was
-      // on its way is newer than the Refresh and stays.
-      if (pendingMark !== null) {
-        pending.settleBefore(pendingMark);
+      // on its way is newer than the Refresh and stays. A newer read that succeeds also owes the Refresh's clear.
+      const refresh = pendingRefreshRef.current;
+      if (refresh !== null && seq >= refresh.seq) {
+        pending.settleBefore(refresh.mark);
+        pendingRefreshRef.current = null;
         setReloadSeq((n) => n + 1);
       }
       setOverview(answer.value);
+      setLoadError(null);
       setLoading(false);
       return answer.value;
-    }
-    if (answer.kind === 'gone') {
-      failClosed();
-      return null;
     }
     setLoading(false);
     setLoadError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
@@ -231,11 +241,14 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     void load();
   }, [load]);
 
+  const errorsSeq = useRef(0);
   const loadErrors = useCallback(async (): Promise<void> => {
     if (laterClient === undefined) return;
+    errorsSeq.current += 1;
+    const seq = errorsSeq.current;
     setErrorsError(null);
     const answer = await laterClient.errors();
-    if (goneRef.current) return;
+    if (seq !== errorsSeq.current || goneRef.current) return;
     if (answer.ok) {
       setErrorDays(answer.value.days);
       setAnnouncement(answer.value.announcement ?? null);
@@ -504,8 +517,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         };
       }
       id = fresh;
-      pending.keep(key, id);
     }
+    // Every send, including a Retry of a kept id, takes a fresh stamp so a Refresh sent earlier does not drop it.
+    pending.keep(key, id);
     const answer = await client.pause({ service, paused: value, idempotencyId: id });
     if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
@@ -552,8 +566,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         };
       }
       id = fresh;
-      pending.keep(key, id);
     }
+    pending.keep(key, id);
     setLimitBusy(true);
     const req: AdminSetLimitRequest = value !== null && aboveOwnerAmount && name === 'ik'
       ? { limit: name, value, aboveOwnerAmount: true, idempotencyId: id }
@@ -629,8 +643,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         };
       }
       id = fresh;
-      pending.keep(key, id);
     }
+    pending.keep(key, id);
     const answer = await laterClient.pauseAll({ paused: value, idempotencyId: id });
     if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
@@ -707,7 +721,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         {gone ? null : loading && overview === null ? (
           <p className="admin-quiet" role="status">Loading…</p>
         ) : null}
-        {loadError !== null && overview === null ? (
+        {loadError !== null ? (
           <div className="admin-failure" role="alert">
             <p className="admin-failure__text">{loadError}</p>
             <button type="button" className="admin-btn" onClick={() => { void load(); }}>Try again</button>
