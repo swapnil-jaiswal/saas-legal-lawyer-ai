@@ -30,6 +30,13 @@ const openDb = (name: string, onDropped: () => void): Promise<IDBPDatabase<Draft
 const isDroppedConnection = (err: unknown): boolean =>
   typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'InvalidStateError';
 
+/** An error a request or transaction raises when the connection it ran on has stopped working (iOS Safari UnknownError). */
+const isLostDuringRequest = (err: unknown): boolean => {
+  if (typeof err !== 'object' || err === null) return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'UnknownError' || name === 'InvalidStateError';
+};
+
 /** Same keys and the same count for each: order never matters. */
 const sameVersions = (a: Record<string, number>, b: Record<string, number>): boolean => {
   const keys = Object.keys(a);
@@ -81,22 +88,35 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
   // Starts one transaction and runs the call in it. When the browser has dropped the
   // connection, db.transaction throws before anything was read or written: then the
   // connection is reopened and the transaction started once more. Nothing is retried
-  // after the transaction has started, because a write may already have landed.
+  // after the transaction has started, because a write may already have landed; but if
+  // the connection failed during the call it is forgotten, so the next call reopens.
   const withTx = async <M extends 'readonly' | 'readwrite', T>(
     mode: M,
     body: (tx: IDBPTransaction<DraftDb, [typeof STORE_NAME], M>) => Promise<T>,
   ): Promise<T> => {
-    const first = connect();
-    const db = await first;
+    let conn = connect();
+    const firstDb = await conn;
     let tx: IDBPTransaction<DraftDb, [typeof STORE_NAME], M>;
     try {
-      tx = db.transaction(STORE_NAME, mode);
+      tx = firstDb.transaction(STORE_NAME, mode);
     } catch (err) {
       if (!isDroppedConnection(err)) throw err;
-      forget(first);
-      tx = (await connect()).transaction(STORE_NAME, mode);
+      forget(conn);
+      conn = connect();
+      const db = await conn;
+      try {
+        tx = db.transaction(STORE_NAME, mode);
+      } catch (err2) {
+        forget(conn);
+        throw err2;
+      }
     }
-    return body(tx);
+    try {
+      return await body(tx);
+    } catch (err) {
+      if (isLostDuringRequest(err)) forget(conn);
+      throw err;
+    }
   };
 
   // The first opening: its failure rejects this call, as before.

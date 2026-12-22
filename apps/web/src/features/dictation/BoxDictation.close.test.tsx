@@ -80,6 +80,9 @@ const dictateOnce = async (label: string, trigger: string): Promise<void> => {
 // The first render of the real workspace also compiles and warms up all of its code, which on a busy computer took most
 // of the first test's time. It is done once here, so each test spends its time on what it proves.
 beforeAll(async () => {
+  resetSpeech()
+  window.localStorage.clear()
+  window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
   mount({ onClose: () => undefined })
   await screen.findByRole('heading', { level: 1 })
   cleanup()

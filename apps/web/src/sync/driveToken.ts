@@ -44,6 +44,14 @@ interface GoogleNamespace {
 const NOT_GRANTED = (reason?: string): string => `Drive access was not granted${reason ? `: ${reason}` : ''}`;
 const CANCELLED = NOT_GRANTED('the request was cancelled');
 
+// Lets a caller that gave up waiting (a request timed out) cancel the request in the
+// shared source, so the next call starts a fresh one instead of joining the hung one.
+const pendingCancels = new WeakMap<Promise<string>, () => void>();
+
+export const cancelTokenRequest = (pending: Promise<string>): void => {
+  pendingCancels.get(pending)?.();
+};
+
 export const createDriveTokenSource: CreateDriveTokenSource = (d) => {
   const scope = d.scope ?? DRIVE_APPDATA_SCOPE;
   let cached: { token: string; expiresAtMs: number } | null = null;
@@ -109,6 +117,7 @@ export const createDriveTokenSource: CreateDriveTokenSource = (d) => {
     });
 
   const settled = (pending: Promise<string>) => () => {
+    pendingCancels.delete(pending);
     if (inFlight === pending) {
       inFlight = null;
       abortRequest = null;
@@ -122,6 +131,14 @@ export const createDriveTokenSource: CreateDriveTokenSource = (d) => {
     abortRequest = controller;
     const pending = request(controller.signal);
     inFlight = pending;
+    // A caller that stops waiting clears the shared request and aborts it, so the
+    // next call asks Google again instead of joining the hung request.
+    pendingCancels.set(pending, () => {
+      if (inFlight !== pending) return;
+      inFlight = null;
+      abortRequest = null;
+      controller.abort();
+    });
     // Clear the shared request either way, so the next call can try again.
     void pending.then(settled(pending), settled(pending));
     return pending;
