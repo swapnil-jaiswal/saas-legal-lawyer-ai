@@ -68,6 +68,15 @@ const withCaseError = (
   return { ...view.caseErrors, [id]: { ...current, [slot]: value } };
 };
 
+// One version for each account's case: a save bumps it and a read ignores an answer older than the version it began at.
+const caseVersionKey = (accountKey: string, id: string): string => JSON.stringify([accountKey, id]);
+const caseVersionOf = (versions: Map<string, number>, accountKey: string, id: string): number =>
+  versions.get(caseVersionKey(accountKey, id)) ?? 0;
+const bumpCaseVersion = (versions: Map<string, number>, accountKey: string, id: string): void => {
+  const key = caseVersionKey(accountKey, id);
+  versions.set(key, (versions.get(key) ?? 0) + 1);
+};
+
 interface SeenStamp {
   value: string;
   at: string;
@@ -200,6 +209,7 @@ export const useCaseRegister = (input: {
 
   const sessionRef = useRef<Session | null>(null);
   const sessionSeq = useRef(0);
+  const caseVersions = useRef(new Map<string, number>());
   const [view, setView] = useState<ViewState | null>(null);
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [openSeq, setOpenSeq] = useState(0);
@@ -296,11 +306,13 @@ export const useCaseRegister = (input: {
     let alive = true;
     const store = session.store;
     const end = track(session);
+    const version = caseVersionOf(caseVersions.current, session.key, caseId);
     void (async () => {
       try {
         const stored = await store.get(caseId);
         if (!alive || sessionRef.current !== session || !session.alive) return;
         if (caseIdRef.current !== caseId) return;
+        if (caseVersionOf(caseVersions.current, session.key, caseId) !== version) return;
         setView((prev) => {
           const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
           return {
@@ -313,6 +325,7 @@ export const useCaseRegister = (input: {
       } catch {
         if (!alive || sessionRef.current !== session || !session.alive) return;
         if (caseIdRef.current !== caseId) return;
+        if (caseVersionOf(caseVersions.current, session.key, caseId) !== version) return;
         setView((prev) => {
           const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
           return {
@@ -472,11 +485,13 @@ export const useCaseRegister = (input: {
     }
   }, [deps, accountKey, caseId, drafts]);
 
+  const renderedSession = sessionRef.current;
   const change = useCallback(async (next: (record: CaseRecord) => CaseRecord): Promise<boolean> => {
     if (deps === undefined) return false;
-    const session = sessionRef.current;
+    const session = renderedSession;
     // A callback kept from the account that was open before a switch writes nothing anywhere.
     if (session === null || !session.alive || session.key !== accountKey) return false;
+    if (sessionRef.current !== session) return false;
     const id = caseId;
     if (id === null) return false;
     const current = (): boolean =>
@@ -513,20 +528,27 @@ export const useCaseRegister = (input: {
         return false;
       }
       if (!wrote || stored === null || stored === undefined) return false;
-      if (current()) {
+      bumpCaseVersion(caseVersions.current, session.key, id);
+      const reopened = sessionRef.current;
+      const target = current()
+        ? session
+        : reopened !== null && reopened.alive && reopened.key === session.key
+          ? reopened
+          : null;
+      if (target !== null) {
         setView((prev) => {
-          const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseIdRef.current);
+          const base = prev !== null && prev.accountKey === target.key ? prev : viewFor(target.key, caseIdRef.current);
           const caseErrors = withCaseError(base, id, 'save', null);
           if (caseIdRef.current !== id) return { ...base, caseErrors };
           return { ...base, caseId: id, record: stored as CaseRecord, caseErrors };
         });
-        startRun(session);
+        startRun(target);
       }
       return true;
     } finally {
       end();
     }
-  }, [deps, accountKey, caseId, errorText, track, startRun]);
+  }, [deps, accountKey, caseId, errorText, track, startRun, renderedSession]);
 
   const off = deps === undefined || accountKey === null;
   const session = sessionRef.current;
