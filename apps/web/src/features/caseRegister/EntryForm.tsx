@@ -141,7 +141,8 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
     sent.current = snap;
     stored.current = JSON.stringify(present.current) === snap;
     if (alive.current) setSentJson(snap);
-    else if (stored.current) edits?.report(entryId, null);
+    // Also while the form still stands: the answer may close it in the same step, before the effect that takes it off.
+    if (stored.current) edits?.report(entryId, null);
   };
 
   // Sends the present words. Returns false: the guard's question stays open until the words are stored.

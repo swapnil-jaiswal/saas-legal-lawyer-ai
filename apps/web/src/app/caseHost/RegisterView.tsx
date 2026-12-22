@@ -44,7 +44,10 @@ const inForce = (record: CaseRecord, entryId: string): EntryInput | null => {
   return { content, standing, by, source };
 };
 
-export const RegisterView: FC<RegisterViewProps> = ({ host, paper, guard, onDeleted }) => {
+export const RegisterView: FC<RegisterViewProps & {
+  /** Told when an entry form opens and closes, so the panel keeps this view while words may stand in it. */
+  onForm?(open: boolean): void;
+}> = ({ host, paper, guard, onDeleted, onForm }) => {
   const [opened, setOpened] = useState<Opened | null>(null);
   const [problem, setProblem] = useState<EntryProblem | null>(null);
   const [conflictEntry, setConflictEntry] = useState<string | null>(null);
@@ -58,6 +61,11 @@ export const RegisterView: FC<RegisterViewProps> = ({ host, paper, guard, onDele
   const record = host.state.record;
   // A deleted case is an empty marker, so nothing of it is drawn or written.
   const caseRecord: CaseRecord | null = record !== null && record !== 'missing' && !record.deleted ? record : null;
+  // A form that is open stays with its words when the case is deleted on another device, or could not be read again. Its
+  // save is then refused and says so.
+  const lastRecord = useRef<CaseRecord | null>(null);
+  if (caseRecord !== null) lastRecord.current = caseRecord;
+  const formRecord = caseRecord ?? lastRecord.current;
   const conflict = conflictVersions(caseRecord, conflictEntry);
 
   // The conflict closes once the record no longer holds it, unless a form is open.
@@ -66,6 +74,12 @@ export const RegisterView: FC<RegisterViewProps> = ({ host, paper, guard, onDele
       setConflictEntry(null);
     }
   }, [caseRecord, conflictEntry, opened]);
+
+  const formOpen = opened !== null;
+  useEffect(() => {
+    onForm?.(formOpen);
+    return () => { onForm?.(false); };
+  }, [onForm, formOpen]);
 
   const once = (key: string, run: () => Promise<boolean>): Promise<boolean> => {
     const held = running.current.get(key);
@@ -92,6 +106,7 @@ export const RegisterView: FC<RegisterViewProps> = ({ host, paper, guard, onDele
   };
 
   const open = (target: Opened): void => {
+    setDeleting(false);
     setRefused(false);
     setProblem(null);
     setOpened(target);
@@ -186,21 +201,21 @@ export const RegisterView: FC<RegisterViewProps> = ({ host, paper, guard, onDele
         onOpenPaper={host.openPaper}
         onWritePaperState={onWritePaperState}
       />
-      {caseRecord === null ? null : (
+      {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}
+      {opened !== null && formRecord !== null ? (
+        <EntryForm
+          key={keyOf(opened)}
+          t={host.t}
+          kind={opened.mode === 'new' ? 'new' : 'version'}
+          initial={opened.mode === 'version' ? inForce(formRecord, opened.entryId) : null}
+          problem={problem}
+          namesIn={(texts) => namesToOffer(texts, formRecord.people)}
+          onSave={(input, reason, names) => save(opened, input, reason, names)}
+          onCancel={() => guard(() => { setOpened(null); setProblem(null); })}
+        />
+      ) : caseRecord === null ? null : (
         <>
-          {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}
-          {opened !== null ? (
-            <EntryForm
-              key={keyOf(opened)}
-              t={host.t}
-              kind={opened.mode === 'new' ? 'new' : 'version'}
-              initial={opened.mode === 'version' ? inForce(caseRecord, opened.entryId) : null}
-              problem={problem}
-              namesIn={(texts) => namesToOffer(texts, caseRecord.people)}
-              onSave={(input, reason, names) => save(opened, input, reason, names)}
-              onCancel={() => guard(() => { setOpened(null); setProblem(null); })}
-            />
-          ) : conflict !== null && conflictEntry !== null ? (
+          {conflict !== null && conflictEntry !== null ? (
             <EntryConflict
               t={host.t}
               versions={conflict}

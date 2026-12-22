@@ -1,11 +1,12 @@
 // "Add to case register": the confirmed items of the open paper that are not in the register yet. The register is
 // written first, and the paper gets its links only when the register stored the items.
+import { useRef } from 'react';
 import type { FC } from 'react';
 import { lookAlikesOf as lookAlikesIn } from '@arzi/core/caseLookAlike';
 import { offersFromPaper } from '@arzi/core/caseEntries';
 import { applyGiven, giveToRegister } from '@arzi/core/caseHostOps';
 import type { Given } from '@arzi/core/caseHostOps';
-import type { CaseEntry } from '@arzi/core/caseTypes';
+import type { CaseEntry, CaseRecord } from '@arzi/core/caseTypes';
 import type { PaperOffer } from '@arzi/core/caseEntries';
 import { AddToRegister } from '../../features/caseRegister/AddToRegister';
 import type { AddItem } from '../../contractCaseRegister';
@@ -13,8 +14,13 @@ import type { GiveViewProps } from './contract';
 import { stampFrom } from './contract';
 
 export const GiveView: FC<GiveViewProps> = ({ host, paper, guard, onClose }) => {
-  const record = host.state.record;
-  if (record === null || record === 'missing' || record.deleted) return null;
+  // The choices and typed words stay when the case is deleted on another device, or could not be read again. Their save
+  // is then refused and says so.
+  const lastRecord = useRef<CaseRecord | null>(null);
+  const held = host.state.record;
+  if (held !== null && held !== 'missing' && !held.deleted) lastRecord.current = held;
+  const record = lastRecord.current;
+  if (record === null) return null;
 
   const offers = offersFromPaper(paper.matter).filter((offer) => offer.link === null);
   const lookAlikesOf = (offer: PaperOffer): CaseEntry[] => {

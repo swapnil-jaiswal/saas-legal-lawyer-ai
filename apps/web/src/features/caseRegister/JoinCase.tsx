@@ -56,11 +56,10 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
     const typed = name.trim();
     if (typed === '') return false;
     return run(() => onStart(typed), () => {
-      // A start stored after the screen closed leaves no typed name to keep, unless the name was changed since.
-      if (!live.current) {
-        if (latestName.current === name) edits?.report(ID, null);
-        return;
-      }
+      // A stored start leaves no typed name to keep, unless the name was changed since. Said here also while the screen
+      // still stands: the start may close it in the same step, before the effect that would take the name off.
+      if (latestName.current === name) edits?.report(ID, null);
+      if (!live.current) return;
       setName((current) => (current === name ? '' : current));
     });
   };

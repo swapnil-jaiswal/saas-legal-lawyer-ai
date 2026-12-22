@@ -1338,13 +1338,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
       if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
+      else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored > 0) {
+        setRestoreNotice(t('case_register.restored', { count: restored.restored }));
+      }
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
         ...(outcome.defaultPaperTitles === undefined ? {} : { defaultPaperTitles: outcome.defaultPaperTitles }),
       };
     },
-    [account, isOpen, now, newId, reload, withCases],
+    [account, isOpen, now, newId, reload, withCases, t],
   );
 
   const askForPersistence = useCallback((): void => {

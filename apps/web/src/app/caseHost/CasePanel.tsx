@@ -28,6 +28,8 @@ export const CaseMenuButton: FC<{ host: CaseHost; onOpen(): void }> = ({ host, o
 export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; onOpen(): void; onClose(): void;
   guard(action: () => void): void }> = ({ host, paper, open, onOpen, onClose, guard }) => {
   const [giving, setGiving] = useState(false);
+  // An open entry form keeps its view, whatever a sync brings: a case deleted elsewhere must not take typed words along.
+  const [writing, setWriting] = useState(false);
   const register = useRef<HTMLDivElement | null>(null);
   const { t } = host;
   const { record, error } = host.state;
@@ -46,7 +48,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
       </p>
     );
   }
-  const joining = free(host) || record === 'missing';
+  const joining = !writing && (free(host) || record === 'missing');
   return (
     <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px' }}>
       <button type="button" className="btn-quiet" style={quiet} onClick={() => guard(() => { setGiving(false); onClose(); })}>
@@ -61,7 +63,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
             onJoined={() => { setGiving(true); }} onClose={onClose} />
         </>
       ) : giving ? (
-        <GiveView host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />
+        <GiveView key={paper.draftId} host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />
       ) : (
         <>
           {live === null || offersFromPaper(paper.matter).every((offer) => offer.link !== null) ? null : (
@@ -70,7 +72,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
           <PaperView host={host} paper={paper} guard={guard}
             onOpenRegister={() => { register.current?.scrollIntoView?.({ block: 'start' }); register.current?.focus(); }} />
           <div ref={register} tabIndex={-1}>
-            <RegisterView host={host} paper={paper} guard={guard} onDeleted={onClose} />
+            <RegisterView key={paper.draftId} host={host} paper={paper} guard={guard} onDeleted={onClose} onForm={setWriting} />
           </div>
         </>
       )}
