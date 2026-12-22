@@ -5,6 +5,7 @@
 
 .due-row__when {
   flex: 1 1 220px;
+  max-width: 100%;
 }
 
 .due-row__matter {

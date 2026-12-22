@@ -95,3 +95,64 @@
   box-shadow: none;
   background: transparent;
 }
+
+/* Print keeps the check and download page exactly as 1.16.0 had it. Round 2's screen styling lives in inline
+   styles in ExportPanel, ExportChecks and the annexure panels; a print keeps the old spacing, heading size and
+   plain layout note that the sheet printed before. */
+@media print {
+  /* ExportPanel's own cards sat 20 px apart in 1.16.0 at every width; the "Before filing" checklist card and the
+     notes fold (its own 12 px inline margin) are not among them. */
+  .export-pane > div > section.card:not(.fold):not([aria-labelledby$='-filing-heading']) {
+    margin-bottom: 20px !important;
+  }
+
+  /* The notes card's 16 px screen gap is 20 px on paper, as it was in 1.16.0. A child combinator on .export-pane so
+     the phone fold's inner notes card (never a direct child of the pane) keeps its 0 margin. */
+  .export-pane > section.card.notes-before-download {
+    margin-bottom: 20px !important;
+  }
+
+  /* The layout note stays a plain paragraph and button on paper: no callout frame, no alert icon, old words. */
+  .export-pane div.callout--warn {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .export-pane div.callout--warn > p:first-child {
+    display: block !important;
+    margin: 0 0 6px !important;
+    color: var(--ink) !important;
+    font-weight: 400 !important;
+  }
+
+  .export-pane div.callout--warn > p:first-child > span:first-child {
+    display: none !important;
+  }
+
+  .export-pane div.callout--warn > button.btn-quiet,
+  .annexure-warnings > h2.section-title + button.btn-quiet {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+
+  /* The annexure check heading was 15 px and its defects section stood 20 px down in 1.16.0. */
+  .annexure-check__check > .section-title,
+  .annexure-check__defects > .section-title {
+    font-size: 15px !important;
+  }
+
+  .annexure-check__defects {
+    margin-top: 20px !important;
+  }
+}
+
+@media print and (min-width: 1024px) {
+  /* The old direct-child paragraph took the card's 70ch measure; the wrapper hid that measure. */
+  .export-pane div.callout--warn > p:first-child {
+    max-width: 70ch !important;
+  }
+}

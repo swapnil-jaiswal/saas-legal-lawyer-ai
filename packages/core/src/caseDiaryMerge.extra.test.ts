@@ -176,17 +176,9 @@ describe('the merge leaves its inputs alone', () => {
   })
 })
 
-// Piece 1's reader is not built yet, so this names the case and turns on by itself when readDiary stops throwing.
-const readsDiary = (): boolean => {
-  try {
-    readDiary([entry()])
-    return true
-  } catch {
-    return false
-  }
-}
+// The round trip through piece 1's reader: a future break fails here instead of being skipped.
 
-describe.skipIf(!readsDiary())('the round trip through piece 1', () => {
+describe('the round trip through piece 1', () => {
   it('gives back exactly what the merge settled, nothing dropped', () => {
     const local = [entry({ id: 't1' }), entry({ id: 't3', updatedAt: T2, courtOrJudge: 'Court room 4' })]
     const remote = [entry({ id: 't2', removedAt: T2, updatedAt: T2 }), entry({ id: 't3', updatedAt: T3, toDo: 'File reply' })]

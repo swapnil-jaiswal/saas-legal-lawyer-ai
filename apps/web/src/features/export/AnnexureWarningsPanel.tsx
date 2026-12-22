@@ -132,12 +132,12 @@ const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 }
 
 const ruleNameStyle: CSSProperties = { ...panelStyle, flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }
 
-/** A button is 44 px high on a laptop and 48 px on a phone (--tap-min) whatever the words around it do; it never sets a colour of its own. */
+/** A button is 44 px high on a laptop and 48 px on a phone (--tap-target) whatever the words around it do; it never sets a colour of its own. */
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
-  minHeight: 'var(--tap-min, 44px)',
+  minHeight: 'var(--tap-target, 44px)',
   padding: '10px 16px',
   fontSize: 16,
 }
@@ -320,7 +320,7 @@ export const AnnexureWarningsPanel: FC<AnnexureWarningsPanelProps> = ({
   const rulesNameId = useId()
 
   return (
-    <section className="card" style={{ ...panelStyle, padding: 16 }}>
+    <section className="card annexure-warnings" style={{ ...panelStyle, padding: 16 }}>
       <h2 id={headingId} className="section-title" style={headingStyle}>{t(KEY.heading)}</h2>
       <button
         type="button"
