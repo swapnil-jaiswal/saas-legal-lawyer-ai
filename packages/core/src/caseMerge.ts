@@ -13,7 +13,8 @@ const canonicalJson = (value: unknown, sortLists: boolean): string => {
   }
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>
-    const keys = Object.keys(record).sort(compareText)
+    // An undefined value is not stored (asStored drops it), so it is not part of a record's text either.
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort(compareText)
     return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key], sortLists)}`).join(',')}}`
   }
   return JSON.stringify(value) ?? 'null'
@@ -76,7 +77,9 @@ const mergePapers = (a: readonly CasePaper[], b: readonly CasePaper[]): CasePape
   const groups = groupBy([...a, ...b], (paper) => paper.draftId)
   return [...groups.keys()].sort(compareText).map((draftId) => {
     const same = groups.get(draftId) ?? []
-    const purposes = same.map((paper) => paper.purpose).filter((purpose): purpose is Stamped<string> => purpose !== null)
+    // An undefined purpose is the contract's null: it names no purpose, and a stored paper keeps the null.
+    const purposes = same.map((paper) => paper.purpose)
+      .filter((purpose): purpose is Stamped<string> => purpose !== null && purpose !== undefined)
     return {
       draftId,
       title: latest(same.map((paper) => paper.title)),

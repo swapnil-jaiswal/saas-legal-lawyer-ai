@@ -127,7 +127,7 @@ export const readCaseRecord = (value: unknown): CaseRecord | null => {
     if (!isPlainObject(value)) return null
     if (!hasExactKeys(value, ['schemaVersion', 'id', 'name', 'people', 'entries', 'papers', 'deleted'])) return null
     if (value.schemaVersion !== 1) return null
-    if (!isString(value.id)) return null
+    if (!isString(value.id) || value.id.trim() === '') return null
     if (!isStampedString(value.name)) return null
     if (typeof value.deleted !== 'boolean') return null
     if (!Array.isArray(value.people) || !value.people.every(isPerson)) return null
