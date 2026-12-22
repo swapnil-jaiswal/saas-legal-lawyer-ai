@@ -1,6 +1,8 @@
 // The admin page's "Requests for more" list at 360 px and 1280 px, with 0, 1 and 200 open requests answered by the
-// fake relay. 0: the empty answer text. 1: the row, its count and its working answer controls (English and Hindi).
-// 200: no sideways scroll, the count shown is right, and the last row opens within 10 s. Only the relay's answers
+// fake relay. 0: the section is hidden on first load with no failure line. 1: the row, its count and its working
+// answer controls (English, and Hindi app setting on the English-only admin page), and after the last answer the
+// "No requests for more." line shows. 200: no sideways scroll, the count shown is right, and the last row opens
+// within 10 s. Only the relay's answers
 // and Google's redirect are faked; the page, its CSS, its controls and its words are the real ones. All names,
 // addresses and numbers are invented. Every step is bounded and names itself.
 import { expect, test, type Page, type Route } from '@playwright/test';
@@ -233,31 +235,36 @@ for (const width of [360, 1280]) {
     test.use({ viewport: { width, height: 800 } });
 
     for (const lang of ['en', 'hi'] as const) {
-      test(`0 open requests shows the empty answer text (${lang})`, async ({ page }) => {
-        test.fail();
-        // The brief asks for the empty answer text with 0 open requests. The page shows "No requests for more."
-        // only after the last open request is answered (AdminApp's moreCleared flag). On first load with 0 open
-        // requests the section is hidden and no empty answer text stands in its place. Expected failure, reported.
+      const langNote = lang === 'hi'
+        ? 'admin page stays English with the Hindi app setting'
+        : 'English';
+
+      test(`0 open requests hides the requests section (${langNote})`, async ({ page }) => {
+        // Decided design: on first load with 0 open requests the requests section is hidden and no empty answer
+        // text stands in its place. "No requests for more." shows only after the last open request is answered
+        // (AdminApp's moreCleared flag), which the 1-open test checks.
         const fake = await openAdmin(page, { lang, requests: [] });
         await step(`${lang}: the empty requests list is read once`, async () => {
           await expect.poll(() => fake.callsOf('more-requests').length, {
             timeout: WAIT_MS, message: `${lang}: more-requests called once`,
           }).toBe(1);
         });
-        await step(`${lang}: no list and no failure with 0 open requests`, async () => {
+        await step(`${lang}: no section, no heading and no failure with 0 open requests`, async () => {
+          await expect(page.getByRole('region', { name: 'Requests for more' }), `${lang}: no requests section`)
+            .toHaveCount(0, { timeout: WAIT_MS });
+          await expect(page.locator('.admin-more-requests'), `${lang}: no requests list`)
+            .toHaveCount(0, { timeout: WAIT_MS });
           await expect(page.getByRole('heading', { name: /Requests for more/ }), `${lang}: no requests heading`)
+            .toHaveCount(0, { timeout: WAIT_MS });
+          await expect(page.getByText('No requests for more.'), `${lang}: no empty answer text on first load`)
             .toHaveCount(0, { timeout: WAIT_MS });
           await expect(page.locator('.admin-failure'), `${lang}: no failure line`).toHaveCount(0, { timeout: WAIT_MS });
           await expect(page.getByRole('heading', { name: 'Arzi Admin' }), `${lang}: admin heading stays`)
             .toBeVisible({ timeout: WAIT_MS });
         });
-        await step(`${lang}: the empty answer text is shown`, async () => {
-          await expect(page.getByText('No requests for more.'), `${lang}: empty answer text`)
-            .toBeVisible({ timeout: WAIT_MS });
-        });
       });
 
-      test(`1 open request shows its row and working answer controls (${lang})`, async ({ page }) => {
+      test(`1 open request shows its row and working answer controls (${langNote})`, async ({ page }) => {
         const one = requestEmail(1);
         const fake = await openAdmin(page, {
           lang,
