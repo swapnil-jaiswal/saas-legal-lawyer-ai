@@ -131,11 +131,37 @@ async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
   return refs
 }
 
-/** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts). A missing
- *  binding, a failed list or a damaged record leaves the list shorter and never throws. */
-async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[]> {
+/** How long one worker isolate reuses the prompt records' output limits for the largest-call bound (largestCall.ts).
+ *  Sixty seconds: repeated admin spend reads within the window list and read no prompt record, they take the cached
+ *  limits instead. Prompt records are edited outside the relay, so a raise of maxOutputTokens cannot invalidate the
+ *  cache; 60 seconds is no longer than KV's own eventual-consistency delay for an edited record, so the cache adds
+ *  little staleness beyond what KV already has. The cache is module-level, one per isolate, and keyed by time alone. */
+export const PROMPT_OUTPUT_CACHE_MS = 60 * 1000
+
+/** The cached prompt output limits and the moment they were read, or null when nothing is cached. */
+let promptOutputCache: { atMs: number; limits: readonly number[] } | null = null
+
+/** Empties the prompt output-limits cache, so a test starts from no cached list. */
+export function resetPromptOutputTokensCacheForTests(): void {
+  promptOutputCache = null
+}
+
+/** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts), or null
+ *  when the read was incomplete (a failed list, a failed get or a get that returns null). An incomplete read must
+ *  not yield a shorter list, because that could show a largest-call figure that looks safe while the highest-limit
+ *  record was not read. A missing binding returns an empty list (no prompt limits). Never throws. The result is only
+ *  cached when complete, for PROMPT_OUTPUT_CACHE_MS (60 seconds); a list or get that failed (or returned null) is
+ *  not cached, so the next read looks again. A get that returns null counts as a failed get: the record vanished
+ *  between list and get, or KV was not yet consistent. A record whose JSON is damaged is a lasting state, so the
+ *  list stays complete and is cached. */
+async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[] | null> {
   if (prompts === undefined) return []
+  const nowMs = Date.now()
+  if (promptOutputCache !== null && nowMs - promptOutputCache.atMs < PROMPT_OUTPUT_CACHE_MS) {
+    return [...promptOutputCache.limits]
+  }
   const limits: number[] = []
+  let complete = true
   try {
     let cursor: string | undefined
     for (;;) {
@@ -147,23 +173,32 @@ async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<n
         try {
           raw = await prompts.get(key.name, 'text')
         } catch {
+          complete = false
           continue
         }
-        if (typeof raw !== 'string') continue
+        if (typeof raw !== 'string') {
+          // A null get: the record vanished between list and get, or KV was not yet consistent. Treated like a
+          // failed get, so the shorter list is not cached and the next read looks again.
+          complete = false
+          continue
+        }
         try {
           const record = JSON.parse(raw) as unknown
           const value = isRecord(record) ? record.maxOutputTokens : undefined
           if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) limits.push(value)
         } catch {
-          // Damaged prompt record: no output limit from it.
+          // Damaged prompt record: no output limit from it. The list is still complete.
         }
       }
       if (page.list_complete) break
       cursor = page.cursor
     }
   } catch {
-    // A failed list: the prompt output limits stay as far as they were read.
+    // A failed list: the prompt output limits stay as far as they were read, and this partial list is not cached.
+    complete = false
   }
+  if (!complete) return null
+  promptOutputCache = { atMs: nowMs, limits }
   return limits
 }
 
@@ -176,11 +211,14 @@ async function largestCallOf(env: Env): Promise<number | null> {
   } catch {
     prices = null
   }
+  const promptOutputTokens = await promptOutputTokensOf(env.ARZI_PROMPTS)
+  // An incomplete prompt read leaves the highest output limit unknown, so claim no figure rather than a low one.
+  if (promptOutputTokens === null) return null
   return largestCallMicroUsdOf({
     prices,
     config: parseModelConfig(env.MODEL_CONFIG_JSON),
     models: parseModelsConfig(env.MODELS_JSON),
-    promptOutputTokens: await promptOutputTokensOf(env.ARZI_PROMPTS),
+    promptOutputTokens,
   })
 }
 

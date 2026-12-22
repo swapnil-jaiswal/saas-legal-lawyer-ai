@@ -218,6 +218,9 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
   const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
   // The row button the drawer was opened from, so closing the drawer returns the focus there.
   const openerRef = useRef<HTMLElement | null>(null);
+  // When the row that opened the drawer is gone (Blocked now is on and the advocate was unblocked, say), closing the
+  // drawer sends the focus to the filter instead of leaving it on the page body.
+  const filterRef = useRef<HTMLInputElement>(null);
   const selected = selectedEmail === null ? null : rows.find((row) => row.email === selectedEmail) ?? null;
   const select = (email: string): void => {
     const active = document.activeElement;
@@ -229,6 +232,7 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
     openerRef.current = null;
     setSelectedEmail(null);
     if (opener !== null && opener.isConnected) opener.focus();
+    else filterRef.current?.focus();
   };
   return (
     <div className="admin-advocates-panel">
@@ -236,6 +240,7 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
         <label className="admin-field" htmlFor="admin-find-email">
           <span>Find by email or note</span>
           <input
+            ref={filterRef}
             id="admin-find-email"
             type="search"
             autoComplete="off"

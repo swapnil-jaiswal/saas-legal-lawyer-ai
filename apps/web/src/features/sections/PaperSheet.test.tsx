@@ -107,7 +107,7 @@ describe('PaperSheet', () => {
     expect(within(groundsSection).queryByRole('heading')).not.toBeInTheDocument();
     expect(groundsSection).toHaveStyle({ minHeight: '56px' });
     expect(within(groundsSection).getAllByRole('button')).toHaveLength(1);
-    expect((within(groundsSection).getByRole('button', { name: 'Draft Grounds' }) as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
+    expect((within(groundsSection).getByRole('button', { name: 'Draft Grounds' }) as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
     await userEvent.click(within(groundsSection).getByRole('button', { name: 'Draft Grounds' }));
     expect(props.onOpenSection).toHaveBeenCalledTimes(1);
     expect(props.onOpenSection).toHaveBeenCalledWith('grounds');
@@ -125,7 +125,7 @@ describe('PaperSheet', () => {
     const sheet = screen.getByRole('article', { name: 'Reading view' });
     const next = within(sheet).getByRole('button', { name: 'Draft the next section: Synopsis' });
     expect(next).toHaveClass('btn-primary');
-    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
+    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
     expect(sheet.querySelectorAll('.btn-primary')).toHaveLength(1);
     await userEvent.click(next);
     expect(props.onOpenSection).toHaveBeenCalledWith('synopsis');
@@ -153,7 +153,7 @@ describe('PaperSheet', () => {
     const groundsSection = screen.getByRole('region', { name: 'Grounds' });
     const approve = within(groundsSection).getByRole('button', { name: 'Approve Grounds' });
     expect(approve).toHaveClass('btn-primary');
-    expect(approve).toHaveStyle({ minHeight: '44px' });
+    expect((approve as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
     await userEvent.click(approve);
     expect(onApprove).toHaveBeenCalledWith('grounds');
     await userEvent.click(within(groundsSection).getByRole('button', { name: 'Change this section' }));
@@ -175,7 +175,7 @@ describe('PaperSheet', () => {
     setup({ catalogue: [spec('facts', 'petition', 'Facts', 'model'), ...catalogue.slice(1)], sections: { facts, grounds, synopsis }, onSetBasis });
     const factsSection = screen.getByRole('region', { name: 'Facts' });
     const select = within(factsSection).getByRole('combobox', { name: 'Basis of verification' });
-    expect(select).toHaveStyle({ minHeight: '44px' });
+    expect((select as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
     // Final design check, item 2: its label has its own line above the list, as every other field has.
     const basisLabel = within(factsSection).getByText('Basis of verification', { selector: 'label' });
     expect(basisLabel.style.flexBasis).toBe('100%');
@@ -210,7 +210,7 @@ describe('PaperSheet', () => {
     expect(within(section).getByText('No dates to include')).toBeInTheDocument();
     expect(within(section).queryByText('The app fills this in when the file is made.')).not.toBeInTheDocument();
     const add = within(section).getByRole('button', { name: 'Add dates' });
-    expect(add).toHaveStyle({ minHeight: '44px' });
+    expect((add as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
     await userEvent.click(add);
     expect(onAddDates).toHaveBeenCalledTimes(1);
   });
@@ -281,7 +281,7 @@ describe('PaperSheet', () => {
     const review = within(row as HTMLElement).getByRole('button', { name: 'Review Grounds' });
     const next = within(row as HTMLElement).getByRole('button', { name: 'Draft the next section: Synopsis' });
     expect(review).toHaveStyle({ minHeight: '48px' });
-    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
+    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
     // The two edges sit side by side: neither carries a margin that would pull them apart.
     expect(review).toHaveStyle({ margin: '0px' });
     expect(next).toHaveStyle({ margin: '0px' });

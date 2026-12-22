@@ -4,10 +4,15 @@
 // exact body stays behind a fold as a cross-check; a body that cannot be read shows only that fold, open.
 import { useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useT } from '../../i18n/language';
+import { useT, useUiLang } from '../../i18n/language';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { docAnswerScreenLine } from '@arzi/core/docAnswers';
+import type { ScreenLanguage } from '@arzi/core/docAnswers';
+import type { DocumentId } from '@arzi/core/matter';
 import { Fold } from '../../ui/Fold';
 import { readableNodes, tokenLabels } from '../matter/MaskPreview';
 import { sectionName } from '../questions/questionGroups';
+import { docTypeName } from '../doctype/docTypeName';
 import type { NamedParty } from '../matter/MaskPreview';
 
 export interface SentContentProps {
@@ -19,6 +24,11 @@ export interface SentContentProps {
    * say whose token is whose: it carries no hidden flag, no chosen role and no relatives.
    */
   parties?: readonly NamedParty[];
+  /**
+   * The workspace's document type, shown as a label only when the body itself names none (a petition or a stay
+   * sends no type). It is never read into the body, so the bytes sent stay the same.
+   */
+  docType?: string;
 }
 
 const partStyle: CSSProperties = { margin: '0 0 12px', minWidth: 0, maxWidth: '100%' };
@@ -60,6 +70,8 @@ interface OutgoingParts {
   groups: Group[];
   /** Text the body carries that has no heading of its own, so that nothing sent is left off the screen. */
   also: string[];
+  /** The workspace's document type when the body does not send it (a petition or a stay): shown, never as sent. */
+  typeNotSent: string | null;
 }
 
 // Keys whose values name a record, a task or a choice rather than carry words of the matter. They are shown only in
@@ -83,6 +95,7 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
 };
 
 const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
+  language: ScreenLanguage, docTypeLine: (id: string) => string, workspaceDocType = '',
 ): OutgoingParts | null => {
   let parsed: unknown;
   try {
@@ -106,6 +119,21 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   };
   const joined = (...parts: string[]): string => parts.filter((part) => part !== '').join(' — ');
 
+  const docType = textIn(parsed.docType);
+  // The document type is a value the body sends: it stays on the screen as a readable line under its label, and a
+  // type this build does not know keeps its raw id rather than being hidden.
+  const bodyNamesType = typeof parsed.docType === 'string' && docType !== '';
+  // A body that names no type (a petition or a stay) still shows a type, as a label only: the document the previewed
+  // section belongs to. A stay section drafted inside a writ petition belongs to the stay, not to the petition.
+  const previewedSection = textIn(parsed.sectionId);
+  const holdsSection = (id: string): boolean =>
+    definitionFor(id as DocumentId)?.sections.some((one) => one.key === previewedSection) ?? false;
+  const fallbackType = workspaceDocType !== '' && previewedSection !== '' && !holdsSection(workspaceDocType)
+    && holdsSection('stay') ? 'stay' : workspaceDocType;
+  const docTypeShown = bodyNamesType || fallbackType !== '';
+  const typeShown = bodyNamesType ? docType : fallbackType;
+  if (typeof parsed.docType === 'string') shown.add('/docType');
+  const definition = docType === '' ? null : definitionFor(docType as DocumentId);
   const sectionId = textIn(parsed.sectionId);
   const facts: string[] = [];
   if (isRec(parsed.matter)) {
@@ -127,9 +155,13 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
       : '')));
     addGroup(label('interview'), listIn(m.interview).map((item, index) => (isRec(item)
       ? take(item.answer, `/matter/interview/${index}/answer`) : '')));
-    addGroup(label('answers'), listIn(m.answers).map((item, index) => (isRec(item)
-      ? joined(take(item.question, `/matter/answers/${index}/question`), take(item.answer, `/matter/answers/${index}/answer`))
-      : '')));
+    addGroup(label('answers'), listIn(m.answers).map((item, index) => {
+      if (!isRec(item)) return '';
+      const question = take(item.question, `/matter/answers/${index}/question`);
+      const answer = take(item.answer, `/matter/answers/${index}/answer`);
+      const shown = docAnswerScreenLine(definition, { question, answer }, language);
+      return joined(shown.question, shown.answer);
+    }));
     if (isRec(m.impugnedOrder)) {
       const order = m.impugnedOrder;
       addGroup(label('order'), [
@@ -172,23 +204,29 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   // Whatever the headings above leave out, apart from record ids and the like, is still shown.
   const all: { path: string; key: string; text: string }[] = [];
   stringsIn(parsed, '', '', all);
-  const also = all
-    .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
-    .map((item) => item.text.trim());
+  const also = [
+    // Only a type the body itself carries is listed as sent.
+    ...(bodyNamesType ? [docTypeLine(typeShown)] : []),
+    ...all
+      .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
+      .map((item) => item.text.trim()),
+  ];
 
   return {
     sectionId: sectionId === '' ? null : sectionId, facts, instruction: instruction === '' ? null : instruction, passages,
-    groups, also,
+    groups, also, typeNotSent: docTypeShown && !bodyNamesType ? docTypeLine(typeShown) : null,
   };
 };
 
-export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
+export function SentContent({ json, parties = NO_PARTIES, docType = '' }: SentContentProps) {
   const t = useT();
+  const language = useUiLang();
   // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
   const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
-    (key) => t(`stagesix_sheet.${key}`)), [json, t]);
+    (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`, docType),
+    [json, t, language, docType]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
   const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);
@@ -205,6 +243,11 @@ export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
 
   return (
     <div className="sent-content">
+      {parts.typeNotSent === null ? null : (
+        <p className="sent-content__not-sent" style={textStyle}>
+          {parts.typeNotSent} <span style={sourceStyle}>({t('stagesix_sheet.type_not_sent')})</span>
+        </p>
+      )}
       {parts.sectionId === null ? null : (
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.section')}</h3>

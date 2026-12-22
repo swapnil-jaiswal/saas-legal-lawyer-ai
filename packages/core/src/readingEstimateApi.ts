@@ -23,7 +23,7 @@ export function parseReadingEstimateRequest(raw: unknown): ReadingEstimateReques
 }
 
 export function parseReadingEstimateResponse(raw: unknown): ReadingEstimateResponse | null {
-  if (!isObj(raw) || !onlyKeys(raw, ['aboutMicroUsd', 'leftMicroUsd'])) return null
+  if (!isObj(raw)) return null
   if (!isWhole(raw.aboutMicroUsd)) return null
   if (raw.leftMicroUsd !== null && !isWhole(raw.leftMicroUsd)) return null
   return { aboutMicroUsd: raw.aboutMicroUsd, leftMicroUsd: raw.leftMicroUsd }

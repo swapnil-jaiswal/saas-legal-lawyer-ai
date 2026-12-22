@@ -23,7 +23,7 @@ export interface NotesBeforeDownloadPanelProps {
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
 
-const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 }
+const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 16 }
 
 const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' }
 

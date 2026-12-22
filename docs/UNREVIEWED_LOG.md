@@ -82,3 +82,7 @@ All of these matter only once `draftPeriod.rule` is on, except the last two.
 - The history keeps 120 past periods; with the rule off old rows are not deleted.
 - Going back to 1.15.2 is safe for every answer. A call running at that moment leaves its reserve in the cost of its document: reset that counter on the admin page after going forward again.
 - A renewal whose answer was lost is remembered only until the admin signs out. After signing in again the page reads the figures afresh and shows the new allowance; Renew then makes one more. The same holds for a second tab.
+
+## PR 102, 22 Dec 2026
+
+- PR 102, range 8aba0f72..57821b0f: review fixes (1aa856b5, 92b268a5), the merge of main 97db9257 and the small follow-up fixes. Sol (gpt-6.2-sol) fully reviewed 8aba0f72 with no HIGH. Opus 5.6 and DeepSeek approved 92b268a5. The Sol check of this range hit the ChatGPT limit and doesn't count, so a full Sol review of the range is due after 9:02 PM IST on 22 December.

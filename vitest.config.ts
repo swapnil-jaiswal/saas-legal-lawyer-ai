@@ -2,8 +2,9 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    // Global only: vitest rejects passWithNoTests inside a project entry.
-    passWithNoTests: true,
+    // Global only: vitest rejects passWithNoTests inside a project entry. A run that finds no test file fails, so a
+    // CI shard (or a path filter) that ends up with nothing to run is a red check, never a silent green one.
+    passWithNoTests: false,
     projects: [
       {
         test: {

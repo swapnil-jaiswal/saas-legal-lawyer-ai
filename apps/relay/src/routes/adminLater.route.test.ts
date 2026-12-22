@@ -5,7 +5,6 @@ import { describe, expect, it, vi, beforeAll } from 'vitest'
 import type { Limits } from '@arzi/core/types'
 import type { AdminActResponse } from '@arzi/core/apiAdmin'
 import type { AdminErrorsResponse, AdminLaterPath, AdminRefusalsResponse } from '@arzi/core/apiAdminLater'
-import { announcementText } from '@arzi/core/announcement'
 import type { Env } from '../env'
 import type { AllowList } from '../signatures'
 import type { AdminRouteDeps, AdminSessionClaim } from '../signaturesAdmin'
@@ -174,14 +173,6 @@ async function errorOf(res: Response): Promise<{ code: string; message: string }
   return ((await res.json()) as { error: { code: string; message: string } }).error
 }
 
-// Announcement tests that need AL-2's real check run only once packages/core/src/announcement.ts lands.
-const announcementReady = (() => {
-  try {
-    return announcementText('Office closed on Monday.') === 'Office closed on Monday.'
-  } catch {
-    return false
-  }
-})()
 
 describe('adminLater: the gate first', () => {
   it('admin off (each secret missing): every later path is 404 and the later ledger is not touched', async () => {
@@ -399,7 +390,7 @@ describe('adminLater: the two acts', () => {
     expect(act).toEqual({ act: 'announce', text })
   })
 
-  it.skipIf(!announcementReady)('announce: the trimmed text goes to the ledger under the body hash', async () => {
+  it('announce: the trimmed text goes to the ledger under the body hash', async () => {
     const mem = memoryKv(baseEntries())
     const value: AdminActResponse<string> = { result: 'applied', before: '', after: 'Office closed on Monday.' }
     const ledger = fakeLaterLedger({ act: async () => ({ ok: true, value, kvStep: null }) })

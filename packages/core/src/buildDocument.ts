@@ -21,6 +21,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
+import { causeSideLabelsFor } from './causeLabels';
 import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -350,12 +351,19 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
   };
+  // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
+  const causeLabels = causeSideLabelsFor(definition);
+  const followsMainPetition = definition.family === 'application'
+    && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
   // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
-  // unless the type asks for its own cause-title questions.
-  const partyLabels = hindiDraft
-    ? (definition.parties.length > 0 ? definitionPartyLabels : undefined)
-    : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
+  // unless the type asks for its own cause-title questions. An appeal prints the appeal pair; an application keeps
+  // the template's Petitioner and Respondent in both languages.
+  const partyLabels = causeLabels !== undefined ? causeLabels
+    : hindiDraft
+      ? (followsMainPetition ? undefined
+        : (definition.parties.length > 0 ? definitionPartyLabels : undefined))
+      : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {

@@ -1,6 +1,7 @@
 // The signed-in workspace: drafts list, due list, backup and Drive sync for one
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
+import { clearFactDetailCache } from '@arzi/core/factDetails';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
@@ -159,9 +160,9 @@ const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
 ];
 
 // The switch is a row of buttons that wraps at 375 px; each is 44 px tall on a laptop and 48 px on a phone
-// (--tap-min) so a thumb can hit it.
+// (--tap-target) so a thumb can hit it.
 const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
-const viewButtonStyle = { minHeight: 'var(--tap-min, 44px)', padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
+const viewButtonStyle = { minHeight: 'var(--tap-target, 44px)', padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
 // Item 8: the pressed view looks the same everywhere: 600 weight, --accent border and --tint fill from the shared
 // pressed rule, no underline. The buttons stay separate so a wrapped label at 375 px never breaks a joined group.
 const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 600 } as const;
@@ -839,6 +840,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
+  // The fact texts kept to speed up typing never outlive the signed-in advocate: every way a session ends or changes
+  // (the Sign out button, an expired token answered 401, a sign-out in another tab, an account switch) changes the
+  // sub, and the cache is emptied in this one place.
+  useEffect(() => {
+    clearFactDetailCache();
+  }, [sessionSub]);
   const subNowRef = useRef(sessionSub);
   subNowRef.current = sessionSub;
   const moreSeq = useRef(0);
@@ -1137,6 +1144,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     clearStoredWords();
     auth.signOut();
   }, [auth]);
+
+  // The fact texts kept to speed up typing belong to the open draft: another draft starts with none of them.
+  useEffect(() => {
+    clearFactDetailCache();
+  }, [drafts.openId]);
 
   // Sign in again writes the open draft first and leaves for Google only when it answered true. Pressing it keeps
   // the advocate's present Drive choice: a session with the Drive grant asks for Drive again, one without asks for
@@ -1693,6 +1705,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
+    // A view the advocate picked now stands over a draft the address named on first load and that is still waiting
+    // for the list: the restore must not pull the draft back in front when the list arrives.
+    setPendingPlace(null);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     const next = NAV.find((item) => item.id === id)?.id ?? 'due';
@@ -1714,6 +1729,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // place of its own there.
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
+    // As in chooseView: the advocate's own move wins over a draft the address named and still waits to open.
+    setPendingPlace(null);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     setView('credits');

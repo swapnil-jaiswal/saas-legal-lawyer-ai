@@ -126,8 +126,12 @@ describe('AdvocateDrawer: a 404 on a change says so in true words and keeps the 
     const view = renderDrawer(later);
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
     const input = within(form).getByLabelText('Drafts in one day (India time)');
+    // Wait for the form's loaded values before clearing, so a late load never lands between clear and type.
+    await waitFor(() => expect(input).toHaveValue('10'));
     await userEvent.clear(input);
+    await waitFor(() => expect(input).toHaveValue(''));
     await userEvent.type(input, '7');
+    await waitFor(() => expect(input).toHaveValue('7'));
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
     const dialog = screen.getByRole('dialog', { name: 'Confirm safety limits' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, save these changes' }));
