@@ -265,9 +265,34 @@ const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
 const isJudicialTitle = (title: string): boolean => JUDICIAL_TITLE_WORDS.has(normalWord(title));
 // A word standing before a run that names the run as a person: a title or a relation word is evidence even when the
 // name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
-const TITLE_BEFORE = new RegExp(
+export const TITLE_BEFORE = new RegExp(
   `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
   + '|husband\\s+of|widow\\s+of|father\\s+of|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
+// TITLE_BEFORE matches only at the end of its input, and its longest alternative is shorter than 32 characters. So
+// the words before one position are looked for in the run of spaces and tabs that ends there and the 64 characters
+// before that run, never in the whole prefix of the text: the answer is the same and a long text costs one window.
+const TITLE_WINDOW = 64;
+const TITLE_WINDOW_EDGE = /[\p{L}\p{M}]/u;
+const ANY_SPACE = /\s/u;
+export const titleBeforeAt = (text: string, at: number): RegExpExecArray | null => {
+  let start = at;
+  while (start > 0 && (text[start - 1] === ' ' || text[start - 1] === '\t')) start -= 1;
+  if (start === at) return null;
+  let from = Math.max(0, start - TITLE_WINDOW);
+  // A two-word title ("through its", "son of") may hold any whitespace, line breaks too. When the window would
+  // begin inside that whitespace, step back over the whole run and keep a window before it, so the first word is read.
+  if (from > 0 && ANY_SPACE.test(text[from] as string)) {
+    while (from > 0 && ANY_SPACE.test(text[from - 1] as string)) from -= 1;
+    from = Math.max(0, from - TITLE_WINDOW);
+  }
+  // A window never begins inside a word: it steps back to the word's first letter, so a title is read whole.
+  while (from > 0 && TITLE_WINDOW_EDGE.test(text[from - 1] as string) && TITLE_WINDOW_EDGE.test(text[from] as string)) from -= 1;
+  const match = TITLE_BEFORE.exec(text.slice(from, at));
+  if (match === null) return null;
+  // A match that starts at the window's left edge is whole only when no letter stands before the window.
+  if (match.index === 0 && from > 0 && TITLE_WINDOW_EDGE.test(text[from - 1] ?? '')) return null;
+  return match;
+};
 // A court or forum follows a Judge/Justice title as often as a person's name does ("Principal Judge Family Court
 // Agra", "Judge Motor Accident Claims Tribunal"). A phrase with one of these head words, every word known and none
 // also a name, is the forum and no person. The head word list is the court/forum vocabulary of the lists above.
@@ -429,7 +454,7 @@ const personNameRuns = (text: string): string[] => {
     const runKeys = run.trim().split(/\s+/u).map(normalWord).filter((key) => key !== '');
     let allJudicial = true;
     for (const match of found) {
-      const titleMatch = TITLE_BEFORE.exec(text.slice(0, match.index ?? 0));
+      const titleMatch = titleBeforeAt(text, match.index ?? 0);
       if (titleMatch === null) return null;
       if (!isJudicialTitle(titleMatch[1] ?? '')) { allJudicial = false; continue; }
       // The run may be the modifier of a following forum head word ("Judge Small Causes Court"): together they
