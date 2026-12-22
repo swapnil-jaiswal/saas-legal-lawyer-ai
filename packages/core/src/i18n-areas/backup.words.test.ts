@@ -16,4 +16,14 @@ describe('backup.cleared_date_note wording', () => {
     expect(hi).toMatch(/[\u0900-\u097F]/)
     expect(hi).not.toContain('{titles}')
   })
+
+  it('the export note says the date was left out of the file and the draft is unchanged', () => {
+    const en = translate('en', 'backup.export_date_left_out_note', { titles: '"Invented one"' })
+    expect(en).toContain('A saved date for "Invented one" was not a real date')
+    expect(en).toContain('left out of the backup file')
+    expect(en).toContain('The draft on this device is unchanged')
+    const hi = translate('hi', 'backup.export_date_left_out_note', { titles: '"Invented one"' })
+    expect(hi).toMatch(/[\u0900-\u097F]/)
+    expect(hi).not.toContain('{titles}')
+  })
 })

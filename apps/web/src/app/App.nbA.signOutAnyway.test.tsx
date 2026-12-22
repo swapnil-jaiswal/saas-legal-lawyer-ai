@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { App } from './App';
 import { createApprovalStore } from './approval';
-import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
+import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, sessionB } from './appFakes';
 
 const TITLE = 'Invented bail plea';
 const SIGN_OUT_NOTICE = 'Your last change could not be saved on this device. Go back to keep working, '
@@ -33,7 +33,7 @@ vi.mock('./MatterWorkspace', async () => {
 });
 
 const approvalStore = () => {
-  const allowed = new Map([[sessionA.sub, '1']]);
+  const allowed = new Map([[sessionA.sub, '1'], [sessionB.sub, '1']]);
   return createApprovalStore({
     getItem: (key: string) => allowed.get(key) ?? null,
     setItem: (key: string, value: string) => void allowed.set(key, value),
@@ -43,7 +43,7 @@ const approvalStore = () => {
 
 const renderApp = () => {
   const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
-  const { auth } = fakeAuth(sessionA);
+  const { auth, emit } = fakeAuth(sessionA);
   render(
     <App
       auth={auth}
@@ -64,7 +64,7 @@ const renderApp = () => {
       }}
     />,
   );
-  return { fake, auth };
+  return { fake, auth, emit };
 };
 
 const openDraft = async (): Promise<void> => {
@@ -102,6 +102,10 @@ describe('NB-A sign out anyway', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
       expect(auth.signOut).not.toHaveBeenCalled();
       await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+      await act(async () => {
         vi.advanceTimersByTime(4999);
         await Promise.resolve();
       });
@@ -112,6 +116,30 @@ describe('NB-A sign out anyway', () => {
       });
       expect(auth.signOut).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('does not sign out another account that signed in while the wait ran', async () => {
+    const { auth, emit } = renderApp();
+    await openDraft();
+    workspaceSpy.flush = vi.fn(async () => false);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText(SIGN_OUT_NOTICE)).toBeTruthy();
+
+    workspaceSpy.flush = vi.fn(() => new Promise<boolean>(() => undefined));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+      act(() => { emit(sessionB); });
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+      expect(auth.signOut).not.toHaveBeenCalled();
+      expect(screen.queryByText('Signing out…')).toBeNull();
     } finally {
       vi.useRealTimers();
     }

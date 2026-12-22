@@ -109,7 +109,63 @@ describe('NB-A fixes', () => {
     expect(raw?.drafts[0]?.meta).not.toHaveProperty('paperSize');
     const notice = await screen.findByText(/not a real date/i);
     expect(notice).toHaveTextContent('"Invented bad date draft"');
-    expect(notice).toHaveTextContent(/cleared/i);
+    // The note says the date was left out of the file and that the draft on this device is unchanged.
+    expect(notice).toHaveTextContent(/left out of the backup file/i);
+    expect(notice).toHaveTextContent(/draft on this device is unchanged/i);
+  }, 20_000);
+
+  it('leaves out a year below 1000 from the file too, names the live draft and skips a tombstone', async () => {
+    const old = record({ id: 'd1', title: 'Invented old year draft', dueDate: '0002-12-12' }, {});
+    const gone = record({ id: 'd2', title: 'Invented deleted draft', dueDate: '0002-01-01', deleted: true }, {});
+    const fake = fakeStore([old, gone]);
+    const created: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      created.push(blob);
+      return 'blob:test';
+    });
+    URL.revokeObjectURL = vi.fn();
+    renderApp(fake);
+    const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
+    await userEvent.click(within(nav).getByRole('button', { name: 'Backup' }));
+    await userEvent.type(await screen.findByLabelText('Password'), PASSWORD);
+    await userEvent.type(screen.getByLabelText('Confirm password'), PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'Export backup' }));
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+    const payload = await decryptBackup(JSON.parse(await (created[0] as Blob).text()), PASSWORD);
+    expect(payload.drafts.map((draft) => draft.meta.dueDate)).toEqual([null, null]);
+    const notice = await screen.findByText(/not a real date/i);
+    expect(notice).toHaveTextContent('"Invented old year draft"');
+    expect(notice).not.toHaveTextContent('Invented deleted draft');
+  }, 20_000);
+
+  it('a clean export does not wipe the restore notice left by an import', async () => {
+    const bad = record({ id: 'd1', title: 'Invented restored draft', dueDate: '2026-02-30' }, {});
+    const file = await encryptBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [bad] }, PASSWORD,
+      { iterations: 1000 });
+    const fake = fakeStore([]);
+    const created: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      created.push(blob);
+      return 'blob:test';
+    });
+    URL.revokeObjectURL = vi.fn();
+    renderApp(fake);
+    const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
+    await userEvent.click(within(nav).getByRole('button', { name: 'Backup' }));
+    await userEvent.upload(await screen.findByLabelText('Backup file'),
+      new File([JSON.stringify(file)], 'arzi.backup.json'));
+    await userEvent.type(screen.getByLabelText('Backup password'), PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, add these drafts' }));
+    const restoreNote = await screen.findByText(/was not a real date, so it was cleared/i);
+    expect(restoreNote).toHaveTextContent('Invented restored draft');
+
+    // The imported draft now has its bad date cleared, so this export is clean and must leave the notice alone.
+    await userEvent.type(screen.getByLabelText('Password'), PASSWORD);
+    await userEvent.type(screen.getByLabelText('Confirm password'), PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'Export backup' }));
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+    expect(screen.queryByText(/was not a real date, so it was cleared/i)).toBeTruthy();
   }, 20_000);
 
   it('importing an exported paperless draft still shows the A4 note naming it', async () => {

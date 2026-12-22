@@ -226,7 +226,8 @@ export const createDriveApi: CreateDriveApi = (d) => {
   };
 
   // accountEmail's interactive wait: bounded by a long limit, so a connect click that hangs still ends, and the
-  // token request is cancelled so the next click asks again. A consent window the advocate is using stays open.
+  // token request is detached so the next click asks again. A consent window the advocate is using stays open, and
+  // a late answer from it still fills the token cache.
   const interactiveToken = (): Promise<string> => {
     const pending = d.getAccessToken();
     return new Promise<string>((resolve, reject) => {

@@ -53,14 +53,14 @@ const approvalStore = () => {
   });
 };
 
-const renderApp = () => {
+const renderApp = (openStore: ((key: string) => Promise<DraftStore>) | null = null) => {
   const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
   const { auth, emit } = fakeAuth(sessionA);
   render(
     <App
       auth={auth}
       relay={fakeRelay({ ok: true, data: meOk })}
-      openStore={async () => fake.store}
+      openStore={openStore ?? (async () => fake.store)}
       deviceIdFor={() => DEVICE}
       startSync={fakeStartSync().startSync}
       clientId="test-client-id"
@@ -135,6 +135,36 @@ describe('NB-A lost-change notice', () => {
     expect(await screen.findByText(LOST)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(LOST)).toBeNull();
+  }, 20_000);
+
+  it('uses its own sentence when the draft has no title', async () => {
+    renderApp();
+    const store = await openDraft();
+    emitLost(store, 'd1', '');
+    expect(await screen.findByText('The last change to a draft with no name was not kept.')).toBeTruthy();
+    expect(screen.queryByText(/the draft a draft with no name/i)).toBeNull();
+  }, 20_000);
+
+  // NB3-A M2: a direct A-to-B switch (no signed-out render between) must still attribute A's store to A, so a
+  // late loss from it is never shown to B.
+  it('never shows A\'s lost draft title to B on a direct account switch', async () => {
+    const a = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    const b = fakeStore([record({ id: 'd2', title: 'Invented reply' }, {})]);
+    const { emit } = renderApp(async (key) => (key === sessionA.sub ? a.store : b.store));
+    const store = await openDraft();
+
+    act(() => { emit(sessionB); });
+    await screen.findByText('Invented reply');
+    emitLost(store, 'd1', TITLE);
+    expect(screen.queryByText(LOST)).toBeNull();
+    expect(screen.queryByText(TITLE)).toBeNull();
+
+    // The loss belongs to A and comes back for A alone.
+    act(() => { emit(null); });
+    await screen.findByRole('heading', { name: 'Sign in to Arzi' });
+    act(() => { emit(sessionA); });
+    await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
+    expect(await screen.findByText(LOST)).toBeTruthy();
   }, 20_000);
 
   it('keeps a loss reported while signed out for the same account next sign-in, not another account', async () => {
