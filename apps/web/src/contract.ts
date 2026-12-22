@@ -64,8 +64,9 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 // Account check: before an access token is used for anything else, the API reads the account email with THAT token
 // (about endpoint) and compares it with expectedEmail without regard to case. Each new token (a different string from
 // getAccessToken, also after a refresh) is checked once; a token already checked is not checked again. On a mismatch,
-// or when the check itself fails (network, non-2xx, no email in the answer), the call rejects with DriveAccountError
-// and sends no other request with that token: nothing is listed, downloaded, uploaded or removed.
+// on a 401 (Google refused the token), or when the check itself fails for another reason (network, another non-2xx
+// answer, no email in the answer), the call rejects with DriveAccountError and sends no other request with that
+// token: nothing is listed, downloaded, uploaded or removed.
 // accountEmail() itself only reads and returns the email for the current token; it neither compares it nor marks the
 // token as checked. Accepted risk: an address that moves to another Google account within one session is not noticed.
 // Draft files hold real client names. That is the owner's decision for the advocate's own Drive; text that goes to the
@@ -79,12 +80,22 @@ export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(f
   accountEmail(): Promise<string> }
 // requestTimeoutMs: the limit for one request, its response and its body read (tests shorten it).
 export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal; requestTimeoutMs?: number }) => DriveApi;
-// Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
-// owned) so App and the sync session can tell it apart from other errors with instanceof.
+// Thrown by DriveApi when the token belongs to another account ('mismatch'), when Google refused the token (a 401,
+// 'unauthorized'), or when the account check could not run for another reason ('check_failed'). Defined here
+// (contract-owned) so App and the sync session can tell it apart from other errors with instanceof.
+// The sync session forgets the token only for 'mismatch' and 'unauthorized': after 'check_failed' the token may
+// still be good, so it is kept for the next check.
 export class DriveAccountError extends Error {
-  readonly reason: 'mismatch' | 'check_failed'
-  constructor(reason: 'mismatch' | 'check_failed', message?: string) {
-    super(message ?? (reason === 'mismatch' ? 'Drive belongs to a different account' : 'Drive account check failed'))
+  readonly reason: 'mismatch' | 'unauthorized' | 'check_failed'
+  constructor(reason: 'mismatch' | 'unauthorized' | 'check_failed', message?: string) {
+    super(
+      message ??
+        (reason === 'mismatch'
+          ? 'Drive belongs to a different account'
+          : reason === 'unauthorized'
+            ? 'Drive refused the access token'
+            : 'Drive account check failed'),
+    )
     this.name = 'DriveAccountError'
     this.reason = reason
   }
@@ -165,8 +176,11 @@ export interface SyncSnapshot { state: SyncStatusProps['state']; lastSyncedAt: I
 // connect() is called only from the advocate's click: it calls openDrive and drive.accountEmail() before its first
 // await, so Google's pop-up opens inside that click. A Drive email other than `email` (case-insensitive) is refused:
 // revoke(), state stays 'not_connected', message set, syncDrafts never called. On a match it runs one sync.
-// A DriveAccountError from any later Drive call (for example a refreshed token of another account) is treated the
-// same way: revoke(), state 'not_connected', message set.
+// A DriveAccountError with reason 'mismatch' or 'unauthorized' from any later Drive call (another account, or a 401
+// from Google) is treated the same way: revoke(), state 'not_connected', message set.
+// A DriveAccountError with reason 'check_failed', or any other failure of the account check, drops that Drive
+// client without revoke(): the token may still be good, so it is kept, the state is 'not_connected' with a message
+// and the check is tried again by itself (with autoDrive) or on the next connect().
 // syncNow() while a sync runs returns that run and starts no second one. stop() (sign-out or account change) aborts
 // the signal given to syncDrafts and revokes the token; after stop() no callback fires and nothing new starts.
 // A failed sync sets state 'error' and never writes or deletes a local draft itself.
