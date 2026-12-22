@@ -1,6 +1,8 @@
-// Common-name words: a single name word that is also an ordinary English or place word is hidden only in Title
-// Case or in capitals (as cause titles write names), never inside a known place or public phrase and never as the first word of a question. Both outgoing paths
-// are checked: the document answer and the revise request, as the body really sent. Invented names only.
+// Common-name words: a single name word that is also an ordinary English or place word is hidden in every casing
+// unless short grammar shows the ordinary word (ruling 22 Dec: a registered name is hidden in every casing unless
+// grammar shows the ordinary word); a place or public phrase exempts only the occurrence, never a title, relation or
+// role word. Both outgoing paths are checked: the document answer and the revise request, as the body really sent.
+// Invented names only.
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
 import * as K from '@arzi/core/masking';
