@@ -81,7 +81,7 @@ export interface TakeListProps { t: T; rows: readonly TakeRow[]; value: readonly
   /** The order the paper already holds, shown beside the new one. */
   heldOrder: string | null
   /** The open paper's confirmed items that are not in the register yet. */
-  notYet: readonly PaperOffer[]; onChange(next: readonly Take[]): void; onAddAndTake(offer: PaperOffer): void
+  notYet: readonly PaperOffer[]; onChange(next: readonly Take[]): void; onAddAndTake(offer: PaperOffer): Promise<boolean>
   /** Entry ids whose words changed after the list was drawn. */
   changed: readonly string[] }
 /** FlagList.tsx: every flag of a paper on one screen. */
