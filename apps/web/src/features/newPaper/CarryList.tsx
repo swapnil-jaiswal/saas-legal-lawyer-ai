@@ -5,7 +5,137 @@
 // name, with the roleOptions (parties.role.<role>), the party's stored role when the options lack it, and
 // new_paper.role_not_chosen (empty value, null in roles); then the checkbox new_paper.roles_confirm. A change of a role
 // takes the confirmation back.
-import type { FC } from 'react';
+import { useId } from 'react';
+import type { CSSProperties, FC } from 'react';
+import type { PartyRole } from '@arzi/core/matter';
+import type { CarryKey } from '@arzi/core/newPaperTypes';
 import type { CarryListProps } from '../../contractNewPaper';
 
-export const CarryList: FC<CarryListProps> = () => { throw new Error('not built yet'); };
+// The rows whose words take a count, and the others that name only the thing they carry.
+const COUNTED_KEYS: ReadonlySet<string> = new Set(['parties', 'facts', 'chronology', 'hidden_words']);
+
+const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
+const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
+const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: '100%',
+  minWidth: 0, minHeight: 44 };
+const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
+const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%',
+  minWidth: 0, minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
+const noteStyle: CSSProperties = { flexBasis: '100%', margin: '0 0 8px', fontSize: 'var(--small-text, 13px)',
+  overflowWrap: 'anywhere' };
+const rolesStyle: CSSProperties = { marginTop: 12, maxWidth: '100%', minWidth: 0 };
+const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
+const controlStyle: CSSProperties = { boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0,
+  padding: '6px 8px', fontSize: 16 };
+const alertStyle: CSSProperties = { margin: '8px 0 0', fontSize: 14, overflowWrap: 'anywhere' };
+
+const uniqueRoles = (roleOptions: readonly PartyRole[], extra: PartyRole | null): PartyRole[] => {
+  const roles: PartyRole[] = [];
+  for (const role of roleOptions) if (!roles.includes(role)) roles.push(role);
+  if (extra !== null && !roles.includes(extra)) roles.push(extra);
+  return roles;
+};
+
+export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions, value, onChange, showRolesRequired }) => {
+  const prefix = useId();
+  const confirmId = `${prefix}-roles-confirm`;
+
+  const setPick = (key: CarryKey, ticked: boolean): void => {
+    onChange({ ...value, picks: { ...value.picks, [key]: ticked } });
+  };
+
+  // A role handed back as the empty string means "Role not chosen", stored as null in roles.
+  const setRole = (partyId: string, next: string): void => {
+    onChange({
+      ...value,
+      roles: { ...value.roles, [partyId]: next === '' ? null : (next as PartyRole) },
+      rolesConfirmed: false,
+    });
+  };
+
+  return (
+    <section className="card" style={sectionStyle}>
+      <ul style={listStyle}>
+        {offers.map((offer) => {
+          const boxId = `${prefix}-${offer.key}`;
+          const label = COUNTED_KEYS.has(offer.key)
+            ? t(`new_paper.carry.${offer.key}`, { count: offer.count })
+            : t(`new_paper.carry.${offer.key}`);
+          const checked = offer.key === 'hidden_words' ? offer.ticked : value.picks[offer.key];
+          const disabled = !offer.available || offer.locked;
+          return (
+            <li key={offer.key} style={rowStyle}>
+              <input
+                id={boxId}
+                type="checkbox"
+                style={boxStyle}
+                checked={checked}
+                disabled={disabled}
+                onChange={(event) => {
+                  if (offer.key === 'hidden_words') return;
+                  setPick(offer.key, event.target.checked);
+                }}
+              />
+              <label htmlFor={boxId} style={labelStyle}>
+                {label}
+              </label>
+              {offer.key === 'hidden_words' ? (
+                <span className="muted" style={noteStyle}>{t('new_paper.hidden_always')}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      {value.picks.parties ? (
+        <div style={rolesStyle}>
+          {parties.map((party) => {
+            const selectId = `${prefix}-role-${party.id}`;
+            // A stored role that was never chosen shows as none; a role chosen here overrides the stored one.
+            const chosen = Object.prototype.hasOwnProperty.call(value.roles, party.id)
+              ? (value.roles[party.id] ?? '')
+              : (party.roleChosen === false ? '' : party.role);
+            const roles = uniqueRoles(roleOptions, chosen === '' ? null : chosen);
+            return (
+              <div key={party.id} style={fieldStyle}>
+                <label htmlFor={selectId} style={labelStyle}>
+                  {party.name}
+                </label>
+                <select
+                  id={selectId}
+                  style={controlStyle}
+                  value={chosen}
+                  onChange={(event) => setRole(party.id, event.target.value)}
+                >
+                  <option value="">{t('new_paper.role_not_chosen')}</option>
+                  {roles.map((role) => (
+                    <option key={role} value={role}>
+                      {t(`parties.role.${role}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+          <div style={rowStyle}>
+            <input
+              id={confirmId}
+              type="checkbox"
+              style={boxStyle}
+              checked={value.rolesConfirmed}
+              onChange={(event) => {
+                onChange({ ...value, rolesConfirmed: event.target.checked });
+              }}
+            />
+            <label htmlFor={confirmId} style={labelStyle}>
+              {t('new_paper.roles_confirm')}
+            </label>
+          </div>
+          {showRolesRequired ? (
+            <p role="alert" style={alertStyle}>{t('new_paper.roles_required')}</p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+};
