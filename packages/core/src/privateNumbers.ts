@@ -24,23 +24,29 @@ const MAX_GROUP = 6;
 interface Span { start: number; end: number }
 
 /** The long runs in one chain of digit groups, as spans in the masked text. A chain never crosses a comma. */
-const chainSpans = (text: string, offset: number, run: string): Span[] => {
-  const groups: { start: number; end: number; length: number }[] = [];
+const chainSpans = (text: string, offset: number, run: string, blocked: readonly Span[] = []): Span[] => {
+  const isBlocked = (span: Span): boolean => blocked.some((held) => held.start < span.end && held.end > span.start);
+  const groups: { start: number; end: number; length: number; blocked: boolean }[] = [];
   for (const match of run.matchAll(DIGIT_GROUP)) {
     const at = offset + (match.index ?? 0);
-    groups.push({ start: at, end: at + match[0].length, length: match[0].length });
+    const span = { start: at, end: at + match[0].length };
+    groups.push({ ...span, length: match[0].length, blocked: isBlocked(span) });
   }
   const spans: Span[] = [];
-  const alone = (group: { start: number; end: number; length: number }): boolean =>
-    group.length >= MIN_DIGITS && group.length <= MAX_DIGITS;
+  const alone = (group: { length: number; blocked: boolean }): boolean =>
+    !group.blocked && group.length >= MIN_DIGITS && group.length <= MAX_DIGITS;
   if (groups.length === 1) {
-    const one = groups[0] as { start: number; end: number; length: number };
+    const one = groups[0] as { start: number; end: number; length: number; blocked: boolean };
     if (alone(one)) spans.push({ start: one.start, end: one.end });
     return spans;
   }
   let at = 0;
   while (at < groups.length) {
-    const group = groups[at] as { start: number; end: number; length: number };
+    const group = groups[at] as { start: number; end: number; length: number; blocked: boolean };
+    if (group.blocked) {
+      at += 1;
+      continue;
+    }
     if (group.length > MAX_GROUP) {
       if (alone(group)) spans.push({ start: group.start, end: group.end });
       at += 1;
@@ -53,8 +59,8 @@ const chainSpans = (text: string, offset: number, run: string): Span[] => {
     let last = at;
     let total = 0;
     while (last < groups.length) {
-      const next = groups[last] as { start: number; end: number; length: number };
-      if (next.length < MIN_GROUP || next.length > MAX_GROUP || total + next.length > MAX_DIGITS) break;
+      const next = groups[last] as { start: number; end: number; length: number; blocked: boolean };
+      if (next.blocked || next.length < MIN_GROUP || next.length > MAX_GROUP || total + next.length > MAX_DIGITS) break;
       total += next.length;
       last += 1;
     }
@@ -85,7 +91,7 @@ const LEGAL_WORD = '(?:sections?|secs?\\.?|sec\\.?|u\\/s|rules?|articles?|orders
   + 'खसरा|खाता|धारा|अनुच्छेद|नियम|आदेश|कंडिका)';
 const NO_MARK = '(?:(?:nos?|no\\.?|number)\\.?\\s*)?';
 const CUE = new RegExp(`(?:^|[^\\p{L}\\p{M}.])(?:₹|${AMOUNT_WORD}|${LEGAL_WORD})(?:\\s+(?:of|for|is))?\\s*${NO_MARK}[:#=.-]?\\s*$`, 'iu');
-const DATE_CUE = /(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\b(?:dated|date|dtd|w\.e\.f\.?)\b\.?)\s*[:.,-]?\s*$/iu;
+const DATE_SPAN = /(?<![0-9\u0966-\u096f])[0-9\u0966-\u096f]{1,4}[./-][0-9\u0966-\u096f]{1,2}[./-][0-9\u0966-\u096f]{1,4}(?![0-9\u0966-\u096f])/gu;
 
 const beforeOnLine = (text: string, at: number): string => {
   const slice = text.slice(Math.max(0, at - 100), at);
@@ -117,15 +123,100 @@ const badAfter = (text: string, end: number): boolean => {
 /** True when the words just before the run name a sum, a date, a citation, a case or a statutory number. */
 const cueBefore = (text: string, start: number, lookup: ReadonlyMap<string, string>): boolean => {
   const before = restoreTokens(beforeOnLine(text, start), lookup);
-  if (CUE.test(before) || DATE_CUE.test(before)) return true;
+  if (CUE.test(before)) return true;
   // A list after one cue ("Ref 123456789, 987654321,"): the cue stands before the whole list.
   let at = start;
   while (at > 0 && /[\s,;0-9\u0966-\u096f]/.test(text[at - 1] as string)) at -= 1;
   if (at < start) {
     const listBefore = restoreTokens(beforeOnLine(text, at), lookup);
-    if (CUE.test(listBefore) || DATE_CUE.test(listBefore)) return true;
+    if (CUE.test(listBefore)) return true;
   }
   return false;
+};
+
+
+const DIGITAL = /[0-9\u0966-\u096f]/;
+const NUMERIC_ORIGINAL = /^[0-9\u0966-\u096f]+(?:[ -][0-9\u0966-\u096f]+)*$/;
+const digitCount = (value: string): number => (value.match(/[0-9\u0966-\u096f]/g) ?? []).length;
+
+interface Replacement { start: number; end: number; token: string }
+
+/**
+ * A long number main hid in part (its own token covers some digits, another group stays readable beside it)
+ * is hidden whole: the token and the digits next to it are rebuilt as typed and take one token of their own.
+ * A token with no readable digit beside it is left exactly as main made it.
+ */
+const joinPartial = (text: string, state: PassState): string => {
+  if (!text.includes('[[PARTY_')) return text;
+  const replacements: Replacement[] = [];
+  let written = 0;
+  for (const match of text.matchAll(new RegExp(TOKEN_REFERENCE.source, 'g'))) {
+    const tokenStart = match.index ?? 0;
+    const tokenEnd = tokenStart + match[0].length;
+    if (tokenStart < written || insideBraces(text, tokenStart)) continue;
+    const original = state.lookup.get(match[0]);
+    if (original === undefined || !NUMERIC_ORIGINAL.test(original)) continue;
+    const stepLeft = (at: number): number | null => {
+      let probe = at;
+      let seps = 0;
+      while (probe > 0 && (text[probe - 1] === ' ' || text[probe - 1] === '-')) { probe -= 1; seps += 1; }
+      if (seps > 1 || probe === 0) return null;
+      let start = probe;
+      while (start > 0 && DIGITAL.test(text[start - 1] as string)) start -= 1;
+      return start < probe ? start : null;
+    };
+    const stepRight = (at: number): number | null => {
+      let probe = at;
+      let seps = 0;
+      while (probe < text.length && (text[probe] === ' ' || text[probe] === '-')) { probe += 1; seps += 1; }
+      if (seps > 1) return null;
+      let end = probe;
+      while (end < text.length && DIGITAL.test(text[end] as string)) end += 1;
+      return end > probe ? end : null;
+    };
+    let start = tokenStart;
+    let end = tokenEnd;
+    for (;;) {
+      const next = stepLeft(start);
+      if (next === null) break;
+      start = next;
+    }
+    for (;;) {
+      const next = stepRight(end);
+      if (next === null) break;
+      end = next;
+    }
+    if (start === tokenStart && end === tokenEnd) continue;
+    const held = text.slice(start, end);
+    if ((held.match(new RegExp(TOKEN_REFERENCE.source, 'g')) ?? []).length !== 1) continue;
+    if (!DIGITAL.test(held.replace(TOKEN_REFERENCE, ''))) continue;
+    const rebuilt = held.replace(TOKEN_REFERENCE, (token) => state.lookup.get(token) ?? token);
+    if (!NUMERIC_ORIGINAL.test(rebuilt)) continue;
+    const digits = digitCount(rebuilt);
+    if (digits < MIN_DIGITS || digits > MAX_DIGITS) continue;
+    if (!chainSpans(rebuilt, 0, rebuilt).some((span) => span.start === 0 && span.end === rebuilt.length)) continue;
+    if (badBefore(text, start) || badAfter(text, end) || cueBefore(text, start, state.lookup)) continue;
+    if (start < written) continue;
+    let token = state.byOriginal.get(rebuilt);
+    if (token === undefined) {
+      state.next += 1;
+      token = `[[PARTY_${String(state.next)}]]`;
+      const entry: MaskEntry = { original: rebuilt, token, hidden: true };
+      state.map.entries.push(entry);
+      state.byOriginal.set(rebuilt, token);
+      state.lookup.set(token, rebuilt);
+    }
+    replacements.push({ start, end, token });
+    written = end;
+  }
+  if (replacements.length === 0) return text;
+  let out = '';
+  let last = 0;
+  for (const replacement of replacements) {
+    out += text.slice(last, replacement.start) + replacement.token;
+    last = replacement.end;
+  }
+  return out + text.slice(last);
 };
 
 interface PassState {
@@ -139,9 +230,11 @@ const hideInText = (text: string, state: PassState): string => {
   if (text === '') return text;
   let out = '';
   let last = 0;
+  const dates: Span[] = [];
+  for (const match of text.matchAll(new RegExp(DATE_SPAN.source, DATE_SPAN.flags))) dates.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
   for (const match of text.matchAll(new RegExp(RUN.source, RUN.flags))) {
     const runStart = match.index ?? 0;
-    for (const span of chainSpans(text, runStart, match[0])) {
+    for (const span of chainSpans(text, runStart, match[0], dates)) {
       if (span.start < last) continue;
       if (insideBraces(text, span.start)) continue;
       if (badBefore(text, span.start) || badAfter(text, span.end) || cueBefore(text, span.start, state.lookup)) continue;
@@ -159,7 +252,7 @@ const hideInText = (text: string, state: PassState): string => {
       last = span.end;
     }
   }
-  return last === 0 ? text : out + text.slice(last);
+  return joinPartial(last === 0 ? text : out + text.slice(last), state);
 };
 
 const isPlainObject = (value: object): boolean => {
