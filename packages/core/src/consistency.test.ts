@@ -74,6 +74,19 @@ describe('findContradictions', () => {
     ])
   })
 
+  it('reads the numbers the annexures carry, not their list positions, after one is removed', () => {
+    // The list holds No. 2 and No. 3 after No. 1 was removed: No. 3 is still on the list and No. 1 is gone.
+    const m = matter({
+      facts: sec('facts', [
+        para('f1', 'The order is Annexure No. 3.'),
+        para('f2', 'The notice is Annexure No. 1.'),
+      ]),
+    }, [annex('x2', 'Annexure No. 2'), annex('x3', 'Annexure No. 3')])
+    expect(findContradictions(m, DEFAULT_TEMPLATE, ids())).toEqual([
+      expect.objectContaining({ kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['f2'] }),
+    ])
+  })
+
   it('takes valid annexure labels from the template formatter, not stored labels', () => {
     const t: CourtTemplate = { ...DEFAULT_TEMPLATE, annexure: { pattern: 'Annexure P-{n}', style: 'upper_alpha' } }
     const m = matter({ facts: sec('facts', [para('f1', 'The order is Annexure P-B.'), para('f2', 'The notice is Annexure P-C.')]) },
