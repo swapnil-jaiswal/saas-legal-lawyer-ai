@@ -1552,7 +1552,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       // The checks that follow the read have had their use of a text the terms forbid keeping: it is let go once none
       // of them is still running.
       if (inFlight.current.size === 0) transient.current.clear();
-      if (!stopped()) { setChecksBusy(false); if (support) setSupportBusy(false); }
+      if (!stopped()) {
+        setChecksBusy(false);
+        if (support) setSupportBusy(false);
+        // A press refused while this run went is no longer true once it ends, so its line goes too. A real failure stays.
+        setChecksError((current) => (current === ALREADY_RUNNING ? null : current));
+      }
     }
   }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText,
     noteTerms, noteLookupMeta, stopped]);
