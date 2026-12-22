@@ -28,6 +28,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   bonus_cap_reached: 'That is more extra allowance than can be given. Choose a smaller amount.',
   limit_reached: 'You have reached one of your drafting limits. Your finished work is saved. Ask your administrator if you need more.',
   upstream_unavailable: 'A service the app needs cannot be reached right now. Try again in a few minutes.',
+  upstream_busy: 'The service was busy. Arzi cannot tell whether this used one of your notices. Try again in a minute.',
   internal: 'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',
   payload_too_large: 'The text you sent is too long. Shorten it and try again.',
   not_configured: 'This feature is not set up yet. Ask the person who runs the app to finish the setup.',

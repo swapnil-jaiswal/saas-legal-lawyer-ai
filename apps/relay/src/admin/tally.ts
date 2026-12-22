@@ -142,7 +142,8 @@ export const errorCodeOf: ErrorCodeOf = async (response) => {
 
 /** Relay failures are never tallied (fix AF-2, Opus H1): an overloaded ledger must not receive one more request
  *  from every 5xx it causes. */
-const UNTALLIED: ReadonlySet<string> = new Set<string>(['upstream_unavailable', 'internal'])
+const UNTALLIED: ReadonlySet<string> = new Set<string>(['upstream_unavailable', 'upstream_busy', 'upstream_error',
+  'internal'])
 
 export const noteOutcome: NoteOutcome = (input) => {
   if (!input.adminOn || input.ledger === null) return

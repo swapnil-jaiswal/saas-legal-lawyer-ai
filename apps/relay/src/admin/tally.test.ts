@@ -162,13 +162,14 @@ describe('errorCodeOf and noteOutcome (the router hook)', () => {
     expect(l.noteOutcome).not.toHaveBeenCalled()
   })
 
-  it('H1: upstream_unavailable and internal are never tallied, even with an account', async () => {
+  it('H1: upstream_unavailable, upstream_busy, upstream_error and internal are never tallied, even with an account', async () => {
     const l = ledger()
     const pending: Promise<unknown>[] = []
     const waitUntil = (p: Promise<unknown>): void => { pending.push(p) }
-    noteOutcome({ adminOn: true, ledger: l, response: errorJson('upstream_unavailable', 503), account: A, nowMs: NOW,
-      waitUntil })
-    noteOutcome({ adminOn: true, ledger: l, response: errorJson('internal', 500), account: A, nowMs: NOW, waitUntil })
+    for (const [code, status] of [['upstream_unavailable', 503], ['upstream_busy', 503], ['upstream_error', 502],
+      ['internal', 500]] as const) {
+      noteOutcome({ adminOn: true, ledger: l, response: errorJson(code, status), account: A, nowMs: NOW, waitUntil })
+    }
     await Promise.all(pending)
     expect(l.noteOutcome).not.toHaveBeenCalled()
   })

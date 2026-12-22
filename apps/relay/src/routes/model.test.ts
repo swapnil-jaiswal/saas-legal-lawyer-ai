@@ -284,15 +284,37 @@ describe('handleModel: settlement', () => {
   })
 
   it.each([[429, 'unknown'], [529, 'usage'], [429, 'usage']] as const)(
-    'a busy %i answer with billing %s is 502 upstream_error, never upstream_unavailable', async (status, billing) => {
-      // Decision: upstream_unavailable says nothing was billed; only a proven unbilled refusal may say that.
+    'a busy %i answer with billing %s is 503 upstream_busy, never upstream_unavailable', async (status, billing) => {
+      // Decision: upstream_unavailable says nothing was billed; a busy answer that may have billed is busy and unknown.
       const outcome: AnthropicOutcome = billing === 'usage'
         ? { ok: false, kind: 'http_error', status, retryable: true, billing: 'usage', usage: { inputTokens: 7, outputTokens: 0 } }
         : { ok: false, kind: 'http_error', status, retryable: true, billing: 'unknown' }
       const s = setup({ outcome })
       const r = await run(s)
-      expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error')
+      expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_busy')
       expect(s.ledger.release).not.toHaveBeenCalled()
+    })
+
+  it.each([[401, 'none', 503, 'not_configured'], [403, 'unknown', 502, 'upstream_error'],
+    [402, 'usage', 502, 'upstream_error'], [404, 'none', 503, 'not_configured']] as const)(
+    'a settings status %i with billing %s is %i %s', async (status, billing, answered, code) => {
+      const outcome = (billing === 'usage'
+        ? { ok: false, kind: 'http_error', status, retryable: false, billing: 'usage', usage: { inputTokens: 7, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status, retryable: false, billing }) as unknown as AnthropicOutcome
+      const s = setup({ outcome })
+      const r = await run(s)
+      expect(r.status).toBe(answered); expect(r.json.error?.code).toBe(code)
+    })
+
+  it.each([['none', 503, 'not_configured'], ['unknown', 502, 'upstream_error'], ['usage', 502, 'upstream_error']] as const)(
+    'an ownerAction failure with billing %s is %i %s', async (billing, answered, code) => {
+      const outcome = (billing === 'usage'
+        ? { ok: false, kind: 'http_error', status: 429, retryable: false, billing: 'usage', ownerAction: true,
+          usage: { inputTokens: 7, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status: 429, retryable: false, billing, ownerAction: true }) as unknown as AnthropicOutcome
+      const s = setup({ outcome })
+      const r = await run(s)
+      expect(r.status).toBe(answered); expect(r.json.error?.code).toBe(code)
     })
 
   it('a cut-off answer settles at its cost with the place given back, and is 200 with truncated', async () => {
@@ -372,9 +394,9 @@ describe('handleModel: settlement', () => {
   })
 
   it('an HTTP error from the adapter settles in full, never releases, and says cannot tell', async () => {
-    // Decision: a 529 with unknown billing may have been billed, so the code is upstream_error (cannot tell), not 503.
+    // Decision: a 529 with unknown billing may have been billed, so the code is upstream_busy (cannot tell), not 503.
     const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
-    expect((await run(s)).status).toBe(502)
+    expect((await run(s)).status).toBe(503)
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')
     expect(s.ledger.release).not.toHaveBeenCalled()
   })

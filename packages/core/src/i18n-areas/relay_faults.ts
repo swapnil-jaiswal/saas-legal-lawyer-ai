@@ -13,6 +13,14 @@ export const relayFaultWords: UiCatalogue = {
     en: 'Press Try again in a few minutes.',
     hi: 'कुछ मिनट बाद "फिर कोशिश करें" दबाएँ।',
   },
+  'relay_fault.shared.busy_uncertain.happened': {
+    en: 'The service was busy, so Arzi cannot tell whether this used one of your notices.',
+    hi: 'सेवा व्यस्त थी, इसलिए Arzi नहीं बता सकता कि इससे आपकी सूचनाओं में से एक गई या नहीं।',
+  },
+  'relay_fault.shared.busy_uncertain.now': {
+    en: 'Try again in a minute.',
+    hi: 'एक मिनट बाद दोबारा कोशिश करें।',
+  },
   'relay_fault.shared.timeout.happened': {
     en: 'The service took too long to answer, so this call was stopped.',
     hi: 'सेवा ने जवाब देने में बहुत समय लिया, इसलिए यह कॉल रोक दी गई।',

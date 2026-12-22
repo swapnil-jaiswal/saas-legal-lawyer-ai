@@ -28,7 +28,7 @@ const REQUIRED_KEYS = [
 // Every MessageKey messages.ts holds today. messagesHi.ts is keyed by the union, so a new key fails to compile there.
 const MESSAGE_KEYS: MessageKey[] = [
   'bad_request', 'unauthenticated', 'not_allowed', 'origin_not_allowed', 'not_found', 'method_not_allowed',
-  'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'upstream_unavailable', 'internal',
+  'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'upstream_unavailable', 'upstream_busy', 'internal',
   'payload_too_large', 'not_configured', 'upstream_error', 'upstream_timeout', 'network', 'unmasked_name',
   'invalid_output', 'template_unconfirmed', 'template_fallback', 'index_pages_by_field', 'annexure_gap',
   'ref_missing', 'placeholder_missing', 'section_missing', 'section_not_printed', 'annexures_not_listed', 'citations', 'sworn_basis',

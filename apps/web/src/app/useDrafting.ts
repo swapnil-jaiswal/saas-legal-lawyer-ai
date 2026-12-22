@@ -32,6 +32,7 @@ import { withRequestHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
+import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
 import type { UnsavedEdits } from './unsavedEdits';
 import type { KeptInstructionStore } from '../storage/keptInstructions';
@@ -796,6 +797,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {
+      // L3: a refusal before anything was sent (no confirmed fact) is shown as the plain fact-first line, never as
+      // an answer that came back and may have counted. runSection sets this fixed English sentence before the call.
+      if (result.code === 'invalid_output' && result.message === translate('en', CONFIRM_FACT_FIRST)) {
+        setFault(null);
+        setError(t(CONFIRM_FACT_FIRST));
+        return;
+      }
       const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
       if (stop !== null) {
         // A limit stopped the call: the finished sections stay as they are and the banner tells the stop, not the

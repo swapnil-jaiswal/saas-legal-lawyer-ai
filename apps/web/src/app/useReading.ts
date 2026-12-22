@@ -645,6 +645,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
   }, [relayBaseUrl, getIdToken, fetchImpl])
 
+  // M1: the sent flag is set exactly when the first post is made, so a throw before that point (masking, planning,
+  // a missing id) keeps the plain error and is never told the app cannot tell whether the call counted.
+  const transportWithSent = useCallback((map: MaskMap, sent: { sent: boolean }): ReadingTransport => {
+    const inner = transportFor(map)
+    return { post: (body) => { sent.sent = true; return inner.post(body) } }
+  }, [transportFor])
+
   // The limits and the month's count, read when the panel opens and after every call: pagesPerDocument for the file,
   // followUpWarnRemaining for the warning and the month's used summaries and reviews for Confirm. A relay that cannot
   // answer leaves the safe defaults and the last known count in place.
@@ -849,13 +856,14 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
+    const sentFlag = { sent: false }
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
       ...(focus === undefined ? {} : { focus }),
       ...(language === undefined ? {} : { language }),
     }, {
-      transport: transportFor(map),
+      transport: transportWithSent(map, sentFlag),
       // The advocate approved exactly these pages in the panel before onRun was called, both papers under the one
       // tick; nothing else is asked. Approve receives both page sets when there is a second paper.
       approve: async (): Promise<boolean> => true,
@@ -911,15 +919,20 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true, retryDoc: args.doc })
-      setFault(relayFault('reading', 'internal'))
-      showNotice(null)
+      if (sentFlag.sent) {
+        setFault(relayFault('reading', 'internal'))
+        showNotice(null)
+      } else {
+        setFault(null)
+        showNotice(RUN_FAILED)
+      }
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot,
+  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, runSnapshot,
     showNotice, stopNotice])
 
   const onCostGoOn = useCallback((): void => {
@@ -1002,11 +1015,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setFault(null)
     readingShared.update({ failed: false })
     lastAction.current = { kind: 'ask', live, record, asked, docHidden: [...docHidden], checked }
+    const posted = { sent: false }
     void runReading({
       task: 'followup', docId: record.id, doc: live.doc, map, docHidden, question: asked,
       newRequestId: newUuid, ...(language === undefined ? {} : { language }),
     }, {
-      transport: transportFor(map),
+      transport: transportWithSent(map, posted),
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
@@ -1054,14 +1068,19 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true })
-      setFault(relayFault('reading', 'internal'))
-      showNotice(null)
+      if (posted.sent) {
+        setFault(relayFault('reading', 'internal'))
+        showNotice(null)
+      } else {
+        setFault(null)
+        showNotice(RUN_FAILED)
+      }
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
       loadLimits()
     })
-  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportFor, onRelayCall, showNotice, stopNotice])
+  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice])
 
   const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean) => void>(() => undefined)

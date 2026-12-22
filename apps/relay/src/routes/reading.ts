@@ -601,17 +601,25 @@ export const handleReading: HandleReading = async (req, env, deps) => {
       : { event: 'model_call_failed', task: request.task, model, provider, kind: outcome.kind, status: outcome.status }
     // eslint-disable-next-line no-console -- the one line the owner can read when the live model call fails
     console.error(JSON.stringify(logged))
-    // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key, with this
-    // route's plain text; every other failure keeps the answer it has always had.
-    if (outcome.ownerAction === true) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key only
+    // when the provider proved nothing was billed; a failure that may have counted cannot say nothing was set up.
+    if (outcome.ownerAction === true) {
+      return outcome.billing === 'none'
+        ? fail(deps, 'not_configured', MESSAGES.notConfigured)
+        : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+    }
     // The drafting route's own rule: a refused key, account or model name needs the owner, and a busy service a wait.
     if (outcome.kind === 'http_error' && outcome.status !== null) {
-      if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+      if (SETTINGS_STATUSES.has(outcome.status)) {
+        return outcome.billing === 'none'
+          ? fail(deps, 'not_configured', MESSAGES.notConfigured)
+          : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+      }
       if (BUSY_STATUSES.has(outcome.status)) {
-        // upstream_unavailable promises nothing was billed; a busy answer that may have billed must not say so.
+        // upstream_unavailable promises nothing was billed; a busy answer that may have billed cannot say so.
         return outcome.billing === 'none'
           ? fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
-          : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+          : fail(deps, 'upstream_busy', MESSAGES.modelBusy)
       }
     }
     return outcome.kind === 'timeout'
