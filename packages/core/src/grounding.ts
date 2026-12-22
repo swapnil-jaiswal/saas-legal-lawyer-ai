@@ -238,9 +238,13 @@ const HINDI_GAP = '(?:\\s*,)?\\s*'
 const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,:](?!\\s*\\d)|(?:को|का|की)(?![\\p{L}\\p{M}\\p{N}]))))`
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
+// A two-digit number after a date is a year only where no word follows it, by the same rule as the Hindi date:
+// '15 March, 12 workers' is a day, a month and a count, while '15 March, 12.' is the year 2012.
+const SHORT_YEAR_NOT_BEFORE_WORD = '(?!\\s*\\p{L})'
+
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
 // '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year.
-const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?`
+const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}${SHORT_YEAR_NOT_BEFORE_WORD}))?`
 
 const DATE_SOURCES: readonly DateSource[] = [
   // 2031-07-01, with or without a time and zone after it, and 2031-7-1: a month or a day written with one digit is the
@@ -264,7 +268,7 @@ const DATE_SOURCES: readonly DateSource[] = [
       return CALENDAR(Number(m[1]), Number(m[2]), year) ?? CALENDAR(Number(m[2]), Number(m[1]), year)
     } },
   // 15th day of March, 2031 / 15th of March,2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
-  { pattern: new RegExp(`\\b(\\d{1,2})(st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?${MONTH}\\.?${YEAR_AFTER_COMMA_OR_SPACE}\\b`, 'gi'),
+  { pattern: new RegExp(`\\b(\\d{1,2})(st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?${MONTH}\\.?${YEAR_AFTER_COMMA_OR_SPACE}\\b`, 'giu'),
     read: (m) => {
       const name = m[3] ?? ''
       if (!monthWord(name, m[4] !== undefined, m[2] !== undefined)) return undefined
@@ -272,7 +276,7 @@ const DATE_SOURCES: readonly DateSource[] = [
         m[4] === undefined ? null : fullYear(m[4]))
     } },
   // March 15, 2031 / March 15,2031 / March 15.
-  { pattern: new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${YEAR_AFTER_COMMA_OR_SPACE}`, 'gi'),
+  { pattern: new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${YEAR_AFTER_COMMA_OR_SPACE}`, 'giu'),
     read: (m) => {
       const name = m[1] ?? ''
       if (!monthWord(name, m[3] !== undefined, false)) return undefined
@@ -281,7 +285,7 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
   // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose.
-  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2})\\b`, 'gi'),
+  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2}${SHORT_YEAR_NOT_BEFORE_WORD})\\b`, 'giu'),
     read: (m) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
