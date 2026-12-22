@@ -6,7 +6,7 @@
 // that must stay silent.
 import { describe, expect, it } from 'vitest'
 import type { Basis, ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
-import { notesBeforeDownload, readLeftNotes, setLeftNote, LEFT_NOTES_KEY } from './notesBeforeDownload'
+import { fold, notesBeforeDownload, readLeftNotes, readWrittenDate, setLeftNote, LEFT_NOTES_KEY } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
 import { PAPER_CHOICES_KEY } from './paperChoices'
 
@@ -298,6 +298,28 @@ describe('notesBeforeDownload: a date that cannot be right', () => {
     const paper = matter({ caseDetails: { ...DETAILS, date: 'the day the file is signed' } })
     expect(notesBeforeDownload({ matter: paper, document: 'petition', template: null, left: [] })
       .filter((one) => one.kind === 'date_order')).toEqual([])
+  })
+})
+
+describe('notesBeforeDownload: Devanagari digits in a written date', () => {
+  it('reads a written date in Devanagari digits as the same date in Latin digits', () => {
+    expect(fold('११.०१.२०३०')).toBe('11.01.2030')
+    expect(readWrittenDate('११.०१.२०३०')).toBe('2030-01-11')
+  })
+
+  it('notes a list of dates row dated only in Devanagari digits after the filing date', () => {
+    const paper = matter({ chronology: [row('c-1', null, '१५.०१.२०३०', 'The matter was heard.')] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 1')
+    expect(note?.detail).toBe('list_after_filing')
+  })
+
+  it('notes a list of dates row after a filing date written in Devanagari digits', () => {
+    const paper = matter({ caseDetails: { ...DETAILS, date: '११.०१.२०३०' },
+      chronology: [row('c-1', '2030-01-15', '१५.०१.२०३०', 'The matter was heard.')] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 1')
+    expect(note?.detail).toBe('list_after_filing')
   })
 })
 

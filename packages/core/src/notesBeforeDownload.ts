@@ -92,9 +92,10 @@ const HINDI_MONTHS: readonly (readonly [string, number])[] = [
 // One spelling for every keyboard and both scripts: letters decomposed, the nukta and the joiners dropped, and
 // Devanagari digits read as the digits of the same value. Only the reading uses this copy; no text is ever rewritten.
 const DEVA_DIGIT = /[\u0966-\u096F]/g
-const fold = (text: string): string => text.normalize('NFD')
+/** The reading copy of a text; exported so a test can check the folded form itself. */
+export const fold = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
-  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0x0966))
+  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(0x30 + digit.charCodeAt(0) - 0x0966))
 
 const MONTH_WORDS: string = [
   ...Object.keys(MONTH_NUMBER), ...HINDI_MONTHS.map(([name]) => fold(name)),
