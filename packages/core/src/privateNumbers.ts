@@ -1,25 +1,22 @@
 import type { MaskEntry, MaskMap } from './masking';
 
 /**
- * Long private numbers as added entries on the request map. Main's name and contact masking keeps its own map
- * entries; this pass only adds hidden entries for the long numbers main leaves readable. The returned map is a new
- * map, so the caller's map and the register map are never changed.
+ * Long private numbers as added entries on the request map. This pass only adds hidden entries for the long digit
+ * runs that stand next to an account, card or identity word, or in a card or Aadhaar shape. The returned map is a
+ * new map, so the caller's map and the register map are never changed.
  *
- * A run is 9 to 18 digits, in ASCII or Devanagari digits, alone or in groups joined by one space or one dash
- * ("1234 5678 9012", "1234-5678-9012"). A 16-digit card number is one run, hidden whole. The decision is per number
- * over all the texts given: compared by digits only (spaces and dashes dropped, Devanagari digits read as ASCII), if
- * the number stands anywhere with a cue that keeps it readable, no entry is added for it; otherwise one entry hides
- * it everywhere. Amounts, invoice, receipt, registry, registration, crime, challan, CNR and policy numbers, वाद
- * संख्या, खसरा संख्या, plots, numbers, Nos., year lists, PIN code lists and chains of 1 to 3 digit groups stay
- * readable, as main leaves them.
+ * A run is 9 to 18 digits, in ASCII or Devanagari digits, alone or in groups joined by one space or one hyphen.
+ * A cue is a word just before the run in the same sentence from the account, card and identity list below, with
+ * its usual number words. A card shape is 4-4-4-4 groups, an Aadhaar shape is 4-4-4 groups, and 16 contiguous
+ * digits are a card shape only with a valid Luhn check digit. Dates and date lists are never hidden.
  */
 
 const MIN_DIGITS = 9;
 const MAX_DIGITS = 18;
-const MAX_GROUP = 6;
 const MIN_GROUP = 2;
+const MAX_CHAIN_GROUP = 8;
 const TOKEN_EXACT = /^\[\[PARTY_(\d+)\]\]$/;
-const WORD = /[\p{L}\p{M}]+/gu;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isDigitChar = (char: string): boolean => {
   const code = char.charCodeAt(0);
@@ -43,101 +40,98 @@ const yearLike = (text: string): boolean => {
   return value >= 1800 && value <= 2199;
 };
 
-/** Shapes main leaves readable: year lists, PIN code lists, chains of 1 to 3 digit groups. */
-const readableShape = (groups: readonly Group[], text: string): boolean => {
-  if (groups.length <= 1) return false;
-  if (groups.every((group) => group.length <= 3)) return true;
-  if (groups.every((group) => group.length === 4 && yearLike(text.slice(group.start, group.end)))) return true;
-  if (groups.every((group) => group.length === 6)) return true;
+const luhnValid = (digits: string): boolean => {
+  if (digits.length === 0) return false;
+  let sum = 0;
+  let double = false;
+  for (let at = digits.length - 1; at >= 0; at -= 1) {
+    let value = (digits.charCodeAt(at) - 48) | 0;
+    if (double) {
+      value *= 2;
+      if (value > 9) value -= 9;
+    }
+    sum += value;
+    double = !double;
+  }
+  return sum % 10 === 0;
+};
+
+const DATE_PART = /^[0-9०-९]{1,4}[./-][0-9०-९]{1,2}[./-][0-9०-९]{1,4}$/u;
+const isDateList = (slice: string): boolean => {
+  const trimmed = slice.trim();
+  if (trimmed === '') return false;
+  const parts = trimmed.split(/[\s,]+/u).filter((part) => part !== '');
+  if (parts.length === 0) return false;
+  return parts.every((part) => DATE_PART.test(part));
+};
+
+/** Hide the run when its groups are 4-4-4-4, 4-4-4, or 16 contiguous digits with a valid Luhn check digit. */
+const shapeEvidence = (occurrence: Occurrence, text: string): boolean => {
+  const lengths = occurrence.groups.map((group) => group.length);
+  if ((lengths.length === 3 || lengths.length === 4) && lengths.every((length) => length === 4)) {
+    const allYears = occurrence.groups.every((group) => yearLike(text.slice(group.start, group.end)));
+    return !allYears;
+  }
+  if (occurrence.groups.length === 1 && occurrence.key.length === 16) return luhnValid(occurrence.key);
   return false;
 };
 
-const wordsIn = (slice: string): string[] => {
-  const out: string[] = [];
-  for (const match of slice.matchAll(WORD)) out.push(match[0].normalize('NFC').toLowerCase());
-  return out;
-};
-
-const beforeWindow = (text: string, start: number): string => {
-  const sliced = text.slice(Math.max(0, start - 120), start);
-  const line = Math.max(sliced.lastIndexOf('\n'), sliced.lastIndexOf('\r'));
-  return line < 0 ? sliced : sliced.slice(line + 1);
-};
-const afterWindow = (text: string, end: number): string => {
-  const sliced = text.slice(end, Math.min(text.length, end + 80));
-  const line = sliced.search(/[\r\n]/u);
-  return line < 0 ? sliced : sliced.slice(0, line);
-};
-
-const CURRENCY: ReadonlySet<string> = new Set(['rs', 'inr', 'rupee', 'rupees', 'रुपये', 'रु', 'राशि']);
-const NUMBER_WORDS: ReadonlySet<string> = new Set(['no', 'nos', 'number', 'numbers', 'plot', 'plots']);
-const CUE_BEFORE: ReadonlySet<string> = new Set([
-  'invoice', 'invoices', 'receipt', 'receipts', 'registry', 'registration', 'registrations',
-  'crime', 'challan', 'challans', 'cnr', 'policy', 'policies',
-  // Case, citation, section, article and khasra numbers stay as main leaves them.
-  'section', 'sections', 'sec', 'article', 'articles', 'rule', 'rules', 'regulation', 'regulations',
-  'order', 'orders', 'para', 'paragraph', 'paragraphs', 'clause', 'clauses', 'annexure', 'annexures',
-  'exhibit', 'exhibits', 'item', 'items', 'case', 'cases', 'suit', 'suits', 'petition', 'petitions',
-  'appeal', 'appeals', 'complaint', 'complaints', 'fir', 'scc', 'air', 'cri', 'crl', 'lj', 'insc', 'scr',
-  'wp', 'ca', 'cma', 'slp', 'cwp', 'rsa', 'lpa', 'crp', 'mact', 'khasra', 'khata', 'khatoni', 'khewat',
-  'gata', 'survey', 'खसरा', 'खाता', 'धारा', 'अनुच्छेद', 'नियम', 'आदेश', 'कंडिका',
+const CUE_WORDS: ReadonlySet<string> = new Set([
+  'account', 'accounts', 'a/c', 'acct', 'accts', 'acc',
+  'card', 'cards', 'aadhaar', 'aadhar', 'adhaar', 'uid', 'uids', 'uidai',
+  'passport', 'passports', 'customer', 'cif', 'utr', 'ifsc',
+  'खाता', 'खाते', 'खातों', 'आधार', 'कार्ड',
 ]);
-const CUE_PAIR: ReadonlySet<string> = new Set(['वाद', 'खसरा']);
-const SANCTION_LOAN: ReadonlySet<string> = new Set(['sanction', 'sanctioned', 'sanctioning', 'loan', 'loans']);
-const LOAN_OBJECT: ReadonlySet<string> = new Set(['account', 'accounts', 'no', 'nos', 'number', 'numbers']);
+const NUMBER_HELPERS: ReadonlySet<string> = new Set([
+  'no', 'nos', 'number', 'numbers', 'नं', 'नंबर', 'संख्या',
+  'is', 'are', 'was', 'were',
+]);
+const DOT_ABBREVIATIONS: ReadonlySet<string> = new Set(['no', 'nos', 'acc', 'acct', 'नं']);
+const CUE_TOKEN = /[\p{L}\p{M}]+(?:\/[\p{L}\p{M}]+)*|[0-9०-९]+|[^\s]/gu;
+const LETTER_START = /^[\p{L}\p{M}]/u;
 
-const beforeCue = (text: string, start: number): boolean => {
-  const words = wordsIn(beforeWindow(text, start));
-  // A rupee sign directly before the run, with spaces allowed.
-  let at = start - 1;
-  while (at >= 0 && (text[at] === ' ' || text[at] === '\t')) at -= 1;
-  if (at >= 0 && text[at] === '₹') return true;
-  if (words.length === 0) return false;
-  const last = words[words.length - 1] as string;
-  const prev = words[words.length - 2] ?? '';
-  const third = words[words.length - 3] ?? '';
-  if (CURRENCY.has(last)) return true;
-  if (CUE_BEFORE.has(last)) return true;
-  if (NUMBER_WORDS.has(last)) return true;
-  if (last === 'संख्या' && CUE_PAIR.has(prev)) return true;
-  if (CUE_BEFORE.has(prev) && (last === 'no' || last === 'nos' || last === 'number' || last === 'numbers')) return true;
-  // "Sanctioned amount", "loan amount", "loan of", "bank sanctioned", "loan" directly before.
-  if (SANCTION_LOAN.has(last)) {
-    if (last === 'loan' && LOAN_OBJECT.has(prev)) return false;
-    return true;
+const cueBefore = (text: string, start: number): boolean => {
+  let from = Math.max(0, start - 180);
+  if (from > 0) {
+    const code = text.charCodeAt(from);
+    if (code >= 0xdc00 && code <= 0xdfff) from -= 1;
   }
-  if (SANCTION_LOAN.has(prev)) {
-    if (prev === 'loan' && LOAN_OBJECT.has(last)) return false;
-    return true;
+  const window = text.slice(from, start);
+  let cut = 0;
+  for (let at = 0; at < window.length; at += 1) {
+    const char = window[at] as string;
+    if (char === '\n' || char === '\r' || char === ';' || char === '!' || char === '?') {
+      cut = at + 1;
+      continue;
+    }
+    if (char !== '.') continue;
+    const next = window[at + 1] ?? '';
+    if (next !== '' && isDigitChar(next)) continue;
+    let back = at - 1;
+    while (back >= 0 && /[\p{L}\p{M}]/u.test(window[back] as string)) back -= 1;
+    const word = window.slice(back + 1, at).normalize('NFC').toLowerCase();
+    if (DOT_ABBREVIATIONS.has(word)) continue;
+    cut = at + 1;
   }
-  if (SANCTION_LOAN.has(third) && (last === 'amount' || last === 'sum' || last === 'of')) return true;
+  const sentence = window.slice(cut);
+  const tokens = sentence.match(CUE_TOKEN);
+  if (tokens === null) return false;
+  let words = 0;
+  for (let at = tokens.length - 1; at >= 0; at -= 1) {
+    const token = tokens[at] as string;
+    if (/^[0-9०-९]+$/u.test(token)) break;
+    if (!LETTER_START.test(token)) continue;
+    const word = token.normalize('NFC').toLowerCase();
+    if (NUMBER_HELPERS.has(word)) continue;
+    if (CUE_WORDS.has(word)) return true;
+    if (word === 'id') {
+      const before = tokens[at - 1];
+      if (before !== undefined && before.normalize('NFC').toLowerCase() === 'customer') return true;
+    }
+    words += 1;
+    if (words > 4) break;
+  }
   return false;
-};
-
-const afterCue = (text: string, end: number): boolean => {
-  let at = end;
-  while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at += 1;
-  if (at < text.length && text[at] === '₹') return true;
-  const words = wordsIn(afterWindow(text, end));
-  if (words.length === 0) return false;
-  const first = words[0] as string;
-  const second = words[1] ?? '';
-  if (CURRENCY.has(first)) return true;
-  if (SANCTION_LOAN.has(first) && first !== 'loan') return true;
-  if (SANCTION_LOAN.has(second) && (first === 'was' || first === 'is' || first === 'were')) return true;
-  return false;
-};
-
-const tokenOrBrace = (text: string, at: number): number => {
-  if (text.startsWith('[[PARTY_', at)) {
-    const close = text.indexOf(']]', at + 9);
-    if (close !== -1) return close + 2;
-  }
-  if (text.startsWith('{{', at)) {
-    const close = text.indexOf('}}', at + 2);
-    if (close !== -1) return close + 2;
-  }
-  return at;
 };
 
 const isWordChar = (char: string | undefined): boolean => {
@@ -145,87 +139,91 @@ const isWordChar = (char: string | undefined): boolean => {
   return /[\p{L}\p{N}]/u.test(char);
 };
 
-/** One left-to-right scan of a text: every numeric run that can be a long private number, with its groups. */
-const scanText = (text: string, keepRanges: readonly { start: number; end: number }[]): Occurrence[] => {
-  const out: Occurrence[] = [];
-  const length = text.length;
-  if (length === 0) return out;
+const SCAN_RE = /\[\[PARTY_[0-9]+\]\]|\{\{[^{}]*\}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9०-९]+(?:[ -][0-9०-९]+)*/giu;
+
+interface ScanResult { occurrences: Occurrence[]; runs: string[] }
+
+/**
+ * One left-to-right scan of a text: every numeric run that can be a long private number, with its groups, plus the
+ * digit key of every long run, used to keep a shorter entry out of a longer readable run.
+ */
+const scanText = (text: string, keepRanges: readonly { start: number; end: number }[]): ScanResult => {
+  const occurrences: Occurrence[] = [];
+  const runs: string[] = [];
+  if (text.length === 0) return { occurrences, runs };
+  let rangeIndex = 0;
   const insideKeep = (start: number, end: number): boolean => {
-    for (const range of keepRanges) {
-      if (range.start < end && range.end > start) return true;
+    while (rangeIndex < keepRanges.length && (keepRanges[rangeIndex] as { end: number }).end <= start) rangeIndex += 1;
+    for (let at = rangeIndex; at < keepRanges.length; at += 1) {
+      const range = keepRanges[at] as { start: number; end: number };
       if (range.start >= end) break;
+      if (range.start < end && range.end > start) return true;
     }
     return false;
   };
-  let at = 0;
-  while (at < length) {
-    const skipped = tokenOrBrace(text, at);
-    if (skipped !== at) { at = skipped; continue; }
-    const char = text[at] as string;
-    if (!isDigitChar(char)) {
-      const code = text.codePointAt(at) as number;
-      at += code > 0xffff ? 2 : 1;
-      continue;
-    }
-    if (at > 0 && isWordChar(text[at - 1])) { at += 1; continue; }
-    const chainStart = at;
+  SCAN_RE.lastIndex = 0;
+  for (const match of text.matchAll(SCAN_RE)) {
+    const raw = match[0];
+    if (raw.startsWith('[[') || raw.startsWith('{{') || UUID_SHAPE.test(raw)) continue;
+    const start = match.index ?? 0;
+    const end = start + raw.length;
+    if (start > 0 && isWordChar(text[start - 1])) continue;
+    if (insideKeep(start, end)) continue;
     const groups: Group[] = [];
-    let pos = at;
-    while (pos < length) {
+    let pos = start;
+    while (pos < end) {
       const groupStart = pos;
-      while (pos < length && isDigitChar(text[pos] as string)) pos += 1;
+      while (pos < end && isDigitChar(text[pos] as string)) pos += 1;
       groups.push({ start: groupStart, end: pos, length: pos - groupStart });
-      if (pos + 1 < length && (text[pos] === ' ' || text[pos] === '-') && isDigitChar(text[pos + 1] as string)) {
-        pos += 1;
-        continue;
-      }
-      break;
+      if (pos < end) pos += 1;
     }
-    const chainEnd = pos;
-    at = chainEnd;
     const pushSegment = (segment: readonly Group[]): void => {
       if (segment.length === 0) return;
-      if (segment.length === 1) {
-        const one = segment[0] as Group;
-        if (one.length < MIN_DIGITS || one.length > MAX_DIGITS) return;
-      } else {
-        if (segment.some((group) => group.length < MIN_GROUP)) return;
-        const total = segment.reduce((sum, group) => sum + group.length, 0);
-        if (total < MIN_DIGITS || total > MAX_DIGITS) return;
-      }
-      const start = (segment[0] as Group).start;
-      const end = (segment[segment.length - 1] as Group).end;
-      const after = text[end];
+      const total = segment.reduce((sum, group) => sum + group.length, 0);
+      if (total < MIN_DIGITS) return;
+      const first = segment[0] as Group;
+      const last = segment[segment.length - 1] as Group;
+      const segStart = first.start;
+      const segEnd = last.end;
+      const after = text[segEnd];
       if (after === '/' || after === '\\' || after === '_' || after === ':') return;
-      if ((after === '.' || after === ',') && isDigitChar(text[end + 1] ?? '')) return;
+      if ((after === '.' || after === ',') && isDigitChar(text[segEnd + 1] ?? '')) return;
       if (isWordChar(after)) return;
-      if (start > 0) {
-        const prev = text[start - 1] as string;
+      if (segStart > 0) {
+        const prev = text[segStart - 1] as string;
         if (prev === '.' || prev === '/' || prev === '\\' || prev === ':') return;
-        if (prev === '-' && isDigitChar(text[start - 2] ?? '')) return;
       }
-      const original = text.slice(start, end);
-      out.push({ start, end, original, key: digitKey(original), groups: [...segment] });
+      const original = text.slice(segStart, segEnd);
+      if (isDateList(original)) return;
+      const key = digitKey(original);
+      runs.push(key);
+      if (total > MAX_DIGITS) return;
+      occurrences.push({ start: segStart, end: segEnd, original, key, groups: [...segment] });
     };
     let segment: Group[] = [];
+    let segmentTotal = 0;
+    const flush = (): void => {
+      pushSegment(segment);
+      segment = [];
+      segmentTotal = 0;
+    };
     for (const group of groups) {
-      if (group.length > MAX_GROUP || group.length < MIN_GROUP) {
-        pushSegment(segment);
-        segment = [];
-        if (group.length > MAX_GROUP) pushSegment([group]);
+      if (group.length < MIN_GROUP) {
+        flush();
         continue;
       }
+      if (group.length > MAX_CHAIN_GROUP) {
+        flush();
+        pushSegment([group]);
+        continue;
+      }
+      if (segment.length > 0 && segmentTotal + group.length > MAX_DIGITS) flush();
       segment.push(group);
+      segmentTotal += group.length;
     }
-    pushSegment(segment);
-    if (at === chainStart) at += 1;
-    if (keepRanges.length > 0 && insideKeep(chainStart, chainEnd)) {
-      // The run stands inside a kept id or marker; it was collected above only to move on.
-      while (out.length > 0 && (out[out.length - 1] as Occurrence).start >= chainStart
-        && (out[out.length - 1] as Occurrence).end <= chainEnd) out.pop();
-    }
+    flush();
   }
-  return out;
+  return { occurrences, runs };
 };
 
 const keepRangesOf = (text: string, keepIds: readonly string[]): { start: number; end: number }[] => {
@@ -240,11 +238,6 @@ const keepRangesOf = (text: string, keepIds: readonly string[]): { start: number
       from = at + id.length;
     }
   }
-  // Any UUID-shaped app code is never private number text.
-  for (const match of text.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu)) {
-    const at = match.index ?? 0;
-    ranges.push({ start: at, end: at + match[0].length });
-  }
   return ranges.sort((a, b) => a.start - b.start);
 };
 
@@ -252,7 +245,7 @@ interface Span { start: number; end: number }
 
 /** The long digit runs in one text, before any cue is read. */
 export const longNumberSpans = (text: string): Span[] =>
-  scanText(text, []).map((occurrence) => ({ start: occurrence.start, end: occurrence.end }));
+  scanText(text, []).occurrences.map((occurrence) => ({ start: occurrence.start, end: occurrence.end }));
 
 const readMap = (map: MaskMap): { entries: MaskEntry[]; keepIds: string[] } => {
   if (typeof map !== 'object' || map === null || !Array.isArray(map.entries)) return { entries: [], keepIds: [] };
@@ -264,7 +257,8 @@ const readMap = (map: MaskMap): { entries: MaskEntry[]; keepIds: string[] } => {
 
 /**
  * The map with hidden entries for the long private numbers in all the texts. The given map and its entries are
- * never changed; the result is a new map holding the original entries and the added hidden entries.
+ * never changed; the result is a new map holding the original entries and the added hidden entries. Each spelling
+ * of a hidden number gets its own entry and token.
  */
 export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[]): MaskMap => {
   const { entries, keepIds } = readMap(map);
@@ -272,40 +266,52 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
   const result: MaskMap = { ...map, entries: baseEntries };
   if (texts.length === 0) return result;
 
-  const existingKeys = new Set<string>();
+  const existingOriginals = new Set<string>();
   let next = 0;
   for (const entry of entries) {
-    if (typeof entry.original === 'string') existingKeys.add(digitKey(entry.original));
+    if (typeof entry.original === 'string') existingOriginals.add(entry.original);
     const token = typeof entry.token === 'string' ? TOKEN_EXACT.exec(entry.token) : null;
     if (token !== null) next = Math.max(next, Number(token[1]));
   }
 
-  const readableKeys = new Set<string>();
-  const hiddenByKey = new Map<string, string>();
+  const runs = new Set<string>();
+  const evidenceKeys = new Set<string>();
+  const spellingsByKey = new Map<string, Set<string>>();
   for (const text of texts) {
     if (typeof text !== 'string' || text === '') continue;
-    const keepRanges = keepRangesOf(text, keepIds);
-    let previousEnd = -1;
-    let previousReadable = false;
-    for (const occurrence of scanText(text, keepRanges)) {
-      const listGap = previousEnd >= 0 && /^[\s,;]*$/u.test(text.slice(previousEnd, occurrence.start));
-      const readable: boolean = readableShape(occurrence.groups, text) || beforeCue(text, occurrence.start)
-        || afterCue(text, occurrence.end) || (listGap && previousReadable);
-      if (readable) {
-        readableKeys.add(occurrence.key);
-      } else if (!hiddenByKey.has(occurrence.key)) {
-        hiddenByKey.set(occurrence.key, occurrence.original);
+    const { occurrences, runs: textRuns } = scanText(text, keepRangesOf(text, keepIds));
+    for (const key of textRuns) runs.add(key);
+    for (const occurrence of occurrences) {
+      let spellings = spellingsByKey.get(occurrence.key);
+      if (spellings === undefined) {
+        spellings = new Set<string>();
+        spellingsByKey.set(occurrence.key, spellings);
       }
-      previousEnd = occurrence.end;
-      previousReadable = readable;
+      spellings.add(occurrence.original);
+      if (shapeEvidence(occurrence, text) || cueBefore(text, occurrence.start)) evidenceKeys.add(occurrence.key);
+    }
+  }
+
+  const contained = new Set<string>();
+  for (const run of runs) {
+    if (run.length <= MIN_DIGITS) continue;
+    const longest = Math.min(MAX_DIGITS, run.length - 1);
+    for (let length = MIN_DIGITS; length <= longest; length += 1) {
+      for (let at = 0; at + length <= run.length; at += 1) {
+        const part = run.slice(at, at + length);
+        if (evidenceKeys.has(part)) contained.add(part);
+      }
     }
   }
 
   const added: MaskEntry[] = [];
-  for (const [key, original] of hiddenByKey) {
-    if (readableKeys.has(key) || existingKeys.has(key)) continue;
-    next += 1;
-    added.push({ original, token: `[[PARTY_${String(next)}]]`, hidden: true });
+  for (const [key, spellings] of spellingsByKey) {
+    if (!evidenceKeys.has(key) || contained.has(key)) continue;
+    for (const original of spellings) {
+      if (existingOriginals.has(original)) continue;
+      next += 1;
+      added.push({ original, token: `[[PARTY_${String(next)}]]`, hidden: true });
+    }
   }
   if (added.length > 0) result.entries = [...baseEntries, ...added];
   return result;
