@@ -21,10 +21,13 @@ export const readEditedFile = async (file: File): Promise<string | null> => {
  * The words the draft's own Word file would hold now. The file is written in memory only: the download checks do not
  * stop it, because nothing leaves the draft here, and no download is offered.
  */
-export const readDraftAsFile = async (input: ExportInput): Promise<string | null> => {
+export const readDraftAsFile = async (
+  input: ExportInput,
+  steps: Parameters<RunExport>[1] = createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined }),
+): Promise<string | null> => {
   const made: { bytes: Uint8Array | null } = { bytes: null };
   const outcome = await runExport(input, {
-    ...createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined }),
+    ...steps,
     gate: () => ({ canExport: true, items: [], blockedBy: [] }),
     save: (file) => { made.bytes = file.bytes; },
   });
