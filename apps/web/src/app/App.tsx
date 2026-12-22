@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
-import { isIsoDate, mergeDrafts } from '@arzi/core/drafts';
-import { checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { mergeDrafts } from '@arzi/core/drafts';
+import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -65,6 +65,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import type { Account } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
@@ -202,6 +203,13 @@ const OPEN_DRAFT_MISSING = 'This draft is no longer here.';
 const namedDraftTitles = (titles: readonly string[], t: T): string => {
   const named = titles.map((title) => (title.trim() === '' ? t('backup.draft_without_title') : `"${title.trim()}"`));
   return (named.length === 0 ? [t('backup.draft_without_title')] : named).join(t('backup.titles_and'));
+};
+// The sentence for a lost change: a draft with no title gets its own line rather than "the draft a draft with no name".
+const lostChangeWords = (title: string, t: T): string => {
+  const trimmed = title.trim();
+  return trimmed === ''
+    ? t('frame.last_change_lost_no_title')
+    : t('frame.last_change_lost', { title: `"${trimmed}"` });
 };
 
 // A change lost after its draft closed, kept per account in memory so a sign-out does not hide it from the same
@@ -764,6 +772,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     onNotSaved?: () => void; allowUnsaved?: boolean } | null>(null);
   // Sign out could not save the open draft: the advocate stays signed in, with Go back and Sign out anyway offered.
   const [signOutNotSaved, setSignOutNotSaved] = useState(false);
+  // "Sign out anyway" is racing the last save against its time limit: the line says so while the wait runs.
+  const [signOutWaiting, setSignOutWaiting] = useState(false);
   // The bounded retries after the draft closed all failed: the app-level notice tells the advocate so, kept per
   // account in memory so sign-out does not hide it from the same account's next sign-in in this tab.
   const [lostChanges, setLostChanges] = useState<LostChanges>({});
@@ -786,6 +796,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => {
     setLeaveAsk(null);
     setSignOutNotSaved(false);
+    setSignOutWaiting(false);
   }, [session?.sub]);
 
   // Closing or reloading the tab while dictated words are still waiting: the browser asks first, as Close does.
@@ -800,11 +811,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
+  // The store each account's drafts list opened, kept after sign-out so a late failed-save report after the
+  // workspace unmounted is still tied to the account it belonged to. The owner is taken from the key the store was
+  // opened with, never from the session at report time: a direct A-to-B switch clears the session later than it
+  // changes, so pairing a stale account with the new session would show A's draft title to B.
+  const storeOwnerRef = useRef<Map<DraftStore, string>>(new Map());
+  const openedStoreKeyRef = useRef<string | null>(null);
+  const ownedAccountRef = useRef<Account | null>(null);
+  const openStoreOwned = useCallback((key: string): Promise<DraftStore> => {
+    openedStoreKeyRef.current = key;
+    return openStore(key);
+  }, [openStore]);
+
   const drafts = useDrafts({
     // No store, no device id and no sync session before the relay has approved the account.
     accountKey: approved ? (session?.sub ?? null) : null,
     email: session?.email ?? null,
-    openStore,
+    openStore: openStoreOwned,
     deviceIdFor,
     startSync,
     now,
@@ -958,22 +981,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   subNowRef.current = sessionSub;
   const accountNowRef = useRef(account);
   accountNowRef.current = account;
-  // The store each account's drafts list opened, kept after sign-out so a late failed-save report after the
-  // workspace unmounted is still tied to the account it belonged to.
-  const storeOwnerRef = useRef<Map<DraftStore, string>>(new Map());
+  // The account object is born after the store opened for its key: record the owner once per opened account from
+  // that key, so a later session change cannot relabel the store that is still installed.
   useEffect(() => {
-    if (account !== null && sessionSub !== null) storeOwnerRef.current.set(account.store, sessionSub);
-  }, [account, sessionSub]);
+    if (account === null || ownedAccountRef.current === account) return;
+    ownedAccountRef.current = account;
+    const key = openedStoreKeyRef.current;
+    if (key !== null) storeOwnerRef.current.set(account.store, key);
+  }, [account]);
   // A later save that lands, or the last failed retry after an unmount, is reported for the store and draft it was
   // about: only that account hears it. The subscription stays mounted while signed out, so a loss reported after
   // sign-out is kept per account in memory and shown on the next sign-in of the same account in this tab. The saved
   // event carries the draft id so only a save of that draft clears its notice; no draft text travels with either.
   useEffect(() => {
-    const subOf = (store: DraftStore): string | null => {
-      const current = accountNowRef.current;
-      if (current !== null && current.store === store && subNowRef.current !== null) return subNowRef.current;
-      return storeOwnerRef.current.get(store) ?? null;
-    };
+    const subOf = (store: DraftStore): string | null => storeOwnerRef.current.get(store) ?? null;
     const stopSaved = subscribeAutosaveSaved((event) => {
       const sub = subOf(event.store);
       if (sub === null) return;
@@ -1359,13 +1380,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const clearedTitles: string[] = [];
       for (const draft of records) {
         const meta = draft.meta as unknown as Record<string, unknown>;
-        const dueBad = meta.dueDate !== null && meta.dueDate !== undefined && !isIsoDate(meta.dueDate);
-        const nextBad = meta.nextDate !== null && meta.nextDate !== undefined && !isIsoDate(meta.nextDate);
+        const dueBad = badStoredDate(meta.dueDate);
+        const nextBad = badStoredDate(meta.nextDate);
         if (!dueBad && !nextBad) {
           drafts.push(draft);
           continue;
         }
-        clearedTitles.push(draft.meta.title);
+        // A tombstone keeps its cleared date in the file too, but the note names only drafts the advocate still has.
+        if (!draft.meta.deleted) clearedTitles.push(draft.meta.title);
         drafts.push({
           ...draft,
           meta: {
@@ -1378,9 +1400,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const file = await encryptBackup({ ...checked, drafts }, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
-      // A bad date cleared on export is named here, in the same words the import uses.
-      setRestoreNotice(clearedTitles.length === 0 ? null
-        : t('backup.cleared_date_note', { titles: namedDraftTitles(clearedTitles, t) }));
+      // Only a date left out of this file is announced: a clean export leaves an earlier restore notice in place.
+      if (clearedTitles.length > 0) {
+        setRestoreNotice(t('backup.export_date_left_out_note', { titles: namedDraftTitles(clearedTitles, t) }));
+      }
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
     [account, isOpen, now, t],
@@ -1640,12 +1663,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // further save standing in the way.
   const signOutAnyway = useCallback((): void => {
     setSignOutNotSaved(false);
+    setSignOutWaiting(true);
+    const signOutSub = subNowRef.current;
     let finished = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const finish = (): void => {
       if (finished) return;
       finished = true;
       if (timer !== null) clearTimeout(timer);
+      setSignOutWaiting(false);
+      // A different account (or none) is signed in now: its sign-out is not ours to run.
+      if (signOutSub === null || subNowRef.current !== signOutSub) return;
       const late = dictationGuard.current;
       if (late !== null && late.hasPending()) {
         late.stopRecording();
@@ -2593,7 +2621,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         )}
         {lostHere.map((lost) => (
           <p key={lost.draftId} className="app-banner" role="status">
-            {t('frame.last_change_lost', { title: namedDraftTitles([lost.title], t) })}{' '}
+            {lostChangeWords(lost.title, t)}{' '}
             <button type="button" onClick={() => dismissLost(lost.draftId)}>
               {t('interview.dismiss')}
             </button>
@@ -3089,6 +3117,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             </button>
           </div>
         </div>
+      ) : null}
+      {signOutWaiting ? (
+        <p className="app-banner" role="status">{t('frame.sign_out.signing_out')}</p>
       ) : null}
       {unsavedField}
       <div hidden={draftShown}>

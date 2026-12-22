@@ -100,6 +100,13 @@ export const frameWords: UiCatalogue = {
     en: 'The last change to the draft {title} was not kept.',
     hi: '{title} मसौदे का आख़िरी बदलाव सहेजा नहीं गया।',
   },
+  // The same sentence when the draft has no title: it does not prepend "the draft" to the no-name phrase.
+  'frame.last_change_lost_no_title': {
+    en: 'The last change to a draft with no name was not kept.',
+    hi: 'बिना नाम के मसौदे का आख़िरी बदलाव सहेजा नहीं गया।',
+  },
+  // The line shown while "Sign out anyway" races the last save against its time limit.
+  'frame.sign_out.signing_out': { en: 'Signing out…', hi: 'साइन आउट हो रहा है…' },
   // Sign out could not save the last change: Go back keeps the draft, Sign out anyway leaves without it.
   'frame.sign_out.unsaved': {
     en: 'Your last change could not be saved on this device. Go back to keep working, or sign out anyway and lose that change.',

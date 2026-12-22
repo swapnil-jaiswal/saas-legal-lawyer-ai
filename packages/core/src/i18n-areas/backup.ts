@@ -85,6 +85,11 @@ export const backupWords: UiCatalogue = {
     en: 'A saved date for {titles} was not a real date, so it was cleared. You can set the date again on the Dates form.',
     hi: '{titles} की सहेजी गई तारीख असली तारीख नहीं थी, इसलिए उसे हटा दिया गया। आप तारीखें फ़ॉर्म पर तारीख फिर से भर सकते हैं।',
   },
+  // A date left out of an exported file because it is not a real calendar date: the draft on this device keeps it.
+  'backup.export_date_left_out_note': {
+    en: 'A saved date for {titles} was not a real date, so it was left out of the backup file. The draft on this device is unchanged.',
+    hi: '{titles} की सहेजी गई तारीख असली तारीख नहीं थी, इसलिए उसे बैकअप फ़ाइल में शामिल नहीं किया गया। इस डिवाइस पर मसौदा वैसा ही है।',
+  },
   // A live draft on this device that the backup deletes later. The sentence names each one it removed; {count} and
   // {titles} are filled in by the panel.
   'backup.removed_one': {

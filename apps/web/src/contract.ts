@@ -144,7 +144,7 @@ export interface UsageMeterProps { usage: UsageSnapshot | null; loading: boolean
 export interface SyncStatusProps { state: 'not_connected' | 'idle' | 'syncing' | 'error' | 'offline'; lastSyncedAt: IsoDateTime | null; onSyncNow(): void; onConnect(): void }
 export interface DueListProps { items: DraftMeta[]; today: IsoDate; onOpen(id: string): void }
 // `t` binds the catalogue. Without it the list reads in English, exactly as version 1 did.
-export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(id: string): void; onUpdateMeta(id: string, patch: MetaPatch): void; statuses: DraftStatus[];
+export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(id: string): void; onUpdateMeta(id: string, patch: MetaPatch): Promise<boolean>; statuses: DraftStatus[];
   t?: T }
 // The paper the default page set of a document type prints on, as the form needs it: the size the set names (or the
 // set's own size), and the set's name, which the form says in words beside the list when the set prints on a size the

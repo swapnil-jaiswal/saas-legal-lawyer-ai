@@ -158,6 +158,52 @@ describe('createDriveApi request limit', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('caches a late token answer after a cancelled wait, so the next sync makes no pop-up', async () => {
+    let now = 1_000_000_000_000;
+    let requests = 0;
+    const configs: { callback: (r: { access_token?: string; expires_in?: number }) => void }[] = [];
+    const initTokenClient = vi.fn((cfg: { callback: (r: { access_token?: string; expires_in?: number }) => void }) => {
+      configs.push(cfg);
+      return {
+        requestAccessToken: () => {
+          requests += 1;
+          if (requests === 2) return; // The second request hangs while the sync waits for it.
+          cfg.callback({ access_token: `tok-${requests}`, expires_in: 3600 });
+        },
+      };
+    });
+    const google = { accounts: { oauth2: { initTokenClient, revoke: vi.fn() } } };
+    const source = createDriveTokenSource({
+      clientId: 'client-1',
+      loginHint: EXPECTED,
+      getGoogle: () => google,
+      nowMs: () => now,
+    });
+    expect(await source.getAccessToken()).toBe('tok-1');
+    now += 3600 * 1000 + 1;
+
+    const drive = createDriveApi({
+      getAccessToken: () => source.getAccessToken(),
+      expectedEmail: EXPECTED,
+      fetchImpl: fetchWith(() => json({ files: [fileResource('f1')] })),
+      requestTimeoutMs: LIMIT,
+    });
+
+    const first = drive.listRemote();
+    const failed = expect(first).rejects.toThrow(`Drive request timed out after ${LIMIT} ms`);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await failed;
+    expect(requests).toBe(2);
+
+    // The advocate answers the consent window late: the cache fills, and the next sync uses it with no new request.
+    configs[1]?.callback({ access_token: 'tok-late', expires_in: 3600 });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(drive.listRemote()).resolves.toEqual([
+      { fileId: 'f1', draftId: 'd1', revision: 3, updatedAt: '2026-12-02T10:00:00.000Z' },
+    ]);
+    expect(requests).toBe(2);
+  });
+
   it('stops a token wait with AbortError when the session signal aborts, not as a timeout', async () => {
     const controller = new AbortController();
     const drive = createDriveApi({

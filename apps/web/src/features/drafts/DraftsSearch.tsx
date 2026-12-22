@@ -32,7 +32,7 @@ export interface DraftsSearchProps {
   /** The account's store, read once per change of the list for the bodies; null: the meta alone is searched. */
   store: DraftStore | null
   onOpen(id: string, opener?: HTMLElement | null): void
-  onUpdateMeta(id: string, patch: MetaPatch): void
+  onUpdateMeta(id: string, patch: MetaPatch): Promise<boolean>
   statuses: DraftStatus[]
   t?: T
 }
