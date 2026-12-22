@@ -245,9 +245,10 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
     returnFocus();
   };
   // Decision (review LOW): the reload after Remove Access drops the advocate from the rows, so the drawer unmounts
-  // without close() being called and focus is left on the body. Return focus the same way close() does, but only
-  // when the drawer held it (the unmounted element leaves focus on the body): an admin who moved focus elsewhere
-  // keeps it.
+  // without close() being called and focus is left on the body. Clear the selection too, so a later reload that
+  // brings the same advocate back does not reopen the drawer unasked. Return focus the same way close() does, but
+  // only when the drawer held it (the unmounted element leaves focus on the body): an admin who moved focus
+  // elsewhere keeps it.
   useEffect(() => {
     if (drawerOpen) {
       drawerShown.current = true;
@@ -255,6 +256,7 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
     }
     if (!drawerShown.current) return;
     drawerShown.current = false;
+    setSelectedEmail(null);
     if (focusIsFree(null)) returnFocus();
     else openerRef.current = null;
   }, [drawerOpen, returnFocus]);
