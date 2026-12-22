@@ -1,9 +1,10 @@
 // The admin page at 360 px wide, read in English and in Hindi, with long invented addresses and large figures.
 // Checks: no sideways scroll on the main list, the open advocate drawer and the Spending section shown; every
 // control in the drawer is reachable by Tab in DOM order with a visible focus ring (:focus-visible outline or box
-// shadow); text controls are at least 44 px as touch targets (the checkbox and radio are measured by their label,
-// as the phone tests do). Only the admin's Google redirect and the relay's /v1/admin/* answers are faked; the page,
-// its CSS, its controls and its words are the real ones. All names, addresses, numbers and facts are invented.
+// shadow); text controls are at least 44 px tall as touch targets (height is the measure, as admin-phone.spec.ts;
+// the checkbox and radio are measured by their label). Only the admin's Google redirect and the relay's /v1/admin/*
+// answers are faked; the page, its CSS, its controls and its words are the real ones. All names, addresses, numbers
+// and facts are invented.
 // Every action and wait is bounded and names its step and language; no test timeout is raised.
 import { expect, test, type Page, type Route } from '@playwright/test';
 
@@ -130,7 +131,10 @@ const openAdmin = async (page: Page, lang: Lang): Promise<void> => {
         paused: { drafting: false, ik: false, dictation: false },
         pausedAll: false,
         audit: [],
-        advocates: [{ ...ADVOCATE_ROW }],
+        advocates: [
+          { ...ADVOCATE_ROW },
+          { ...ADVOCATE_ROW, email: ASKER, counts: { ...ADVOCATE_ROW.counts, drafts: { used: 1, limit: 5, bonus: 0 } } },
+        ],
       });
     }
     if (path === 'audit') return answer(200, { rows: [], next: null });
@@ -298,7 +302,7 @@ const readFocus = (page: Page): Promise<FocusStop> => page.evaluate<FocusStop>(`
   };
 })()`);
 
-/** Text and other touch controls inside the drawer that are shorter than 44 px (checkbox/radio by their label). */
+/** Text and other touch controls inside the drawer that are less than 44 px tall (checkbox/radio by their label). */
 const smallTargetProblems = (page: Page): Promise<string[]> => page.evaluate<string[]>(`(() => {
   const out = [];
   const root = document.querySelector('.admin-drawer');
@@ -339,7 +343,7 @@ for (const lang of ['en', 'hi'] as const) {
   test.describe(`admin page at 360px (${lang})`, () => {
     test.use({ viewport: { width: 360, height: 800 } });
 
-    test('main list, drawer and Spending have no sideways scroll; drawer targets are 44 px', async ({ page }) => {
+    test('main list, drawer and Spending have no sideways scroll; drawer targets are 44 px tall', async ({ page }) => {
       await openAdmin(page, lang);
 
       // Main list: the advocate table and the tools above it.
@@ -383,20 +387,19 @@ for (const lang of ['en', 'hi'] as const) {
     test('every drawer control is reachable by Tab in order with a visible focus outline', async ({ page }) => {
       await openAdmin(page, lang);
       await openDrawer(page, lang);
-      // The drawer's own close button gets the focus first; Tab into the drawer to reach it (bounded presses).
-      let start: FocusStop | null = null;
-      for (let i = 0; i < 12; i += 1) {
-        await page.keyboard.press('Tab');
-        const f = await readFocus(page);
-        if (f.inDrawer) {
-          start = f;
-          break;
-        }
-      }
-      expect(start, `${lang} / Tab enters the open drawer within 12 presses`).not.toBeNull();
-      const startStop = start as FocusStop;
-      expect(startStop.index, `${lang} / first drawer Tab stop is its Close button`).toBe(0);
-      expect(startStop.total, `${lang} / drawer has tabbable controls`).toBeGreaterThan(0);
+      // Opening the drawer moves focus to its Close button at once (decision in AdvocateDrawer.tsx): no Tab press is
+      // needed to enter, so index 0 is the drawer's first control.
+      const opened = await readFocus(page);
+      expect(opened.inDrawer, `${lang} / focus is inside the open drawer as soon as it opens`).toBe(true);
+      expect(opened.index, `${lang} / first drawer Tab stop is its Close button`).toBe(0);
+      // The row was opened by a click, so the script focus on Close is not :focus-visible yet: one Tab and Shift+Tab
+      // put the keyboard back on Close, where its focus ring shows as for every other Tab stop.
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      const start = await readFocus(page);
+      expect(start.index, `${lang} / keyboard focus is back on the Close button`).toBe(0);
+      expect(start.total, `${lang} / drawer has tabbable controls`).toBeGreaterThan(0);
+      const startStop = start;
 
       // Check the close button itself as the starting stop, then Tab through every control in DOM order.
       const problems: string[] = [];
@@ -432,17 +435,9 @@ for (const lang of ['en', 'hi'] as const) {
       // last control, Tab wraps back to the first control inside the drawer instead of reaching the page behind it.
       await openAdmin(page, lang);
       await openDrawer(page, lang);
-      let start: FocusStop | null = null;
-      for (let i = 0; i < 12; i += 1) {
-        await page.keyboard.press('Tab');
-        const f = await readFocus(page);
-        if (f.inDrawer) {
-          start = f;
-          break;
-        }
-      }
-      expect(start, `${lang} / Tab enters the open drawer`).not.toBeNull();
-      const firstStop = start as FocusStop;
+      // Opening the drawer moves focus to its Close button at once: no Tab press is needed to enter.
+      const firstStop = await readFocus(page);
+      expect(firstStop.inDrawer, `${lang} / focus is inside the open drawer as soon as it opens`).toBe(true);
       expect(firstStop.index, `${lang} / first drawer Tab stop is its Close button`).toBe(0);
       expect(firstStop.total, `${lang} / drawer has tabbable controls`).toBeGreaterThan(0);
       // Move to the last control in the drawer, then one more Tab must return to the first control.

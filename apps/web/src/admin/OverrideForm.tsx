@@ -6,6 +6,7 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall } from '../contractAdmin';
 import type { OverrideFormProps } from '../contractAdminLater';
 import { newIdempotencyId } from './adminAct';
+import { focusIsFree } from './focusIsFree';
 
 interface FieldSpec {
   name: OverrideField;
@@ -82,6 +83,10 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const pendingRef = useRef<{ key: string; id: string } | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const hadConfirmRef = useRef(false);
   const currentRef = useRef(current);
   currentRef.current = current;
 
@@ -99,7 +104,28 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     setFieldError(null);
     setResult(null);
     pendingRef.current = null;
+    hadConfirmRef.current = false;
   }, [syncKey]);
+
+  // Focus follows the confirm box: into Confirm when it opens, and back to Save (or the next enabled button) once
+  // it closes and the busy save has settled, as CapsForm, ResetCounter and PeriodCard do.
+  useEffect(() => {
+    if (confirm !== null) {
+      hadConfirmRef.current = true;
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!hadConfirmRef.current || busy) return;
+    hadConfirmRef.current = false;
+    // The admin may have moved on while the save ran: never take the keyboard back from them.
+    if (!focusIsFree(formRef.current)) return;
+    if (saveRef.current !== null && !saveRef.current.disabled) {
+      saveRef.current.focus();
+      return;
+    }
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (next !== null && next !== undefined) next.focus();
+  }, [confirm, busy]);
 
   const visible = FIELDS.filter((field) =>
     field.name !== 'secondsPerDayPerAccount' || base[field.name] !== undefined);
@@ -212,7 +238,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   return (
-    <div className="admin-override">
+    <div className="admin-override" ref={formRef}>
       <div className="admin-override__fields">
         {visible.map((field) => (
           <div key={field.name} className="admin-override__field">
@@ -226,6 +252,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               value={values[field.name]}
               onChange={(event) => {
                 const next = event.target.value;
+                hadConfirmRef.current = false;
                 setValues((prev) => ({ ...prev, [field.name]: next }));
                 setConfirm(null);
                 setFailure(null);
@@ -237,7 +264,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         ))}
       </div>
       <div className="admin-drawer__actions">
-        <button type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
+        <button ref={saveRef} type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
         <button type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
       </div>
       {confirm !== null ? (
@@ -262,6 +289,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               Cancel
             </button>
             <button
+              ref={confirmRef}
               type="button"
               className="admin-btn admin-btn--primary"
               onClick={() => { void send(confirm.override); }}
