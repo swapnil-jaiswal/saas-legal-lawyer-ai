@@ -30,26 +30,22 @@ const TEXT = [
   'Will the court agree?',
 ].join(' ');
 
-// The same words as the text, with every name occurrence of Will or West shown as NAME and every ordinary use
-// left exactly as typed.
-const EXPECTED = [
+const expectation = (text: string) => new RegExp(`^${text.split(' ').map((part) =>
+  (part === 'NAME' ? '\\[\\[PARTY_\\d+\\]\\]' : part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))).join(' ')}$`);
+
+// round 6 ruling: a hidden entry is always hidden, as on main
+const EXPECTED_R6 = [
   'Justice NAME Family Court heard the matter.',
   'NAME signed the order.',
   'NAME appeared.',
   'Shri NAME attended.',
-  'The court will consider the law.',
-  // Ruling 22 Dec: a word in capitals is read as a name, as cause titles write names; hiding this ordinary
-  // all-capital WILL is the safe side.
+  'The court NAME consider the law.',
   'NAME governs this deed.',
-  // Ruling 22 Dec: a registered name is hidden in every casing unless grammar shows the ordinary word; this
-  // lower-case "west" is the ordinary direction, not one of the short grammar exemptions, so it is hidden.
   'The NAME side is open.',
-  'West Bengal and West Delhi are places.',
-  'North Goa and South Mumbai are places.',
-  'Will the court agree?',
+  'NAME Bengal and NAME Delhi are places.',
+  'NAME and NAME are places.',
+  'NAME the court agree?',
 ].join(' ');
-const expectation = (text: string) => new RegExp(`^${text.split(' ').map((part) =>
-  (part === 'NAME' ? '\\[\\[PARTY_\\d+\\]\\]' : part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))).join(' ')}$`);
 
 const ZORVAN = { id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' };
 const WILL = { id: 'pa', role: 'petitioner' as const, order: 1, name: 'Will', aliases: [], description: '' };
@@ -104,21 +100,14 @@ const reviseBody = (parties: typeof ZORVAN[], text: string) => {
     map, request, parsed };
 };
 
-const CLEAR = [
-  'The court will consider the law.',
-  'West Bengal and West Delhi are places.',
-  'North Goa and South Mumbai are places.',
-  'Will the court agree?',
-];
-// round 4 ruling: back to main - a registered Will is hidden at the head of a question too.
-const EXPECTED_WILL = EXPECTED.replace('Will the court agree?', 'NAME the court agree?');
-const CLEAR_WILL = CLEAR.filter((text) => text !== 'Will the court agree?');
+// round 6 ruling: a hidden entry is always hidden, as on main - for the party Will too, also the lower-case modal
+// "will" that a hidden spelling of the party covers, and a registered Will at the head of a question.
+const EXPECTED_WILL = EXPECTED_R6;
 
 describe('common name words on the document answer path', () => {
-  it.each([false, true])('hides title-case names and leaves ordinary words, places and questions clear (outgoing=%s)', (outgoing) => {
+  it.each([false, true])('hides title-case names everywhere (outgoing=%s)', (outgoing) => {
     const { answer, json, map, request, parsed } = docBody([ZORVAN], TEXT, outgoing);
-    expect(answer).toMatch(expectation(EXPECTED));
-    for (const clear of CLEAR) expect(answer).toContain(clear);
+    expect(answer).toMatch(expectation(EXPECTED_R6));
     expect(json).not.toContain('Will West');
     expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
   });
@@ -126,20 +115,15 @@ describe('common name words on the document answer path', () => {
   it.each([false, true])('does the same for a single common word registered as a party (outgoing=%s)', (outgoing) => {
     const { answer, map, request, parsed } = docBody([WILL], TEXT, outgoing);
     expect(answer).toMatch(expectation(EXPECTED_WILL));
-    for (const clear of CLEAR_WILL) expect(answer).toContain(clear);
     expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
   });
 });
 
 describe('common name words on the revise path', () => {
-  it('hides title-case names in the instruction and the current paragraph', () => {
+  it('hides title-case names everywhere in the instruction and the current paragraph', () => {
     const { instruction, paragraph, json, map, request, parsed } = reviseBody([ZORVAN], TEXT);
-    expect(instruction).toMatch(expectation(EXPECTED));
-    expect(paragraph).toMatch(expectation(EXPECTED));
-    for (const clear of CLEAR) {
-      expect(instruction).toContain(clear);
-      expect(paragraph).toContain(clear);
-    }
+    expect(instruction).toMatch(expectation(EXPECTED_R6));
+    expect(paragraph).toMatch(expectation(EXPECTED_R6));
     expect(json).not.toContain('Will West');
     expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
   });
@@ -148,10 +132,6 @@ describe('common name words on the revise path', () => {
     const { instruction, paragraph, map, request, parsed } = reviseBody([WILL], TEXT);
     expect(instruction).toMatch(expectation(EXPECTED_WILL));
     expect(paragraph).toMatch(expectation(EXPECTED_WILL));
-    for (const clear of CLEAR_WILL) {
-      expect(instruction).toContain(clear);
-      expect(paragraph).toContain(clear);
-    }
     expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
   });
 });

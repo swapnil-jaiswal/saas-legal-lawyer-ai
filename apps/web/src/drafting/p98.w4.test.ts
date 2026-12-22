@@ -143,15 +143,16 @@ describe('p98-w4 HIGH 1: a place-word part of a titled name stays a hidden name'
     }
   });
 
-  it('keeps the real place phrase clear while hiding the same word as a name elsewhere', () => {
+  it('hides the place-word name both times while keeping the forum phrase', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const agra = 'Judge Agra Quillon Family Court heard it. Judge Family Court Agra heard the appeal.';
     expectPathsCheck([ZORVAN], agra,
-      /^Judge \[\[PARTY_\d+\]\] Family Court heard it\. Judge Family Court Agra heard the appeal\.$/u,
-      'Judge Family Court Agra heard the appeal.');
+      /^Judge \[\[PARTY_\d+\]\] Family Court heard it\. Judge Family Court \[\[PARTY_\d+\]\] heard the appeal\.$/u,
+      'Family Court');
     const delhi = 'Judge Delhi Quillon Family Court heard it. New Delhi is a place.';
     expectPathsCheck([ZORVAN], delhi,
-      /^Judge \[\[PARTY_\d+\]\] Family Court heard it\. New Delhi is a place\.$/u,
-      'New Delhi is a place.');
+      /^Judge \[\[PARTY_\d+\]\] Family Court heard it\. New \[\[PARTY_\d+\]\] is a place\.$/u,
+      'Family Court');
   });
 });
 
@@ -205,100 +206,103 @@ describe('p98-w4 MEDIUM 3: the masker and the guard share one context decision',
   });
 });
 
-describe('p98-w4 MEDIUM 4: exact public phrases stay readable while the name stays hidden elsewhere', () => {
-  it('hides Senior Orvek and keeps Senior counsel, Senior Advocate and The Judge Senior Counsel', () => {
+describe('p98-w4 MEDIUM 4: exact public phrases hide the registered name too', () => {
+  it('hides Senior Orvek and Senior counsel, Senior Advocate and The Judge Senior Counsel', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const instruction = 'Judge Senior Orvek appeared.';
     const paragraph = 'Senior counsel appeared. Senior Advocate appeared. The Judge Senior Counsel appeared.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody([ZORVAN], text, outgoing);
-      expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] appeared\. Senior counsel appeared\. Senior Advocate appeared\. The Judge Senior Counsel appeared\.$/u);
+      expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] appeared\. \[\[PARTY_\d+\]\] appeared\. \[\[PARTY_\d+\]\] Advocate appeared\. The Judge \[\[PARTY_\d+\]\] appeared\.$/u);
       expect(sent.json).not.toMatch(/Orvek/u);
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
     }
     const rev = reviseBody([ZORVAN], instruction, paragraph);
     expect(rev.instruction).toMatch(/^Judge \[\[PARTY_\d+\]\] appeared\.$/u);
-    expect(rev.paragraph).toBe(paragraph);
+    expect(rev.paragraph).toMatch(/^\[\[PARTY_\d+\]\] appeared\. \[\[PARTY_\d+\]\] Advocate appeared\. The Judge \[\[PARTY_\d+\]\] appeared\.$/u);
     expect(rev.json).not.toMatch(/Orvek/u);
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });
 
-  it('hides Dr Daniel Board and keeps Board resolution and Board of Directors', () => {
+  it('hides Dr Daniel Board and Board resolution and Board of Directors', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const instruction = 'Dr Daniel Board signed.';
     const paragraph = 'Board resolution passed. Board of Directors met.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody([ZORVAN], text, outgoing);
-      expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed\. Board resolution passed\. Board of Directors met\.$/u);
+      expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed\. \[\[PARTY_\d+\]\] resolution passed\. \[\[PARTY_\d+\]\] of Directors met\.$/u);
       expect(sent.json).not.toMatch(/Daniel/u);
-      expect(sent.json).toContain('Board resolution passed.');
-      expect(sent.json).toContain('Board of Directors met.');
+      expect(sent.json).not.toContain('Board');
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
     }
     const rev = reviseBody([ZORVAN], instruction, paragraph);
     expect(rev.instruction).toMatch(/^Dr \[\[PARTY_\d+\]\] signed\.$/u);
-    expect(rev.paragraph).toBe(paragraph);
+    expect(rev.paragraph).toMatch(/^\[\[PARTY_\d+\]\] resolution passed\. \[\[PARTY_\d+\]\] of Directors met\.$/u);
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });
 
-  it('hides Sales as a name while keeping the exact phrases Sales were and Sales tax', () => {
+  it('hides Sales in Sales were and Sales tax as a name', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const instruction = 'Judge Kelvar Sales Tribunal heard it.';
     const paragraph = 'Sales were up. Sales tax paid. Sales signed? SALES signed?';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody([ZORVAN], text, outgoing);
-      expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. Sales were up\. Sales tax paid\. \[\[PARTY_\d+\]\] signed\? \[\[PARTY_\d+\]\] signed\?$/u);
+      expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. \[\[PARTY_\d+\]\] were up\. \[\[PARTY_\d+\]\] tax paid\. \[\[PARTY_\d+\]\] signed\? \[\[PARTY_\d+\]\] signed\?$/u);
       expect(sent.json).not.toMatch(/Kelvar/u);
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
     }
     const rev = reviseBody([ZORVAN], instruction, paragraph);
     expect(rev.instruction).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\.$/u);
-    expect(rev.paragraph).toMatch(/^Sales were up\. Sales tax paid\. \[\[PARTY_\d+\]\] signed\? \[\[PARTY_\d+\]\] signed\?$/u);
+    expect(rev.paragraph).toMatch(/^\[\[PARTY_\d+\]\] were up\. \[\[PARTY_\d+\]\] tax paid\. \[\[PARTY_\d+\]\] signed\? \[\[PARTY_\d+\]\] signed\?$/u);
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });
 
-  it('hides NAGAR NIGAM and Nagar Nigam for a party named Nagar as on main', () => {
-    // round 4 ruling: back to main - a registered Nagar is hidden in NAGAR NIGAM as in every place phrase.
+  it('hides NAGAR NIGAM and Nagar Nigam for a party named Nagar', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const parties = [party('Nagar')];
     const instruction = 'Nagar signed.';
     const paragraph = 'NAGAR NIGAM met. Nagar Nigam met.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody(parties, text, outgoing);
-      expect(sent.answer).toBe('[[PARTY_1]] signed. [[PARTY_1]] NIGAM met. [[PARTY_1]] Nigam met.');
+      expect(sent.answer).toBe('[[PARTY_1]] signed. [[PARTY_2]] met. [[PARTY_3]] met.');
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(JSON.stringify(K.unmaskDeep(sent.parsed, sent.map)).toLowerCase())
         .toBe(JSON.stringify(sent.request).toLowerCase());
     }
     const rev = reviseBody(parties, instruction, paragraph);
     expect(rev.instruction).toBe('[[PARTY_1]] signed.');
-    expect(rev.paragraph).toBe('[[PARTY_1]] NIGAM met. [[PARTY_1]] Nigam met.');
+    expect(rev.paragraph).toBe('[[PARTY_2]] met. [[PARTY_3]] met.');
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(JSON.stringify(K.unmaskDeep(rev.parsed, rev.map)).toLowerCase())
       .toBe(JSON.stringify(rev.request).toLowerCase());
   });
 
-  it('keeps Rural Development Department readable while Rural stays hidden elsewhere', () => {
+  it('hides Rural Development Department and Rural elsewhere', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const instruction = 'Judge Kelvar Rural Family Court heard it.';
     const paragraph = 'Rural Development Department met. Rural signed.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody([ZORVAN], text, outgoing);
-      expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Family Court heard it\. Rural Development Department met\. \[\[PARTY_\d+\]\] signed\.$/u);
+      expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Family Court heard it\. \[\[PARTY_\d+\]\] Development Department met\. \[\[PARTY_\d+\]\] signed\.$/u);
       expect(sent.json).not.toMatch(/Kelvar/u);
-      expect(sent.json).toContain('Rural Development Department met.');
+      expect(sent.json).not.toContain('Rural');
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
     }
     const rev = reviseBody([ZORVAN], instruction, paragraph);
     expect(rev.instruction).toMatch(/^Judge \[\[PARTY_\d+\]\] Family Court heard it\.$/u);
-    expect(rev.paragraph).toMatch(/^Rural Development Department met\. \[\[PARTY_\d+\]\] signed\.$/u);
+    expect(rev.paragraph).toMatch(/^\[\[PARTY_\d+\]\] Development Department met\. \[\[PARTY_\d+\]\] signed\.$/u);
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });
@@ -330,22 +334,22 @@ describe('p98-w4 MEDIUM 4: exact public phrases stay readable while the name sta
   });
 });
 
-describe('p98-w4 MEDIUM 5: said and that keep Board readable as on main', () => {
-  it('keeps Board clear after said and That for an unrelated register as on main', () => {
-    // round 4 ruling: back to main - main hides Daniel Board and leaves the later bare Board readable.
+describe('p98-w4 MEDIUM 5: said and that hide Board', () => {
+  it('hides Board after said and That for an unrelated register', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const instruction = 'Dr Daniel Board signed.';
     const paragraph = 'Daniel said Board was wrong. That Board signed again.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody([ZORVAN], text, outgoing);
-      expect(sent.answer).toBe('Dr [[PARTY_2]] signed. [[PARTY_3]] said Board was wrong. That Board signed again.');
+      expect(sent.answer).toBe('Dr [[PARTY_2]] signed. [[PARTY_3]] said [[PARTY_4]] was wrong. That [[PARTY_4]] signed again.');
       expect(sent.json).not.toMatch(/Daniel/u);
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
     }
     const rev = reviseBody([ZORVAN], instruction, paragraph);
     expect(rev.instruction).toBe('Dr [[PARTY_2]] signed.');
-    expect(rev.paragraph).toBe('[[PARTY_3]] said Board was wrong. That Board signed again.');
+    expect(rev.paragraph).toBe('[[PARTY_3]] said [[PARTY_4]] was wrong. That [[PARTY_4]] signed again.');
     expect(rev.json).not.toMatch(/Daniel/u);
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));

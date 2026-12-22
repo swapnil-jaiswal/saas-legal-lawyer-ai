@@ -60,12 +60,21 @@ const sentPaths = (sent: Sent): [string, string, string, string][] => [
   ['withRequestHidden', sent.jsonR, sent.answerR, sent.restoredR],
   ['withOutgoingHidden', sent.jsonO, sent.answerO, sent.restoredO],
 ];
+// round 6 ruling: a hidden entry is always hidden, as on main
+const HIDDEN_FORUMS_R6 = new Set(['family court', 'board', 'council', 'commission', 'authority']);
+const hidesForumNow = (forum: string, title: string): boolean =>
+  !JUDICIAL.includes(title) && forum !== forum.toLowerCase() && HIDDEN_FORUMS_R6.has(forum.toLowerCase());
 const expectHidden = (text: string, forum: string, target: RegExp | null = null,
-  nameWords: RegExp = LATIN_NAME_WORDS): Sent => {
+  nameWords: RegExp = LATIN_NAME_WORDS, hidesForum: boolean = false): Sent => {
   const sent = send(text);
   for (const [label, json, answer, restored] of sentPaths(sent)) {
     expect(json, `${label}: name left in ${text}`).not.toMatch(nameWords);
-    expect(json, `${label}: forum missing in ${text}`).toContain(forum);
+    if (hidesForum) {
+      expect(json, `${label}: forum left in ${text}`).not.toContain(forum);
+      expect(answer, `${label}: forum left in ${text}`).not.toContain(forum);
+    } else {
+      expect(json, `${label}: forum missing in ${text}`).toContain(forum);
+    }
     expect(answer, `${label}: no mask token in ${text}`).toMatch(new RegExp(MASK_RE, 'u'));
     expect(restored, `${label}: unmask changed ${text}`).toBe(text);
   }
@@ -80,7 +89,7 @@ const forumCase = (form: string, word: string): string => {
   if (form === form.toLowerCase()) return word.toLowerCase();
   return word;
 };
-const targetFor = (title: string, name: string, forum: string, form: string): RegExp | null => {
+const targetFor = (title: string, name: string, forum: string, form: string, hidesForum: boolean = false): RegExp | null => {
   if (title === 'Adv') return null;
   const lower = form === form.toLowerCase();
   let body: string;
@@ -99,7 +108,11 @@ const targetFor = (title: string, name: string, forum: string, form: string): Re
   } else {
     body = `${title} ${MASK_RE}`;
   }
-  return new RegExp(`^The ${escapeRegex(form)} record notes ${body} appeared\\.$`, 'u');
+  // round 6 ruling: a hidden entry is always hidden, as on main
+  const prefix = hidesForum
+    ? (forum === 'Family Court' ? `${MASK_RE} ${forumCase(form, 'Court')}` : MASK_RE)
+    : escapeRegex(form);
+  return new RegExp(`^The ${prefix} record notes ${body} appeared\\.$`, 'u');
 };
 
 describe('titled surnames before forum words in capitals and small letters', () => {
@@ -108,7 +121,8 @@ describe('titled surnames before forum words in capitals and small letters', () 
       if (JUDICIAL.includes(title) && forum === 'Family Court' && name.split(' ').length === 3
         && form !== form.toLowerCase()) continue; // the it.fails case below records this fault
       const text = `The ${form} record notes ${title} ${name} ${form} appeared.`;
-      expectHidden(text, form, targetFor(title, name, forum, form));
+      expectHidden(text, form, targetFor(title, name, forum, form, hidesForumNow(form, title)),
+        LATIN_NAME_WORDS, hidesForumNow(form, title));
     }
   });
 
@@ -131,7 +145,7 @@ describe('titled surnames in brackets and at line start and end', () => {
     for (const forum of FORUMS) for (const open of ['(', '[']) {
       const close = open === '(' ? ')' : ']';
       const text = `The ${forum} record notes ${open}${title} Dravell ${forum}${close} heard.`;
-      expectHidden(text, forum);
+      expectHidden(text, forum, null, LATIN_NAME_WORDS, hidesForumNow(forum, title));
     }
   });
 
@@ -153,7 +167,7 @@ describe('titled surnames in brackets and at line start and end', () => {
         `The ${forum} record notes\n${title} Dravell ${forum} appeared.`,
         `The ${forum} record notes ${title} Dravell ${forum}`,
       ]) {
-        expectHidden(text, forum);
+        expectHidden(text, forum, null, LATIN_NAME_WORDS, hidesForumNow(forum, title));
       }
     }
   });
@@ -187,7 +201,7 @@ describe('private roles before Board and Council', () => {
       for (const lead of [`its ${role}`, `the ${role}`, role]) {
         for (const comma of [',', '']) {
           const text = `The ${forum} record names ${lead} ${name}${comma} ${forum}.`;
-          expectHidden(text, forum);
+          expectHidden(text, forum, null, LATIN_NAME_WORDS, comma === '');
         }
       }
     }
@@ -195,7 +209,7 @@ describe('private roles before Board and Council', () => {
   it.each(ROLES)('hides a one-word name after %s before Board and Council', (role) => {
     for (const forum of ['Board', 'Council']) {
       const text = `The ${forum} record names its ${role} Dravell ${forum}.`;
-      expectHidden(text, forum);
+      expectHidden(text, forum, null, LATIN_NAME_WORDS, true);
     }
   });
 
@@ -219,7 +233,7 @@ describe('round 7 behaviour holds in the final outgoing JSON', () => {
     ['The High Court record notes Justice Small High Court heard the appeal.',
       /^The High Court record notes Justice \[\[PARTY_\d+\]\] High Court heard the appeal\.$/u, 'High Court', /Small/u],
     ['The Board record notes Dr Dravell Board signed.',
-      /^The Board record notes Dr \[\[PARTY_\d+\]\] signed\.$/u, 'Board', /Dravell/u],
+      /^The \[\[PARTY_\d+\]\] record notes Dr \[\[PARTY_\d+\]\] signed\.$/u, 'Board', /Dravell/u, true],
     ['The Board record notes the widow of Dravell Board as claimant.',
       /^The Board record notes the widow of \[\[PARTY_\d+\]\] as claimant\.$/u, 'Board', /Dravell/u],
     ['The Council record notes the son of Marlowe Dravell Council as claimant.',
@@ -228,11 +242,17 @@ describe('round 7 behaviour holds in the final outgoing JSON', () => {
       /^The Family Court record notes Justice \[\[PARTY_\d+\]\] Family Court heard the matter\.$/u, 'Family Court', /Dravell/u],
     ['The Tribunal record notes Mr Dravell Tribunal appeared.',
       /^The Tribunal record notes Mr \[\[PARTY_\d+\]\] appeared\.$/u, 'Tribunal', /Dravell/u],
-  ])('keeps the round 7 mask in %s', (text, expected, forum, hidden) => {
+  ])('keeps the round 7 mask in %s', (text, expected, forum, hidden, hidesForum = false) => {
     const sent = send(text);
     for (const [label, json, answer, restored] of sentPaths(sent)) {
       expect(json, `${label}: ${text}`).not.toMatch(hidden);
-      expect(json, `${label}: forum missing in ${text}`).toContain(forum);
+      if (hidesForum) {
+        // round 6 ruling: a hidden entry is always hidden, as on main
+        expect(json, `${label}: forum left in ${text}`).not.toContain(forum);
+        expect(answer, `${label}: forum left in ${text}`).not.toContain(forum);
+      } else {
+        expect(json, `${label}: forum missing in ${text}`).toContain(forum);
+      }
       expect(answer, `${label}: ${text}`).toMatch(expected);
       expect(restored, `${label}: ${text}`).toBe(text);
     }

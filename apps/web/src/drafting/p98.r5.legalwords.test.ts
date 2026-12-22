@@ -128,9 +128,11 @@ const wordIn = (text: string, word: string): boolean =>
 describe('a legal word before a phone number', () => {
   for (const one of LEGAL) {
     for (const field of FIELDS) {
-      it(`keeps ${one.kept.join(' ')} readable and hides the number (${field.label}): ${one.text}`, () => {
+      it(`${one.kept[0] === 'Cri' ? 'hides' : 'keeps'} ${one.kept.join(' ')} and hides the number (${field.label}): ${one.text}`, () => {
+        // round 6 ruling: a hidden entry is always hidden, as on main
         const out = field.sent(setupFor(DUMMY), one.text);
-        for (const word of one.kept) expect(wordIn(out.sent, word)).toBe(true);
+        const kept = one.kept[0] !== 'Cri';
+        for (const word of one.kept) expect(wordIn(out.sent, word)).toBe(kept);
         expect(out.sent).not.toContain(PHONE);
         expect(out.restored).toBe(one.text);
       });

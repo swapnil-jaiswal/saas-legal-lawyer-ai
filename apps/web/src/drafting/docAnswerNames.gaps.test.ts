@@ -109,15 +109,16 @@ describe('gap (a): a later standalone surname that is also a forum designation w
     expect(sent.restoredInstruction).toBe(text);
   });
 
-  it('keeps the later Sales of a Sales Tax Tribunal phrase readable after a known name', () => {
+  it('hides the later Sales of a Sales Tax Tribunal phrase after a known name', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const text = 'Judge Kelvar Sales Tribunal heard it. the Sales Tax Tribunal sat.';
     const sent = sentOf(text);
-    expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. the Sales Tax Tribunal /);
-    expect(sent.json).toContain('the Sales Tax Tribunal ');
+    expect(sent.answer).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. the \[\[PARTY_\d+\]\] Tax Tribunal sat\.$/);
+    expect(sent.json).not.toContain('Sales');
     expect(sent.json).not.toContain('Kelvar');
-    expect(sent.instruction).toContain('the Sales Tax Tribunal ');
+    expect(sent.instruction).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. the \[\[PARTY_\d+\]\] Tax Tribunal sat\.$/);
     expect(sent.instruction).not.toContain('Kelvar');
-    expect(sent.paragraph).toContain('the Sales Tax Tribunal ');
+    expect(sent.paragraph).toMatch(/^Judge \[\[PARTY_\d+\]\] Tribunal heard it\. the \[\[PARTY_\d+\]\] Tax Tribunal sat\.$/);
     expect(sent.paragraph).not.toContain('Kelvar');
     expect(sent.restored).toBe(text);
     expect(sent.restoredInstruction).toBe(text);
@@ -176,15 +177,16 @@ describe('gap (d): a title plus a designation word hides the name and the design
   });
 });
 
-describe('gap (e): a place after a forum stays readable while the surname stays hidden', () => {
+describe('gap (e): Agra after a forum is hidden while the surname stays hidden', () => {
   it.each([
     'Judge Agra Quillon Family Court heard it. Judge Family Court Agra heard the appeal.',
     'Judge Agra Quillon, Family Court heard it. Judge Family Court, Agra heard the appeal.',
     'Judge Agra Quillon Family Court heard it. Judge Family Court Agra heard it. Quillon signed.',
-  ])('keeps Agra after Family Court in "%s"', (text) => {
+  ])('hides Agra after Family Court in "%s"', (text) => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const sent = expectHidden(text, /Quillon/u);
-    expect(sent.answer).toMatch(/Judge Family Court,? Agra heard/);
-    expect(sent.json).toContain('Agra heard');
+    expect(sent.answer).toMatch(/Judge Family Court,? \[\[PARTY_\d+\]\] heard/);
+    expect(sent.json).not.toContain('Agra');
     expect(sent.json).not.toContain('Quillon');
   });
 
@@ -202,16 +204,16 @@ describe('gap (f): a surname that is also a forum word is hidden when it repeats
     expectHidden(text, /Board/u);
   });
 
-  it('keeps an article before a forum word readable after a known name', () => {
-    // ruling 22 Dec: an article before a forum word keeps the forum readable
+  it('hides an article before a forum word after a known name', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const text = 'Dr Daniel Board signed the affidavit. The Board met later.';
     const sent = sentOf(text);
-    expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed the affidavit\. The Board met later\.$/);
-    expect(sent.json).toContain('The Board met later.');
+    expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed the affidavit\. The \[\[PARTY_\d+\]\] met later\.$/);
+    expect(sent.json).not.toContain('Board');
     expect(sent.json).not.toContain('Daniel');
-    expect(sent.instruction).toContain('The Board met later.');
+    expect(sent.instruction).toMatch(/^Dr \[\[PARTY_\d+\]\] signed the affidavit\. The \[\[PARTY_\d+\]\] met later\.$/);
     expect(sent.instruction).not.toContain('Daniel');
-    expect(sent.paragraph).toContain('The Board met later.');
+    expect(sent.paragraph).toMatch(/^Dr \[\[PARTY_\d+\]\] signed the affidavit\. The \[\[PARTY_\d+\]\] met later\.$/);
     expect(sent.paragraph).not.toContain('Daniel');
     expect(sent.restored).toBe(text);
     expect(sent.restoredInstruction).toBe(text);

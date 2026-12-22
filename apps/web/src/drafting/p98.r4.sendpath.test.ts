@@ -106,6 +106,7 @@ const FIELDS: readonly { label: string; sent: (setup: Setup, text: string) => { 
 // "the said Board"/"That Board" as on main, and a long comma-grouped digit run on the real send path.
 // Invented names and numbers only.
 describe('round 4 follow-up: main behaviour on the send path', () => {
+  // round 6 ruling: a hidden entry is always hidden, as on main
   type Case = { label: string; register: readonly string[]; text: string; expected: string };
   const cases: readonly Case[] = [
     { label: 'H4 Sales registered alone', register: ['Sales'], text: 'The witness and Sales were present.',
@@ -120,12 +121,12 @@ describe('round 4 follow-up: main behaviour on the send path', () => {
       text: 'THE RESPONDENT WILL FILE A REPLY BY 1 MAY 2026.', expected: 'THE RESPONDENT WILL FILE A REPLY BY 1 MAY 2026.' },
     { label: 'M2 ALL-CAPS MAY with an unrelated register', register: ['Zorvan Quillfeather'],
       text: 'THE PARTIES MAY COMPLY.', expected: 'THE PARTIES MAY COMPLY.' },
-    { label: 'M3 the said Board as on main', register: ['Zorvan Quillfeather'],
+    { label: 'M3 the said Board hides Board', register: ['Zorvan Quillfeather'],
       text: 'Dr Daniel Board signed it. The said Board resolved to sell.',
-      expected: 'Dr [[PARTY_2]] signed it. The said Board resolved to sell.' },
-    { label: 'M3 That Board meeting as on main', register: ['Zorvan Quillfeather'],
+      expected: 'Dr [[PARTY_2]] signed it. The said [[PARTY_4]] resolved to sell.' },
+    { label: 'M3 That Board meeting hides Board', register: ['Zorvan Quillfeather'],
       text: 'Dr Daniel Board signed it. That Board meeting was adjourned.',
-      expected: 'Dr [[PARTY_2]] signed it. That Board meeting was adjourned.' },
+      expected: 'Dr [[PARTY_2]] signed it. That [[PARTY_4]] meeting was adjourned.' },
   ];
   for (const entry of cases) {
     describe(entry.label, () => {

@@ -87,11 +87,14 @@ describe('round 3 case 8: a personal cue keeps Senior Counsel hidden everywhere'
     }
   });
 
-  it('keeps Senior Counsel readable with no person cue', () => {
+  it('hides Senior Counsel with no person cue', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const text = 'Senior Counsel for the petitioner appeared.';
-    for (const map of [hiddenMap('Senior Counsel'), hiddenMap('Senior', 'Counsel'), nameMap('Senior Counsel')]) {
-      if (map.entries.some((entry) => entry.hidden !== true)) continue;
-      expect(roundTrip(text, map)).toEqual({ masked: text, restored: text });
+    for (const [map, expected] of [
+      [hiddenMap('Senior Counsel'), '[[PARTY_1]] for the petitioner appeared.'],
+      [hiddenMap('Senior', 'Counsel'), '[[PARTY_1]] [[PARTY_2]] for the petitioner appeared.'],
+    ] as const) {
+      expect(roundTrip(text, map)).toEqual({ masked: expected, restored: text });
     }
   });
 
@@ -161,24 +164,25 @@ describe('round 3 case 4: the court sat stays readable with Rose registered', ()
 });
 
 describe('round 3 Acts and law reports stay readable', () => {
-  it('hides the party Kelvar and keeps Minimum Wages readable in an Act title', () => {
+  it('hides the party Kelvar and the hidden Minimum Wages in an Act title', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const text = 'Kelvar Minimum Wages Act';
     const map = buildMaskMapFromParties([party('Kelvar', 1), hiddenParty('Minimum Wages', 2)]);
     const { masked, restored } = roundTrip(text, map);
-    expect(masked).toBe('[[PARTY_1]] Minimum Wages Act');
+    expect(masked).toBe('[[PARTY_1]] [[PARTY_2]] Act');
     expect(restored).toBe(text);
   });
 
-  it('keeps SCC OnLine and other report names readable in a citation', () => {
+  it('hides SCC OnLine and other report names in a citation', () => {
+    // round 6 ruling: a hidden entry is always hidden, as on main
     const year = ['20', '24'].join('');
     const page = ['123456', '789'].join('');
     const text = `${year} SCC OnLine SC ${page}`;
-    for (const map of [hiddenMap('SCC OnLine'), hiddenMap('SCC', 'OnLine')]) {
-      expect(mask(text, map)).toBe(text);
-    }
+    expect(mask(text, hiddenMap('SCC OnLine'))).toBe(`${year} [[PARTY_1]] SC ${page}`);
+    expect(mask(text, hiddenMap('SCC', 'OnLine'))).toBe(`${year} [[PARTY_1]] [[PARTY_2]] SC ${page}`);
     const reports = 'AIR SCR All LJ Cri LJ MPLJ';
     const map = hiddenMap('AIR', 'SCR', 'All', 'LJ', 'Cri', 'MPLJ');
-    expect(mask(reports, map)).toBe(reports);
+    expect(mask(reports, map)).toBe('[[PARTY_1]] [[PARTY_2]] [[PARTY_3]] [[PARTY_4]] [[PARTY_5]] [[PARTY_4]] [[PARTY_6]]');
   });
 });
 
