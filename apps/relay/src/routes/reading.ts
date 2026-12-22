@@ -445,7 +445,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
-  // check a request larger than the configured ceiling would cost more than was reserved for it.
+  // check a request larger than the configured ceiling would cost more than was reserved for it. The browser plans
+  // each part under READING_PART_MAX_BYTES, which leaves room for these fixed additions and the prompt records.
   const systemBytes = utf8Bytes(call.system)
   const userBytes = utf8Bytes(call.user)
   const toolBytes = utf8Bytes(JSON.stringify(call.tool))
@@ -568,8 +569,10 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     } else if (outcome.billing === 'none') {
       await release()
     } else {
-      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
+      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged, and
+      // the settled amount is reported as its cost (as routes/model.ts does), never shown as free.
       await settle(reservation.microUsd, 'failed')
+      return { outcome, costMicroUsd: reservation.microUsd }
     }
     return { outcome, costMicroUsd: 0 }
   })()
@@ -579,6 +582,15 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   // A cut-off answer whose JSON could not be read still reaches the browser as cut off: it carries no parseable
   // output of its own and is marked truncated, so earlier parts are kept and the reading is marked incomplete.
   const cutoff = !outcome.ok && outcome.cutoff === true
+  // L7: one fixed line for a cut-off call, so the owner can see an output limit set too low. Task, model and (on the
+  // MODELS_JSON path) provider only: never the request, the page text, the prompt or any reply text.
+  if ((outcome.ok && outcome.truncated) || cutoff) {
+    const logged = provider === undefined
+      ? { event: 'model_call_cut_off', task: request.task, model }
+      : { event: 'model_call_cut_off', task: request.task, model, provider }
+    // eslint-disable-next-line no-console -- the one line the owner can read when a model answer is cut off
+    console.error(JSON.stringify(logged))
+  }
   if (!outcome.ok && !cutoff) {
     // The same single fixed log line routes/model.ts writes: the kind and the status only, so a fault can be
     // found; never the request, the page text, the reply, the key or the account. On the MODELS_JSON path the

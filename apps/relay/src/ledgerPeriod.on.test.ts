@@ -10,6 +10,7 @@ import {
   periodHistKey,
   periodKey,
   periodOnClaim,
+  periodInForce,
   periodOnSettle,
   periodPlanKey,
   readPeriodHist,
@@ -293,5 +294,33 @@ describe('damaged keys', () => {
   it('a bad month figure is a caller error', () => {
     const values = store({ [periodKey(A)]: record({ enforced: false }) })
     expect(() => periodOnClaim(values, A, draft(M(1), 100), on(), T0, { draftsPerMonth: -1, drafted: 0 })).toThrow(RangeError)
+  })
+})
+
+describe('periodInForce mirrors claimRuleOn fresh-period cases', () => {
+  const need: PeriodNeed = { matterId: M(9), paper: 'petition', max: 100 }
+  const endedByDays = record({ startMs: T0, plan: plan({ days: 1 }) })
+  const auto = plan({ autoRenew: true })
+
+  it('rule on: an enforced window ended by days, dollars or drafts is not in force with autoRenew on', () => {
+    expect(periodInForce(endedByDays, 'on', T0 + 2 * DAY, need, auto)).toBeNull()
+    const byDollars = record({ plan: plan({ microUsd: 500 }), settledMicroUsd: 500 })
+    expect(periodInForce(byDollars, 'on', T0, need, auto)).toBeNull()
+    const byDrafts = record({ plan: plan({ drafts: 1 }), drafts: 1, draftIds: [M(1)] })
+    expect(periodInForce(byDrafts, 'on', T0, need, auto)).toBeNull()
+    // A window still fitting stays in force, and one ended with autoRenew off stays in force for its stop.
+    const running = record({ plan: plan({ microUsd: 500, drafts: 1, days: 1 }), settledMicroUsd: 100 })
+    expect(periodInForce(running, 'on', T0, need, auto)).toBe(running)
+    expect(periodInForce(endedByDays, 'on', T0 + 2 * DAY, need, plan({ autoRenew: false }))).toBe(endedByDays)
+  })
+
+  it('rule on: unenforced and ended records are not in force; rule off keeps the record as it stands', () => {
+    const unenforced = record({ enforced: false })
+    const closed = record({ endedMs: T0, endedBy: 'removed' })
+    expect(periodInForce(unenforced, 'on', T0, need, auto)).toBeNull()
+    expect(periodInForce(closed, 'on', T0, need, auto)).toBeNull()
+    expect(periodInForce(unenforced, 'off', T0, need, auto)).toBe(unenforced)
+    expect(periodInForce(closed, 'off', T0, need, auto)).toBe(closed)
+    expect(periodInForce(endedByDays, 'off', T0 + 2 * DAY, need, auto)).toBe(endedByDays)
   })
 })

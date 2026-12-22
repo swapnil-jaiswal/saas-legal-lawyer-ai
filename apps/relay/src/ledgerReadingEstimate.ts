@@ -13,7 +13,7 @@ import type { AccountId } from './signatures'
 import { advPlanKey, readAdvPlan } from './ledgerAdvPlan'
 import { readThrottle, throttleKey } from './ledgerCaps'
 import type { Throttle } from './ledgerCaps'
-import { periodKey, readPeriod } from './ledgerPeriod'
+import { periodInForce, periodKey, readPeriod } from './ledgerPeriod'
 import type { StoredPeriodRecord } from './ledgerPeriod'
 
 export const READING_ESTIMATE_OP = 'reading-estimate' as const
@@ -65,16 +65,23 @@ export function readingEstimateRooms(values: ReadonlyMap<string, unknown>, accou
     if (rule === 'on') throw error
   }
 
-  const plan: PeriodPlan = period === null
+  // A record not in force is ignored: an unenforced window is closed by the next claim (a document call starts a
+  // fresh enforced period), a document call after an ended (removed) period stays outside every period, and an
+  // enforced window that has ended while the plan in force has autoRenew is renewed by the next claim into a fresh
+  // period with the in-force plan, which the document call is charged to.
+  const inForcePeriod = periodInForce(period, rule, nowMs, { matterId: null, paper: 'other', max: 1 }, inForce)
+  const plan: PeriodPlan = inForcePeriod === null
     ? inForce
-    : { ...inForce, microUsd: period.plan.microUsd, drafts: period.plan.drafts, days: period.plan.days }
+    : { ...inForce, microUsd: inForcePeriod.plan.microUsd, drafts: inForcePeriod.plan.drafts, days: inForcePeriod.plan.days }
   const today = indiaDay(nowMs)
   const rooms: LimitRoom[] = []
-  if (plan.microUsd > 0) {
-    const spent = period === null ? 0 : period.reservedMicroUsd + period.settledMicroUsd
-    // An ended period offers no room of its allowance, whatever money was counted in it.
-    const used = period !== null && period.endedMs !== null ? plan.microUsd : spent
-    rooms.push({ limit: plan.microUsd, used })
+  // A document call is outside every period when none has started or the stored one was removed (ended): capCheck
+  // skips period dollars for a document call with no period (core capCheck.ts:44), so neither leaves an allowance
+  // room entry to weigh. An unenforced or auto-renewed window becomes a fresh period at the next claim, so its
+  // room is the in-force plan's full allowance.
+  if (plan.microUsd > 0 && period !== null && period.endedMs === null) {
+    const spent = inForcePeriod === null ? 0 : inForcePeriod.reservedMicroUsd + inForcePeriod.settledMicroUsd
+    rooms.push({ limit: plan.microUsd, used: spent })
   }
   if (plan.perDayMicroUsd > 0) {
     const used = throttle !== null && throttle.day === today ? throttle.dayMicroUsd : 0
