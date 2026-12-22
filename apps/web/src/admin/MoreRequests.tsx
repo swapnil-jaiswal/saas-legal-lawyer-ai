@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import { formatIst } from './adminAct';
 import './MoreRequests.css';
+import { trapConfirmTab } from './confirmTrap';
 import { focusIsFree } from './focusIsFree';
 
 export interface MoreRequestRow {
@@ -154,6 +155,10 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
       aria-modal="true"
       aria-label={ask.action === 'renew' ? `Confirm renew for ${email}` : `Confirm not now for ${email}`}
       onKeyDown={(event) => {
+        if (event.key === 'Tab') {
+          trapConfirmTab(event.currentTarget, event);
+          return;
+        }
         if (event.key !== 'Escape') return;
         event.stopPropagation();
         if (!busy) close();

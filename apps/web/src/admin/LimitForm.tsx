@@ -7,6 +7,7 @@ import type { AdminMeter } from '@arzi/core/apiAdmin';
 import type { SharedLimitName } from '@arzi/core/apiAdminLimits';
 import { IK_OWNER_RUPEES } from '@arzi/core/apiAdminLimits';
 import { limitValueText, rupees, shownHighest, shownLowest } from './limitText';
+import { trapConfirmTab } from './confirmTrap';
 
 /** retry true only while the caller still keeps an idempotency id for this change. */
 export type LimitSaveResult = { ok: true } | { ok: false; message: string; retry: boolean };
@@ -265,7 +266,20 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
       </div>
 
       {confirm !== null ? (
-        <div className="admin-confirm" role="dialog" aria-modal="true" aria-label={`Confirm ${NAME[name]} limit`}>
+        <div
+          className="admin-confirm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm ${NAME[name]} limit`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              if (!busy) setConfirm(null);
+              return;
+            }
+            if (event.key === 'Tab') trapConfirmTab(event.currentTarget, event);
+          }}
+        >
           <p className="admin-confirm__text">
             {confirm.kind === 'default'
               ? `Set the ${NAME[name]} limit back to the default, ${limitValueText(name, info.default)}?`
