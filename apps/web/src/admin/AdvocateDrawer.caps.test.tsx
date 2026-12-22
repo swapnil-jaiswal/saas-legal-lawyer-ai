@@ -13,6 +13,8 @@ import { AdvocateDrawer } from './AdvocateDrawer';
 import { createPendingStore } from './adminPending';
 
 const EMAIL = 'advocate@example.com';
+const LARGEST_UNKNOWN_EN = "Largest call unknown, so the low-limit warning can't be checked.";
+const WARN_BELOW_LARGEST_CALL = 'At this limit even one long call can be refused. You can still save.';
 const OTHER = ['second', 'advocate'].join('-') + '@' + 'example.com';
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -67,7 +69,7 @@ const entryOf = (email: string, plan: PeriodPlan | null, n = 1): AdvocatePeriod 
 });
 
 interface LaterOptions {
-  spend?: () => Promise<{ ok: true; value: AdminSpendResponse }>;
+  spend?: () => Promise<AdminCall<AdminSpendResponse>>;
   renewPeriod?: (req: unknown) => Promise<AdminCall<unknown>>;
   setAdvocatePlan?: (req: unknown) => Promise<AdminCall<unknown>>;
 }
@@ -425,24 +427,46 @@ describe('AdvocateDrawer: allowance wiring', () => {
     expect(await screen.findByText('Dollars on one document')).toBeInTheDocument();
   });
 
-  it('passes largestCallMicroUsd down to the safety limits form and warns below it', async () => {
+  it('while Spending is still loading it shows no largest-call note', async () => {
+    let finish: (v: AdminCall<AdminSpendResponse>) => void = () => undefined;
+    const pending = new Promise<AdminCall<AdminSpendResponse>>((resolve) => { finish = resolve; });
+    const { later } = makeLater({ spend: () => pending });
+    renderDrawer(later);
+    const spendSection = (await screen.findByRole('heading', { name: 'Spending' })).closest('section') as HTMLElement;
+    expect(within(spendSection).getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
+    finish({ ok: true, value: SPEND });
+    expect(await screen.findByRole('heading', { name: 'Safety limits' })).toBeInTheDocument();
+  });
+
+  it('after the Spending read failed it shows no largest-call note, only the Spending load error', async () => {
+    const { later } = makeLater({
+      spend: () => Promise.resolve({ ok: false, kind: 'network' } as AdminCall<AdminSpendResponse>),
+    });
+    renderDrawer(later);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Safety limits' })).toBeNull();
+  });
+
+  it('passes largestCallMicroUsd down to the safety limits form and warns below it, with no unknown note', async () => {
     // The hour limit ($2.00) is below the relay's largest call ($2.50); the document ($3.00) and day ($9.00) are not.
     const spend: AdminSpendResponse = { ...SPEND, largestCallMicroUsd: 2_500_000 };
     const { later } = makeLater({ spend: () => ok(spend) });
     renderDrawer(later);
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
     const hourField = within(form).getByLabelText('Dollars in one hour').closest('.caps-field') as HTMLElement;
-    expect(within(hourField).getByText('At this limit even one long call can be refused. You can still save.'))
-      .toBeInTheDocument();
-    expect(within(form).getAllByText('At this limit even one long call can be refused. You can still save.'))
-      .toHaveLength(1);
+    expect(within(hourField).getByText(WARN_BELOW_LARGEST_CALL)).toBeInTheDocument();
+    expect(within(form).getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(1);
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
   });
 
-  it('an old relay answer without largestCallMicroUsd shows no largest-call warning', async () => {
-    const { largestCallMicroUsd: _largest, ...old } = SPEND;
-    const { later } = makeLater({ spend: () => ok(old) });
+  it('a loaded Spending answer without largestCallMicroUsd shows the unknown note and no warning', async () => {
+    const { largestCallMicroUsd: _largest, ...withoutFigure } = SPEND;
+    const { later } = makeLater({ spend: () => ok(withoutFigure) });
     renderDrawer(later);
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
-    expect(within(form).queryByText('At this limit even one long call can be refused. You can still save.')).toBeNull();
+    expect(within(form).getByText(LARGEST_UNKNOWN_EN)).toBeInTheDocument();
+    expect(within(form).queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
   });
 });

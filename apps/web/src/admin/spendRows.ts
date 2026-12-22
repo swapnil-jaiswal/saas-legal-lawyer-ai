@@ -26,8 +26,10 @@ export const capsDefaultsOf = (answer: AdminSpendResponse): CapsValues | null =>
   };
 };
 
-/** The largest reserve of one model call from the answer, or null when the relay did not send `largestCallMicroUsd`
- *  (older relay) or the value is damaged. Pure. */
+/** The largest reserve of one model call from a successfully read Spending answer: a number when present, or null
+ *  when the answer carries no usable largest-call figure (the relay omits it when it can't work it out, and a
+ *  damaged value is ignored). Pure. Callers pass undefined to the form while the Spending answer is not loaded or
+ *  failed; only a null here means the check could not be made. */
 export const largestCallOf = (answer: AdminSpendResponse): number | null => {
   const value = answer.largestCallMicroUsd;
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;

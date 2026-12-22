@@ -895,7 +895,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   const spendEntry = spend !== null && spend.email === email ? spend.entry : null;
   const capsDefaults = spend !== null && spend.email === email ? spend.defaults : null;
-  const largestCall = spend !== null && spend.email === email ? spend.largestCall : null;
+  // Three-state for the form: undefined while the Spending answer is not loaded or failed (nothing is shown; the
+  // Spending section shows its own load error), otherwise the loaded answer's figure or null when it carries none.
+  const largestCall = spend !== null && spend.email === email ? spend.largestCall : undefined;
   const ownForEmail: Partial<PeriodPlan> = ownCaps !== null && ownCaps.email === email ? ownCaps.values : {};
   // The cap in force for a new call: the advocate's own value (`advPlan`, or the `after` of the last save) over the
   // relay's defaults (settings over built-in). The running period's snapshot is only the fallback for an older relay.

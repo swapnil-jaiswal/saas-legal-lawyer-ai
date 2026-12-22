@@ -25,6 +25,6 @@ export const adminWords: UiCatalogue = {
   },
   'admin.caps.largest_call_unknown': {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
-    hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए कम सीमा वाली चेतावनी जाँची नहीं जा सकती।',
+    hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',
   },
 }

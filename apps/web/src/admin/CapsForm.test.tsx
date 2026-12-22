@@ -14,7 +14,7 @@ const WARN_DOC_ABOVE_HOUR = 'Dollars for one document is above dollars in one ho
 const WARN_HOUR_ABOVE_DAY = 'Dollars in one hour is above dollars in one day (India time). You can still save.';
 const WARN_BELOW_LARGEST_CALL = 'At this limit even one long call can be refused. You can still save.';
 const LARGEST_UNKNOWN_EN = "Largest call unknown, so the low-limit warning can't be checked.";
-const LARGEST_UNKNOWN_HI = 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए कम सीमा वाली चेतावनी जाँची नहीं जा सकती।';
+const LARGEST_UNKNOWN_HI = 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।';
 
 const LABELS = {
   perDocumentMicroUsd: 'Dollars for one document',
