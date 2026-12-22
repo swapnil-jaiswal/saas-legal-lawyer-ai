@@ -4,10 +4,12 @@
 // most two decimals and turned into micro-USD by digits, never by a floating product. Only changed values are sent,
 // after one question that lists each change. A document limit above the hour limit, or an hour limit above the day
 // limit, warns but may still be saved. When the relay sends the largest reserve of one call, a dollar limit above 0
-// but below it warns that even one long call can be refused, and may still be saved.
+// but below it warns that even one long call can be refused, and may still be saved. When the relay sends null
+// because it could not work that reserve out, one plain note says that check could not be made.
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
 import { focusIsFree } from './focusIsFree';
+import { useT } from '../i18n/language';
 
 export interface CapsValues {
   perDocumentMicroUsd: number;
@@ -28,8 +30,10 @@ export interface CapsFormProps {
   defaults: CapsValues | null;
   /** Which limits are set for this advocate (not the default). */
   own: CapsKey[];
-  /** The largest possible reserve of one call in micro-USD, or null/absent when the relay does not send it. A dollar
-   *  limit above 0 but below it warns that even one long call can be refused. A damaged value is ignored. */
+  /** The largest possible reserve of one call in micro-USD, or null when the relay could not work it out: then a
+   *  plain note says the low-limit warning could not be checked. Absent when an older relay does not send it and a
+   *  damaged value are both ignored. A dollar limit above 0 but below a real figure warns that even one long call
+   *  can be refused. */
   largestCallMicroUsd?: number | null;
   busy: boolean;
   error: string | null;
@@ -144,6 +148,7 @@ export const CapsForm: FC<CapsFormProps> = ({
   who, values, defaults, own, largestCallMicroUsd, busy, error, onSave, onBackToDefault,
 }) => {
   const formId = useId();
+  const t = useT();
   const [texts, setTexts] = useState<Record<FieldText, string>>(() => textsFrom(values));
   const [renew, setRenew] = useState<boolean>(values.autoRenew);
   const [asking, setAsking] = useState<Change[] | null>(null);
@@ -250,7 +255,9 @@ export const CapsForm: FC<CapsFormProps> = ({
   // one of its two fields, never from the stored or default values alone.
   const docAboveHour = docMicro > 0 && hourMicro > 0 && docMicro > hourMicro && (docChanged || hourChanged);
   const hourAboveDay = hourMicro > 0 && dayMicro > 0 && hourMicro > dayMicro && (hourChanged || dayChanged);
-  // A damaged largest-call value is ignored, as is an absent one (null or undefined).
+  // A damaged largest-call value is ignored, as is an absent one (undefined, an older relay). An explicit null means
+  // the relay could not work the figure out, so the low-limit warning cannot be checked either way.
+  const largestCallUnknown = largestCallMicroUsd === null;
   const largestCall = typeof largestCallMicroUsd === 'number' && Number.isFinite(largestCallMicroUsd)
     && largestCallMicroUsd > 0 ? largestCallMicroUsd : null;
 
@@ -420,6 +427,9 @@ export const CapsForm: FC<CapsFormProps> = ({
           );
         })}
       </div>
+      {largestCallUnknown ? (
+        <p className="caps-nolimit caps-unknown">{t('admin.caps.largest_call_unknown')}</p>
+      ) : null}
       {docAboveHour ? <p className="caps-warn" role="status">{WARN_DOC_ABOVE_HOUR}</p> : null}
       {hourAboveDay ? <p className="caps-warn" role="status">{WARN_HOUR_ABOVE_DAY}</p> : null}
       <div className="caps-actions">
