@@ -259,7 +259,8 @@ export const rateCheck: RateCheck = (values, input) => {
 
 const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
   'set-limit', 'pause-all', 'set-note',
-  'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter'] // PLAN3 3b/3c (limits.ts)
+  'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter',
+  'papers-on', 'papers-off'] // PLAN3 3b/3c (limits.ts); S-2 reference papers
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
@@ -404,7 +405,7 @@ function laterDoneAtMs(raw: unknown): number | null {
   const { op, response, kvStep, outcome, atMs, bodyHash } = raw
   const known = op === 'setOverride' || op === 'announce' || op === 'setSharedLimit' || op === 'pauseAll'
     || op === 'setNote' || op === 'renewPeriod' || op === 'setAdvocatePlan' || op === 'closeRequest'
-    || op === 'resetCounter'
+    || op === 'resetCounter' || op === 'setPapers'
   if (!known) return null
   if (atMs !== undefined && !isAmount(atMs)) return null
   if (bodyHash !== undefined && (typeof bodyHash !== 'string' || bodyHash.length === 0)) return null
