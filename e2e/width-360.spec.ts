@@ -143,6 +143,31 @@ const problemsOf = async (page: Page, root: string | null = null): Promise<Probl
         }
       }
     }
+    // A box that scrolls sideways on its own (overflow auto or scroll) hides part of its content at this width, on
+    // the whole page and inside a part alike; the part itself is checked too.
+    for (const el of root === null ? all : [scope, ...all]) {
+      if (!shown(el)) continue;
+      const st = getComputedStyle(el);
+      if ((st.overflowX === 'auto' || st.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1) {
+        out.sideways.push('scrolls sideways inside: ' + name(el) + ' ' + el.scrollWidth + ' > ' + el.clientWidth);
+      }
+    }
+    // Inside a part, anything shown past the part's own right edge or the screen's is sideways too.
+    if (root !== null) {
+      const edge = Math.min(scope.getBoundingClientRect().right, window.innerWidth) + 1;
+      // Content held inside a box that cuts or scrolls is that box's fault, reported above, not its own.
+      const heldInBox = (el) => {
+        for (let up = el.parentElement; up !== null && up !== scope.parentElement; up = up.parentElement) {
+          if (getComputedStyle(up).overflowX !== 'visible') return true;
+        }
+        return false;
+      };
+      const past = all.filter((el) => shown(el) && el.getBoundingClientRect().right > edge && !heldInBox(el))
+        .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right).slice(0, 4);
+      for (const el of past) {
+        out.sideways.push('past the part: ' + name(el) + ' right ' + Math.round(el.getBoundingClientRect().right));
+      }
+    }
     for (const el of all) {
       if (!shown(el) || (el.textContent || '').trim() === '') continue;
       const st = getComputedStyle(el);
@@ -227,6 +252,7 @@ const injectProbe = async (page: Page): Promise<void> => {
       '<span id="probe-b" style="position:absolute;left:4px;top:2px">Probe words two</span>',
       '</div>',
       '<button id="probe-small" type="button" style="height:30px;padding:0 8px">Small probe</button>',
+      '<div id="probe-scroll" style="width:260px;overflow-x:auto"><div style="width:900px;height:4px"></div></div>',
     ].join('');
     document.body.appendChild(box);
   })()`);
@@ -464,7 +490,8 @@ test.describe('width 360 x 740', () => {
     await injectProbe(page);
 
     const bad = await problemsOf(page);
-    expect(bad.sideways.length, 'the wide element is caught').toBeGreaterThan(0);
+    expect(bad.sideways.join('\n'), 'the wide element is caught by name').toContain('probe-wide');
+    expect(bad.sideways.join('\n'), 'the box that scrolls sideways is caught').toContain('probe-scroll');
     expect(bad.clipped.join('\n'), 'the cut word is caught').toContain('probe-clip');
     expect(bad.overlap.join('\n'), 'the overlapping words are caught').toContain('Probe words one');
     expect(bad.small.join('\n'), 'the 30 px button is caught').toContain('Small probe');
@@ -475,6 +502,13 @@ test.describe('width 360 x 740', () => {
     expect(scoped.clipped.join('\n'), 'scoped: the cut word is caught').toContain('probe-clip');
     expect(scoped.overlap.join('\n'), 'scoped: the overlapping words are caught').toContain('Probe words one');
     expect(scoped.small.join('\n'), 'scoped: the 30 px button is caught').toContain('Small probe');
+    expect(scoped.sideways.join('\n'), 'scoped: the wide element is caught').toContain('probe-wide');
+    expect(scoped.sideways.join('\n'), 'scoped: the box that scrolls sideways is caught').toContain('probe-scroll');
+
+    // Scoped to the 260 px box alone: its 900 px of content scrolls sideways inside it, and that is a fault.
+    const inner = await problemsOf(page, '#probe-scroll');
+    expect(inner.missing, 'the scrolling box is found').toBeUndefined();
+    expect(inner.sideways.join('\n'), 'scoped to the box: its own sideways scroll is caught').toContain('probe-scroll');
 
     // A part that is not on the page is reported as missing, not measured as the whole page.
     const nowhere = await problemsOf(page, '#l2-no-such-part');
