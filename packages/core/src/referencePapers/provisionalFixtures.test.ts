@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { buildMaskMap } from '../masking'
+import { buildMaskMap, type MaskMap } from '../masking'
 import type { ReadDocument } from '../reading/contract'
 import { maskDocument } from '../reading/docMask'
 import { documentFromParagraphs, unreadRefs } from '../reading/pageText'
@@ -32,24 +32,63 @@ const docOf = (sample: SampleEntry): ReadDocument => documentFromParagraphs(samp
 const NAMES = ['Zorvan Quillfeather', 'Mirel Tandakar', 'Mirelda Thornbrook']
 const map = buildMaskMap(NAMES)
 
+// A reporter abbreviation, with the optional full stops and spaces that common forms use.
+const REPORTER = String.raw`(?:A\.?\s?I\.?\s?R\.?|S\.?\s?C\.?\s?R\.?|S\.?\s?C\.?\s?C\.?|Cr\.?\s?L\.?\s?J\.?|Cri\.?\s?L\.?\s?J\.?|Cr\s+LJ)`
+const REPORTER_END = String.raw`(?![A-Za-z])`
+const CASE_PREFIX = String.raw`(?:O\.?S\.?|C\.?S\.?|W\.?P\.?(?:\s*\([A-Za-z]+\))?|Crl\.?\s*A\.?|RFA|RSA|SLP(?:\s*\([A-Za-z]+\))?|Criminal\s+Appeal|Civil\s+Appeal|C\.M\.A\.|F\.A\.)`
+
 // Shapes of a real citation or a live case number. The fixtures must match none of them.
 const FORBIDDEN_TEXT: { label: string; pattern: RegExp }[] = [
-  { label: 'reporter before year', pattern: /\b(?:AIR|SCR|SCC|CrLJ)\s+\d{4}\b/ },
-  { label: 'year-first reporter citation', pattern: /\(\d{4}\)\s+\d+\s+(?:SCC|SCR|CrLJ)\b/ },
-  { label: 'online reporter citation', pattern: /\b\d{4}\s+(?:SCC|AIR)\s+OnLine\b/ },
-  { label: 'suit number', pattern: /\bO\.S\.\s*No\.\s*\d+\s+of\s+\d{4}\b/ },
-  { label: 'writ petition number', pattern: /\bW\.P\.\s*\([A-Za-z]+\)\s*\d+\s*\/\s*\d{4}\b/ },
-  { label: 'criminal appeal number', pattern: /\bCrl\.A\.\s*\d+\s*\/\s*\d{4}\b/ }
+  { label: 'reporter before year', pattern: new RegExp(String.raw`\b${REPORTER}\s*,?\s+\d{4}${REPORTER_END}`) },
+  { label: 'year-first reporter citation', pattern: new RegExp(String.raw`\(\d{4}\)\s+\d+\s+${REPORTER}${REPORTER_END}`) },
+  { label: 'year then bracket volume then reporter', pattern: new RegExp(String.raw`\b\d{4}\s*\(\d+\)\s*${REPORTER}${REPORTER_END}`) },
+  { label: 'online reporter citation', pattern: new RegExp(String.raw`\b\d{4}\s+${REPORTER}\s+OnLine\b`) },
+  { label: 'neutral citation', pattern: new RegExp(String.raw`\bMANU\s*/\s*[A-Z]{2,}\s*/\s*\d+\s*/\s*\d{4}\b`) },
+  { label: 'ILR citation', pattern: new RegExp(String.raw`\bILR\s*\(\d{4}\)\s+\d+\s+[A-Za-z]+\s+\d+\b`) },
+  { label: 'case number', pattern: new RegExp(String.raw`\b${CASE_PREFIX}\s*(?:No\.\s*)?\d+\s*(?:/|of)\s*\d{4}\b`) },
 ]
 const forbiddenTextIn = (text: string): string[] => FORBIDDEN_TEXT.flatMap(({ label, pattern }) => {
   const found = text.match(pattern)
   return found === null ? [] : [`${label}: ${found[0]}`]
 })
 
-// Words that may stay readable in the masked P0 order besides the invented names: legal and form words.
-const ALLOWED_CAPITALISED_WORDS = new Set(['PROVISIONAL', 'SAMPLE', 'ORDER', 'OF', 'THE', 'MADE-UP', 'LICENSING',
-  'AUTHORITY', 'NO', 'OFFICER'])
-const CAPITALISED_PAIR = /\b[A-Z][A-Za-z-]+[ \t]+[A-Z][A-Za-z-]+\b/g
+// Legal, form and date words that may stay readable in the masked samples in any case. Fenniwold is the
+// invented place name of the sample order; the sample keeps the place public (only the person names are
+// masked), so it is allowed here rather than required to be hidden.
+const ALLOWED_LEGAL_OR_FORM_WORDS = new Set(['provisional', 'sample', 'order', 'of', 'the', 'made', 'up',
+  'licensing', 'authority', 'no', 'officer', 'suit', 'earlier', 'pleading', 'other', 'side', 'in', 'on',
+  'fenniwold', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
+  'october', 'november', 'december'])
+// Ordinary English words that may stay readable in lowercase. A capitalised word outside the legal list
+// (a single-word name or place, or an initial) and a lowercase word outside this list both fail.
+const ORDINARY_ENGLISH_WORDS = new Set(['a', 'about', 'after', 'again', 'against', 'and', 'apply', 'before',
+  'by', 'cancelled', 'case', 'cause', 'citation', 'dated', 'dates', 'days', 'for', 'had', 'hand', 'invented',
+  'is', 'january', 'lease', 'licence', 'may', 'names', 'notice', 'only', 'or', 'person', 'plaintiff', 'real',
+  'received', 'recorded', 'reply', 'runs', 'says', 'seed', 'served', 'shop', 'show', 'signed', 'text', 'that',
+  'thirty', 'today', 'under', 'was'])
+
+// One token, a licence-like reference code, a number, or a word (a possessive keeps its ending).
+const WORD_OR_TOKEN = /\[\[PARTY_\d+\]\]|[A-Za-z]-\d+|\d+|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu
+
+/** Words left readable by the mask that are not a known hidden-name token, a legal or form word, a lowercase
+ * ordinary English word or a number: a readable name, place or initial. */
+const unexpectedReadableWords = (text: string, maskMap: MaskMap): string[] => {
+  const tokens = new Set(maskMap.entries.map((entry) => entry.token))
+  const found: string[] = []
+  for (const match of text.matchAll(WORD_OR_TOKEN)) {
+    const word = match[0]
+    if (word.startsWith('[[')) {
+      if (!tokens.has(word)) found.push(word)
+      continue
+    }
+    if (/^\d+$/u.test(word) || /^[A-Za-z]-\d+$/u.test(word)) continue
+    const base = /^[a-z]+['’]s$/u.test(word) ? word.slice(0, -2) : word
+    if (ALLOWED_LEGAL_OR_FORM_WORDS.has(base.toLowerCase())) continue
+    if (base === base.toLowerCase() && ORDINARY_ENGLISH_WORDS.has(base)) continue
+    found.push(word)
+  }
+  return found
+}
 
 describe('provisional samples for P0 and P9', () => {
   it('has one sample for P0 and one for P9, both marked provisional and both on disk', () => {
@@ -77,20 +116,55 @@ describe('provisional samples for P0 and P9', () => {
     expect(forbiddenTextIn(all)).toEqual([])
   })
 
-  it('rejects the citation and case-number shapes it guards against', () => {
-    // Built from parts so the privacy checker does not read these probes as citations.
-    const samples = [
-      ['(2019)', '10', 'SCC', '1'].join(' '), ['(2019)', '4', 'SCR', '712'].join(' '),
-      ['AIR', '2019', 'SC', '123'].join(' '), ['2019', 'SCC', 'OnLine', 'Del', '1'].join(' '),
-      ['O.S.', 'No.', '123', 'of', '2019'].join(' '), ['W.P.(C)', '123/2019'].join(' '),
-      ['Crl.A.', '12/2019'].join(' ')
-    ]
-    for (const sample of samples) expect(forbiddenTextIn(sample), sample).not.toEqual([])
-    // A sample text with one such line added fails the fixture check.
+  // Built from parts so the privacy checker does not read these probes as citations.
+  const CITATION_SHAPES: { label: string; parts: string[]; joiner?: string }[] = [
+    { label: 'year-first SCC citation', parts: ['(2019)', '10', 'SCC', '1'] },
+    { label: 'year-first SCR citation', parts: ['(2019)', '4', 'SCR', '712'] },
+    { label: 'plain AIR citation', parts: ['AIR', '2019', 'SC', '123'] },
+    { label: 'dotted AIR citation', parts: ['A.I.R.', '2019', 'SC', '123'] },
+    { label: 'online SCC citation', parts: ['2021', 'SCC', 'OnLine', 'Del', '1234'] },
+    { label: 'year then bracket volume then SCC reporter', parts: ['2019', '(10)', 'SCC', '1'] },
+    { label: 'dotted criminal law journal citation', parts: ['Cr.L.J.', '2019', '123'] },
+    { label: 'criminal law journal citation with a space', parts: ['Cr', 'LJ', '2019', '123'] },
+    { label: 'MANU neutral citation', parts: ['MANU', 'SC', '0123', '2019'], joiner: '/' },
+    { label: 'ILR citation', parts: ['ILR', '(2019)', '2', 'All', '123'] },
+    { label: 'suit number with of', parts: ['O.S.', 'No.', '123', 'of', '2019'] },
+    { label: 'suit number with a slash', parts: ['O.S.', 'No.', '123/2019'] },
+    { label: 'civil suit number', parts: ['C.S.', 'No.', '123', 'of', '2019'] },
+    { label: 'civil suit number with a slash', parts: ['C.S.', 'No.', '123/2019'] },
+    { label: 'writ petition number', parts: ['W.P.(C)', '1234/2019'] },
+    { label: 'writ petition number with No.', parts: ['W.P.(C)', 'No.', '1234/2019'] },
+    { label: 'writ petition number without the court letter', parts: ['W.P.', 'No.', '1234/2019'] },
+    { label: 'criminal appeal number', parts: ['Crl.A.', '12/2019'] },
+    { label: 'criminal appeal number with No.', parts: ['Crl.A.', 'No.', '12/2019'] },
+    { label: 'first appeal number', parts: ['RFA', 'No.', '123/2019'] },
+    { label: 'second appeal number', parts: ['RSA', 'No.', '123/2019'] },
+    { label: 'special leave petition number', parts: ['SLP(C)', '1234/2019'] },
+    { label: 'special leave petition number with No.', parts: ['SLP(C)', 'No.', '1234/2019'] },
+    { label: 'criminal appeal number in words', parts: ['Criminal', 'Appeal', 'No.', '12/2019'] },
+  ]
+  const shapeText = ({ parts, joiner }: { parts: string[]; joiner?: string }): string => parts.join(joiner ?? ' ')
+
+  it.each(CITATION_SHAPES)('rejects the $label shape', (shape) => {
+    const text = shapeText(shape)
+    expect(forbiddenTextIn(text), text).not.toEqual([])
+  })
+
+  it('finds no citation or case-number shape in the current samples', () => {
     const list = manifest()
     const texts = [JSON.stringify(list), ...list.samples.map((sample) => readFileSync(join(SAMPLES, sample.file), 'utf8'))]
-    const mutated = [...texts, `The order relies on ${samples[0]} and ${samples[4]}.`]
-    expect(forbiddenTextIn(mutated.join('\n'))).not.toEqual([])
+    for (const text of texts) expect(forbiddenTextIn(text)).toEqual([])
+    expect(forbiddenTextIn(texts.join('\n'))).toEqual([])
+  })
+
+  it('fails the fixture check when a sample text gains one citation or case-number line', () => {
+    const list = manifest()
+    const texts = [JSON.stringify(list), ...list.samples.map((sample) => readFileSync(join(SAMPLES, sample.file), 'utf8'))]
+    for (const shape of CITATION_SHAPES) {
+      const mutant = shapeText(shape)
+      const mutated = [...texts, `The order relies on ${mutant}.`]
+      expect(forbiddenTextIn(mutated.join('\n')), mutant).not.toEqual([])
+    }
   })
 
   it('P0 reads the public order as numbered paragraphs with nothing unread', () => {
@@ -109,11 +183,9 @@ describe('provisional samples for P0 and P9', () => {
     expect(masked.pages[4]?.text).toContain('served a show-cause notice on [[PARTY_1]]')
     const maskedText = masked.pages.map((page) => page.text).join('\n')
     for (const name of NAMES) expect(maskedText).not.toContain(name)
-    // No unlisted capitalised two-word name is left readable; only legal or form words may remain.
-    const capitalisedPairs = maskedText.match(CAPITALISED_PAIR) ?? []
-    const readableNames = capitalisedPairs.filter((pair) =>
-      pair.split(/\s+/).some((word) => !ALLOWED_CAPITALISED_WORDS.has(word.toUpperCase())))
-    expect(readableNames).toEqual([])
+    // Every word left readable is a known hidden-name token, a legal or form word, a lowercase
+    // ordinary English word or a number; a single-word name, place or initial would be reported.
+    expect(unexpectedReadableWords(maskedText, map)).toEqual([])
     const raw = { points: [{ heading: 'facts', text: 'A notice was served.', para: 5,
       quote: 'served a show-cause notice on [[PARTY_1]]' }] }
     const parsed = parseReadingOutput('summary', raw)
@@ -141,10 +213,35 @@ describe('provisional samples for P0 and P9', () => {
     expect(maskedOrder.pages[4]?.text).toContain('[[PARTY_1]]')
     expect(maskedReference.pages[2]?.text).toContain('[[PARTY_1]]')
     expect(maskedReference.pages[3]?.text).toContain('notice was served on [[PARTY_1]] on 3 January 2099')
+    const maskedOrderText = maskedOrder.pages.map((page) => page.text).join('\n')
+    const maskedReferenceText = maskedReference.pages.map((page) => page.text).join('\n')
     for (const name of NAMES) {
-      expect(maskedOrder.pages.map((page) => page.text).join('\n')).not.toContain(name)
-      expect(maskedReference.pages.map((page) => page.text).join('\n')).not.toContain(name)
+      expect(maskedOrderText).not.toContain(name)
+      expect(maskedReferenceText).not.toContain(name)
     }
+    expect(unexpectedReadableWords(maskedOrderText, map)).toEqual([])
+    expect(unexpectedReadableWords(maskedReferenceText, map)).toEqual([])
+  })
+
+  it('flags a readable single-word name, place, initial or lowercase name in the masked P0 and P9 text', () => {
+    const maskedText = (planItem: string): string =>
+      maskDocument(docOf(entry(planItem)), map, []).pages.map((page) => page.text).join('\n')
+    const p0 = maskedText('P0')
+    const p9 = maskedText('P9')
+    // The probes are the review inputs: a one-word name or place, initials, and a lowercase name.
+    const probes: { line: string; flagged: string[] }[] = [
+      { line: 'The order names Suresh today.', flagged: ['Suresh'] },
+      { line: 'The order names Kolkata today.', flagged: ['Kolkata'] },
+      { line: 'The order names S. Ramachandran today.', flagged: ['S', 'Ramachandran'] },
+      { line: 'The order names K.M. Joseph today.', flagged: ['K', 'M', 'Joseph'] },
+      { line: 'The order names suresh kumar today.', flagged: ['suresh', 'kumar'] },
+    ]
+    for (const { line, flagged } of probes) {
+      expect(unexpectedReadableWords(`${p0}\n${line}`, map), line).toEqual(flagged)
+      expect(unexpectedReadableWords(`${p9}\n${line}`, map), line).toEqual(flagged)
+    }
+    expect(unexpectedReadableWords(`${p9}\nThe plaintiff says Eleanor Whitcombe signed.`, map))
+      .toEqual(['Eleanor', 'Whitcombe'])
   })
 
   it('P9 checks a review point and its quote against the place named in the reference paper', () => {
