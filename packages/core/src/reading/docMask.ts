@@ -7,7 +7,7 @@
 // refuses.
 import type { MaskMap } from '../masking'
 import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
-import { isPageNumberLine, isRunningTitle } from '../pageLines'
+import { isPageLine, isPageNumberLine, isRunningTitle } from '../pageLines'
 import { utf8Bytes } from '../reserve'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES } from './contract'
 import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn } from './contract'
@@ -229,7 +229,7 @@ const bodyWindow2 = (text: string, names: ReadonlySet<string>): { start: number;
  * cut of any name meets this seam, which leaves the seam to the guard below.
  */
 const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], map: MaskMap,
-  names: ReadonlySet<string>): boolean => {
+  names: ReadonlySet<string>, edge: EdgeTokens, aIndex: number, bIndex: number): boolean => {
   const attempt = (left: { start: number; end: number }, right: { start: number; end: number }): boolean => {
     const endText = a.text.slice(0, left.end)
     const startText = b.text.slice(right.start)
@@ -253,10 +253,19 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       const after = startText.slice(head[0].length, head[0].length + 80)
       const chosen = maskWithContext(split.original, map, before, after)
       const token = TOKEN.test(chosen) ? chosen : split.token
-      a.text = `${a.text.slice(0, left.end - tail[0].length)}${token}${a.text.slice(left.end)}`
+      const aFrom = left.end - tail[0].length
+      const aTokens = edge.tokensOf(aIndex)
+      const aWords = originalOfSlice(a.text, aFrom, left.end, aTokens)
+      a.text = `${a.text.slice(0, aFrom)}${token}${a.text.slice(left.end)}`
+      edge.setTokens(aIndex, aWords === null ? null : tokensAfter(aTokens, aFrom, left.end, token, aWords))
       // The dozen characters allowed before the second half are kept: a paragraph number or a bracket is no part of it.
       const lead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
-      b.text = `${b.text.slice(0, right.start + lead)}${token}${b.text.slice(right.start + head[0].length)}`
+      const bFrom = right.start + lead
+      const bTo = right.start + head[0].length
+      const bTokens = edge.tokensOf(bIndex)
+      const bWords = originalOfSlice(b.text, bFrom, bTo, bTokens)
+      b.text = `${b.text.slice(0, bFrom)}${token}${b.text.slice(bTo)}`
+      edge.setTokens(bIndex, bWords === null ? null : tokensAfter(bTokens, bFrom, bTo, token, bWords))
       return true
     }
     return false
@@ -365,140 +374,340 @@ const withSpellings = (map: MaskMap, texts: readonly string[]): MaskMap => {
 
 // ---- A hidden short name beside the rest of a longer registered name -----------------------------------------
 // A short registered name at the edge of one page may be masked to its token, while the remaining words of a longer
-// registered name or alias it is part of stand at the start of the next page (or the other way round). The token and
-// those words together are one longer name, so both are replaced by the longer name's token.
+// registered name or alias it is part of stand at the start of the next page (or the other way round). A join is made
+// only where the words the token replaced at that place, read from the original page text, are exactly the missing
+// beginning or end of one longer registered name. When that is not certain, or more than one longer name fits, the
+// pages are left as the masking alone leaves them.
 
-/** One way a seam joins a token of a short entry and the raw words around a longer entry. */
-interface EdgeJoin {
-  /** Which side of the seam holds the short name's token. */
-  side: 'leftToken' | 'rightToken'
-  shortToken: string
-  longToken: string
-  longWordCount: number
-  /** The remaining words on the other side, matched whole and in register spelling. */
-  rawSource: string
-  order: number
+/** The words of the original page text that one token of a masked page replaced. */
+interface TokenSpan { start: number; end: number; token: string; words: string }
+/** The token spans of one page, or null when they could not be read with certainty. */
+type PageTokens = TokenSpan[] | null
+
+/** The token spans of the pages of one document, read the first time a seam asks for them. */
+interface EdgeTokens {
+  tokensOf(index: number): PageTokens
+  setTokens(index: number, tokens: PageTokens): void
 }
 
-const edgeJoins = (map: MaskMap): EdgeJoin[] => {
-  const entries: { original: string; token: string; rawTokens: string[]; words: string[]; order: number }[] = []
-  map.entries.forEach((entry, order) => {
-    if (entry.hidden === true || !TOKEN.test(entry.token)) return
+/** The original words of a masked slice, or null when a token straddles its edge. */
+const originalOfSlice = (text: string, from: number, to: number, tokens: PageTokens): string | null => {
+  if (tokens === null) return null
+  let out = ''
+  let at = from
+  for (const span of tokens) {
+    if (span.end <= from) continue
+    if (span.start >= to) break
+    if (span.start < from || span.end > to) return null
+    out += text.slice(at, span.start) + span.words
+    at = span.end
+  }
+  return out + text.slice(at, to)
+}
+
+/** The token spans after the slice from-to of the masked text was replaced by one token. */
+const tokensAfter = (tokens: PageTokens, from: number, to: number, token: string, words: string): PageTokens => {
+  if (tokens === null) return null
+  const delta = token.length - (to - from)
+  const out: TokenSpan[] = []
+  for (const span of tokens) {
+    if (span.end <= from) { out.push(span); continue }
+    if (span.start >= to) { out.push({ ...span, start: span.start + delta, end: span.end + delta }); continue }
+  }
+  out.push({ start: from, end: from + token.length, token, words })
+  return out.sort((left, right) => left.start - right.start)
+}
+
+// One token at a time in the masked text: the shape unmask reads, never a piece of one.
+const TOKEN_AT = /^\[\[PARTY_\d+\]\]/u
+const LETTERS_ONLY = /^[\p{L}\p{M}]{1,4}$/u
+
+// The words the masker really replaced by each token of a page. Between two tokens the masked text is the original
+// text, so walking the original and the masked page together finds every span; a token that the paper typed itself stays
+// part of the text and becomes no span, so it is never rewritten. Null when a span cannot be read with certainty.
+interface TokenBases { raws: Map<string, string[]>; forms: Map<string, string[]>; limit: number }
+
+const tokenBases = (full: MaskMap): TokenBases => {
+  const raws = new Map<string, string[]>()
+  const forms = new Map<string, string[]>()
+  let longest = 0
+  for (const entry of full.entries) {
+    if (!TOKEN.test(entry.token)) continue
     const original = entry.original ?? ''
-    const rawTokens = original.trim().split(/\s+/u).filter((token) => token !== '')
-    const words = nameWords(original)
-    // Only a name whose spelling splits cleanly into its compare words takes part; punctuation kept inside a word or
-    // a word without letters is left to the rules already in place.
-    if (words.length === 0 || rawTokens.length !== words.length) return
-    entries.push({ original, token: entry.token, rawTokens, words, order })
-  })
-  const initialLike = (token: string): boolean =>
-    (token.match(/[\p{L}\p{M}]/gu) ?? []).length <= 1
-  const hasCompleteWord = (tokens: readonly string[]): boolean => tokens.some((token) => !initialLike(token))
-  const pieceSource = (tokens: readonly string[]): string => tokens.map(seamWord).join('[\\s\\u00a0]+')
-  const joins: EdgeJoin[] = []
-  const seen = new Set<string>()
-  const add = (join: EdgeJoin, remaining: readonly string[]): void => {
-    const key = `${join.side}\u0000${join.shortToken}\u0000${join.longToken}\u0000${remaining.join(' ')}`
-    if (seen.has(key)) return
-    seen.add(key)
-    joins.push(join)
+    const form = compareForm(original)
+    if (form === '') continue
+    raws.set(entry.token, [...(raws.get(entry.token) ?? []), original])
+    forms.set(entry.token, [...(forms.get(entry.token) ?? []), form])
+    longest = Math.max(longest, original.length)
   }
-  for (const short of entries) {
-    for (const long of entries) {
-      if (short.words.length >= long.words.length) continue
-      if (!hasCompleteWord(short.rawTokens)) continue
-      const shortLen = short.words.length
-      const prefix = short.words.every((word, index) => word === long.words[index])
-      const suffixStart = long.words.length - shortLen
-      const suffix = short.words.every((word, index) => word === long.words[suffixStart + index])
-      if (prefix) {
-        const remaining = long.rawTokens.slice(shortLen)
-        if (!hasCompleteWord(remaining)) continue
-        add({ side: 'leftToken', shortToken: short.token, longToken: long.token,
-          longWordCount: long.words.length, rawSource: pieceSource(remaining), order: long.order }, remaining)
+  return { raws, forms, limit: longest * 3 + 16 }
+}
+
+const maskTokenSpans = (original: string, masked: string, bases: TokenBases): PageTokens => {
+  if (original === masked) return []
+  const { raws, forms, limit } = bases
+  const fitsEntry = (slice: string, token: string): boolean => {
+    if (raws.get(token)?.includes(slice) === true) return true
+    const form = compareForm(slice)
+    return (forms.get(token) ?? []).some((base) =>
+      form === base || (form.startsWith(base) && LETTERS_ONLY.test(form.slice(base.length))))
+  }
+  const failed = new Set<string>()
+  const spans: TokenSpan[] = []
+  const walk = (fromOi: number, fromMi: number): boolean => {
+    const key = `${String(fromOi)}:${String(fromMi)}`
+    if (failed.has(key)) return false
+    const mark = spans.length
+    const ok = ((): boolean => {
+      let oi = fromOi
+      let mi = fromMi
+      while (mi < masked.length) {
+        const tokenHere = TOKEN_AT.exec(masked.slice(mi))?.[0]
+        if (tokenHere !== undefined && !original.startsWith(tokenHere, oi)) {
+          const next = masked[mi + tokenHere.length]
+          const ends: number[] = []
+          if (next === undefined) {
+            if (oi < original.length) ends.push(original.length)
+          } else {
+            const stop = Math.min(original.length, oi + limit)
+            for (let end = oi + 1; end <= stop; end += 1) {
+              if (original[end] === next && fitsEntry(original.slice(oi, end), tokenHere)) ends.push(end)
+            }
+          }
+          // The masker takes the longest entry first.
+          ends.sort((left, right) => right - left)
+          for (const end of ends) {
+            spans.push({ start: mi, end: mi + tokenHere.length, token: tokenHere, words: original.slice(oi, end) })
+            if (walk(end, mi + tokenHere.length)) return true
+            spans.length = mark
+          }
+          return false
+        }
+        if (oi < original.length && original[oi] === masked[mi]) {
+          oi += 1
+          mi += 1
+          continue
+        }
+        return false
       }
-      if (suffix) {
-        const remaining = long.rawTokens.slice(0, suffixStart)
-        if (!hasCompleteWord(remaining)) continue
-        add({ side: 'rightToken', shortToken: short.token, longToken: long.token,
-          longWordCount: long.words.length, rawSource: pieceSource(remaining), order: long.order }, remaining)
-      }
+      return oi >= original.length
+    })()
+    if (!ok) {
+      spans.length = mark
+      failed.add(key)
     }
+    return ok
   }
-  return joins.sort((left, right) => right.longWordCount - left.longWordCount || left.order - right.order)
+  return walk(0, 0) ? spans : null
 }
 
 // A line that holds a token stands for a name in the body, so it is never read as a running title or furniture.
 const EDGE_TOKEN_LINE = /\[\[PARTY_\d+\]\]/u
-const isEdgeFurniture = (line: string): boolean => {
-  if (EDGE_TOKEN_LINE.test(line)) return false
-  return isFurniture(line)
-}
 
-/** The body window of a masked page, with a line that is only a token counted as body. */
-const edgeBodyWindow = (text: string): { start: number; end: number } => {
+/**
+ * The body window of a masked page for the edge join. Page lines (the shared rule) are skipped at either edge; a page
+ * line that holds a token or a word of a registered name is no furniture, so the join is not made across it.
+ */
+const edgeBodyWindow = (text: string, names: ReadonlySet<string>): { start: number; end: number; blocked: boolean } => {
   let start = 0
   let end = text.length
+  let blocked = false
+  const kind = (line: string): 'skip' | 'block' | 'stop' => {
+    const trimmed = line.trim()
+    if (trimmed === '' || !/\p{L}/u.test(trimmed)) return 'skip'
+    if (!isPageLine(trimmed)) return 'stop'
+    if (EDGE_TOKEN_LINE.test(trimmed) || holdsNameWord(trimmed, names)) return 'block'
+    return 'skip'
+  }
   for (let n = 0; n < FURNITURE_LINES && start < end; n += 1) {
     const at = text.indexOf('\n', start)
     if (at === -1 || at >= end) break
-    if (!isEdgeFurniture(text.slice(start, at))) break
+    const decision = kind(text.slice(start, at))
+    if (decision === 'block') { blocked = true; break }
+    if (decision === 'stop') break
     start = at + 1
   }
-  for (let n = 0; n < FURNITURE_LINES && end > start; n += 1) {
+  for (let n = 0; n < FURNITURE_LINES && !blocked && end > start; n += 1) {
     const at = text.lastIndexOf('\n', end - 1)
     if (at < start) {
-      if (isEdgeFurniture(text.slice(start, end))) end = start
+      const decision = kind(text.slice(start, end))
+      if (decision === 'block') blocked = true
+      else if (decision === 'skip') end = start
       break
     }
-    if (!isEdgeFurniture(text.slice(at + 1, end))) break
+    const decision = kind(text.slice(at + 1, end))
+    if (decision === 'block') { blocked = true; break }
+    if (decision === 'stop') break
     end = at
   }
-  return { start, end }
+  return { start, end, blocked }
+}
+
+/** One longer entry of the register, in the words the seam compares. */
+interface LongerEntry { token: string; words: string[] }
+
+const longerEntries = (map: MaskMap): LongerEntry[] => {
+  const out: LongerEntry[] = []
+  for (const entry of map.entries) {
+    if (entry.hidden === true || !TOKEN.test(entry.token)) continue
+    const words = compareForm(entry.original ?? '').split(' ').filter((word) => word !== '')
+    if (words.length === 0) continue
+    out.push({ token: entry.token, words })
+  }
+  return out
+}
+
+// A complete word of a name: one letter alone is an initial and is never enough for a join.
+const wordLetters = (word: string): number => (word.match(/[\p{L}\p{M}]/gu) ?? []).length
+const hasCompleteWord = (words: readonly string[]): boolean => words.some((word) => wordLetters(word) > 1)
+const joinWords = (text: string): string[] => compareForm(text).split(' ').filter((word) => word !== '')
+
+const SPACE = /[ \t\u00a0]/u
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
+
+interface RawCandidate { text: string; start: number; end: number }
+
+/** The word groups at the start of a slice, one candidate per group count. Stops at a token or a line break. */
+const startCandidates = (slice: string): RawCandidate[] => {
+  const out: RawCandidate[] = []
+  let at = 0
+  while (at < slice.length && SPACE.test(slice[at] as string)) at += 1
+  const from = at
+  let count = 0
+  while (count < 8 && at < slice.length) {
+    if (slice.startsWith('[[', at)) break
+    if (slice[at] === '\n') break
+    let end = at
+    while (end < slice.length && !SPACE.test(slice[end] as string) && slice[end] !== '\n') {
+      if (end > at && slice.startsWith('[[', end)) break
+      end += 1
+    }
+    let trimmed = end
+    while (trimmed > at && !WORD_CHAR.test(slice[trimmed - 1] as string)) trimmed -= 1
+    if (trimmed === at) break
+    const next = slice[end]
+    // A word that runs on into a letter or a token is not a whole word at a candidate edge.
+    if (next !== undefined && next !== '\n' && !SPACE.test(next) && !slice.startsWith('[[', end)
+      && WORD_CHAR.test(next)) break
+    count += 1
+    out.push({ text: slice.slice(from, trimmed), start: from, end: trimmed })
+    at = end
+    while (at < slice.length && (SPACE.test(slice[at] as string) || slice[at] === ',' || slice[at] === ';')) at += 1
+  }
+  return out
+}
+
+/** The word groups at the end of a slice, one candidate per group count. */
+const endCandidates = (slice: string): RawCandidate[] => {
+  const out: RawCandidate[] = []
+  let end = slice.length
+  while (end > 0 && SPACE.test(slice[end - 1] as string)) end -= 1
+  if (end === 0 || !WORD_CHAR.test(slice[end - 1] as string)) return out
+  let at = end
+  let count = 0
+  while (count < 8 && at > 0) {
+    if (!WORD_CHAR.test(slice[at - 1] as string)) break
+    let wordStart = at
+    while (wordStart > 0 && !SPACE.test(slice[wordStart - 1] as string) && slice[wordStart - 1] !== '\n') wordStart -= 1
+    while (wordStart < at && !WORD_CHAR.test(slice[wordStart] as string)) wordStart += 1
+    if (slice.slice(wordStart, at).includes('[[') || slice.slice(wordStart, at).includes(']]')) break
+    count += 1
+    out.push({ text: slice.slice(wordStart, end), start: wordStart, end })
+    at = wordStart
+    while (at > 0 && SPACE.test(slice[at - 1] as string)) at -= 1
+  }
+  return out
+}
+
+/** The longer entries one token's words and the raw words at the other page edge complete, when exactly one does. */
+const edgeFits = (entries: readonly LongerEntry[], side: 'leftToken' | 'rightToken', wWords: readonly string[],
+  others: readonly RawCandidate[]): { token: string; candidate: RawCandidate }[] => {
+  if (!hasCompleteWord(wWords)) return []
+  const fits: { token: string; candidate: RawCandidate }[] = []
+  const seen = new Set<string>()
+  for (const candidate of others) {
+    const rWords = joinWords(candidate.text)
+    if (!hasCompleteWord(rWords)) continue
+    for (const entry of entries) {
+      if (entry.words.length <= wWords.length) continue
+      if (side === 'leftToken') {
+        if (!wWords.every((word, index) => entry.words[index] === word)) continue
+        if (entry.words.slice(wWords.length).join(' ') !== rWords.join(' ')) continue
+      } else {
+        const offset = entry.words.length - wWords.length
+        if (!wWords.every((word, index) => entry.words[offset + index] === word)) continue
+        if (entry.words.slice(0, offset).join(' ') !== rWords.join(' ')) continue
+      }
+      const key = `${entry.token}\u0000${String(candidate.start)}:${String(candidate.end)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      fits.push({ token: entry.token, candidate })
+    }
+  }
+  return fits
 }
 
 /** Replaces a short name's token at one page edge and the rest of a longer name at the next page edge by the longer
- *  name's token. Only a token that is the last thing in the body and words that are the first thing in the next body
- *  (or the two the other way round) are read, and only when they are complete words of the register. */
-const applyEdgeNames = (pages: readonly MaskedPage[], map: MaskMap): void => {
-  const joins = edgeJoins(map)
-  if (joins.length === 0) return
+ *  name's token. Only the words the token really replaced are read, from the original page text, and only when they
+ *  with the raw words beside them make exactly one longer registered name. */
+const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: MaskMap,
+  names: ReadonlySet<string>): void => {
+  const entries = longerEntries(map)
+  if (entries.length < 2) return
+  const replace = (page: MaskedPage, index: number, from: number, to: number, token: string): void => {
+    const tokens = edge.tokensOf(index)
+    const words = originalOfSlice(page.text, from, to, tokens)
+    page.text = `${page.text.slice(0, from)}${token}${page.text.slice(to)}`
+    edge.setTokens(index, words === null ? null : tokensAfter(tokens, from, to, token, words))
+  }
   for (let at = 0; at < pages.length; at += 1) {
     const left = pages[at] as MaskedPage
     if (textOf(left) === '') continue
-    const right = pages.slice(at + 1).find((page) => textOf(page) !== '')
-    if (right === undefined) break
-    const leftBody = edgeBodyWindow(left.text)
-    const rightBody = edgeBodyWindow(right.text)
-    if (leftBody.end <= leftBody.start || rightBody.end <= rightBody.start) continue
-    const leftSlice = left.text.slice(leftBody.start, leftBody.end)
-    const rightSlice = right.text.slice(rightBody.start, rightBody.end)
-    let replaced = false
-    for (const join of joins) {
-      if (replaced) break
-      if (join.side === 'leftToken') {
-        const endToken = new RegExp(`(${escapeRegExp(join.shortToken)})([ \\t\\u00a0]*)$`, 'u').exec(leftSlice)
-        if (endToken === null) continue
-        const startWords = new RegExp(`^([ \\t\\u00a0]*)(${join.rawSource})(?![\\p{L}\\p{M}\\p{N}])`, 'iu').exec(rightSlice)
-        if (startWords === null) continue
-        const tokenAt = leftBody.start + (endToken.index ?? 0)
-        left.text = `${left.text.slice(0, tokenAt)}${join.longToken}${left.text.slice(tokenAt + join.shortToken.length)}`
-        const wordsFrom = rightBody.start + (startWords[1]?.length ?? 0)
-        const wordsTo = rightBody.start + startWords[0].length
-        right.text = `${right.text.slice(0, wordsFrom)}${join.longToken}${right.text.slice(wordsTo)}`
-        replaced = true
-      } else {
-        const endWords = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${join.rawSource})([ \\t\\u00a0]*)$`, 'iu').exec(leftSlice)
-        if (endWords === null) continue
-        const startToken = new RegExp(`^([ \\t\\u00a0]*)(${escapeRegExp(join.shortToken)})`, 'u').exec(rightSlice)
-        if (startToken === null) continue
-        const wordsFrom = leftBody.start + (endWords.index ?? 0)
-        const wordsTo = wordsFrom + (endWords[1]?.length ?? 0)
-        left.text = `${left.text.slice(0, wordsFrom)}${join.longToken}${left.text.slice(wordsTo)}`
-        const tokenAt = rightBody.start + (startToken[1]?.length ?? 0)
-        right.text = `${right.text.slice(0, tokenAt)}${join.longToken}${right.text.slice(tokenAt + join.shortToken.length)}`
-        replaced = true
+    let rightIndex = -1
+    for (let next = at + 1; next < pages.length; next += 1) {
+      if (textOf(pages[next]) !== '') { rightIndex = next; break }
+    }
+    if (rightIndex === -1) break
+    const right = pages[rightIndex] as MaskedPage
+    const leftWin = edgeBodyWindow(left.text, names)
+    const rightWin = edgeBodyWindow(right.text, names)
+    if (leftWin.blocked || rightWin.blocked) continue
+    if (leftWin.end <= leftWin.start || rightWin.end <= rightWin.start) continue
+    const leftSlice = left.text.slice(leftWin.start, leftWin.end)
+    const rightSlice = right.text.slice(rightWin.start, rightWin.end)
+
+    // The token ends the left page and the longer name's remaining words begin the right page.
+    const endToken = /(\[\[PARTY_\d+\]\])([ \t\u00a0]*)$/u.exec(leftSlice)
+    if (endToken !== null) {
+      const tokenAt = leftWin.start + (endToken.index ?? 0)
+      const token = endToken[1] as string
+      const span = (edge.tokensOf(at) ?? []).find((item) => item.start === tokenAt && item.end === tokenAt + token.length
+        && item.token === token)
+      if (span !== undefined) {
+        const fits = edgeFits(entries, 'leftToken', joinWords(span.words), startCandidates(rightSlice))
+        if (fits.length === 1) {
+          const fit = fits[0] as { token: string; candidate: RawCandidate }
+          replace(left, at, tokenAt, tokenAt + token.length, fit.token)
+          replace(right, rightIndex, rightWin.start + fit.candidate.start, rightWin.start + fit.candidate.end, fit.token)
+          continue
+        }
+      }
+    }
+
+    // The longer name's first words end the left page and the short name's token begins the right page.
+    const startToken = /^([ \t\u00a0]*)(\[\[PARTY_\d+\]\])/u.exec(rightSlice)
+    if (startToken !== null) {
+      const tokenAt = rightWin.start + (startToken[1]?.length ?? 0)
+      const token = startToken[2] as string
+      const span = (edge.tokensOf(rightIndex) ?? []).find((item) => item.start === tokenAt
+        && item.end === tokenAt + token.length && item.token === token)
+      if (span !== undefined) {
+        const fits = edgeFits(entries, 'rightToken', joinWords(span.words), endCandidates(leftSlice))
+        if (fits.length === 1) {
+          const fit = fits[0] as { token: string; candidate: RawCandidate }
+          replace(left, at, leftWin.start + fit.candidate.start, leftWin.start + fit.candidate.end, fit.token)
+          replace(right, rightIndex, tokenAt, tokenAt + token.length, fit.token)
+        }
       }
     }
   }
@@ -564,13 +773,30 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   // The seams: a name cut by the end of a page is hidden on both sides of it, and then read again, so a seam that
   // could not be hidden is refused rather than sent as two readable halves.
   if (splits.length > 0) {
+    const masked = pages.map((page) => textOf(page))
+    let bases: TokenBases | null = null
+    const spans: (PageTokens | undefined)[] = pages.map(() => undefined)
+    const edge: EdgeTokens = {
+      tokensOf: (index) => {
+        const held = spans[index]
+        if (held !== undefined) return held
+        bases ??= tokenBases(full)
+        const read = maskTokenSpans(texts[index] ?? '', masked[index] ?? '', bases)
+        spans[index] = read
+        return read
+      },
+      setTokens: (index, tokens) => { spans[index] = tokens },
+    }
     for (let at = 0; at < pages.length; at += 1) {
       if (textOf(pages[at]) === '') continue
-      const next = pages.slice(at + 1).find((page) => textOf(page) !== '')
-      if (next === undefined) break
-      hideSeam(pages[at] as MaskedPage, next, splits, full, names)
+      let nextIndex = -1
+      for (let later = at + 1; later < pages.length; later += 1) {
+        if (textOf(pages[later]) !== '') { nextIndex = later; break }
+      }
+      if (nextIndex === -1) break
+      hideSeam(pages[at] as MaskedPage, pages[nextIndex] as MaskedPage, splits, full, names, edge, at, nextIndex)
     }
-    applyEdgeNames(pages, full)
+    applyEdgeNames(pages, edge, full, names)
     for (const hit of seamsRead(pages, full, names)) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
   }
   return { pages, map: full, unmaskedHits }
