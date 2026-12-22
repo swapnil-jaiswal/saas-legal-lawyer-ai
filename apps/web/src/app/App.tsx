@@ -191,6 +191,8 @@ const signOutAnywayWords: Record<UiLang, string> = {
   en: 'Sign out anyway',
   hi: 'फिर भी साइन आउट करें',
 };
+// The draft open for editing could not be read. The same English line as the catalogue's workspace.load_failed, so Hindi shows.
+const OPEN_DRAFT_UNREADABLE = 'This draft could not be read. Try again.';
 const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
@@ -762,7 +764,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     guardLeave: guardDriveLeave,
     ownSavedOpenDraft,
   });
-  const { account, reload, isOpen } = drafts;
+  const { account, reload, isOpen, open: setOpenId } = drafts;
 
   // Indian Kanoon data already on this device: a draft that holds an authority added from the service. Their terms ask
   // for a credit only where their data is used, so a stored authority is the second way to know the service is in use,
@@ -808,18 +810,27 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     let cancelled = false;
     const store = account.store;
+    // The draft could not be read or is missing: the notice says so, and the open id is cleared, so a second press
+    // on the same draft reads it again. A late answer for a draft that is no longer open changes nothing.
+    const unreadable = (): void => {
+      if (cancelled || !isOpen(store)) return;
+      setEditingRecord(null);
+      setRestoreNotice(OPEN_DRAFT_UNREADABLE);
+      setOpenId(null);
+    };
     void store
       .get(openId)
       .then((record) => {
-        if (!cancelled && isOpen(store)) setEditingRecord(record);
+        if (cancelled || !isOpen(store)) return;
+        if (record === null || record === undefined) return unreadable();
+        setEditingRecord(record);
+        setRestoreNotice((notice) => (notice === OPEN_DRAFT_UNREADABLE ? null : notice));
       })
-      .catch(() => {
-        // A store that cannot be read keeps the workspace closed; the list shows its own notice.
-      });
+      .catch(unreadable);
     return () => {
       cancelled = true;
     };
-  }, [openId, account, isOpen]);
+  }, [openId, account, isOpen, setOpenId]);
 
   // Sign-in: start Google once, then follow every change it reports.
   useEffect(() => {
