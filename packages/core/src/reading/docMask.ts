@@ -172,7 +172,8 @@ const bodyWindow = (text: string): { start: number; end: number } => {
 }
 
 // A second window, beside the first: the shared page-line rule, with any line holding a word of a registered name
-// kept out of the furniture. It can only read a page further in than the first window, so it only adds hiding.
+// kept out of the furniture. It is read only when the first window hides nothing at a seam, and it may stop earlier
+// than the first window at a line that holds a name word: whatever it does not hide is left to the seam guard.
 // Every word of every name in the register, in the form the seam compares.
 const nameWordSet = (map: MaskMap): ReadonlySet<string> => {
   const words = new Set<string>()
@@ -237,6 +238,16 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       if (tail === null) continue
       const head = split.head.exec(startText)
       if (head === null) continue
+      // A seam is hidden only when this cut covers every other name cut that fits the same seam: two names that
+      // overlap without one holding the other are left to the seam guard, which refuses the request.
+      if (splits.some((other) => {
+        if (other === split) return false
+        const otherTail = other.tail.exec(endText)
+        if (otherTail === null) return false
+        const otherHead = other.head.exec(startText)
+        if (otherHead === null) return false
+        return otherTail[0].length > tail[0].length || otherHead[0].length > head[0].length
+      })) return false
       const at = tail.index ?? 0
       const before = endText.slice(Math.max(0, at - 80), at)
       const after = startText.slice(head[0].length, head[0].length + 80)
@@ -250,7 +261,7 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
     }
     return false
   }
-  // The first window first, exactly as before; the second window only when the first hides nothing here.
+  // The first window first, as before; the second window only when the first hides nothing here.
   return attempt(bodyWindow(a.text), bodyWindow(b.text))
     || attempt(bodyWindow2(a.text, names), bodyWindow2(b.text, names))
 }
@@ -300,7 +311,7 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySe
     })
   }
   if (watches.length === 0) return []
-  // Read the seams through both windows and union what either finds: the second window can only add.
+  // Read the seams through both windows and report what either finds.
   const windows: ((text: string) => { start: number; end: number })[] = [
     (text) => bodyWindow(text),
     (text) => bodyWindow2(text, names),
@@ -369,7 +380,9 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   const readable = doc.pages.filter((page) => page.status === 'read')
   const texts = readable.map((page) => textOf(page))
   const full = withSpellings(documentMap(map, docHidden), texts)
-  const splits = seamSplits(full)
+  // The longest name first, so a name that begins or ends a longer one never takes the longer one's seam.
+  const splits = seamSplits(full).map((split, order) => ({ split, order, words: nameWords(split.original).length }))
+    .sort((x, y) => y.words - x.words || x.order - y.order).map((item) => item.split)
   const names = nameWordSet(full)
   const CONTEXT = 80
   const tailOf = (text: string): string => {
