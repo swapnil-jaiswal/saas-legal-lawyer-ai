@@ -13,21 +13,23 @@ export type RelayRoute = (typeof RELAY_ROUTES)[number];
 
 /** Every code the browser can receive from the three routes: the relay's own and the refusals raised in the browser. */
 export const FAULT_CODES = ['bad_request', 'unauthenticated', 'not_allowed', 'origin_not_allowed', 'not_found',
-  'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'upstream_unavailable', 'internal',
+  'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'service_paused',
+  'upstream_unavailable', 'internal',
   'payload_too_large', 'not_configured', 'upstream_error', 'upstream_timeout',
   'network', 'invalid_output', 'unmasked_name', 'truncated'] as const;
 export type FaultCode = (typeof FAULT_CODES)[number];
 
 /** One group of words: what happened and what to do now. */
 export type FaultClass = 'busy' | 'timeout' | 'no_connection' | 'signed_out' | 'not_allowed' | 'wrong_address'
-  | 'unmasked' | 'service' | 'allowance' | 'spend' | 'not_configured' | 'too_long' | 'cut_off' | 'bad_answer' | 'cap';
+  | 'unmasked' | 'service' | 'paused' | 'allowance' | 'spend' | 'not_configured' | 'too_long' | 'cut_off'
+  | 'bad_answer' | 'cap';
 
 /** Whether the call was counted against an allowance: it never was, or the app cannot tell. */
 export type CountState = 'not_counted' | 'unknown';
 
 /** Codes whose words are the same on every route: the same thing went wrong and the same step clears it. */
 const SHARED_CLASSES: readonly FaultClass[] = ['busy', 'timeout', 'no_connection', 'signed_out', 'not_allowed',
-  'wrong_address', 'unmasked', 'service'];
+  'wrong_address', 'unmasked', 'service', 'paused'];
 
 /** Codes whose words depend on the route, because the allowance, the unit and the next step differ. */
 export const ROUTE_CLASSES: Readonly<Record<RelayRoute, readonly FaultClass[]>> = {
@@ -47,7 +49,7 @@ const RETRYABLE: ReadonlySet<FaultCode> = new Set<FaultCode>(['network', 'upstre
  */
 const NEVER_COUNTED: ReadonlySet<FaultCode> = new Set<FaultCode>(['bad_request', 'unauthenticated', 'not_allowed',
   'origin_not_allowed', 'not_found', 'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached',
-  'not_configured', 'payload_too_large', 'upstream_unavailable', 'network', 'unmasked_name']);
+  'service_paused', 'not_configured', 'payload_too_large', 'upstream_unavailable', 'network', 'unmasked_name']);
 
 /** Which words one code reads as on each route. Every code appears in every route: a route can say its own truth. */
 const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClass>>>> = {
@@ -61,6 +63,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     quota_exceeded: 'allowance',
     spend_ceiling_reached: 'spend',
     ik_cap_reached: 'service',
+    service_paused: 'paused',
     upstream_unavailable: 'busy',
     internal: 'service',
     payload_too_large: 'too_long',
@@ -82,6 +85,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     quota_exceeded: 'allowance',
     spend_ceiling_reached: 'spend',
     ik_cap_reached: 'service',
+    service_paused: 'paused',
     upstream_unavailable: 'busy',
     internal: 'service',
     payload_too_large: 'too_long',
@@ -103,6 +107,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     quota_exceeded: 'service',
     spend_ceiling_reached: 'service',
     ik_cap_reached: 'cap',
+    service_paused: 'paused',
     upstream_unavailable: 'busy',
     internal: 'service',
     payload_too_large: 'too_long',

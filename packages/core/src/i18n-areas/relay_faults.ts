@@ -69,6 +69,14 @@ export const relayFaultWords: UiCatalogue = {
     en: 'If it happens again, tell the person who runs the app what you were doing.',
     hi: 'अगर यह दोबारा हो तो ऐप चलाने वाले को बताएँ कि आप क्या कर रहे थे।',
   },
+  'relay_fault.shared.paused.happened': {
+    en: 'This service is paused for now by the person who runs the app, so this call was not made.',
+    hi: 'ऐप चलाने वाले ने यह सेवा अभी रोकी हुई है, इसलिए यह कॉल नहीं हुई।',
+  },
+  'relay_fault.shared.paused.now': {
+    en: 'Try again later, once it is running again.',
+    hi: 'बाद में दोबारा कोशिश करें, जब यह फिर चालू हो।',
+  },
 
   // Drafting: the monthly drafts, the spending limit, the setup, the length and an answer that could not be used.
   'relay_fault.model.allowance.happened': {

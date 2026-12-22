@@ -121,6 +121,18 @@ describe('handleModel: before the call', () => {
     expect(r.status).toBe(429); expect(r.json.error?.code).toBe(reason); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
   })
 
+  it('a paused service claim refusal is 503 service_paused with the pause words and calls nothing', async () => {
+    const s = setup({ claim: { ok: false, reason: 'service_paused', record: record() } }); const r = await run(s)
+    expect(r.status).toBe(503)
+    expect(r.json.error?.code).toBe('service_paused')
+    expect((r.json.error as { message?: string }).message)
+      .toBe('This service is paused for now by the person who runs the app. Try again later.')
+    expect((r.json.error as { message?: string }).message).not.toContain('spend ceiling')
+    expect(s.deps.callAnthropic).not.toHaveBeenCalled()
+    expect(s.ledger.settle).not.toHaveBeenCalled()
+    expect(s.ledger.release).not.toHaveBeenCalled()
+  })
+
   it('a rejected claim is 503 upstream_unavailable and calls nothing', async () => {
     const s = setup({ claim: new Error('do down') }); const r = await run(s)
     expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_unavailable'); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
