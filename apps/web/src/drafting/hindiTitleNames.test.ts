@@ -51,6 +51,7 @@ const generate = (index: number): Generated => {
   // Some names of the text are in the register of this input and some are not, as an advocate's register varies.
   register.push(random() < 0.5 ? first : `${first} ${surname}`);
   if (text.includes('Will Orvane') && random() < 0.7) register.push('Will Orvane');
+  if (index % shapes.length === 4) register.push('Will Orvane');
   if (text.includes('May Orvane') && random() < 0.5) register.push('May Orvane');
   if (random() < 0.3) register.push(pick(HINDI_FULL));
   return { text, register };
@@ -166,6 +167,20 @@ describe('Devanagari names after Hindi titles are added to the hidden entries', 
     for (const entry of earlier.entries) expect(next.entries.some((other) => other.token === entry.token && other.original === entry.original)).toBe(true);
     const masked = (maskDeep(request, next) as { maskedText: string }).maskedText;
     expect(masked).toMatch(/^डॉ\. \[\[PARTY_\d+\]\] ने कहा। स्व\. \[\[PARTY_\d+\]\] आए।$/u);
+    expect(unmaskDeep(maskDeep(request, next), next)).toEqual(request);
+  });
+
+  it('hides the rest of a name whose start an earlier entry already hides', () => {
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    const text = 'श्री ज़ोरवन क्विलफ़ेदर।';
+    const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
+    const base = buildMaskMapFromParties(parties);
+    const earlier = withRequestHiddenBase(base, null, emptyMatter(), request);
+    const next = withRequestHidden(base, null, emptyMatter(), request);
+    const earlierMasked = (maskDeep(request, earlier) as { maskedText: string }).maskedText;
+    const nextMasked = (maskDeep(request, next) as { maskedText: string }).maskedText;
+    expect(earlierMasked).toContain('क्विलफ़ेदर');
+    expect(nextMasked).toMatch(/^\[\[PARTY_\d+\]\]।$/u);
     expect(unmaskDeep(maskDeep(request, next), next)).toEqual(request);
   });
 });

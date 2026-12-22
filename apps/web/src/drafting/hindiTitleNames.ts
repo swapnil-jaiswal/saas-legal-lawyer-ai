@@ -50,13 +50,15 @@ const isNameWord = (word: string): boolean => {
   return isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word);
 };
 
-/** The Devanagari name runs that follow a Hindi title in one text, in the order they stand. */
-export const hindiTitleNames = (text: string): string[] => {
+interface TitleRun { name: string; full: string }
+
+const titleRuns = (text: string): TitleRun[] => {
   if (typeof text !== 'string' || text === '') return [];
-  const found: string[] = [];
+  const found: TitleRun[] = [];
   const seen = new Set<string>();
   for (const match of text.matchAll(TITLE_BEFORE_NAME)) {
-    let at = (match.index ?? 0) + match[0].length;
+    const start = match.index ?? 0;
+    let at = start + match[0].length;
     const words: string[] = [];
     while (words.length < LONGEST_RUN) {
       const wordMatch = DEV_WORD_AT.exec(text.slice(at));
@@ -75,10 +77,13 @@ export const hindiTitleNames = (text: string): string[] => {
     const key = compareForm(name);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
-    found.push(name);
+    found.push({ name, full: text.slice(start, at) });
   }
   return found;
 };
+
+/** The Devanagari name runs that follow a Hindi title in one text, in the order they stand. */
+export const hindiTitleNames = (text: string): string[] => titleRuns(text).map((run) => run.name);
 
 const devanagariWords = (text: string): string[] =>
   (text.match(/[\u0900-\u0963\u0971-\u097F\u200c\u200d]+/gu) ?? []).map(compareForm).filter((word) => word !== '');
@@ -89,22 +94,36 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
   const baseWords = map.entries.map((entry) => new Set(devanagariWords(entry.original))).filter((set) => set.size > 0);
   const accepted: Set<string>[] = [];
   const add: string[] = [];
-  const fits = (sets: readonly Set<string>[], candidate: Set<string>): boolean => sets.every((set) => {
-    const shared = [...set].some((word) => candidate.has(word));
-    if (!shared) return true;
-    // A set that shares a word must sit wholly inside the candidate: then the longer candidate covers it and
-    // replaces no hidden span with a shorter one. Any other overlap is left to the entry already in the map.
-    return [...set].every((word) => candidate.has(word));
-  });
+  const shares = (set: Set<string>, candidate: Set<string>): boolean => [...set].some((word) => candidate.has(word));
+  const inside = (set: Set<string>, candidate: Set<string>): boolean => [...set].every((word) => candidate.has(word));
   for (const text of texts) {
-    for (const name of hindiTitleNames(text)) {
-      const key = compareForm(name);
-      if (key === '' || held.has(key)) continue;
-      const candidate = new Set(devanagariWords(name));
-      if (candidate.size === 0 || !fits(baseWords, candidate) || !fits(accepted, candidate)) continue;
-      held.add(key);
+    for (const run of titleRuns(text)) {
+      const nameKey = compareForm(run.name);
+      if (nameKey === '' || held.has(nameKey)) continue;
+      const nameSet = new Set(devanagariWords(run.name));
+      const fullSet = new Set(devanagariWords(run.full));
+      if (nameSet.size === 0) continue;
+      // An entry already in the map that shares a word but is not inside the name is covered by hiding the title
+      // and the name together; a map entry outside that span leaves the run to the entries already there.
+      let chosen = run.name;
+      let candidate = nameSet;
+      let fits = true;
+      for (const set of [...baseWords, ...accepted]) {
+        if (!shares(set, candidate)) continue;
+        if (inside(set, candidate)) continue;
+        if (inside(set, fullSet)) {
+          chosen = run.full;
+          candidate = fullSet;
+          continue;
+        }
+        fits = false;
+        break;
+      }
+      if (!fits || held.has(compareForm(chosen)) || accepted.some((set) => shares(set, candidate) && !inside(set, candidate))) continue;
+      held.add(nameKey);
+      held.add(compareForm(chosen));
       accepted.push(candidate);
-      add.push(name);
+      add.push(chosen);
     }
   }
   if (add.length === 0) return map;
