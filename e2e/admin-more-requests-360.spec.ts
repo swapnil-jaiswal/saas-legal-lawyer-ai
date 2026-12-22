@@ -1,9 +1,9 @@
 // The admin page's "Requests for more" list at 360 px and 1280 px, with 0, 1 and 200 open requests answered by the
 // fake relay. 0: the section is hidden on first load with no failure line. 1: the row, its count and its working
 // answer controls (English, and Hindi app setting on the English-only admin page), and after the last answer the
-// "No requests for more." line shows. 200: no sideways scroll, the count shown is right, and the last row opens
-// within 10 s. Only the relay's answers
-// and Google's redirect are faked; the page, its CSS, its controls and its words are the real ones. All names,
+// "No requests for more." line shows. 200: no sideways scroll, the count shown is right, and the last row opens.
+// Only the relay's answers and Google's redirect are faked; the page, its CSS, its controls and its words are
+// the real ones. All names,
 // addresses and numbers are invented. Every step is bounded and names itself.
 import { expect, test, type Page, type Route } from '@playwright/test';
 
@@ -232,6 +232,10 @@ const sidewaysProblems = (page: Page): Promise<string[]> => page.evaluate<string
 for (const width of [360, 1280]) {
   test.describe(`admin requests for more at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
+    // The step guards add up to more than Playwright's default 30 s test timeout; the largest sum is the
+    // 1-open-request test at 52 + 72 + 52 + 62 + 12 = 250 s (sign-in plus its four steps). Keep the test timeout
+    // just above that sum so a stuck step fails with its own named message first.
+    test.setTimeout(260_000);
 
     for (const lang of ['en', 'hi'] as const) {
       const langNote = lang === 'hi'
@@ -316,7 +320,7 @@ for (const width of [360, 1280]) {
       });
     }
 
-    test('200 open requests render without sideways scroll and the last row opens in 10 s', async ({ page }) => {
+    test('200 open requests render without sideways scroll and the last row opens', async ({ page }) => {
       const requests: RequestRow[] = Array.from({ length: 200 }, (_, i) => ({
         email: requestEmail(i + 1),
         askedMs: NOW - 60_000 - i * 1_000,
@@ -336,7 +340,7 @@ for (const width of [360, 1280]) {
         expect(await sidewaysProblems(page), 'sideways problems with 200 rows').toEqual([]);
       });
       const lastEmail = requestEmail(200);
-      await step('200: scroll to the last row and open its question within 10 s', async () => {
+      await step('200: scroll to the last row and open its question', async () => {
         const last = page.locator('.admin-more-requests__row').last();
         await last.scrollIntoViewIfNeeded({ timeout: WAIT_MS });
         await expect(last, 'last row shows the 200th address').toContainText(lastEmail, { timeout: WAIT_MS });

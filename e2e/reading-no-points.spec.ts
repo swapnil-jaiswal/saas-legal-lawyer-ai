@@ -107,6 +107,16 @@ const tr = (lang: Lang, key: string, params?: Readonly<Record<string, string | n
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Opens the app at the root; bounded, and a timeout names the step. */
+const openApp = async (page: Page): Promise<void> => {
+  try {
+    await page.goto('/', { timeout: STEP_TIMEOUT });
+  } catch (error) {
+    throw new Error(`the app page did not load at /: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error });
+  }
+};
+
 /** Signs in with the faked Google button; the screen is in English here. */
 const signIn = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' })
@@ -223,7 +233,7 @@ const runNoPoints = async (page: Page, lang: Lang): Promise<void> => {
   const L = LANG_NAME[lang];
   const { sent } = await fakeGoogleAndRelay(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto('/');
+  await openApp(page);
   await signIn(page);
   if (lang === 'hi') await switchToHindi(page);
   await openNewDraft(page, lang, TITLE);
@@ -254,8 +264,6 @@ const runNoPoints = async (page: Page, lang: Lang): Promise<void> => {
     timeout: 10_000,
     message: `${L}: Copy puts the nothing-found line on the clipboard`,
   }).toContain(tr(lang, 'reading_result.nothing_found'));
-  expect(copied, `${L}: the copied note carries the nothing-found line`)
-    .toContain(tr(lang, 'reading_result.nothing_found'));
   expect(copied, `${L}: the copied note has no raw reading_result key`)
     .not.toContain('reading_result.');
 };
