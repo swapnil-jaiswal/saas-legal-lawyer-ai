@@ -68,30 +68,41 @@ const MAX_ROUNDS = 6;
 const MAX_COPY_TRIES = 20;
 
 // The app is told when a save lands, so a notice about an earlier failed save can go away, and when the bounded
-// retries after an unmount have all failed, so the advocate is told the last change was not saved. The event
-// carries only the store it was about: never a draft title, a word of the draft or any name.
-export type AutosaveStoreListener = (store: DraftStore) => void;
-const autosaveSavedListeners = new Set<AutosaveStoreListener>();
-const autosaveLostListeners = new Set<AutosaveStoreListener>();
+// retries after an unmount have all failed, so the advocate is told the last change was not saved. Saved events
+// carry the store and the draft id, never draft text or any name; a lost event also carries the draft title so
+// the notice can name the draft it is about. Nothing here goes to the relay or any log.
+export interface AutosaveSavedEvent {
+  store: DraftStore;
+  draftId: string;
+}
+export interface AutosaveLostEvent {
+  store: DraftStore;
+  draftId: string;
+  title: string;
+}
+export type AutosaveSavedListener = (event: AutosaveSavedEvent) => void;
+export type AutosaveLostListener = (event: AutosaveLostEvent) => void;
+const autosaveSavedListeners = new Set<AutosaveSavedListener>();
+const autosaveLostListeners = new Set<AutosaveLostListener>();
 
 /** Listens for a save that was stored; the returned function stops listening. */
-export const subscribeAutosaveSaved = (listener: AutosaveStoreListener): (() => void) => {
+export const subscribeAutosaveSaved = (listener: AutosaveSavedListener): (() => void) => {
   autosaveSavedListeners.add(listener);
   return () => { autosaveSavedListeners.delete(listener); };
 };
 
 /** Listens for the last failed unmounted retry of a change that is still unsaved; returns a stop function. */
-export const subscribeAutosaveLost = (listener: AutosaveStoreListener): (() => void) => {
+export const subscribeAutosaveLost = (listener: AutosaveLostListener): (() => void) => {
   autosaveLostListeners.add(listener);
   return () => { autosaveLostListeners.delete(listener); };
 };
 
-const publishAutosaveSaved = (store: DraftStore): void => {
-  for (const listener of Array.from(autosaveSavedListeners)) listener(store);
+const publishAutosaveSaved = (event: AutosaveSavedEvent): void => {
+  for (const listener of Array.from(autosaveSavedListeners)) listener(event);
 };
 
-const publishAutosaveLost = (store: DraftStore): void => {
-  for (const listener of Array.from(autosaveLostListeners)) listener(store);
+const publishAutosaveLost = (event: AutosaveLostEvent): void => {
+  for (const listener of Array.from(autosaveLostListeners)) listener(event);
 };
 
 export const AUTOSAVE_FAILED = 'Your change was not saved. Your draft is as it was before. Try again.';
@@ -470,7 +481,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           writingRef.current = null;
           setNotice(null);
           lostReportedRef.current = false;
-          publishAutosaveSaved(store);
+          publishAutosaveSaved({ store, draftId: next.meta.id });
           onSaved?.(next);
           // Typed while the write waited: that text is newer than what was stored. It stays on screen and the
           // loop writes it next, so the older snapshot never reaches the screen.
@@ -621,7 +632,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           }, retryMs);
         } else if (!lostReportedRef.current) {
           lostReportedRef.current = true;
-          publishAutosaveLost(store);
+          publishAutosaveLost({ store, draftId: baseRef.current.meta.id, title: baseRef.current.meta.title });
         }
       }
       return stored;

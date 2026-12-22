@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
-import { mergeDrafts } from '@arzi/core/drafts';
+import { isIsoDate, mergeDrafts } from '@arzi/core/drafts';
 import { checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
@@ -197,9 +197,38 @@ const OPEN_DRAFT_UNREADABLE = 'This draft could not be read. Try again.';
 // The open draft's record is gone (deleted here or elsewhere). It gets its own line through the catalogue's
 // workspace.draft_missing, so English and Hindi both read plainly; a failed read keeps the line above.
 const OPEN_DRAFT_MISSING = 'This draft is no longer here.';
-// The app-level notice when the bounded retries of a change that could not be saved after unmount have failed.
-// The same English line as the hooks' open-draft notice, so showInLang finds it in both languages.
-const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
+// The title of a draft as a backup note quotes it: the advocate's own words in quotes, or the catalogued line for
+// a draft with no name. The joining word comes from the catalogue too.
+const namedDraftTitles = (titles: readonly string[], t: T): string => {
+  const named = titles.map((title) => (title.trim() === '' ? t('backup.draft_without_title') : `"${title.trim()}"`));
+  return (named.length === 0 ? [t('backup.draft_without_title')] : named).join(t('backup.titles_and'));
+};
+
+// A change lost after its draft closed, kept per account in memory so a sign-out does not hide it from the same
+// account's next sign-in in this tab. Only the draft id and title are held here, never a word of the draft.
+interface LostChange {
+  draftId: string;
+  title: string;
+}
+type LostChanges = Record<string, LostChange[]>;
+
+const addLostChange = (all: LostChanges, sub: string, change: LostChange): LostChanges => {
+  const list = all[sub] ?? [];
+  if (list.some((entry) => entry.draftId === change.draftId)) {
+    return { ...all, [sub]: list.map((entry) => (entry.draftId === change.draftId ? change : entry)) };
+  }
+  return { ...all, [sub]: [...list, change] };
+};
+
+const clearLostChange = (all: LostChanges, sub: string, draftId: string): LostChanges => {
+  const list = all[sub];
+  if (list === undefined || !list.some((entry) => entry.draftId === draftId)) return all;
+  const left = list.filter((entry) => entry.draftId !== draftId);
+  if (left.length > 0) return { ...all, [sub]: left };
+  const rest = { ...all };
+  delete rest[sub];
+  return rest;
+};
 const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
@@ -218,6 +247,8 @@ const UTC_DAY_MARGIN_MS = 1000;
 // The longest delay setTimeout takes without wrapping in some engines; a deadline further away is scheduled in steps.
 const MAX_TIMER_DELAY_MS = 2147483647;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long "Sign out anyway" waits for a last save before it signs out on a store that never answers. */
+const SIGN_OUT_FLUSH_LIMIT_MS = 5000;
 
 /** Milliseconds from `at` to the next midnight UTC, never negative. */
 export const msUntilNextUtcDay = (at: IsoDateTime): number => {
@@ -733,8 +764,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     onNotSaved?: () => void; allowUnsaved?: boolean } | null>(null);
   // Sign out could not save the open draft: the advocate stays signed in, with Go back and Sign out anyway offered.
   const [signOutNotSaved, setSignOutNotSaved] = useState(false);
-  // The bounded retries after the draft closed all failed: the app-level notice tells the advocate so.
-  const [lostNotice, setLostNotice] = useState(false);
+  // The bounded retries after the draft closed all failed: the app-level notice tells the advocate so, kept per
+  // account in memory so sign-out does not hide it from the same account's next sign-in in this tab.
+  const [lostChanges, setLostChanges] = useState<LostChanges>({});
   const askDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
     onNotSaved?: () => void, allowUnsaved = false): boolean => {
     const guard = dictationGuard.current;
@@ -749,11 +781,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [askDictationLeave]);
   const guardDriveLeave = useCallback((go: () => void, onNotSaved: () => void): boolean =>
     askDictationLeave('closeAnyway', go, onNotSaved), [askDictationLeave]);
-  // A changed account starts with no question left from the one before it.
+  // A changed account starts with no question left from the one before it. A lost-change notice is kept per account
+  // in memory and shown on the next sign-in of the same account in this tab, so it is not cleared here.
   useEffect(() => {
     setLeaveAsk(null);
     setSignOutNotSaved(false);
-    setLostNotice(false);
   }, [session?.sub]);
 
   // Closing or reloading the tab while dictated words are still waiting: the browser asks first, as Close does.
@@ -924,27 +956,40 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub]);
   const subNowRef = useRef(sessionSub);
   subNowRef.current = sessionSub;
-  // A later save that lands, or the last failed retry after an unmount, is reported for the store it was about:
-  // only the account still signed in with that same store hears it. No draft text or name travels with it.
+  const accountNowRef = useRef(account);
+  accountNowRef.current = account;
+  // The store each account's drafts list opened, kept after sign-out so a late failed-save report after the
+  // workspace unmounted is still tied to the account it belonged to.
+  const storeOwnerRef = useRef<Map<DraftStore, string>>(new Map());
   useEffect(() => {
-    if (sessionSub === null) return undefined;
-    const sub = sessionSub;
-    return subscribeAutosaveSaved((store) => {
-      if (subNowRef.current !== sub) return;
-      if (account === null || account.store !== store) return;
-      setSignOutNotSaved(false);
-      setLostNotice(false);
-    });
-  }, [sessionSub, account]);
+    if (account !== null && sessionSub !== null) storeOwnerRef.current.set(account.store, sessionSub);
+  }, [account, sessionSub]);
+  // A later save that lands, or the last failed retry after an unmount, is reported for the store and draft it was
+  // about: only that account hears it. The subscription stays mounted while signed out, so a loss reported after
+  // sign-out is kept per account in memory and shown on the next sign-in of the same account in this tab. The saved
+  // event carries the draft id so only a save of that draft clears its notice; no draft text travels with either.
   useEffect(() => {
-    if (sessionSub === null) return undefined;
-    const sub = sessionSub;
-    return subscribeAutosaveLost((store) => {
-      if (subNowRef.current !== sub) return;
-      if (account === null || account.store !== store) return;
-      setLostNotice(true);
+    const subOf = (store: DraftStore): string | null => {
+      const current = accountNowRef.current;
+      if (current !== null && current.store === store && subNowRef.current !== null) return subNowRef.current;
+      return storeOwnerRef.current.get(store) ?? null;
+    };
+    const stopSaved = subscribeAutosaveSaved((event) => {
+      const sub = subOf(event.store);
+      if (sub === null) return;
+      if (subNowRef.current === sub && accountNowRef.current?.store === event.store) setSignOutNotSaved(false);
+      setLostChanges((all) => clearLostChange(all, sub, event.draftId));
     });
-  }, [sessionSub, account]);
+    const stopLost = subscribeAutosaveLost((event) => {
+      const sub = subOf(event.store);
+      if (sub === null) return;
+      setLostChanges((all) => addLostChange(all, sub, { draftId: event.draftId, title: event.title }));
+    });
+    return () => {
+      stopSaved();
+      stopLost();
+    };
+  }, []);
   const moreSeq = useRef(0);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
@@ -1306,15 +1351,39 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records,
         defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } };
       // The export screen says the file is ready only after the same check the import makes of it: a file that
-      // restore would refuse is never announced as ready. The checked payload is what the file holds, so a bad
-      // date cleared by the check is null in the file and not the raw value it came in with.
+      // restore would refuse is never announced as ready. The file keeps each draft as it is, without the A4
+      // default the import fills in for an old draft that has no paperSize, so a later import still says A4 was
+      // used. Only a date that is not a real date is cleared to null here, and the export screen names that draft.
       const checked = checkBackupPayload(payload);
-      const file = await encryptBackup(checked, password);
+      const drafts: DraftRecord[] = [];
+      const clearedTitles: string[] = [];
+      for (const draft of records) {
+        const meta = draft.meta as unknown as Record<string, unknown>;
+        const dueBad = meta.dueDate !== null && meta.dueDate !== undefined && !isIsoDate(meta.dueDate);
+        const nextBad = meta.nextDate !== null && meta.nextDate !== undefined && !isIsoDate(meta.nextDate);
+        if (!dueBad && !nextBad) {
+          drafts.push(draft);
+          continue;
+        }
+        clearedTitles.push(draft.meta.title);
+        drafts.push({
+          ...draft,
+          meta: {
+            ...draft.meta,
+            ...(dueBad ? { dueDate: null } : {}),
+            ...(nextBad ? { nextDate: null } : {}),
+          },
+        } as DraftRecord);
+      }
+      const file = await encryptBackup({ ...checked, drafts }, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
+      // A bad date cleared on export is named here, in the same words the import uses.
+      setRestoreNotice(clearedTitles.length === 0 ? null
+        : t('backup.cleared_date_note', { titles: namedDraftTitles(clearedTitles, t) }));
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
-    [account, isOpen, now],
+    [account, isOpen, now, t],
   );
 
   const importBackup = useCallback(
@@ -1565,11 +1634,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   signOutLeaveRef.current = signOutLeave;
 
   // "Sign out anyway" on the not-saved notice: a save is tried once more, but the press signs out even when that
-  // still fails (the notice already said the last change is not saved). Dictation started after the notice appeared
-  // is asked about first, and its own "Sign out anyway" then signs out without a further save standing in the way.
+  // still fails (the notice already said the last change is not saved). A save that never settles (a stalled
+  // database) must not block sign-out on a shared computer, so the wait is bounded and then signs out. Dictation
+  // started after the notice appeared is asked about first, and its own "Sign out anyway" then signs out without a
+  // further save standing in the way.
   const signOutAnyway = useCallback((): void => {
     setSignOutNotSaved(false);
-    void flushOpenDraft().then(() => {
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (): void => {
+      if (finished) return;
+      finished = true;
+      if (timer !== null) clearTimeout(timer);
       const late = dictationGuard.current;
       if (late !== null && late.hasPending()) {
         late.stopRecording();
@@ -1578,7 +1654,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         return;
       }
       signOutNow();
-    });
+    };
+    timer = setTimeout(finish, SIGN_OUT_FLUSH_LIMIT_MS);
+    void flushOpenDraft().then(finish, finish);
   }, [flushOpenDraft, signOutNow]);
 
   // Sign out with an open draft asks the same questions as its Close: unfinished edits first, then dictation waiting
@@ -2491,21 +2569,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return <AccountGate gate={gate === 'unreachable' ? 'unreachable' : 'checking'} onRetry={checkAgain} />;
   }
 
-  const notice = usageError ?? drafts.notice ?? (lostNotice ? OPEN_DRAFT_NOT_SAVED : null) ?? restoreNotice
-    ?? drafts.sync.message;
+  const lostHere = sessionSub === null ? [] : (lostChanges[sessionSub] ?? []);
+  const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
   const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
+  const dismissLost = (draftId: string): void => {
+    if (sessionSub === null) return;
+    setLostChanges((all) => clearLostChange(all, sessionSub, draftId));
+  };
   const banner =
-    notice === null ? undefined : (
-      <p className="app-banner" role="status">
-        {showInLang(t, notice)}{' '}
-        {noticeRetryable ? (
-          <button type="button" onClick={retry}>
-            {t('workspace.try_again')}
-          </button>
-        ) : null}
-      </p>
+    notice === null && lostHere.length === 0 ? undefined : (
+      <>
+        {notice === null ? null : (
+          <p className="app-banner" role="status">
+            {showInLang(t, notice)}{' '}
+            {noticeRetryable ? (
+              <button type="button" onClick={retry}>
+                {t('workspace.try_again')}
+              </button>
+            ) : null}
+          </p>
+        )}
+        {lostHere.map((lost) => (
+          <p key={lost.draftId} className="app-banner" role="status">
+            {t('frame.last_change_lost', { title: namedDraftTitles([lost.title], t) })}{' '}
+            <button type="button" onClick={() => dismissLost(lost.draftId)}>
+              {t('interview.dismiss')}
+            </button>
+          </p>
+        ))}
+      </>
     );
   // The change the advocate typed for a draft that is gone, kept where it can be copied.
   const unsaved = drafts.unsaved;
