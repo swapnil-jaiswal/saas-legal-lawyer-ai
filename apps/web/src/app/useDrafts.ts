@@ -48,7 +48,10 @@ export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: 
   /** The court template chosen for this draft; absent: the default Lucknow Bench template. */
   templateId?: CourtTemplateId;
   /** The copy of a named set of page values this draft starts with; absent: the standard values. */
-  pageSettings?: DraftPageSettings }
+  pageSettings?: DraftPageSettings;
+  /** "New paper from this case": the body the draft starts with (buildPaperFromCase). The type, the template, the
+   *  language and the page values above always win over what it holds. Not read yet: useDrafts.startBody.test.ts. */
+  startBody?: MatterBodyV1 }
 
 /** A change that could not be saved, written out so the advocate can copy it. */
 export interface UnsavedChange {
