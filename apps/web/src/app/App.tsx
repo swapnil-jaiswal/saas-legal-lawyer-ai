@@ -845,11 +845,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [signOutNotSaved, setSignOutNotSaved] = useState(false);
   // "Sign out anyway" is racing the last save against its time limit: the line says so while the wait runs.
   const [signOutWaiting, setSignOutWaiting] = useState(false);
+  // Calls off a bounded sign-out save still waiting, when the advocate asks again, goes back or starts dictating.
+  const cancelSignOutWaitRef = useRef<(() => void) | null>(null);
   // The bounded retries after the draft closed all failed: the app-level notice tells the advocate so, kept per
   // account in memory so sign-out does not hide it from the same account's next sign-in in this tab.
   const [lostChanges, setLostChanges] = useState<LostChanges>({});
   const askDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
     onNotSaved?: () => void, allowUnsaved = false): boolean => {
+    // A new sign-out question calls off any bounded sign-out still waiting on an earlier answer.
+    if (kind === 'signOut') cancelSignOutWaitRef.current?.()
     const guard = dictationGuard.current;
     if (guard === null || !guard.hasPending()) return false;
     guard.stopRecording();
@@ -865,6 +869,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // A changed account starts with no question left from the one before it. A lost-change notice is kept per account
   // in memory and shown on the next sign-in of the same account in this tab, so it is not cleared here.
   useEffect(() => {
+    cancelSignOutWaitRef.current?.();
     setLeaveAsk(null);
     setSignOutNotSaved(false);
     setSignOutWaiting(false);
@@ -1751,6 +1756,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const late = dictationGuard.current;
       if (late !== null && late.hasPending()) {
         late.stopRecording();
+        cancelSignOutWaitRef.current?.();
         setLeaveAsk({ kind: 'signOut', proceed: () => signOutLeaveRef.current(),
           onNotSaved: () => setSignOutNotSaved(true) });
         return;
@@ -1781,6 +1787,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const late = dictationGuard.current;
       if (late !== null && late.hasPending()) {
         late.stopRecording();
+        cancelSignOutWaitRef.current?.();
         setLeaveAsk({ kind: 'signOut', allowUnsaved: true, proceed: signOutNow,
           onNotSaved: () => setSignOutNotSaved(true) });
         return;
@@ -2031,10 +2038,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [pendingOpenId, leaveAsk]);
 
   // "Close anyway" or "Sign out anyway" saves the open draft first and drops the dictated words the question was
-  // about only once the flush answered true. A failed save stays on the page with the ask's not-saved notice. A
-  // sign-out save that never settles (a stalled database) must not hold sign-out on a shared computer, so it is
-  // bounded as "Sign out anyway" on the not-saved notice is: after the limit sign-out goes ahead and the waiting
-  // words are dropped.
+  // about only once the flush answered true. A failed or unanswered save stays on the page and shows the ask's
+  // not-saved notice, whose own "Sign out anyway" is bounded. A sign-out save that never settles (a stalled
+  // database) must not hold sign-out on a shared computer, so the wait is bounded and says on screen that signing
+  // out is in hand; the pending finish is called off by a new sign-out question, Go back or a new recording.
   const answerLeave = useCallback((): void => {
     const ask = leaveAsk;
     if (ask === null) return;
@@ -2053,19 +2060,91 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const signOutSub = subNowRef.current;
     let finished = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopListening: (() => void) | null = null;
+    const clearWait = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (stopListening !== null) stopListening();
+      stopListening = null;
+      setSignOutWaiting(false);
+    };
+    const cancel = (): void => {
+      if (finished) return;
+      finished = true;
+      clearWait();
+      if (cancelSignOutWaitRef.current === cancel) cancelSignOutWaitRef.current = null;
+    };
+    cancelSignOutWaitRef.current = cancel;
+    setSignOutWaiting(true);
+    // A new recording takes the page back: sign-out never runs in the middle of it.
+    const guard = dictationGuard.current;
+    if (guard !== null) stopListening = guard.onStart(cancel);
     const finish = (saved: boolean, timedOut: boolean): void => {
       if (finished) return;
       finished = true;
-      if (timer !== null) clearTimeout(timer);
+      clearWait();
+      if (cancelSignOutWaitRef.current === cancel) cancelSignOutWaitRef.current = null;
       // A different account (or none) is signed in now: its sign-out is not ours to run.
       if (signOutSub === null || subNowRef.current !== signOutSub) return;
-      if (!saved && ask.allowUnsaved !== true && !timedOut) {
+      // A save that was refused or never answered keeps the page and tells the advocate the last change is not
+      // saved; its own "Sign out anyway" is bounded. Only an answer that already accepted the loss signs out here.
+      if (!saved && ask.allowUnsaved !== true) {
+        // The waiting dictated words were the question's own to drop, and its answer accepted that; a timed-out
+        // save must not ask about them again on the way through the notice's "Sign out anyway".
+        if (timedOut) dictationGuard.current?.discardPending();
         ask.onNotSaved?.();
         return;
       }
       dictationGuard.current?.discardPending();
-      if (timedOut) signOutNow();
-      else ask.proceed();
+      if (timedOut || ask.allowUnsaved === true) {
+        signOutNow();
+        return;
+      }
+      // The first save answered true and ask.proceed() (signOutLeave) saves once more before leaving: that second
+      // save is bounded by the same limit so a store that stalls between the two flushes cannot hold sign-out.
+      let finishedSecond = false;
+      let timerSecond: ReturnType<typeof setTimeout> | null = null;
+      let stopListeningSecond: (() => void) | null = null;
+      const clearSecond = (): void => {
+        if (timerSecond !== null) clearTimeout(timerSecond);
+        timerSecond = null;
+        if (stopListeningSecond !== null) stopListeningSecond();
+        stopListeningSecond = null;
+        setSignOutWaiting(false);
+      };
+      const cancelSecond = (): void => {
+        if (finishedSecond) return;
+        finishedSecond = true;
+        clearSecond();
+        if (cancelSignOutWaitRef.current === cancelSecond) cancelSignOutWaitRef.current = null;
+      };
+      cancelSignOutWaitRef.current = cancelSecond;
+      setSignOutWaiting(true);
+      const lateGuard = dictationGuard.current;
+      if (lateGuard !== null) stopListeningSecond = lateGuard.onStart(cancelSecond);
+      const finishSecond = (savedSecond: boolean, timedOutSecond: boolean): void => {
+        if (finishedSecond) return;
+        finishedSecond = true;
+        clearSecond();
+        if (cancelSignOutWaitRef.current === cancelSecond) cancelSignOutWaitRef.current = null;
+        if (signOutSub === null || subNowRef.current !== signOutSub) return;
+        if (!savedSecond) {
+          if (timedOutSecond) signOutNow();
+          else setSignOutNotSaved(true);
+          return;
+        }
+        const late = dictationGuard.current;
+        if (late !== null && late.hasPending()) {
+          late.stopRecording();
+          cancelSignOutWaitRef.current?.();
+          setLeaveAsk({ kind: 'signOut', proceed: () => signOutLeaveRef.current(),
+            onNotSaved: () => setSignOutNotSaved(true) });
+          return;
+        }
+        signOutNow();
+      };
+      timerSecond = setTimeout(() => finishSecond(false, true), SIGN_OUT_FLUSH_LIMIT_MS);
+      void flushOpenDraft().then((savedSecond) => finishSecond(savedSecond, false), () => finishSecond(false, false));
     };
     timer = setTimeout(() => finish(false, true), SIGN_OUT_FLUSH_LIMIT_MS);
     void flushOpenDraft().then((saved) => finish(saved, false), () => finish(false, false));
@@ -3429,7 +3508,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div role="alert" style={dictationNoticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
           <div style={dictationBarStyle}>
-            <button type="button" ref={goBackButtonRef} onClick={() => setLeaveAsk(null)}>
+            <button type="button" ref={goBackButtonRef} onClick={() => {
+              cancelSignOutWaitRef.current?.();
+              setLeaveAsk(null);
+            }}>
               {pendingOpenWords.goBack}
             </button>
             <button type="button" onClick={answerLeave}>

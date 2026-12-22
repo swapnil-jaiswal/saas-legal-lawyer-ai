@@ -144,6 +144,8 @@ export interface DictationBarProviderProps {
   onFailedKept?(parts: RecoveredFailedPart[]): void
   /** Called with the text and the account that recorded it, captured at start (OP L3). */
   onLateText?(text: string, accountKey?: string): void
+  /** Called when a new recording starts (asking for the microphone or recording). */
+  onListening?(): void
   /** Filled with the guard's answer and stop for the outer provider's draft guard. */
   pendingRef: RefObject<(() => boolean) | null>
   stopRef: RefObject<(() => void) | null>
@@ -336,6 +338,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   onRecoveredTaken,
   onFailedKept,
   onLateText,
+  onListening,
   pendingRef,
   stopRef,
   discardKeyRef,
@@ -426,6 +429,15 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   const dictRef = useRef(dict)
   dictRef.current = dict
+
+  // The outer provider hears about every new recording start, so a bounded sign-out waiting on a save can be
+  // called off instead of signing out in the middle of a new recording.
+  const wasListeningRef = useRef(false)
+  const listeningNow = dict.state === 'asking' || dict.state === 'recording'
+  useEffect(() => {
+    if (listeningNow && !wasListeningRef.current) onListening?.()
+    wasListeningRef.current = listeningNow
+  }, [listeningNow, onListening])
 
   // ---- state ----------------------------------------------------------------------------------------------
   const [text, setTextState] = useState('')

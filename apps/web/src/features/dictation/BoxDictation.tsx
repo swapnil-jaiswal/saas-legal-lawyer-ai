@@ -152,6 +152,8 @@ export interface DictationDraftGuard {
   stopRecording(): void
   /** Drops the bar's held text and this draft's kept and recovered parts, as "Close anyway" chooses. */
   discardPending(): void
+  /** Called when a new recording starts in this draft; returns its unsubscribe. */
+  onStart(listener: () => void): () => void
 }
 
 /** Inside the one bar's provider: hands the bar's own Discard to the draft guard. */
@@ -190,6 +192,10 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const barPendingRef = useRef<(() => boolean) | null>(null)
   const barStopRef = useRef<(() => void) | null>(null)
   const barDiscardRef = useRef<(() => void) | null>(null)
+  const startListenersRef = useRef<Set<() => void>>(new Set())
+  const handleBarListening = useCallback((): void => {
+    for (const listener of [...startListenersRef.current]) listener()
+  }, [])
 
   const [languageChoice, setLanguageChoice] = useState<DictationLanguage>(() => {
     const remembered = readLocal(BOX_LANGUAGE_KEY)
@@ -316,6 +322,12 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       },
       stopRecording: () => {
         barStopRef.current?.()
+      },
+      onStart: (listener: () => void) => {
+        startListenersRef.current.add(listener)
+        return () => {
+          startListenersRef.current.delete(listener)
+        }
       },
       discardPending: () => {
         // The bar holds its own text and gaps: discard them and make the guard see nothing pending at once, before
@@ -459,6 +471,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         onLateText={handleBarLateText}
         pendingRef={barPendingRef}
         stopRef={barStopRef}
+        onListening={handleBarListening}
       >
         <BarDiscardBridge discardRef={barDiscardRef} />
         {children}
