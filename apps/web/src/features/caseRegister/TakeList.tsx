@@ -141,12 +141,16 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
   const [stored, setStored] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState(false);
   const busy = useRef(new Set<string>());
+  // The offers whose save has no answer yet stay held even when the list leaves them out for a moment.
+  const waiting = useRef(new Set<string>());
+  const listed = useRef<ReadonlySet<string>>(new Set());
   // An answer that comes after the list has gone sets no state.
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     const offered = new Set(notYet.map(offerKey));
-    for (const key of busy.current) if (!offered.has(key)) busy.current.delete(key);
+    listed.current = offered;
+    for (const key of busy.current) if (!offered.has(key) && !waiting.current.has(key)) busy.current.delete(key);
     setStored((before) => new Set([...before].filter((key) => offered.has(key))));
   }, [notYet]);
 
@@ -159,13 +163,15 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
     const key = offerKey(offer);
     if (busy.current.has(key)) return;
     busy.current.add(key);
+    waiting.current.add(key);
     setFailed(false);
     const finish = (saved: boolean): void => {
-      // Not stored: the offer can be pressed again at once.
-      if (!saved) busy.current.delete(key);
+      waiting.current.delete(key);
+      // Not stored, or no longer offered: the offer can be pressed again at once.
+      if (!saved || !listed.current.has(key)) busy.current.delete(key);
       if (!alive.current) return;
-      if (saved) setStored((before) => new Set(before).add(key));
-      else setFailed(true);
+      if (!saved) setFailed(true);
+      else if (listed.current.has(key)) setStored((before) => new Set(before).add(key));
     };
     onAddAndTake(offer).then(finish, () => finish(false));
   };

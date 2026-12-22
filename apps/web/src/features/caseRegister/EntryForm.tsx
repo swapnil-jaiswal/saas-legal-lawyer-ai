@@ -108,11 +108,16 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
     setF(next);
   };
 
+  // The date as the paper wrote it, for example "early January", stays while the date itself is not changed.
+  const dateWords = (v: Fields): string => {
+    const held = initial?.content;
+    return held?.kind === 'date' && v.date === (held.date ?? '') ? held.dateText : v.date;
+  };
   const build = (v: Fields): EntryInput => {
     const content: EntryContent = v.kind === 'fact'
       ? { kind: 'fact', text: v.text, asOn: v.asOn || null }
       : v.kind === 'date'
-        ? { kind: 'date', text: v.text, date: v.date || null, dateText: v.date, asOn: v.asOn || null }
+        ? { kind: 'date', text: v.text, date: v.date || null, dateText: dateWords(v), asOn: v.asOn || null }
         : { kind: 'order', text: v.text, court: v.court, date: v.date || null, reference: v.reference,
             finality: v.finality, state: v.state };
     const source: EntrySource | null = v.document.trim() !== ''

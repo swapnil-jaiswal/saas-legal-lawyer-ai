@@ -234,3 +234,21 @@ it('shows the reason for a change in Hindi and its not-saved line when refused',
   expect(await screen.findByRole('alert')).toHaveTextContent(hi('case_register.error.not_saved'));
   expect(onSave).toHaveBeenCalledWith(expect.anything(), 'later', []);
 });
+
+it('keeps the date as the paper wrote it while only the words change, and drops it when the date changes', async () => {
+  const onSave = vi.fn((_input: EntryInput) => Promise.resolve(true));
+  const initial: EntryInput = {
+    content: { kind: 'date', text: 'Notice served.', date: null, dateText: 'early January 2031', asOn: null },
+    standing: 'ours', by: null, source: { kind: 'paper', draftId: 'd1', title: 'Invented petition' },
+  };
+  render(<EntryForm t={t} kind="version" initial={initial} problem={null} namesIn={noNames} onSave={onSave} onCancel={() => {}} />);
+  fireEvent.change(screen.getByLabelText(t('case_register.field.reason')), { target: { value: 'corrected' } });
+  typeWords('Notice served by post.');
+  press('Save');
+  await act(async () => {});
+  expect(onSave.mock.calls[0]![0].content).toMatchObject({ date: null, dateText: 'early January 2031' });
+  fireEvent.change(dateInput(t('case_register.field.date')), { target: { value: '2031-01-09' } });
+  press('Save');
+  await act(async () => {});
+  expect(onSave.mock.calls[1]![0].content).toMatchObject({ date: '2031-01-09', dateText: '2031-01-09' });
+});

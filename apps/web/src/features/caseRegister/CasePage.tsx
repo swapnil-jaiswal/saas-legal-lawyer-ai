@@ -15,7 +15,8 @@ import './CasePage.css';
 const NO_STATE: CasePaperState = { version: 1, state: 'in', links: [] };
 
 export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, onOpenPaper, onWritePaperState }) => {
-  const [refused, setRefused] = useState(false);
+  // The presses that were not saved, by key, so a stored answer for one paper never hides a refusal of another.
+  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   const waiting = useRef(new Set<string>());
   const record = state.record;
   // A deleted case is an empty marker: no paper, title or purpose box is drawn for it, so nothing can be typed into it.
@@ -29,9 +30,11 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
   const press = (key: string, run: () => Promise<boolean>): void => {
     if (waiting.current.has(key)) return;
     waiting.current.add(key);
+    const notSaved = (): void => { setRefused((before) => new Set(before).add(key)); };
+    setRefused(new Set());
     run()
-      .then((stored) => { setRefused(!stored); })
-      .catch(() => { setRefused(true); })
+      .then((stored) => { if (!stored) notSaved(); })
+      .catch(notSaved)
       .finally(() => { waiting.current.delete(key); });
   };
   const stamp = (): CaseStamp => ({ at: now(), device: deviceId, newId });
@@ -71,7 +74,7 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
         ? <p>{t('case_register.last_synced', { when: state.lastSyncedAt.slice(0, 10) })}</p>
         : null}
       {state.error !== null ? <p role="alert">{state.error}</p> : null}
-      {refused ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
+      {refused.size > 0 ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
       {caseRecord === null ? null : (
         <PaperList
           t={t}
