@@ -2492,6 +2492,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [goStage, requestReveal]);
   const openQuestionCount = matter.questions.filter((question) => question.status === 'open').length
     + matterContradictions.length;
+  // The next court date the overview shows: the newest stored meta, with the live diary applied the same way the save
+  // applies it, so a hearing added or removed while the draft is open shows at once. A hand-set date is kept as it is.
+  const overviewNextDate = useMemo<string | null>(() => {
+    const patch = nextDatePatch(
+      { nextDate: calendarMeta.nextDate, nextDateFrom: calendarMeta.nextDateFrom }, diaryEntries);
+    return patch === null ? (calendarMeta.nextDate ?? null) : patch.nextDate;
+  }, [calendarMeta, diaryEntries]);
   const focusFactId = firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
@@ -2505,7 +2512,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           typeName={headerType}
           court={headerCourt}
           partiesLine={partiesLine}
-          nextDate={initial.meta.nextDate ?? null}
+          nextDate={overviewNextDate}
           sectionsDrafted={sectionsDrafted}
           sectionsTotal={docSections.length}
           empty={emptyDraft}
