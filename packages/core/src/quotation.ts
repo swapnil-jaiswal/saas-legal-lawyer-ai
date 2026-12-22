@@ -1,3 +1,5 @@
+import { sentenceBoundaries, sentenceSpanForMarker as sharedSentenceSpanForMarker } from './sentences'
+
 // Word-for-word comparison of a quotation in a draft with the text fetched from the judgment.
 // Pure: no I/O, no clock. Every result is computed from the two strings passed in.
 //
@@ -37,45 +39,7 @@ const SHORT_QUOTE_WORDS = 1
 /** The citation marker the draft carries, by stable reference id. A marker is not a word of the sentence. */
 const CITE_MARKER_SOURCE = '\\{\\{\\s*cite\\s*:[A-Za-z0-9_-]+\\s*#[A-Za-z0-9_-]+\\s*\\}\\}'
 
-const SENTENCE_END = /[.!?]/
-
-// Short forms whose full stop does not end a sentence: case names, titles and the references of filing text. A wrong
-// entry only makes a shown sentence longer, while a missing one cuts "Rovan v. Selk" in two.
-const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
-  'km', 'hon', "hon'ble", 'hon\u2019ble', 'adv', 'advs', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para',
-  'paras', 'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'corpn', 'govt', 'dept', 'dt', 'rs',
-  'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s',
-  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'ld', 'sr', 'jr', 'mt', 'addl',
-  'asstt', 'spl', 'dist', 'distt', 'ss', 'ch', 'resp', 'petr', 'w.p', 'slp'])
-
-const LEADING_MARKS = /^['\u2019"\u201c([]+/
-const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u
-
-/** True when the word, read as written, is initials or a short form. */
-const matchesShortFormOrInitial = (candidate: string): boolean => candidate !== ''
-  && (DOTTED_INITIALS.test(candidate) || SHORT_FORMS.has(candidate.toLowerCase()))
-
-/** The initials test and the short-form test read the word, the word without leading quote or bracket marks, and
- *  the part after its last apostrophe (likewise stripped). A mark in front of a word is an opening quotation mark,
- *  and an apostrophe inside a name (O'B.) starts no new word. */
-const isShortFormOrInitial = (word: string): boolean => {
-  if (matchesShortFormOrInitial(word)) return true
-  const stripped = LEADING_MARKS.test(word) ? word.replace(LEADING_MARKS, '') : word
-  if (stripped !== word && matchesShortFormOrInitial(stripped)) return true
-  const at = Math.max(stripped.lastIndexOf("'"), stripped.lastIndexOf('\u2019'))
-  return at >= 0 && matchesShortFormOrInitial(stripped.slice(at + 1))
-}
-
-/** True when the character at `i` ends a sentence: not inside a number, and not the stop of a short form or initial. */
-const endsSentence = (text: string, i: number): boolean => {
-  const char = text.charAt(i)
-  if (!SENTENCE_END.test(char)) return false
-  if (char !== '.') return true
-  if (/[\p{L}\p{N}]/u.test(text.charAt(i + 1))) return false
-  let from = i
-  while (from > 0 && i - from < 12 && /[\p{L}\p{M}./'\u2019]/u.test(text.charAt(from - 1))) from -= 1
-  return !isShortFormOrInitial(text.slice(from, i))
-}
+// The one sentence-end rule lives in sentences.ts, shared with the quotation check and the self-check.
 
 /**
  * Word characters, so a match ending or starting inside a longer word is rejected: "notice" is not exact inside
@@ -124,16 +88,9 @@ interface QuoteIndex {
 }
 
 function indexQuotations(text: string): QuoteIndex {
-  const sentenceStarts = [0]
-  const stops: number[] = []
+  const { stops, starts: sentenceStarts } = sentenceBoundaries(text)
   const markerStarts: number[] = []
   const markerEnds: number[] = []
-  for (let i = 0; i < text.length; i += 1) {
-    if (endsSentence(text, i)) {
-      stops.push(i)
-      if (/\s/.test(text.charAt(i + 1))) sentenceStarts.push(i + 1)
-    }
-  }
   const marker = new RegExp(CITE_MARKER_SOURCE, 'g')
   for (let hit = marker.exec(text); hit !== null; hit = marker.exec(text)) {
     markerStarts.push(hit.index)
@@ -172,9 +129,6 @@ function firstAtOrAfter(sorted: number[], value: number): number {
   return low
 }
 
-/** A citation marker with the spaces in front of it, read at one position only. */
-const MARKER_AFTER = new RegExp('[ \\t]*' + CITE_MARKER_SOURCE, 'y')
-
 /** Only a space or a tab may stand between a sentence stop and a marker that belongs to that sentence. */
 const SPACE_OR_TAB = /[ \t]/
 
@@ -212,8 +166,11 @@ function markerAttribution(index: QuoteIndex, text: string, at: number): { sente
       pos = earlier
       continue
     }
-    if (before > 0 && endsSentence(text, before - 1)) {
-      return { sentence: sentenceOf(index, before - 1), anchor: before - 1 }
+    let probe = before - 1
+    while (probe > 0 && /["'”’»)\]}»›]/u.test(text.charAt(probe))) probe -= 1
+    const atStop = probe >= 0 ? lastAtOrBefore(index.stops, probe) : -1
+    if (probe >= 0 && atStop >= 0 && index.stops[atStop] === probe) {
+      return { sentence: sentenceOf(index, probe), anchor: probe }
     }
     return { sentence: sentenceOf(index, at), anchor: at }
   }
@@ -221,16 +178,6 @@ function markerAttribution(index: QuoteIndex, text: string, at: number): { sente
 
 /** Where the sentence ends: its first stop at or after `from` plus one, and any markers that follow it, since they
  * speak of that sentence. */
-function sentenceEndFrom(index: QuoteIndex, text: string, from: number): number {
-  const stop = firstAtOrAfter(index.stops, from)
-  let to = stop < index.stops.length ? (index.stops[stop] as number) + 1 : text.length
-  for (;;) {
-    MARKER_AFTER.lastIndex = to
-    const hit = MARKER_AFTER.exec(text)
-    if (hit === null || hit[0].length === 0) return to
-    to += hit[0].length
-  }
-}
 
 /**
  * The sentence a citation marker at `at` belongs to, as offsets into the original text. The proposition shown for a
@@ -238,11 +185,7 @@ function sentenceEndFrom(index: QuoteIndex, text: string, from: number): number 
  * sentence that holds it.
  */
 export function sentenceSpanForMarker(text: string, at: number): { from: number; to: number } {
-  const index = indexQuotations(text)
-  const position = Math.max(0, Math.min(at, text.length))
-  const { sentence, anchor } = markerAttribution(index, text, position)
-  const from = index.sentenceStarts[sentence] ?? 0
-  return { from, to: sentenceEndFrom(index, text, Math.max(anchor, from)) }
+  return sharedSentenceSpanForMarker(text, at)
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
