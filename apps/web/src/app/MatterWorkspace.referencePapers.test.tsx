@@ -91,7 +91,7 @@ describe('P2-6: the block at the draft button', () => {
     expect(await screen.findByRole('region', { name: 'What will be sent' })).toBeInTheDocument()
   })
 
-  it.fails('a page that was not read stops the preview and says why', async () => {
+  it('a page that was not read stops the preview and says why', async () => {
     switchOn()
     await open([unread], true)
     await pressDraft()
@@ -104,5 +104,27 @@ describe('P2-6: the block at the draft button', () => {
     await open([typed], true)
     await pressDraft()
     expect(await screen.findByRole('region', { name: 'What will be sent' })).toBeInTheDocument()
+  })
+
+  // Takes back the typed text of page 1 on the Brief stage, so the paper has a page not read again. Taking typed words
+  // back asks first, so the button is pressed twice. The Draft stage is shown again afterwards.
+  const takeBackTyped = async (): Promise<void> => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Brief' }))
+    const takeBack = screen.getByRole('button', { name: 'Page 1: take this choice back' })
+    fireEvent.click(takeBack)
+    fireEvent.click(takeBack)
+    await waitFor(() => expect(screen.queryByText('Typed words.')).toBeNull())
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }))
+  }
+
+  it('Try again after a failed section draft waits too, when a paper changed after the failure', async () => {
+    switchOn()
+    await open([typed], true)
+    await pressDraft()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm and send' }))
+    await screen.findByRole('button', { name: 'Try again' })
+    await takeBackTyped()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(WAITS)).toBeInTheDocument()
   })
 })

@@ -143,7 +143,11 @@ import { useReferencePapers } from './useReferencePapers';
 import { readReferencePapersSetting } from './referencePapersSetting';
 import { readPaperFile } from '../referencePapers/paperFile';
 import { PapersPanel } from '../features/referencePapers/PapersPanel';
+import { CoveragePanel } from '../features/referencePapers/CoveragePanel';
+import { papersGate } from './referencePapersGate';
 import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/paperStore';
+import { applySetAside, decide, deleteSetAside, undecide } from '@arzi/core/referencePapers/paperDecisions';
+import { blockLine } from '@arzi/core/referencePapers/coverageText';
 import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract';
 import { CostNotice } from './CostNotice';
 import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
@@ -2124,10 +2128,23 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // With nothing to ask the draft starts at once, as before. After the choice it starts once the saved (or
   // discarded) words have rendered, so the body it shows and sends is built from the draft as it now stands.
   const { generate: generateSection, revise: reviseSection } = drafting;
+  // Drafting waits while a reference paper has a page not read, a choice to check or a held entry (papersGate). It is asked
+  // at every way into drafting, before the unsaved words question, and the notice names each reason.
+  const papersBlocks = useMemo(() => papersGate({
+    enabled: papersOn, stored: matter.referencePapers, loaded: papers.loaded, reading: papers.reading.length,
+  }), [papersOn, matter.referencePapers, papers.loaded, papers.reading.length]);
+  const [papersNoticeOn, setPapersNoticeOn] = useState(false);
+  // The kind of the last press that could fail: a Try again after a failed section draft waits, one after an extraction does not.
+  const lastDraftPress = useRef<'section' | 'extract'>('extract');
   const [queuedDraft, setQueuedDraft] = useState<{ sectionId: ModelSectionId; instruction: string | null } | null>(null);
   // True while the preview on screen was made again because words were saved at Confirm and send (below).
   const [previewRemade, setPreviewRemade] = useState(false);
   const startDraft = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
+    lastDraftPress.current = 'section';
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
     let asked = false;
     const taken = guard(() => {
       if (asked) setQueuedDraft({ sectionId, instruction });
@@ -2137,13 +2154,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     asked = true;
     // A press refused because a question is already open leaves the line about the preview as it is (review 20).
     if (taken) setPreviewRemade(false);
-  }, [guard, generateSection, reviseSection]);
+    if (taken) setPapersNoticeOn(false);
+  }, [guard, generateSection, reviseSection, papersBlocks]);
   useEffect(() => {
     if (queuedDraft === null) return;
     setQueuedDraft(null);
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
     if (queuedDraft.instruction === null) generateSection(queuedDraft.sectionId);
     else reviseSection(queuedDraft.sectionId, queuedDraft.instruction);
-  }, [queuedDraft, generateSection, reviseSection]);
+  }, [queuedDraft, generateSection, reviseSection, papersBlocks]);
   // Confirm and send goes through the same guard, about the previewed section's paragraphs only: words typed in that
   // section after the preview opened (on the paper or on a card) would otherwise be left in a box whose paragraph the
   // answer replaces. Keep editing keeps the preview. Discard changes sends the previewed body as it is. Save changes
@@ -2160,6 +2182,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // only when the preview changes away from that one, so a change landing in the same commit never swallows it.
   const [sendDropped, setSendDropped] = useState<{ reason: 'replaced' | 'cancelled'; at: typeof sendPreview } | null>(null);
   const onConfirmSend = useCallback((): void => {
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
+    lastDraftPress.current = 'section';
     if (sendPreview === null) return;
     const before = matter;
     const confirmed = sendPreview;
@@ -2171,10 +2198,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     asked = true;
     // A press refused because a question is already open leaves the line about the preview as it is (review 20).
     if (taken) setPreviewRemade(false);
-  }, [sendPreview, matter, guard, confirmSend]);
+  }, [sendPreview, matter, guard, confirmSend, papersBlocks]);
   useEffect(() => {
     if (queuedSend === null) return;
     setQueuedSend(null);
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
     // Replaced by another preview, or cancelled, since its Confirm: dropped, and the line says why.
     if (sendPreview !== queuedSend.preview) {
       setSendDropped({ reason: sendPreview === null ? 'cancelled' : 'replaced', at: sendPreview });
@@ -2184,7 +2215,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       refreshPreview();
       setPreviewRemade(true);
     } else void confirmSend();
-  }, [queuedSend, sendPreview, matter, refreshPreview, confirmSend]);
+  }, [queuedSend, sendPreview, matter, refreshPreview, confirmSend, papersBlocks]);
   // The line goes with the preview it was about.
   useEffect(() => {
     if (sendPreview === null) setPreviewRemade(false);
@@ -2262,6 +2293,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [edit, matter, newId]);
 
   const runExtraction = useCallback((): void => {
+    lastDraftPress.current = 'extract';
     void drafting.extract();
   }, [drafting]);
 
@@ -2957,8 +2989,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       {notice !== null ? <p ref={noticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
+        // A Try again after a failed section draft waits for the papers too. An extraction is not drafting: it goes on.
+        if (lastDraftPress.current === 'section' && papersBlocks.length > 0) {
+          setPapersNoticeOn(true);
+          return;
+        }
         if (drafting.retryFault() === 'preview') setPreviewOpen(true);
       }} />}
+      {papersNoticeOn && papersBlocks.length > 0 ? (
+        <div role="alert" id="papers-block" style={noticeStyle}>
+          <p style={{ margin: 0 }}>{t('reference_papers.block_heading')}</p>
+          {papersBlocks.map((block, index) => (
+            <p key={index} style={{ margin: '4px 0 0' }}>{blockLine(uiLang, block)}</p>
+          ))}
+          <button type="button" onClick={() => { goStage('brief'); }}>{t('reference_papers.block_show')}</button>
+        </div>
+      ) : null}
       <p role="status" aria-label={t('workspace.last_request_label')} style={statusShown === null ? statusEmptyStyle : statusStyle}>
         {statusShown === null ? '' : showInLang(t, statusShown)}
         {statusShown !== null && drafting.statusTab !== null ? (
@@ -2994,6 +3040,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         {papersDrawn ? (
           <div id="reference-papers" hidden={!papersOn}>
             <PapersPanel t={t} view={papers} />
+            <CoveragePanel lang={uiLang} t={t} entries={papers.entries}
+              onDecide={(key, decision) => papers.change(key, (paper) => decide(paper, decision))}
+              onUndecide={(key, n) => { papers.change(key, (paper) => ({ ok: true, paper: undecide(paper, n) })); }}
+              onUseSetAside={(key, index) => papers.change(key, (paper) => applySetAside(paper, index))}
+              onDeleteSetAside={(key, index) => {
+                papers.change(key, (paper) => ({ ok: true, paper: deleteSetAside(paper, index) }));
+              }}
+              now={now} />
           </div>
         ) : null}
         <FirstDraftNote />
