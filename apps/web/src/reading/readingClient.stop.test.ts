@@ -326,3 +326,71 @@ describe('runReading retry after a late failure keeps the finished parts', () =>
     expect(second.sent[0]?.partResults).toHaveLength(7)
   })
 })
+
+
+// L1: kept parts are keyed by document, task and signature, so a summary and a review of one paper each keep their own
+// paid parts. Invented text only.
+describe('runReading keeps summary and review parts of one document apart', () => {
+  const busy = { ok: false as const, status: 502, code: 'upstream_error', message: 'The reading service did not answer.' }
+  const joinedOutput = { points: [{ heading: 'facts', text: 'Joined point.', page: 1, quote: QUOTE }] }
+  const reviewPoint = { points: [{ heading: 'admitted', text: 'Review point.', page: 1, quote: QUOTE }] }
+  it('summary fails after parts, review runs, then summary Retry sends only the missing summary parts', async () => {
+    const doc = docOf(5)
+    const store = createReadingPendingStore()
+    const first = scripted((b, index) =>
+      index === 4 ? busy : { ok: true as const, body: reply(b, pointFor(index + 1)) })
+    const failed = await runReading({ ...base(), doc },
+      { transport: first.t, approve: async () => true, pending: store })
+    expect(failed).toMatchObject({ ok: false, stage: 'refused', code: 'upstream_error' })
+    expect(store.pending.size).toBe(1)
+
+    const review = scripted((b) => ({ ok: true as const,
+      body: reply(b, reviewPoint) }))
+    const reviewed = await runReading({ ...base(), doc, task: 'review' },
+      { transport: review.t, approve: async () => true, pending: store })
+    expect(reviewed.ok).toBe(true)
+    // Summary's kept entry survived the review of the same paper.
+    expect(store.pending.size).toBe(1)
+
+    const second = scripted((b) => ({ ok: true as const,
+      body: reply(b, b.task === 'reading_join' ? joinedOutput : pointFor(5)) }))
+    const out = await runReading({ ...base(), doc },
+      { transport: second.t, approve: async () => true, pending: store })
+    expect(out.ok).toBe(true)
+    expect(second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index)).toEqual([4])
+    const joins = second.sent.filter((b) => b.task === 'reading_join')
+    expect(joins).toHaveLength(1)
+    expect(joins[0]?.partResults).toHaveLength(5)
+  })
+
+  it('a throw after part 3 keeps the three finished parts for the next run', async () => {
+    const doc = docOf(7)
+    const store = createReadingPendingStore()
+    let ids = 0
+    const args = {
+      ...base(),
+      doc,
+      newRequestId: () => {
+        ids += 1
+        if (ids === 4) throw new Error('id generator failed')
+        return `req-${ids}`
+      },
+    }
+    const first = scripted((b, index) => ({ ok: true as const, body: reply(b, pointFor(index + 1)) }))
+    await expect(runReading(args, { transport: first.t, approve: async () => true, pending: store }))
+      .rejects.toThrow('id generator failed')
+    expect(first.sent).toHaveLength(3)
+    expect(store.pending.size).toBe(1)
+
+    const second = scripted((b) => ({ ok: true as const,
+      body: reply(b, b.task === 'reading_join' ? joinedOutput : pointFor(4)) }))
+    const out = await runReading({ ...base(), doc },
+      { transport: second.t, approve: async () => true, pending: store })
+    expect(out.ok).toBe(true)
+    expect(second.sent.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
+      .toEqual([3, 4, 5, 6])
+    const joins = second.sent.filter((b) => b.task === 'reading_join')
+    expect(joins).toHaveLength(1)
+    expect(joins[0]?.partResults).toHaveLength(7)
+  })
+})

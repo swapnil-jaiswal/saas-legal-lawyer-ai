@@ -50,11 +50,13 @@ const uuidGen = () => {
   return () => { n += 1; return `0b6f8c2e-5d1a-4c3b-9e7f-${String(n).padStart(12, '0')}` }
 }
 
-const setup = (fetchImpl: typeof fetch, newUuid: () => string) => renderHook(() => {
+const setup = (fetchImpl: typeof fetch, newUuid: () => string,
+  pending?: ReturnType<typeof createReadingPendingStore>) => renderHook(() => {
   const [readings, setReadings] = useState<ReadingRecord[]>([])
   const reading = useReading({
     relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl,
     maskMap: MAP, readings, onReadings: setReadings, now: () => NOW, newUuid,
+    ...(pending === undefined ? {} : { pending }),
   })
   return { reading, readings }
 })
@@ -187,17 +189,23 @@ describe('kept parts never carry over to another document or past sign-out', () 
 
   it('a new document clears the kept parts and sends all of its own parts', async () => {
     const relay = makeRelay()
-    const h = setup(relay.fetchImpl, uuidGen())
+    const store = createReadingPendingStore()
+    const h = setup(relay.fetchImpl, uuidGen(), store)
     const docA = docOf(7, true, 'a.pdf')
     act(() => h.result.current.reading.onRun({ doc: docA, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(relay.sent.filter((b) => b.task === 'reading_summary')).toHaveLength(7)
     const docIdA = relay.sent[0]?.docId
+    // The failed document's kept parts are in the same store before the new document is read.
+    expect(store.pending.size).toBe(1)
+    expect([...store.pending.values()][0]?.docId).toBe(docIdA)
 
     relay.state.failLast = false
     relay.state.marker = 'B'
     act(() => h.result.current.reading.onRun({ doc: docB, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    // The clear line in useReading removes every old entry: without it the old signature entry would still be here.
+    expect(store.pending.size).toBe(0)
     const after = relay.sent.slice(7)
     expect(after.every((b) => b.docId !== docIdA)).toBe(true)
     expect(after.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
@@ -210,25 +218,91 @@ describe('kept parts never carry over to another document or past sign-out', () 
     expect(forwarded).toContain('Point B')
   })
 
-  it('sign-out (unmount) clears the kept parts: a new session sends every part again', async () => {
+  it('sign-out (unmount) clears the kept parts: the same store is empty and a new session sends every part again',
+    async () => {
     const relay = makeRelay()
     const doc = docOf(7, true, 'a.pdf')
-    const first = setup(relay.fetchImpl, uuidGen())
+    // The one store is observed across the unmount, so the clear itself is tested and not a fresh hook's empty store.
+    const store = createReadingPendingStore()
+    const first = setup(relay.fetchImpl, uuidGen(), store)
     act(() => first.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(first.result.current.reading.busy).toBe(false))
     expect(relay.sent.filter((b) => b.task === 'reading_summary')).toHaveLength(7)
     const docId = relay.sent[0]?.docId
+    expect(store.pending.size).toBe(1)
     first.unmount()
+    expect(store.pending.size).toBe(0)
 
     relay.state.failLast = false
     relay.state.marker = 'C'
-    // A fresh hook with the same document and the same docId, as if the same advocate signed in again.
-    const second = setup(relay.fetchImpl, uuidGen())
+    // A new hook over the same store with the same document and the same docId, as if the same advocate signed in.
+    const second = setup(relay.fetchImpl, uuidGen(), store)
     act(() => second.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(second.result.current.readings).toHaveLength(1))
     const after = relay.sent.slice(7)
     expect(after.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
       .toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(after.filter((b) => b.task === 'reading_join')).toHaveLength(1)
+    expect(after.every((b) => b.docId === docId)).toBe(true)
+  })
+})
+
+// M1: pressing Run while signed out must refuse before the kept store is touched, so signing in and pressing Retry
+// sends only the parts still missing and the join, never a finished part again. Invented text only.
+describe('Run while signed out keeps finished parts for Retry after sign-in', () => {
+  it('nothing is deleted or sent signed out; after sign-in Retry sends only the missing parts and the join', async () => {
+    const sent: ReadingRequest[] = []
+    const state = { signedIn: true, fail: true }
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      if (url.endsWith('/v1/reading')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+        sent.push(body)
+        if (state.fail && body.task === 'reading_summary' && body.part?.index === 3) {
+          return json({ error: { code: 'unauthenticated', message: 'Sign in again.' } }, 401)
+        }
+        const answer = okAnswer(body)
+        const partText = body.task === 'reading_join' ? 'Joined A.' : `Point A ${body.part?.index ?? 0}.`
+        return json({ ...answer,
+          output: { points: [{ heading: 'facts', text: partText, page: 1, quote: 'the tenant denied the claim' }] } })
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    const store = createReadingPendingStore()
+    let token: string | null = 'token-test'
+    const doc = docOf(7, true, 'a.pdf')
+    const h = renderHook(() => {
+      const [readings, setReadings] = useState<ReadingRecord[]>([])
+      const reading = useReading({
+        relayBaseUrl: 'https://relay.example', getIdToken: () => token, fetchImpl,
+        maskMap: MAP, readings, onReadings: setReadings, now: () => NOW, newUuid: uuidGen(), pending: store,
+      })
+      return { reading, readings }
+    })
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    // Parts 1-3 finished and are kept; part 4 failed with unauthenticated.
+    expect(sent.filter((b) => b.task === 'reading_summary').map((b) => b.part?.index)).toEqual([0, 1, 2, 3])
+    expect(store.pending.size).toBe(1)
+    const docId = sent[0]?.docId
+    const before = sent.length
+
+    token = null
+    state.signedIn = false
+    act(() => h.result.current.reading.retryNotice())
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    // Signed out: nothing was sent and the kept parts are still in the store.
+    expect(sent.length).toBe(before)
+    expect(store.pending.size).toBe(1)
+
+    token = 'token-test'
+    state.signedIn = true
+    state.fail = false
+    act(() => h.result.current.reading.retryNotice())
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    const after = sent.slice(before)
+    expect(after.filter((b) => b.task === 'reading_summary').map((b) => b.part?.index)).toEqual([3, 4, 5, 6])
     expect(after.filter((b) => b.task === 'reading_join')).toHaveLength(1)
     expect(after.every((b) => b.docId === docId)).toBe(true)
   })

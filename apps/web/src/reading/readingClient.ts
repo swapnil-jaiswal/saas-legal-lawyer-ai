@@ -83,13 +83,41 @@ const followUpsOf = (body: unknown): { used: number; limit: number } => {
 // and the join uses every part reply already read. The kept parts belong to one owner (the reading hook instance or,
 // for a direct caller, the map object of that masking) and carry the signature of the document, masking, purpose,
 // reference, focus and account they were read under: a different run never reuses them.
-type PendingReading = { task: 'summary' | 'review'; outputs: unknown[]; partsDone: number; of: number;
+type PendingReading = { docId: string; task: 'summary' | 'review'; outputs: unknown[]; partsDone: number; of: number;
   signature: string }
 export interface ReadingPendingStore {
   pending: Map<string, PendingReading>
   running: Map<string, Promise<RunReadingOutcome>>
 }
 export const createReadingPendingStore = (): ReadingPendingStore => ({ pending: new Map(), running: new Map() })
+// Kept entries are keyed by document, task and signature, so a Summary and a Review of one paper (or a changed focus
+// or second paper) each keep their own paid parts. At most this many entries stay for one document; the oldest goes.
+const MAX_KEPT_PER_DOC = 4
+const pendingKey = (docId: string, task: 'summary' | 'review', signature: string): string =>
+  `${docId}:${task}:${signature}`
+const keepPending = (store: ReadingPendingStore, entry: PendingReading): void => {
+  const key = pendingKey(entry.docId, entry.task, entry.signature)
+  store.pending.delete(key)
+  let kept = 0
+  for (const old of store.pending.values()) if (old.docId === entry.docId) kept += 1
+  if (kept >= MAX_KEPT_PER_DOC) {
+    for (const [oldKey, old] of store.pending) {
+      if (old.docId !== entry.docId) continue
+      store.pending.delete(oldKey)
+      kept -= 1
+      if (kept < MAX_KEPT_PER_DOC) break
+    }
+  }
+  store.pending.set(key, entry)
+}
+const dropPending = (store: ReadingPendingStore, docId: string, task: 'summary' | 'review', signature: string): void => {
+  store.pending.delete(pendingKey(docId, task, signature))
+}
+// True when this document still has kept parts under any task or signature (a stopped reading can Go on).
+export const hasPendingForDoc = (store: ReadingPendingStore, docId: string): boolean => {
+  for (const entry of store.pending.values()) if (entry.docId === docId) return true
+  return false
+}
 // Direct callers without a store keep their parts only for the lifetime of the mask map they were masked with.
 const defaultStores = new WeakMap<MaskMap, ReadingPendingStore>()
 const storeFor = (map: MaskMap, store: ReadingPendingStore | undefined): ReadingPendingStore => {
@@ -148,6 +176,9 @@ export type RunReadingDeps = { transport: ReadingTransport;
   approve(pages: MaskedPage[], reference?: MaskedPage[]): Promise<boolean>
   pending?: ReadingPendingStore; account?: string }
 export const runReading = (args: RunReadingArgs, deps: RunReadingDeps): Promise<RunReadingOutcome> => {
+  // Signed out: refuse before the store is read or changed, so kept parts are not compared against no account and
+  // nothing is deleted or sent until a real sign-in token can go with the request.
+  if (deps.account === '') return Promise.resolve(refused('unauthenticated', 'Sign in again.'))
   const store = storeFor(args.map, deps.pending)
   const key = `${args.docId}:${args.task}`
   const running = store.running.get(key)
@@ -343,11 +374,13 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       extra.account ?? '', referencePages, args.language ?? 'en')
     // Go on: a stopped reading keeps its part replies under the same docId, so only the missing parts go out. The kept
     // parts are used only when the document, masking, purpose, reference, focus and account are the very same ones.
-    const savedEntry = store.pending.get(docId)
-    const saved = savedEntry !== undefined && savedEntry.signature === signature && savedEntry.task === task
+    // Entries under another task or signature stay in the store: a summary and a review of one paper do not erase each
+    // other, and a signed-out run never deletes what was already paid for.
+    const savedEntry = store.pending.get(pendingKey(docId, task, signature))
+    const saved = savedEntry !== undefined && savedEntry.docId === docId
+      && savedEntry.signature === signature && savedEntry.task === task
       && savedEntry.of === parts.length && savedEntry.partsDone > 0 && savedEntry.partsDone <= parts.length
       && savedEntry.outputs.length === savedEntry.partsDone ? savedEntry : null
-    if (savedEntry !== undefined && saved === null) store.pending.delete(docId)
     if (saved !== null) outputs.push(...saved.outputs)
     const firstIndex = saved === null ? 0 : saved.partsDone
     for (let index = firstIndex; index < parts.length; index += 1) {
@@ -368,7 +401,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
         // Nothing was kept: a real refusal, as before, so the advocate is told the limit stopped the reading and no
         // empty reading is saved.
         if (partsDone === 0) return sent
-        store.pending.set(docId, { task, outputs: [...outputs], partsDone, of: parts.length, signature })
+        keepPending(store, { docId, task, outputs: [...outputs], partsDone, of: parts.length, signature })
         const stopped: ReadingStopped = { ...sent.stop, partsDone, of: parts.length }
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true, stopped }
@@ -378,16 +411,17 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       // part again (which was already paid for and would be charged a second time).
       if (!sent.ok && !(sent.cut === true && outputs.length > 0)) {
         if (outputs.length > 0) {
-          store.pending.set(docId, { task, outputs: [...outputs], partsDone: outputs.length, of: parts.length, signature })
+          keepPending(store, { docId, task, outputs: [...outputs], partsDone: outputs.length, of: parts.length, signature })
         }
         return sent
       }
       if (sent.ok) {
         outputs.push(sent.output)
-        if (saved !== null) store.pending.set(docId, { ...saved, outputs: [...outputs], partsDone: outputs.length })
+        // Save right after each finished part: a throw before the next failure branch must never lose a paid reply.
+        keepPending(store, { docId, task, outputs: [...outputs], partsDone: outputs.length, of: parts.length, signature })
       }
       if (!sent.ok || sent.truncated) {
-        if (sent.ok || sent.cut === true) store.pending.delete(docId)
+        if (sent.ok || sent.cut === true) dropPending(store, docId, task, signature)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
@@ -401,7 +435,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       const effective = refMap ?? masked.map
       const forwarded = maskDeep(outputs, effective)
       if (holdsName(forwarded, effective)) {
-        store.pending.delete(docId)
+        dropPending(store, docId, task, signature)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
@@ -419,25 +453,25 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       if (!joined.ok && joined.stop !== undefined) {
         // Every part was paid for. Keep them, and Go on then sends only the join with the same docId.
         const partsDone = parts.length
-        store.pending.set(docId, { task, outputs: [...outputs], partsDone, of: parts.length, signature })
+        keepPending(store, { docId, task, outputs: [...outputs], partsDone, of: parts.length, signature })
         const stopped: ReadingStopped = { ...joined.stop, partsDone, of: parts.length }
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true, stopped }
       }
       if (!joined.ok && joined.cut === true) {
-        store.pending.delete(docId)
+        dropPending(store, docId, task, signature)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
       if (joined.ok) {
-        store.pending.delete(docId)
+        dropPending(store, docId, task, signature)
       } else {
         // Every part finished and was paid for: keep them, so Try again sends only the join with the same docId.
-        store.pending.set(docId, { task, outputs: [...outputs], partsDone: parts.length, of: parts.length, signature })
+        keepPending(store, { docId, task, outputs: [...outputs], partsDone: parts.length, of: parts.length, signature })
       }
       return joined
     }
-    store.pending.delete(docId)
+    dropPending(store, docId, task, signature)
     return { ok: true, output: outputs[0] ?? null, truncated: false }
   }
 
