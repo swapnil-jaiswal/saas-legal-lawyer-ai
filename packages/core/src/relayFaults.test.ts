@@ -60,13 +60,22 @@ describe('relayFault', () => {
     const counted = (code: string): string => relayFault('model', code).counted
     // Refused before any billable work: no allowance was used, and the words say so.
     for (const code of ['quota_exceeded', 'spend_ceiling_reached', 'not_configured', 'unauthenticated', 'not_allowed',
-      'network', 'bad_request', 'payload_too_large', 'upstream_unavailable', 'unmasked_name', 'ik_cap_reached',
+      'bad_request', 'payload_too_large', 'upstream_unavailable', 'unmasked_name', 'ik_cap_reached',
       'not_found', 'method_not_allowed', 'origin_not_allowed', 'service_paused']) {
       expect(counted(code), code).toBe('not_counted')
     }
-    // These may have reached the paid service, so the app does not pretend.
-    for (const code of ['upstream_error', 'upstream_timeout', 'internal', 'invalid_output']) {
+    // These may have reached the paid service, so the app does not pretend. A dropped connection is one of them: the
+    // request may already have been sent before the connection failed, so the app cannot tell whether it counted.
+    for (const code of ['upstream_error', 'upstream_timeout', 'internal', 'invalid_output', 'network']) {
       expect(counted(code), code).toBe('unknown')
+    }
+    // The dropped-connection words admit the app cannot tell, in English and Hindi, and point at the usage meter.
+    for (const route of RELAY_ROUTES) {
+      const fault = relayFault(route, 'network')
+      expect(translate('en', fault.keys.counted), route).toContain('cannot tell')
+      if (route !== 'ik') expect(translate('en', fault.keys.counted), route).toContain('usage meter')
+      expect(translate('hi', fault.keys.counted), route).toMatch(DEVANAGARI)
+      expect(translate('hi', fault.keys.counted), route).not.toContain('cannot tell')
     }
     // Each route counts in its own unit.
     expect(translate('en', relayFault('model', 'quota_exceeded').keys.counted)).toContain('drafts')

@@ -701,7 +701,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         request,
       }, depsOf());
     } catch {
-      if (!stopped()) setError(t(SECTION_FAILED));
+      // The request went out before something on the app side threw: the answer was lost, so the app cannot tell
+      // whether the call counted against the allowance.
+      if (!stopped()) {
+        setError(t(SECTION_FAILED));
+        setFault(relayFault('model', 'internal'));
+      }
       setBusy(null);
       running.current = false;
       return;
@@ -813,7 +818,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     try {
       result = await runExtractFn({ matterId, matter: sent }, depsOf());
     } catch {
-      if (!stopped()) setError(t(EXTRACT_FAILED));
+      // The request went out before something on the app side threw: the answer was lost, so the app cannot tell
+      // whether the call counted against the allowance.
+      if (!stopped()) {
+        setError(t(EXTRACT_FAILED));
+        setFault(relayFault('model', 'internal'));
+      }
       setExtracting(false);
       extractingRef.current = false;
       running.current = false;

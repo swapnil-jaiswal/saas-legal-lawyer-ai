@@ -601,7 +601,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         try {
           token = getIdToken()
         } catch {
-          return { ok: false, status: 0, code: 'network', message: 'Could not read the sign-in token' }
+          return { ok: false, status: 0, code: 'unauthenticated', message: 'Could not read the sign-in token' }
         }
         // Without a token the relay would refuse anyway, so nothing is sent.
         if (token === null || token === '') {

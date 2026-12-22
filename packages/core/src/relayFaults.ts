@@ -44,12 +44,12 @@ const RETRYABLE: ReadonlySet<FaultCode> = new Set<FaultCode>(['network', 'upstre
 
 /**
  * Codes refused before any billable work: nothing was drafted, read or searched, so no allowance was used. The rest
- * (a bad answer, a timeout, an error on the app side) may have reached the paid service, and the app says so instead
- * of pretending.
+ * (a bad answer, a timeout, an error on the app side, or a connection that dropped after the request went out) may
+ * have reached the paid service, and the app says it cannot tell instead of pretending.
  */
 const NEVER_COUNTED: ReadonlySet<FaultCode> = new Set<FaultCode>(['bad_request', 'unauthenticated', 'not_allowed',
   'origin_not_allowed', 'not_found', 'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached',
-  'service_paused', 'not_configured', 'payload_too_large', 'upstream_unavailable', 'network', 'unmasked_name']);
+  'service_paused', 'not_configured', 'payload_too_large', 'upstream_unavailable', 'unmasked_name']);
 
 /** Which words one code reads as on each route. Every code appears in every route: a route can say its own truth. */
 const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClass>>>> = {
