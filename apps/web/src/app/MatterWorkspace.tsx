@@ -1340,6 +1340,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change. A document
   // stored before paper size was kept has no stored size: it stays on A4, never the new legal default.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
+  // The paper writes are numbered and counted like the margin writes, so a stored size read that began before or during
+  // a paper write cannot put the older size back. Paper and margins never hold each other up.
+  const paperWriteSeq = useRef(0);
+  const paperPending = useRef(0);
   // The margin overrides live in DraftMeta beside the paper, in inches, one per document (petition and stay each have
   // their own); a draft saved with the one shared value reads it for both. No entry means the court default.
   const initialMargins = (): MarginStore => ({
@@ -1396,6 +1400,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         }
         return next;
       });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [store, initial.meta.id, p.storedVersions]);
+  // A paper size stored by another tab or device is taken up here, as the margins are. A record with no stored size
+  // stays on A4. Taking up only shows the store, so it never writes.
+  useEffect(() => {
+    if (p.storedVersions === undefined) return undefined;
+    let cancelled = false;
+    const seqAtStart = paperWriteSeq.current;
+    void store.get(initial.meta.id).then((record) => {
+      if (cancelled || record === null || record.meta.deleted) return;
+      // A paper choice made or still being written after this read began is newer than this record.
+      if (paperPending.current > 0 || paperWriteSeq.current !== seqAtStart) return;
+      setPaperSize(record.meta.paperSize ?? 'A4');
     }).catch(() => undefined);
     return () => {
       cancelled = true;
@@ -1711,16 +1731,33 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
   // the autosave for the same versions.
   const writePaperSize = useCallback((paper: PaperSize): void => {
+    // The write takes its number and counts as pending before it waits, so a stored size read that starts now is held back.
+    paperWriteSeq.current += 1;
+    const seq = paperWriteSeq.current;
+    paperPending.current += 1;
     void (async (): Promise<void> => {
-      await autosave.flush();
+      let landed = false;
       try {
+        await autosave.flush();
         const id = autosave.recordId();
         const fresh = await store.get(id);
-        if (fresh === null || fresh.meta.deleted) return;
-        const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
-        await store.replaceIf(id, { ...fresh.meta.versions }, next);
+        if (fresh !== null && !fresh.meta.deleted) {
+          const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
+          landed = await store.replaceIf(id, { ...fresh.meta.versions }, next);
+        }
       } catch {
         // A refused paper write leaves the draft as it was; autosave rebases the next edit onto fresh.
+      } finally {
+        paperPending.current -= 1;
+      }
+      if (landed || paperWriteSeq.current !== seq) return;
+      // A refused or failed write ends on the size the store really holds, never on one that was not saved.
+      try {
+        const stored = await store.get(autosave.recordId());
+        if (stored === null || stored.meta.deleted || paperWriteSeq.current !== seq) return;
+        setPaperSize(stored.meta.paperSize ?? 'A4');
+      } catch {
+        // A store that cannot be read keeps the size on the screen; the next take up reads it again.
       }
     })();
   }, [autosave, store, deviceId, now]);
