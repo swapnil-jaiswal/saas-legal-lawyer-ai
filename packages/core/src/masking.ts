@@ -257,6 +257,28 @@ const matchesAround = (haystack: string, source: RegExp, start: number, end: num
   return found;
 };
 
+// The regex flags "iu" fold more code points together than toLowerCase() does: an entry or a text holding one of these
+// code points can be found by the whole-text pattern and missed by a needle folded with toLowerCase(), so such an
+// entry or text is searched whole.
+const REGEX_FOLD_DIFFERS = new Set<number>([
+  0x0053, 0x0073, 0x00b5, 0x017f, 0x0345, 0x0390, 0x0392, 0x0395, 0x0398, 0x0399, 0x039a, 0x039c, 0x03a0, 0x03a1,
+  0x03a3, 0x03a6, 0x03b0, 0x03b2, 0x03b5, 0x03b8, 0x03b9, 0x03ba, 0x03bc, 0x03c0, 0x03c1, 0x03c2, 0x03c3, 0x03c6,
+  0x03d0, 0x03d1, 0x03d5, 0x03d6, 0x03f0, 0x03f1, 0x03f4, 0x03f5, 0x0412, 0x0414, 0x041e, 0x0421, 0x0422, 0x042a,
+  0x0432, 0x0434, 0x043e, 0x0441, 0x0442, 0x044a, 0x0462, 0x0463, 0x1c80, 0x1c81, 0x1c82, 0x1c83, 0x1c84, 0x1c85,
+  0x1c86, 0x1c87, 0x1c88, 0x1e60, 0x1e61, 0x1e9b, 0x1fbe, 0x1fd3, 0x1fe3, 0xa64a, 0xa64b, 0xfb05, 0xfb06,
+]);
+const foldsApart = (text: string): boolean => {
+  for (const char of text) if (REGEX_FOLD_DIFFERS.has(char.codePointAt(0) as number)) return true;
+  return false;
+};
+// Superscript, circled and other numeric forms outside the decimal digits: a numeric needle drops them while the
+// squeezed text keeps them.
+const OTHER_NUMBER = /\p{No}/u;
+// The one-pass search looks at a window of at least 600 characters around a needle occurrence and keeps matches clear
+// of the window's cut edges, so a whitespace run this long can leave a match outside it.
+const LONG_WHITESPACE = /\s{500,}/u;
+const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMBER.test(text) || LONG_WHITESPACE.test(text);
+
 // Joiners may sit between any two characters of a word: the pattern allows them, the key ignores them.
 // The guard is looser still: every invisible character may sit between the letters of a name's word, because on
 // screen the word reads whole and a name split that way is a name in the text.
@@ -322,7 +344,7 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { source: string; token: string; needles: Needle[]; margin: number }
+interface HiddenPattern { source: string; token: string; needles: Needle[]; margin: number; wholeText: boolean }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
@@ -482,7 +504,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
       hiddenKeys.set(key, entry.token);
       hidden.push({ key, source, token: entry.token, weight,
         needles: digits === null ? needlesOf(original) : [{ mode: 'digit', text: digits.slice(-6) }],
-        margin: Math.max(600, original.length * 8 + 100) });
+        margin: Math.max(600, original.length * 8 + 100), wholeText: needsWholeText(original) });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -754,12 +776,15 @@ const replaceNames = (text: string, matcher: Matcher,
       if (squeezedBy[mode] === null) squeezedBy[mode] = squeezeOf(shadow.text, mode);
       return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
     };
-    for (const { source, token, needles, margin } of matcher.hidden) {
+    const textWhole = needsWholeText(shadow.text);
+    for (const { source, token, needles, margin, wholeText } of matcher.hidden) {
       const spans: { from: number; to: number }[] = [];
-      if (needles.length === 0) {
+      if (wholeText || needles.length === 0 || textWhole) {
         for (const match of shadow.text.matchAll(new RegExp(source, 'giu'))) {
           const from = match.index ?? 0;
-          spans.push({ from, to: from + match[0].length });
+          const to = from + match[0].length;
+          if (to === from) continue;
+          spans.push({ from, to });
         }
       } else {
         const found = new Set<string>();
@@ -906,8 +931,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
-  interface Item { original: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
-    margin: number; patterns: RegExp[] | null }
+  interface Item { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
+    margin: number; patterns: RegExp[] | null; wholeText: boolean }
   const items: Item[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
@@ -936,8 +961,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       const digits = digitsOfKey(hiddenDigits).slice(-6);
       if (digits !== '') addNeedle({ mode: 'digit', text: digits });
     }
-    items.push({ original, spellings, hiddenDigits, needles,
-      margin: Math.max(600, original.length * 8 + 100), patterns: null });
+    items.push({ original, raw: entry.original, spellings, hiddenDigits, needles,
+      margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: needsWholeText(original) });
   }
   const patternsOf = (item: Item): RegExp[] => {
     if (item.patterns !== null) return item.patterns;
@@ -958,10 +983,11 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       if (squeezedBy[mode] === null) squeezedBy[mode] = squeezeOf(reading, mode);
       return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
     };
+    const readingWhole = needsWholeText(reading);
     for (const item of items) {
       if (found.has(item)) continue;
       const patterns = (): RegExp[] => patternsOf(item);
-      if (item.needles.length === 0) {
+      if (item.needles.length === 0 || item.wholeText || readingWhole) {
         if (patterns().some((pattern) => pattern.test(reading))) found.add(item);
         continue;
       }
@@ -987,7 +1013,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       if (hit) found.add(item);
     }
   }
-  return items.filter((item) => found.has(item)).map((item) => item.original);
+  return items.filter((item) => found.has(item)).map((item) => item.raw);
 };
 
 // What a token leaves behind when only the typed words are read: a word no name holds, so no name is read across it.
