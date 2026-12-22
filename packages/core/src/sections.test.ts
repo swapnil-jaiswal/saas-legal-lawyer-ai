@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type * as S from './signatures'
 import type { MatterBodyV1, ModelSectionId, Paragraph, SectionDraft, SectionId, SectionRevision, SectionSpec } from './matter'
 import type { AuthorityEntry } from './citations'
+import { buildMaskMapFromParties, findUnmasked, maskDeep } from './masking'
 import { DEFAULT_TEMPLATE, type CourtTemplate } from './template'
 
 interface SectionsModule {
@@ -87,6 +88,42 @@ describe('toPromptMatter', () => {
     ] })
     const pm = (await load()).toPromptMatter(m)
     expect(pm.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
+  })
+
+  it('sends a nameless party row under its first non-blank alias with its role and description', async () => {
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '  ', aliases: ['', '   ', 'Zorvan Quillfeather', 'Orlin Bhai'],
+        description: 'Shopkeeper', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+    ] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([
+      { name: 'Zorvan Quillfeather', role: 'other_person', description: 'Shopkeeper' },
+      { name: 'Mirel Tandakar', role: 'respondent', description: 'officer' },
+    ])
+  })
+
+  it('drops a party row only when its name and every alias are blank', async () => {
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '', aliases: ['', '   '], description: '', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+    ] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
+  })
+
+  it('masks the alias of a nameless row to its placeholder and lists the placeholder with its role', async () => {
+    const { toPromptMatter } = await load()
+    const m = matter({ parties: [
+      { id: 'p0', role: 'respondent', order: 1, name: '', aliases: ['', '  ', 'Zorvan Quillfeather'], description: 'officer' },
+    ] })
+    const map = buildMaskMapFromParties(m.parties)
+    const masked = maskDeep(toPromptMatter(m), map)
+    const json = JSON.stringify(masked)
+    expect(json).not.toContain('Zorvan')
+    expect(json).not.toContain('Quillfeather')
+    expect(findUnmasked(json, map)).toEqual([])
+    expect(masked.parties).toEqual([{ name: '[[PARTY_1]]', role: 'respondent', description: 'officer' }])
   })
 })
 

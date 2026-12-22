@@ -54,13 +54,17 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
 export const toPromptMatter: ToPromptMatterFn = (m) => {
-  // A party row with no name is left out of the sent register: an empty party tells the model nothing and there is no
-  // name to read. Its non-blank aliases are still masked from the full register before the request is built.
-  const parties = [...m.parties].sort((a, b) => a.order - b.order).filter((p) => p.name.trim() !== '')
+  // A party row with a blank name is sent under its first non-blank alias, so the placeholder that alias already
+  // carries in the request is explained to the model with the row's role and description. A row whose name and
+  // every alias are blank is left out of the sent register: an empty party tells the model nothing and there is no
+  // name to read. Every non-blank alias is still masked from the full register before the request is built.
+  const parties = [...m.parties].sort((a, b) => a.order - b.order)
+    .map((p) => ({ p, name: p.name.trim() !== '' ? p.name : (p.aliases.map((a) => a.trim()).find((a) => a !== '') ?? '') }))
+    .filter(({ name }) => name !== '')
   return {
-    parties: parties.map((p) => (isHiddenWord(p)
-      ? { name: p.name, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }
-      : { name: p.name, role: p.role, description: p.description })),
+    parties: parties.map(({ p, name }) => (isHiddenWord(p)
+      ? { name, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }
+      : { name, role: p.role, description: p.description })),
     facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
     chronology: m.chronology.filter((c) => c.status === 'confirmed')
