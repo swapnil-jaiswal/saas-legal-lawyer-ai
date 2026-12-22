@@ -56,7 +56,10 @@ export const useImport = (o: ImportOptions): ImportState => {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastResult, setLastResult] = useState<E.ImportResult | null>(null);
+  // A panel opened again on a draft with text still waiting finds that same result, so its notice (a partly read
+  // PDF names its pages with no text) is shown while the text waits.
+  const [lastResult, setLastResult] = useState<E.ImportResult | null>(() =>
+    (persist ? waitingByDraft.get(draftKey) ?? null : null));
   const [waiting, setWaiting] = useState<E.ImportResult | null>(() => (persist ? waitingByDraft.get(draftKey) ?? null : null));
   const busyRef = useRef(false);
   // Read text waits for one decision: a second read must never take its place, whether it works or fails.

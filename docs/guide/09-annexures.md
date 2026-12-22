@@ -31,7 +31,7 @@ Nothing of the file. An annexure is a line in the matter: the description, the d
 
 That is why the file you attach at the counter is your own copy. If a scanned page is attached, its text is not in the app and "This annexure is a scanned image, so its text was not read. Check it yourself." says so on the check.
 
-The same holds for a PDF you import: a line is added to the list and the file stays on your computer.
+The same holds for a PDF you import: a line is added to the list and the file stays on your computer. A PDF is read page by page, and a page with no readable text is named before "Keep imported text": "Pages {pages} had no readable text. Type or paste them.". For one page it says "Page {pages} had no readable text. Type or paste it.". The notice stays while the imported text waits, even if you close and open the panel.
 
 ## The annexure check
 
