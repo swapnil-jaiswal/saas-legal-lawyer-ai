@@ -71,8 +71,10 @@ const MAX_PAGE = 9999
  * too, so a damaged entry never stands in the way of the next one. Pure, so it can be read without a screen.
  */
 const READ_PAGE = /^(\d{1,4})$/
+/** Devanagari digits ० to ९ read as 0 to 9, so a Hindi page range is read like a Latin one. */
+const readDigits = (text: string): string => text.replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 export const readAnnexurePages = (text: string): { from: number; to: number } | null => {
-  const clean = text.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim()
+  const clean = readDigits(text.replace(/[\u2010-\u2015\u2212]/g, '-')).replace(/\s+/g, ' ').trim()
   if (clean === '') return null
   const kept = (page: string): number | null => {
     const value = Number(page)
@@ -83,7 +85,7 @@ export const readAnnexurePages = (text: string): { from: number; to: number } | 
     const page = kept(one[1] ?? '')
     return page === null ? null : { from: page, to: page }
   }
-  const range = /^(\d{1,4}) ?(?:-|to) ?(\d{1,4})$/i.exec(clean)
+  const range = /^(\d{1,4}) ?(?:-|to|से) ?(\d{1,4})$/i.exec(clean)
   if (range === null) return null
   const from = kept(range[1] ?? '')
   const to = kept(range[2] ?? '')
@@ -280,7 +282,9 @@ const RecordsRow: FC<{
           style={controlStyle}
           value={pagesText}
           onChange={(event) => { setPagesText(event.target.value) }}
-          onBlur={() => { onRecord(id, { pages: readAnnexurePages(pagesText) }) }}
+          onBlur={() => {
+            if (pagesText !== recordedPages) onRecord(id, { pages: readAnnexurePages(pagesText) })
+          }}
         />
       </td>
       <td style={cellStyle}>
@@ -290,7 +294,9 @@ const RecordsRow: FC<{
           style={controlStyle}
           value={illegibleText}
           onChange={(event) => { setIllegibleText(event.target.value) }}
-          onBlur={() => { onRecord(id, { illegiblePages: readAnnexureIllegiblePages(illegibleText) }) }}
+          onBlur={() => {
+            if (illegibleText !== recordedIllegible) onRecord(id, { illegiblePages: readAnnexureIllegiblePages(illegibleText) })
+          }}
         />
       </td>
     </tr>

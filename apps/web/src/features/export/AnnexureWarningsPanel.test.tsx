@@ -154,4 +154,27 @@ describe('AnnexureWarningsPanel', () => {
     await userEvent.tab()
     expect(all.onRecord).toHaveBeenLastCalledWith('a1', { pages: null })
   })
+
+  it('keeps the recorded pages when the box is left without typing', async () => {
+    const all = await open({ records: new Map([['a1', record({ pages: { from: 12, to: 14 } })], ['a2', record()]]) })
+    await userEvent.click(screen.getByText('Annexure details'))
+    const group = within(screen.getByRole('group', { name: 'Annexure details' }))
+    const first = group.getAllByRole('row')[1] as HTMLElement
+    const pages = within(first).getByRole('textbox', { name: 'Pages, such as 12 to 14' })
+    expect(pages).toHaveValue('12 to 14')
+    await userEvent.click(pages)
+    await userEvent.tab()
+    expect(all.onRecord).not.toHaveBeenCalled()
+  })
+
+  it('clears the recorded pages when the box is emptied for real', async () => {
+    const all = await open({ records: new Map([['a1', record({ pages: { from: 12, to: 14 } })], ['a2', record()]]) })
+    await userEvent.click(screen.getByText('Annexure details'))
+    const group = within(screen.getByRole('group', { name: 'Annexure details' }))
+    const first = group.getAllByRole('row')[1] as HTMLElement
+    const pages = within(first).getByRole('textbox', { name: 'Pages, such as 12 to 14' })
+    await userEvent.clear(pages)
+    await userEvent.tab()
+    expect(all.onRecord).toHaveBeenCalledWith('a1', { pages: null })
+  })
 })
