@@ -453,13 +453,15 @@ export async function handleAdminLater(
     act = { act: 'setNote', email: parsed.email, text: parsed.text }
   } else if (parsed.path === 'set-reference-papers') {
     // The switch belongs to the Google account, as the override does: an address with no bound account has none
-    // yet, so it is a bad request (400), as for set-override.
+    // yet, so it is a bad request (400), as for set-override. It goes on for an address on the allow list only, as
+    // set-note; switching it off always goes through, so an old switch can be cleared.
     let advocate: AdvocateRef
     try {
       advocate = await advocateRef(deps.kv, parsed.email)
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
+    if (parsed.on && !advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
     act = { act: 'setPapers', email: parsed.email, account: advocate.account, on: parsed.on }
   } else {
