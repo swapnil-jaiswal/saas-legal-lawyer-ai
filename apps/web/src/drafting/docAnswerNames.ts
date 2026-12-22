@@ -576,6 +576,14 @@ const supportsLowerName = (text: string, tokens: readonly TextToken[], index: nu
   }
   return titleBeforeToken(text, token);
 };
+// Round 5 ruling: a name that starts with a capital ends before the first word in small letters ("Receiver Nazir
+// sign it"): with no verb list, the case change is the boundary. A name typed all in small letters keeps its span.
+const capitalSpan = (span: readonly TextToken[]): TextToken[] => {
+  const first = span[0];
+  if (first === undefined || /^\p{Ll}/u.test(first.text)) return [...span];
+  const cut = span.findIndex((part, index) => index > 0 && /^\p{Ll}/u.test(part.text));
+  return cut === -1 ? [...span] : span.slice(0, cut);
+};
 // A forum name of two to six words followed by a person name ("Real Estate Regulatory Authority Dravin Qorrel"):
 // the forum is a known phrase, so the words after it are read as the name and hidden, even a single word or one
 // the five-word name suggester cut off.
@@ -618,7 +626,7 @@ const forumThenNames = (text: string, tokens: readonly TextToken[], support: Low
       const lowerForum = tokens.slice(start, forumEnd).every((token) => !/\p{Lu}/u.test(token.text));
       if (!lowerForum && !supportsLowerName(text, tokens, forumEnd, support)) continue;
     }
-    const span = nameSpanFrom(text, tokens, forumEnd, 4, true);
+    const span = capitalSpan(nameSpanFrom(text, tokens, forumEnd, 4, true));
     if (span.length === 0) continue;
     // A single all-capitals word after a forum is an ordinary word in a capitals sentence ("THE BOARD MET.") unless
     // it is supported: a full name of two or more words still hides whole.
@@ -636,7 +644,7 @@ const roleThenNames = (text: string, tokens: readonly TextToken[], support: Lowe
     if (!ROLE_WORD_SET.has(token.word)) continue;
     const next = tokens[index + 1]!;
     if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(token.end, next.start))) continue;
-    const span = nameSpanFrom(text, tokens, index + 1, 4);
+    const span = capitalSpan(nameSpanFrom(text, tokens, index + 1, 4));
     if (span.length === 0) continue;
     // Round 5 ruling: a lower-case word after a role needs support (a title, a registered name or a name already
     // found in the text); a single all-capitals word needs support too.
