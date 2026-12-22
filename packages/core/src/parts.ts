@@ -347,7 +347,8 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
           blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
         }
       };
-      const both = register.petitioners.length > 0 && onTheOtherSide(register).length > 0;
+      // Only a side with a named party prints, so a blank row never leaves a stray "versus" between empty sides.
+      const both = namedParties(register.petitioners) && namedParties(onTheOtherSide(register));
       group(register.petitioners, 'petitioner');
       if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
       group(register.respondents, 'respondent');
