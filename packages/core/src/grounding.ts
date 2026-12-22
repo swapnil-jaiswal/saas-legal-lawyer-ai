@@ -360,22 +360,33 @@ const widenDate = (text: string, start: number, end: number, date: ParsedDate | 
   return { start: left, end: right, date: null }
 }
 
-// A year range that follows a date: '-2024', ' 2030-31', ' to 2031-32'. It names two years, and both are checked
-// against the facts so a range the facts do not carry is unsupported.
-const YEAR_RANGE_SPACED_AFTER = /^\s+(?:to\s+)?(\d{4})\s*-\s*(\d{2})(?!\d)(?![./-]\d)/
+// A year range that follows a date, in every common spelling: '-2024', '-31', '–2031', ' - 2031', ' 2030-31',
+// ' 2030-2031', ' to 2024', ' to 2030-31', ', 2030-31', ' (2030-31)'. It names two years, and a range is the pair
+// it names. Anything else after the date is not a range and is read as before.
+const YEAR_RANGE_AFTER_DATE = new RegExp(
+  '^(?:\\s*(?:[,;(\\[]\\s*)?)'
+  + '(?:to\\s+(\\d{4})(?:\\s*[-–—]\\s*(\\d{4}|\\d{2}))?'
+  + '|(\\d{4})\\s*[-–—]\\s*(\\d{4}|\\d{2})'
+  + '|[-–—]\\s*(\\d{4}|\\d{2}))'
+  + '(?![0-9])(?![./-]\\d)',
+)
 const rangeYearsAfter = (text: string, end: number, year: number): number[] => {
   if (year < 1000) return []
-  const tail = text.slice(end, end + 24)
-  const hyphen = YEAR_RANGE_AFTER.exec(tail)
-  if (hyphen !== null) {
-    const last = Number(hyphen[1])
-    return last >= year ? [year, last] : []
+  const match = YEAR_RANGE_AFTER_DATE.exec(text.slice(end, end + 24))
+  if (match === null) return []
+  if (match[1] !== undefined) {
+    // 'to 2024' names the end only, so the range starts at the date's own year; 'to 2030-31' names both ends.
+    const from = match[2] === undefined ? year : Number(match[1])
+    const last = match[2] === undefined ? Number(match[1]) : fullYear(match[2])
+    return last >= from ? [from, last] : []
   }
-  const spaced = YEAR_RANGE_SPACED_AFTER.exec(tail)
-  if (spaced === null) return []
-  const first = Number(spaced[1])
-  const last = fullYear(spaced[2] ?? '')
-  return last >= first ? [first, last] : []
+  if (match[3] !== undefined) {
+    const first = Number(match[3])
+    const last = fullYear(match[4] ?? '')
+    return last >= first ? [first, last] : []
+  }
+  const last = fullYear(match[5] ?? '')
+  return last >= year ? [year, last] : []
 }
 
 // A stated date with the words it is written in, so a check can quote the fact back to the advocate as it reads
@@ -1048,15 +1059,16 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       // holds the same characters: the paragraph is grounded as written and stays.
       const factStated = factTexts.flatMap((text) => readStatedDates(text))
       const held = factStated.flatMap(({ date }) => date).filter((date): date is ParsedDate => date !== null)
-      const factYears = new Set<number>()
-      for (const fact of factStated) {
-        if (fact.date !== null && fact.date.year !== null) factYears.add(fact.date.year)
-        for (const year of fact.rangeYears) factYears.add(year)
-      }
       const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
+      // A range a paragraph states is compared with the range carried by the same cited fact that carries that date;
+      // a year mentioned by another date in a cited fact does not carry the range.
+      const rangeHeld = (date: ParsedDate, range: readonly number[]): boolean =>
+        factStated.some((fact) => fact.date !== null && holdsDate([fact.date], date)
+          && fact.rangeYears.length === range.length
+          && fact.rangeYears.every((year, index) => year === range[index]))
       const unheld = readStatedDates(para.text).some(({ date, written, rangeYears }) => date === null
         ? !(isReferenceTriple(written) && factRefs.has(written))
-        : !holdsDate(held, date) || rangeYears.some((year) => !factYears.has(year)))
+        : !holdsDate(held, date) || (rangeYears.length > 0 && !rangeHeld(date, rangeYears)))
       if (unheld) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
