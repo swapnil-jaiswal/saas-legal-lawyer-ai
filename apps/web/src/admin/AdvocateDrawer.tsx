@@ -883,26 +883,32 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       return { ok: false, message: GONE_ACT_TEXT, retry: false };
     }
     const key = `papers|${email}|${target ? 'on' : 'off'}`;
+    // A change that starts or finishes here forgets the kept id of the other direction, so a later press there is new.
+    const otherKey = `papers|${email}|${target ? 'off' : 'on'}`;
     if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
     let id = pending.get(key);
     if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       id = newId();
       pending.keep(key, id);
+      pending.settle(otherKey);
     }
     const answer = await laterClient.setPapers({ email, on: target, idempotencyId: id });
     if (answer.ok) {
       if (pending.get(key) === id) pending.settle(key);
+      pending.settle(otherKey);
       reloadLater();
       return { ok: true };
     }
     if (answer.kind === 'gone') {
       if (pending.get(key) === id) pending.settle(key);
+      pending.settle(otherKey);
       return { ok: false, message: GONE_ACT_TEXT, retry: false };
     }
     const keep = answer.kind === 'network'
       || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
     if (!keep && pending.get(key) === id) pending.settle(key);
+    if (!keep) pending.settle(otherKey);
     return {
       ok: false,
       message: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',

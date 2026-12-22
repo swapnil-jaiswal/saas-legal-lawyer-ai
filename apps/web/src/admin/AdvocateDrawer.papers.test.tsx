@@ -37,6 +37,10 @@ const turnOn = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
   await userEvent.click(screen.getByRole('button', { name: 'Yes, turn on' }));
 };
+const pressSwitch = async (w: 'on' | 'off') => {
+  await userEvent.click(await screen.findByRole('button', { name: `Turn ${w}` }));
+  await userEvent.click(screen.getByRole('button', { name: `Yes, turn ${w}` }));
+};
 
 describe('the reference papers switch in the drawer', () => {
   it('an older relay does not send it, so there is no switch', async () => {
@@ -89,5 +93,35 @@ describe('the reference papers switch in the drawer', () => {
     expect(screen.queryByText(/Reference papers are/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+  });
+
+  it('a change in one direction forgets the kept id of the other, so the next press sends a new id', async () => {
+    // The first "on" is applied by the relay but its answer is lost; "off" then succeeds.
+    let on = false; let lose = true; const seen = new Set<string>();
+    const setPapers = vi.fn<SetPapers>(async (req) => {
+      const repeat = seen.has(req.idempotencyId); seen.add(req.idempotencyId);
+      const before = { on };
+      if (!repeat) on = req.on;
+      if (lose) { lose = false; return { ok: false, kind: 'network' }; }
+      return { ok: true, value: { result: repeat ? 'repeat' : 'applied', before, after: { on } } };
+    });
+    const later = { errors: vi.fn(), setOverride: vi.fn(), announce: vi.fn(), setPapers,
+      refusals: vi.fn(async () => ({ ok: true as const, value: { email: EMAIL, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25, referencePapers: on } satisfies AdminRefusalsResponse })) } as unknown as AdminLaterClient;
+    let n = 0;
+    const shared = { client, onClose: vi.fn(), onChanged: vi.fn(), laterClient: later, newId: () => `id-${++n}`,
+      pending: createPendingStore() };
+    const { rerender } = render(<AdvocateDrawer row={ROW} {...shared} />);
+    await pressSwitch('on');
+    await screen.findByRole('button', { name: 'Retry' });
+    // Closing and opening the drawer again keeps the store, so the lost "on" id is still there.
+    rerender(<AdvocateDrawer row={null} {...shared} />);
+    rerender(<AdvocateDrawer row={ROW} {...shared} />);
+    await pressSwitch('off');
+    await screen.findByText('Reference papers are off for this advocate.');
+    await pressSwitch('on');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm reference papers' })).toBeNull());
+    expect(setPapers.mock.calls.map((c) => [c[0].on, c[0].idempotencyId]))
+      .toEqual([[true, 'id-1'], [false, 'id-2'], [true, 'id-3']]);
   });
 });
