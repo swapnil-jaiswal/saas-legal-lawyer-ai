@@ -75,23 +75,48 @@ export const jpegOrientationOf = (bytes: Uint8Array): JpegOrientation => {
   }
 }
 
+/** A drawing matrix [a b c d e f] as the PDF cm operator takes it. */
+export type DrawingMatrix = readonly [number, number, number, number, number, number]
+
+/** Where the stored picture goes on the upright page: the page's own width and height and the matrix that draws
+ * the picture there. The matrix maps the picture's own square, whose corners are (0, 0), (1, 0), (1, 1) and (0, 1),
+ * onto the page as the reader sees it: (x, y) lands at (a x + c y + e, b x + d y + f). */
+export type UprightPlacement = {
+  width: number
+  height: number
+  matrix: DrawingMatrix
+}
+
 /**
- * How far the page must be turned clockwise for the photo to stand upright: 0, 90, 180 or 270 degrees.
- * Mirrored marks (2, 4, 5, 7) are turned the right way but not mirrored, because the join turns the page and does
- * not redraw the picture: 2 and 4 need no turn, 5 is stored a quarter turn counter-clockwise from upright and 7 a
- * quarter turn clockwise from it.
+ * How a picture stored with the given orientation mark is drawn upright on its own page. Marks 1 to 4 keep the
+ * picture's width and height; 5 to 8 swap them. The mirrored marks (2, 4, 5, 7) are mirrored back by the matrix, so
+ * the reader sees the photo the way it was taken and the page itself is never turned. Every matrix maps the stored
+ * picture exactly onto the page: no pixel is moved, copied or redrawn.
  */
-export const turnOfOrientation = (orientation: JpegOrientation): 0 | 90 | 180 | 270 => {
+export const uprightPlacementOf = (orientation: JpegOrientation, width: number, height: number): UprightPlacement => {
   switch (orientation) {
+    // Mirror left to right: the right-hand side is drawn on the left.
+    case 2:
+      return { width, height, matrix: [-width, 0, 0, height, width, 0] }
+    // Half turn: both sides are drawn the other way round.
     case 3:
-      return 180
-    case 6:
-    case 7:
-      return 90
+      return { width, height, matrix: [-width, 0, 0, -height, width, height] }
+    // Mirror top to bottom: the top is drawn at the foot.
+    case 4:
+      return { width, height, matrix: [width, 0, 0, -height, 0, height] }
+    // Transpose: mirror across the diagonal from the top left to the foot right.
     case 5:
+      return { width: height, height: width, matrix: [0, -width, -height, 0, height, width] }
+    // Quarter turn to the right: the left side is drawn at the top.
+    case 6:
+      return { width: height, height: width, matrix: [0, -width, height, 0, 0, width] }
+    // Transverse: mirror across the other diagonal.
+    case 7:
+      return { width: height, height: width, matrix: [0, width, height, 0, 0, 0] }
+    // Quarter turn to the left: the right side is drawn at the top.
     case 8:
-      return 270
+      return { width: height, height: width, matrix: [0, width, -height, 0, height, 0] }
     default:
-      return 0
+      return { width, height, matrix: [width, 0, 0, height, 0, 0] }
   }
 }

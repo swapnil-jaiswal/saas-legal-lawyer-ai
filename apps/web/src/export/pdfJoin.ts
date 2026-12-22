@@ -9,7 +9,7 @@
 import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn } from '@arzi/core/pdfJoinFormat'
 import { FILING_LIMITS, MAIN_PART_KEY, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat'
 import type { PDFDocument, PDFFont, PDFImage, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
-import { jpegOrientationOf, turnOfOrientation } from './jpegOrientation'
+import { jpegOrientationOf, uprightPlacementOf } from './jpegOrientation'
 
 type PdfLib = typeof import('pdf-lib')
 
@@ -227,14 +227,18 @@ const placePart = async (pdfLib: PdfLib, target: PDFDocument, entry: FiledPart):
   const image: PDFImage = await embed.call(target, new Uint8Array(entry.part.bytes))
   const width = image.width * PICTURE_PT_PER_PX
   const height = image.height * PICTURE_PT_PER_PX
-  const page = target.addPage([width, height])
-  page.drawImage(image, { x: 0, y: 0, width, height })
-  // A phone stores a sideways photo in sideways bytes and records the turn in the JPEG's own orientation mark.
-  // Turning the page with that mark makes the joined paper stand upright without touching the picture's pixels.
-  if (entry.shape === 'jpeg') {
-    const turn = turnOfOrientation(jpegOrientationOf(entry.part.bytes))
-    if (turn !== 0) page.setRotation(pdfLib.degrees(turn))
-  }
+  // A phone stores a sideways or mirrored photo in the bytes as taken and records how to show it in the JPEG's own
+  // orientation mark. The page is made upright and the picture is drawn onto it with the mark's own matrix, so the
+  // joined paper shows the photo as it was meant to look without turning the page or touching a pixel.
+  const orientation = entry.shape === 'jpeg' ? jpegOrientationOf(entry.part.bytes) : 1
+  const placement = uprightPlacementOf(orientation, width, height)
+  const page = target.addPage([placement.width, placement.height])
+  const [a, b, c, d, e, f] = placement.matrix
+  // The picture is drawn in its own unit square and the matrix places it on the page, so one matrix carries the
+  // whole placement of the photo and the page is never turned.
+  page.pushOperators(pdfLib.pushGraphicsState(), pdfLib.concatTransformationMatrix(a, b, c, d, e, f))
+  page.drawImage(image, { x: 0, y: 0, width: 1, height: 1 })
+  page.pushOperators(pdfLib.popGraphicsState())
   return [page]
 }
 

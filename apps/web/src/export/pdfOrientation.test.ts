@@ -1,10 +1,13 @@
-// Phone photos carry their turn in the JPEG orientation mark (EXIF APP1, tag 0x0112), while the bytes stay sideways.
-// The reader must say the page is turned and the join must turn it, for every mark the camera can write, in both byte
-// orders. A missing, short or broken mark reads as 1 (upright), never as a refusal or a wild turn.
-// Every JPEG is written byte by byte here: no picture of anyone's is committed.
+// Phone photos carry their turn and their mirror in the JPEG orientation mark (EXIF APP1, tag 0x0112), while the
+// bytes stay as the camera stored them. The join draws every photo upright with the right drawing matrix, for all
+// eight marks, so the joined page shows the picture the photo was meant to show and its page is not turned. The
+// reader and the join agree: a photo is never reported as a turned page. A missing, short or broken mark reads as 1
+// (upright), never as a refusal or a wild placement.
+// Every JPEG is written byte by byte here or is an invented 4 by 2 picture of four solid colours: no picture of
+// anyone's is committed.
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { PDFDocument } from 'pdf-lib'
+import { PDFArray, PDFDocument, decodePDFRawStream } from 'pdf-lib'
 import type { FilingSettings, JoinPart } from '@arzi/core/pdfJoinFormat'
 import { joinPdfs } from './pdfJoin'
 import { readSource } from './pdfRead'
@@ -36,13 +39,13 @@ const tiffWithOrientation = (orientation: number, endian: 'II' | 'MM'): number[]
   return Array.from(bytes)
 }
 
-/** A baseline 8 by 8 JPEG with an optional APP1 payload inserted after the JFIF segment. */
-const buildJpeg = (app1Payload: readonly number[] | null): Uint8Array => {
+/** A baseline JPEG whose frame declares the given width and height, with an optional APP1 payload. */
+const buildSizedJpeg = (width: number, height: number, app1Payload: readonly number[] | null): Uint8Array => {
   const counts = (one: boolean): number[] => Array.from({ length: 16 }, (_, index) => (index === 0 && one ? 1 : 0))
   const jfif = [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]
   const app1 = app1Payload === null ? [] : segment(0xe1, app1Payload)
   const quantisation = [0, 0, ...Array.from({ length: 64 }, () => 16)]
-  const frame = [8, 0, 8, 0, 8, 1, 1, 0x11, 0]
+  const frame = [8, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff, width & 0xff, 1, 1, 0x11, 0]
   const dc = [0x00, ...counts(true), 0x00]
   const ac = [0x10, ...counts(true), 0x00]
   const scan = [1, 1, 0, 0, 0x3f, 0x00]
@@ -51,52 +54,224 @@ const buildJpeg = (app1Payload: readonly number[] | null): Uint8Array => {
   return new Uint8Array(bytes)
 }
 
+/** A baseline 8 by 8 JPEG with an optional APP1 payload inserted after the JFIF segment. */
+const buildJpeg = (app1Payload: readonly number[] | null): Uint8Array => buildSizedJpeg(8, 8, app1Payload)
+
 const exifPayload = (tiff: readonly number[]): number[] => [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff]
 
 const jpegWith = (orientation: number, endian: 'II' | 'MM' = 'II'): Uint8Array =>
   buildJpeg(exifPayload(tiffWithOrientation(orientation, endian)))
 
+// An invented 4 by 2 JPEG with four different corners: top row red then green, bottom row blue then yellow.
+const CORNER_PHOTO = Buffer.from(
+  '/9j/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAARCAACAAQDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EACAQAAICAQMFAAAAAAAAAAAAAAQGAwUUAggJBxITFRf/xAAVAQEBAAAAAAAAAAAAAAAAAAAFCv/EACERAAICAgEEAwAAAAAAAAAAAAUHBAYDFRMCCBQWCQoY/9oADAMBAAIRAxEAPwBWeC1ARHfiv2uM7olKTcy2f232TCzrdNf3lhhbi+rteHnW1qEWeXiACCgjZBEngDGHGi7IYY9GmfP7JMKGoPmm7zl0pYkVXL6vfnb1+irqPipNOB7btQRZwrp6xWugYEGbM2TJGCHhQcHmlSE4hJ5JcvPmyMjFasn3BwNh6LqiOhp2vl9pZbZqNfYzAsuizZK0E39yuA8xYzGnrgcQAFbElJ14UUNFROGDBi4MX//Z',
+  'base64',
+)
+
+/** The same invented photo with an orientation mark put right after its start marker. */
+const cornerPhotoWith = (orientation: number): Uint8Array => {
+  const app1 = segment(0xe1, exifPayload(tiffWithOrientation(orientation, 'II')))
+  return new Uint8Array([0xff, 0xd8, ...app1, ...CORNER_PHOTO.subarray(2)])
+}
+
 const imagePart = (bytes: Uint8Array): JoinPart => ({
   key: 'a1', kind: 'annexure', label: 'Annexure A-1', pages: 1, bytes,
 })
 
-const joinedRotation = async (bytes: Uint8Array): Promise<number> => {
-  const out = await joinPdfs({ parts: [imagePart(bytes)], settings: SETTINGS, mainTitle: 'Petition, Zorvan' })
-  const doc = await PDFDocument.load(out[0]!.bytes)
-  const angle = doc.getPage(0).getRotation().angle
-  return ((angle % 360) + 360) % 360
+type Corner = 'TL' | 'TR' | 'BL' | 'BR'
+const CORNERS: readonly Corner[] = ['TL', 'TR', 'BL', 'BR']
+/** The picture corner a stored corner must show on the upright page, for each orientation mark. */
+const UPRIGHT_CORNER: Record<number, Record<Corner, Corner>> = {
+  1: { TL: 'TL', TR: 'TR', BL: 'BL', BR: 'BR' },
+  2: { TL: 'TR', TR: 'TL', BL: 'BR', BR: 'BL' },
+  3: { TL: 'BR', TR: 'BL', BL: 'TR', BR: 'TL' },
+  4: { TL: 'BL', TR: 'BR', BL: 'TL', BR: 'TR' },
+  5: { TL: 'TL', TR: 'BL', BL: 'TR', BR: 'BR' },
+  6: { TL: 'TR', TR: 'BR', BL: 'TL', BR: 'BL' },
+  7: { TL: 'BR', TR: 'TR', BL: 'BL', BR: 'TL' },
+  8: { TL: 'BL', TR: 'TL', BL: 'BR', BR: 'TR' },
+}
+const CORNER_COLOUR: Record<Corner, [number, number]> = { TL: [0, 1], TR: [1, 1], BL: [0, 0], BR: [1, 0] }
+
+/** The decoded content streams of one page. */
+const pageStreamText = (doc: PDFDocument, page: import('pdf-lib').PDFPage): string => {
+  const contents = page.node.Contents()
+  if (contents === undefined) return ''
+  const looked = doc.context.lookup(contents)
+  const out: string[] = []
+  const readOne = (value: import('pdf-lib').PDFObject | import('pdf-lib').PDFRef | undefined) => {
+    if (value === undefined) return
+    const stream = doc.context.lookup(value)
+    if (stream !== null && typeof stream === 'object' && 'contents' in stream) {
+      const raw = decodePDFRawStream(stream as import('pdf-lib').PDFRawStream).decode()
+      out.push(new TextDecoder('latin1').decode(raw))
+    }
+  }
+  if (looked instanceof PDFArray) {
+    for (let index = 0; index < looked.size(); index += 1) readOne(looked.get(index))
+  } else {
+    readOne(looked)
+  }
+  return out.join('\n')
 }
 
+type Matrix = [number, number, number, number, number, number]
+const multiply = (left: Matrix, right: Matrix): Matrix => {
+  const [a, b, c, d, e, f] = left
+  const [g, h, i, j, k, l] = right
+  return [
+    a * g + c * h, b * g + d * h,
+    a * i + c * j, b * i + d * j,
+    a * k + c * l + e, b * k + d * l + f,
+  ]
+}
+const apply = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+
+/** Where each corner of the picture lands on the joined page, read from the drawing matrix the page uses. */
+const joinedCorners = async (bytes: Uint8Array): Promise<{
+  pageWidth: number
+  pageHeight: number
+  rotation: number
+  corners: Record<Corner, [number, number]>
+}> => {
+  const out = await joinPdfs({ parts: [imagePart(bytes)], settings: { ...SETTINGS, pageNumbers: false,
+    labelAnnexures: false }, mainTitle: 'Petition, Zorvan' })
+  const doc = await PDFDocument.load(out[0]!.bytes)
+  const page = doc.getPage(0)
+  const { width, height } = page.getSize()
+  const angle = ((page.getRotation().angle % 360) + 360) % 360
+  // Walk the page's drawing operators as a reader does: q saves the matrix, cm multiplies it and Do draws the
+  // picture with the matrix in force. The picture's own square is mapped through that matrix to page points.
+  const text = pageStreamText(doc, page)
+  const stack: Matrix[] = []
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0]
+  let drawn: Matrix | null = null
+  const pattern = /(q|Q|cm|Do)\b|((?:[-+]?\d*\.?\d+)(?:\s+[-+]?\d*\.?\d+){5})\s+cm\b/g
+  for (const match of text.matchAll(pattern)) {
+    if (match[1] === 'q') { stack.push(ctm); continue }
+    if (match[1] === 'Q') { ctm = stack.pop() ?? ctm; continue }
+    if (match[1] === 'Do') { drawn = ctm; continue }
+    if (match[2] !== undefined) {
+      const numbers = match[2].trim().split(/\s+/).map(Number) as Matrix
+      ctm = multiply(numbers, ctm)
+    }
+  }
+  expect(drawn).not.toBeNull()
+  const corners = {} as Record<Corner, [number, number]>
+  for (const corner of CORNERS) {
+    const [ux, uy] = CORNER_COLOUR[corner]
+    const [px, py] = apply(drawn!, ux, uy)
+    corners[corner] = [Math.round(px / width), Math.round(py / height)]
+  }
+  return { pageWidth: width, pageHeight: height, rotation: angle, corners }
+}
+
+/** The fraction of the upright page a corner sits at. */
+const expectedAt = (corner: Corner): [number, number] => CORNER_COLOUR[corner]
+
 describe('a phone photo and its orientation mark', () => {
-  it('turns the joined page for the marks that turn and leaves the upright ones alone (little endian)', async () => {
-    // 1 upright, 2 mirror horizontal, 3 half turn, 4 mirror vertical, 5 transpose, 6 quarter turn right,
-    // 7 transverse, 8 quarter turn left. Mirrors are turned the right way but not mirrored.
-    const expected: Record<number, number> = { 1: 0, 2: 0, 3: 180, 4: 0, 5: 270, 6: 90, 7: 90, 8: 270 }
+  it('draws every mark the right way round on an upright page with its pixels unmoved (little endian)', async () => {
     for (let orientation = 1; orientation <= 8; orientation += 1) {
-      expect(await joinedRotation(jpegWith(orientation, 'II'))).toBe(expected[orientation])
+      const joined = await joinedCorners(cornerPhotoWith(orientation))
+      const expectsTurnedPage = orientation >= 5
+      // The photo is 4 by 2 pixels at 96 dpi: 3 by 1.5 points upright, 1.5 by 3 when the marks swap the sides.
+      expect(joined.pageWidth).toBeCloseTo(expectsTurnedPage ? 1.5 : 3, 6)
+      expect(joined.pageHeight).toBeCloseTo(expectsTurnedPage ? 3 : 1.5, 6)
+      // The join draws the photo upright and never turns the page: every mark is placed by the drawing matrix.
+      expect(joined.rotation).toBe(0)
+      // Each of the four different corner colours lands where the photo meant it to be seen.
+      for (const corner of CORNERS) {
+        expect(joined.corners[corner]).toEqual(expectedAt(UPRIGHT_CORNER[orientation]![corner]))
+      }
+    }
+  })
+
+  it('shows the four different corners of the invented photo the colour the photo was meant to show', async () => {
+    // The invented photo is red and green on its top row, blue and yellow on its bottom row. The colour at a place
+    // on the joined page is the colour of the stored corner whose drawing matrix lands there.
+    const colourAt: Record<Corner, string> = { TL: 'red', TR: 'green', BL: 'blue', BR: 'yellow' }
+    const wantedTopLeft: Record<number, string> = {
+      1: 'red', 2: 'green', 3: 'yellow', 4: 'blue', 5: 'red', 6: 'blue', 7: 'yellow', 8: 'green',
+    }
+    for (let orientation = 1; orientation <= 8; orientation += 1) {
+      const joined = await joinedCorners(cornerPhotoWith(orientation))
+      const stored = CORNERS.find((corner) => joined.corners[corner]![0] === 0 && joined.corners[corner]![1] === 1)
+      expect(stored).toBeDefined()
+      expect(colourAt[stored!]).toBe(wantedTopLeft[orientation])
     }
   })
 
   it('reads the mark in big endian too', async () => {
-    expect(await joinedRotation(jpegWith(6, 'MM'))).toBe(90)
-    expect(await joinedRotation(jpegWith(8, 'MM'))).toBe(270)
-    expect(await joinedRotation(jpegWith(1, 'MM'))).toBe(0)
+    for (const orientation of [6, 8, 1, 7]) {
+      const joined = await joinedCorners(jpegWith(orientation, 'MM'))
+      expect(joined.rotation).toBe(0)
+      for (const corner of CORNERS) {
+        expect(joined.corners[corner]).toEqual(expectedAt(UPRIGHT_CORNER[orientation]![corner]))
+      }
+    }
   })
 
-  it('tells the reader which photo pages are turned, and never calls a sideways photo unturned', async () => {
-    const turned = [3, 5, 6, 7, 8]
+  it('places an unmarked or broken mark as upright, never as a refusal or a turn', async () => {
+    const noMark = buildJpeg(null)
+    const shortMark = buildJpeg(exifPayload([0x49, 0x49]))
+    const wrongMagic = buildJpeg(exifPayload([0x49, 0x49, 0x00, 0x01, 0x08, 0x00, 0x00, 0x00]))
+    const badOffset = buildJpeg(exifPayload([0x49, 0x49, 0x2a, 0x00, 0xff, 0xff, 0xff, 0x7f]))
+    const zero = buildJpeg(exifPayload(tiffWithOrientation(0, 'II')))
+    const tooHigh = buildJpeg(exifPayload(tiffWithOrientation(9, 'II')))
+    const notExif = buildJpeg([0x68, 0x74, 0x74, 0x70, 0x00, 0x00, ...tiffWithOrientation(6, 'II')])
+    const badByteOrder = buildJpeg(exifPayload([0x58, 0x58, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08]))
+    for (const bytes of [noMark, shortMark, wrongMagic, badOffset, zero, tooHigh, notExif, badByteOrder]) {
+      const joined = await joinedCorners(bytes)
+      expect(joined.rotation).toBe(0)
+      expect(joined.pageWidth).toBe(6)
+      expect(joined.pageHeight).toBe(6)
+      for (const corner of CORNERS) expect(joined.corners[corner]).toEqual(expectedAt(corner))
+    }
+  })
+
+  it('reports a photo page as not turned, because the join draws it upright before it is numbered', async () => {
+    // Decision: the join places every photo upright with the drawing matrix, so no photo becomes a turned page and
+    // the reader no longer warns the advocate about one.
     for (let orientation = 1; orientation <= 8; orientation += 1) {
       const facts = await readSource('a1', 'scan.jpg', 'image/jpeg', jpegWith(orientation))
       expect(facts.damaged).toBe(false)
       expect(facts.pages).toBe(1)
-      expect(facts.rotated).toEqual(turned.includes(orientation) ? [1] : [])
+      expect(facts.rotated).toEqual([])
     }
   })
 
   it('reads a big-endian mark in the reader as well', async () => {
     const facts = await readSource('a1', 'scan.jpg', 'image/jpeg', jpegWith(6, 'MM'))
-    expect(facts.rotated).toEqual([1])
+    expect(facts.rotated).toEqual([])
     expect(facts.damaged).toBe(false)
+  })
+
+  it('keeps the annexure label and the page number upright on a mirrored photo page', async () => {
+    // A larger photo of 600 by 400 pixels is 450 by 300 points at 96 dots to the inch. Its label and number are
+    // placed in the crop box of the upright page, so they read upright and are never mirrored with the photo.
+    for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const bytes = buildSizedJpeg(600, 400, exifPayload(tiffWithOrientation(orientation, 'II')))
+      const out = await joinPdfs({ parts: [imagePart(bytes)], settings: SETTINGS, mainTitle: 'Petition, Zorvan' })
+      const doc = await PDFDocument.load(out[0]!.bytes)
+      const page = doc.getPage(0)
+      const { width, height } = page.getSize()
+      expect([width, height]).toEqual(orientation >= 5 ? [300, 450] : [450, 300])
+      expect(page.getRotation().angle).toBe(0)
+      const draws = [...pageStreamText(doc, page).matchAll(
+        /([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) Tm\s*<([0-9A-Fa-f]*)> Tj/g)]
+      expect(draws).toHaveLength(2)
+      for (const draw of draws) {
+        const [a, b, c, d, e, f] = draw.slice(1, 7).map(Number) as [number, number, number, number, number, number]
+        expect([a, b, c, d]).toEqual([1, 0, 0, 1])
+        expect(e).toBeGreaterThanOrEqual(0)
+        expect(e).toBeLessThan(width)
+        expect(f).toBeGreaterThanOrEqual(0)
+        expect(f).toBeLessThan(height)
+      }
+      const drawnText = draws.map((draw) => Buffer.from(draw[7] ?? '', 'hex').toString('latin1'))
+      expect(drawnText).toContain('Annexure A-1')
+      expect(drawnText).toContain('1')
+    }
   })
 
   it('treats no mark, a short mark and a damaged block as upright, never as damaged', async () => {
@@ -109,7 +284,6 @@ describe('a phone photo and its orientation mark', () => {
     const notExif = buildJpeg([0x68, 0x74, 0x74, 0x70, 0x00, 0x00, ...tiffWithOrientation(6, 'II')])
     const badByteOrder = buildJpeg(exifPayload([0x58, 0x58, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08]))
     for (const bytes of [noMark, shortMark, wrongMagic, badOffset, zero, tooHigh, notExif, badByteOrder]) {
-      expect(await joinedRotation(bytes)).toBe(0)
       const facts = await readSource('a1', 'scan.jpg', 'image/jpeg', bytes)
       expect(facts.damaged).toBe(false)
       expect(facts.rotated).toEqual([])

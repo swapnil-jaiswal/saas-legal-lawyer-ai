@@ -11,7 +11,6 @@
 // can travel to a later step. The worker of pdfjs is left unset on purpose, so pdfjs reads in the thread that asked
 // and no extra file is fetched on a page load; that keeps the first load free of the reader entirely.
 import type { PaperMm, ReadSourceFn, SourceFacts } from '@arzi/core/pdfJoinFormat'
-import { jpegOrientationOf, turnOfOrientation } from './jpegOrientation'
 
 const MM_PER_POINT = 25.4 / 72
 const IMAGE_TYPES = ['image/jpeg', 'image/png'] as const
@@ -209,9 +208,9 @@ const readImage = async (lib: PdfLib, key: string, type: string, bytes: Uint8Arr
     const data = copyOf(bytes)
     if (type === 'image/png') await probe.embedPng(data)
     else await probe.embedJpg(data)
-    // A phone photo whose orientation mark turns it is reported as a turned page, so the check never says none is.
-    const turned = type === 'image/jpeg' && turnOfOrientation(jpegOrientationOf(bytes)) !== 0
-    return { ...blank(key, bytes.length, 'image'), pages: 1, rotated: turned ? [1] : [], textChecked: true }
+    // The join draws every photo upright on a page of its own, mirrored back when the mark asks for it, and never
+    // turns the page. So a photo is never reported as a turned page, whatever its orientation mark says.
+    return { ...blank(key, bytes.length, 'image'), pages: 1, rotated: [], textChecked: true }
   } catch {
     return { ...blank(key, bytes.length, 'image'), damaged: true }
   }
