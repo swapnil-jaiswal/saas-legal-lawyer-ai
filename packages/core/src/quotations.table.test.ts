@@ -300,7 +300,8 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
 };
 
 // The index must step over citation markers, quotation spans and every loop on its paths a number of times that
-// grows with the text, not with its square. The step counter is exact, so this check does not depend on the clock:
+// grows with the text, not with its square. Counting is off in production and is turned on only here, so the same
+// index runs unwrapped everywhere else. The step counter is exact, so this check does not depend on the clock:
 // four times the sentences may take at most 4.5 times the steps (a linear index takes about 4, a rescan takes about
 // 16). The texts are small, so each test finishes quickly, and the spans and sentences of both sizes are compared in
 // full so a change in results cannot hide behind the count. A light ceiling catches an index that is slow at every
@@ -319,6 +320,7 @@ const expectLinearIndexing = (unit: string): void => {
   const smallText = unit.repeat(SMALL_SENTENCES);
   const largeText = unit.repeat(LARGE_SENTENCES);
   quotationIndexVisits.reset();
+  quotationIndexVisits.enabled = true;
   const smallStarted = performance.now();
   const small = indexDraftQuotations(smallText);
   const smallMs = performance.now() - smallStarted;
@@ -326,12 +328,14 @@ const expectLinearIndexing = (unit: string): void => {
     markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
   };
   quotationIndexVisits.reset();
+  quotationIndexVisits.enabled = true;
   const largeStarted = performance.now();
   const large = indexDraftQuotations(largeText);
   const largeMs = performance.now() - largeStarted;
   const largeVisits = {
     markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
   };
+  quotationIndexVisits.reset();
   expect(smallVisits.markers, 'markers are visited').toBeGreaterThan(0);
   expect(smallVisits.spans, 'spans are visited').toBeGreaterThan(0);
   expect(smallVisits.steps, 'loop steps are counted').toBeGreaterThan(0);

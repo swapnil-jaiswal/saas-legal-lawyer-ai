@@ -343,33 +343,42 @@ interface RightScan {
   markerEndToStart: Map<number, number>
 }
 
-/** Steps the quotation index takes over citation markers, quotation spans and every loop on its paths. A test reads
- *  it to catch a rescan without depending on the clock; it never changes a result and costs one addition per step. */
+/** Steps the quotation index takes over citation markers, quotation spans and every loop on its paths. Counting is
+ *  off unless a test turns `enabled` on; while it is off no list is wrapped and no counter moves. While it is on a
+ *  counted list is a Proxy, so reading one element costs a Proxy read. A test reads the counts to catch a rescan
+ *  without depending on the clock; they never change a result. */
 export const quotationIndexVisits = {
+  enabled: false,
   markers: 0,
   spans: 0,
   steps: 0,
   reset(): void {
+    quotationIndexVisits.enabled = false;
     quotationIndexVisits.markers = 0;
     quotationIndexVisits.spans = 0;
     quotationIndexVisits.steps = 0;
   },
 };
 
-/** Wraps a list so that reading one of its elements counts a step. A rescan hidden in an array method such as
- *  findIndex then counts the steps it takes, and the list itself is unchanged. */
-const countedSteps = <T>(items: T[]): T[] => new Proxy(items, {
-  get(target, key, receiver) {
-    if (typeof key === 'string' && key.length > 0 && key.charCodeAt(0) >= 48 && key.charCodeAt(0) <= 57) {
-      quotationIndexVisits.steps += 1;
-    }
-    return Reflect.get(target, key, receiver);
-  },
-});
+/** Wraps a list so that reading one of its elements counts a step, only while a test has turned counting on. A
+ *  rescan hidden in an array method such as findIndex then counts the steps it takes, and the list itself is
+ *  unchanged. While counting is off the list is returned as it is, with no Proxy. */
+const countedSteps = <T>(items: T[]): T[] => {
+  if (!quotationIndexVisits.enabled) return items;
+  return new Proxy(items, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && key.length > 0 && key.charCodeAt(0) >= 48 && key.charCodeAt(0) <= 57) {
+        quotationIndexVisits.steps += 1;
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+};
 
 /** One pass from right to left: the next sentence stop, the next citation marker and the next closing mark of
  *  every family, plus the kind of every mark (apostrophe, year, opening, closing) settled once. */
 const scanRightToLeft = (text: string): RightScan => {
+  const counting = quotationIndexVisits.enabled
   const n = text.length
   const roles = new Uint8Array(n)
   const nextStop = new Int32Array(n + 1)
@@ -385,13 +394,13 @@ const scanRightToLeft = (text: string): RightScan => {
     nextClose[kind] = array
     lastClose[kind] = n
   }
-  const markerStarts: number[] = []
+  const markerStarts = countedSteps<number>([])
   const markerSources: string[] = []
   const markerEndToStart = new Map<number, number>()
   const markerPattern = new RegExp(CITE_MARKER_SOURCE, 'g')
   for (let hit = markerPattern.exec(text); hit !== null; hit = markerPattern.exec(text)) {
     if (hit[0].length === 0) { markerPattern.lastIndex += 1; continue }
-    quotationIndexVisits.markers += 1
+    if (counting) quotationIndexVisits.markers += 1
     markerStarts.push(hit.index)
     markerSources.push(`${hit[1] ?? ''}#${hit[2] ?? ''}`)
     markerEndToStart.set(hit.index + hit[0].length, hit.index)
@@ -400,7 +409,11 @@ const scanRightToLeft = (text: string): RightScan => {
   let lastMarker = n
   let markerAt = markerStarts.length - 1
   for (let i = n - 1; i >= 0; i -= 1) {
-    if (markerAt >= 0 && markerStarts[markerAt] === i) { lastMarker = i; markerAt -= 1; quotationIndexVisits.markers += 1 }
+    if (counting) quotationIndexVisits.steps += 1
+    if (markerAt >= 0 && markerStarts[markerAt] === i) {
+      lastMarker = i; markerAt -= 1
+      if (counting) quotationIndexVisits.markers += 1
+    }
     nextMarker[i] = lastMarker
     if (sentenceStopAt(text, i)) lastStop = i
     nextStop[i] = lastStop
@@ -458,16 +471,16 @@ const scanRightToLeft = (text: string): RightScan => {
       nextClose[kind]![i] = lastClose[kind] as number
     }
   }
-  return { roles, nextClose, nextMarker, nextStop, markerStarts: countedSteps(markerStarts), markerSources,
-    markerEndToStart }
+  return { roles, nextClose, nextMarker, nextStop, markerStarts, markerSources, markerEndToStart }
 }
 
 const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
+  const counting = quotationIndexVisits.enabled
   const spans: DraftQuotation[] = []
   const n = text.length
   let i = 0
   while (i < n) {
-    quotationIndexVisits.steps += 1
+    if (counting) quotationIndexVisits.steps += 1
     const role = scan.roles[i]
     if (role === ROLE_OPENER) {
       const kind = openerKindOf(text.charAt(i)) as QuoteKind
@@ -558,8 +571,9 @@ const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monoto
   // An unclosed span may hold a later whole quotation: the last span that contains `i` wins.
   const contentEnd = span.unclosed === true ? span.end : span.end - 1
   if (!(span.start < i && i < contentEnd)) return null
+  const counting = quotationIndexVisits.enabled
   for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
-    quotationIndexVisits.steps += 1
+    if (counting) quotationIndexVisits.steps += 1
     const other = spans[earlier] as DraftQuotation
     if (other.start >= i) continue
     if (other.end < i) break
@@ -627,6 +641,7 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   // the next citation marker. The quotation spans are then read in one left-to-right pass; a sentence stop is read
   // against them, so a stop inside a quotation that goes on is never taken for the end of the sentence around it.
   const scan = scanRightToLeft(text)
+  const counting = quotationIndexVisits.enabled
   const rawSpans = draftQuotations(text, scan)
   const spans = countedSteps(rawSpans)
   const monotonic = spans.every((span, at) => at === 0 || span.end >= (spans[at - 1] as DraftQuotation).end)
@@ -636,12 +651,14 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   let spanCursor = 0
   let widest: DraftQuotation | null = null
   for (let i = 0; i < text.length; i += 1) {
-    quotationIndexVisits.steps += 1
+    if (counting) quotationIndexVisits.steps += 1
     if (!monotonic) {
       while (spanCursor < spans.length && (spans[spanCursor] as DraftQuotation).start < i) {
         const span = spans[spanCursor] as DraftQuotation
-        quotationIndexVisits.spans += 1
-        quotationIndexVisits.steps += 1
+        if (counting) {
+          quotationIndexVisits.spans += 1
+          quotationIndexVisits.steps += 1
+        }
         if (widest === null || span.end > widest.end) widest = span
         spanCursor += 1
       }
@@ -656,11 +673,15 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   // with a cursor over both ordered lists.
   let markerCursor = 0
   for (const span of spans) {
-    quotationIndexVisits.spans += 1
-    quotationIndexVisits.steps += 1
-    while (markerCursor < markerStarts.length && (markerStarts[markerCursor] as number) < span.end) {
-      quotationIndexVisits.markers += 1
+    if (counting) {
+      quotationIndexVisits.spans += 1
       quotationIndexVisits.steps += 1
+    }
+    while (markerCursor < markerStarts.length && (markerStarts[markerCursor] as number) < span.end) {
+      if (counting) {
+        quotationIndexVisits.markers += 1
+        quotationIndexVisits.steps += 1
+      }
       markerCursor += 1
     }
     const nextMarker = markerStarts[markerCursor]
