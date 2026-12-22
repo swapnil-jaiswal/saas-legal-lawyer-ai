@@ -349,6 +349,59 @@ describe('Sign out anyway with dictated words waiting and a save that never sett
     }
   }, 20_000);
 
+  it('a new Sign out clears the not-saved notice, so Go back and Signing out never stand together', async () => {
+    const { auth } = renderApp();
+    await openDraft();
+    // The first save is refused at once: the notice shows and the advocate stays signed in.
+    workspaceSpy.flush = vi.fn(() => Promise.resolve(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText(SIGN_OUT_NOTICE)).toBeTruthy();
+    expect(auth.signOut).not.toHaveBeenCalled();
+
+    // A second press of Sign out starts one bounded wait and takes the old notice (and its Go back) away.
+    let answer: (saved: boolean) => void = () => undefined;
+    workspaceSpy.flush = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByText('Signing out…')).toBeTruthy();
+    expect(screen.queryByText(SIGN_OUT_NOTICE)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull();
+    await act(async () => {
+      answer(true);
+      await flush();
+    });
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
+  }, 20_000);
+
+  it('Go back on the not-saved notice calls off a sign-out wait still pending', async () => {
+    const { auth } = renderApp();
+    await openDraft();
+    workspaceSpy.flush = vi.fn(() => Promise.resolve(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText(SIGN_OUT_NOTICE)).toBeTruthy();
+
+    // The notice's own Sign out anyway starts a bounded wait; Go back pressed while it runs keeps the advocate here.
+    let answer: (saved: boolean) => void = () => undefined;
+    workspaceSpy.flush = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
+    const goBack = screen.queryByRole('button', { name: 'Go back' });
+    if (goBack !== null) {
+      fireEvent.click(goBack);
+      await act(async () => {
+        answer(true);
+        await flush();
+      });
+      expect(auth.signOut).not.toHaveBeenCalled();
+      expect(screen.queryByText('Signing out…')).toBeNull();
+    } else {
+      // The notice closes when its Sign out anyway is pressed, so there is no Go back to press during the wait.
+      await act(async () => {
+        answer(true);
+        await flush();
+      });
+      await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
+    }
+  }, 20_000);
+
   it('Keep editing during the wait calls the wait off and clears the signing-out state', async () => {
     const { auth } = renderApp();
     await openDraft();

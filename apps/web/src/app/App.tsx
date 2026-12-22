@@ -1832,6 +1832,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // here. A pending bounded wait is called off first thing, so Keep editing or a new press never leaves it running.
   const signOut = useCallback((): void => {
     cancelSignOutWaitRef.current?.();
+    setSignOutNotSaved(false);
     if (drafts.openId === null) {
       signOutNow();
       return;
@@ -3469,7 +3470,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div role="alert" style={dictationNoticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{t('frame.sign_out.unsaved')}</p>
           <div style={dictationBarStyle}>
-            <button type="button" onClick={() => setSignOutNotSaved(false)}>
+            <button
+              type="button"
+              onClick={() => {
+                cancelSignOutWaitRef.current?.();
+                setSignOutNotSaved(false);
+              }}
+            >
               {pendingOpenWords.goBack}
             </button>
             <button type="button" onClick={signOutAnyway}>
