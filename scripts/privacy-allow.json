@@ -16,5 +16,29 @@
     "rule": "citation",
     "source": "invented reference in a test that checks references stay readable",
     "match": "2091 SCC OnLine All 9123"
+  },
+  {
+    "path": "apps/web/src/drafting/p98.w3.test.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "AIR 2091 SC 123456789"
+  },
+  {
+    "path": "apps/web/src/drafting/p98.w3.test.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "2091 INSC 123456789"
+  },
+  {
+    "path": "packages/core/src/masking.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "AIR 2091 SC 123456789"
+  },
+  {
+    "path": "packages/core/src/masking.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "2091 INSC 123456789"
   }
 ]

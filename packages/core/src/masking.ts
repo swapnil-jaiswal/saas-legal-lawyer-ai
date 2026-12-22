@@ -262,7 +262,7 @@ const numericDigitsOf = (original: string): string | null => {
   }
   return digits.length >= 6 ? digits.join('') : null;
 };
-const NUMERIC_GAP = '[\\s\u2010-\u2015\u2212\\-./()]{0,5}';
+const NUMERIC_GAP = '[\\s\u2010-\u2015\u2212\\-./,()]{0,5}';
 const digitPattern = (digits: string): string =>
   Array.from(digits).map((digit) => `[${digit}${DEVANAGARI_DIGITS.charAt(Number(digit))}]`).join(NUMERIC_GAP);
 const asciiDigitsText = (text: string): string => {
@@ -346,9 +346,25 @@ const numericPattern = (digits: string, original: string = digits): string => {
   }
   return `(?<![\\p{Nd}])(?:${body})(?![\\p{Nd}])`;
 };
-/** True for a telephone, Aadhaar or account number: nine digits or more and no letter. A date or a sum is shorter. */
-export const isLongNumber = (text: string): boolean =>
-  !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= LONG_NUMBER_DIGITS;
+// A case number with a year ("123456789/2026") is a reference, not a telephone or an account.
+const CASE_NUMBER_LIKE = /^\p{Nd}[\p{Nd}\s.,-]*\/\s*\p{Nd}{2,4}$/u;
+// Comma-grouped account numbers take groups of three digits or more ("1234,5678,9012"); Indian sums group in twos
+// ("98,76,54,32,100") and stay readable.
+const commaGroupedNumber = (text: string): boolean => {
+  if (!text.includes(',')) return true;
+  const groups = text.split(',').map((part) => asciiDigitsText(part).replace(/\D/gu, '')).filter((part) => part !== '');
+  return groups.length >= 3 && groups.every((group) => group.length >= 3);
+};
+/** True for a telephone, Aadhaar or account number: nine digits or more and no letter. A date, a case number with a
+ *  year or an amount with paise is no such number. */
+export const isLongNumber = (text: string): boolean => {
+  const collapsed = collapse(text);
+  const digits = numericDigitsOf(collapsed)?.length ?? 0;
+  if (digits < LONG_NUMBER_DIGITS) return false;
+  if (CASE_NUMBER_LIKE.test(collapsed)) return false;
+  if (/^\p{Nd}+\.\p{Nd}{2}$/u.test(collapsed)) return false;
+  return commaGroupedNumber(collapsed);
+};
 /** The ways a hidden number stands in a text ("24110-12345" for "2411012345"), each once and as typed there. */
 export const numberSpellings = (text: string, word: string): string[] => {
   const collapsed = collapse(word);
@@ -1320,6 +1336,35 @@ const relativesIn = (typed: string): string[] =>
     .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '').replace(AND_OTHERS, ''))
     .filter(longEnough);
 
+// Splits a tail on commas and semicolons, but keeps a comma that sits between two digits ("1234,5678,9012") as
+// part of one number. Parentheses also separate a name from a number in brackets.
+const splitTailKeepingNumbers = (text: string, splitParens: boolean): string[] => {
+  const pieces: string[] = [];
+  let start = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    const numericComma = char === ',' && /\p{Nd}/u.test(text.charAt(at - 1)) && /\p{Nd}/u.test(text.charAt(at + 1));
+    const separator = char === ';' || (splitParens && (char === '(' || char === ')')) || (char === ',' && !numericComma);
+    if (!separator) continue;
+    const piece = text.slice(start, at).trim();
+    if (piece !== '') pieces.push(piece);
+    start = at + 1;
+  }
+  const rest = text.slice(start).trim();
+  if (rest !== '') pieces.push(rest);
+  return pieces;
+};
+const READABLE_REFERENCE_WORD = /^(?:file|no|rs|rupees?|pages?|paras?|paragraphs?|pin|pincode|paid|inr|only|air|scc|online|insc|sc|hc)$/iu;
+/** True for a phrase whose only long numbers are references, page lists, dates or amounts: a register tail holding
+ *  one of these is no person's name and stays in clear. */
+function readableLongNumberPhrase(text: string): boolean {
+  const digits = asciiDigitsText(text).replace(/\D/gu, '');
+  if (digits.length < LONG_NUMBER_DIGITS) return false;
+  if (personalRunsOf(text).length > 0) return false;
+  return !text.split(/\s+/u).filter((word) => word !== '').some((word) =>
+    /^\p{Lu}\p{Ll}{2,}$/u.test(word) && !READABLE_REFERENCE_WORD.test(word));
+}
+
 /**
  * The guardian, proprietor or officer by name behind "through". Every part that is more than a known role or office is
  * taken: a role nobody listed ("through its Zonal Lead, X") then gets a number too, and the person is never left out.
@@ -1329,15 +1374,16 @@ const throughIn = (typed: string): string[] =>
     const whole = part.split(RELATION_JOINT)[0] ?? '';
     // A comma or semicolon separates independent names and offices ("through Salem, District Court"): each segment
     // is decided on its own, so a whole-tail exemption never crosses a comma.
-    return whole.split(/\s*[,;]\s*/u).flatMap((segment, segIndex) => {
+    return splitTailKeepingNumbers(whole, false).flatMap((segment, segIndex) => {
       if (segment === '') return [];
+      if (readableLongNumberPhrase(segment)) return [];
       // A private role in the tail before the comma ("his father, Jagat") keeps a bare word after it a person.
       const partPrivate = PRIVATE_ROLE.test(whole) || THROUGH_POSSESSIVE.test(whole);
       const segPrivate = PRIVATE_ROLE.test(segment) || THROUGH_POSSESSIVE.test(segment);
       const segTitled = TITLE_INSIDE.exec(segment);
       // A complete public body or statute segment stays clear unless a title or private role names a person in it.
       if (segTitled === null && !segPrivate && isPublicBody(segment)) return [];
-      return segment.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
+      return splitTailKeepingNumbers(segment, true).flatMap((piece, index) => {
       const titled = TITLE_INSIDE.exec(piece);
       const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
       const isRole = (word: string): boolean =>
@@ -1447,6 +1493,18 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
       next += 1;
     }
   });
+  // A hidden number typed across a line break in the register keeps its typed spelling, so unmask restores the break.
+  const keptSpellings = ordered.flatMap(typedOf).filter((raw) => raw !== '');
+  for (const entry of entries) {
+    if (entry.hidden !== true) continue;
+    const digits = numericDigitsOf(collapse(entry.original));
+    if (digits === null || digits.length < LONG_NUMBER_DIGITS) continue;
+    const key = collapse(entry.original);
+    for (const raw of keptSpellings) {
+      const typed = numberSpellings(raw, entry.original).find((spelling) => collapse(spelling) === key && spelling !== key);
+      if (typed !== undefined) { entry.original = typed; break; }
+    }
+  }
   return { entries };
 }
 
@@ -1549,7 +1607,7 @@ export function findPrintedTokens(text: string): string[] {
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
-const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}(?: {1,3}|[./\n-])?\d{4}(?: {1,3}|[./\n-])?\d{4}(?!\d)/u;
+const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}(?: {1,3}|[./\n,-])?\d{4}(?: {1,3}|[./\n,-])?\d{4}(?!\d)/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
   `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4})(?!\\d)`,  // a mobile number, however it is grouped
@@ -1655,16 +1713,36 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 // before a bare phone cue, while an explicit phone cue ("phone", "call", "mobile") still hides a number after it, so
 // a section list, case number, amount in rupees, paise sum or date-plus-diary-number stay in clear.
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
-const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
+const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|pages?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|file|files|pin|pincode|pins?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
 const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|payable|drawn|cheque|check)\b\.?\s*(?:of\s+|for\s+|is\s+)?)$/iu;
+// A cue after the number: "paid 123456789 rupees", a paise sum ("123456789.00"), a time ("12 03 2026 9 am") or a
+// case number with a year ("123456789/2026").
+const AFTER_AMOUNT_CUE = /^(?:\s*(?:rupees?|rs\.?|inr|only)\b|\.\p{Nd}{2}(?!\p{Nd}))/iu;
+const AFTER_TIME_CUE = /^\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])/iu;
+const AFTER_CASE_YEAR = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u;
+const SPACE_DATE_TIME = /^\p{Nd}{1,2}[ .-]\p{Nd}{1,2}[ .-](?:19|20|21)\p{Nd}{2}(?:[ .-]\p{Nd}{1,4})*$/u;
+// A reporter citation writes a long page number after the report's short name and a year: the word before the
+// number is a capitalised report name and a year stands before it.
+const citationNumberAt = (before: string): boolean => {
+  const reporter = /\b([A-Z][A-Z.]{1,9})\s*$/u.exec(before);
+  if (reporter === null) return false;
+  const prior = before.slice(0, reporter.index);
+  return /\b(?:19|20|21)\d{2}\b/u.test(prior) || /\b(?:AIR|SCC|INSC|SCR|HC|LJ|OnLine)\b/u.test(prior);
+};
 // A date stands on its own: a dotted mobile's inner groups ("76.54.32") are no date, and a date written before a
 // dotted group ("98.76.54.32") is part of a longer dotted number.
 const DATE_TEXT = /(?<![\d./-])(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\b(?![./-]\d)/u;
-const legalNumberAt = (text: string, at: number, match: string): boolean => {
+const legalNumberAt = (text: string, at: number, match: string, after: string = ''): boolean => {
   const before = text.slice(Math.max(0, at - 40), at);
   if (LEGAL_NUMBER_CUE.test(before)) return true;
+  if (AFTER_CASE_YEAR.test(after)) return true;
   if (PHONE_CUE.test(before)) return false;
   if (AMOUNT_CUE.test(before)) return true;
+  if (citationNumberAt(before)) return true;
+  const amountAfter = AFTER_AMOUNT_CUE.test(after)
+    && phoneShapeOf(match, asciiDigitsText(match).replace(/\D/gu, '')) === null;
+  if (amountAfter || AFTER_TIME_CUE.test(after)) return true;
+  if (SPACE_DATE_TIME.test(match)) return true;
   if (DATE_TEXT.test(match)) return true;
   // A sum written with paise: "60000000.00" is ten digits across one decimal point, never a telephone. A dotted
   // mobile ("98.76.54.32.10") has more than one dot and is no such sum.
@@ -1711,7 +1789,8 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     const digits = asciiDigitsText(text).replace(/\D/gu, '');
     if (typed === '' || digits.length < LONG_NUMBER_DIGITS
       || found.some((run) => run.raw === typed && run.start === at)) return;
-    if (legal && legalNumberAt(plain, at, text)) return;
+    const after = plain.slice(at + raw.length, at + raw.length + 40);
+    if (legal && legalNumberAt(plain, at, text, after)) return;
     found.push({ raw: typed, digits, start: at });
   };
   for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
@@ -1743,7 +1822,8 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     if (found.some((run) => at < run.start + run.raw.length && run.start < end)) continue;
     const before = plainNumbers(source.slice(0, at));
     const ascii = asciiDigitsText(raw);
-    if (legalNumberAt(before + ascii, before.length, ascii)) continue;
+    const after = plainNumbers(source.slice(at + raw.length, at + raw.length + 40));
+    if (legalNumberAt(before + ascii, before.length, ascii, after)) continue;
     const digits = ascii.replace(/\D/gu, '');
     if (digits.length < LONG_NUMBER_DIGITS || found.some((run) => run.raw === raw && run.start === at)) continue;
     found.push({ raw, digits, start: at });
