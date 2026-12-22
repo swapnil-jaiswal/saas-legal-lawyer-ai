@@ -73,3 +73,32 @@ describe('maskDocument across page edges', () => {
     expect(masked.unmaskedHits).toContain(PARTY)
   })
 })
+
+describe('a Hindi line is no running title', () => {
+  const HINDI = 'राम कुमार'
+  const hindiMap = buildMaskMap([HINDI])
+  it.each(['धारा 482 CRPC के अंतर्गत', 'श्री [[PARTY_2]] बनाम राज्य'])('does not read "%s" as a page line', (line) => {
+    expect(isPageLine(line)).toBe(false)
+  })
+  it.each([
+    ['यह याचिका राम', 'धारा 482 CRPC के अंतर्गत', 'कुमार कॉलोनी निवासी द्वारा प्रस्तुत है'],
+    ['यह याचिका राम', 'श्री [[PARTY_2]] बनाम राज्य', 'कुमार कॉलोनी निवासी द्वारा प्रस्तुत है'],
+  ])('keeps the final check quiet for a name split by an ordinary Hindi line: %s / %s / %s', (a, b, c) => {
+    const text = `${a}\n${b}\n${c}`
+    expect(findUnmasked(mask(text, hindiMap), hindiMap)).toEqual([])
+  })
+  it('still finds a Hindi name split by a Hindi page line', () => {
+    const text = 'यह याचिका राम\nपृष्ठ संख्या 12\nकुमार कॉलोनी निवासी द्वारा प्रस्तुत है'
+    expect(findUnmasked(mask(text, hindiMap), hindiMap)).toContain(HINDI)
+  })
+})
+
+describe('page lines are read in linear time', () => {
+  const SPACES = ' '.repeat(50_000)
+  it.each([`Contd${SPACES}x`, `12${SPACES}x`, `-${SPACES}x`, `(${SPACES}12${SPACES}x`, `Page 3${SPACES}of${SPACES}x`])(
+    'answers quickly for a long run of spaces (%#)', (line) => {
+      const started = performance.now()
+      expect(isPageLine(line)).toBe(false)
+      expect(performance.now() - started).toBeLessThan(500)
+    })
+})
