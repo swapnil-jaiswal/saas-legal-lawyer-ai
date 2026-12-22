@@ -54,9 +54,11 @@ const flatten = (text: string): string => text.replace(/\s+/g, ' ');
 /**
  * A message the app builds from a template: a digit run in the filled example may stand where the source has a
  * `{placeholder}`. Only digits are accepted, so a filled-in number example matches its template and nothing looser.
+ * The label must also hold at least one letter: a label of digits alone ("5 7") is no sentence, and its
+ * placeholders would match ordinary code.
  */
 const filledTemplate = (label: string): RegExp | null => {
-  if (!/\d/.test(label)) return null;
+  if (!/\d/.test(label) || !/\p{L}/u.test(label)) return null;
   const body = label.split(/(\d+)/).map((part) =>
     /^\d+$/.test(part) ? '\\{[A-Za-z][A-Za-z0-9_]*\\}' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
   return new RegExp(body);
@@ -65,6 +67,9 @@ const filledTemplate = (label: string): RegExp | null => {
 /** The first source file that shows this label, or null when the app never shows it. */
 export const shownIn = (label: string): string | null => {
   const wanted = flatten(label);
+  // A label with no letter is never an interface sentence: digits alone ("5 7", "12") occur in ordinary code,
+  // such as an icon path, and would match by accident whether read directly or as placeholders.
+  if (!/\p{L}/u.test(wanted)) return null;
   const direct = SOURCES.find((source) => flatten(source.text).includes(wanted))?.path;
   if (direct !== undefined) return direct;
   const pattern = filledTemplate(wanted);
@@ -1070,6 +1075,16 @@ describe('the quote check, attacked', () => {
     // strictness and names the new home.
     expect(shownIn('Download stays blocked until each citation is confirmed against a passage from the identified judgment.'))
       .toBe('packages/core/src/i18n-areas/citations.ts');
+  });
+
+  it('reads a filled placeholder only when the label has a word beside its digits', () => {
+    // Decision: a filled example is a sentence the app builds. A label of digits alone has no sentence to match,
+    // so "5 7" must not be read as two placeholders and match ordinary code.
+    expect(shownIn('Page 3 had no readable text. Type or paste it.')).toBe(
+      'packages/core/src/i18n-areas/annexures.ts',
+    );
+    expect(shownIn('5 7')).toBeNull();
+    expect(shownIn('12')).toBeNull();
   });
 
   it('holds the example budget, so no page can excuse its way out', () => {
