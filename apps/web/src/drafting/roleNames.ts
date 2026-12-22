@@ -8,8 +8,9 @@
 // unless the map hides it already. Each added entry keeps the exact spelling found in the text, so unmask restores
 // the text as it was typed.
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { compareForm } from '@arzi/core/masking';
 import { PUBLIC_PLACES } from '@arzi/core/publicBodies';
-import { LEGAL_OR_INSTITUTION_WORDS } from './docAnswerNames';
+import { LEGAL_OR_INSTITUTION_WORDS, isLegalOrInstitutionRun, isPlaceOrPaperRun } from './docAnswerNames';
 
 // A person-role word, a court or forum word. Matched in any letter case as a whole word; the word itself is never
 // part of the name that follows it.
@@ -62,7 +63,8 @@ const isNameWord = (word: string): boolean => {
     && !LEGAL_OR_INSTITUTION_WORDS.has(key) && !PUBLIC_PLACES.has(key);
 };
 
-interface RoleName { name: string; words: string[] }
+interface RoleWord { word: string; start: number; end: number }
+interface RoleName { name: string; words: string[]; wordSpans: RoleWord[] }
 
 // The name words that follow one role match at `at`: one to four capitalised words, stopping at punctuation, at a
 // line end, at an ordinary word and at a legal, organisation, place or role word. A leading "No. 2" and a leading
@@ -87,6 +89,7 @@ const nameAfter = (text: string, at: number): RoleName | null => {
     pos += match[0].length + spaces[0].length;
   }
   const words: string[] = [];
+  const wordSpans: RoleWord[] = [];
   let start = -1;
   let end = -1;
   while (words.length < 4 && pos < text.length) {
@@ -96,6 +99,7 @@ const nameAfter = (text: string, at: number): RoleName | null => {
     if (!isNameWord(word)) break;
     if (start === -1) start = pos;
     words.push(word);
+    wordSpans.push({ word, start: pos, end: pos + word.length });
     pos += word.length;
     end = pos;
     const spaces = SPACE_RUN.exec(text.slice(pos));
@@ -105,7 +109,11 @@ const nameAfter = (text: string, at: number): RoleName | null => {
     pos += spaces[0].length;
   }
   if (words.length === 0 || start === -1) return null;
-  return { name: text.slice(start, end), words };
+  const name = text.slice(start, end);
+  // A court, forum or statute phrase after a role word ("Judge CBI", "Judge Fast Track Court", "Magistrate First
+  // Class") names no person and stays as typed.
+  if (isLegalOrInstitutionRun(name) || isPlaceOrPaperRun(name)) return null;
+  return { name, words, wordSpans };
 };
 
 // A role word with word edges either side, in any letter case.
@@ -113,17 +121,38 @@ const ROLE_ALTERNATION = [...ROLE_WORDS].sort((a, b) => b.length - a.length)
   .map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|');
 const ROLE_HERE = new RegExp(`(?<![\\p{L}\\p{M}])(?:${ROLE_ALTERNATION})(?![\\p{L}\\p{M}])`, 'giu');
 
-/** The names written right after a court, authority or person-role word in one text, as typed there. */
-export const roleNamesIn = (text: string): string[] => {
+const roleNameMatchesIn = (text: string): RoleName[] => {
   if (text === '') return [];
-  const found: string[] = [];
+  const found: RoleName[] = [];
   for (const match of text.matchAll(new RegExp(ROLE_HERE.source, ROLE_HERE.flags))) {
     const at = (match.index ?? 0) + match[0].length;
     const after = nameAfter(text, at);
-    if (after === null) continue;
-    if (!found.includes(after.name)) found.push(after.name);
+    if (after !== null) found.push(after);
   }
   return found;
+};
+
+/** The names written right after a court, authority or person-role word in one text, as typed there. */
+export const roleNamesIn = (text: string): string[] => {
+  const found: string[] = [];
+  for (const { name } of roleNameMatchesIn(text)) if (!found.includes(name)) found.push(name);
+  return found;
+};
+
+// The words of every hidden entry the map holds. A word already hidden as part of an entry's phrase must not
+// stand inside an added phrase: a longer added phrase laid first would otherwise take part of the entry's span
+// and leave the rest as typed. Such a word is left to the map and the other words of the run are added apart.
+const hiddenWordKeys = (map: MaskMap): Set<string> => {
+  const keys = new Set<string>();
+  for (const entry of map.entries) {
+    if (entry.hidden !== true) continue;
+    for (const word of entry.original.split(/\s+/u)) {
+      const trimmed = word.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, '');
+      const key = compareForm(trimmed);
+      if (key !== '') keys.add(key);
+    }
+  }
+  return keys;
 };
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -153,19 +182,35 @@ export const withRoleNamesHidden = (map: MaskMap, texts: readonly string[]): Mas
     held.add(entry.original.normalize('NFC').replace(/\s+/gu, ' ').trim().toLowerCase());
   }
   const exact = new Set(map.entries.map((entry) => entry.original));
+  const hiddenKeys = hiddenWordKeys(map);
   const added: MaskEntry[] = [];
   for (const text of texts) {
-    for (const name of roleNamesIn(text)) {
-      const words = name.split(' ').filter((word) => word !== '');
-      if (words.length === 0) continue;
-      const key = name.normalize('NFC').replace(/\s+/gu, ' ').trim().toLowerCase();
-      if (held.has(key)) continue;
-      held.add(key);
-      for (const spelling of spellingsIn(text, words)) {
-        if (exact.has(spelling)) continue;
-        exact.add(spelling);
-        next += 1;
-        added.push({ original: spelling, token: `[[PARTY_${String(next)}]]`, hidden: true });
+    for (const roleName of roleNameMatchesIn(text)) {
+      const blocks: { words: string[]; phrase: string }[] = [];
+      let block: RoleWord[] = [];
+      const flush = (): void => {
+        if (block.length === 0) return;
+        const first = block[0] as RoleWord;
+        const lastOne = block[block.length - 1] as RoleWord;
+        blocks.push({ words: block.map((item) => item.word), phrase: text.slice(first.start, lastOne.end) });
+        block = [];
+      };
+      for (const span of roleName.wordSpans) {
+        if (hiddenKeys.has(compareForm(span.word))) flush();
+        else block.push(span);
+      }
+      flush();
+      for (const { words, phrase } of blocks) {
+        if (words.length === 0 || phrase === '') continue;
+        const key = phrase.normalize('NFC').replace(/\s+/gu, ' ').trim().toLowerCase();
+        if (held.has(key)) continue;
+        held.add(key);
+        for (const spelling of spellingsIn(text, words)) {
+          if (exact.has(spelling)) continue;
+          exact.add(spelling);
+          next += 1;
+          added.push({ original: spelling, token: `[[PARTY_${String(next)}]]`, hidden: true });
+        }
       }
     }
   }
