@@ -188,17 +188,29 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     onSignOut();
   }, [onSignOut]);
 
+  // Each overview read has a sequence number; an answer older than the newest applied one is ignored, so two
+  // Refreshes answered out of order always leave the newer answer on screen.
+  const loadSeq = useRef(0);
+  const loadAppliedSeq = useRef(0);
+
   const load = useCallback(async (clearPending = false): Promise<AdminOverviewResponse | null> => {
+    loadSeq.current += 1;
+    const seq = loadSeq.current;
+    // Captured when the Refresh is sent: only ids kept before this moment are dropped when its answer is applied.
+    const pendingMark = clearPending ? pending.mark() : null;
     setLoading(true);
     setLoadError(null);
     const answer = await client.overview();
     if (goneRef.current) return null;
+    if (seq <= loadAppliedSeq.current) return null;
+    loadAppliedSeq.current = seq;
     if (answer.ok) {
       // Decision (SG3, SFR-opus N2): only an explicit Refresh drops kept ids, after the overview has been read.
       // Only Refresh also bumps reloadSeq, so a reload after a change (or a refusal's re-read) never wipes a
-      // failure box and its Retry.
-      if (clearPending) {
-        pending.settleAll();
+      // failure box and its Retry. A Refresh clears only the ids kept before it was sent: an id kept while it was
+      // on its way is newer than the Refresh and stays.
+      if (pendingMark !== null) {
+        pending.settleBefore(pendingMark);
         setReloadSeq((n) => n + 1);
       }
       setOverview(answer.value);
