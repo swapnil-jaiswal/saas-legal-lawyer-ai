@@ -274,6 +274,22 @@ const foldsApart = (text: string): boolean => {
   for (const char of text) if (REGEX_FOLD_DIFFERS.has(char.codePointAt(0) as number)) return true;
   return false;
 };
+// A regex match is resolved to its entry by this key. The regex flags "iu" fold the listed code points with a plain
+// letter that toLowerCase() leaves apart (the final sigma with a plain sigma, the long s with a plain s), so the
+// masked spelling is resolved the same way and is replaced instead of being left readable.
+const FOLD_ENTRIES: [string, string][] = [];
+for (const cp of REGEX_FOLD_DIFFERS) {
+  const char = String.fromCodePoint(cp);
+  const folded = char.toUpperCase().toLowerCase();
+  if (Array.from(folded).length === 1 && folded !== char
+    && new RegExp(`^${escapeRegExp(char)}$`, 'iu').test(folded)) FOLD_ENTRIES.push([char, folded]);
+}
+const FOLD_TO: ReadonlyMap<string, string> = new Map(FOLD_ENTRIES);
+const foldedKeyOf = (text: string): string => {
+  let out = '';
+  for (const char of keyOf(text)) out += FOLD_TO.get(char) ?? char;
+  return out;
+};
 // Superscript, circled and other numeric forms outside the decimal digits: a numeric needle drops them while the
 // squeezed text keeps them.
 const OTHER_NUMBER = /\p{No}/u;
@@ -356,6 +372,7 @@ interface Matcher {
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
+  byFold: Map<string, string>;       // a key with the regex "iu" folds applied, to the key of its entry
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -531,7 +548,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
+  const byFold = new Map<string, string>();
+  for (const { key } of patterns) {
+    const folded = foldedKeyOf(key);
+    if (!byFold.has(folded)) byFold.set(folded, key);
+  }
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, byFold };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -546,10 +568,20 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail };
   const direct = matcher.byKey.get(whole);
   if (direct !== undefined) return { token: direct, key: whole, body, tail };
+  const foldedWhole = matcher.byFold.get(foldedKeyOf(body));
+  if (foldedWhole !== undefined) {
+    const token = matcher.byKey.get(foldedWhole);
+    if (token !== undefined) return { token, key: foldedWhole, body, tail };
+  }
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
-    const key = keyOf(body.slice(0, cut));
+    const part = body.slice(0, cut);
+    const key = keyOf(part);
     const token = matcher.byKey.get(key);
-    if (token !== undefined) return { token, key, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+    if (token !== undefined) return { token, key, body: part, tail: body.slice(cut) + tail };
+    const folded = matcher.byFold.get(foldedKeyOf(part));
+    if (folded === undefined) continue;
+    const foldedToken = matcher.byKey.get(folded);
+    if (foldedToken !== undefined) return { token: foldedToken, key: folded, body: part, tail: body.slice(cut) + tail };
   }
   return null;
 };
