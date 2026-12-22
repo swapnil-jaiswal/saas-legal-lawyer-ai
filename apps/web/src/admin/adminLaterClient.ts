@@ -7,7 +7,7 @@ import { ADMIN_PREFIX } from '@arzi/core/apiAdmin';
 import type {
   AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminPauseAllRequest,
   AdminPauseAllResponse, AdminRefusalsRequest, AdminRefusalsResponse, AdminSetNoteRequest, AdminSetNoteResponse,
-  AdminSetOverrideRequest, AdminSetOverrideResponse,
+  AdminSetOverrideRequest, AdminSetOverrideResponse, PapersSwitch,
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import {
@@ -114,6 +114,12 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     (isRequestState(v) ? { ok: true, value: v } : { ok: false });
   const parseResetCount = (v: unknown): Parsed<number> =>
     (isResetCount(v) ? { ok: true, value: v } : { ok: false });
+  // The reference papers switch: exactly { on: boolean } (apiAdminLater.ts, PapersSwitch).
+  const parsePapersSwitch = (v: unknown): Parsed<PapersSwitch> => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return { ok: false };
+    const on = (v as { on?: unknown }).on;
+    return typeof on === 'boolean' ? { ok: true, value: { on } } : { ok: false };
+  };
   const callCaps = async <P extends AdminCapsPath>(
     path: P, body: AdminCapsRequests[P], parse: (raw: unknown) => AdminCapsResponses[P] | null,
   ): Promise<AdminCall<AdminCapsResponses[P]>> => {
@@ -149,6 +155,15 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     moreRequests: () => callCaps('more-requests', {}, parseMoreRequestsResponse),
     closeRequest: (req) => callCaps('close-request', req, (raw) => parseActResponse(raw, parseRequestState)),
     resetCounter: (req) => callCaps('reset-counter', req, (raw) => parseActResponse(raw, parseResetCount)),
+    // Reference papers (part S): a 404 is gone without onGone, so a relay without the path never ends the admin's
+    // session; an answer whose before or after is not { on: boolean } is 503 upstream_error, as for the caps paths.
+    setPapers: async (req) => {
+      const answer = await call<unknown>('set-reference-papers', req, false);
+      if (!answer.ok) return answer;
+      const value = parseActResponse(answer.value, parsePapersSwitch);
+      if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+      return { ok: true, value };
+    },
   };
   return built;
 };
