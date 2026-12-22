@@ -343,16 +343,29 @@ interface RightScan {
   markerEndToStart: Map<number, number>
 }
 
-/** Steps the quotation index takes over citation markers and quotation spans. A test reads it to catch a rescan
- *  without depending on the clock; it never changes a result and costs one addition per step. */
+/** Steps the quotation index takes over citation markers, quotation spans and every loop on its paths. A test reads
+ *  it to catch a rescan without depending on the clock; it never changes a result and costs one addition per step. */
 export const quotationIndexVisits = {
   markers: 0,
   spans: 0,
+  steps: 0,
   reset(): void {
     quotationIndexVisits.markers = 0;
     quotationIndexVisits.spans = 0;
+    quotationIndexVisits.steps = 0;
   },
 };
+
+/** Wraps a list so that reading one of its elements counts a step. A rescan hidden in an array method such as
+ *  findIndex then counts the steps it takes, and the list itself is unchanged. */
+const countedSteps = <T>(items: T[]): T[] => new Proxy(items, {
+  get(target, key, receiver) {
+    if (typeof key === 'string' && key.length > 0 && key.charCodeAt(0) >= 48 && key.charCodeAt(0) <= 57) {
+      quotationIndexVisits.steps += 1;
+    }
+    return Reflect.get(target, key, receiver);
+  },
+});
 
 /** One pass from right to left: the next sentence stop, the next citation marker and the next closing mark of
  *  every family, plus the kind of every mark (apostrophe, year, opening, closing) settled once. */
@@ -445,7 +458,8 @@ const scanRightToLeft = (text: string): RightScan => {
       nextClose[kind]![i] = lastClose[kind] as number
     }
   }
-  return { roles, nextClose, nextMarker, nextStop, markerStarts, markerSources, markerEndToStart }
+  return { roles, nextClose, nextMarker, nextStop, markerStarts: countedSteps(markerStarts), markerSources,
+    markerEndToStart }
 }
 
 const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
@@ -453,6 +467,7 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
   const n = text.length
   let i = 0
   while (i < n) {
+    quotationIndexVisits.steps += 1
     const role = scan.roles[i]
     if (role === ROLE_OPENER) {
       const kind = openerKindOf(text.charAt(i)) as QuoteKind
@@ -544,6 +559,7 @@ const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monoto
   const contentEnd = span.unclosed === true ? span.end : span.end - 1
   if (!(span.start < i && i < contentEnd)) return null
   for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
+    quotationIndexVisits.steps += 1
     const other = spans[earlier] as DraftQuotation
     if (other.start >= i) continue
     if (other.end < i) break
@@ -611,7 +627,8 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   // the next citation marker. The quotation spans are then read in one left-to-right pass; a sentence stop is read
   // against them, so a stop inside a quotation that goes on is never taken for the end of the sentence around it.
   const scan = scanRightToLeft(text)
-  const spans = draftQuotations(text, scan)
+  const rawSpans = draftQuotations(text, scan)
+  const spans = countedSteps(rawSpans)
   const monotonic = spans.every((span, at) => at === 0 || span.end >= (spans[at - 1] as DraftQuotation).end)
   const stops: number[] = []
   // When span ends are not ordered, the widest span opened before each stop is kept in one sweep instead of
@@ -619,10 +636,12 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   let spanCursor = 0
   let widest: DraftQuotation | null = null
   for (let i = 0; i < text.length; i += 1) {
+    quotationIndexVisits.steps += 1
     if (!monotonic) {
       while (spanCursor < spans.length && (spans[spanCursor] as DraftQuotation).start < i) {
         const span = spans[spanCursor] as DraftQuotation
         quotationIndexVisits.spans += 1
+        quotationIndexVisits.steps += 1
         if (widest === null || span.end > widest.end) widest = span
         spanCursor += 1
       }
@@ -638,8 +657,10 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   let markerCursor = 0
   for (const span of spans) {
     quotationIndexVisits.spans += 1
+    quotationIndexVisits.steps += 1
     while (markerCursor < markerStarts.length && (markerStarts[markerCursor] as number) < span.end) {
       quotationIndexVisits.markers += 1
+      quotationIndexVisits.steps += 1
       markerCursor += 1
     }
     const nextMarker = markerStarts[markerCursor]
@@ -668,7 +689,7 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
     const next = firstStopFrom(stops, position)
     return { from: previous + 1, to: next < 0 ? text.length : next + 1 }
   }
-  return { spans, sentenceFor }
+  return { spans: rawSpans, sentenceFor }
 }
 
 // What each sentence, candidate list and loose-quotation table is for one paragraph is read once: every citation of
