@@ -1,6 +1,7 @@
-// A year right after a month is a four-digit year or a two-digit year marked with an apostrophe. A bare two-digit
-// number after a month is a count: "15 March, 12% of the work", "15 March 12-worker shifts", "15 March, 12/15 of
-// the site" and "15 March, 12, 15 workers" are a date with no year, not the year 2012.
+// A year right after a month is a four-digit year, or a two-digit year that ends a clause: "15 March,99",
+// "15 March, 12" and "13 October 31." are years. A bare two-digit number that goes straight on into a unit, a noun
+// or a list is a count: "15 March, 12% of the work", "15 March 12-worker shifts", "15 March, 12.5 lakh",
+// "15 March, 12/15 of the site" and "15 March, 12, 15 workers" leave the date with no year.
 import { describe, expect, it } from 'vitest';
 import { enforceGrounding, statedDates } from './grounding';
 import type { SectionOutput } from './matter';
@@ -27,6 +28,7 @@ describe('enforceGrounding: a bare two-digit number after a date is not a year',
     'On 15 March 12-worker shifts began.',
     'On 15 March, 12/15 of the site was cleared.',
     'On 15 March, 12, 15 workers were present.',
+    'By 15 March, 12.5 lakh workers were engaged.',
     'In March, 12% of the site was cleared.',
   ])('reads no year in "%s"', (text) => {
     expect(draft('The order is dated 15 March 2030.', text).dropped).toEqual([]);
@@ -49,23 +51,36 @@ describe('enforceGrounding: a bare two-digit number after a date is not a year',
     }
   });
 
-  it('reads a two-digit year after the month only when it is marked with an apostrophe', () => {
-    // Decision (review of bug 48): a two-digit year carries an apostrophe ('12); a bare two-digit number after a
-    // month is a count, even where a sentence ends.
+  it('reads a two-digit year after the month with or without an apostrophe', () => {
     const fact2012 = 'The order is dated 15 March 2012.';
     expect(statedDates('It was passed on 15 March, 12.'))
-      .toEqual([{ date: { day: 15, month: 3, year: null }, written: '15 March' }]);
-    for (const year of ["'12", '’12']) {
+      .toEqual([{ date: { day: 15, month: 3, year: 2012 }, written: '15 March, 12' }]);
+    for (const year of ['12', "'12", '’12']) {
       for (const text of [`It was passed on 15 March ${year}.`, `It was passed on 15 March,${year}.`]) {
         expect({ text, kept: draft(fact2012, text).dropped }).toEqual({ text, kept: [] });
         expect({ text, refused: draft('The order is dated 15 March 2030.', text).dropped })
           .toEqual({ text, refused: UNSUPPORTED });
       }
+    }
+    for (const year of ["'12", '’12']) {
       const monthYear = `In March ${year} the work began.`;
       expect({ text: monthYear, kept: draft('The order is dated March 2012.', monthYear).dropped })
         .toEqual({ text: monthYear, kept: [] });
       expect({ text: monthYear, refused: draft('The order is dated March 2030.', monthYear).dropped })
         .toEqual({ text: monthYear, refused: UNSUPPORTED });
+    }
+  });
+
+  it('refuses a bare two-digit year that differs from the fact', () => {
+    const CASES: { fact: string; text: string }[] = [
+      { fact: 'The order is dated 15 March 1998.', text: 'It was passed on 15 March,99.' },
+      { fact: 'The order is dated 15 March 2030.', text: 'It was passed on 15 March, 12.' },
+      { fact: 'The order is dated 13 October 2030.', text: 'It was passed on 13 October 31.' },
+      { fact: 'The order is dated 15 March 2030.', text: 'आदेश १५ मार्च ९९ को पारित हुआ।' },
+    ];
+    for (const { fact, text } of CASES) {
+      expect({ fact, text, dropped: draft(fact, text).dropped })
+        .toEqual({ fact, text, dropped: UNSUPPORTED });
     }
   });
 });

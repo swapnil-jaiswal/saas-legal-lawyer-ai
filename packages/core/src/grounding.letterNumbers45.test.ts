@@ -53,13 +53,35 @@ describe('enforceGrounding: a reference number held by a cited fact is not a dat
   });
 });
 
+const UNSUPPORTED = [{ paragraphId: 'p1', reason: 'unsupported_date' }];
+
 describe('enforceGrounding: a year range after a complete date', () => {
   it('reads the date and keeps the year range with it', () => {
     const text = 'The lease runs from 01.01.2023-2024.';
     expect(statedDates(text)).toEqual([{ date: { day: 1, month: 1, year: 2023 }, written: '01.01.2023-2024' }]);
-    expect(enforceGrounding(out(text), ctx(new Map([['f1', 'The lease runs from 01.01.2023.']]))).dropped).toEqual([]);
+    expect(enforceGrounding(out(text), ctx(new Map([['f1', 'The lease runs from 01.01.2023-2024.']]))).dropped)
+      .toEqual([]);
+    expect(enforceGrounding(out(text), ctx(new Map([['f1', 'The lease runs from 01.01.2023.']]))).dropped)
+      .toEqual(UNSUPPORTED);
     expect(enforceGrounding(out(text), ctx(new Map([['f1', 'The lease runs from 01.01.2025.']]))).dropped)
-      .toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }]);
+      .toEqual(UNSUPPORTED);
+  });
+
+  it('checks the end of a year range written after a space, after "to" or after a named month', () => {
+    const CASES: { form: string; fact: string; paragraph: string; held: string }[] = [
+      { form: 'a space before the range', fact: 'The period 12.03.2030 2030-31 is noted.',
+        paragraph: 'The period 12.03.2030 2029-30 is noted.', held: 'The period 12.03.2030 2030-31 is noted.' },
+      { form: '"to" before the range', fact: 'The period 1.4.2030 to 2030-31 is noted.',
+        paragraph: 'The period 1.4.2030 to 2031-32 is noted.', held: 'The period 1.4.2030 to 2030-31 is noted.' },
+      { form: 'a named month and a range', fact: 'The lease runs from 15 March 2031.',
+        paragraph: 'The lease runs from 15 March 2031-2032.', held: 'The lease runs from 15 March 2031-2032.' },
+    ];
+    for (const { form, fact, paragraph, held } of CASES) {
+      expect({ form, refused: enforceGrounding(out(paragraph), ctx(new Map([['f1', fact]]))).dropped })
+        .toEqual({ form, refused: UNSUPPORTED });
+      expect({ form, kept: enforceGrounding(out(held), ctx(new Map([['f1', held]]))).dropped })
+        .toEqual({ form, kept: [] });
+    }
   });
 
   it('reads a named month date followed by a year range', () => {
