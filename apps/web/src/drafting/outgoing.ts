@@ -4,7 +4,6 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { DOC_KEY_PATTERN } from '@arzi/core/doctype';
 import { findUnmasked, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
-import { addPrivateNumbers } from '@arzi/core/privateNumbers';
 import type { BuildOutgoing, OutgoingBody } from '../contract';
 
 /**
@@ -198,11 +197,9 @@ export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
   }
 
   // Mask before serialising, never after: the guard must see exactly the bytes
-  // that would be sent, and it must see them only once. The added pass for long
-  // private numbers runs over the masked text and adds its tokens to the same map.
+  // that would be sent, and it must see them only once.
   const masked = maskDeep(raw, map);
-  const numbered = CARRIES_FREE_TEXT[kind as keyof OutgoingBodies] ? addPrivateNumbers(masked, map) : masked;
-  const json = JSON.stringify(numbered);
+  const json = JSON.stringify(masked);
   if (typeof json !== 'string') return badRequest();
 
   if (findUnmasked(json, map).length > 0) return refusedUnmasked();
