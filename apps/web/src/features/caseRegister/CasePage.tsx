@@ -18,7 +18,8 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
   const [refused, setRefused] = useState(false);
   const waiting = useRef(new Set<string>());
   const record = state.record;
-  const caseRecord: CaseRecord | null = record !== null && record !== 'missing' ? record : null;
+  // A deleted case is an empty marker: no paper, title or purpose box is drawn for it, so nothing can be typed into it.
+  const caseRecord: CaseRecord | null = record !== null && record !== 'missing' && !record.deleted ? record : null;
   const rows = useMemo<PaperRow[]>(
     () => (caseRecord === null ? [] : paperRows(caseRecord, state.papers)),
     [caseRecord, state.papers],
@@ -34,13 +35,24 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
       .finally(() => { waiting.current.delete(key); });
   };
   const stamp = (): CaseStamp => ({ at: now(), device: deviceId, newId });
-  const titleOf = (draftId: string): string => rows.find((row) => row.draftId === draftId)?.title ?? '';
+  const rowOf = (draftId: string): PaperRow | undefined => rows.find((row) => row.draftId === draftId);
+  const titleOf = (draftId: string): string => rowOf(draftId)?.title ?? '';
 
+  // A paper with no row in the record would vanish once taken out, so its row is added first, with its present
+  // purpose. If the record refuses that, the paper stays where it is.
   const writeState = (draftId: string, next: CasePaperState['state']): void => {
     const paper = state.papers.find((item) => item.meta.id === draftId);
     if (paper === undefined) return;
     const current = paperStateOf(paper.body) ?? NO_STATE;
-    press(`link:${draftId}`, () => onWritePaperState(draftId, { ...current, state: next }));
+    const held = caseRecord !== null && caseRecord.papers.some((one) => one.draftId === draftId);
+    press(`link:${draftId}`, async () => {
+      if (next === 'taken_out' && !held) {
+        const purpose = rowOf(draftId)?.purpose ?? '';
+        const added = await state.change((rec) => setPurpose(rec, draftId, titleOf(draftId), purpose, stamp()));
+        if (!added) return false;
+      }
+      return onWritePaperState(draftId, { ...current, state: next });
+    });
   };
 
   return (

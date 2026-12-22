@@ -1,6 +1,6 @@
 // C7: the case page with the real paper list. A refused take out or save leaves the button working again, the
 // not-saved line shows and a press that is still waiting for its answer does nothing when pressed again.
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { PaperRow } from '@arzi/core/casePapers';
 import type { CaseItemLink, CasePaperState, CaseRecord } from '@arzi/core/caseTypes';
@@ -62,7 +62,7 @@ it('after a refused take out the button works again and the not-saved line shows
   expect(await screen.findByText(NOT_SAVED)).toBeVisible();
   await pause(PAST_GAP);
   fireEvent.click(screen.getByRole('button', { name: 'Take out of this case' }));
-  expect(onWritePaperState).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(onWritePaperState).toHaveBeenCalledTimes(2));
   expect(onWritePaperState).toHaveBeenLastCalledWith('d1', { version: 1, state: 'taken_out', links: [LINK] });
 });
 
@@ -104,5 +104,5 @@ it('a press still waiting for a slow answer does nothing when pressed again', as
   expect(await screen.findByText(NOT_SAVED)).toBeVisible();
   await pause(PAST_GAP);
   fireEvent.click(screen.getByRole('button', { name: 'Take out of this case' }));
-  expect(onWritePaperState).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(onWritePaperState).toHaveBeenCalledTimes(2));
 });

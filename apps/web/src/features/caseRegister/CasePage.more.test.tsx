@@ -1,6 +1,6 @@
 // C7: the case page keeps typed words through a refused save and a re-render, reports them to the guard, hands each
 // press to the store once, and says so when a change is refused.
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { PaperRow } from '@arzi/core/casePapers';
 import type { CaseItemLink, CasePaperState, CaseRecord } from '@arzi/core/caseTypes';
@@ -38,6 +38,9 @@ const LINKED_PAPER: DraftRecord = { schemaVersion: 1, meta: { id: 'd1' } as Draf
   body: { caseRegister: { version: 1, state: 'in', links: [LINK] } satisfies CasePaperState } };
 const CASE = { schemaVersion: 1, id: 'c1', name: { value: 'Invented case', at: '2031-01-01T00:00:00.000Z', device: 'dev-a' },
   people: [], entries: [], papers: [], deleted: false } as unknown as CaseRecord;
+// The case once the paper's row is in it, as the store holds it after a take out.
+const HELD_CASE = { ...CASE, papers: [{ draftId: 'd1', title: { value: 'Invented petition', at: '2031-02-01T00:00:00.000Z', device: 'dev-a' },
+  purpose: null, filed: [] }] } as unknown as CaseRecord;
 const NEXT = { marker: 'next' } as unknown as CaseRecord;
 const STAMP = { at: '2031-03-01T10:00:00.000Z', device: 'dev-a', newId: expect.any(Function) };
 
@@ -104,28 +107,32 @@ it('says so in Hindi when a refused take out leaves the paper where it was', asy
   expect(onWritePaperState).toHaveBeenCalledTimes(1);
 });
 
-it('takes a paper out with its item links kept, and puts it back with the same links', () => {
+it('takes a paper out with its item links kept, and puts it back with the same links', async () => {
   const { rerender } = render(<CasePage {...props(stateOf([LINKED_PAPER]))} />);
   fireEvent.click(screen.getByRole('button', { name: 'Take out of this case' }));
+  await waitFor(() => expect(onWritePaperState).toHaveBeenCalledTimes(1));
   expect(onWritePaperState).toHaveBeenCalledWith('d1', { version: 1, state: 'taken_out', links: [LINK] });
   mocks.paperRows.mockReturnValue([TAKEN_ROW]);
-  rerender(<CasePage {...props(stateOf([{ ...LINKED_PAPER, body: { caseRegister: { version: 1, state: 'taken_out', links: [LINK] } } }]))} />);
+  rerender(<CasePage {...props(stateOf([{ ...LINKED_PAPER, body: { caseRegister: { version: 1, state: 'taken_out', links: [LINK] } } }], { record: HELD_CASE }))} />);
   fireEvent.click(screen.getByRole('button', { name: 'Put back into this case' }));
-  expect(onWritePaperState).toHaveBeenLastCalledWith('d1', { version: 1, state: 'taken_out', links: [LINK] });
+  expect(onWritePaperState).toHaveBeenCalledTimes(2);
+  expect(onWritePaperState).toHaveBeenLastCalledWith('d1', { version: 1, state: 'in', links: [LINK] });
 });
 
-it('starts a paper that has no register state from an empty one', () => {
+it('starts a paper that has no register state from an empty one', async () => {
   render(<CasePage {...props(stateOf([PAPER]))} />);
   fireEvent.click(screen.getByRole('button', { name: 'Take out of this case' }));
+  await waitFor(() => expect(onWritePaperState).toHaveBeenCalledTimes(1));
   expect(onWritePaperState).toHaveBeenCalledWith('d1', { version: 1, state: 'taken_out', links: [] });
 });
 
-it('hands one press of take out to the store, not two', () => {
+it('hands one press of take out to the store, not two', async () => {
   render(<CasePage {...props(stateOf([LINKED_PAPER]))} />);
   const take = screen.getByRole('button', { name: 'Take out of this case' });
   fireEvent.click(take);
   fireEvent.click(take);
-  expect(onWritePaperState).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onWritePaperState).toHaveBeenCalledTimes(1));
+  expect(change).toHaveBeenCalledTimes(1);
 });
 
 it('marks a paper filed through the store and opens a paper by its draft id', () => {
