@@ -46,7 +46,7 @@ import type { IsoDate, IsoDateTime } from './types'
 import { legacyNormalizeCitation, normalizeCitation, stripUnlisted } from './citations'
 import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
 import { contextText, sha256Hex } from './checks'
-import { sentenceEndsAt } from './sentences'
+import { sentenceSpanForMarker } from './sentences'
 
 export const SELF_CHECK_SOURCES = ['book', 'website', 'certified_copy'] as const
 export type SelfCheckSource = (typeof SELF_CHECK_SOURCES)[number]
@@ -227,21 +227,7 @@ export const plainCitationOccurrences = (paragraphs: readonly { id: string; text
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 
-// The first character of the sentence holding `at`, or 0.
-const sentenceStartAt = (text: string, at: number): number => {
-  for (let i = at - 1; i >= 0; i -= 1) {
-    if (sentenceEndsAt(text, i)) return i + 1
-  }
-  return 0
-}
-
-// The character just after the first stop at or after `from`, or the end of the text.
-const sentenceEndAt = (text: string, from: number): number => {
-  for (let i = from; i < text.length; i += 1) {
-    if (sentenceEndsAt(text, i)) return i + 1
-  }
-  return text.length
-}
+// The sentence span comes from the one rule in sentences.ts, shared with the propositionFor path.
 
 // A marker is not a word of the sentence, well formed or not.
 const ANY_MARKER = /\{\{\s*cite\s*:[^{}]*\}\}/gi
@@ -266,8 +252,10 @@ export const selfCheckProposition = (paragraphText: string, start: number, end: 
   // A position past the last character still belongs to the last sentence, so an offset beyond the text is read as
   // the sentence that ends there rather than as nothing.
   const probe = Math.min(at, text.length - 1)
-  const sentence = text.slice(sentenceStartAt(text, probe), at)
-    + text.slice(stop, sentenceEndAt(text, Math.max(probe, stop)))
+  const { from, to } = sentenceSpanForMarker(text, probe, Math.min(stop, text.length))
+  const cutStart = Math.max(from, Math.min(at, to))
+  const cutEnd = Math.max(cutStart, Math.min(stop, to))
+  const sentence = text.slice(from, cutStart) + text.slice(cutEnd, to)
   return tidyProposition(sentence.replace(ANY_MARKER, ''))
 }
 

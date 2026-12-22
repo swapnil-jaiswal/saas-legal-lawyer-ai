@@ -1,4 +1,4 @@
-import { sentenceEndsAt } from './sentences'
+import { sentenceBoundaries, sentenceSpanForMarker as sharedSentenceSpanForMarker } from './sentences'
 
 // Word-for-word comparison of a quotation in a draft with the text fetched from the judgment.
 // Pure: no I/O, no clock. Every result is computed from the two strings passed in.
@@ -88,16 +88,9 @@ interface QuoteIndex {
 }
 
 function indexQuotations(text: string): QuoteIndex {
-  const sentenceStarts = [0]
-  const stops: number[] = []
+  const { stops, starts: sentenceStarts } = sentenceBoundaries(text)
   const markerStarts: number[] = []
   const markerEnds: number[] = []
-  for (let i = 0; i < text.length; i += 1) {
-    if (sentenceEndsAt(text, i)) {
-      stops.push(i)
-      if (/\s/.test(text.charAt(i + 1))) sentenceStarts.push(i + 1)
-    }
-  }
   const marker = new RegExp(CITE_MARKER_SOURCE, 'g')
   for (let hit = marker.exec(text); hit !== null; hit = marker.exec(text)) {
     markerStarts.push(hit.index)
@@ -136,9 +129,6 @@ function firstAtOrAfter(sorted: number[], value: number): number {
   return low
 }
 
-/** A citation marker with the spaces in front of it, read at one position only. */
-const MARKER_AFTER = new RegExp('[ \\t]*' + CITE_MARKER_SOURCE, 'y')
-
 /** Only a space or a tab may stand between a sentence stop and a marker that belongs to that sentence. */
 const SPACE_OR_TAB = /[ \t]/
 
@@ -176,8 +166,11 @@ function markerAttribution(index: QuoteIndex, text: string, at: number): { sente
       pos = earlier
       continue
     }
-    if (before > 0 && sentenceEndsAt(text, before - 1)) {
-      return { sentence: sentenceOf(index, before - 1), anchor: before - 1 }
+    let probe = before - 1
+    while (probe > 0 && /["'”’»)\]}»›]/u.test(text.charAt(probe))) probe -= 1
+    const atStop = probe >= 0 ? lastAtOrBefore(index.stops, probe) : -1
+    if (probe >= 0 && atStop >= 0 && index.stops[atStop] === probe) {
+      return { sentence: sentenceOf(index, probe), anchor: probe }
     }
     return { sentence: sentenceOf(index, at), anchor: at }
   }
@@ -185,16 +178,6 @@ function markerAttribution(index: QuoteIndex, text: string, at: number): { sente
 
 /** Where the sentence ends: its first stop at or after `from` plus one, and any markers that follow it, since they
  * speak of that sentence. */
-function sentenceEndFrom(index: QuoteIndex, text: string, from: number): number {
-  const stop = firstAtOrAfter(index.stops, from)
-  let to = stop < index.stops.length ? (index.stops[stop] as number) + 1 : text.length
-  for (;;) {
-    MARKER_AFTER.lastIndex = to
-    const hit = MARKER_AFTER.exec(text)
-    if (hit === null || hit[0].length === 0) return to
-    to += hit[0].length
-  }
-}
 
 /**
  * The sentence a citation marker at `at` belongs to, as offsets into the original text. The proposition shown for a
@@ -202,11 +185,7 @@ function sentenceEndFrom(index: QuoteIndex, text: string, from: number): number 
  * sentence that holds it.
  */
 export function sentenceSpanForMarker(text: string, at: number): { from: number; to: number } {
-  const index = indexQuotations(text)
-  const position = Math.max(0, Math.min(at, text.length))
-  const { sentence, anchor } = markerAttribution(index, text, position)
-  const from = index.sentenceStarts[sentence] ?? 0
-  return { from, to: sentenceEndFrom(index, text, Math.max(anchor, from)) }
+  return sharedSentenceSpanForMarker(text, at)
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */

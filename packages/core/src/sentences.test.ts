@@ -7,14 +7,15 @@ import { lastSentence, sentenceEndsAt, splitSentences } from './sentences'
 
 const M = '{{cite:abc#p1}}'
 
+// Reporter names ("All.", "Del.") are kept only with a citation context and are tested separately below, together
+// with single lowercase letters ("p.") that must end a sentence.
 const SHORT_FORM_TOKENS = [
   'Ld.', 'Hon.', "Hon'ble.", 'Addl.', 'Distt.', 'Dist.', 'Dy.', 'Asstt.', 'Asst.', 'Sr.', 'Jr.', 'Adv.', 'Advs.',
   'No.', 'Nos.', 'S.', 'Ss.', 'Sec.', 'Secs.', 'Art.', 'Arts.', 'Cl.', 'O.', 'R.', 'r/w.', 'Vs.', 'vs.', 'v.',
   'viz.', 'i.e.', 'e.g.', 'Mr.', 'Mrs.', 'Ms.', 'Dr.', 'Smt.', 'Shri.', 'Sh.', 'Kum.', 'Govt.', 'Ltd.', 'Pvt.', 'Co.',
   'Corp.', 'Bros.', 'Inc.', 'Jt.', 'Spl.', 'Spl.Jdg.', 'Cr.', 'Crl.', 'Civ.', 'W.P.', 'S.L.P.', 'C.A.', 'Cr.A.',
-  'Cr.P.C.', 'C.P.C.', 'I.P.C.', 'B.N.S.', 'B.N.S.S.', 'Ex.', 'Exh.', 'p.', 'pp.', 'para.', 'paras.', 'Vol.', 'Ch.',
-  'cf.', 'Id.', 'ibid.', 'Supp.', 'A.I.R.', 'S.C.C.', 'S.C.R.', 'All.', 'Bom.', 'Cal.', 'Del.', 'Mad.', 'Raj.',
-  'M.P.', 'U.P.', 'H.P.', 'J.&K.', 'P.&H.',
+  'Cr.P.C.', 'C.P.C.', 'I.P.C.', 'B.N.S.', 'B.N.S.S.', 'Ex.', 'Exh.', 'P.', 'pp.', 'para.', 'paras.', 'Vol.', 'Ch.',
+  'cf.', 'Id.', 'ibid.', 'Supp.', 'A.I.R.', 'S.C.C.', 'S.C.R.', 'M.P.', 'U.P.', 'H.P.', 'J.&K.', 'P.&H.',
 ]
 
 const propOf = (text: string): string => propositionFor(text, text.indexOf(M))
@@ -36,7 +37,7 @@ describe('a quotation is not cut at a short form', () => {
     expect(selfOf(text)).toBe(`The Board of Quillmere ${form} in the order relied on and it stood.`)
   })
 
-  it.each(['Ld.', 'Hon.', 'Addl.', 'Distt.', 'Dy.', 'Asstt.', 'Sr.', 'Jr.', 'Adv.', 'No.', 'Sec.', 'Art.', 'Cl.',
+  it.each(['Ld.', 'Hon.', 'Addl.', 'Distt.', 'Dy.', 'Asstt.', 'Sr.', 'Jr.', 'Adv.', 'Sec.', 'Art.', 'Cl.',
     'vs.', 'v.', 'viz.', 'i.e.', 'e.g.', 'Mr.', 'Dr.', 'Smt.', 'Govt.', 'Ltd.', 'Pvt.', 'Co.', 'Inc.', 'Spl.Jdg.',
     'Cr.P.C.', 'B.N.S.', 'Exh.', 'pp.', 'para.', 'Vol.', 'cf.', 'ibid.', 'A.I.R.', 'S.C.C.', 'J.&K.'])(
     'is case-insensitive for %s', (form) => {
@@ -106,5 +107,116 @@ describe('lastSentence', () => {
   it('returns the last sentence, or nothing for empty text', () => {
     expect(lastSentence('First one here. Second one there.')).toBe('Second one there.')
     expect(lastSentence('')).toBe('')
+  })
+})
+
+describe('leading quote marks and & before a stop', () => {
+  // Decision (bug 28 review HIGH): the word read before a stop strips a leading quote, apostrophe or &, so
+  // 'Dr. Quill', 'A. K. Quill' and &Co. stay whole.
+  it.each([
+    [`It is not the case of 'Dr. Quill' that notice is required`, `It is not the case of 'Dr. Quill' that notice is required.`],
+    [`It is not the case of 'A. K. Quill' that notice is required`,
+      `It is not the case of 'A. K. Quill' that notice is required.`],
+    ['It is not shown that Quill &Co. Selk gave notice', 'It is not shown that Quill &Co. Selk gave notice.'],
+    [`It is not the case of \u2019Dr. Quill\u2019 that notice is required`,
+      `It is not the case of \u2019Dr. Quill\u2019 that notice is required.`],
+  ])('keeps %s whole', (sentence, expected) => {
+    const text = `Earlier words. ${sentence} ${M}. Next.`
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+})
+
+describe('ordinary words end a sentence', () => {
+  // Decision (bug 28 review HIGH/MEDIUM): case-insensitive short forms must not swallow ordinary prose; reporter
+  // names and single letters need context, and lower-case "no." ends a sentence.
+  it.each(['There was no reply at all.', 'There was no reply in all.', 'He did not give his id.',
+    'He did not sub.', 'It was not his pet.', 'He was not mad.', 'He was served or no.',
+    'The file was at p.', 'The file was to r.', 'The file was in s.', 'The file was on o.'])(
+    'ends at %s', (sentence) => {
+      const text = `${sentence} The claim stands ${M}.`
+      expect(propOf(text)).toBe('The claim stands.')
+      expect(selfOf(text)).toBe('The claim stands.')
+    })
+
+  it.each([
+    ['The report was (2020) 3 All. 45 and relied on', 'The report was (2020) 3 All. 45 and relied on.'],
+    ['The report was AIR 1990 Del. 12 and relied on', 'The report was AIR 1990 Del. 12 and relied on.'],
+    ['Id. at 4 was relied on', 'Id. at 4 was relied on.'],
+  ])('keeps a cited reporter form whole: %s', (sentence, expected) => {
+    const text = `Earlier words. ${sentence} ${M}. Next.`
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+})
+
+describe('a sentence start after a stop with or without a space', () => {
+  // Decision (bug 28 review MEDIUM): the same span rule serves propositionFor and selfCheckProposition; a danda
+  // starts the next sentence with or without whitespace, and closing quotes and brackets belong to the sentence
+  // before the start.
+  it('starts a new Hindi sentence at a danda with no space in both callers', () => {
+    const text = `नोटिस नहीं दिया।नोटिस ज़रूरी है ${M}।`
+    expect(propOf(text)).toBe('नोटिस ज़रूरी है।')
+    expect(selfOf(text)).toBe('नोटिस ज़रूरी है।')
+  })
+
+  it('starts after a closing bracket and danda in both callers', () => {
+    const text = `(…नहीं है।) अदालत ने माना ${M}।`
+    expect(propOf(text)).toBe('अदालत ने माना।')
+    expect(selfOf(text)).toBe('अदालत ने माना।')
+  })
+
+  it.each([
+    [`Earlier words. The Court said "no." The claim stands ${M}. Next.`, 'The claim stands.'],
+    [`Earlier words. (See the order.) The claim stands ${M}. Next.`, 'The claim stands.'],
+  ])('starts after an English stop before a closing mark: %s', (text, expected) => {
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+})
+
+describe('a stop inside an open quotation does not end the sentence', () => {
+  // Decision (bug 28 review MEDIUM): a danda or full stop inside quoted words that go on must not cut the sentence
+  // and lose its lead-in such as "did not hold".
+  it('keeps a Hindi sentence with a danda inside its quotation whole', () => {
+    const text = `अदालत ने यह नहीं माना कि "नोटिस ज़रूरी है। खर्चा देय है" ${M}।`
+    expect(propOf(text)).toBe('अदालत ने यह नहीं माना कि "नोटिस ज़रूरी है। खर्चा देय है"।')
+    expect(selfOf(text)).toBe('अदालत ने यह नहीं माना कि "नोटिस ज़रूरी है। खर्चा देय है"।')
+  })
+
+  it('keeps an English sentence with a full stop inside its quotation whole', () => {
+    const text = `He did not hold that "notice is required. Costs follow" ${M}. Next.`
+    const expected = 'He did not hold that "notice is required. Costs follow".'
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+})
+
+describe('Hindi short forms and initials', () => {
+  // Decision (bug 28 review MEDIUM): Hindi titles and a single Devanagari letter with its matras before a stop do
+  // not end a sentence.
+  it.each([
+    [`It is not the case of डॉ. क्विल that notice is required ${M}.`,
+      'It is not the case of डॉ. क्विल that notice is required.'],
+    [`यह नहीं कहा गया कि मो. क्विल ने नोटिस दिया ${M}।`,
+      'यह नहीं कहा गया कि मो. क्विल ने नोटिस दिया।'],
+    [`यह ए. के. क्विल का कहना है कि नोटिस ज़रूरी है ${M}।`,
+      'यह ए. के. क्विल का कहना है कि नोटिस ज़रूरी है।'],
+  ])('keeps %s whole', (text, expected) => {
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+})
+
+describe('performance', () => {
+  it('cuts a 50,000-character paragraph in under 200 ms', () => {
+    const sentence = 'The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है {{cite:abc#p1}}। '
+    const paragraph = sentence.repeat(Math.ceil(50000 / sentence.length))
+    expect(paragraph.length).toBeGreaterThanOrEqual(50000)
+    const started = performance.now()
+    const result = propositionFor(paragraph, paragraph.indexOf(M))
+    const elapsed = performance.now() - started
+    expect(result).toBe('The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है।')
+    expect(elapsed).toBeLessThan(200)
   })
 })
