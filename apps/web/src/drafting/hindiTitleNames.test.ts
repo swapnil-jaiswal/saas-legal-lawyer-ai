@@ -7,7 +7,7 @@ import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/maskin
 import type { MaskMap } from '@arzi/core/masking';
 import { withRequestHidden, withRequestHiddenBase } from './docAnswerNames';
 import { buildOutgoing } from './outgoing';
-import { hindiTitleNames } from './hindiTitleNames';
+import { hindiTitleNames, withHindiTitleHidden } from './hindiTitleNames';
 
 const LATIN_FIRST = ['Torvik', 'Mirel', 'Zorvan', 'Pelsar', 'Ondrek', 'Bramil', 'Imra', 'Kavel'];
 const LATIN_SURNAMES = ['Quillfeather', 'Tandakar', 'Bhandry', 'Ghumro', 'Valvi', 'Korwa', 'Service', 'Tax', 'Nagar', 'Gautam'];
@@ -153,7 +153,9 @@ describe('Devanagari names after Hindi titles are added to the hidden entries', 
     expect(hindiTitleNames('श्रीमान जी ने कहा।')).toEqual([]);
   });
 
-  it('adds the Hindi title names to the request map beside the entries the earlier passes hold', () => {
+  it('leaves a one-word name after a Hindi title as typed', () => {
+    // A map entry hides the word everywhere it stands, so this pass does not add one-word names: hiding one
+    // would also hide the same word where it is an ordinary word (see the boundary case in the next test).
     const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
     const text = 'डॉ. ज़ोरवन ने कहा। स्व. मिरेल आए।';
     const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
@@ -161,13 +163,89 @@ describe('Devanagari names after Hindi titles are added to the hidden entries', 
     const earlier = withRequestHiddenBase(base, null, emptyMatter(), request);
     const next = withRequestHidden(base, null, emptyMatter(), request);
     expect(earlier.entries.some((entry) => entry.original === 'ज़ोरवन')).toBe(false);
-    expect(next.entries.some((entry) => entry.original === 'ज़ोरवन')).toBe(true);
+    expect(next.entries.some((entry) => entry.original === 'ज़ोरवन')).toBe(false);
     expect(earlier.entries.some((entry) => entry.original === 'मिरेल')).toBe(false);
-    expect(next.entries.some((entry) => entry.original === 'मिरेल')).toBe(true);
+    expect(next.entries.some((entry) => entry.original === 'मिरेल')).toBe(false);
     for (const entry of earlier.entries) expect(next.entries.some((other) => other.token === entry.token && other.original === entry.original)).toBe(true);
     const masked = (maskDeep(request, next) as { maskedText: string }).maskedText;
-    expect(masked).toMatch(/^डॉ\. \[\[PARTY_\d+\]\] ने कहा। स्व\. \[\[PARTY_\d+\]\] आए।$/u);
+    expect(masked).toBe(text);
+    expect(buildOutgoing('model', request as never, next).ok).toBe(true);
+  });
+
+  const AFTER_TITLE_WORDS = ['महोदय', 'महोदया', 'जी', 'श्रीमान', 'साहब', 'साहिबान', 'गण',
+    'पीठ', 'नियुक्त', 'लघुवाद', 'प्रथम', 'फीस', 'सीमांकन'];
+
+  it('never reads an honorific, collective or court word as a name', () => {
+    for (const word of AFTER_TITLE_WORDS) {
+      expect(hindiTitleNames(`न्यायाधीश ${word} ने कहा।`), word).toEqual([]);
+      expect(hindiTitleNames(`न्यायाधीश ${HINDI_FULL[0] as string} ${word} ने कहा।`), word).toEqual([HINDI_FULL[0]]);
+    }
+    expect(hindiTitleNames('श्री महोदय ने कहा।')).toEqual([]);
+    expect(hindiTitleNames('अधिवक्ता महोदय ने कहा।')).toEqual([]);
+    expect(hindiTitleNames('मुंसिफ महोदय ने कहा।')).toEqual([]);
+    expect(hindiTitleNames('न्यायाधीश महोदय महोदया जी श्रीमान साहब साहिबान गण ने कहा।')).toEqual([]);
+  });
+
+  it('leaves every honorific, collective and court word as typed in the request map', () => {
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    for (const word of AFTER_TITLE_WORDS) {
+      const text = `न्यायाधीश ${word} ने कहा।`;
+      const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
+      const base = buildMaskMapFromParties(parties);
+      const earlier = withRequestHiddenBase(base, null, emptyMatter(), request);
+      const next = withRequestHidden(base, null, emptyMatter(), request);
+      expect((maskDeep(request, next) as { maskedText: string }).maskedText, word).toBe(text);
+      expect(next.entries.length, word).toBe(earlier.entries.length);
+      expect(buildOutgoing('model', request as never, next).ok, word).toBe(true);
+    }
+    const dummy = buildMaskMapFromParties(parties);
+    const texts = ['श्री महोदय ने कहा।', 'न्यायाधीश महोदय ने कहा।', 'अधिवक्ता मीरा कुमार महोदय ने कहा।'];
+    const kept = withHindiTitleHidden(dummy, texts);
+    expect(kept.entries.filter((entry) => entry.hidden === true).map((entry) => entry.original)).toEqual(['मीरा कुमार']);
+  });
+
+  it('does not hide a one-word name after a title where the same word stands as an ordinary word', () => {
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    const text = 'अधिवक्ता सीमा ने सीमा विवाद में कहा।';
+    const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
+    const base = buildMaskMapFromParties(parties);
+    expect(hindiTitleNames(text)).toEqual(['सीमा']);
+    const next = withRequestHidden(base, null, emptyMatter(), request);
+    expect(next.entries.some((entry) => entry.original === 'सीमा')).toBe(false);
+    expect((maskDeep(request, next) as { maskedText: string }).maskedText).toBe(text);
+    expect(buildOutgoing('model', request as never, next).ok).toBe(true);
+  });
+
+  it('hides a two-or-more-word name after a title everywhere the whole name stands', () => {
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    const text = 'श्री ज़ोरवन क्विलफ़ेदर ने कहा। ज़ोरवन क्विलफ़ेदर आए।';
+    const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
+    const base = buildMaskMapFromParties(parties);
+    const next = withRequestHidden(base, null, emptyMatter(), request);
+    const masked = (maskDeep(request, next) as { maskedText: string }).maskedText;
+    expect(masked).not.toContain('ज़ोरवन');
+    expect(masked).not.toContain('क्विलफ़ेदर');
+    expect(buildOutgoing('model', request as never, next).ok).toBe(true);
     expect(unmaskDeep(maskDeep(request, next), next)).toEqual(request);
+  });
+
+  it('sends both repeated title-name texts and leaves the entry out where it would be read beside the map phrase', () => {
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    for (const text of ['मोहन देवी श्री मोहन देवी', 'गवाह: कमल यादव श्री कमल यादव Delhi']) {
+      const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
+      const base = buildMaskMapFromParties(parties);
+      const earlier = withRequestHiddenBase(base, null, emptyMatter(), request);
+      const next = withRequestHidden(base, null, emptyMatter(), request);
+      expect(buildOutgoing('model', request as never, earlier).ok, text).toBe(true);
+      expect(buildOutgoing('model', request as never, next).ok, text).toBe(true);
+      const added = next.entries
+        .filter((entry) => entry.hidden === true && !earlier.entries.some((held) => held.token === entry.token && held.original === entry.original))
+        .map((entry) => entry.original);
+      expect(added, text).toEqual([]);
+      expect((maskDeep(request, next) as { maskedText: string }).maskedText, text)
+        .toBe((maskDeep(request, earlier) as { maskedText: string }).maskedText);
+      expect(unmaskDeep(maskDeep(request, next), next), text).toEqual(request);
+    }
   });
 
   it('hides the rest of a name whose start an earlier entry already hides', () => {

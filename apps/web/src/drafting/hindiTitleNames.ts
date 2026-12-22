@@ -1,7 +1,7 @@
 // Names after a Hindi title: one to four Devanagari words that follow श्री, श्रीमती, सुश्री, कुमारी, डॉ., श्रीमान, स्व.,
 // अधिवक्ता and the like are added to the mask map when the existing passes do not hold them. This pass only adds
 // entries: the existing finder and masking code are left as they are, and the result is the union of both.
-import { compareForm } from '@arzi/core/masking';
+import { compareForm, findUnmasked, mask } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords';
 
@@ -21,6 +21,10 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
   'वह', 'ये', 'वे', 'इस', 'उस', 'इसके', 'उसके', 'एक', 'दो', 'तीन', 'नहीं', 'हो', 'होकर', 'कर', 'करते', 'करती', 'हुए',
   'हुआ', 'हुई', 'गया', 'गई', 'गए', 'दिया', 'दी', 'लिया', 'ली', 'रहा', 'रही', 'रहे', 'वाले', 'वाली', 'वाला', 'बताया',
   'कहा', 'आदेश', 'आवेदन', 'याचिका', 'प्रार्थना', 'निवेदन', 'सूचना', 'अनुसार', 'क्रम', 'संख्या', 'दिनांक', 'जिला',
+  // Honorifics and collective words name nobody on their own.
+  'महोदय', 'महोदया', 'श्रीमान्', 'साहिबान', 'गण',
+  // Court and office words that end a name run as well.
+  'पीठ', 'नियुक्त', 'लघुवाद', 'प्रथम', 'फीस', 'सीमांकन',
 ].map(compareForm));
 
 const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm));
@@ -38,6 +42,20 @@ const TITLE = [...TITLES].sort((a, b) => b.length - a.length).map(escape).join('
 const TITLE_BEFORE_NAME = new RegExp(`(?<![\u0900-\u0963\u0971-\u097F])(${TITLE})(?:[.\u0970])?[ \t\u00A0]+`, 'gu');
 const SPACE_AT = /^[ \t\u00A0]+/u;
 const LONGEST_RUN = 4;
+const TITLE_BEFORE = new RegExp(`(?:^|[^\\u0900-\\u0963\\u0971-\\u097F])(${TITLE})(?:[.\\u0970])?[ \\t\\u00A0]+$`, 'u');
+
+// True when the name stands whole somewhere in the texts outside a title: at that place it is not after its title.
+const standsWithoutTitle = (name: string, texts: readonly string[]): boolean => {
+  const phrase = name.split(' ').map(escape).join('[ \\t\\u00A0]+');
+  const pattern = new RegExp(`(?<![\\u0900-\\u0963\\u0971-\\u097F])${phrase}(?![\\u0900-\\u0963\\u0971-\\u097F])`, 'gu');
+  for (const text of texts) {
+    if (typeof text !== 'string' || text === '') continue;
+    for (const match of text.matchAll(pattern)) {
+      if (!TITLE_BEFORE.test(text.slice(0, match.index ?? 0))) return true;
+    }
+  }
+  return false;
+};
 
 const isNameWord = (word: string): boolean => {
   if (!DEV_WORD.test(word)) return false;
@@ -96,30 +114,64 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
   const add: string[] = [];
   const shares = (set: Set<string>, candidate: Set<string>): boolean => [...set].some((word) => candidate.has(word));
   const inside = (set: Set<string>, candidate: Set<string>): boolean => [...set].every((word) => candidate.has(word));
+  let next = 0;
+  for (const entry of map.entries) {
+    const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
+    if (match !== null) next = Math.max(next, Number(match[1]));
+  }
+  const withAdded = (originals: readonly string[]): MaskMap => ({
+    ...map,
+    entries: [...map.entries, ...originals.map((original, order) => ({
+      original, token: `[[PARTY_${String(next + order + 1)}]]`, hidden: true as const,
+    }))],
+  });
+  const readings = (originals: readonly string[]): string[] => {
+    const trial = withAdded(originals);
+    const found: string[] = [];
+    for (const text of texts) {
+      if (typeof text !== 'string' || text === '') continue;
+      for (const hit of findUnmasked(mask(text, trial), trial)) if (!found.includes(hit)) found.push(hit);
+    }
+    return found;
+  };
+  // True when the entry makes a name readable in the texts that the map without it does not.
+  const introducesReading = (chosen: string): boolean => {
+    const before = readings(add);
+    const after = readings([...add, chosen]);
+    return after.some((hit) => !before.includes(hit));
+  };
   for (const text of texts) {
     for (const run of titleRuns(text)) {
       const nameKey = compareForm(run.name);
       if (nameKey === '' || held.has(nameKey)) continue;
       const nameSet = new Set(devanagariWords(run.name));
       const fullSet = new Set(devanagariWords(run.full));
-      if (nameSet.size === 0) continue;
-      // An entry already in the map that shares a word but is not inside the name is covered by hiding the title
-      // and the name together; a map entry outside that span leaves the run to the entries already there.
+      // A one-word name is not added: a map entry hides the name everywhere the whole word stands, and this pass
+      // holds no place for a one-word entry beside the title alone.
+      if (nameSet.size < 2) continue;
+      const elsewhere = standsWithoutTitle(run.name, texts);
       let chosen = run.name;
       let candidate = nameSet;
       let fits = true;
-      for (const set of [...baseWords, ...accepted]) {
-        if (!shares(set, candidate)) continue;
-        if (inside(set, candidate)) continue;
-        if (inside(set, fullSet)) {
-          chosen = run.full;
-          candidate = fullSet;
-          continue;
+      if (!elsewhere) {
+        // An entry already in the map that shares a word but is not inside the name is covered by hiding the title
+        // and the name together; a map entry outside that span leaves the run to the entries already there.
+        for (const set of [...baseWords, ...accepted]) {
+          if (!shares(set, candidate)) continue;
+          if (inside(set, candidate)) continue;
+          if (inside(set, fullSet)) {
+            chosen = run.full;
+            candidate = fullSet;
+            continue;
+          }
+          fits = false;
+          break;
         }
-        fits = false;
-        break;
       }
       if (!fits || held.has(compareForm(chosen)) || accepted.some((set) => shares(set, candidate) && !inside(set, candidate))) continue;
+      // A name that stands elsewhere without the title is added as the name itself, so every whole place of it is
+      // hidden; when the map already holds a phrase that would then be read beside a token, the entry is left out.
+      if (elsewhere && introducesReading(chosen)) continue;
       held.add(nameKey);
       held.add(compareForm(chosen));
       accepted.push(candidate);
@@ -127,11 +179,6 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
     }
   }
   if (add.length === 0) return map;
-  let next = 0;
-  for (const entry of map.entries) {
-    const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
-    if (match !== null) next = Math.max(next, Number(match[1]));
-  }
   const extra: MaskEntry[] = add.map((original) => {
     next += 1;
     return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
