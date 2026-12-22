@@ -446,6 +446,45 @@ describe('createOauthRedirect finish', () => {
     expect(old.entry()).toBeNull();
   });
 
+  it('keeps the place in the stored request and puts it back when the state matches', async () => {
+    const t = setup();
+    t.location.hash = '#/draft/draft-1/authorities';
+    await t.redirect.start({ drive: true, kind: 'silent' });
+    expect(startUrl(t.go).href).not.toContain('draft-1');
+    expect(JSON.parse(t.entry() as string)).toMatchObject({ hash: '#/draft/draft-1/authorities' });
+    const state = startUrl(t.go).searchParams.get('state') as string;
+    // Google's return address is the origin and "/", so the hash is gone and only the stored copy is left.
+    t.location.hash = '';
+    t.location.search = `?code=fake-code-1&state=${encodeURIComponent(state)}&scope=openid`;
+    const ret = t.redirect.finish();
+    expect(ret).toMatchObject({ kind: 'code', code: 'fake-code-1' });
+    expect(t.replaceUrl).toHaveBeenCalledWith(`${ORIGIN}/#/draft/draft-1/authorities`);
+  });
+
+  it('does not put a stored place back when the state does not match', async () => {
+    const t = setup();
+    t.location.hash = '#/draft/draft-1/authorities';
+    await t.redirect.start({ drive: false, kind: 'normal' });
+    t.location.hash = '';
+    t.location.search = '?code=fake-code-1&state=another-state';
+    expect(t.redirect.finish()).toEqual({ kind: 'mismatch' });
+    expect(t.replaceUrl).toHaveBeenCalledWith(`${ORIGIN}/`);
+  });
+
+  it('stores only a plain place hash, never one with other text in it', async () => {
+    for (const hash of ['#/draft/draft-1/authorities?text=secret', '#top', '#/draft/a/b/c/d', '#/draft/a/बी']) {
+      const t = setup();
+      t.location.hash = hash;
+      await t.redirect.start({ drive: false, kind: 'normal' });
+      expect(JSON.parse(t.entry() as string), hash).not.toHaveProperty('hash');
+      const state = startUrl(t.go).searchParams.get('state') as string;
+      t.location.hash = '';
+      t.location.search = `?code=fake-code-1&state=${encodeURIComponent(state)}`;
+      expect(t.redirect.finish(), hash).toMatchObject({ kind: 'code' });
+      expect(t.replaceUrl, hash).toHaveBeenCalledWith(`${ORIGIN}/`);
+    }
+  });
+
   it('keeps the sign-out mark with the stored request and returns it with the code, never in the address', async () => {
     const t = setup();
     await t.redirect.start({ drive: true, kind: 'normal', mark: 'mark-1' });
