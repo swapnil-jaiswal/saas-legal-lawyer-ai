@@ -1,5 +1,5 @@
 // P1-3 FILE. The cases of the file reader: the fingerprint, the reasons, and the texts kept apart from the paper.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readPaperFile } from './paperFile'
 
 const limits = { maxPages: 150, maxBytes: 1000 }
@@ -33,5 +33,21 @@ describe('readPaperFile', () => {
     const out = await readPaperFile({ name: 'a.pdf', type: 'application/pdf', bytes }, limits, own, { loadPdfjs: async () => pdfjs })
     expect(out).toMatchObject({ ok: true, paper: { fingerprint: print, unitCount: 2, unread: [{ n: 2, status: 'scanned' }] } })
     expect(out.ok && [...out.texts.keys()]).toEqual([1])
+  })
+
+  it('keeps the reference-paper page limit at 150 when the reading default is lower', async () => {
+    vi.resetModules()
+    vi.doMock('@arzi/core/reading/contract', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@arzi/core/reading/contract')>()),
+      DEFAULT_PAGES_PER_DOCUMENT: 40,
+    }))
+    try {
+      const fresh = await import('./paperFile')
+      expect(fresh.REFERENCE_PAPERS_MAX_PAGES).toBe(150)
+      expect(fresh.REFERENCE_PAPERS_LIMITS.maxPages).toBe(150)
+    } finally {
+      vi.doUnmock('@arzi/core/reading/contract')
+      vi.resetModules()
+    }
   })
 })

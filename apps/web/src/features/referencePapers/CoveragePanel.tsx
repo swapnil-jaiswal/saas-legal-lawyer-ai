@@ -16,6 +16,8 @@ import './coveragePanel.css'
 type PaperListEntry = Extract<PaperEntry, { kind: 'paper' }>
 type Lang = CoveragePanelProps['lang']
 type Unit = ReferencePaper['unitKind']
+// The panel's own refusal reasons, beyond the decision rules: a save refused because the switch is off.
+type RefusalReason = DecisionRefusal | 'switched_off'
 
 // The words typed for a page that was not read. They are held here, not in the page's box, so they outlast the box:
 // a choice made on the page, a replaced file, and the list going empty and back. A draft belongs to one file (the
@@ -27,7 +29,7 @@ interface Draft {
   n: number
   unit: Unit
   text: string
-  refusal: DecisionRefusal | null
+  refusal: RefusalReason | null
   // Typed over a typed choice replaces its words, so the first press on Save only asks.
   asking: boolean
 }
@@ -41,13 +43,14 @@ interface WordsActions {
 const wordsKey = (paperId: string, fingerprint: string, n: number): string => `${paperId}|${fingerprint}|${n}`
 const placeIn = (t: TranslateFn2, unit: Unit, n: number): string => t(`reading.place.${unit}_one`, { n })
 /** The catalogue words for a refused decision, so nothing is dropped silently. */
-const refusalWords = (t: TranslateFn2, reason: DecisionRefusal): string => {
+const refusalWords = (t: TranslateFn2, reason: RefusalReason): string => {
   switch (reason) {
     case 'unknown_unit': return t('reference_papers.refusal_unknown_unit')
     case 'unit_was_read': return t('reference_papers.refusal_unit_was_read')
     case 'unit_not_read': return t('reference_papers.refusal_unit_not_read')
     case 'empty_text': return t('reference_papers.typed_empty')
     case 'already_decided': return t('reference_papers.refusal_already_decided')
+    case 'switched_off': return t('reference_papers.refusal_switched_off')
   }
 }
 
@@ -57,8 +60,8 @@ const reportIdOf = (draft: Draft, current: boolean): string => (current
   ? `reference_paper:${draft.paperId}:${draft.n}`
   : `reference_paper:${draft.paperId}:${draft.fingerprint}:${draft.n}`)
 
-export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null => {
-  const { lang, t, entries, onDecide, onUndecide, onUseSetAside, onDeleteSetAside, now } = props
+export const CoveragePanel = (props: CoveragePanelProps & { off?: boolean }): ReactElement | null => {
+  const { lang, t, entries, onDecide, onUndecide, onUseSetAside, onDeleteSetAside, now, off = false } = props
   const headingId = useId()
   const edits = useContext(UnsavedEditsContext)
   const words = useRef(new Map<string, Draft>())
@@ -104,7 +107,8 @@ export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null =>
       bump()
       return true
     }
-    words.current.set(key, { ...draft, refusal: outcome === null ? null : outcome.reason })
+    // A null outcome means the switch went off while the question was open: say so and keep the words.
+    words.current.set(key, { ...draft, refusal: outcome === null ? 'switched_off' : outcome.reason })
     bump()
     return false
   }
@@ -114,8 +118,14 @@ export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null =>
   }
   const actions: WordsActions = { type, save, discard }
   // The guard hears of every held text, also while the list is empty or the words belong to an earlier file.
+  // While the switch is off nothing can be saved, so the panel reports no unsaved words and no question opens for them.
   useEffect(() => {
     if (edits === null) return
+    if (off) {
+      for (const id of reported.current) edits.report(id, null)
+      reported.current = new Set()
+      return
+    }
     const wanted = new Map<string, UnsavedEntry>()
     for (const draft of words.current.values()) {
       const paper = paperNow(draft.paperId)
@@ -167,6 +177,8 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
   const { key, paper } = entry
   const found = coverageOf(paper)
   const [refusal, setRefusal] = useState<DecisionRefusal | null>(null)
+  // A refusal answers the last click; when the paper's choices change elsewhere (take back, delete, sync) it no longer applies.
+  useEffect(() => { setRefusal(null) }, [paper.decisions, paper.setAside])
   const record = (outcome: DecisionOutcome | null): void => {
     if (outcome === null) return
     setRefusal(outcome.ok ? null : outcome.reason)
@@ -191,20 +203,23 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
           <p className="coverage-paper__line">{t('reference_papers.set_aside')}</p>
           {paper.setAside.map((decision, index) => {
             const canUse = applySetAside(paper, index)
+            const reasonId = `${titleId}-use-${index}`
             return (
             <div key={`${decision.kind}-${decision.n}`} className="coverage-unit">
               <p className="coverage-unit__place">{placeOf(decision.n)}</p>
               {decision.kind === 'typed' ? <p className="coverage-unit__text">{decision.text}</p> : null}
               <div className="coverage-unit__actions">
                 <button type="button" className="coverage-unit__action" disabled={!canUse.ok}
+                  aria-describedby={canUse.ok ? undefined : reasonId}
                   onClick={() => { record(onUseSetAside(key, index)) }}>
                   {t('reference_papers.use_again', { place: placeOf(decision.n) })}
                 </button>
                 <DeleteChoice typed={decision.kind === 'typed'} place={placeOf(decision.n)} t={t}
                   onDelete={() => { onDeleteSetAside(key, index) }} />
               </div>
+              {/* A reason for a disabled control is static text, described by the button; no role=alert before a click. */}
               {canUse.ok ? null : (
-                <p className="coverage-unit__error" role="alert">{refusalWords(t, canUse.reason)}</p>
+                <p id={reasonId} className="coverage-unit__error">{refusalWords(t, canUse.reason)}</p>
               )}
             </div>
             )
@@ -241,15 +256,17 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
         <ul aria-labelledby={titleId} className="coverage-paper__chips">
           {found.fromFile.map((n) => {
             const canLeave = decide(paper, { kind: 'left_out', n, at: now() })
+            const reasonId = `${titleId}-leave-${n}`
             return (
             <li key={n}>
               <button type="button" className="coverage-paper__chip" disabled={!canLeave.ok}
                 aria-label={t('reference_papers.leave_out', { place: placeOf(n) })}
+                aria-describedby={canLeave.ok ? undefined : reasonId}
                 onClick={() => { record(onDecide(key, { kind: 'left_out', n, at: now() })) }}>
                 {n}
               </button>
               {canLeave.ok ? null : (
-                <p className="coverage-unit__error" role="alert">{refusalWords(t, canLeave.reason)}</p>
+                <p id={reasonId} className="coverage-unit__error">{refusalWords(t, canLeave.reason)}</p>
               )}
             </li>
             )
@@ -263,7 +280,7 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
 interface TypeUnitProps {
   place: string
   text: string
-  refusal: DecisionRefusal | null
+  refusal: RefusalReason | null
   asking: boolean
   t: TranslateFn2
   markBlocked: DecisionRefusal | null
@@ -276,6 +293,7 @@ interface TypeUnitProps {
 // needed. The words are held by CoveragePanel, so the box can close and open again without losing them.
 const TypeUnit = ({ place, text, refusal, asking, t, markBlocked, onType, onSave, onNotNeeded }: TypeUnitProps): ReactElement => {
   const fieldId = useId()
+  const blockedId = `${fieldId}-blocked`
   return (
     <div className="coverage-unit">
       <label className="coverage-unit__label" htmlFor={fieldId}>{t('reference_papers.type_in', { place })}</label>
@@ -287,13 +305,14 @@ const TypeUnit = ({ place, text, refusal, asking, t, markBlocked, onType, onSave
         </button>
         {/* With words in the box this button would drop them, so it waits until the box is saved or emptied. */}
         <button type="button" className="btn-quiet coverage-unit__action" disabled={text !== '' || markBlocked !== null}
+          aria-describedby={markBlocked === null ? undefined : blockedId}
           onClick={() => { onNotNeeded() }}>
           {t('reference_papers.mark_not_needed', { place })}
         </button>
       </div>
       {asking ? <p className="coverage-unit__ask" role="alert">{t('reference_papers.take_back_typed', { place })}</p> : null}
       {markBlocked === null ? null : (
-        <p className="coverage-unit__error" role="alert">{refusalWords(t, markBlocked)}</p>
+        <p id={blockedId} className="coverage-unit__error">{refusalWords(t, markBlocked)}</p>
       )}
       {refusal === null ? null : (
         <p className="coverage-unit__error" role="alert">{refusalWords(t, refusal)}</p>

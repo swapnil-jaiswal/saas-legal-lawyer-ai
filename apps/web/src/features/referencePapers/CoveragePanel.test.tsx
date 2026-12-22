@@ -181,16 +181,70 @@ describe('CoveragePanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
   })
 
-  it('disables the action when it cannot apply and says why', () => {
+  it('describes a disabled action with plain text, and reserves role=alert for a click', () => {
     const own = props({
       entries: [entry(paper({ setAside: [{ kind: 'not_needed', n: 5, at: AT }] }))],
     })
     render(<CoveragePanel {...own} />)
     const button = screen.getByRole('button', { name: 'Page 5: use this choice again' })
     expect(button).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
+    // Decision: a static reason for a disabled control is not an alert; it is plain text described by the button.
+    expect(screen.queryByRole('alert')).toBeNull()
+    const reason = translate('en', 'reference_papers.refusal_unit_was_read')
+    expect(screen.getByText(reason)).toBeInTheDocument()
+    const describedBy = button.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)).toHaveTextContent(reason)
     fireEvent.click(button)
     expect(own.onUseSetAside).not.toHaveBeenCalled()
+  })
+
+  it('describes a blocked not-needed button in plain text without announcing it before a click', () => {
+    const open = paper({ unread: [{ n: 12, status: 'scanned' }] })
+    const own = props({ entries: [entry(open)] })
+    const { rerender } = render(<CoveragePanel {...own} />)
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'Held' } })
+    // A decision arrives from elsewhere (a kept draft or sync) while the box holds unsaved words.
+    const decided = paper({ unread: [{ n: 12, status: 'scanned' }], decisions: [{ kind: 'typed', n: 12, text: 'Old', at: AT }] })
+    rerender(<CoveragePanel {...own} entries={[entry(decided)]} />)
+    const button = screen.getByRole('button', { name: 'Page 12: not needed' })
+    expect(button).toBeDisabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+    const reason = translate('en', 'reference_papers.refusal_already_decided')
+    const describedBy = button.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)).toHaveTextContent(reason)
+  })
+
+  it('clears the card refusal when the choices change elsewhere, such as taking a choice back', () => {
+    const refused = vi.fn(() => ({ ok: false as const, reason: 'already_decided' as const }))
+    const own = props({ onDecide: refused })
+    const { rerender } = render(<CoveragePanel {...own} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Page 88: not needed' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_already_decided'))
+    rerender(<CoveragePanel {...own} entries={[entry(paper({ decisions: [{ kind: 'not_needed', n: 88, at: AT }] }))]} />)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // MEDIUM: while the switch is off nothing can be saved, so the panel reports no unsaved words.
+  it('reports no unsaved words while the switch is off', () => {
+    const edits = { report: vi.fn(), pending: (): string[] => [] }
+    const own = props()
+    const ui = <UnsavedEditsContext.Provider value={edits}><CoveragePanel {...own} off /></UnsavedEditsContext.Provider>
+    const { rerender } = render(ui)
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'Words' } })
+    rerender(<UnsavedEditsContext.Provider value={edits}><CoveragePanel {...own} off /></UnsavedEditsContext.Provider>)
+    expect(edits.report.mock.calls.filter(([, held]) => held !== null)).toHaveLength(0)
+  })
+
+  // MEDIUM: a save with no outcome is never silent: it shows why and keeps the words.
+  it('shows why and keeps the words when save gets no outcome', () => {
+    render(<CoveragePanel {...props({ onDecide: vi.fn(() => null) })} />)
+    const box = screen.getByLabelText('Page 12: type its text')
+    fireEvent.change(box, { target: { value: 'Held words' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
+    expect(box).toHaveValue('Held words')
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_switched_off'))
   })
 
   it('shows the refusal words in Hindi', () => {

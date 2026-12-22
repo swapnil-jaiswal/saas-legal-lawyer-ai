@@ -1,12 +1,13 @@
 // P1-3 FILE. Contract: ../contractReferencePapers.ts. The reader is readDocumentFile, the list step is paperFromDocument.
-import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
+import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import type { ReadOutcome } from '@arzi/core/reading/contract'
 import { paperFromDocument } from '@arzi/core/referencePapers/paperList'
 import type { ReadPaperFile } from '../contractReferencePapers'
 import { readDocumentFile } from '../reading/pdfRead'
 
 // Fixed limits for reference papers: the plan's 150-page paper, never the reading panel's live pagesPerDocument.
-export const REFERENCE_PAPERS_MAX_PAGES = DEFAULT_PAGES_PER_DOCUMENT
+// A literal on purpose: the reading default must not move the reference-paper limit when it changes.
+export const REFERENCE_PAPERS_MAX_PAGES = 150
 export const REFERENCE_PAPERS_LIMITS = { maxPages: REFERENCE_PAPERS_MAX_PAGES, maxBytes: MAX_DOCUMENT_BYTES } as const
 
 const hexOf = (buffer: ArrayBuffer): string =>

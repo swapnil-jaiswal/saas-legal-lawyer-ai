@@ -3086,7 +3086,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         {papersDrawn ? (
           <div id="reference-papers" hidden={!papersOn}>
             <PapersPanel t={t} view={{ ...papers, remove: removePaper }} />
-            <CoveragePanel lang={uiLang} t={t} entries={papersOn ? papers.entries : offPapers}
+            <CoveragePanel lang={uiLang} t={t} entries={papersOn ? papers.entries : offPapers} off={!papersOn}
               onDecide={(key, decision) => (papersOn
                 ? papers.change(key, (paper) => decide(paper, decision))
                 : null)}

@@ -107,4 +107,10 @@ export const referencePapersWords: UiCatalogue = {
   },
   'reference_papers.block_held': { en: '{name}: this paper can\'t be used. Remove it or update the app.', hi: '{name}: यह काग़ज़ काम में नहीं लिया जा सकता। इसे हटाएँ या ऐप अपडेट करें।' },
   'reference_papers.block_show': { en: 'Show the papers', hi: 'काग़ज़ात दिखाएँ' },
+
+  // translator: check
+  'reference_papers.refusal_switched_off': {
+    en: 'Reference papers are switched off. Turn them back on to save these words.',
+    hi: 'संदर्भ काग़ज़ात बंद हैं। ये शब्द सहेजने के लिए इन्हें फिर से चालू करें।',
+  },
 }
