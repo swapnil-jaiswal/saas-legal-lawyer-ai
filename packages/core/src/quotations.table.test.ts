@@ -6,8 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   citeOccurrences, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates,
-  sameSentenceMarkers,
+  quotationIndexVisits, sameSentenceMarkers,
 } from './checks';
+import type { DraftQuotation } from './checks';
 import { compareQuotation } from './citations';
 
 type Expect = 'exact' | 'doubt' | 'blocked' | 'none';
@@ -298,6 +299,80 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
   return 'none';
 };
 
+// The index must step over citation markers, quotation spans and every loop on its paths a number of times that
+// grows with the text, not with its square. Counting is off in production and is turned on only here, so the same
+// index runs unwrapped everywhere else. The step counter is exact, so this check does not depend on the clock:
+// four times the sentences may take at most 4.5 times the steps (a linear index takes about 4, a rescan takes about
+// 16). The texts are small, so each test finishes quickly, and the spans and sentences of both sizes are compared in
+// full so a change in results cannot hide behind the count. A light ceiling catches an index that is slow at every
+// size.
+const SMALL_SENTENCES = 2_000;
+const LARGE_SENTENCES = 8_000;
+const SCALE = LARGE_SENTENCES / SMALL_SENTENCES;
+const VISIT_GROWTH_LIMIT = 4.5;
+const CEILING_MS = 2_000;
+const shapeOf = (span: DraftQuotation) => ({
+  text: span.text, inner: span.inner, start: span.start, end: span.end, words: span.words, single: span.single,
+  unclosed: span.unclosed === true, orphan: span.orphan === true,
+  followedByMarker: span.followedByMarker === true, followedBySource: span.followedBySource ?? '',
+});
+const expectLinearIndexing = (unit: string): void => {
+  const smallText = unit.repeat(SMALL_SENTENCES);
+  const largeText = unit.repeat(LARGE_SENTENCES);
+  quotationIndexVisits.reset();
+  try {
+    quotationIndexVisits.enabled = true;
+    const smallStarted = performance.now();
+    const small = indexDraftQuotations(smallText);
+    const smallMs = performance.now() - smallStarted;
+    // Every span the test compares is read through sentenceFor while counting is on, so a slow sentenceFor raises
+    // the step count the ratio is taken from.
+    const smallSentences = small.spans.map((span) => small.sentenceFor(span.end));
+    const smallVisits = {
+      markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
+    };
+    quotationIndexVisits.reset();
+    quotationIndexVisits.enabled = true;
+    const largeStarted = performance.now();
+    const large = indexDraftQuotations(largeText);
+    const largeMs = performance.now() - largeStarted;
+    const largeSentences = large.spans.map((span) => large.sentenceFor(span.end));
+    const largeVisits = {
+      markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
+    };
+    quotationIndexVisits.reset();
+    expect(smallVisits.markers, 'markers are visited').toBeGreaterThan(0);
+    expect(smallVisits.spans, 'spans are visited').toBeGreaterThan(0);
+    expect(smallVisits.steps, 'loop steps are counted').toBeGreaterThan(0);
+    expect(smallSentences.length).toBe(small.spans.length);
+    expect(largeSentences.length).toBe(large.spans.length);
+    const ratio = largeVisits.steps / smallVisits.steps;
+    const measured = `${LARGE_SENTENCES} sentences took ${largeVisits.steps} steps (${ratio.toFixed(2)} times the`
+      + ` ${smallVisits.steps} steps of ${SMALL_SENTENCES}) and visited ${largeVisits.markers} markers and`
+      + ` ${largeVisits.spans} spans against ${smallVisits.markers} markers and ${smallVisits.spans} spans`;
+    expect(largeVisits.steps, measured).toBeLessThanOrEqual(VISIT_GROWTH_LIMIT * smallVisits.steps);
+    // Results unchanged: the large text has SCALE times the spans, the small text's spans are its prefix unchanged, and
+    // the last copy's spans and sentences are the small text's shifted by the copies before it.
+    expect(large.spans.length).toBe(small.spans.length * SCALE);
+    expect(large.spans.slice(0, small.spans.length).map(shapeOf)).toEqual(small.spans.map(shapeOf));
+    const paired = (spans: readonly DraftQuotation[]): number => spans.filter((span) => span.followedByMarker === true).length;
+    expect(paired(large.spans)).toBe(paired(small.spans) * SCALE);
+    const shift = (SCALE - 1) * smallText.length;
+    for (const at of [Math.floor(small.spans.length / 4), Math.floor(small.spans.length / 2), small.spans.length - 1]) {
+      const span = small.spans[at] as DraftQuotation;
+      const copy = large.spans[at + small.spans.length * (SCALE - 1)] as DraftQuotation;
+      expect({ ...shapeOf(copy), start: copy.start - shift, end: copy.end - shift }).toEqual(shapeOf(span));
+      const smallSentence = small.sentenceFor(span.end);
+      const largeSentence = large.sentenceFor(span.end + shift);
+      expect({ from: largeSentence.from - shift, to: largeSentence.to - shift }, measured).toEqual(smallSentence);
+    }
+    const timed = `${LARGE_SENTENCES} sentences took ${largeMs.toFixed(1)} ms against ${smallMs.toFixed(1)} ms for ${SMALL_SENTENCES}`;
+    expect(largeMs, timed).toBeLessThan(CEILING_MS);
+  } finally {
+    quotationIndexVisits.reset();
+  }
+};
+
 describe('quotation rules table', () => {
   it('holds at least 90 rows', () => {
     expect(table.length).toBeGreaterThanOrEqual(90);
@@ -314,12 +389,9 @@ describe('quotation rules table', () => {
     expect(compareQuotation('[T]he order was void', 'The order was void').exact).toBe(true);
     expect(compareQuotation('the order was notic[e]', 'the order was notice').exact).toBe(true);
   });
-  it('indexes 16,000 repeated sentences in under one second (R7)', () => {
+  it('indexes 2,000 and 8,000 repeated sentences with linear visits (R7)', () => {
     const unit = `The Court held “Notice is required.” {{cite:a1#p1}} The Court agreed. `;
-    const text = unit.repeat(16000);
-    const started = performance.now();
-    indexDraftQuotations(text);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expectLinearIndexing(unit);
   });
   it('reads 400 year marks in one sentence in under one second', () => {
     const text = `In '24 the view was taken and `.repeat(400) + '.';
@@ -333,11 +405,18 @@ describe('quotation rules table', () => {
     indexDraftQuotations(text);
     expect(performance.now() - started).toBeLessThan(1000);
   });
-  it('reads 16,000 sentences with years, apostrophes and brackets in under one second', () => {
-    const text = `In '24 the landlords' “notice [to quit] served” was upheld. `.repeat(16000);
-    const started = performance.now();
-    indexDraftQuotations(text);
-    expect(performance.now() - started).toBeLessThan(1000);
+  it('reads 2,000 and 8,000 sentences with years, apostrophes, brackets and markers with linear visits', () => {
+    const unit = `In '24 the landlords' “notice [to quit] served” {{cite:a1#p1}} was upheld. `;
+    expectLinearIndexing(unit);
+  });
+  it('indexes 2,000 and 8,000 repeated sentences with spans out of order and linear visits (R7)', () => {
+    // An unclosed outer quotation holds a closed inner one, so the outer span ends after the inner and the span ends
+    // are out of order. The index then takes its one-sweep path instead of the binary search over ordered ends.
+    const unit = `He said “a b ‘c d’ more. {{cite:a1#p1}} `;
+    const probe = indexDraftQuotations(unit.repeat(4));
+    expect(probe.spans.some((span, at) => at > 0 && span.end < (probe.spans[at - 1] as DraftQuotation).end),
+      'span ends are out of order').toBe(true);
+    expectLinearIndexing(unit);
   });
   it('reads 16,000 nested unclosed outer and closed inner quotations in under one second (R7)', () => {
     const text = `He said “a b ‘c d’ more. `.repeat(16000);
