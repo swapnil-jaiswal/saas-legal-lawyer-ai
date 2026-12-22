@@ -139,6 +139,12 @@ import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import { ReadingPanel, ReadingToggleButton } from '../features/reading/ReadingPanel';
 import { ReadingResultView } from '../features/reading/ReadingResultView';
 import { useReading } from './useReading';
+import { useReferencePapers } from './useReferencePapers';
+import { readReferencePapersSetting } from './referencePapersSetting';
+import { readPaperFile } from '../referencePapers/paperFile';
+import { PapersPanel } from '../features/referencePapers/PapersPanel';
+import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/paperStore';
+import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract';
 import { CostNotice } from './CostNotice';
 import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
@@ -1506,6 +1512,23 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     now,
     newUuid: newId,
   });
+  // Reference papers (docs/REFERENCE_PAPERS.md): on only when the build switch and the admin's switch are both on. Off,
+  // the hook returns an empty view, reads nothing and writes nothing, and the list panel is not drawn.
+  const papersOn = readReferencePapersSetting().enabled && p.referencePapers === true;
+  const papers = useReferencePapers({
+    enabled: papersOn,
+    draftId,
+    stored: matter.referencePapers,
+    onEntries: (change) => editMatter.current((current) =>
+      withPaperEntries(current, change(paperEntriesOf(current)))),
+    limits: { maxPages: reading.maxPages, maxBytes: MAX_DOCUMENT_BYTES },
+    readPaperFile,
+    now,
+    newUuid: newId,
+  });
+  // Once drawn, the panel stays mounted and hidden when the switch goes off, so text typed in it is not lost.
+  const [papersDrawn, setPapersDrawn] = useState(papersOn);
+  if (papersOn && !papersDrawn) setPapersDrawn(true);
   // PLAN3 3c: Request more from a stopped reading. The relay keeps one open request per advocate and replaces its
   // note, so the reading asks for a note as the banner does; a failed answer says so, and a late answer is dropped.
   const [readingMore, setReadingMore] = useState<{ id: string; state: 'sending' | 'sent' | 'failed'; date: string } | null>(null);
@@ -2968,6 +2991,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           revealFocus={revealFocus} revealField={revealField}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
+        {papersDrawn ? (
+          <div id="reference-papers" hidden={!papersOn}>
+            <PapersPanel t={t} view={papers} />
+          </div>
+        ) : null}
         <FirstDraftNote />
       </StagePanel>
 

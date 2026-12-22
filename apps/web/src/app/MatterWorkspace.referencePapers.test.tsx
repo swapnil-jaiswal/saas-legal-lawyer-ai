@@ -61,7 +61,7 @@ describe('P1-6: the papers in the workspace', () => {
     expect((buildOnly.rows.get('d1')?.body as Record<string, unknown>).referencePapers).toEqual([unread])
   })
 
-  it.fails('with both switches on shows the list, and a damaged entry does not stop the draft opening', async () => {
+  it('with both switches on shows the list, and a damaged entry does not stop the draft opening', async () => {
     switchOn()
     await open([unread, 'broken'], true)
     expect(screen.getByRole('heading', { name: HEADING })).toBeInTheDocument()
