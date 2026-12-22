@@ -7,6 +7,7 @@ import type { Env } from '../env'
 import type { AnthropicOutcome, AuthorizeResult, ClaimResult, HandleModel, ModelConfig, ModelRouteDeps, PromptName,
   PromptRecord, Reservation, UsageLedger } from '../signatures'
 import { handleModel as impl } from './model'
+import { isNotTallied } from '../admin/tally'
 
 const handleModel: HandleModel = impl
 
@@ -137,6 +138,9 @@ describe('handleModel: before the call', () => {
     // Decision: the claim may have been recorded before it failed, so the code must not promise nothing counted.
     const s = setup({ claim: new Error('do down') }); const r = await run(s)
     expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error'); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
+    // The ledger claim failed, so the answer adds no tally request to the ledger.
+    const res = await handleModel(req(bodies.draft_section), env, s.deps)
+    expect(isNotTallied(res)).toBe(true)
   })
 
   it('a null ledger is 503 and calls nothing', async () => {

@@ -6,6 +6,7 @@ import type { Limits, Prices, UsageRecord } from '@arzi/core/types'
 import type { Env } from '../env'
 import type { AuthorizeResult, HandleIk, IkApi, IkClaimResult, IkConfig, IkRouteDeps, IkUpstream, UsageLedger } from '../signatures'
 import { handleIk as impl } from './ik'
+import { isNotTallied } from '../admin/tally'
 
 const handleIk: HandleIk = impl
 
@@ -132,6 +133,8 @@ describe('handleIk: refusals before any lookup', () => {
     // Decision: a lost claim answer may have counted the bound, so it cannot promise nothing counted.
     const s = setup({ claim: new Error('down') }); const r2 = await run(s, 'meta')
     expect(r2.status).toBe(502); expect(r2.json.error?.code).toBe('upstream_error'); expect(s.ik.meta).not.toHaveBeenCalled()
+    // The ledger claim failed, so the answer adds no tally request to the ledger.
+    expect(isNotTallied(await handleIk(req('meta', bodies.meta), env, s.deps, 'meta'))).toBe(true)
   })
 })
 

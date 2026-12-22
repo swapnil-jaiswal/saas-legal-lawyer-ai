@@ -38,6 +38,7 @@ import type { Env } from '../env'
 import { READING_PROMPTS } from '../signaturesReading'
 import type { DocClaimResult, DocLedger, DocNeed, DocPurpose } from '../signaturesReading'
 import { readingTool } from '../upstream/readingSchema'
+import { markNotTallied } from '../admin/tally'
 import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
@@ -483,7 +484,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     claimed = await docLedger.claimDoc(signedIn.account, signedIn.month, need, signedIn.limits)
   } catch {
     // The claim may have been recorded before it failed, so the app cannot tell whether a unit was counted.
-    return fail(deps, 'upstream_error', MESSAGES.upstreamError)
+    // The ledger is the service that just failed, so this answer must not add a tally request to it.
+    return markNotTallied(fail(deps, 'upstream_error', MESSAGES.upstreamError))
   }
   if (!claimed.ok) {
     // PLAN3 3b: a cap stopped the claim; the 429 carries the limit and its end and never goes through fail().
