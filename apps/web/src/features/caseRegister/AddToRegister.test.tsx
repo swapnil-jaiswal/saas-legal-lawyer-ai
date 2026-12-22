@@ -30,7 +30,7 @@ it('asks what a look-alike is before it adds', () => {
 });
 it('names both sides before a draft joins a case', () => {
   const onJoin = vi.fn();
-  render(<JoinCase t={t} paperTitle="Stay application" cases={[{ id: 'd1', name: 'Invented case', papers: 3 }]} onJoin={onJoin} onStart={() => {}} onCancel={() => {}} />);
+  render(<JoinCase t={t} paperTitle="Stay application" cases={[{ id: 'd1', name: 'Invented case', papers: 3 }]} onJoin={onJoin} onStart={() => Promise.resolve(true)} onCancel={() => {}} />);
   fireEvent.click(screen.getByRole('radio', { name: 'Invented case' }));
   expect(onJoin).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: "Join 'Stay application' to the case 'Invented case' with 3 papers" }));
