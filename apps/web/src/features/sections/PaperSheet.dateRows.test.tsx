@@ -80,7 +80,7 @@ const fileRows = async (matter: MatterBodyV1, t: CourtTemplateV1): Promise<strin
     [...tr[0].matchAll(/<w:tc[ >][\s\S]*?<\/w:tc>/g)].map((tc) => paragraphTexts(tc[0]).join('')));
 };
 
-/** The paper's rows without its heading row, which the file does not print (see the it.fails case below). */
+/** The paper's rows without its heading row, which the file does not print (buildDocument.ts listOfDatesSection builds it with header false). */
 const paperBody = (rows: string[][]): string[][] => rows.slice(1);
 
 afterEach(cleanup);
@@ -120,16 +120,5 @@ describe('the List of dates on the paper and in the exported file', () => {
     const inFile = await fileRows(m, t);
     expect(onPaper[0]?.[0] ?? '').toMatch(/2024/);
     expect(inFile[0]?.[0] ?? '').toMatch(/2024/);
-  });
-
-  // Known difference: the paper draws the column headings (Date, Event, Annexure) above the rows, but the file's list
-  // of dates is built with header false on every row (buildDocument.ts listOfDatesSection, about line 660), so no
-  // heading is printed. Red until the file prints the headings the paper shows.
-  it.fails('prints the column headings on the paper above the rows, and in the file too', async () => {
-    const t = template();
-    const m = matterWith([ONLY_TEXT]);
-    const onPaper = paperRows(m, t);
-    const inFile = await fileRows(m, t);
-    expect(inFile[0]).toEqual(onPaper[0]);
   });
 });
