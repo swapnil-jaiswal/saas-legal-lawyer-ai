@@ -1,0 +1,49 @@
+// C4, privacy, end to end: register words in a paper, the real request builder and the real guard. Invented names only.
+import { describe, expect, it } from 'vitest';
+import { factOf, matterOf, personOf, stampOf, versionOf } from '@arzi/core/caseFixtures';
+import { putRegisterWords } from '@arzi/core/caseWords';
+import type { ModelRequest } from '@arzi/core/api';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { buildMaskMapFromParties } from '@arzi/core/masking';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { buildDocRequest } from '../app/useDrafting';
+import { guardRequest } from './caseNameGuard';
+import { withRequestHidden } from './docAnswerNames';
+import { buildOutgoing } from './outgoing';
+
+const NAMES = /orsolin|vantrepp|mirel|tandakar/i;
+const people = [personOf('p1', 'Orsolin Vantrepp', ['Orso Bhai']), personOf('p2', 'Mirel Tandakar')];
+const build = (matter: MatterBodyV1) => buildDocRequest({ matter, matterId: 'm1', docType: 'early_hearing_application', sectionId: 'application',
+  instruction: null, requestId: 'r1', passageText: () => null });
+const sent = (matter: MatterBodyV1, request: ReturnType<typeof build>): string => {
+  const map = withRequestHidden(buildMaskMapFromParties(matter.parties), definitionFor('early_hearing_application'), matter, request);
+  const out = buildOutgoing('model', request as unknown as ModelRequest, map);
+  if (!out.ok) throw new Error(out.message);
+  return JSON.stringify(out.body);
+};
+const empty = () => matterOf({ docTypeId: 'early_hearing_application', caseRegister: { version: 1, state: 'in', links: [] } });
+
+describe('names of a case', () => {
+  it('never leave with words taken from the register', () => {
+    const { matter } = putRegisterWords(empty(), [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Orsolin Vantrepp paid Mirel Tandakar for the shop.') }),
+      as: 'fact', replaces: null }], people, stampOf());
+    const guarded = guardRequest({ matter, people, build, newId: stampOf('g').newId });
+    expect(guarded.added).toEqual([]);
+    expect(sent(guarded.matter, guarded.request)).toContain('for the shop');
+    expect(sent(guarded.matter, guarded.request)).not.toMatch(NAMES);
+  });
+  it('are added by the guard when the advocate typed one that only the case knows', () => {
+    const matter = { ...empty(), reliefSought: 'Direct Mirel Tandakar to open the shop.' };
+    const guarded = guardRequest({ matter, people, build, newId: stampOf('g').newId });
+    expect(guarded.added).toEqual(['Mirel Tandakar']);
+    expect(sent(guarded.matter, guarded.request)).not.toMatch(NAMES);
+  });
+  it('change nothing in a request of a paper outside a case', () => {
+    const matter = matterOf({ docTypeId: 'early_hearing_application', reliefSought: 'Open the shop.' });
+    for (const list of [people, null]) {
+      const guarded = guardRequest({ matter, people: list, build, newId: stampOf().newId });
+      expect(JSON.stringify(guarded.request)).toBe(JSON.stringify(build(matter)));
+      expect(guarded.matter).toBe(matter);
+    }
+  });
+});

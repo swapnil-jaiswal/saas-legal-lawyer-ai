@@ -75,6 +75,7 @@ import { stayTitleWords } from './stay_title'
 import { defectChecksWords } from './defect_checks'
 import { allowanceWords } from './allowance'
 import { newPaperWords } from './new_paper'
+import { caseRegisterWords } from './case_register'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -152,4 +153,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   defect_checks: defectChecksWords,
   allowance: allowanceWords,
   new_paper: newPaperWords,
+  case_register: caseRegisterWords,
 }

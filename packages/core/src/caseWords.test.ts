@@ -1,0 +1,57 @@
+// C4-2: the one road from the register into a paper, and the guard before a request.
+import { describe, expect, it } from 'vitest'
+import { dateOf, factOf, matterOf, orderOf, paperFact, personOf, stampOf, versionOf } from './caseFixtures'
+import { putRegisterWords, withCaseNames } from './caseWords'
+import { buildMaskMapFromParties, findUnmasked, mask } from './masking'
+import { toPromptMatter } from './sections'
+
+const NAMES = /orsolin|vantrepp|mirel|tandakar|मिरेल/i
+const people = [personOf('p1', 'Orsolin Vantrepp', ['Orso Bhai']), personOf('p2', 'Mirel Tandakar', ['मिरेल टंडाकर']), personOf('p3', 'Unused Person')]
+const put = (text: string) => putRegisterWords(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+  [{ entryId: 'e1', version: versionOf('v1', { content: factOf(text) }), as: 'fact', replaces: null }], people, stampOf())
+
+describe('putRegisterWords', () => {
+  it('adds a confirmed fact without a basis, its link and the names that stand in it', () => {
+    const { matter, items, hiddenAdded } = put('ORSO BHAI met Mirel Tandakar at the gate.')
+    expect(matter.facts).toMatchObject([{ id: items[0]?.itemId, source: 'advocate', status: 'confirmed', quote: null }])
+    expect(matter.facts[0]).not.toHaveProperty('carriedFrom')
+    expect(matter).toMatchObject({ caseRegister: { links: [{ itemKind: 'fact', itemId: items[0]?.itemId, entryId: 'e1', versionId: 'v1', direction: 'taken' }] } })
+    expect(hiddenAdded).toEqual(['Orsolin Vantrepp', 'Mirel Tandakar'])
+    expect(matter.parties.every((one) => one.hidden === true)).toBe(true)
+  })
+  it.each(['Orso Bhai signed.', 'मिरेल टंडाकर ने ताला लगाया।', 'mirel\ntandakar sealed it.'])('hides every spelling in what is sent: %s', (text) => {
+    const { matter } = put(text)
+    const map = buildMaskMapFromParties(matter.parties)
+    const sent = mask(toPromptMatter(matter).facts[0]?.text ?? '', map)
+    expect(sent).not.toMatch(NAMES)
+    expect(findUnmasked(sent, map)).toEqual([])
+  })
+  it('replaces the words of one item in place and leaves the rest', () => {
+    const matter = matterOf({ facts: [paperFact('f1', 'Old words.'), paperFact('f2', 'Other.')], caseRegister: { version: 1, state: 'in', links: [] } })
+    const before = structuredClone(matter)
+    const next = putRegisterWords(matter, [{ entryId: 'e1', version: versionOf('v2', { content: factOf('New words.') }), as: 'fact', replaces: 'f1' }], people, stampOf())
+    expect(next.matter.facts.map((one) => [one.id, one.text])).toEqual([['f1', 'New words.'], ['f2', 'Other.']])
+    expect(matter).toEqual(before)
+  })
+  it('writes a date row and either form of an order', () => {
+    const order = versionOf('o1', { content: orderOf('The shop shall stay shut.') })
+    const { matter } = putRegisterWords(matterOf(), [{ entryId: 'd', version: versionOf('d1', { content: dateOf('Shop sealed') }), as: 'date', replaces: null },
+      { entryId: 'o', version: order, as: 'date', replaces: null }, { entryId: 'o', version: order, as: 'impugned_order', replaces: null }], [], stampOf())
+    expect(matter.chronology.map((one) => [one.date, one.event, one.status])).toEqual([['2031-01-09', 'Shop sealed', 'confirmed'], ['2031-01-05', 'The shop shall stay shut.', 'confirmed']])
+    expect(matter.impugnedOrder).toEqual({ text: 'The shop shall stay shut.', date: '2031-01-05', authority: 'Invented Tribunal', reference: 'R-1' })
+  })
+})
+
+describe('withCaseNames', () => {
+  it('adds a missing case name found in an outgoing text', () => {
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })
+    const guarded = withCaseNames(matter, ['Mirel Tandakar was served.'], people, stampOf().newId)
+    expect(guarded.added).toEqual(['Mirel Tandakar'])
+    expect(guarded.matter.parties).toMatchObject([{ name: 'Mirel Tandakar', hidden: true }])
+  })
+  it('gives a paper without a register back untouched', () => {
+    const matter = matterOf()
+    expect(withCaseNames(matter, ['Mirel Tandakar was served.'], people, stampOf().newId)).toEqual({ matter, added: [] })
+    expect(withCaseNames(matter, ['x'], people, stampOf().newId).matter).toBe(matter)
+  })
+})
