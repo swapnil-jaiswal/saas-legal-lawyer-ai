@@ -209,6 +209,8 @@ export const useCaseRegister = (input: {
 
   const sessionRef = useRef<Session | null>(null);
   const sessionSeq = useRef(0);
+  const sessionWaiters = useRef<Array<{ key: string; resolve: (session: Session | null) => void }>>([]);
+  const mountedRef = useRef(true);
   const caseVersions = useRef(new Map<string, number>());
   const [view, setView] = useState<ViewState | null>(null);
   const [counts, setCounts] = useState<Record<number, number>>({});
@@ -236,11 +238,29 @@ export const useCaseRegister = (input: {
     };
   }, []);
 
+  // Wakes a callback that asked for the session of an account before its effect created one.
+  const settleWaiters = useCallback((created: Session | null): void => {
+    const waiters = sessionWaiters.current;
+    if (waiters.length === 0) return;
+    sessionWaiters.current = [];
+    for (const waiter of waiters) {
+      waiter.resolve(created !== null && created.key === waiter.key ? created : null);
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   // Opens the store once for the account, and closes it on unmount or an account change. The session flag makes
   // every pending step of an old account unable to touch the state or the store of the new one.
   useEffect(() => {
     if (deps === undefined || accountKey === null) {
       sessionRef.current = null;
+      settleWaiters(null);
       setView(null);
       return;
     }
@@ -250,6 +270,7 @@ export const useCaseRegister = (input: {
     sessionSeq.current += 1;
     const session: Session = { id: sessionSeq.current, key: accountKey, store: null, alive: true, open };
     sessionRef.current = session;
+    settleWaiters(session);
     setView(viewFor(accountKey, caseIdRef.current));
     const endOpen = track(session);
     void (async () => {
@@ -278,6 +299,7 @@ export const useCaseRegister = (input: {
       alive = false;
       session.alive = false;
       settle(null);
+      settleWaiters(null);
       if (session.store !== null) {
         session.store.close();
         session.store = null;
@@ -290,7 +312,7 @@ export const useCaseRegister = (input: {
         return next;
       });
     };
-  }, [deps, accountKey, errorText, track]);
+  }, [deps, accountKey, errorText, settleWaiters, track]);
 
   // Reads the open case's record from the ready store, again when the case changes or a sync has merged data.
   useEffect(() => {
@@ -486,14 +508,36 @@ export const useCaseRegister = (input: {
   }, [deps, accountKey, caseId, drafts]);
 
   const renderedSession = sessionRef.current;
+  const renderedReady = renderedSession !== null && renderedSession.alive && renderedSession.key === accountKey
+    ? renderedSession
+    : null;
+  const renderedSeq = sessionSeq.current;
   const change = useCallback(async (next: (record: CaseRecord) => CaseRecord): Promise<boolean> => {
-    if (deps === undefined) return false;
-    const session = renderedSession;
-    // A callback kept from the account that was open before a switch writes nothing anywhere.
-    if (session === null || !session.alive || session.key !== accountKey) return false;
-    if (sessionRef.current !== session) return false;
+    if (deps === undefined || accountKey === null) return false;
     const id = caseId;
     if (id === null) return false;
+    let session = renderedReady;
+    if (session === null) {
+      // A callback from a render before the session effect ran: use the session this account has now, or
+      // wait for the one its effect is about to create.
+      const live = sessionRef.current;
+      if (live !== null && live.alive && live.key === accountKey && live.id === renderedSeq + 1) {
+        session = live;
+      } else {
+        if (!mountedRef.current || accountKeyRef.current !== accountKey || depsRef.current === undefined) return false;
+        const created = await new Promise<Session | null>((resolve) => {
+          sessionWaiters.current.push({ key: accountKey, resolve });
+        });
+        if (created === null || !created.alive || created.key !== accountKey) return false;
+        if (created.id !== renderedSeq + 1) return false;
+        session = created;
+      }
+    }
+    // A callback kept from the account or case that was open before a switch writes nothing anywhere.
+    if (!session.alive || session.key !== accountKey) return false;
+    if (sessionRef.current !== session) return false;
+    if (caseIdRef.current !== id) return false;
+    if (accountKeyRef.current !== session.key) return false;
     const current = (): boolean =>
       session.alive && sessionRef.current === session && accountKeyRef.current === session.key;
     const end = track(session);
@@ -548,7 +592,7 @@ export const useCaseRegister = (input: {
     } finally {
       end();
     }
-  }, [deps, accountKey, caseId, errorText, track, startRun, renderedSession]);
+  }, [deps, accountKey, caseId, renderedReady, renderedSeq, errorText, track, startRun]);
 
   const off = deps === undefined || accountKey === null;
   const session = sessionRef.current;
