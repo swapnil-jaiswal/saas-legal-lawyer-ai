@@ -1,4 +1,4 @@
-// S-4 ADMIN CLIENT and LOG LINE. Every it.fails case waits for its piece, which takes each `.fails` away
+// S-4 ADMIN CLIENT and LOG LINE: the client path and the two log lines of the reference papers switch
 // (docs/REFERENCE_PAPERS.md, part S).
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -18,7 +18,7 @@ const send = async (status: number, body: unknown) => {
 };
 
 describe('setPapers', () => {
-  it.fails('posts the change and gives the answer back', async () => {
+  it('posts the change and gives the answer back', async () => {
     const value = { result: 'applied', before: { on: false }, after: { on: true } };
     const { answer, fetchImpl } = await send(200, value);
     expect(answer).toEqual({ ok: true, value });
@@ -26,19 +26,19 @@ describe('setPapers', () => {
     expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1].body))).toEqual(REQ);
   });
 
-  it.fails('an older relay answers 404 and the admin stays signed in', async () => {
+  it('an older relay answers 404 and the admin stays signed in', async () => {
     const { answer, onGone } = await send(404, { error: { code: 'not_found', message: 'x' } });
     expect(answer).toEqual({ ok: false, kind: 'gone' });
     expect(onGone).not.toHaveBeenCalled();
   });
 
-  it.fails('a damaged answer can be sent again', async () => {
+  it('a damaged answer can be sent again', async () => {
     const { answer } = await send(200, { result: 'applied', before: { on: false }, after: { on: 'yes' } });
     expect(answer).toEqual({ ok: false, kind: 'refused', status: 503, code: 'upstream_error' });
   });
 });
 
-it.fails('the action log says what was changed and for whom', () => {
+it('the action log says what was changed and for whom', () => {
   const row = (id: string, action: AuditRow['action']): AuditRow => ({ id, atMs: Date.UTC(2030, 0, 15), by: 'owner', action,
     outcome: 'applied', email: EMAIL, service: null, kind: null, amount: null, paused: null });
   render(<AuditStrip rows={[row('2030-01:2', 'papers-off'), row('2030-01:1', 'papers-on')]} />);
