@@ -21,20 +21,31 @@ export const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set([
   'lt', 'maj', 'capt', 'prof', 'er', 'messrs', 'suptd', 'insp', 'spl', 'spl.jdg', 'ct', 'ld', 'advo',
   'brig', 'adm', 'cmde', 'sgt', 'ss', 'kum', 'bros', 'ibid',
   'm.p', 'u.p', 'h.p', 'j.&k', 'p.&h', 'w.p', 's.l.p', 'c.a', 'cr.a', 'cr.p.c', 'c.p.c', 'i.p.c', 'b.n.s', 'b.n.s.s',
-  'a.i.r', 's.c.c', 's.c.r',
-  // Hindi titles and abbreviations: Devanagari has no case.
+  'a.i.r', 's.c.c', 's.c.r', 'sup', 'l.j', 'l.r', 'h.c', 'mohd', 'md', 'pt', 'sch', 'reg', 'regn', 'edn', 'ker',
+  'guj', 'kant', 'pat', 'ori', 'punj', 'respt', 'petr', 'appln', 'opp', 'bhd', 'jj', 'cj', 's/o', 'll.b', 'ph.d',
+  'u/sec',
+  // Hindi titles, abbreviations and letter names: Devanagari has no case.
   'डॉ', 'श्री', 'श्रीमती', 'मो', 'सं', 'क्र', 'पृ', 'रु', 'एड', 'वि',
+  'एस', 'एम', 'एन', 'एल', 'आर', 'एच', 'एफ', 'स्व',
 ])
 
-// Reporter names that are also ordinary English words: their short form is kept only when the word is capitalised
-// and the next token is a digit or "(" or another short form ("(2020) 3 All. 45", "AIR 1990 Del. 12").
+// Reporter names that are also ordinary English words: their short form is kept only with citation context
+// ("(2020) 3 All. 45", "AIR 1990 Del. 12", "Del. High Court", "Mad. L.J."), never as bare lower prose ("at all.").
 const REPORTER_SHORT_FORMS: ReadonlySet<string> = new Set(['all', 'bom', 'cal', 'del', 'mad', 'raj'])
 
-// Forms that are short forms only when written capitalised ("Dist. Judge", "Id. at 4", "Sub."); the ordinary
-// lower-case word ("dist.", "id.", "sub.", "pet.", "gen.", "col.") ends its sentence.
+// Forms that are short forms only when written capitalised ("Id. at 4", "Sub."); the ordinary lower-case word
+// ("id.", "sub.", "pet.", "gen.", "col.") ends its sentence. "dist." is held before "judge" in any case.
 const CAPITALISED_SHORT_FORMS: ReadonlySet<string> = new Set(['dist', 'id', 'sub', 'pet', 'gen', 'col'])
-// "No." is kept when capitalised ("No. 12") or when a number follows ("respondent no. 1"), never as bare lower prose.
+// "No." is kept when capitalised ("No. 12") or when a number, "(" or a code like A-1 follows ("respondent no. 1"),
+// never as bare lower prose ("served or no.").
 const NUMBER_SHORT_FORMS: ReadonlySet<string> = new Set(['no', 'nos'])
+// Section, paragraph, order and rule references ("s. 138", "at p. 12", "O. 7 r. 11"): held before a number,
+// "(" or a code like A-1, but the ordinary word ("at p. The claim stands") ends its sentence.
+const REFERENCE_LETTERS: ReadonlySet<string> = new Set(['s', 'p', 'o', 'r'])
+// Common one-cluster Hindi words that are never initials.
+const DEVANAGARI_NON_INITIALS: ReadonlySet<string> = new Set([
+  'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं',
+])
 
 const WORD_BEFORE_STOP = /[\p{L}\p{M}./'&\u2019]/u
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
@@ -52,6 +63,7 @@ const CLOSING_AFTER_STOP = /["'”’»)\]}»›]/u
 const CLOSING_MARKS = /["'”’»)\]}»›]/u
 
 const isCapitalised = (word: string): boolean => /^\p{Lu}/u.test(word) && word.slice(1) === word.slice(1).toLowerCase()
+const isCapitalOrCaps = (word: string): boolean => isCapitalised(word) || /^\p{Lu}+$/u.test(word)
 
 const nextCharAtOrAfter = (text: string, from: number): string => {
   let i = from
@@ -70,26 +82,41 @@ const nextTokenAfter = (text: string, at: number): string => {
   return text.slice(i, j)
 }
 
+const nextWordIs = (text: string, at: number, word: string): boolean => {
+  let i = at + 1
+  while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
+  let j = i
+  while (j < text.length && /[\p{L}\p{M}]/u.test(text.charAt(j))) j += 1
+  return text.slice(i, j).toLowerCase() === word
+}
+
 const reporterHasContext = (text: string, at: number): boolean => {
   const token = nextTokenAfter(text, at)
   if (token === '' ) return false
   if (token === '(' || /[\p{N}]/u.test(token.charAt(0))) return true
+  const rest = text.slice(at + 1).replace(/^\s+/u, '')
+  // A party or exhibit code such as "respondent no. A-1".
+  if (/^[\p{L}]{1,3}-[\p{N}]/u.test(rest)) return true
+  // "Del. High Court" and "Bom. H.C.".
+  if (/^high\s+court\b/iu.test(rest)) return true
   const bare = token.replace(/\.+$/u, '')
   const lower = bare.toLowerCase()
   if (SENTENCE_SHORT_FORMS.has(lower)) return true
-  if (isCapitalised(bare) && (REPORTER_SHORT_FORMS.has(lower) || CAPITALISED_SHORT_FORMS.has(lower))) return true
+  // Another dotted short form such as "Mad. L.J." or "Del. H.C.".
+  if (bare.includes('.')) return true
+  if (isCapitalOrCaps(bare) && (REPORTER_SHORT_FORMS.has(lower) || CAPITALISED_SHORT_FORMS.has(lower))) return true
   return false
 }
 
-const nextWordIsSmall = (text: string, at: number): boolean => /\p{Ll}/u.test(nextCharAtOrAfter(text, at + 1))
+const nextWordIsSmall = (text: string, at: number): boolean => /[\p{Ll}\p{N}\p{Lo}]/u.test(nextCharAtOrAfter(text, at + 1))
 
 /** True when the character at `at` ends a sentence, before quotation context is taken into account. */
 export const sentenceEndsAt = (text: string, at: number): boolean => {
   const char = text.charAt(at)
   if (ALWAYS_ENDS.has(char)) return true
   if (char !== '.') return false
-  // A full stop inside a number ("1.5") or a dotted word ("a.b") is not a stop.
-  if (LETTER_OR_DIGIT.test(text.charAt(at + 1))) return false
+  // A full stop inside a number ("1.5"), a dotted word ("a.b") or a "&" short form ("J.&K.") is not a stop.
+  if (LETTER_OR_DIGIT.test(text.charAt(at + 1)) || text.charAt(at + 1) === '&') return false
   let from = at
   while (from > 0 && at - from < 12 && WORD_BEFORE_STOP.test(text.charAt(from - 1))) from -= 1
   const rawWord = text.slice(from, at)
@@ -99,12 +126,18 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
   if (word === '') return true
   if (DOTTED_INITIALS.test(word)) return false
   const firstCode = word.charCodeAt(0)
-  if (firstCode >= 0x0900 && firstCode <= 0x097F && DEVANAGARI_INITIAL.test(word)) return false
+  if (firstCode >= 0x0900 && firstCode <= 0x097F && !DEVANAGARI_NON_INITIALS.has(word)
+    && DEVANAGARI_INITIAL.test(word)) return false
   const lower = word.toLowerCase()
   if (SENTENCE_SHORT_FORMS.has(lower)) return false
+  if (REFERENCE_LETTERS.has(lower)) return !reporterHasContext(text, at)
+  if (lower === 'dist') {
+    if (nextWordIs(text, at, 'judge')) return false
+    return !isCapitalised(word)
+  }
   if (CAPITALISED_SHORT_FORMS.has(lower)) return !isCapitalised(word)
   if (NUMBER_SHORT_FORMS.has(lower)) return !(isCapitalised(word) || reporterHasContext(text, at))
-  if (REPORTER_SHORT_FORMS.has(lower)) return !(isCapitalised(word) && reporterHasContext(text, at))
+  if (REPORTER_SHORT_FORMS.has(lower)) return !reporterHasContext(text, at)
   if (lower === 'etc' && nextWordIsSmall(text, at)) return false
   const parts = word.split('.')
   if (parts.length > 1 && parts.every((part) => SINGLE_LETTER.test(part) || SENTENCE_SHORT_FORMS.has(part.toLowerCase()))) {
@@ -138,7 +171,7 @@ function quotationSpans(text: string): QuotationSpan[] {
     if (char === '"') {
       kind = 'd'
       if (top?.kind === 'd') closing = true
-      else opening = true
+      else if (!/[0-9]/.test(prev)) opening = true // 5" is an inch mark, not a quote
     } else if (char === '\u201c' || char === '\u201e' || char === '\u00ab' || char === '\u2039') {
       kind = 'd'
       opening = true
@@ -156,10 +189,11 @@ function quotationSpans(text: string): QuotationSpan[] {
     } else if (char === "'") {
       kind = 's'
       const between = isLetterOrDigit(prev) && isLetterOrDigit(next)
+      const afterStop = /[.!?\u0964\u0965]/.test(prev)
       if (top?.kind === 's') {
         if (!between) closing = true
-      } else if (!isLetterOrDigit(prev) && !isLetterOrDigit(next)) {
-        // A decade such as '90s is not an opening quote.
+      } else if (!isLetterOrDigit(prev) && !afterStop && next !== '' && !/\s/u.test(next)) {
+        // Opens after a space or opening bracket before a letter; never right after a stop (that one is a closer).
         opening = true
       }
     }
@@ -184,8 +218,8 @@ function quotationSpans(text: string): QuotationSpan[] {
 
 const QUOTE_CONTINUATION_WORD = /^(?:\u0914\u0930|\u0924\u0925\u093e|\u090f\u0935\u0902|\u0935|\u0905\u0925\u0935\u093e|\u092f\u093e|\u0915\u093f\u0928\u094d\u0924\u0941|\u0915\u093f\u0902\u0924\u0941|\u092a\u0930\u0928\u094d\u0924\u0941|\u092a\u0930\u0902\u0924\u0941|\u0932\u0947\u0915\u093f\u0928|\u091c\u092c\u0915\u093f|\u092c\u0932\u094d\u0915\u093f|\u0905\u092a\u093f\u0924\u0941|\u092f\u093e\u0928\u0940|\u0905\u0930\u094d\u0925\u093e\u0924\u094d|\u0905\u0930\u094d\u0925\u093e\u0924|\u0924\u0924\u094d\u092a\u0936\u094d\u091a\u093e\u0924|\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0905\u0924\u0903|\u0938\u093e\u0925|\u092e\u0917\u0930|\u091c\u094b|\u091c\u093f\u0938\u092e\u0947\u0902|\u0924\u093e\u0915\u093f)(?![\p{L}\p{M}])/u
 
-/** True when the words after a closing quotation mark continue the same sentence. */
-const quoteContinuesAfter = (text: string, from: number): boolean => {
+/** True when the words after a closing quotation mark or bracket continue the same sentence. */
+const quoteContinuesAfter = (text: string, from: number, devanagariContinues: boolean): boolean => {
   let at = from
   for (;;) {
     while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
@@ -199,23 +233,51 @@ const quoteContinuesAfter = (text: string, from: number): boolean => {
     }
     if (/^[\p{Lu}\p{N}]/u.test(rest)) return false
     if (/^\p{Ll}/u.test(rest)) return true
-    if (/^\p{Lo}/u.test(rest)) return QUOTE_CONTINUATION_WORD.test(rest)
+    if (/^\p{Lo}/u.test(rest)) return devanagariContinues || QUOTE_CONTINUATION_WORD.test(rest)
     if (/^[,;:-]/u.test(rest)) return true
     if (/^["'\u2018\u2019\u201c\u201d\u00ab\u00bb]/u.test(rest)) return true
     return true
   }
 }
 
-const stopInsideOpenQuotation = (text: string, at: number, spans: readonly QuotationSpan[]): boolean => {
-  for (const span of spans) {
-    if (span.open >= at) break
-    if (at < span.contentEnd) {
+/** True when a stop does not end the sentence: inside an open quotation, or before a closing quote or bracket
+ * whose words carry on. A wrong cut here would drop a "not", so continuation is the default. */
+const stopIsSuppressed = (text: string, at: number, char: string, spans: readonly QuotationSpan[],
+  prefixMax: readonly number[]): boolean => {
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if ((spans[middle] as QuotationSpan).open < at) low = middle + 1
+    else high = middle
+  }
+  const lastBefore = low - 1
+  if (lastBefore >= 0) {
+    let lo = 0
+    let hi = lastBefore + 1
+    while (lo < hi) {
+      const middle = (lo + hi) >>> 1
+      if ((prefixMax[middle] as number) > at) hi = middle
+      else lo = middle + 1
+    }
+    if (lo <= lastBefore && (prefixMax[lo] as number) > at) {
+      const span = spans[lo] as QuotationSpan
+      // An unclosed quote is ignored when judging stops.
+      if (!span.closed) return false
       // The stop is inside the quotation. It does not end the sentence when quoted words follow it.
       if (/[^\s]/u.test(text.slice(at + 1, span.contentEnd))) return true
-      if (!span.closed) return true
-      return quoteContinuesAfter(text, span.end)
+      // A danda just before a closing quote continues by default.
+      if (DANDA.has(char)) return true
+      return quoteContinuesAfter(text, span.end, true)
     }
   }
+  let next = at + 1
+  let closing = false
+  while (next < text.length && CLOSING_AFTER_STOP.test(text.charAt(next))) {
+    next += 1
+    closing = true
+  }
+  if (closing && next < text.length) return quoteContinuesAfter(text, next, char === '.' ? true : false)
   return false
 }
 
@@ -228,21 +290,22 @@ const computeSentenceIndex = (text: string): SentenceIndex => {
   const stops: number[] = []
   const starts: number[] = [0]
   const spans = quotationSpans(text)
+  const prefixMax: number[] = []
+  let maxContentEnd = -1
+  for (const span of spans) {
+    maxContentEnd = Math.max(maxContentEnd, span.contentEnd)
+    prefixMax.push(maxContentEnd)
+  }
   for (let i = 0; i < text.length;) {
     const cp = text.codePointAt(i) as number
     const width = cp > 0xFFFF ? 2 : 1
     const char = String.fromCodePoint(cp)
     const isCandidate = char === '.' || ALWAYS_ENDS.has(char)
-    if (isCandidate && sentenceEndsAt(text, i) && !stopInsideOpenQuotation(text, i, spans)) {
+    if (isCandidate && sentenceEndsAt(text, i) && !stopIsSuppressed(text, i, char, spans, prefixMax)) {
       stops.push(i)
       let next = i + 1
       while (next < text.length && CLOSING_AFTER_STOP.test(text.charAt(next))) next += 1
-      const danda = DANDA.has(char)
-      if (danda) {
-        if (next < text.length) starts.push(next)
-      } else if (next < text.length && /\s/u.test(text.charAt(next))) {
-        starts.push(next)
-      }
+      if (next < text.length) starts.push(next)
     }
     i += width
   }

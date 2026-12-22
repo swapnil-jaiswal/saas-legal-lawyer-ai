@@ -208,6 +208,80 @@ describe('Hindi short forms and initials', () => {
   })
 })
 
+describe('bug 28 third-round review cases', () => {
+  // Decision: a stop that is ambiguous KEEPS THE SENTENCE WHOLE; a cut that drops "not"/"नहीं" is the worst outcome.
+  it.each([
+    ['It is not held under s. 138 that notice is required', 'It is not held under s. 138 that notice is required.'],
+    ['It is not the case under O. 7 r. 11 that notice is required',
+      'It is not the case under O. 7 r. 11 that notice is required.'],
+    ['It was not held at p. 12 that notice was served', 'It was not held at p. 12 that notice was served.'],
+    ['It is not the case that respondent no. A-1 gave notice',
+      'It is not the case that respondent no. A-1 gave notice.'],
+    ['It is not the case that respondent no. 5 gave notice',
+      'It is not the case that respondent no. 5 gave notice.'],
+    ['It was not held by the Del. High Court that notice is required',
+      'It was not held by the Del. High Court that notice is required.'],
+    ['It was not held by the All. High Court that notice is required',
+      'It was not held by the All. High Court that notice is required.'],
+    ['It was not held by the Raj. H.C. that notice is required',
+      'It was not held by the Raj. H.C. that notice is required.'],
+    ['It was not held in (1990) 2 Mad. L.J. 45 that notice was required',
+      'It was not held in (1990) 2 Mad. L.J. 45 that notice was required.'],
+    ['It was not held in (1990) 2 Bom. L.R. 9 that notice was required',
+      'It was not held in (1990) 2 Bom. L.R. 9 that notice was required.'],
+    ['It was not held by the dist. judge that notice is required',
+      'It was not held by the dist. judge that notice is required.'],
+    ['IT IS NOT HELD BY THE DIST. JUDGE THAT NOTICE IS REQUIRED',
+      'IT IS NOT HELD BY THE DIST. JUDGE THAT NOTICE IS REQUIRED.'],
+    ['It was not held in 1990 ALL. 45 that notice is required',
+      'It was not held in 1990 ALL. 45 that notice is required.'],
+    ['It was held in Sup. Ct. that notice was not served',
+      'It was held in Sup. Ct. that notice was not served.'],
+    ['It was not held (see the order.) that notice is required',
+      'It was not held (see the order.) that notice is required.'],
+    [`He did not hold that 'notice is required. Costs follow'`, `He did not hold that 'notice is required. Costs follow'.`],
+    ['The goods were not sold etc. 5 bags were short', 'The goods were not sold etc. 5 bags were short.'],
+  ])('keeps %s whole', (sentence, expected) => {
+    const text = `Earlier words. ${sentence} ${M}. Next.`
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+
+  it('keeps the Hindi quoted danda sentences whole in both callers', () => {
+    for (const [sentence, expected] of [
+      [`अदालत ने "नोटिस ज़रूरी है।" नहीं माना`, `अदालत ने "नोटिस ज़रूरी है।" नहीं माना।`],
+      [`अदालत ने "नोटिस ज़रूरी है।" ${M} नहीं माना।`, `अदालत ने "नोटिस ज़रूरी है।" नहीं माना।`],
+    ] as const) {
+      const text = sentence.includes(M) ? sentence : `${sentence} ${M}।`
+      expect(propOf(text)).toBe(expected)
+      expect(selfOf(text)).toBe(expected)
+    }
+  })
+
+  it.each([
+    [`He said 'notice was not given.' The claim stands ${M}. Costs follow. Next one.`, 'The claim stands.'],
+    [`The Court did not say 'no.' The Court held ${M}. Another point was not argued.`, 'The Court held.'],
+    [`The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`, 'The claim stands.'],
+    [`The Court said "notice was not served."Then it dismissed ${M}.`, 'Then it dismissed.'],
+    ['The claim was not proved!The Court ' + `${M} held.`, 'The Court held.'],
+  ])('does not swallow the next sentence: %s', (text, expected) => {
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+
+  it('ends a Hindi sentence at a full stop after a verb in both callers', () => {
+    const text = `नोटिस ज़रूरी नहीं है. अदालत ने माना ${M}।`
+    expect(propOf(text)).toBe('अदालत ने माना।')
+    expect(selfOf(text)).toBe('अदालत ने माना।')
+  })
+
+  it('keeps two-letter Hindi initials whole in both callers', () => {
+    const text = `यह नहीं कहा गया कि एस. के. क्विल ने नोटिस दिया ${M}।`
+    expect(propOf(text)).toBe('यह नहीं कहा गया कि एस. के. क्विल ने नोटिस दिया।')
+    expect(selfOf(text)).toBe('यह नहीं कहा गया कि एस. के. क्विल ने नोटिस दिया।')
+  })
+})
+
 describe('performance', () => {
   it('cuts a 50,000-character paragraph in under 200 ms', () => {
     const sentence = 'The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है {{cite:abc#p1}}। '

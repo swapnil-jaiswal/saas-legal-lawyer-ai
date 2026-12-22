@@ -324,3 +324,64 @@ describe('self-checks saved before the citation spelling rule changed', () => {
     expect('legacyCitationHash' in saved).toBe(false)
   })
 })
+
+describe('selfCheckProposition bug 28 third-round review cases', () => {
+  const M = '{{cite:abc#p1}}'
+  const self = (text: string): string => {
+    const at = text.indexOf(M)
+    return selfCheckProposition(text, at, at + M.length)
+  }
+  it.each([
+    ['It is not held under s. 138 that notice is required', 'It is not held under s. 138 that notice is required.'],
+    ['It is not the case under O. 7 r. 11 that notice is required',
+      'It is not the case under O. 7 r. 11 that notice is required.'],
+    ['It was not held at p. 12 that notice was served', 'It was not held at p. 12 that notice was served.'],
+    ['It is not the case that respondent no. A-1 gave notice',
+      'It is not the case that respondent no. A-1 gave notice.'],
+    ['It was not held by the Del. High Court that notice is required',
+      'It was not held by the Del. High Court that notice is required.'],
+    ['It was not held by the All. High Court that notice is required',
+      'It was not held by the All. High Court that notice is required.'],
+    ['It was not held by the Raj. H.C. that notice is required',
+      'It was not held by the Raj. H.C. that notice is required.'],
+    ['It was not held in (1990) 2 Mad. L.J. 45 that notice was required',
+      'It was not held in (1990) 2 Mad. L.J. 45 that notice was required.'],
+    ['It was not held in (1990) 2 Bom. L.R. 9 that notice was required',
+      'It was not held in (1990) 2 Bom. L.R. 9 that notice was required.'],
+    ['It was not held by the dist. judge that notice is required',
+      'It was not held by the dist. judge that notice is required.'],
+    ['IT IS NOT HELD BY THE DIST. JUDGE THAT NOTICE IS REQUIRED',
+      'IT IS NOT HELD BY THE DIST. JUDGE THAT NOTICE IS REQUIRED.'],
+    ['It was not held in 1990 ALL. 45 that notice is required',
+      'It was not held in 1990 ALL. 45 that notice is required.'],
+    ['It was held in Sup. Ct. that notice was not served',
+      'It was held in Sup. Ct. that notice was not served.'],
+    ['It was not held (see the order.) that notice is required',
+      'It was not held (see the order.) that notice is required.'],
+    [`He did not hold that 'notice is required. Costs follow'`, `He did not hold that 'notice is required. Costs follow'.`],
+    ['The goods were not sold etc. 5 bags were short', 'The goods were not sold etc. 5 bags were short.'],
+  ])('keeps %s whole', (sentence, expected) => {
+    expect(self(`Earlier words. ${sentence} ${M}. Next.`)).toBe(expected)
+  })
+
+  it('keeps the quoted danda sentence whole', () => {
+    expect(self(`अदालत ने "नोटिस ज़रूरी है।" नहीं माना ${M}।`))
+      .toBe('अदालत ने "नोटिस ज़रूरी है।" नहीं माना।')
+  })
+
+  it('starts after a straight single-closing quote', () => {
+    expect(self(`He said 'notice was not given.' The claim stands ${M}. Costs follow.`))
+      .toBe('The claim stands.')
+  })
+
+  it('ends a Hindi sentence at a full stop after a verb and keeps two-letter initials', () => {
+    expect(self(`नोटिस ज़रूरी नहीं है. अदालत ने माना ${M}।`)).toBe('अदालत ने माना।')
+    expect(self(`यह नहीं कहा गया कि एस. के. क्विल ने नोटिस दिया ${M}।`))
+      .toBe('यह नहीं कहा गया कि एस. के. क्विल ने नोटिस दिया।')
+  })
+
+  it('ignores an inch mark and an unclosed quote', () => {
+    expect(self(`The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`))
+      .toBe('The claim stands.')
+  })
+})
