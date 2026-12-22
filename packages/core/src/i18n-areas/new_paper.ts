@@ -64,4 +64,9 @@ export const newPaperWords: UiCatalogue = {
     en: 'The new paper could not be made. Try again.',
     hi: 'नया मसौदा नहीं बनाया जा सका। फिर से कोशिश करें।',
   },
+  'new_paper.role_of': {
+    en: 'Role of {name}',
+    // translator: check
+    hi: '{name} की भूमिका',
+  },
 }

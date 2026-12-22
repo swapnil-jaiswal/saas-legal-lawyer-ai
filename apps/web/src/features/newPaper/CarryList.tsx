@@ -1,10 +1,10 @@
 // F1: the tick list of "New paper from this case", with the roles to confirm. Contract: ../../contractNewPaper.ts.
 //
 // One checkbox for each offer, named by new_paper.carry.<key>. The hidden words are ticked and disabled, with
-// new_paper.hidden_always beside them. While the parties are ticked: one select for each party, named by the party's
-// name, with the roleOptions (parties.role.<role>), the party's stored role when the options lack it, and
-// new_paper.role_not_chosen (empty value, null in roles); then the checkbox new_paper.roles_confirm. A change of a role
-// takes the confirmation back.
+// new_paper.hidden_always beside them. While the parties are ticked: one select for each party, named by
+// new_paper.role_of with the party's name, with the roleOptions (parties.role.<role>), the party's stored role when the
+// options lack it, and new_paper.role_not_chosen (empty value, null in roles); then the checkbox new_paper.roles_confirm.
+// A change of a role takes the confirmation back.
 import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { PartyRole } from '@arzi/core/matter';
@@ -107,6 +107,7 @@ export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions,
                 </label>
                 <select
                   id={selectId}
+                  aria-label={t('new_paper.role_of', { name: party.name })}
                   style={controlStyle}
                   value={chosen}
                   onChange={(event) => setRole(party.id, event.target.value)}
