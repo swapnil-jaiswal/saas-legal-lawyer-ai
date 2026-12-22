@@ -2,8 +2,9 @@
 // to the next step or stage. An empty draft shows the three start lines instead of the figures.
 import type { EntryStep, Stage } from '../../app/stages';
 import { STAGES } from '../../app/stages';
+import { dateInWords } from '@arzi/core/dateWords';
 import { labelKeyOf } from './EntrySteps';
-import { useT } from '../../i18n/language';
+import { useT, useUiLang } from '../../i18n/language';
 import './overview.css';
 
 export type ContinueTarget = { kind: 'step'; step: EntryStep } | { kind: 'stage'; stage: Stage };
@@ -14,7 +15,7 @@ export interface DraftOverviewProps {
   court: string;
   /** "A versus B" from the register, already built; null when no party is named. */
   partiesLine: string | null;
-  /** The next court date already in words; null when none. */
+  /** The next court date as stored (YYYY-MM-DD); null when none. Shown in words in the screen's language. */
   nextDate: string | null;
   sectionsDrafted: number;
   sectionsTotal: number;
@@ -37,6 +38,9 @@ export function DraftOverview({
   onContinue,
 }: DraftOverviewProps) {
   const t = useT();
+  // The date reads in words in the interface language; a value that is not a real date shows no line, as DateWords does.
+  const uiLang = useUiLang();
+  const nextDateWords = nextDate === null ? null : dateInWords(nextDate, uiLang);
   const targetLabel = (target: ContinueTarget): string => {
     if (target.kind === 'step') return t(labelKeyOf(target.step));
     const entry = STAGES.find((stage) => stage.id === target.stage);
@@ -66,9 +70,9 @@ export function DraftOverview({
           {partiesLine === null || partiesLine.trim() === ''
             ? null
             : <p className="draft-overview__line">{partiesLine}</p>}
-          {nextDate === null || nextDate.trim() === ''
+          {nextDateWords === null
             ? null
-            : <p className="draft-overview__line">{t('stagesix_brief.overview.next_date', { date: nextDate })}</p>}
+            : <p className="draft-overview__line">{t('stagesix_brief.overview.next_date', { date: nextDateWords })}</p>}
           {factsWaiting ? <p className="draft-overview__line">{t('polish_entry.overview.facts_waiting')}</p> : null}
           <p className="draft-overview__line figures">
             {t('stagesix_brief.overview.sections_drafted', { done: sectionsDrafted, total: sectionsTotal })}
