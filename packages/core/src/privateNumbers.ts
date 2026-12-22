@@ -82,13 +82,24 @@ const CUE_WORDS: ReadonlySet<string> = new Set([
   'passport', 'passports', 'customer', 'cif', 'utr', 'ifsc',
   'खाता', 'खाते', 'खातों', 'आधार', 'कार्ड',
 ]);
-const NUMBER_HELPERS: ReadonlySet<string> = new Set([
-  'no', 'nos', 'number', 'numbers', 'नं', 'नंबर', 'संख्या',
-  'is', 'are', 'was', 'were',
-]);
 const DOT_ABBREVIATIONS: ReadonlySet<string> = new Set(['no', 'nos', 'acc', 'acct', 'नं']);
 const CUE_TOKEN = /[\p{L}\p{M}]+(?:\/[\p{L}\p{M}]+)*|[0-9०-९]+|[^\s]/gu;
 const LETTER_START = /^[\p{L}\p{M}]/u;
+// Words that may stand between a cue and its number. Anything else ends the cue: "account of 250000000" is no
+// account number, and "customer paid 250000000" is no customer number.
+const ADJACENT_HELPERS: ReadonlySet<string> = new Set([
+  'no', 'nos', 'number', 'numbers', 'is', 'संख्या', 'नंबर', 'नं',
+]);
+// A currency word or sign beside the number always keeps it as typed, and so does a case word before it.
+const CURRENCY_BEFORE = /(?:^|[^\p{L}\p{N}])(?:rs\.?|₹|inr|rupees|रुपये|रु\.?|राशि)\s*$/iu;
+const CURRENCY_AFTER = /^(?:rs\.?|₹|inr|rupees|रुपये|रु\.?|राशि)(?![\p{L}\p{M}])/iu;
+const CASE_BEFORE = /(?:^|[^\p{L}\p{M}])(?:(?:w\.?\s*p\.?|writ\s+petition|o\.?\s*s\.?|suit|case|appeal|fir|crl)(?:\s*\([a-z.\s]{1,10}\))?(?:\s+(?:no\.?|number))?)\s*$/iu;
+
+const moneyOrCaseNear = (text: string, start: number, end: number): boolean => {
+  const before = text.slice(Math.max(0, start - 40), start).replace(/[ \t]+$/u, '');
+  const after = text.slice(end, Math.min(text.length, end + 24)).replace(/^[ \t]+/u, '');
+  return CURRENCY_BEFORE.test(before) || CURRENCY_AFTER.test(after) || CASE_BEFORE.test(before);
+};
 
 const cueBefore = (text: string, start: number): boolean => {
   let from = Math.max(0, start - 180);
@@ -116,20 +127,26 @@ const cueBefore = (text: string, start: number): boolean => {
   const sentence = window.slice(cut);
   const tokens = sentence.match(CUE_TOKEN);
   if (tokens === null) return false;
-  let words = 0;
   for (let at = tokens.length - 1; at >= 0; at -= 1) {
     const token = tokens[at] as string;
-    if (/^[0-9०-९]+$/u.test(token)) break;
-    if (!LETTER_START.test(token)) continue;
+    if (/^[0-9०-९]+$/u.test(token)) return false;
+    if (!LETTER_START.test(token)) {
+      if (token === ':' || token === '-' || token === '.') continue;
+      return false;
+    }
     const word = token.normalize('NFC').toLowerCase();
-    if (NUMBER_HELPERS.has(word)) continue;
-    if (CUE_WORDS.has(word)) return true;
+    if (ADJACENT_HELPERS.has(word)) continue;
+    if (CUE_WORDS.has(word)) {
+      const before = tokens[at - 1];
+      const previous = before !== undefined && LETTER_START.test(before) ? before.normalize('NFC').toLowerCase() : '';
+      if (word === 'account' && (previous === 'into' || previous === 'on')) return false;
+      return true;
+    }
     if (word === 'id') {
       const before = tokens[at - 1];
       if (before !== undefined && before.normalize('NFC').toLowerCase() === 'customer') return true;
     }
-    words += 1;
-    if (words > 4) break;
+    return false;
   }
   return false;
 };
@@ -145,9 +162,11 @@ interface ScanResult { occurrences: Occurrence[]; runs: string[] }
 
 /**
  * One left-to-right scan of a text: every numeric run that can be a long private number, with its groups, plus the
- * digit key of every long run, used to keep a shorter entry out of a longer readable run.
+ * digit key of every long run, used to keep a shorter entry out of a longer readable run. A run already hidden by
+ * another entry is kept whole: its digit blocks are never split.
  */
-const scanText = (text: string, keepRanges: readonly { start: number; end: number }[]): ScanResult => {
+const scanText = (text: string, keepRanges: readonly { start: number; end: number }[],
+  protectedRanges: readonly { start: number; end: number }[] = []): ScanResult => {
   const occurrences: Occurrence[] = [];
   const runs: string[] = [];
   if (text.length === 0) return { occurrences, runs };
@@ -200,28 +219,89 @@ const scanText = (text: string, keepRanges: readonly { start: number; end: numbe
       if (total > MAX_DIGITS) return;
       occurrences.push({ start: segStart, end: segEnd, original, key, groups: [...segment] });
     };
-    let segment: Group[] = [];
-    let segmentTotal = 0;
-    const flush = (): void => {
-      pushSegment(segment);
-      segment = [];
-      segmentTotal = 0;
+    // A run already hidden elsewhere is one unit, so this scan never cuts into it; every other block is its own unit.
+    const unitsOf = (blocks: readonly Group[]): Group[][] => {
+      const units: Group[][] = [];
+      let at = 0;
+      while (at < blocks.length) {
+        const block = blocks[at] as Group;
+        const held = protectedRanges.find((range) => range.start <= block.start && range.end >= block.end);
+        if (held === undefined) {
+          units.push([block]);
+          at += 1;
+          continue;
+        }
+        const unit: Group[] = [block];
+        let next = at + 1;
+        while (next < blocks.length && (blocks[next] as Group).end <= held.end) {
+          unit.push(blocks[next] as Group);
+          next += 1;
+        }
+        units.push(unit);
+        at = next;
+      }
+      return units;
+    };
+    const allFour = (list: readonly Group[]): boolean => list.length > 0 && list.every((group) => group.length === 4);
+    const processChain = (chain: readonly Group[]): void => {
+      if (chain.length === 0) return;
+      const units = unitsOf(chain);
+      let remaining = chain.length;
+      let segment: Group[] = [];
+      let segmentTotal = 0;
+      const flush = (): void => {
+        pushSegment(segment);
+        segment = [];
+        segmentTotal = 0;
+      };
+      for (const unit of units) {
+        const unitTotal = unit.reduce((sum, group) => sum + group.length, 0);
+        if (unitTotal > MAX_DIGITS) {
+          flush();
+          pushSegment(unit);
+          remaining -= unit.length;
+          continue;
+        }
+        if (segment.length > 0) {
+          let close = segmentTotal + unitTotal > MAX_DIGITS;
+          // A complete 4-4-4 or 4-4-4-4 group ends at 12 or 16 digits; one lone 4-block more makes a card group.
+          if (!close && allFour(segment)) {
+            if (segment.length === 4) close = true;
+            else if (segment.length === 3) {
+              const extendsToCard = remaining === 1 && unit.length === 1 && (unit[0] as Group).length === 4;
+              if (!extendsToCard) close = true;
+            }
+          }
+          // A long block is a whole number of its own, so the following block starts a new run.
+          if (!close && segment.length === 1 && (segment[0] as Group).length >= MIN_DIGITS) close = true;
+          if (close) flush();
+        }
+        segment.push(...unit);
+        segmentTotal += unitTotal;
+        remaining -= unit.length;
+        if (allFour(segment) && segment.length === 4) flush();
+        else if (segment.length === 1 && (segment[0] as Group).length >= MIN_DIGITS) flush();
+      }
+      flush();
+    };
+    let subchain: Group[] = [];
+    const flushSubchain = (): void => {
+      processChain(subchain);
+      subchain = [];
     };
     for (const group of groups) {
       if (group.length < MIN_GROUP) {
-        flush();
+        flushSubchain();
         continue;
       }
       if (group.length > MAX_CHAIN_GROUP) {
-        flush();
+        flushSubchain();
         pushSegment([group]);
         continue;
       }
-      if (segment.length > 0 && segmentTotal + group.length > MAX_DIGITS) flush();
-      segment.push(group);
-      segmentTotal += group.length;
+      subchain.push(group);
     }
-    flush();
+    flushSubchain();
   }
   return { occurrences, runs };
 };
@@ -246,6 +326,35 @@ interface Span { start: number; end: number }
 /** The long digit runs in one text, before any cue is read. */
 export const longNumberSpans = (text: string): Span[] =>
   scanText(text, []).occurrences.map((occurrence) => ({ start: occurrence.start, end: occurrence.end }));
+
+const SPELL_CANDIDATE = /(?<![\p{Nd}])[0-9०-९]+(?:[\s\u2010-\u2015\u2212\-./()]{0,5}[0-9०-९]+)*(?![\p{Nd}])/gu;
+
+/** The digit keys a spelling can stand for: the whole run, or the ten digits behind a prefix. */
+const candidateKeys = (digits: string): string[] => {
+  const keys = [digits];
+  if (digits.length === 11 && digits.startsWith('0')) keys.push(digits.slice(1));
+  if (digits.length === 12 && digits.startsWith('91')) keys.push(digits.slice(2));
+  if (digits.length === 13 && digits.startsWith('091')) keys.push(digits.slice(3));
+  if (digits.length === 14 && digits.startsWith('0091')) keys.push(digits.slice(4));
+  return keys;
+};
+
+/** Runs already hidden by an entry of the map, so the scan never cuts into one of them. */
+const protectedRangesOf = (text: string, entries: readonly MaskEntry[]): Span[] => {
+  const ranges: Span[] = [];
+  for (const entry of entries) {
+    if (typeof entry.original !== 'string' || /\p{L}/u.test(entry.original)) continue;
+    if (digitKey(entry.original).length < MIN_DIGITS) continue;
+    let from = 0;
+    for (;;) {
+      const at = text.indexOf(entry.original, from);
+      if (at === -1) break;
+      ranges.push({ start: at, end: at + entry.original.length });
+      from = at + entry.original.length;
+    }
+  }
+  return ranges.sort((a, b) => a.start - b.start);
+};
 
 const readMap = (map: MaskMap): { entries: MaskEntry[]; keepIds: string[] } => {
   if (typeof map !== 'object' || map === null || !Array.isArray(map.entries)) return { entries: [], keepIds: [] };
@@ -277,10 +386,13 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
   const runs = new Set<string>();
   const evidenceKeys = new Set<string>();
   const spellingsByKey = new Map<string, Set<string>>();
+  const textRuns = new Map<string, Span[]>();
   for (const text of texts) {
     if (typeof text !== 'string' || text === '') continue;
-    const { occurrences, runs: textRuns } = scanText(text, keepRangesOf(text, keepIds));
-    for (const key of textRuns) runs.add(key);
+    const keepRanges = keepRangesOf(text, keepIds);
+    const { occurrences, runs: scanned } = scanText(text, keepRanges, protectedRangesOf(text, entries));
+    for (const key of scanned) runs.add(key);
+    textRuns.set(text, keepRanges);
     for (const occurrence of occurrences) {
       let spellings = spellingsByKey.get(occurrence.key);
       if (spellings === undefined) {
@@ -288,6 +400,7 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
         spellingsByKey.set(occurrence.key, spellings);
       }
       spellings.add(occurrence.original);
+      if (moneyOrCaseNear(text, occurrence.start, occurrence.end)) continue;
       if (shapeEvidence(occurrence, text) || cueBefore(text, occurrence.start)) evidenceKeys.add(occurrence.key);
     }
   }
@@ -304,9 +417,35 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
     }
   }
 
+  const hiddenKeys = new Set<string>();
+  for (const key of evidenceKeys) if (!contained.has(key)) hiddenKeys.add(key);
+  // Every other spelling the mask would match across separators gets an entry of its own, so a restore is exact.
+  for (const [text, keep] of textRuns) {
+    const insideKeep = (start: number, end: number): boolean =>
+      keep.some((range) => range.start < end && range.end > start);
+    SPELL_CANDIDATE.lastIndex = 0;
+    for (const match of text.matchAll(SPELL_CANDIDATE)) {
+      const raw = match[0];
+      const start = match.index ?? 0;
+      const end = start + raw.length;
+      if (start > 0 && isWordChar(text[start - 1])) continue;
+      if (isWordChar(text[end])) continue;
+      if (insideKeep(start, end)) continue;
+      for (const key of candidateKeys(digitKey(raw))) {
+        if (!hiddenKeys.has(key)) continue;
+        let spellings = spellingsByKey.get(key);
+        if (spellings === undefined) {
+          spellings = new Set<string>();
+          spellingsByKey.set(key, spellings);
+        }
+        spellings.add(raw);
+      }
+    }
+  }
+
   const added: MaskEntry[] = [];
   for (const [key, spellings] of spellingsByKey) {
-    if (!evidenceKeys.has(key) || contained.has(key)) continue;
+    if (!hiddenKeys.has(key)) continue;
     for (const original of spellings) {
       if (existingOriginals.has(original)) continue;
       next += 1;

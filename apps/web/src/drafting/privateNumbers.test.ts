@@ -265,6 +265,47 @@ describe('long private numbers on the request map', () => {
     expect(unmaskDeep(parsed, map)).toEqual(request);
   });
 
+  it('hides an Aadhaar number and the phone or second Aadhaar right after it whole', () => {
+    const cases = [
+      { text: 'Aadhaar 2345 6789 1123 51234 56789 was noted.', gone: ['56789', '2345'] },
+      { text: 'Aadhaar 2345 6789 1123 3456 7890 2234 was noted.', gone: ['2234', '3456'] },
+    ];
+    for (const { text, gone } of cases) {
+      const request = revisionOf(text);
+      const mainMap = withRequestHiddenBase(mapOf(), null, emptyMatter(), request);
+      const map = withRequestHidden(mapOf(), null, emptyMatter(), request);
+      const mainBuilt = buildOutgoing('model', request as never, mainMap);
+      const built = buildOutgoing('model', request as never, map);
+      expect(mainBuilt.ok).toBe(true);
+      expect(built.ok).toBe(true);
+      if (!built.ok || !mainBuilt.ok) return;
+      for (const digits of gone) expect(built.body.json, text).not.toContain(digits);
+      expect(unmaskDeep(JSON.parse(built.body.json), map)).toEqual(request);
+    }
+  });
+
+  it('keeps numbers beside account of, into account, on account, आधार पर, currency and case words as typed', () => {
+    const kept = [
+      'He paid on account of 250000000 paid.',
+      'On account of Rs 123456789 paid.',
+      'He paid on account of delay of 123456789 days.',
+      'Taking into account Writ Petition No. 123456789 of 2020.',
+      'Credit card dues of Rs 250000000 were claimed.',
+      'A customer paid 250000000 rupees.',
+      'आधार पर 150000000 रुपये दिए गए।',
+    ];
+    for (const text of kept) {
+      const request = revisionOf(text);
+      const mainMap = withRequestHiddenBase(mapOf(), null, emptyMatter(), request);
+      const map = withRequestHidden(mapOf(), null, emptyMatter(), request);
+      const mainBuilt = buildOutgoing('model', request as never, mainMap);
+      const built = buildOutgoing('model', request as never, map);
+      expect(mainBuilt.ok).toBe(true);
+      expect(built.ok).toBe(true);
+      if (built.ok && mainBuilt.ok) expect(built.body.json, text).toBe(mainBuilt.body.json);
+    }
+  });
+
   it('restores two spellings of one number exactly through withRequestHidden and buildOutgoing', () => {
     const cases = [
       'The account 123456789 and १२३४५६७८९ were noted.',

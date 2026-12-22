@@ -73,7 +73,7 @@ describe('long private numbers on the request map', () => {
     expect(findUnmasked(text, next)).toEqual([]);
   });
 
-  it('keeps amounts, invoice, receipt, registry, registration, crime, challan, CNR and policy numbers readable', () => {
+  it('leaves numbers after amount, invoice, receipt, registry, registration, crime, challan, CNR and policy words as typed', () => {
     const kept = [
       'He paid Rs 123456789 in cash.',
       'He paid Rs. 123456789 in cash.',
@@ -108,7 +108,7 @@ describe('long private numbers on the request map', () => {
     }
   });
 
-  it('keeps वाद संख्या, खसरा संख्या, plots, numbers, Nos., year lists, PIN lists and 1-3 digit chains readable', () => {
+  it('leaves numbers after वाद संख्या, खसरा संख्या, plots, numbers, Nos., year lists, PIN lists and 1-3 digit chains as typed', () => {
     const kept = [
       'वाद संख्या 123456789 दर्ज है।',
       'खसरा संख्या 123456789 है।',
@@ -175,6 +175,63 @@ describe('long private numbers on the request map', () => {
     expect(out).not.toContain('987654321');
     expect(out).not.toContain('5678');
     expect(unmaskDeep(out, map)).toBe(text);
+  });
+
+  it('hides an Aadhaar number as one entry and a phone number after it whole', () => {
+    const text = 'Aadhaar 2345 6789 1123 51234 56789 was noted.';
+    const { out, map } = maskedWith(text);
+    expect(map.entries.filter((entry) => entry.hidden === true).map((entry) => entry.original))
+      .toEqual(['2345 6789 1123']);
+    expect(out).not.toContain('2345');
+    expect(out).toContain('51234 56789');
+    expect(unmaskDeep(out, map)).toBe(text);
+  });
+
+  it('hides two Aadhaar numbers written one after the other whole', () => {
+    const text = 'Aadhaar 2345 6789 1123 3456 7890 2234 was noted.';
+    const { out, map } = maskedWith(text);
+    expect(map.entries.filter((entry) => entry.hidden === true).map((entry) => entry.original).sort())
+      .toEqual(['2345 6789 1123', '3456 7890 2234'].sort());
+    expect(out.replace(/\[\[PARTY_\d+\]\]/g, '')).not.toMatch(/[0-9०-९]{4,}/);
+    expect(unmaskDeep(out, map)).toBe(text);
+  });
+
+  it('hides an Aadhaar number and a card number right after it as two entries', () => {
+    const text = 'Aadhaar 2345 6789 1123 4111 1111 1111 1111 was noted.';
+    const { out, map } = maskedWith(text);
+    expect(map.entries.filter((entry) => entry.hidden === true).map((entry) => entry.original).sort())
+      .toEqual(['2345 6789 1123', '4111 1111 1111 1111'].sort());
+    expect(out.replace(/\[\[PARTY_\d+\]\]/g, '')).not.toMatch(/[0-9०-९]{4,}/);
+    expect(unmaskDeep(out, map)).toBe(text);
+  });
+
+  it('restores a dotted spelling of a hidden number exactly', () => {
+    const text = 'The account 123456789 was noted. Later 123.456.789 was written.';
+    const { out, map } = maskedWith(text);
+    expect(map.entries.filter((entry) => entry.hidden === true).map((entry) => entry.original).sort())
+      .toEqual(['123.456.789', '123456789'].sort());
+    expect(out).not.toContain('123456789');
+    expect(out).not.toContain('123.456.789');
+    expect(unmaskDeep(out, map)).toBe(text);
+  });
+
+  it('leaves numbers beside account of, into account, on account, आधार पर, currency and case words as typed', () => {
+    const kept = [
+      'He paid on account of 250000000 paid.',
+      'On account of Rs 123456789 paid.',
+      'He paid on account of delay of 123456789 days.',
+      'Taking into account Writ Petition No. 123456789 of 2020.',
+      'Credit card dues of Rs 250000000 were claimed.',
+      'A customer paid 250000000 rupees.',
+      'आधार पर 150000000 रुपये दिए गए।',
+      'He gave the account details for 123456789 to the clerk.',
+    ];
+    for (const text of kept) {
+      const map = mapOf();
+      const next = withPrivateNumbersHidden(map, [text]);
+      expect(next.entries, text).toEqual(map.entries);
+      expect(maskDeep(text, next)).toBe(text);
+    }
   });
 
   it('hides a number after every account, card and identity cue in English and Hindi', () => {
