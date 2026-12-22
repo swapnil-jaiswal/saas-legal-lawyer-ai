@@ -48,6 +48,12 @@ export const adminWords: UiCatalogue = {
     en: 'The earlier renewal is being checked. Use the button below to renew the allowance shown.',
     hi: 'पहले के नवीनीकरण की जाँच हो रही है। दिखाया गया भत्ता नवीनीकृत करने के लिए नीचे दिया बटन इस्तेमाल करें।',
   },
+  // After a repeat in the moved branch the earlier renewal went through, so the hint no longer says it is being
+  // checked. The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.moved_repeat_hint': {
+    en: 'The earlier renewal went through. Use the button below to renew the allowance shown.',
+    hi: 'पहले का नवीनीकरण हो चुका है। दिखाया गया भत्ता नवीनीकृत करने के लिए नीचे दिया बटन इस्तेमाल करें।',
+  },
   // The confirm of a lost plan+save renewal was refused with 409: the chosen plan and save were not applied and why.
   // The Hindi waits for a native speaker, as every other key in this area does.
   'admin.renew.plan_not_applied': {

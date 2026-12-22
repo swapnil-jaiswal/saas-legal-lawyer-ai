@@ -495,6 +495,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const [periodGone, setPeriodGone] = useState(false);
   const [renewBusy, setRenewBusy] = useState(false);
   const [renewError, setRenewError] = useState<string | null>(null);
+  // A repeat that proves the earlier renewal went through is informational: a status notice, never an error alert.
+  const [renewNotice, setRenewNotice] = useState<string | null>(null);
+  // A new token once a renewal for this advocate is applied, so the card closes its changes form.
+  const [renewClose, setRenewClose] = useState<number | null>(null);
+  const renewCloseRef = useRef(0);
   // True after a lost renewal was asked about under its kept id and the figures had moved on: the admin is offered
   // a separate confirm button for a renewal of the allowance shown, and nothing else sends a new id.
   const [renewMoved, setRenewMoved] = useState(false);
@@ -533,6 +538,8 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setPeriodGone(renewGoneAfterRef.current);
     setRenewBusy(false);
     setRenewError(null);
+    setRenewNotice(null);
+    setRenewClose(null);
     setRenewMoved(false);
     setMovedCarry(null);
     setMovedRepeated(false);
@@ -641,6 +648,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       renewBusyRef.current = true;
       setRenewBusy(true);
       setRenewError(null);
+      setRenewNotice(null);
       setRenewMoved(false);
       setMovedCarry(null);
       setMovedRepeated(false);
@@ -661,10 +669,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           if (open.get(target)?.id === kept.id) open.delete(target);
           const repeated = answer.value.result === 'repeat';
           if (current) {
+            // Any answer that applied the renewal (or proved it was applied) closes the changes form: no stale
+            // enabled form can send a second renewal.
+            renewCloseRef.current += 1;
+            setRenewClose(renewCloseRef.current);
             if (repeated) {
               // Decision: a repeat proves the earlier renewal went through. The moved prompt stays (the admin may
               // still confirm a renewal of the allowance shown) but it no longer says the earlier one had no answer.
-              setRenewError(RENEWAL_WENT_THROUGH_TEXT);
+              setRenewNotice(RENEWAL_WENT_THROUGH_TEXT);
               setRenewMoved(true);
               setMovedCarry({ plan, keep });
               setMovedRepeated(true);
@@ -735,6 +747,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     renewBusyRef.current = true;
     setRenewBusy(true);
     setRenewError(null);
+    setRenewNotice(null);
     setRenewMoved(false);
     setMovedCarry(null);
     setMovedRepeated(false);
@@ -754,8 +767,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         settled();
         const repeated = answer.value.result === 'repeat';
         if (current) {
+          renewCloseRef.current += 1;
+          setRenewClose(renewCloseRef.current);
           // A repeat proves the earlier renewal was applied; this press applied nothing new and is never a success.
-          if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
+          if (repeated) setRenewNotice(RENEWAL_WENT_THROUGH_TEXT);
           void loadSpend(target);
           void loadHistory(target);
         }
@@ -822,6 +837,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     renewBusyRef.current = true;
     setRenewBusy(true);
     setRenewError(null);
+    setRenewNotice(null);
     void (async () => {
       const answer = await laterClient.renewPeriod!({
         email: target, idempotencyId: id, seenN: shownNow,
@@ -839,10 +855,13 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         settled();
         const repeated = answer.value.result === 'repeat';
         if (current) {
+          // The renewal is applied: close the changes form so its stale values cannot send another one.
+          renewCloseRef.current += 1;
+          setRenewClose(renewCloseRef.current);
           setRenewMoved(false);
           setMovedCarry(null);
           setMovedRepeated(false);
-          if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
+          if (repeated) setRenewNotice(RENEWAL_WENT_THROUGH_TEXT);
           void loadSpend(target);
           void loadHistory(target);
         }
@@ -1391,10 +1410,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               autoRenew={spendEntry?.period?.plan.autoRenew ?? false}
               busy={renewBusy}
               error={renewError}
+              notice={renewNotice}
               onRenew={renewCard}
-              disabledReason={renewMoved ? translate('en', 'admin.renew.moved_hint') : null}
+              disabledReason={renewMoved
+                ? translate('en', movedRepeated ? 'admin.renew.moved_repeat_hint' : 'admin.renew.moved_hint')
+                : null}
               holdChangesOpen={renewMoved && movedCarry !== null && (movedCarry.plan !== null || movedCarry.keep)}
               reopen={renewReopen}
+              closeChanges={renewClose}
             />
             {renewMoved ? (
               <div className="admin-failure period-card__failure" role="status">
@@ -1413,6 +1436,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                 </button>
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {laterClient?.renewPeriod !== undefined && !periodGone && !spendReady && renewError !== null ? (
+          // The card is not on screen while the figures could not be read: keep the renewal's message visible beside
+          // the failed read, so a plan not applied is still said.
+          <div className="admin-failure period-card__failure" role="alert">
+            <p className="admin-failure__text">{renewError}</p>
           </div>
         ) : null}
 

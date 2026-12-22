@@ -39,6 +39,8 @@ export interface PeriodCardProps {
   autoRenew: boolean;
   busy: boolean;
   error: string | null;
+  /** An informational answer (a repeat that proves the earlier renewal went through), announced as a status. */
+  notice?: string | null;
   /** null = plain Renew: the relay applies the stored own values, settings and defaults without an explicit plan.
    *  Returns false when the parent answered at once without sending anything (it did not go busy). */
   onRenew(plan: PeriodPlan | null, keep: boolean): boolean | void;
@@ -49,6 +51,8 @@ export interface PeriodCardProps {
   holdChangesOpen?: boolean;
   /** Opens Renew with changes with these values once per token, and sends nothing by itself. */
   reopen?: PeriodCardReopen | null;
+  /** A new token once a renewal for this advocate was applied: the changes form closes and its values clear. */
+  closeChanges?: number | null;
 }
 
 const TITLE = 'Drafting allowance';
@@ -122,7 +126,8 @@ const endedReason = (ended: PeriodEnded, days: number): string => {
 };
 
 export const PeriodCard: FC<PeriodCardProps> = ({
-  email, period, plan, busy, error, onRenew, disabledReason = null, holdChangesOpen = false, reopen = null,
+  email, period, plan, busy, error, notice = null, onRenew, disabledReason = null, holdChangesOpen = false,
+  reopen = null, closeChanges = null,
 }) => {
   const baseId = useId();
   const titleId = `${baseId}-title`;
@@ -152,6 +157,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   // Set when the answer to a renewal arrives, so focus returns once the buttons are enabled again.
   const returnFocus = useRef(false);
   const reopenedToken = useRef<number | null>(null);
+  const closedToken = useRef<number | null>(null);
 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const renewRef = useRef<HTMLButtonElement>(null);
@@ -188,6 +194,20 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setAttempted(false);
     setChangesOpen(true);
   }, [reopen]);
+
+  // Any renewal applied for this advocate closes the changes form and clears its values, so a stale enabled form
+  // cannot send a second renewal.
+  useEffect(() => {
+    if (closeChanges === null || closeChanges === undefined) return;
+    if (closedToken.current === closeChanges) return;
+    closedToken.current = closeChanges;
+    setChangesOpen(false);
+    setDollarsText('');
+    setDraftsText('');
+    setDaysText('');
+    setKeep(false);
+    setAttempted(false);
+  }, [closeChanges]);
 
   useEffect(() => {
     if (locked || !returnFocus.current) return;
@@ -371,6 +391,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               inputMode="decimal"
               autoComplete="off"
               value={dollarsText}
+              disabled={disabledReason !== null}
               aria-invalid={dollarsBad}
               aria-describedby={dollarsBad ? dollarsErrId : hintId}
               onChange={(event) => { setDollarsText(event.target.value); }}
@@ -388,6 +409,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               inputMode="numeric"
               autoComplete="off"
               value={draftsText}
+              disabled={disabledReason !== null}
               aria-invalid={draftsBad}
               aria-describedby={draftsBad ? draftsErrId : hintId}
               onChange={(event) => { setDraftsText(event.target.value); }}
@@ -405,6 +427,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
               inputMode="numeric"
               autoComplete="off"
               value={daysText}
+              disabled={disabledReason !== null}
               aria-invalid={daysBad}
               aria-describedby={daysBad ? daysErrId : hintId}
               onChange={(event) => { setDaysText(event.target.value); }}
@@ -422,6 +445,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
             <input
               type="checkbox"
               checked={keep}
+              disabled={disabledReason !== null}
               onChange={(event) => { setKeep(event.target.checked); }}
             />
             <span>{KEEP_LABEL}</span>
@@ -446,6 +470,10 @@ export const PeriodCard: FC<PeriodCardProps> = ({
             </button>
           </div>
         </div>
+      ) : null}
+
+      {notice !== null ? (
+        <p className="period-card__notice" role="status">{notice}</p>
       ) : null}
 
       {error !== null ? (
