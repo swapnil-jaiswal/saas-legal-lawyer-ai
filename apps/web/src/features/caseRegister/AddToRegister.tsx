@@ -1,21 +1,42 @@
 // C3b-3: giving a paper's items to the register. Nothing is ticked at the start, and each item shows its standing, with
 // 'ours' first. A look-alike is answered before anything is added. Typed "by whom" and "where" words are reported as
 // unsaved until they are saved or discarded, so closing the screen asks first.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { CaseEntry, Standing } from '@arzi/core/caseTypes';
 import { entryState } from '@arzi/core/caseState';
-import { useReportUnsaved } from '../../app/unsavedEdits';
+import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import type { AddItem, AddToRegisterProps } from '../../contractCaseRegister';
 import './addToRegister.css';
 
 const STANDINGS: readonly Standing[] = ['ours', 'admitted', 'other_side_says', 'disputed'];
+const ID = 'edit:add-to-register';
+type Offer = AddToRegisterProps['offers'][number];
 // The look-alike choice is one key: 'new', or 'same:<entry id>' or 'version:<entry id>' for each look-alike shown.
-interface Choice { ticked: boolean; standing: Standing; who: string; where: string; as: string | null }
+// `on` is the offer's content the choice was made on, and `asOn` the look-alikes the look-alike choice was made on:
+// a choice made on other words, or against other look-alikes, is not taken as answered.
+interface Choice { ticked: boolean; standing: Standing; who: string; where: string; as: string | null;
+  on: string | null; asOn: string | null; shown: Offer | null }
 type Problem = 'look_alike' | 'no_by_whom' | 'not_saved' | null;
 
-const blankChoice: Choice = { ticked: false, standing: 'ours', who: '', where: '', as: null };
+const blankChoice: Choice = { ticked: false, standing: 'ours', who: '', where: '', as: null, on: null, asOn: null, shown: null };
 const choiceOf = (all: Record<string, Choice>, id: string): Choice => all[id] ?? blankChoice;
+const contentOf = (offer: Offer): string => JSON.stringify([offer.itemKind, offer.content, offer.link]);
+const lookKey = (looks: readonly CaseEntry[]): string => looks.map((entry) => entry.id).join(',');
+const typedWords = (c: Choice): boolean => c.who !== '' || c.where !== '';
+
+/** The choice as it stands for this offer. A tick, standing and look-alike choice made on other words go; typed words stay. */
+const choiceFor = (all: Record<string, Choice>, offer: Offer): Choice => {
+  const c = choiceOf(all, offer.itemId);
+  const on = contentOf(offer);
+  if (c.on === on) return c;
+  return { ...c, on, ticked: false, standing: 'ours', as: null, asOn: null, shown: offer };
+};
+
+/** The look-alike choice that counts now: only one made against the look-alikes shown. */
+const answerOf = (c: Choice, looks: readonly CaseEntry[]): string | null => (c.asOn === lookKey(looks) ? c.as : null);
+/** Whether the look-alike question applies: a look-alike is shown, or the answer was given on look-alikes that have changed. */
+const lookAsked = (c: Choice, looks: readonly CaseEntry[]): boolean => looks.length > 0 || (c.asOn !== null && c.asOn !== lookKey(looks));
 
 /** The words of a look-alike, with its source and approval date, so each option can be told apart. */
 const detailOf = (entry: CaseEntry, t: AddToRegisterProps['t']): string => {
@@ -40,6 +61,7 @@ const asOf = (key: string | null, looks: readonly CaseEntry[]): AddItem['as'] | 
 export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf, onAdd, onCancel }) => {
   const [picks, setPicks] = useState<Record<string, Choice>>({});
   const [problem, setProblem] = useState<Problem>(null);
+  const edits = useContext(UnsavedEditsContext);
   // A save that is running holds the form: a press does nothing until its answer comes.
   const busy = useRef(false);
   const live = useRef(true);
@@ -49,30 +71,38 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
   }, []);
   const base = useId();
 
-  const change = (id: string, next: Partial<Choice>) => {
+  const change = (offer: Offer, next: Partial<Choice>) => {
     setProblem(null);
-    setPicks((all) => ({ ...all, [id]: { ...choiceOf(all, id), ...next } }));
+    const asOn = 'as' in next ? lookKey(lookAlikesOf(offer)) : null;
+    setPicks((all) => {
+      const c = choiceFor(all, offer);
+      return { ...all, [offer.itemId]: { ...c, ...next, asOn: asOn ?? c.asOn, shown: offer } };
+    });
   };
 
-  const tickedCount = offers.filter((o) => choiceOf(picks, o.itemId).ticked).length;
-  const typed = offers.some((o) => {
-    const c = choiceOf(picks, o.itemId);
-    return c.who !== '' || c.where !== '';
-  });
+  const offerIds = new Set(offers.map((o) => o.itemId));
+  const tickedCount = offers.filter((o) => choiceFor(picks, o).ticked).length;
+  // Words typed for an offer that has dropped out of the list stay reported and on screen until saved or discarded.
+  const kept = Object.entries(picks).flatMap(([id, c]) => (!offerIds.has(id) && typedWords(c) && c.shown !== null ? [{ id, c, offer: c.shown }] : []));
+  const typed = Object.values(picks).some(typedWords);
 
   // Starts the save and answers whether it was started. The answer comes later: a stored save lets the ticked words go,
-  // a refused or failed one shows the not-saved words and keeps everything typed.
+  // a refused or failed one shows the not-saved words and keeps everything typed. A screen that has closed saves nothing.
   const send = (): boolean => {
-    if (busy.current || tickedCount === 0) return false;
+    if (!live.current || busy.current || tickedCount === 0) return false;
+    if (Object.entries(picks).some(([id, c]) => !offerIds.has(id) && c.ticked)) {
+      setProblem('not_saved');
+      return false;
+    }
     const items: AddItem[] = [];
     let blocked: Problem = null;
     for (const offer of offers) {
-      const c = choiceOf(picks, offer.itemId);
+      const c = choiceFor(picks, offer);
       if (!c.ticked) continue;
       const looks = lookAlikesOf(offer);
       let as: AddItem['as'] = { kind: 'new' };
-      if (looks.length > 0) {
-        const picked = asOf(c.as, looks);
+      if (lookAsked(c, looks)) {
+        const picked = asOf(answerOf(c, looks), looks);
         if (picked === null) { blocked = blocked ?? 'look_alike'; continue; }
         as = picked;
       }
@@ -92,7 +122,7 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     busy.current = true;
     setProblem(null);
     const held = picks;
-    const saved = offers.filter((o) => choiceOf(picks, o.itemId).ticked).map((o) => o.itemId);
+    const saved = offers.filter((o) => choiceFor(picks, o).ticked).map((o) => o.itemId);
     let answer: Promise<boolean>;
     try {
       answer = Promise.resolve(onAdd(items));
@@ -101,6 +131,8 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     }
     const finish = (ok: boolean) => {
       busy.current = false;
+      // A stored add with no typed words left closes the entry, even when the screen has gone, so no later save runs.
+      if (ok && !Object.entries(held).some(([id, c]) => !saved.includes(id) && typedWords(c))) edits?.report(ID, null);
       if (!live.current) return;
       if (!ok) {
         setProblem('not_saved');
@@ -121,7 +153,7 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
   };
 
   // The guard's save starts the save and answers false: the words go once it is stored, and the next press goes through.
-  useReportUnsaved('edit:add-to-register', typed ? {
+  useReportUnsaved(ID, typed ? {
     save: () => { send(); return false; },
     discard,
     label: t('case_register.add_to_register'),
@@ -131,53 +163,54 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     <section className="case-register-form">
       <ul className="case-register-list">
         {offers.map((offer, i) => {
-          const c = choiceOf(picks, offer.itemId);
+          const c = choiceFor(picks, offer);
           const looks = lookAlikesOf(offer);
+          const answer = answerOf(c, looks);
           const ids = `${base}-${i}`;
           return (
             <li key={offer.itemId}>
               <span className="case-register-kind">{t(`case_register.kind.${offer.itemKind}`)}</span>
               <input id={`${ids}-tick`} type="checkbox" checked={c.ticked}
-                onChange={(e) => change(offer.itemId, { ticked: e.target.checked })} />
+                onChange={(e) => change(offer, { ticked: e.target.checked })} />
               <label htmlFor={`${ids}-tick`}>{offer.content.text}</label>
               {offer.content.kind === 'date' ? <span className="muted">{offer.content.dateText}</span> : null}
               <label htmlFor={`${ids}-standing`}>{t('case_register.field.standing')}</label>
               <select id={`${ids}-standing`} value={c.standing}
-                onChange={(e) => change(offer.itemId, { standing: e.target.value as Standing })}>
+                onChange={(e) => change(offer, { standing: e.target.value as Standing })}>
                 {STANDINGS.map((s) => <option key={s} value={s}>{t(`case_register.standing.${s}`)}</option>)}
               </select>
-              {c.standing === 'ours' ? null : (
+              {c.standing === 'ours' && c.who === '' ? null : (
                 <>
                   <label htmlFor={`${ids}-who`}>{t('case_register.field.who')}</label>
                   <input id={`${ids}-who`} type="text" value={c.who}
-                    onChange={(e) => change(offer.itemId, { who: e.target.value })} />
+                    onChange={(e) => change(offer, { who: e.target.value })} />
                 </>
               )}
-              {c.standing !== 'admitted' ? null : (
+              {c.standing !== 'admitted' && c.where === '' ? null : (
                 <>
                   <label htmlFor={`${ids}-where`}>{t('case_register.field.where')}</label>
                   <input id={`${ids}-where`} type="text" value={c.where}
-                    onChange={(e) => change(offer.itemId, { where: e.target.value })} />
+                    onChange={(e) => change(offer, { where: e.target.value })} />
                 </>
               )}
-              {!c.ticked || looks.length === 0 ? null : (
+              {!c.ticked || !lookAsked(c, looks) ? null : (
                 <fieldset>
                   <legend>{t('case_register.look_alike')}</legend>
                   {looks.length !== 1 ? null : <span id={`${ids}-words`} className="muted">{detailOf(looks[0]!, t)}</span>}
                   {/* One look-alike: its words, source and date are read with each option. Two or more: each option names its entry. */}
                   {looks.flatMap((entry) => (['same', 'version'] as const).map((k) => (
                     <label key={`${k}-${entry.id}`}>
-                      <input type="radio" name={`${ids}-look`} checked={c.as === `${k}:${entry.id}`}
+                      <input type="radio" name={`${ids}-look`} checked={answer === `${k}:${entry.id}`}
                         aria-describedby={looks.length === 1 ? `${ids}-words` : undefined}
-                        onChange={() => change(offer.itemId, { as: `${k}:${entry.id}` })} />
+                        onChange={() => change(offer, { as: `${k}:${entry.id}` })} />
                       {looks.length === 1
                         ? t(`case_register.look_alike.${k}`)
                         : `${t(`case_register.look_alike.${k}`)}: ${detailOf(entry, t)}`}
                     </label>
                   )))}
                   <label>
-                    <input type="radio" name={`${ids}-look`} checked={c.as === 'new'}
-                      onChange={() => change(offer.itemId, { as: 'new' })} />
+                    <input type="radio" name={`${ids}-look`} checked={answer === 'new'}
+                      onChange={() => change(offer, { as: 'new' })} />
                     {t('case_register.look_alike.new')}
                   </label>
                 </fieldset>
@@ -185,6 +218,13 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
             </li>
           );
         })}
+        {kept.map(({ id, c, offer }) => (
+          <li key={`kept-${id}`}>
+            <span className="case-register-kind">{t(`case_register.kind.${offer.itemKind}`)}</span>
+            <span>{offer.content.text}</span>
+            <span className="muted">{[c.who, c.where].filter((w) => w !== '').join(', ')}</span>
+          </li>
+        ))}
       </ul>
       {problem === null ? null : (
         <p role="alert">{t(problem === 'look_alike' ? 'case_register.look_alike'
