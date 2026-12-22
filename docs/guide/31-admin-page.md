@@ -1,6 +1,6 @@
 # The admin page: shared limits, alerts, Pause all AI and the advocate note
 
-This page is for the person who runs Arzi for the office. It is not for the advocate. Sign in with the office account to open the page headed "Arzi Admin". The top bar has three buttons: "Refresh", "Audit" and "Sign out".
+This page is for the person who runs Arzi for the office. It is not for the advocate. The admin page is in English only and stays in English even when an advocate's Arzi is set to Hindi. Sign in with the office account to open the page headed "Arzi Admin". The top bar has three buttons: "Refresh", "Audit" and "Sign out".
 
 ## The three shared limits
 
