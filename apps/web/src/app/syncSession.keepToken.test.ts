@@ -237,6 +237,26 @@ describe('a token with no renewal key and the account check (BUG 26)', () => {
     expect((await s.local.store.get('d1'))?.body).toEqual(draft.body);
   });
 
+  it('a second Connect after an offline check keeps the shared token and syncs', async () => {
+    const server = driveServer();
+    const draft = rec('d1', 'text kept over a fresh connect');
+    const s = setup(server, [draft]);
+    server.setOffline(true);
+
+    await s.session.connect();
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: DRIVE_UNREACHABLE });
+    expect(s.tokens.revoke).not.toHaveBeenCalled();
+    expect(s.tokens.token()).toBe('fake-drive-token-1');
+
+    // Redirect mode hands back the same shared token source on every openDrive call.
+    server.setOffline(false);
+    await s.session.connect();
+    expect(s.session.snapshot()).toMatchObject({ state: 'idle', message: null });
+    expect(server.files.size).toBe(1);
+    expect(s.tokens.revoke).not.toHaveBeenCalled();
+    expect(s.tokens.token()).toBe('fake-drive-token-1');
+  });
+
   it('keeps the token when the account check gets a 429, and saving resumes on the next try', async () => {
     vi.useFakeTimers();
     const server = driveServer();
@@ -295,7 +315,7 @@ describe('a token with no renewal key and the account check (BUG 26)', () => {
     expect(sourceAt(s.sources, 1).token()).toBeNull();
   });
 
-  it('M1: revokes the kept token before the next connect replaces its handle', async () => {
+  it('a replaced source\'s handle is revoked at stop, and so is the new one', async () => {
     const server = driveServer();
     const s = setupEach(server, [rec('d1', 'text kept until the next connect')]);
     server.setOffline(true);
@@ -305,13 +325,18 @@ describe('a token with no renewal key and the account check (BUG 26)', () => {
     server.setOffline(false);
     await s.session.connect();
     expect(s.sources).toHaveLength(2);
-    expect(sourceAt(s.sources, 0).revoke).toHaveBeenCalledTimes(1);
-    expect(sourceAt(s.sources, 0).token()).toBeNull();
-    expect(sourceAt(s.sources, 0).revoke.mock.invocationCallOrder[0]).toBeLessThan(
-      s.openDrive.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
-    );
+    // A fresh connect keeps the earlier handle held instead of revoking it first, because in redirect
+    // mode it may reopen the same shared token source (rv-26b M1). stop() revokes every handle.
+    expect(sourceAt(s.sources, 0).revoke).not.toHaveBeenCalled();
+    expect(sourceAt(s.sources, 0).token()).toBe('fake-drive-token-1');
     expect(s.session.snapshot()).toMatchObject({ state: 'idle', message: null });
     expect(server.files.size).toBe(1);
+
+    s.session.stop();
+    expect(sourceAt(s.sources, 0).revoke).toHaveBeenCalledTimes(1);
+    expect(sourceAt(s.sources, 1).revoke).toHaveBeenCalledTimes(1);
+    expect(sourceAt(s.sources, 0).token()).toBeNull();
+    expect(sourceAt(s.sources, 1).token()).toBeNull();
   });
 
   it('M1: revokes every held handle at stop, including one replaced by an automatic retry', async () => {

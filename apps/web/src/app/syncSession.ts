@@ -8,7 +8,8 @@
 // same backoff; a confirmed different account is never tried again by itself.
 // The token is forgotten only when it was refused (another account or a 401):
 // after a check that could not run, it is kept for the next try, and a refused
-// token is not retried by itself.
+// token is not retried by itself. Held revoke handles are called only on forget
+// or stop, never by a fresh connect, which may reopen the same shared source.
 import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
@@ -50,9 +51,10 @@ export const createSyncSession: CreateSyncSession = (d) => {
   let autoDrive = (d as SyncSessionDeps & { autoDrive?: boolean }).autoDrive !== false;
   let snapshot: SyncSnapshotPending = { ...NOT_CONNECTED, pending: false };
   let drive: DriveApi | null = null;
-  // Every revoke handle opened by a check that has not been called yet. A check that could not run keeps
-  // its token and a new check opens a new handle over it: the older handle stays held so stop() still
-  // revokes every token source the session opened.
+  // Every revoke handle opened by a check whose source has not been forgotten yet. A check that could
+  // not run keeps its token and a new check opens a new handle over it: the older handle stays held so
+  // forgetToken() and stop() revoke every token source the session opened. A fresh connect may reopen the
+  // same shared source (redirect mode), so it does not revoke anything first.
   const heldRevokes = new Set<() => void>();
   let running: Promise<void> | null = null;
   // The account check is a step of its own: until it answers, a second click and
@@ -400,11 +402,9 @@ export const createSyncSession: CreateSyncSession = (d) => {
     checkRetrying = false;
     if (autoDrive) listen();
 
-    // A fresh connect signs in again, so any token kept from an earlier failed check is no longer
-    // needed: revoke its handle before the new check replaces it. An automatic retry reuses the kept
-    // token, so its handle stays held and stop() revokes it even after it is replaced.
-    if (!retry) revokeAllHeld();
-
+    // A fresh connect may hand back the same shared token source (redirect mode), so held handles
+    // stay until forgetToken() or stop(): revoking one here would forget the kept token before it is
+    // reopened. A source replaced by a new one keeps its handle too, so stop() revokes every source.
     const opened = d.openDrive(d.email);
     const emailCheck = opened.drive.accountEmail();
     drive = opened.drive;
