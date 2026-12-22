@@ -1,4 +1,5 @@
 import type { Party } from './matter';
+import { replacePageLines } from './pageLines';
 import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
@@ -107,6 +108,8 @@ const readingsOf = (text: string): string[] => {
     plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
     closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
     closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' ').replace(PAGE_NUMBER_LINE, ' '),   // a page or a cell that ends inside a name
+    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' '), false),   // page numbers and page words
+    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' '), true),    // and running titles too
   ];
   return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
 };
