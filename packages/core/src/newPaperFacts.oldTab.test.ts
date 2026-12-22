@@ -1,7 +1,7 @@
 // A tab open on an older build reads and saves a new paper without carriedFrom, a field it does not know. A carried row
 // must still wait for the advocate then: it never prints as confirmed.
 import { expect, it } from 'vitest'
-import { emptyMatter, readMatterBody } from './matterOps'
+import { emptyMatter } from './matterOps'
 import { carryFacts } from './newPaperFacts'
 import { chronologyPrints } from './printedTexts'
 import type { ChronologyEntry } from './matter'
