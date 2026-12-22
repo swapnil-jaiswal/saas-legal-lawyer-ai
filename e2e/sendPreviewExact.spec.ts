@@ -8,6 +8,10 @@ import { addParty, fakeWorld, NAME_A, openSettings, openStep, openTab, showDraft
 
 const DOC = 'substitution_application';
 const ANSWER = `The heir of ${NAME_A} is the applicant.`;
+// The fact is a different sentence, so the answer's own masked line is what the checks below find.
+const FACT = 'The suit was filed in the invented year 2091 and is pending.';
+const QUESTION = 'Who should take the place of that party?';
+const MASKED_ANSWER = /^The heir of \[\[PARTY_\d+\]\] is the applicant\.$/u;
 
 /** The Hindi words of an English label, read from the app's own catalogue. */
 const hi = (en: string): string => {
@@ -19,7 +23,7 @@ const hi = (en: string): string => {
 /** Puts one fact in the Brief, reads it in and confirms it: a section is drafted only from confirmed facts. */
 const confirmOneFact = async (page: Page, world: Awaited<ReturnType<typeof fakeWorld>>): Promise<void> => {
   await openStep(page, 'The order and the facts');
-  await page.getByLabel('Bare facts').fill(ANSWER);
+  await page.getByLabel('Bare facts').fill(FACT);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
@@ -69,10 +73,13 @@ const previewAndSend = async (page: Page, world: Awaited<ReturnType<typeof fakeW
   return { shown, sent };
 };
 
+/** The typed answer reaches the body under its own question, masked exactly; no part of the name is sent. */
 const expectMasked = (body: string): void => {
   for (const word of NAME_A.split(' ')) expect(body, `${word} is hidden`).not.toContain(word);
-  expect(body).toContain('[[PARTY_');
-  expect(body).toContain('is the applicant');
+  const parsed = JSON.parse(body) as { matter?: { answers?: { question: string; answer: string }[] } };
+  const entry = (parsed.matter?.answers ?? []).find((one) => one.question === QUESTION);
+  expect(entry, 'the answer is sent under its question').toBeDefined();
+  expect(entry?.answer ?? '').toMatch(MASKED_ANSWER);
 };
 
 test('the preview body is the sent body, in English and in Hindi, with the answer masked', async ({ page }) => {

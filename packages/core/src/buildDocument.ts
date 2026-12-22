@@ -357,8 +357,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
   // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
-  // unless the type asks for its own cause-title questions. An appeal, or an application filed in an appeal, prints
-  // the appeal pair; an application in a petition follows the template's Petitioner and Respondent in both languages.
+  // unless the type asks for its own cause-title questions. An appeal prints the appeal pair; an application keeps
+  // the template's Petitioner and Respondent in both languages.
   const partyLabels = causeLabels !== undefined ? causeLabels
     : hindiDraft
       ? (followsMainPetition ? undefined

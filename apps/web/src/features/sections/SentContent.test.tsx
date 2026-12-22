@@ -518,6 +518,13 @@ describe('SentContent', () => {
       expect(notSent, sectionId).not.toContain(docTypeName('petition', (key) => translate('en', key)));
       expect(notSent, sectionId).toContain('shown here only, not sent');
       english.unmount();
+      const hiT = (key: string): string => translate('hi', key);
+      const hindi = renderHindi(<SentContent json={json} docType="petition" />);
+      const notSentHi = hindi.container.querySelector('.sent-content__not-sent')?.textContent ?? '';
+      expect(notSentHi, sectionId).toContain(`${hiT('doctype.label')}: ${docTypeName('stay', hiT)}`);
+      expect(notSentHi, sectionId).not.toContain(docTypeName('petition', hiT));
+      expect(notSentHi, sectionId).toContain(hiT('stagesix_sheet.type_not_sent'));
+      hindi.unmount();
     }
     // A petition's own section keeps the petition's name.
     const facts = render(<SentContent json={JSON.stringify({ task: 'draft_section', sectionId: 'facts', matter: {} })} docType="petition" />);
