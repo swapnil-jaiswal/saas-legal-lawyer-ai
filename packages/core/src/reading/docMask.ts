@@ -149,6 +149,10 @@ const isFurniture = (line: string): boolean => {
 // A page has furniture at its top and at its bottom, never in the middle: four lines each side is generous.
 const FURNITURE_LINES = 4
 
+// The CR of a CRLF line end before the body boundary belongs to the line ending, not to the body.
+const stripBoundaryCR = (text: string, start: number, end: number): number =>
+  end > start && end < text.length && text[end] === '\n' && text[end - 1] === '\r' ? end - 1 : end
+
 /** Where the body of a page begins and ends: its first and last lines, less the page furniture at either edge. */
 const bodyWindow = (text: string): { start: number; end: number } => {
   let start = 0
@@ -168,7 +172,7 @@ const bodyWindow = (text: string): { start: number; end: number } => {
     if (!isFurniture(text.slice(at + 1, end))) break
     end = at
   }
-  return { start, end }
+  return { start, end: stripBoundaryCR(text, start, end) }
 }
 
 // A second window, beside the first: the shared page-line rule, with any line holding a word of a registered name
@@ -220,7 +224,7 @@ const bodyWindow2 = (text: string, names: ReadonlySet<string>): { start: number;
     if (!isFurniture2(text.slice(at + 1, end), names)) break
     end = at
   }
-  return { start, end }
+  return { start, end: stripBoundaryCR(text, start, end) }
 }
 
 /**
@@ -249,15 +253,19 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
         return otherTail[0].length > tail[0].length || otherHead[0].length > head[0].length
       })) return false
       const at = tail.index ?? 0
+      // Punctuation beside the name stays outside the token, so a full stop at a page edge is not lost and restores;
+      // a hyphen or soft hyphen at the page end is the split mark itself and is hidden with the name word.
+      const aTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
+      const aTo = left.end - aTrail
       const before = endText.slice(Math.max(0, at - 80), at)
       const after = startText.slice(head[0].length, head[0].length + 80)
       const chosen = maskWithContext(split.original, map, before, after)
       const token = TOKEN.test(chosen) ? chosen : split.token
-      const aFrom = left.end - tail[0].length
+      const aFrom = at
       const aTokens = edge.tokensOf(aIndex)
-      const aWords = originalOfSlice(a.text, aFrom, left.end, aTokens)
-      a.text = `${a.text.slice(0, aFrom)}${token}${a.text.slice(left.end)}`
-      edge.setTokens(aIndex, aWords === null ? null : tokensAfter(aTokens, aFrom, left.end, token, aWords))
+      const aWords = originalOfSlice(a.text, aFrom, aTo, aTokens)
+      a.text = `${a.text.slice(0, aFrom)}${token}${a.text.slice(aTo)}`
+      edge.setTokens(aIndex, aWords === null ? null : tokensAfter(aTokens, aFrom, aTo, token, aWords))
       // The dozen characters allowed before the second half are kept: a paragraph number or a bracket is no part of it.
       const lead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
       const bFrom = right.start + lead
@@ -273,6 +281,116 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
   // The first window first, as before; the second window only when the first hides nothing here.
   return attempt(bodyWindow(a.text), bodyWindow(b.text))
     || attempt(bodyWindow2(a.text, names), bodyWindow2(b.text, names))
+}
+
+// ---- A name run over three pages with a one-word middle page -----------------------------------------------
+// A page may hold only the middle word of a three-word name: the first word ends the page before, the middle word is
+// the whole body of this page and the last word starts the next one. Neither seam alone shows a whole cut of the name,
+// so the three page bodies are read as one seam: the first word is the tail, the one word of the middle page is the
+// middle and the rest is the head. The middle page must hold nothing but that word (page furniture beside it is fine),
+// so no other text is touched. Ambiguous fits are left alone, exactly as the two-page seam leaves them to the guard.
+interface TripleSplit { tail: RegExp; mid: RegExp; head: RegExp; token: string; original: string }
+
+const tripleSplits = (map: MaskMap): TripleSplit[] => {
+  const splits: TripleSplit[] = []
+  const seen = new Set<string>()
+  for (const entry of map.entries) {
+    const words = nameWords(entry.original)
+    if (words.length < 3) continue
+    for (let cut = 1; cut < words.length - 1; cut += 1) {
+      const tailWords = words.slice(0, cut)
+      const midWord = words[cut] as string
+      const headWords = words.slice(cut + 1)
+      const once = `${compareForm(entry.original)}\u0000${String(cut)}`
+      if (seen.has(once)) continue
+      seen.add(once)
+      splits.push({
+        tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
+        mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,40}${seamWord(midWord)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,40}$`, 'iu'),
+        head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+        token: entry.token, original: entry.original,
+      })
+    }
+  }
+  return splits.sort((left, right) => nameWords(right.original).length - nameWords(left.original).length)
+}
+
+/** Hides a name whose words end one page, fill a one-word middle page and begin the next page, all with its token. */
+const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSplit[], map: MaskMap,
+  names: ReadonlySet<string>, edge: EdgeTokens): void => {
+  if (triples.length === 0) return
+  for (let at = 0; at < pages.length; at += 1) {
+    const first = pages[at] as MaskedPage
+    if (textOf(first) === '') continue
+    let midIndex = -1
+    for (let later = at + 1; later < pages.length; later += 1) {
+      if (textOf(pages[later]) !== '') { midIndex = later; break }
+    }
+    if (midIndex === -1) break
+    let lastIndex = -1
+    for (let later = midIndex + 1; later < pages.length; later += 1) {
+      if (textOf(pages[later]) !== '') { lastIndex = later; break }
+    }
+    if (lastIndex === -1) break
+    const middle = pages[midIndex] as MaskedPage
+    const last = pages[lastIndex] as MaskedPage
+    const attempt = (leftWindow: { start: number; end: number }, midWindow: { start: number; end: number },
+      rightWindow: { start: number; end: number }): boolean => {
+      if (leftWindow.end <= leftWindow.start || midWindow.end <= midWindow.start
+        || rightWindow.end <= rightWindow.start) return false
+      const endText = first.text.slice(0, leftWindow.end)
+      const midText = middle.text.slice(midWindow.start, midWindow.end)
+      const startText = last.text.slice(rightWindow.start)
+      const fits: { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: RegExpExecArray }[] = []
+      for (const split of triples) {
+        const tail = split.tail.exec(endText)
+        if (tail === null) continue
+        const mid = split.mid.exec(midText)
+        if (mid === null) continue
+        const head = split.head.exec(startText)
+        if (head === null) continue
+        fits.push({ split, tail, mid, head })
+      }
+      if (fits.length === 0) return false
+      const surviving = fits.filter((fit) => !fits.some((other) => other !== fit
+        && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
+          || other.head[0].length > fit.head[0].length)))
+      if (surviving.length !== 1) return false
+      const chosen = surviving[0] as { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: RegExpExecArray }
+      const { split, tail, mid, head } = chosen
+      const tailAt = tail.index ?? 0
+      const tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
+      const aFrom = tailAt
+      const aTo = leftWindow.end - tailTrail
+      const midAt = (mid.index ?? 0)
+      const midLead = /^[^\p{L}\p{M}\p{N}]*/u.exec(mid[0])?.[0].length ?? 0
+      const midTrail = /[^\p{L}\p{M}\p{N}]+$/u.exec(mid[0])?.[0].length ?? 0
+      const bFrom = midWindow.start + midAt + midLead
+      const bTo = midWindow.start + midAt + mid[0].length - midTrail
+      const headLead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
+      const cFrom = rightWindow.start + headLead
+      const cTo = rightWindow.start + head[0].length
+      const before = endText.slice(Math.max(0, aFrom - 80), aFrom)
+      const after = startText.slice(head[0].length, head[0].length + 80)
+      const chosenToken = maskWithContext(split.original, map, before, after)
+      const token = TOKEN.test(chosenToken) ? chosenToken : split.token
+      const aTokens = edge.tokensOf(at)
+      const aWords = originalOfSlice(first.text, aFrom, aTo, aTokens)
+      first.text = `${first.text.slice(0, aFrom)}${token}${first.text.slice(aTo)}`
+      edge.setTokens(at, aWords === null ? null : tokensAfter(aTokens, aFrom, aTo, token, aWords))
+      const bTokens = edge.tokensOf(midIndex)
+      const bWords = originalOfSlice(middle.text, bFrom, bTo, bTokens)
+      middle.text = `${middle.text.slice(0, bFrom)}${token}${middle.text.slice(bTo)}`
+      edge.setTokens(midIndex, bWords === null ? null : tokensAfter(bTokens, bFrom, bTo, token, bWords))
+      const cTokens = edge.tokensOf(lastIndex)
+      const cWords = originalOfSlice(last.text, cFrom, cTo, cTokens)
+      last.text = `${last.text.slice(0, cFrom)}${token}${last.text.slice(cTo)}`
+      edge.setTokens(lastIndex, cWords === null ? null : tokensAfter(cTokens, cFrom, cTo, token, cWords))
+      return true
+    }
+    if (attempt(bodyWindow(first.text), bodyWindow(middle.text), bodyWindow(last.text))) continue
+    attempt(bodyWindow2(first.text, names), bodyWindow2(middle.text, names), bodyWindow2(last.text, names))
+  }
 }
 
 // The window of a page the seam guard reads: enough to hold the end of one page's body and the start of the next.
@@ -553,7 +671,7 @@ const edgeBodyWindow = (text: string, names: ReadonlySet<string>): { start: numb
     if (decision === 'stop') break
     end = at
   }
-  return { start, end, blocked }
+  return { start, end: stripBoundaryCR(text, start, end), blocked }
 }
 
 /** One longer entry of the register, in the words the seam compares. */
@@ -747,6 +865,7 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   const splits = seamSplits(full).map((split, order) => ({ split, order, words: nameWords(split.original).length }))
     .sort((x, y) => y.words - x.words || x.order - y.order).map((item) => item.split)
   const names = nameWordSet(full)
+  const triples = tripleSplits(full)
   const CONTEXT = 80
   const tailOf = (text: string): string => {
     const body = bodyWindow(text)
@@ -809,6 +928,7 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
       if (nextIndex === -1) break
       hideSeam(pages[at] as MaskedPage, pages[nextIndex] as MaskedPage, splits, full, names, edge, at, nextIndex)
     }
+    hideThreePage(pages, triples, full, names, edge)
     applyEdgeNames(pages, edge, full, names)
     for (const hit of seamsRead(pages, full, names)) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
   }
