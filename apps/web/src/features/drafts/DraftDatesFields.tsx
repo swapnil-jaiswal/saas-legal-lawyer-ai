@@ -1,12 +1,20 @@
 // The Dates form of one draft: its status, the day its work is due, Urgent, the next court date and the order note.
 // The Drafts list opens it under a row; Due opens the same form in a sheet from \"Add date\" (phone round, item 9).
+import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftStatus } from '@arzi/core/types';
+import { isIsoDate } from '@arzi/core/drafts';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const NOTE_MAX = 280;
+const DATE_MIN = '1000-01-01';
+const DATE_MAX = '9999-12-31';
+// The same field-message style the document type date fields use.
+const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
+// A date box value this app can store: empty clears the date, anything else must be a real four-digit-year date.
+const goodDate = (value: string): boolean => value === '' || (isIsoDate(value) && value >= DATE_MIN);
 
 export type DraftDatesPatch = Parameters<DraftsListProps['onUpdateMeta']>[1];
 
@@ -57,6 +65,8 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
 }) {
   const dueId = `${fieldId}-due`;
   const nextId = `${fieldId}-next`;
+  const [dueError, setDueError] = useState(false);
+  const [nextError, setNextError] = useState(false);
   return (
     <div className="form-grid form-grid--narrow">
       <div style={fieldStyle}>
@@ -85,10 +95,22 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           id={dueId}
           style={controlStyle}
           type="date"
+          min={DATE_MIN}
+          max={DATE_MAX}
           value={values.dueDate ?? ''}
-          aria-describedby={dateBoxDescribedBy(dueId, values.dueDate ?? '')}
-          onChange={(event) => onChange({ dueDate: event.target.value || null })}
+          aria-describedby={dateBoxDescribedBy(dueId, values.dueDate ?? '', dueError ? `${dueId}-error` : null)}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (!goodDate(value)) {
+              // Refused: the box keeps showing the date it already held and says why.
+              setDueError(true);
+              return;
+            }
+            setDueError(false);
+            onChange({ dueDate: value || null });
+          }}
         />
+        {dueError ? <p id={`${dueId}-error`} style={messageStyle}>{t('date.not_a_date')}</p> : null}
         <DateWords id={dueId} value={values.dueDate ?? ''} />
       </div>
 
@@ -113,10 +135,22 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           id={nextId}
           style={controlStyle}
           type="date"
+          min={DATE_MIN}
+          max={DATE_MAX}
           value={values.nextDate ?? ''}
-          aria-describedby={dateBoxDescribedBy(nextId, values.nextDate ?? '')}
-          onChange={(event) => onChange({ nextDate: event.target.value || null, nextDateFrom: 'advocate' })}
+          aria-describedby={dateBoxDescribedBy(nextId, values.nextDate ?? '', nextError ? `${nextId}-error` : null)}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (!goodDate(value)) {
+              // Refused: the box keeps showing the date it already held and says why.
+              setNextError(true);
+              return;
+            }
+            setNextError(false);
+            onChange({ nextDate: value || null, nextDateFrom: 'advocate' });
+          }}
         />
+        {nextError ? <p id={`${nextId}-error`} style={messageStyle}>{t('date.not_a_date')}</p> : null}
         <DateWords id={nextId} value={values.nextDate ?? ''} />
       </div>
 

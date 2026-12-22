@@ -8,7 +8,7 @@
 // second draft would otherwise be read as an older save of the first and its text would never be written. Restoring
 // a later save of the same draft listed twice is not that case: the merge brings the draft up to date.
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
-import { DEFAULT_RESTORE_PAPER_SIZE, duplicateDraftRefusal, duplicateDraftTitles, normalizeDraftForRestore, wasRestoredWithDefaultPaper } from '@arzi/core/backup';
+import { DEFAULT_RESTORE_PAPER_SIZE, duplicateDraftRefusal, duplicateDraftTitles, normalizeDraftForRestore, wasRestoredWithClearedDate, wasRestoredWithDefaultPaper } from '@arzi/core/backup';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
@@ -23,6 +23,8 @@ export interface RestoreOutcome {
   failed: number;
   /** Titles of the drafts written with the A4 default because the file had no paperSize for them. */
   defaultPaperTitles?: string[];
+  /** Titles of the drafts whose dueDate or nextDate was cleared because the file held no real date there. */
+  clearedDateTitles?: string[];
 }
 
 export interface RestoreDeps {
@@ -59,6 +61,8 @@ interface OneDraft {
   failed: boolean;
   /** The written record got the A4 default because neither side had a paper size. */
   defaultedPaper: boolean;
+  /** The draft came in with a bad date that was cleared on the way in. */
+  clearedDate: boolean;
 }
 
 // A copy of a draft with the A4 default, used only when neither the backup nor the device has a size.
@@ -76,10 +80,12 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
   // The backup said nothing about the paper size: decrypt or normalising filled the A4 default, but the device's
   // own size must win when it has one.
   const remoteDefaulted = wasRestoredWithDefaultPaper(remote);
+  const remoteClearedDate = wasRestoredWithClearedDate(remote);
 
-  const giveUp = (): OneDraft => ({ written: 0, copies: kept.size, failed: true, defaultedPaper: false });
+  const giveUp = (): OneDraft => ({ written: 0, copies: kept.size, failed: true, defaultedPaper: false, clearedDate: false });
   const done = (written: number, defaultedPaper: boolean): OneDraft => ({
     written, copies: kept.size, failed: false, defaultedPaper: defaultedPaper && written > 0,
+    clearedDate: remoteClearedDate && written > 0,
   });
 
   for (let attempt = 0; attempt < MAX_WRITES; attempt += 1) {
@@ -164,6 +170,7 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
   if (duplicated !== null) throw duplicateDraftRefusal(duplicated);
 
   const defaultPaperTitles: string[] = [];
+  const clearedDateTitles: string[] = [];
   for (const remote of records) {
     if (!d.isCurrent()) break;
     const one = await restoreOne(remote, d);
@@ -173,8 +180,12 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
     if (one.defaultedPaper && !defaultPaperTitles.includes(remote.meta.title)) {
       defaultPaperTitles.push(remote.meta.title);
     }
+    if (one.clearedDate && !clearedDateTitles.includes(remote.meta.title)) {
+      clearedDateTitles.push(remote.meta.title);
+    }
   }
   if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
+  if (clearedDateTitles.length > 0) outcome.clearedDateTitles = clearedDateTitles;
 
   return outcome;
 };

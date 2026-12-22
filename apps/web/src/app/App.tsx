@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
-import { decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -1187,8 +1187,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records,
-        defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } }, password);
+      const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records,
+        defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } };
+      // The export screen says the file is ready only after the same check the import makes of it: a file that
+      // restore would refuse is never announced as ready.
+      checkBackupPayload(payload);
+      const file = await encryptBackup(payload, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
@@ -1198,7 +1202,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const importBackup = useCallback(
     async (file: File, password: string): Promise<{
-      imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+      imported: number; conflictCopies: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[];
     }> => {
       if (account === null) throw new Error('No account is open');
       const store = account.store;
@@ -1234,6 +1238,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
         ...(outcome.defaultPaperTitles === undefined ? {} : { defaultPaperTitles: outcome.defaultPaperTitles }),
+        ...(outcome.clearedDateTitles === undefined ? {} : { clearedDateTitles: outcome.clearedDateTitles }),
       };
     },
     [account, isOpen, now, newId, reload],

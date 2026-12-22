@@ -80,6 +80,11 @@ export const backupWords: UiCatalogue = {
     en: 'No paper size was saved for {titles}, so A4 was used. You can change the paper size on the Check and download stage.',
     hi: '{titles} के लिए पेपर का आकार सहेजा नहीं गया था, इसलिए A4 इस्तेमाल किया गया। आप पेपर का आकार जाँच और डाउनलोड चरण पर बदल सकते हैं।',
   },
+  // A date in the file was not a real calendar date, so that one date was cleared on import. {titles} names the drafts.
+  'backup.cleared_date_note': {
+    en: 'The saved date for {titles} was not a real date, so it was cleared. You can set the date again on the Dates form.',
+    hi: '{titles} की सहेजी गई तिथि असली तिथि नहीं थी, इसलिए उसे हटा दिया गया। आप तारीखें फ़ॉर्म पर तिथि दोबारा बदल सकते हैं।',
+  },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',
