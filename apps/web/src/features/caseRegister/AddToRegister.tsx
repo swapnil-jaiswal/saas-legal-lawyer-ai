@@ -3,19 +3,39 @@
 // unsaved until they are saved or discarded, so closing the screen asks first.
 import { useId, useRef, useState } from 'react';
 import type { FC } from 'react';
-import type { Standing } from '@arzi/core/caseTypes';
+import type { CaseEntry, Standing } from '@arzi/core/caseTypes';
+import { entryState } from '@arzi/core/caseState';
 import { useReportUnsaved } from '../../app/unsavedEdits';
 import type { AddItem, AddToRegisterProps } from '../../contractCaseRegister';
 import './addToRegister.css';
 
 const STANDINGS: readonly Standing[] = ['ours', 'admitted', 'other_side_says', 'disputed'];
-const LOOK_ALIKE_CHOICES = ['same', 'version', 'new'] as const;
-
-interface Choice { ticked: boolean; standing: Standing; who: string; where: string; as: 'new' | 'same' | 'version' | null }
+// The look-alike choice is one key: 'new', or 'same:<entry id>' or 'version:<entry id>' for each look-alike shown.
+interface Choice { ticked: boolean; standing: Standing; who: string; where: string; as: string | null }
 type Problem = 'look_alike' | 'no_by_whom' | null;
 
 const blankChoice: Choice = { ticked: false, standing: 'ours', who: '', where: '', as: null };
 const choiceOf = (all: Record<string, Choice>, id: string): Choice => all[id] ?? blankChoice;
+
+/** The words of a look-alike, with its source and approval date, so each option can be told apart. */
+const detailOf = (entry: CaseEntry, t: AddToRegisterProps['t']): string => {
+  const state = entryState(entry);
+  const version = state.kind === 'conflict' ? state.versions[0] : state.kind === 'unreadable' ? undefined : state.version;
+  if (version === undefined) return entry.id;
+  const source = version.source.kind === 'paper' ? t('case_register.source_paper', { title: version.source.title })
+    : version.source.document;
+  return `${version.content.text} (${source}. ${t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })})`;
+};
+
+/** The entry a look-alike choice names, or null when the choice does not match one of the look-alikes shown. */
+const asOf = (key: string | null, looks: readonly CaseEntry[]): AddItem['as'] | null => {
+  if (key === 'new') return { kind: 'new' };
+  for (const entry of looks) {
+    if (key === `same:${entry.id}`) return { kind: 'same', entryId: entry.id };
+    if (key === `version:${entry.id}`) return { kind: 'version', entryId: entry.id };
+  }
+  return null;
+};
 
 export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf, onAdd, onCancel }) => {
   const [picks, setPicks] = useState<Record<string, Choice>>({});
@@ -44,11 +64,11 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
       const c = choiceOf(picks, offer.itemId);
       if (!c.ticked) continue;
       const looks = lookAlikesOf(offer);
-      const first = looks[0];
       let as: AddItem['as'] = { kind: 'new' };
-      if (first !== undefined) {
-        if (c.as === null) { blocked = blocked ?? 'look_alike'; continue; }
-        as = c.as === 'new' ? { kind: 'new' } : { kind: c.as, entryId: first.id };
+      if (looks.length > 0) {
+        const picked = asOf(c.as, looks);
+        if (picked === null) { blocked = blocked ?? 'look_alike'; continue; }
+        as = picked;
       }
       let by: AddItem['by'] = null;
       if (c.standing !== 'ours') {
@@ -111,13 +131,18 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
               {!c.ticked || looks.length === 0 ? null : (
                 <fieldset>
                   <legend>{t('case_register.look_alike')}</legend>
-                  {LOOK_ALIKE_CHOICES.map((k) => (
-                    <label key={k}>
-                      <input type="radio" name={`${ids}-look`} checked={c.as === k}
-                        onChange={() => change(offer.itemId, { as: k })} />
-                      {t(`case_register.look_alike.${k}`)}
+                  {looks.flatMap((entry) => (['same', 'version'] as const).map((k) => (
+                    <label key={`${k}-${entry.id}`}>
+                      <input type="radio" name={`${ids}-look`} checked={c.as === `${k}:${entry.id}`}
+                        onChange={() => change(offer.itemId, { as: `${k}:${entry.id}` })} />
+                      {`${t(`case_register.look_alike.${k}`)}: ${detailOf(entry, t)}`}
                     </label>
-                  ))}
+                  )))}
+                  <label>
+                    <input type="radio" name={`${ids}-look`} checked={c.as === 'new'}
+                      onChange={() => change(offer.itemId, { as: 'new' })} />
+                    {t('case_register.look_alike.new')}
+                  </label>
                 </fieldset>
               )}
             </li>

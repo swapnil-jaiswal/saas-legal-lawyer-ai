@@ -1,7 +1,7 @@
 // C3b-3: typed words in "Add to case register" are reported as unsaved, and a double press adds once.
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { factOf } from '@arzi/core/caseFixtures';
+import { entryOf, factOf, versionOf } from '@arzi/core/caseFixtures';
 import { UnsavedEditsContext } from '../../app/unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry } from '../../app/unsavedEdits';
 import { AddToRegister } from './AddToRegister';
@@ -61,4 +61,20 @@ it('adds once when the button is pressed twice', () => {
   fireEvent.click(add);
   fireEvent.click(add);
   expect(onAdd).toHaveBeenCalledTimes(1);
+});
+
+const affidavit = versionOf('va', { source: { kind: 'paper', draftId: 'd2', title: 'Invented affidavit' } });
+const reply = versionOf('vr', { source: { kind: 'paper', draftId: 'd3', title: 'Invented reply' } });
+const twoLookAlikes = [entryOf('e1', affidavit), entryOf('e2', reply)];
+
+it('shows every look-alike, each option named apart, and adds the one the advocate picks', () => {
+  const onAdd = vi.fn();
+  render(<AddToRegister t={t} offers={offers} lookAlikesOf={() => twoLookAlikes} onAdd={onAdd} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.getAllByRole('radio')).toHaveLength(5);
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect(onAdd).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('radio', { name: 'Same item: The shop was sealed. (From the paper Invented reply. Approved by you on 2031-03-01)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({ as: { kind: 'same', entryId: 'e2' } })]);
 });
