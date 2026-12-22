@@ -483,6 +483,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (plan.action === 'adopt') {
           takeOther(fresh);
           setNotice(null);
+          // The screen now holds the stored words, so nothing written here is left unsaved.
+          setCopyUnsaved(false);
           pendingRef.current = false;
           continue;
         }
@@ -642,9 +644,11 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       setNotice(AUTOSAVE_UNREADABLE);
       return;
     }
-    // Taken up, so the line that said a change was on its way goes away with it.
+    // Taken up, so the line that said a change was on its way goes away with it, and so does the badge of words
+    // this editor no longer holds unsaved.
     takeOther(record);
     setNotice(null);
+    setCopyUnsaved(false);
   }, [store, deviceId, now, newId, takeOther]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;

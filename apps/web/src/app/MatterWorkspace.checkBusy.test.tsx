@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { contextText, sha256Hex } from '@arzi/core/checks';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
@@ -47,7 +48,43 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMa
 const relay = () => vi.fn(async () => new Response(JSON.stringify({ error: { code: 'internal', message: 'generic' } }),
   { status: 500, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
 
-const mount = (body: MatterBodyV1) => {
+// One invented judgment with one marked passage, so the citation row has locatable text and its Check support button
+// is pressable while the automatic local check runs.
+const PASSAGE = 'A dismissal without notice is void.';
+const DOC_TEXT = `First paragraph of the invented judgment.\n\n${PASSAGE}\n\nLast paragraph.`;
+const PARA = 'The order is void for want of notice. {{cite:a1#ps1}}';
+const docMeta = { docId: '4242', title: 'Invented Board v. Invented Clerk', court: 'Invented High Court',
+  date: '2001-01-01', citations: ['(2001) 1 INV 1'] };
+const attribution = { text: 'Source attribution', url: 'https://example.com/source' };
+const permissions = { allowModelTransfer: true, allowSessionCache: true };
+
+const citationMatter = async (): Promise<MatterBodyV1> => {
+  const start = DOC_TEXT.indexOf(PASSAGE);
+  return matter({
+    authorities: [{
+      authority: { id: 'a1', ikDocId: '4242', title: docMeta.title, citation: '(2001) 1 INV 1', court: docMeta.court,
+        date: '2001-01-01', fetchedAt: NOW },
+      source: 'search', addedAt: NOW, passages: [{ id: 'ps1', start, end: start + PASSAGE.length,
+        sha256: await sha256Hex(contextText(PASSAGE)) }],
+    } as MatterBodyV1['authorities'][number]],
+    sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'g1', text: PARA, factIds: [], basis: null }] }] } },
+  });
+};
+
+/** Answers the judgment read so the stored passage text is in memory and the row can be located. */
+const ikFetch = () => vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input);
+  if (url.endsWith('/v1/ik/doc')) {
+    return new Response(JSON.stringify({ attribution, costMicroUsd: 1, permissions, found: true, meta: docMeta,
+      text: DOC_TEXT }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  return new Response(JSON.stringify({ error: { code: 'not_found', message: 'generic' } }),
+    { status: 404, headers: { 'content-type': 'application/json' } });
+}) as unknown as typeof fetch;
+
+const mount = (body: MatterBodyV1, fetchImpl: typeof fetch = relay()) => {
   const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition', docType: 'petition' },
     body as unknown as Record<string, unknown>)]);
   render(
@@ -59,7 +96,7 @@ const mount = (body: MatterBodyV1) => {
       relayBaseUrl="https://relay.example.com"
       getIdToken={() => 'fake-id-token'}
       accountKey="sub-0001"
-      fetchImpl={relay()}
+      fetchImpl={fetchImpl}
       now={() => NOW}
       newId={() => 'id-1'}
       onRelayCall={() => undefined}
@@ -162,5 +199,30 @@ describe('Check citations while the automatic check runs', () => {
     await until(() => screen.queryByText(CHECKS_FAILED) !== null);
 
     expect(screen.getByText(CHECKS_FAILED)).toBeInTheDocument();
+  });
+
+  // LOW 32: the workspace's own button is disabled during the automatic check, so the press that reaches the guard in
+  // useAuthorities is the citation row's Check support. It must show the already-running line, and that line must go
+  // once the automatic check has ended (the fix that clears it lives in the hook's finally block).
+  it('shows the already-running line when Check support is pressed on a row during the automatic check, and removes it when that check ends', async () => {
+    mount(await citationMatter(), ikFetch());
+    await flush(1);
+    holdChecks();
+    await openTab('Authorities');
+    await until(() => ctl.calls === 1);
+    await until(() => {
+      const button = screen.queryByRole('button', { name: 'Check support' }) as HTMLButtonElement | null;
+      return button !== null && !button.disabled;
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check support' }));
+    await flush(1);
+    expect(screen.getByText(ALREADY_RUNNING)).toBeInTheDocument();
+    expect(ctl.calls).toBe(1);
+
+    ctl.release?.();
+    // The automatic run does real hashing before its finally clears the line: give it the time it needs.
+    await until(() => screen.queryByText(ALREADY_RUNNING) === null);
+    expect(screen.queryByText(ALREADY_RUNNING)).toBeNull();
   });
 });

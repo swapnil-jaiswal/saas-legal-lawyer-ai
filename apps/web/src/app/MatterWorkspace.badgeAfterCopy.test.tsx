@@ -26,7 +26,7 @@ const newId = (): string => {
   return `copy-${copyCount}`;
 };
 
-const mount = (store: ReturnType<typeof fakeStore>['store']) => render(
+const view = (store: ReturnType<typeof fakeStore>['store'], storedVersions?: string) => (
   <MatterWorkspace
     draftId="d1"
     store={store}
@@ -40,8 +40,11 @@ const mount = (store: ReturnType<typeof fakeStore>['store']) => render(
     newId={newId}
     onRelayCall={noRelayCall}
     onClose={() => undefined}
-  />,
+    {...(storedVersions === undefined ? {} : { storedVersions })}
+  />
 );
+
+const mount = (store: ReturnType<typeof fakeStore>['store'], storedVersions?: string) => render(view(store, storedVersions));
 
 const tick = async (ms = 0) => {
   await act(async () => {
@@ -152,5 +155,44 @@ describe('MatterWorkspace: the save badge after a conflict copy', () => {
     expect(within(header()).queryByText(/^Saved/)).toBeNull();
     expect(within(header()).getByRole('button', { name: 'Not saved, see why' })).toBeTruthy();
     expect(copyLine()).toBeTruthy();
+  });
+
+  // Bug 30: the copy's unsaved flag belongs to the words this editor wrote, not to words it never typed. When another
+  // device's newer words are taken up after a copy, nothing on screen is unsaved, so the badge must not say it is.
+  it('does not say Not saved once a reload takes up another device\'s newer words after a conflict copy', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    const shown = mount(store, JSON.stringify({ [DEVICE]: 1 }));
+    await tick(10);
+    otherDeviceStores(rows, 'their words', { [DEVICE]: 1, [OTHER]: 1 });
+    typeWords('typed words here');
+    await tick(1500);
+    await tick(10);
+    expect(copyLine()).toBeTruthy();
+    expect(within(header()).getByRole('button', { name: 'Not saved, see why' })).toBeTruthy();
+
+    // The other device stores newer words, and the drafts list reports them, so the workspace reloads.
+    otherDeviceStores(rows, 'their later words', { [DEVICE]: 1, [OTHER]: 2 });
+    const stored = rows.get('d1')!;
+    shown.rerender(view(store, JSON.stringify(stored.meta.versions)));
+    await tick(10);
+    await tick(10);
+
+    expect((screen.getByLabelText('Bare facts') as HTMLInputElement).value).toBe('their later words');
+    expect(within(header()).queryByRole('button', { name: 'Not saved, see why' })).toBeNull();
+  });
+
+  // Bug 30, the adopt route: a later save is refused and its own words equal what the store now holds, so the editor
+  // takes that record up. Again nothing is left unsaved, so the badge must not keep saying it is.
+  it('does not say Not saved once a refused save adopts the words already stored after a conflict copy', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    await makeConflictCopy(store, rows);
+
+    otherDeviceStores(rows, 'their later words', { [DEVICE]: 1, [OTHER]: 2 });
+    typeWords('their later words');
+    await tick(1500);
+    await tick(10);
+
+    expect((screen.getByLabelText('Bare facts') as HTMLInputElement).value).toBe('their later words');
+    expect(within(header()).queryByRole('button', { name: 'Not saved, see why' })).toBeNull();
   });
 });
