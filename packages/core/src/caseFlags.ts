@@ -38,8 +38,9 @@ const paperWordsOf = (matter: CaseMatter, itemKind: EntryKind, itemId: string): 
   if (itemId === 'order') {
     if (base.impugnedOrder === null || base.impugnedOrder === undefined) return null
     const order = base.impugnedOrder
+    // The paper does not say whether the order is final or in force, so neither is guessed.
     return { kind: 'order', text: order.text, court: order.authority, date: order.date, reference: order.reference,
-      finality: 'interim', state: 'in_force' }
+      finality: 'not_known', state: 'not_known' }
   }
   const found = (Array.isArray(base.chronology) ? base.chronology : []).find((row) => row.id === itemId)
   return found === undefined ? null : dateContent(found)
