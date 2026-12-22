@@ -17,6 +17,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pdfJoinWords } from '@arzi/core/i18n-areas/pdf_join';
+import { heldFileTimeText } from '../../apps/web/src/features/export/heldFileTime';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -1075,11 +1077,12 @@ describe('the old tab names', () => {
 
 describe('the held-file line', () => {
   it('quotes the line the app prints, and says its clock is India time as the app writes it', () => {
-    const source = readFileSync(join(ROOT, 'apps/web/src/features/export/heldFileTime.ts'), 'utf8');
     const text = read('28-one-pdf-per-application.md');
-    expect(text).toContain('"File held: {name}, last changed {time}"');
-    expect(source).toContain('Asia/Kolkata');
-    expect(source).toContain('IST`');
+    const english = pdfJoinWords['pdf_join.held_file'].en;
+    expect(text).toContain(`"${english}"`);
+    // 22 Dec 2026 at 18:15 UTC is 11:45 PM on the Indian clock; 21 Dec at 06:30 UTC is noon in India.
+    expect(heldFileTimeText(Date.UTC(2026, 11, 22, 18, 15), 'en')).toBe('22 Dec 2026, 11:45 PM IST');
+    expect(heldFileTimeText(Date.UTC(2026, 11, 21, 6, 30), 'en')).toBe('21 Dec 2026, 12:00 PM IST');
     expect(text).toContain('Indian clock (IST)');
   });
 });
