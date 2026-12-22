@@ -81,9 +81,16 @@ describe('useReferencePapers', () => {
 
   it('with the switch off reads nothing and writes nothing', async () => {
     const reader = vi.fn(readByName)
-    const { result, writes } = setUp([entry(paper())], reader, false)
+    const a = paper()
+    const { result, writes } = setUp([entry(a)], reader, false)
     expect(result.current.entries).toEqual([])
     await act(() => result.current.add([file('a.pdf')]))
+    await act(() => result.current.replace(a.id, file('a.pdf')))
+    await act(() => result.current.chooseAgain(a.id, file('a.pdf')))
+    act(() => result.current.remove(a.id))
+    act(() => result.current.move(a.id, 1))
+    act(() => result.current.acceptNewReading(a.id))
+    expect(result.current.change(a.id, () => ({ ok: true, paper: a }))).toBeNull()
     expect(reader).not.toHaveBeenCalled()
     expect(writes).not.toHaveBeenCalled()
   })

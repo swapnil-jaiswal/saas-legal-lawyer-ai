@@ -1,5 +1,5 @@
 // P2-4 COVERAGE PANEL. Plan: docs/REFERENCE_PAPERS.md.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { translate } from '@arzi/core/i18n'
 import { AT, entry, paper, print } from '@arzi/core/referencePapers/testPapers'
@@ -149,5 +149,58 @@ describe('CoveragePanel', () => {
     expect(screen.queryByLabelText('Page 13: type its text')).not.toBeInTheDocument()
     rerender(<CoveragePanel {...own} entries={[entry(one)]} />)
     expect(screen.getByLabelText('Page 13: type its text')).toHaveValue('Still here')
+  })
+
+  // M2: a refused decision is shown with the catalogue words for the reason, never dropped silently.
+  it('shows the refusal reason as an alert when using an earlier choice is refused', () => {
+    const own = props({
+      entries: [entry(paper({ setAside: [{ kind: 'typed', n: 12, text: 'Old work', at: AT }] }))],
+      onUseSetAside: vi.fn(() => ({ ok: false as const, reason: 'unit_was_read' as const })),
+    })
+    render(<CoveragePanel {...own} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Page 12: use this choice again' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
+  })
+
+  it('shows the refusal reason as an alert for not needed, left out and a refused save', () => {
+    const refused = vi.fn(() => ({ ok: false as const, reason: 'already_decided' as const }))
+    render(<CoveragePanel {...props({ onDecide: refused })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Page 88: not needed' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_already_decided'))
+    cleanup()
+    const leftOut = paper({ unitCount: 3, unread: [] })
+    const onDecide = vi.fn(() => ({ ok: false as const, reason: 'unit_not_read' as const }))
+    render(<CoveragePanel {...props({ entries: [entry(leftOut)], onDecide })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Page 1: leave out' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_not_read'))
+    cleanup()
+    const saveRefused = vi.fn(() => ({ ok: false as const, reason: 'unit_was_read' as const }))
+    render(<CoveragePanel {...props({ onDecide: saveRefused })} />)
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'Words' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
+  })
+
+  it('disables the action when it cannot apply and says why', () => {
+    const own = props({
+      entries: [entry(paper({ setAside: [{ kind: 'not_needed', n: 5, at: AT }] }))],
+    })
+    render(<CoveragePanel {...own} />)
+    const button = screen.getByRole('button', { name: 'Page 5: use this choice again' })
+    expect(button).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_unit_was_read'))
+    fireEvent.click(button)
+    expect(own.onUseSetAside).not.toHaveBeenCalled()
+  })
+
+  it('shows the refusal words in Hindi', () => {
+    const own = props({
+      lang: 'hi', t: hi,
+      entries: [entry(paper({ setAside: [{ kind: 'typed', n: 12, text: 'Old work', at: AT }] }))],
+      onUseSetAside: vi.fn(() => ({ ok: false as const, reason: 'unit_was_read' as const })),
+    })
+    render(<CoveragePanel {...own} />)
+    fireEvent.click(screen.getByRole('button', { name: translate('hi', 'reference_papers.use_again', { place: translate('hi', 'reading.place.page_one', { n: 12 }) }) }))
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('hi', 'reference_papers.refusal_unit_was_read'))
   })
 })

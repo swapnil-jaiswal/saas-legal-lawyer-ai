@@ -273,15 +273,65 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
   })
 
   // Switch off: the words typed while it was on are still unsaved. The question asks about them as it does for any
-  // other unsaved words. Save changes stores them in the draft and the stage change goes on; Discard changes drops them.
-  it('switch off: typed words ask before a stage change; Save changes stores them and the change goes on', async () => {
+  // other unsaved words. While either switch is off the draft's referencePapers field is never written: Save changes
+  // leaves the words in memory only and the question stays open; Discard changes drops them.
+  it('switch off: typed words ask before a stage change; Save changes writes nothing to the draft', async () => {
     const { flip, rows } = mountCase([unread], true); await pause()
+    const before = JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)
     fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
     await flip(false)
     await tab('Draft')
     await press(btn('Save changes'))
-    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
-    await waitFor(() => expect(storedPapers(rows)[0]?.decisions).toEqual([expect.objectContaining({ kind: 'typed', n: 1, text: 'Half typed page.' })]))
+    expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
+    expect((document.querySelector('#reference-papers textarea') as HTMLTextAreaElement).value).toBe('Half typed page.')
+    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  // Every other way the hidden panels can ask for a change while the switch is off: none writes the draft's field.
+  it('switch off: the hidden decisions and paper list write nothing', async () => {
+    const leftOutPaper = paper({ id: uuid(3), name: 'Read paper.pdf', fingerprint: print('c'), unitCount: 2, unread: [] })
+    const setAsidePaper = paper({ id: uuid(4), name: 'Set aside.pdf', fingerprint: print('d'), unitCount: 1,
+      unread: [{ n: 1, status: 'scanned' }], setAside: [{ kind: 'not_needed', n: 1, at: AT }] })
+    const cases: { papers: unknown[]; clicks: (string | RegExp)[]; twice?: number[] }[] = [
+      { papers: [unread], clicks: ['Page 1: not needed'] },
+      { papers: [leftOutPaper], clicks: ['Page 1: leave out'] },
+      { papers: [typed], clicks: ['Page 1: take this choice back'], twice: [0] },
+      { papers: [setAsidePaper], clicks: ['Page 1: use this choice again', 'Page 1: delete this choice'] },
+    ]
+    for (const one of cases) {
+      cleanup()
+      const { flip, rows } = mountCase(one.papers, true); await pause()
+      await flip(false)
+      const before = JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)
+      for (const [at, name] of one.clicks.entries()) {
+        const control = screen.getByRole('button', { name, hidden: true })
+        await press(control)
+        if (one.twice?.includes(at)) await press(control)
+      }
+      await pause()
+      expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
+    }
+  })
+
+  it('build switch off after it was on: the hidden panel writes nothing', async () => {
+    const { flip, rows } = mountCase([unread], true); await pause()
+    const before = JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)
+    vi.stubEnv('VITE_REFERENCE_PAPERS', '')
+    await flip(true)
+    await press(screen.getByRole('button', { name: 'Page 1: not needed', hidden: true }))
+    await pause()
+    expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
+  })
+
+  it('switch off: the hidden add file input writes nothing', async () => {
+    const { flip, rows } = mountCase([unread], true); await pause()
+    const before = JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)
+    await flip(false)
+    const input = document.querySelector('#reference-papers input[type=file][multiple]') as HTMLInputElement
+    const file = new File(['Invented words'], 'added.txt', { type: 'text/plain' })
+    await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
+    await pause()
+    expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
   })
 
   it('switch off: Discard changes drops the typed words and the stage change goes on', async () => {

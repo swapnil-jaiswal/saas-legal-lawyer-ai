@@ -78,6 +78,20 @@ export const referencePapersWords: UiCatalogue = {
   },
   'reference_papers.use_again': { en: '{place}: use this choice again', hi: '{place}: यह चुनाव फिर से अपनाएँ' },
   'reference_papers.delete_choice': { en: '{place}: delete this choice', hi: '{place}: यह चुनाव मिटाएँ' },
+  // Why a decision was refused. Hindi to be checked by a translator.
+  'reference_papers.refusal_unknown_unit': { en: 'That page is not in this paper.', hi: 'वह पृष्ठ इस काग़ज़ में नहीं है।' },
+  'reference_papers.refusal_unit_was_read': {
+    en: 'This choice does not apply: the page has been read.',
+    hi: 'यह चुनाव लागू नहीं होता: पृष्ठ पढ़ा जा चुका है।',
+  },
+  'reference_papers.refusal_unit_not_read': {
+    en: 'This choice does not apply: the page was not read.',
+    hi: 'यह चुनाव लागू नहीं होता: पृष्ठ पढ़ा नहीं गया था।',
+  },
+  'reference_papers.refusal_already_decided': {
+    en: 'This page already has another choice. Take that choice back first.',
+    hi: 'इस पृष्ठ पर पहले से दूसरा चुनाव है। पहले वह चुनाव वापस लें।',
+  },
 
   // Why drafting waits.
   'reference_papers.block_heading': { en: 'Drafting waits for your reference papers', hi: 'मसौदा आपके संदर्भ काग़ज़ात की प्रतीक्षा में है' },

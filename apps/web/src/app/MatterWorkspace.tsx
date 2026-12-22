@@ -141,15 +141,13 @@ import { ReadingResultView } from '../features/reading/ReadingResultView';
 import { useReading } from './useReading';
 import { useReferencePapers } from './useReferencePapers';
 import { readReferencePapersSetting } from './referencePapersSetting';
-import { readPaperFile } from '../referencePapers/paperFile';
+import { readPaperFile, REFERENCE_PAPERS_LIMITS } from '../referencePapers/paperFile';
 import { PapersPanel } from '../features/referencePapers/PapersPanel';
 import { CoveragePanel } from '../features/referencePapers/CoveragePanel';
 import { papersGate } from './referencePapersGate';
 import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/paperStore';
 import { applySetAside, decide, deleteSetAside, undecide } from '@arzi/core/referencePapers/paperDecisions';
-import type { DecisionOutcome, PaperEntry, UnitDecision } from '@arzi/core/referencePapers/contract';
 import { blockLine } from '@arzi/core/referencePapers/coverageText';
-import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract';
 import { CostNotice } from './CostNotice';
 import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
@@ -1526,27 +1524,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     stored: matter.referencePapers,
     onEntries: (change) => editMatter.current((current) =>
       withPaperEntries(current, change(paperEntriesOf(current)))),
-    limits: { maxPages: reading.maxPages, maxBytes: MAX_DOCUMENT_BYTES },
+    limits: REFERENCE_PAPERS_LIMITS,
     readPaperFile,
     now,
     newUuid: newId,
   });
-  // Off, the hidden panel still holds the words typed while it was on: it is given the papers of the draft itself. A
-  // decision is written to the newest body (the hook refuses while off). Nothing else is written while off.
+  // Off, the hidden panel still holds the words typed while it was on: it is given the papers of the draft itself.
+  // Nothing is written to the field while either switch is off: a decision returns null and the typed words stay in
+  // the panel's memory only.
   const offPapers = useMemo(() => paperEntriesOf(matter), [matter]);
-  const decideWhileOff = (key: string, decision: UnitDecision): DecisionOutcome | null => {
-    let outcome: DecisionOutcome | null = null;
-    editMatter.current((current) => {
-      const one = paperEntriesOf(current).find((entry) => entry.key === key);
-      if (one?.kind !== 'paper') return current;
-      outcome = decide(one.paper, decision);
-      if (!outcome.ok) return current;
-      const paper = outcome.paper;
-      return withPaperEntries(current, paperEntriesOf(current).map((entry): PaperEntry =>
-        (entry.key === key && entry.kind === 'paper' ? { kind: 'paper', key, paper } : entry)));
-    });
-    return outcome;
-  };
   // Once drawn, the panel stays mounted and hidden when the switch goes off, so text typed in it is not lost.
   const [papersDrawn, setPapersDrawn] = useState(papersOn);
   if (papersOn && !papersDrawn) setPapersDrawn(true);
@@ -3103,7 +3089,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <CoveragePanel lang={uiLang} t={t} entries={papersOn ? papers.entries : offPapers}
               onDecide={(key, decision) => (papersOn
                 ? papers.change(key, (paper) => decide(paper, decision))
-                : decideWhileOff(key, decision))}
+                : null)}
               onUndecide={(key, n) => { papers.change(key, (paper) => ({ ok: true, paper: undecide(paper, n) })); }}
               onUseSetAside={(key, index) => papers.change(key, (paper) => applySetAside(paper, index))}
               onDeleteSetAside={(key, index) => {
