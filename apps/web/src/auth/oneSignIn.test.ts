@@ -1723,6 +1723,26 @@ describe('oneSignIn: a laptop clock that is wrong', () => {
     expect(h.client.renew).toHaveBeenCalledTimes(1);
   });
 
+  it('does not renew on wake sooner than 30 seconds after a successful renewal', async () => {
+    // Decision: the 30-second floor holds on the wake path too, so focus events cannot renew a short-lived token
+    // in a burst.
+    const h = makeHarness({ finish: codeReturn() });
+    const shortToken = () => {
+      const sec = Math.floor(h.now() / 1000);
+      return h.token({ extra: { iat: sec, exp: sec + 240 } });
+    };
+    h.client.code.mockResolvedValue(h.codeAnswer({ idToken: shortToken() }));
+    h.client.renew.mockImplementation(async () => h.renewAnswer({ idToken: shortToken() }));
+    await h.one.init('client-1');
+    h.advance(30_000);
+    await h.flush();
+    expect(h.client.renew).toHaveBeenCalledTimes(1);
+    expect(h.one.current()?.expiresAtMs).toBe(h.now() + 240_000);
+    h.wake();
+    await h.flush();
+    expect(h.client.renew).toHaveBeenCalledTimes(1);
+  });
+
   it('cuts a wait longer than a browser timer holds at 2,147,483,647 ms and arms the rest when it fires', async () => {
     const h = makeHarness({ finish: codeReturn() });
     h.client.code.mockResolvedValue(

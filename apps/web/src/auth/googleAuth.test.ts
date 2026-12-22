@@ -7,8 +7,18 @@ const GIS_URL = 'https://accounts.google.com/gsi/client';
 const b64url = (o: unknown) =>
   btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 
-const fakeJwt = (email: string, expSeconds: number) =>
-  [b64url({ alg: 'RS256', typ: 'JWT' }), b64url({ email, email_verified: true, exp: expSeconds, sub: 'sub-0001' }), 'sig'].join('.');
+const fakeJwt = (email: string, expSeconds: number, iatSeconds?: number) =>
+  [
+    b64url({ alg: 'RS256', typ: 'JWT' }),
+    b64url({
+      email,
+      email_verified: true,
+      exp: expSeconds,
+      sub: 'sub-0001',
+      ...(iatSeconds === undefined ? {} : { iat: iatSeconds }),
+    }),
+    'sig',
+  ].join('.');
 
 const setup = () => {
   let callback: ((r: { credential: string }) => void) | null = null;
@@ -81,6 +91,28 @@ describe('createGoogleAuth', () => {
     t.auth.signOut();
     expect(t.auth.current()).toBeNull();
     expect(t.id.disableAutoSelect).toHaveBeenCalled();
+  });
+
+  // Decision: the button path reads the token the same way as the redirect path. The session ends
+  // exp - iat after the token arrived, so a wrong laptop clock neither ends it on arrival nor keeps a dead one.
+  it('times the token from its arrival and its lifetime when the laptop clock is two hours fast', async () => {
+    const t = setup();
+    t.setNow(1_800_000_000_000);
+    await t.auth.init('client-1');
+    const iat = Math.floor(t.now() / 1000) - 7200;
+    t.sendCredential(fakeJwt('advocate@example.com', iat + 3600, iat));
+    expect(t.auth.current()?.email).toBe('advocate@example.com');
+    expect(t.auth.current()?.expiresAtMs).toBe(1_800_003_600_000);
+  });
+
+  it('times the token from its arrival and its lifetime when the laptop clock is two hours slow', async () => {
+    const t = setup();
+    t.setNow(1_800_000_000_000);
+    await t.auth.init('client-1');
+    const iat = Math.floor(t.now() / 1000) + 7200;
+    t.sendCredential(fakeJwt('advocate@example.com', iat + 3600, iat));
+    expect(t.auth.current()?.email).toBe('advocate@example.com');
+    expect(t.auth.current()?.expiresAtMs).toBe(1_800_003_600_000);
   });
 
   it('stops calling a callback after unsubscribe', async () => {

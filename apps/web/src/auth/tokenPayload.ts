@@ -1,6 +1,11 @@
 // Reads the payload of an ID token without checking its signature. The relay verifies the token; the browser only
-// needs the email, the account id and the expiry. The checks match auth/googleAuth.ts so the older button and the
-// one sign-in path read the same token the same way.
+// needs the email, the account id and the expiry. auth/googleAuth.ts reads the token through this file too, so the
+// older button and the one sign-in path read the same token the same way.
+
+/** Google issues ID tokens for an hour at most: a longer exp - iat is not a lifetime Google gave the token. */
+const MAX_ID_TOKEN_LIFETIME_MS = 3_600_000;
+/** A laptop clock can be days wrong; a token that expired more than this before it arrived is not fresh. */
+const MAX_LATE_ARRIVAL_MS = 365 * 24 * 3_600_000;
 
 export interface IdTokenSession {
   email: string;
@@ -47,6 +52,10 @@ export const sessionFromIdToken = (token: string, arrivedAtMs: number): IdTokenS
     const lifetimeMs = (exp - iat) * 1000;
     // A token that does not outlive its own issue time is damaged, whatever the clock says.
     if (!Number.isFinite(lifetimeMs) || lifetimeMs <= 0) return null;
+    // A token that claims a longer life than Google gives it is not a token Google issued.
+    if (lifetimeMs > MAX_ID_TOKEN_LIFETIME_MS) return null;
+    // A fast laptop clock puts arrival after exp; a token already dead for a year was not fresh.
+    if (arrivedAtMs - exp * 1000 > MAX_LATE_ARRIVAL_MS) return null;
     expiresAtMs = arrivedAtMs + lifetimeMs;
   } else {
     expiresAtMs = exp * 1000;

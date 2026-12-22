@@ -181,6 +181,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   let renewFailures = 0;
   let renewCycle: Promise<RenewOutcome> | null = null;
+  // When the session last came from a successful renewal, so a wake keeps the 30-second floor too.
+  let lastRenewAtMs: number | null = null;
 
   let renewHandle: unknown = null;
   let renewTimerActive = false;
@@ -550,8 +552,9 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       markNeedsSignIn();
       return { result, sessionUpdated: false, dropped: true, applied: false };
     }
-    const parsed = sessionFromIdToken(token, nowMs());
-    if (!parsed || parsed.sub !== startedSession.sub || parsed.expiresAtMs <= nowMs()) {
+    const renewedAt = nowMs();
+    const parsed = sessionFromIdToken(token, renewedAt);
+    if (!parsed || parsed.sub !== startedSession.sub || parsed.expiresAtMs <= renewedAt) {
       // Another account's renewed token (or a damaged one) is dropped whole, its Drive token too.
       pendingConsent = true;
       noticeState = 'refused';
@@ -560,6 +563,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     }
     session = { idToken: token, email: parsed.email, sub: parsed.sub, expiresAtMs: parsed.expiresAtMs };
     renewFailures = 0;
+    lastRenewAtMs = renewedAt;
     pendingConsent = false;
     applyDriveAnswer(data.drive, driveChosen);
     rememberSignIn();
@@ -652,6 +656,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const close = current.expiresAtMs - now < RENEW_BEFORE_MS;
     if (!ended && !close) return;
     if (renewCycle) return;
+    // The same 30-second floor the timer keeps: a focus or visibility event just after a renewal waits its turn.
+    if (lastRenewAtMs !== null && now - lastRenewAtMs < RENEW_MIN_WAIT_MS) return;
     clearRenewTimer();
     void renewNow();
   };
@@ -769,6 +775,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     driveInFlight = null;
     renewCycle = null;
     renewFailures = 0;
+    lastRenewAtMs = null;
     needsSignInState = false;
     renewKey = data.renewKey;
     renewEndsAtMs = renewKey === null ? null : answeredAt + RENEWAL_LIFETIME_MS;
@@ -932,6 +939,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     renewEndsAtMs = null;
     needsSignInState = false;
     renewFailures = 0;
+    lastRenewAtMs = null;
     renewCycle = null;
     driveInFlight = null;
     capturedReturn = null;

@@ -39,6 +39,24 @@ describe('tokenPayload', () => {
   it('times the end of the session from when the token arrived and the lifetime it carries', () => {
     // Decision: exp and iat are Google's clock, so their difference is the token's life. A laptop clock that is
     // hours off no longer ends the session on arrival.
+    const iat = Math.floor(ARRIVED_AT / 1000) - 7200;
+    const token = tokenWith({
+      email: 'advocate@example.com',
+      email_verified: true,
+      sub: 'sub-0001',
+      iat,
+      exp: iat + 3600,
+    });
+    expect(sessionFromIdToken(token, ARRIVED_AT)).toEqual({
+      email: 'advocate@example.com',
+      sub: 'sub-0001',
+      expiresAtMs: ARRIVED_AT + 3_600_000,
+    });
+  });
+
+  it('refuses a token that arrives long after its own expiry', () => {
+    // Decision: the laptop clock may be days wrong, not years. A token that had already expired more than a
+    // year before it arrived is not a fresh token with a wrong clock.
     const token = tokenWith({
       email: 'advocate@example.com',
       email_verified: true,
@@ -46,11 +64,27 @@ describe('tokenPayload', () => {
       iat: 1_000_000,
       exp: 1_003_600,
     });
-    expect(sessionFromIdToken(token, ARRIVED_AT)).toEqual({
+    expect(sessionFromIdToken(token, ARRIVED_AT)).toBeNull();
+  });
+
+  it('refuses a token whose lifetime is longer than a Google ID token lives', () => {
+    const iat = Math.floor(ARRIVED_AT / 1000);
+    const tooLong = tokenWith({
       email: 'advocate@example.com',
+      email_verified: true,
       sub: 'sub-0001',
-      expiresAtMs: ARRIVED_AT + 3_600_000,
+      iat,
+      exp: iat + 3601,
     });
+    expect(sessionFromIdToken(tooLong, ARRIVED_AT)).toBeNull();
+    const oneHour = tokenWith({
+      email: 'advocate@example.com',
+      email_verified: true,
+      sub: 'sub-0001',
+      iat,
+      exp: iat + 3600,
+    });
+    expect(sessionFromIdToken(oneHour, ARRIVED_AT)?.expiresAtMs).toBe(ARRIVED_AT + 3_600_000);
   });
 
   it('refuses a token that does not outlive its own issue time', () => {
