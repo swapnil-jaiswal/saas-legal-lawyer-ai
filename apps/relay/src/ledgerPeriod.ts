@@ -217,6 +217,18 @@ export function readPeriod(values: ReadonlyMap<string, unknown>, account: Accoun
   return readRecord(raw, key)
 }
 
+/**
+ * The record whose limits are in force now, or null when the stored record is not in force. Mirrors claimRuleOn's
+ * conditions: under the rule on a record that is unenforced (a window counted under the rule off) or has ended
+ * (removed, or closed) is not running, so the next draft claim closes it and starts a fresh period (and a document
+ * call after a removal stays outside every period). Under the rule off nothing is enforced, so the record stands.
+ */
+export function periodInForce(record: StoredPeriodRecord | null, rule: 'on' | 'off'): StoredPeriodRecord | null {
+  if (record === null) return null
+  if (rule === 'on' && (record.endedMs !== null || !record.enforced)) return null
+  return record
+}
+
 /** Reads `periodHist:<account>:<n>`; absent is null; damaged throws. */
 export function readPeriodHist(values: ReadonlyMap<string, unknown>, account: AccountId, n: number): StoredPeriodRecord | null {
   const key = periodHistKey(account, n)

@@ -39,10 +39,35 @@ describe('readingEstimateRooms', () => {
     expect(readingEstimateRooms(old, ACC, limitsOf('off'), NOW)).toBeNull()
   })
 
-  it('rule on still answers the allowance, day and document rooms', () => {
-    const values = new Map<string, unknown>([['period:' + ACC, period()]])
+  it('rule on still answers the allowance, day and document rooms of an enforced in-force period', () => {
+    // Finding 1: an enforced period in force is the one whose spend counts.
+    const values = new Map<string, unknown>([['period:' + ACC, period({ enforced: true })]])
     expect(readingEstimateRooms(values, ACC, limitsOf('on'), NOW)).toEqual([
       { limit: 10_000_000, used: 1_000_000 },
+      { limit: 4_000_000, used: 0 },
+      { limit: 3_000_000, used: 0 },
+    ])
+  })
+
+  it('finding 1: rule on does not count old spend in an unenforced window (the claim starts a fresh period)', () => {
+    const old = new Map<string, unknown>([
+      ['period:' + ACC, period({ enforced: false, startMs: NOW - 40 * DAY_MS, settledMicroUsd: 9_000_000 })],
+    ])
+    expect(readingEstimateRooms(old, ACC, limitsOf('on'), NOW)).toEqual([
+      { limit: 10_000_000, used: 0 },
+      { limit: 4_000_000, used: 0 },
+      { limit: 3_000_000, used: 0 },
+    ])
+  })
+
+  it('finding 1: rule on gives no allowance room entry for a removed ended period (a document call is outside it)', () => {
+    // capCheck skips period dollars for a document call with no period (core capCheck.ts:44).
+    const removed = new Map<string, unknown>([
+      ['period:' + ACC, period({
+        enforced: true, endedMs: NOW - DAY_MS, endedBy: 'removed', settledMicroUsd: 10_000_000,
+      })],
+    ])
+    expect(readingEstimateRooms(removed, ACC, limitsOf('on'), NOW)).toEqual([
       { limit: 4_000_000, used: 0 },
       { limit: 3_000_000, used: 0 },
     ])

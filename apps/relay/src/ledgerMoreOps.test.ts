@@ -241,6 +241,48 @@ describe('allowance read op', () => {
     expect(view.period?.n).toBe(1)
   })
 
+  it('finding 1: rule on names no period stop for an unenforced old 40-day window (the claim starts fresh)', () => {
+    const old = period({
+      enforced: false, startMs: NOW - 40 * DAY_MS, settledMicroUsd: 9_000_000, drafts: 9, draftIds: ['m1'],
+    })
+    const values = new Map<string, unknown>([[`period:${ACC}`, old]])
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: limitsOf('on'), nowMs: NOW })
+    const view = out.result as {
+      period: { n: number } | null; stops: { limit: string }[]; pct: number; leftMicroUsd: number | null
+    }
+    expect(view.stops).toEqual([])
+    expect(view.pct).toBe(0)
+    expect(view.leftMicroUsd).toBe(2_000_000)
+    expect(view.period?.n).toBe(1)
+  })
+
+  it('finding 1: rule on names no period stop for a removed period over its limit (it is not in force)', () => {
+    const removed = period({
+      enforced: true, startMs: NOW - 40 * DAY_MS, settledMicroUsd: 10_000_000,
+      endedMs: NOW - DAY_MS, endedBy: 'removed',
+    })
+    const values = new Map<string, unknown>([[`period:${ACC}`, removed]])
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: limitsOf('on'), nowMs: NOW })
+    const view = out.result as {
+      stops: { limit: string }[]; pct: number; leftMicroUsd: number | null
+    }
+    expect(view.stops).toEqual([])
+    expect(view.pct).toBe(0)
+    expect(view.leftMicroUsd).toBe(2_000_000)
+  })
+
+  it('finding 1: an enforced in-force period over its limit still shows its stop', () => {
+    const over = period({ enforced: true, startMs: NOW - 11 * DAY_MS, settledMicroUsd: 10_000_000 })
+    const values = new Map<string, unknown>([[`period:${ACC}`, over]])
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: limitsOf('on'), nowMs: NOW })
+    const view = out.result as {
+      stops: { limit: string; untilMs: number | null }[]; pct: number; leftMicroUsd: number | null
+    }
+    expect(view.stops.map((s) => s.limit)).toEqual(['period_dollars', 'period_days'])
+    expect(view.pct).toBe(100)
+    expect(view.leftMicroUsd).toBe(0)
+  })
+
   it('M3: rule on leaves out the draft-count stops, and the period_* stops while autoRenew is on', () => {
     const values = new Map<string, unknown>([
       [`period:${ACC}`, period({ settledMicroUsd: 10_000_000, drafts: 10, draftIds: ['m1'] })],
