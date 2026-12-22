@@ -148,6 +148,10 @@ const publicOrganisationWords = (words: readonly string[]): boolean =>
 const plainTitleWords = (words: readonly string[]): boolean =>
   words.some((word) => STATUTE_FORUM_WORDS.has(word) && !ORGANISATION_WORDS.has(word))
   && words.every((word, index) => !ALSO_NAMES.has(word) && !PUBLIC_PLACES.has(word) && knownRunWordAt(words, index));
+// A word added to PAPER_WORDS in this PR that is also a person's name after a title: "Mr Nazir", "Late Saket".
+// The list keeps ordinary court prose readable; after a title the word is a name, as it was before the PR.
+const TITLED_PAPER_WORDS: ReadonlySet<string> = new Set(`registry nazir mediator mediators bailiff bailiffs receiver
+  receivers sadar saket awarded quashed ratified status quo prima facie`.trim().split(/\s+/u));
 /** True when a run names or contains a statute, forum or public body rather than a person. */
 export const isLegalOrInstitutionRun = (run: string): boolean => {
   const words = run.split(/\s+/u).map(normalWord).filter((word) => word !== '');
@@ -160,7 +164,8 @@ export const isLegalOrInstitutionRun = (run: string): boolean => {
   }
   // Places and office words alone name no statute or forum: at least one legal word must be there.
   return words.some((word) => LEGAL_WORDS.has(word) || STATUTE_FORUM_WORDS.has(word))
-    && words.every((_word, index) => !nameWordAt(words, index));
+    && words.every((_word, index) => !nameWordAt(words, index))
+    && !(words.length > 1 && words.some((word) => TITLED_PAPER_WORDS.has(word)));
 };
 // States and cities written in two words, which the name check reads as a first name and a surname.
 const KNOWN_PLACES: ReadonlySet<string> = KNOWN_PUBLIC_PLACE_PHRASES;
@@ -395,9 +400,9 @@ const titleSingleNames = (text: string): string[] => {
     }
     if (forumEnd > 0) {
       const leftover = allKeys.slice(forumEnd);
-      if (leftover.length === 0 || leftover.every((key, index) => PUBLIC_PLACES.has(key)
+      if (leftover.length === 0 || leftover.every((key, index) => !TITLED_PAPER_WORDS.has(key) && (PUBLIC_PLACES.has(key)
         || publicBodyWordAt(leftover, index) || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
-        || ORGANISATION_WORDS.has(key))) continue;
+        || ORGANISATION_WORDS.has(key)))) continue;
     }
     // The capitalised words after the title are the person's name, even when they equal an alias ("Nagar Nigam").
     // A legal word that is no alias ("High Court") ends the name. After a judicial title a forum suffix ("Family
@@ -437,7 +442,8 @@ const titleSingleNames = (text: string): string[] => {
     // ("Justice Will West heard it", "Judge Senior Orvek heard it", "Dr Daniel Board signed it").
     const mixedKnownName = parts.length > 1
       && partsKeys.some((partKey, index) => !knownRunWordAt(partsKeys, index));
-    if (suffixStart <= 0 && !aliasWord && !allNew && !mixedKnownName) continue;
+    const titledPaperName = partsKeys.some((partKey) => TITLED_PAPER_WORDS.has(partKey));
+    if (suffixStart <= 0 && !aliasWord && !allNew && !mixedKnownName && !titledPaperName) continue;
     found.push(word);
     // Each word of a multi-word name is hidden on its own too, so a later standalone mention ("Kelvar", "Sales"
     // or "Board" after "Judge Kelvar Sales Tribunal" / "Dr Daniel Board") is hidden as well. A place word is not
@@ -455,6 +461,7 @@ const titleSingleNames = (text: string): string[] => {
         const partKey = partsKeys[index] ?? '';
         if (partKey === '') continue;
         if (PUBLIC_PLACES.has(partKey) && forumPart(index)) continue;
+        if (FORUM_HEAD_WORDS.has(partKey) && index !== parts.length - 1) continue;
         found.push(parts[index] ?? '');
       }
     }
@@ -483,6 +490,33 @@ const LOWER_PROSE: ReadonlySet<string> = new Set(`
   name names named naming agree agrees agreed disagree consider considers
   firm firms appointed appoint ad litem awarded status quo prima facie quashed ratified
 `.trim().split(/\s+/u));
+// Ordinary English verb forms that stand after a forum or a role and name nobody: "The High Court remanded",
+// "The partner refused". A lower-case word after a forum or role is taken as a name only when it is not ordinary prose.
+const ORDINARY_VERB_BASES: readonly string[] = `accept add adjourn allow appear apply appoint approve argue arise
+  ask attend award bear bring call carry challenge charge claim close come commence commit consider continue decide
+  declare decline decree deem deliver deny depart dismiss dispose divide elect enable enforce enter establish execute
+  exist fail file fix follow give grant hear hold impose include increase issue join lead leave limit live maintain
+  make mean meet mention move note notify offer open operate order own pass pay permit place pray prefer present
+  preserve prevent proceed produce prohibit promise propose protect prove provide publish put raise reach read
+  receive record recover reduce refer refuse regard register reject relate release rely remain remand remit remove
+  render repeal replace represent request require reserve resolve respond restore result retain return review revoke
+  run save say seek send serve settle show sign specify stand start state stay stipulate stop submit succeed suffer
+  sue suggest supply support suppose survive suspect suspend take tell terminate testify transfer treat trust try
+  turn understand undertake use vary verify vest visit waive want warn wish withdraw witness work write wrong`
+  .trim().split(/\s+/u);
+const ordinaryVerbForms = (): Set<string> => {
+  const forms = new Set<string>();
+  for (const base of ORDINARY_VERB_BASES) {
+    forms.add(base);
+    forms.add(`${base}s`);
+    forms.add(base.endsWith('e') ? `${base}d` : base.endsWith('y') ? `${base.slice(0, -1)}ied` : `${base}ed`);
+    forms.add(base.endsWith('e') ? `${base.slice(0, -1)}ing` : `${base}ing`);
+    forms.add(`${base}ly`);
+  }
+  forms.add('wrongly');
+  return forms;
+};
+const ORDINARY_VERB_WORDS: ReadonlySet<string> = ordinaryVerbForms();
 // A word token of a text with its position, used to read a forum or role phrase and the name it governs.
 interface TextToken { text: string; word: string; start: number; end: number }
 const TEXT_TOKEN = /[\p{L}\p{M}]+/gu;
@@ -495,7 +529,8 @@ const tokensOf = (text: string): TextToken[] => [...text.matchAll(TEXT_TOKEN)].f
 const isNameToken = (token: TextToken, words: readonly string[], index: number,
   initial: boolean = false, allowCourtPosts: boolean = false): boolean => {
   if (/^\p{Ll}/u.test(token.text)) {
-    if ((token.word.length < 2 && !initial) || isCommonWord(token.word) || LOWER_PROSE.has(token.word)) return false;
+    if ((token.word.length < 2 && !initial) || isCommonWord(token.word) || LOWER_PROSE.has(token.word)
+      || ORDINARY_VERB_WORDS.has(token.word)) return false;
   } else if (/^\p{Lu}/u.test(token.text)) {
     if (isCommonWord(token.word) && !ALSO_NAMES.has(token.word)) return false;
   } else if (/\p{Script=Devanagari}/u.test(token.text)) {
@@ -721,7 +756,12 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     const runKeys = run.trim().split(/\s+/u).map(normalWord).filter((key) => key !== '');
     let allJudicial = true;
     for (const match of found) {
-      const titleMatch = TITLE_BEFORE.exec(text.slice(0, match.index ?? 0));
+      const at = match.index ?? 0;
+      // Only a bounded look-back before the match is read, not the whole text typed so far; the character just
+      // before the slice stays so a word boundary at the start of the window is still seen.
+      const from = Math.max(0, at - 80);
+      const before = (from > 0 ? text[from - 1] ?? '' : '') + text.slice(from, at);
+      const titleMatch = TITLE_BEFORE.exec(before);
       if (titleMatch === null) return null;
       if (!isJudicialTitle(titleMatch[1] ?? '')) { allJudicial = false; continue; }
       // The run may be the modifier of a following forum head word ("Judge Small Causes Court"): together they
@@ -838,7 +878,9 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
       const knownKeys = knownTokens.map(normalWord);
       const boundedPhrase = knownKeys.some((key) => LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
         || ORGANISATION_WORDS.has(key) || FORUM_HEAD_WORDS.has(key));
-      const knownClear = knownTokens.length > 0 && boundedPhrase
+      // A single trailing known word is never peeled off a two or three word personal name ("Mohd Nazir",
+      // "Kelvar Board"): only a leading known phrase or a phrase of two or more words stays clear beside the name.
+      const knownClear = knownTokens.length > 0 && (knownTokens.length >= 2 || first > 0) && boundedPhrase
         && (isLegalOrInstitutionRun(knownPhrase) || isPlaceOrPaperRun(knownPhrase));
       // A leading or trailing block of unknown words is the name, and the known phrase beside it stays clear.
       // An unknown word or block in the middle hides the whole run.
