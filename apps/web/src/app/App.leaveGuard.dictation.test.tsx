@@ -228,3 +228,41 @@ describe('the browser leave-page question (finding B)', () => {
     expect(quiet.defaultPrevented).toBe(false);
   }, 20_000);
 });
+
+describe('Sign out with dictation waiting (finding C)', () => {
+  it('asks with Sign out anyway; Go back keeps the session and Sign out anyway signs out', async () => {
+    const { auth } = fakeAuth(sessionA);
+    renderApp(auth);
+    await openDraft();
+    await startPendingDictation();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign out anyway' })).toBeTruthy();
+    expect(auth.signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.queryByRole('button', { name: 'Sign out anyway' })).toBeNull();
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Bare facts')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
+    expect(auth.signOut).toHaveBeenCalled();
+  }, 20_000);
+
+  it('forced sign-out (session expiry) asks no question and loses nothing to a dialog', async () => {
+    const { auth, emit } = fakeAuth(sessionA);
+    renderApp(auth);
+    await openDraft();
+    await startPendingDictation();
+
+    act(() => {
+      emit(null);
+    });
+    expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Sign out anyway' })).toBeNull();
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull();
+  }, 20_000);
+});
