@@ -134,6 +134,8 @@ export interface BoxDictationProviderProps {
   tab?: string
   /** True while the draft view is the one in front. When false the bar's recording stops at once and keeps its text. */
   inFront?: boolean
+  /** True while a draft switch's save is pending: the still-mounted draft is treated as in front by dictation. */
+  switchSaving?: () => boolean
   /** Called by the bar's Show before it scrolls to and focuses the target box. */
   onShowTarget?(tab: string | undefined, boxKey: string): void
   children?: ReactNode
@@ -172,6 +174,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   guardRef,
   tab,
   inFront = true,
+  switchSaving,
   onShowTarget,
   children,
 }) => {
@@ -433,6 +436,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         draftKey={draftKey}
         tab={tab}
         inFront={inFront}
+        switchSaving={switchSaving}
         onShowTarget={onShowTarget}
         recoveredParts={recovered[barKey]}
         pendingText={kept[barKey]?.text ?? ''}
