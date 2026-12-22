@@ -5,7 +5,7 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, findUnmasked, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
@@ -729,10 +729,46 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
-  return withPrivateNumbersHidden(
-    withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), texts),
-    texts,
-  );
+  const base = withRequestHiddenBase(map, definition, matter, request);
+  const full = withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts);
+  return withAddedEntriesTheCheckAccepts(base, full, request);
+};
+
+/** True when the final check of the outgoing body would find a name still readable with this map. */
+const checkRefuses = (request: unknown, map: MaskMap): boolean => {
+  const json = JSON.stringify(maskDeep(request, map));
+  return typeof json === 'string' && findUnmasked(json, map).length > 0;
+};
+
+const entryKey = (entry: MaskEntry): string => `${entry.original}\u0000${entry.token}`;
+
+/**
+ * The map with the added entries the final check accepts. When the check passes with every added entry, or already
+ * refuses with the base map, the full map is kept. Otherwise the added entries are tried in groups, halving a group
+ * the check refuses, and an entry is kept only when the check still passes with it.
+ */
+const withAddedEntriesTheCheckAccepts = (base: MaskMap, full: MaskMap, request: unknown): MaskMap => {
+  if (!checkRefuses(request, full) || checkRefuses(request, base)) return full;
+  const baseKeys = new Set(base.entries.map(entryKey));
+  const added = full.entries.filter((entry) => !baseKeys.has(entryKey(entry)));
+  const kept = new Set<string>();
+  const mapWith = (extra: readonly MaskEntry[]): MaskMap => {
+    const keys = new Set([...kept, ...extra.map(entryKey)]);
+    return { ...full, entries: full.entries.filter((entry) => baseKeys.has(entryKey(entry)) || keys.has(entryKey(entry))) };
+  };
+  const tryGroup = (group: readonly MaskEntry[]): void => {
+    if (group.length === 0) return;
+    if (!checkRefuses(request, mapWith(group))) {
+      for (const entry of group) kept.add(entryKey(entry));
+      return;
+    }
+    if (group.length === 1) return;
+    const half = Math.ceil(group.length / 2);
+    tryGroup(group.slice(0, half));
+    tryGroup(group.slice(half));
+  };
+  tryGroup(added);
+  return mapWith([]);
 };
 
 /**
