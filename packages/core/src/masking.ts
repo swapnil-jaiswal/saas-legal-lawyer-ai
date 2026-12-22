@@ -227,7 +227,10 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean; forum: boolean; place: boolean }
+interface HiddenPattern {
+  regex: RegExp; token: string; key: string; common: boolean; forum: boolean; place: boolean;
+  party: boolean;   // a spelling of a registered party's own name ("WILL" for the party Will)
+}
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
@@ -767,6 +770,13 @@ const forumWordIsClear = (text: string, from: number, to: number, key: string,
 };
 // The one context decision for a hidden entry, shared by the masker and the guard: what the masker keeps readable
 // the guard must keep readable, and what the masker hides the guard must report.
+// The keys of the registered parties' own names. A hidden entry in another spelling of one of them ("WILL" beside the
+// party Will) is the party's name: it is hidden as the party is, in every casing, and no hidden-word exemption
+// clears it (round 4 ruling: back to main, where every casing took the party's own token).
+const registeredPartyKeys = (map: MaskMap): ReadonlySet<string> => new Set(map.entries
+  .filter((entry) => entry.hidden !== true)
+  .map((entry) => keyOf(collapse(entry.original)))
+  .filter((key) => key !== ''));
 const hiddenWordIsClear = (text: string, from: number, to: number, key: string,
   flags: { common: boolean; forum: boolean; place: boolean },
   heads: ReadonlySet<string>, designations: ReadonlySet<string>): boolean => {
@@ -797,6 +807,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const exact = new Map<string, string>();
   const forumHeads: ReadonlySet<string> = new Set((map.forumWords?.heads ?? []).map(keyOf));
   const forumDesignations: ReadonlySet<string> = new Set((map.forumWords?.designations ?? []).map(keyOf));
+  const partyKeys = registeredPartyKeys(map);
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
@@ -820,7 +831,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
       const source = forum || common ? commonNamePattern(key)
         : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
-      hidden.push({ key, regex: new RegExp(source, forum && !common ? 'gu' : 'giu'), token: entry.token, weight, common, forum, place });
+      hidden.push({ key, regex: new RegExp(source, forum && !common ? 'gu' : 'giu'), token: entry.token, weight, common, forum, place,
+        party: partyKeys.has(key) });
     } else if (isCommonNameKey(key)) {
       // A registered party is hidden as on main, in every casing; only a lower-case modal before a base verb
       // ("then will file the reply") stays clear (round 4 ruling: accepted trade).
@@ -1108,13 +1120,13 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token, key, common, forum, place } of matcher.hidden) {
+    for (const { regex, token, key, common, forum, place, party } of matcher.hidden) {
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
-        if (hiddenWordIsClear(shadow.text, from, to, key, { common, forum, place },
-          matcher.forumHeads, matcher.forumDesignations)) continue;
+        if (party ? isModalWillOrMay(shadow.text, from, to, key) : hiddenWordIsClear(shadow.text, from, to, key,
+          { common, forum, place }, matcher.forumHeads, matcher.forumDesignations)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -1237,6 +1249,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   const readings = readingsOf(text);
   const hits: string[] = [];
   const seen = new Set<string>();
+  const partyKeys = registeredPartyKeys(map);
   const forumHeads: ReadonlySet<string> = new Set((map.forumWords?.heads ?? []).map(keyOf));
   const forumDesignations: ReadonlySet<string> = new Set((map.forumWords?.designations ?? []).map(keyOf));
   for (const entry of map.entries) {
@@ -1257,6 +1270,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
         const to = at + match[0].length;
+        if (partyKeys.has(key)) return !isModalWillOrMay(reading, at, to, key);
         return !hiddenWordIsClear(reading, at, to, key,
           { common: isCommonEntry, forum: isForumEntry, place: isPlaceEntry }, forumHeads, forumDesignations);
       }));
