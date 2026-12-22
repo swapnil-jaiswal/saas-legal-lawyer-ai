@@ -2,7 +2,7 @@
 // The form for a typed entry or a new version. Its words stay in the form until the parent answers onSave: a refused
 // save, a re-render with new props and a close all keep them; useReportUnsaved holds them for the guard. Before the
 // first save the words are checked for names; the advocate picks which to add. A press while a save is with the
-// parent does nothing; the next press counts once the parent has answered with a problem or the advocate has edited.
+// parent does nothing; only the parent's answer ends that wait, and words typed meanwhile stay held until they are sent.
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 import type { EntryInput, EntryProblem } from '@arzi/core/caseEntries';
@@ -68,67 +68,97 @@ const Row = ({ id, label, children }: { id: string; label: string; children: Rea
 
 export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, namesIn, onSave, onCancel }) => {
   const base = useId();
+  // This form's own key for the guard, so a closed form's late answer cannot take another form's entry away.
+  const entryId = `${UNSAVED_ID}:${base}`;
   const [baseline] = useState(() => fieldsOf(initial));
   const [f, setF] = useState<Fields>(baseline);
   const [offer, setOffer] = useState<{ names: string[]; picked: string[] } | null>(null);
-  // refused: the parent did not store the words; released: it stored them, so the guard lets them go.
   const [refused, setRefused] = useState(false);
-  const [released, setReleased] = useState(false);
-  const sending = useRef(false);
+  // One model: the last sent snapshot, the present words and one running flag. Only the answer of a save ends running.
+  // The snapshot is also state, so a stored answer re-renders the words that are still unsent.
+  const [sentJson, setSentJson] = useState(() => JSON.stringify(baseline));
+  const sent = useRef(sentJson);
+  const present = useRef<Fields>(baseline);
+  const running = useRef(false);
+  // True while the last answer was true and no word has changed since that save.
   const stored = useRef(false);
+  // Bumped by a discard, so an answer to a save sent before it does not hold the discarded words again.
+  const epoch = useRef(0);
   const alive = useRef(true);
   const edits = useContext(UnsavedEditsContext);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // A problem the parent sets while a save is with it is that parent's refusal, so the next press may send again.
+  // Clearing an old problem is not an answer and releases nothing.
+  const seenProblem = useRef(problem);
+  useEffect(() => {
+    if (problem !== null && problem !== seenProblem.current) running.current = false;
+    seenProblem.current = problem;
+  }, [problem]);
 
-  // The parent answered: a problem means the save was refused, so the next press may send again.
-  useEffect(() => { sending.current = false; }, [problem]);
-
-  const typedNow = !released && JSON.stringify(f) !== JSON.stringify(baseline);
-  // An edit starts a new try: an earlier list of names no longer applies; a press may send again.
+  // Only the words that differ from the last sent snapshot are unsaved.
+  const typedNow = JSON.stringify(f) !== sentJson;
+  // An edit starts a new try: an earlier list of names no longer applies and the words are not stored. A save that is
+  // with the parent keeps running until its own answer.
   const set = (patch: Partial<Fields>) => {
-    sending.current = false;
     stored.current = false;
     setOffer(null);
     setRefused(false);
-    setReleased(false);
-    setF(prev => ({ ...prev, ...patch }));
+    const next = { ...present.current, ...patch };
+    present.current = next;
+    setF(next);
   };
 
-  const build = (): EntryInput => {
-    const content: EntryContent = f.kind === 'fact'
-      ? { kind: 'fact', text: f.text, asOn: f.asOn || null }
-      : f.kind === 'date'
-        ? { kind: 'date', text: f.text, date: f.date || null, dateText: f.date, asOn: f.asOn || null }
-        : { kind: 'order', text: f.text, court: f.court, date: f.date || null, reference: f.reference,
-            finality: f.finality, state: f.state };
-    const source: EntrySource | null = f.document.trim() !== ''
-      ? { kind: 'typed', document: f.document, paragraph: f.paragraph, page: f.page,
-          date: f.sourceDate || null }
+  const build = (v: Fields): EntryInput => {
+    const content: EntryContent = v.kind === 'fact'
+      ? { kind: 'fact', text: v.text, asOn: v.asOn || null }
+      : v.kind === 'date'
+        ? { kind: 'date', text: v.text, date: v.date || null, dateText: v.date, asOn: v.asOn || null }
+        : { kind: 'order', text: v.text, court: v.court, date: v.date || null, reference: v.reference,
+            finality: v.finality, state: v.state };
+    const source: EntrySource | null = v.document.trim() !== ''
+      ? { kind: 'typed', document: v.document, paragraph: v.paragraph, page: v.page,
+          date: v.sourceDate || null }
       : initial?.source?.kind === 'paper' ? initial.source : null;
-    const by = f.standing === 'admitted' || f.standing === 'other_side_says' ? { who: f.who, where: f.where } : null;
-    return { content, standing: f.standing || null, by, source };
+    const by = v.standing === 'admitted' || v.standing === 'other_side_says' ? { who: v.who, where: v.where } : null;
+    return { content, standing: v.standing || null, by, source };
   };
 
-  // The answer of the parent. Stored: the words are let go, also when the form has closed, so the guard does not ask
-  // about them again. Not stored: the words stay and the not-saved line shows; the next press may send again.
-  const answered = (ok: boolean) => {
-    if (ok) {
-      stored.current = true;
-      if (alive.current) setReleased(true);
-      else edits?.report(UNSAVED_ID, null);
+  // The answer of the parent to the save of `snap`. Stored: the snapshot moves on, so only words typed since stay held,
+  // and once the form has closed its own entry goes when nothing is left unsent. Not stored: the words stay, the
+  // not-saved line shows and the next press may send again.
+  const answered = (ok: boolean, snap: string, at: number) => {
+    running.current = false;
+    if (at !== epoch.current) return;
+    if (!ok) {
+      if (alive.current) setRefused(true);
       return;
     }
-    sending.current = false;
-    if (alive.current) setRefused(true);
+    sent.current = snap;
+    stored.current = JSON.stringify(present.current) === snap;
+    if (alive.current) setSentJson(snap);
+    else if (stored.current) edits?.report(entryId, null);
   };
 
-  // Returns true only once the words are stored, so the guard's next press goes through. While the save is with the
-  // parent it returns false, which keeps the guard's question open.
+  // Sends the present words. Returns false: the guard's question stays open until the words are stored.
+  const send = (names: readonly string[]): boolean => {
+    running.current = true;
+    stored.current = false;
+    setRefused(false);
+    const v = present.current;
+    const snap = JSON.stringify(v);
+    const at = epoch.current;
+    Promise.resolve(onSave(build(v), kind === 'version' ? (v.reason || null) : null, names))
+      .then(ok => answered(ok, snap, at), () => answered(false, snap, at));
+    return false;
+  };
+
+  // The button. The names step comes first when the words have names in them; the advocate picks which to add.
   const submit = (): boolean => {
     if (stored.current) return true;
-    if (sending.current) return false;
+    if (running.current) return false;
     if (offer === null) {
-      const texts = [f.text, f.document, f.who, f.where, f.court, f.reference, f.paragraph, f.page]
+      const v = present.current;
+      const texts = [v.text, v.document, v.who, v.where, v.court, v.reference, v.paragraph, v.page]
         .map(s => s.trim()).filter(s => s !== '');
       const found = namesIn(texts);
       if (found.length > 0) {
@@ -136,18 +166,29 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
         return false;
       }
     }
-    sending.current = true;
-    setRefused(false);
-    const names = offer ? offer.names.filter(n => offer.picked.includes(n)) : [];
-    Promise.resolve(onSave(build(), kind === 'version' ? (f.reason || null) : null, names))
-      .then(answered, () => answered(false));
-    return false;
+    return send(offer ? offer.names.filter(n => offer.picked.includes(n)) : []);
+  };
+
+  // The unsaved-words guard's save. No names are ticked for it, so the names step never blocks the guard.
+  const guardSave = (): boolean => {
+    if (stored.current) return true;
+    if (running.current) return false;
+    return send([]);
   };
 
   // Words typed here are held for the unsaved-words guard until they are saved or discarded.
-  useReportUnsaved(UNSAVED_ID, typedNow ? {
-    save: submit,
-    discard: () => { sending.current = false; setOffer(null); setRefused(false); setF(baseline); },
+  useReportUnsaved(entryId, typedNow ? {
+    save: guardSave,
+    discard: () => {
+      epoch.current += 1;
+      stored.current = false;
+      sent.current = JSON.stringify(baseline);
+      present.current = baseline;
+      setSentJson(sent.current);
+      setOffer(null);
+      setRefused(false);
+      setF(baseline);
+    },
   } : null, t(kind === 'new' ? 'case_register.new_entry' : 'case_register.new_version'));
 
   const needsBy = f.standing === 'admitted' || f.standing === 'other_side_says';
