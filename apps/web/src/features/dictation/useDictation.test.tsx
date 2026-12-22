@@ -1215,6 +1215,105 @@ describe('useDictation', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
+  it('sends a part the speech service failed on as a new piece on Retry so the words are not lost', async () => {
+    // Decision (dictation retry): upstream_error means the relay settled the piece with no text at all, so
+    // Retry is an advertised new charge and must not be refused as already charged. A new pieceId is sent.
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: 'refused',
+        text: async () => JSON.stringify({ error: { code: 'upstream_error', message: 'invented' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({ text: 'heard again', secondsLeftToday: 40 }),
+      });
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client,
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(result.current.failedCount).toBe(1);
+    expect(result.current.error).toBe('service_failed');
+    expect(result.current.parts[0]?.error).toBe('service_failed');
+    await act(async () => {
+      await result.current.stop();
+      await result.current.retryFailed();
+      await flush();
+    });
+    expect(result.current.text).toBe('heard again');
+    expect(result.current.failedCount).toBe(0);
+    const ids = fetchImpl.mock.calls.map((call) => {
+      const init = (call as unknown as [string, RequestInit])[1];
+      return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+    });
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+
+  it('never retries or re-sends a part the relay answers as already charged', async () => {
+    // Decision: dictation_piece_charged is final; Retry neither offers nor sends the part, with the same id or
+    // a new one, so transcribed words are never charged twice.
+    const fetchImpl = vi.fn(async () => ({
+      ok: false,
+      status: 409,
+      statusText: 'refused',
+      text: async () => JSON.stringify({ error: { code: 'dictation_piece_charged', message: 'charged' } }),
+    }));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client,
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(result.current.error).toBe('piece_charged');
+    await act(async () => {
+      await result.current.stop();
+      await result.current.retryFailed();
+      await flush();
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result.current.failedCount).toBe(1);
+    expect(result.current.error).toBe('piece_charged');
+  });
+
   it('does not retry a part the relay refused as too long', async () => {
     const send = vi
       .fn()
