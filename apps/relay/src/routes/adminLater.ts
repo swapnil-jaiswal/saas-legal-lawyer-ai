@@ -131,11 +131,33 @@ async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
   return refs
 }
 
+/** How long one worker isolate reuses the prompt records' output limits for the largest-call bound (largestCall.ts).
+ *  Five minutes: repeated admin spend reads within the window list and read no prompt record, they take the cached
+ *  limits instead. The cache is module-level, one per isolate, and keyed by time alone. */
+export const PROMPT_OUTPUT_CACHE_MS = 5 * 60 * 1000
+
+/** The cached prompt output limits and the moment they were read, or null when nothing is cached. */
+let promptOutputCache: { atMs: number; limits: readonly number[] } | null = null
+
+/** Empties the prompt output-limits cache, so a test starts from no cached list. */
+export function resetPromptOutputTokensCacheForTests(): void {
+  promptOutputCache = null
+}
+
 /** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts). A missing
- *  binding, a failed list or a damaged record leaves the list shorter and never throws. */
+ *  binding, a failed list, a failed get or a get that returns null leaves the list shorter and never throws. The
+ *  result is cached for PROMPT_OUTPUT_CACHE_MS (5 minutes); a list or get that failed (or returned null) is not
+ *  cached, so the next read looks again instead of reusing a shorter list as if it were complete. A get that returns
+ *  null counts as a failed get: the record vanished between list and get, or KV was not yet consistent. A record
+ *  whose JSON is damaged is a lasting state, so the list stays complete and is cached. */
 async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[]> {
   if (prompts === undefined) return []
+  const nowMs = Date.now()
+  if (promptOutputCache !== null && nowMs - promptOutputCache.atMs < PROMPT_OUTPUT_CACHE_MS) {
+    return [...promptOutputCache.limits]
+  }
   const limits: number[] = []
+  let complete = true
   try {
     let cursor: string | undefined
     for (;;) {
@@ -147,23 +169,31 @@ async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<n
         try {
           raw = await prompts.get(key.name, 'text')
         } catch {
+          complete = false
           continue
         }
-        if (typeof raw !== 'string') continue
+        if (typeof raw !== 'string') {
+          // A null get: the record vanished between list and get, or KV was not yet consistent. Treated like a
+          // failed get, so the shorter list is not cached and the next read looks again.
+          complete = false
+          continue
+        }
         try {
           const record = JSON.parse(raw) as unknown
           const value = isRecord(record) ? record.maxOutputTokens : undefined
           if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) limits.push(value)
         } catch {
-          // Damaged prompt record: no output limit from it.
+          // Damaged prompt record: no output limit from it. The list is still complete.
         }
       }
       if (page.list_complete) break
       cursor = page.cursor
     }
   } catch {
-    // A failed list: the prompt output limits stay as far as they were read.
+    // A failed list: the prompt output limits stay as far as they were read, and this partial list is not cached.
+    complete = false
   }
+  if (complete) promptOutputCache = { atMs: nowMs, limits }
   return limits
 }
 

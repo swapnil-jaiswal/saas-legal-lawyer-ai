@@ -11,7 +11,7 @@ import type {
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import {
-  isPeriodViewOrNull, isPlanPart, isRequestState, parseActResponse, parseAdminSpendResponse,
+  isRequestState, parseActResponse, parseAdminSpendResponse, parsePeriodView, parsePlanPartAnswer,
   parseMoreRequestsResponse, parsePeriodHistoryResponse,
 } from '@arzi/core/limits';
 import type {
@@ -98,6 +98,11 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
   // PLAN3 3a: the six caps paths. A 404 answers gone without calling onGone (an older relay stays signed in and the
   // part does not show). Each answer is checked with its limits.ts parser; a null parser is "could not be read".
   const isResetCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  // Clean inner parsers for act answers: undefined = damaged, null is a valid value where the type allows it.
+  const parsePeriodViewOrNull = (v: unknown) => (v === null ? null : parsePeriodView(v) ?? undefined);
+  const parsePlanPart = (v: unknown) => parsePlanPartAnswer(v) ?? undefined;
+  const parseRequestState = (v: unknown) => (isRequestState(v) ? v : undefined);
+  const parseResetCount = (v: unknown) => (isResetCount(v) ? v : undefined);
   const callCaps = async <P extends AdminCapsPath>(
     path: P, body: AdminCapsRequests[P], parse: (raw: unknown) => AdminCapsResponses[P] | null,
   ): Promise<AdminCall<AdminCapsResponses[P]>> => {
@@ -127,12 +132,12 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
       if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
       return { ok: true, value };
     },
-    renewPeriod: (req) => callCaps('renew-period', req, (raw) => parseActResponse(raw, isPeriodViewOrNull)),
-    setAdvocatePlan: (req) => callCaps('set-advocate-plan', req, (raw) => parseActResponse(raw, isPlanPart)),
+    renewPeriod: (req) => callCaps('renew-period', req, (raw) => parseActResponse(raw, parsePeriodViewOrNull)),
+    setAdvocatePlan: (req) => callCaps('set-advocate-plan', req, (raw) => parseActResponse(raw, parsePlanPart)),
     periodHistory: (req) => callCaps('period-history', req, parsePeriodHistoryResponse),
     moreRequests: () => callCaps('more-requests', {}, parseMoreRequestsResponse),
-    closeRequest: (req) => callCaps('close-request', req, (raw) => parseActResponse(raw, isRequestState)),
-    resetCounter: (req) => callCaps('reset-counter', req, (raw) => parseActResponse(raw, isResetCount)),
+    closeRequest: (req) => callCaps('close-request', req, (raw) => parseActResponse(raw, parseRequestState)),
+    resetCounter: (req) => callCaps('reset-counter', req, (raw) => parseActResponse(raw, parseResetCount)),
   };
   return built;
 };

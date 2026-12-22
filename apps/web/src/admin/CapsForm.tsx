@@ -7,12 +7,7 @@
 // but below it warns that even one long call can be refused, and may still be saved.
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
-
-/** True when nothing else on the page holds the keyboard: focus is on the body, nowhere, or inside `own`. */
-export function focusIsFree(own: Element | null): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body || (own !== null && own.contains(active));
-}
+import { focusIsFree } from './focusIsFree';
 
 export interface CapsValues {
   perDocumentMicroUsd: number;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { focusIsFree } from './CapsForm';
+import { focusIsFree } from './focusIsFree';
 
 afterEach(() => { document.body.innerHTML = ''; });
 

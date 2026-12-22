@@ -1,6 +1,7 @@
 // PLAN3 3c: the allowance rule is on. The real advocate page meets a relay that answers /v1/me and
-// POST /v1/me/request-more slowly (10 s), with 500, 503, 429, a network failure, an empty body, invalid JSON, with an
-// allowance block whose fields are missing, null, NaN-like strings, negative or huge, and then once the right way.
+// POST /v1/me/request-more slowly (10 s), with 500, 503, 429, a network failure, an empty body, invalid JSON, a JSON
+// body of the wrong shape, with an allowance block whose fields are missing, null, NaN-like strings, negative or huge,
+// and then once the right way.
 // Every screen must keep the typed draft, bring back every button that waited, show no blank banner, no NaN, undefined,
 // null, Infinity or [object and no allowance words that do not belong, in English and in Hindi. Only the outside world
 // is faked: the Google sign-in script and the relay. All names and texts are invented; the one address is assembled
@@ -745,6 +746,7 @@ test('more-requests: a 200 reply with an empty or unreadable body is not shown a
   const damaged: { name: string; reply: Reply }[] = [
     { name: 'empty body', reply: { status: 200, raw: '' } },
     { name: 'invalid JSON', reply: { status: 200, raw: '{"state":' } },
+    { name: 'wrong shape', reply: { status: 200, json: {} } },
   ];
 
   let durable = TEXT_A;

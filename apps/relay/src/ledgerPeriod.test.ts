@@ -434,17 +434,84 @@ describe('bounds of the record', () => {
     expect(settled.day).toEqual({ day: '2030-01-16', microUsd: 300, drafts: 1 })
   })
 
-  it('above 50 open matters a record stored before the fix still reads and its settle counts no second draft', () => {
+  it('above 50 open matters a record stored before the fix reads upgraded and its settle counts no second draft', () => {
+    // Decision (old 1.16.0 records): on read, the over-full open-map drafts 1.16.0 counted in `drafts` but not
+    // in the paper tallies are added once to the overflow paper 'other'. Money and day buckets stay; the settle
+    // counts no second draft (its id is already in draftIds).
     const open: Record<string, number> = {}
     for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
     const old = record({ open, drafts: 1, draftIds: [M(999)], papers: {}, docs: { [M(999)]: 300 }, reservedMicroUsd: 300,
       day: { day: '2030-01-15', microUsd: 300, drafts: 0 } })
     const values = store({ [periodKey(A)]: old })
-    expect(readPeriod(values, A)).toEqual(old)
+    expect(readPeriod(values, A)).toEqual({ ...old, papers: { other: { calls: 0, microUsd: 0, drafts: 1 } } })
     const r = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 1000)
       .get(periodKey(A)) as PeriodRecord
     expect(r).toMatchObject({ drafts: 1, draftIds: [M(999)], settledMicroUsd: 120,
-      papers: { petition: { calls: 1, microUsd: 120, drafts: 0 } }, day: { day: '2030-01-15', microUsd: 120, drafts: 0 } })
+      papers: { other: { calls: 0, microUsd: 0, drafts: 1 }, petition: { calls: 1, microUsd: 120, drafts: 0 } },
+      day: { day: '2030-01-15', microUsd: 120, drafts: 0 } })
+  })
+
+  it('an old 1.16.0 record with 51+ over-full drafts is upgraded on read, then counts the next draft per paper and day', () => {
+    // Old 1.16.0 shape: the open map is full with 50 matters and 51 further matters were counted at claim only in
+    // drafts/draftIds, so papers is empty and the day bucket holds no drafts.
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const ids: string[] = []
+    const docs: Record<string, number> = {}
+    for (let i = 100; i < 151; i++) { ids.push(M(i)); docs[M(i)] = 300 }
+    const old = record({ plan: planOf({ drafts: 1000 }, undefined), open, drafts: 51, draftIds: ids, papers: {}, docs,
+      reservedMicroUsd: 15_300, settledMicroUsd: 1_200, calls: 4,
+      day: { day: '2030-01-15', microUsd: 15_300, drafts: 0 } })
+    const values = store({ [periodKey(A)]: old })
+    const upgraded = readPeriod(values, A) as PeriodRecord
+    // Upgraded in place: the 51 counted drafts are now in the paper totals, money and day bucket are untouched.
+    expect(upgraded.papers).toEqual({ other: { calls: 0, microUsd: 0, drafts: 51 } })
+    expect(upgraded.drafts).toBe(51)
+    expect(upgraded.reservedMicroUsd).toBe(15_300)
+    expect(upgraded.settledMicroUsd).toBe(1_200)
+    expect(upgraded.calls).toBe(4)
+    expect(upgraded.day).toEqual({ day: '2030-01-15', microUsd: 15_300, drafts: 0 })
+    // The next draft above the full open map counts once in drafts, in its paper and in the day.
+    const out = periodOnClaim(values, A, draft(M(999), 300, 'petition'), baseLimits, T0)
+    const next = out.writes.get(periodKey(A)) as PeriodRecord
+    expect(next).toMatchObject({ drafts: 52, draftIds: [...ids, M(999)], reservedMicroUsd: 15_600, settledMicroUsd: 1_200,
+      papers: { other: { calls: 0, microUsd: 0, drafts: 51 }, petition: { calls: 0, microUsd: 0, drafts: 1 } },
+      day: { day: '2030-01-15', microUsd: 15_600, drafts: 1 } })
+  })
+
+  it('reading an old 1.16.0 record twice upgrades it once and never double-counts drafts or money', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const ids = Array.from({ length: 51 }, (_, i) => M(100 + i))
+    const old = record({ open, drafts: 51, draftIds: ids, papers: { petition: { calls: 2, microUsd: 900, drafts: 50 } },
+      reservedMicroUsd: 300, settledMicroUsd: 900 })
+    const values = store({ [periodKey(A)]: old })
+    const once = readPeriod(values, A)
+    const twice = readPeriod(values, A)
+    expect(once?.papers).toEqual({ petition: { calls: 2, microUsd: 900, drafts: 50 },
+      other: { calls: 0, microUsd: 0, drafts: 1 } })
+    expect(twice).toEqual(once)
+    // A stored upgraded record stays as it is on a later read: the paper totals already match drafts.
+    const stored = store({ [periodKey(A)]: once })
+    expect(readPeriod(stored, A)).toEqual(once)
+    expect(once?.reservedMicroUsd).toBe(300)
+    expect(once?.settledMicroUsd).toBe(900)
+  })
+
+  it('a damaged record is left as it is and the upgrade path never throws', () => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
+    const damaged = { ...record({ open, drafts: 51, draftIds: [M(100)] }), papers: 'broken' }
+    const values = store({ [periodKey(A)]: damaged })
+    expect(() => periodOnClaim(values, A, draft(M(999), 300), baseLimits, T0)).not.toThrow()
+    const out = periodOnClaim(values, A, draft(M(999), 300), baseLimits, T0)
+    expect(out.n).toBeNull()
+    expect(out.writes.size).toBe(0)
+    expect(() => periodOnSettle(values, res({ microUsd: 300, matterId: M(999) }), 120, false, T0)).not.toThrow()
+    expect(periodOnSettle(values, res({ microUsd: 300, matterId: M(999) }), 120, false, T0).size).toBe(0)
+    expect(() => periodOnRelease(values, res({ microUsd: 300, matterId: M(999) }), T0)).not.toThrow()
+    expect(periodOnRelease(values, res({ microUsd: 300, matterId: M(999) }), T0).size).toBe(0)
+    expect(values.get(periodKey(A))).toBe(damaged)
   })
 
   it('H1: a new matter above the 50 open map is counted by its id at the claim, once, and leaves no place behind', () => {

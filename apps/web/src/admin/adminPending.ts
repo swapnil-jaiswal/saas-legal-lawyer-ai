@@ -1,8 +1,9 @@
 // Admin page, piece SF3: a change whose answer was lost keeps its idempotency id in the admin app's memory (never
 // storage), keyed by the advocate and the values of the change, until Refresh has read the overview again.
-// An unanswered renewal is the one exception: it is kept in sessionStorage, keyed by a SHA-256 of the address (never
-// the address itself), so it survives sign-out and sign-in in the same tab, and is dropped after 24 hours or once
-// answered. Storage that throws or holds damaged data is ignored; it never breaks the page.
+// An unanswered renewal is the one exception: it is kept in sessionStorage, keyed by a SHA-256 of a fixed random
+// salt for this session and the address (never the address itself or its unsalted hash), so it survives sign-out
+// and sign-in in the same tab, and is dropped after 24 hours or once answered. Storage that throws or holds damaged
+// data is ignored; it never breaks the page.
 import { createContext, useContext, useRef } from 'react';
 import type { AdminService, BonusKind } from '@arzi/core/apiAdmin';
 
@@ -55,18 +56,32 @@ export const RENEWAL_CHECK_TEXT = 'The last renewal may have gone through. The a
 
 // ---- an unanswered renewal across sign-out and sign-in (same tab) ----------------------------------------------
 
-/** sessionStorage key: one small file of unanswered renewals, each keyed by a SHA-256 of the address. */
+/** sessionStorage key: one small file of unanswered renewals, salted and keyed by a hash of the address. */
 export const RENEWAL_STORAGE_KEY = 'arzi.admin.renewal';
 /** A stored renewal older than this is dropped. */
 export const RENEWAL_TTL_MS = 24 * 60 * 60 * 1000;
-const RENEWAL_STORAGE_VERSION = 1;
+const RENEWAL_STORAGE_VERSION = 2;
+const SALT_BYTES = 32;
+
+export interface RenewalPlanChange {
+  microUsd: number;
+  drafts: number;
+  days: number;
+}
 
 export interface StoredRenewal {
-  /** SHA-256 (hex) of the advocate's address: the address itself is never stored. */
-  emailSha256: string;
+  /** SHA-256 (hex) of the session's salt and the advocate's address: neither the address nor its unsalted hash is
+   *  stored. */
+  emailHash: string;
   id: string;
   seenN: number;
   atMs: number;
+  /** The plan the lost renewal asked for, or null when it kept the stored plan. */
+  plan: RenewalPlanChange | null;
+  /** Whether the lost renewal also asked to save the plan for the next period. */
+  keep: boolean;
+  /** False for an entry stored before plan and keep were kept: such an entry is never taken to be plain. */
+  requestKnown: boolean;
 }
 
 const SHA256_K = new Uint32Array([
@@ -135,104 +150,210 @@ const renewalStorage = (): RenewalStorage | null => {
 
 const isHex64 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
+/** A fresh random salt in lower-case hex for this session's stored renewals, or null when the browser has no secure
+ *  random: without a salt nothing is stored. */
+const newSaltHex = (): string | null => {
+  const bytes = new Uint8Array(SALT_BYTES);
+  try {
+    globalThis.crypto.getRandomValues(bytes);
+  } catch {
+    return null;
+  }
+  let hex = '';
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, '0');
+  return hex;
+};
+
+/** The stored address hash: salted with the entry's fixed session salt, so a precomputed table of address hashes
+ *  cannot be matched against it. It does not stop someone who reads the entry from testing guessed addresses. */
+const hashEmail = (email: string, salt: string): string => sha256Hex(`${salt}\n${email}`);
+
+/** The plan change and save flag carried by a renewal key, or null when the key is not one for this address. */
+const requestOfKey = (key: string, email: string): { plan: RenewalPlanChange | null; keep: boolean } | null => {
+  const prefix = `renew|${email}|`;
+  if (!key.startsWith(prefix)) return null;
+  const parts = key.slice(prefix.length).split('|');
+  if (parts.length === 2 && parts[0] === 'stored') {
+    const flag = parts[1];
+    if (flag === 'keep' || flag === 'once') return { plan: null, keep: flag === 'keep' };
+    return null;
+  }
+  if (parts.length !== 4) return null;
+  const [microUsdText, draftsText, daysText, flag] = parts as [string, string, string, string];
+  if (flag !== 'keep' && flag !== 'once') return null;
+  const plan: RenewalPlanChange = {
+    microUsd: Number(microUsdText), drafts: Number(draftsText), days: Number(daysText),
+  };
+  if (![plan.microUsd, plan.drafts, plan.days].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+    return null;
+  }
+  return { plan, keep: flag === 'keep' };
+};
+
 const parseStoredRenewal = (value: unknown, nowMs: number): StoredRenewal | null => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
-  if (!isHex64(row['emailSha256'])) return null;
+  if (!isHex64(row['emailHash'])) return null;
   if (typeof row['id'] !== 'string' || row['id'] === '') return null;
   if (typeof row['seenN'] !== 'number' || !Number.isSafeInteger(row['seenN']) || row['seenN'] < 0) return null;
   if (typeof row['atMs'] !== 'number' || !Number.isFinite(row['atMs'])) return null;
   const age = nowMs - row['atMs'];
   if (!(age >= 0) || age >= RENEWAL_TTL_MS) return null;
-  return { emailSha256: row['emailSha256'], id: row['id'], seenN: row['seenN'], atMs: row['atMs'] };
+  const hasPlan = 'plan' in row;
+  const hasKeep = 'keep' in row;
+  if (hasPlan !== hasKeep) return null;
+  let plan: RenewalPlanChange | null = null;
+  let keep = false;
+  let requestKnown = false;
+  if (hasPlan) {
+    const planValue = row['plan'];
+    const keepValue = row['keep'];
+    if (typeof keepValue !== 'boolean') return null;
+    if (planValue !== null) {
+      if (typeof planValue !== 'object' || Array.isArray(planValue)) return null;
+      const fields = planValue as Record<string, unknown>;
+      const microUsd = fields['microUsd']; const drafts = fields['drafts']; const days = fields['days'];
+      if (![microUsd, drafts, days].every((v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0)) {
+        return null;
+      }
+      plan = { microUsd: microUsd as number, drafts: drafts as number, days: days as number };
+    }
+    keep = keepValue;
+    requestKnown = true;
+  }
+  return {
+    emailHash: row['emailHash'], id: row['id'], seenN: row['seenN'], atMs: row['atMs'],
+    plan, keep, requestKnown,
+  };
 };
 
-const writeStoredRenewals = (store: RenewalStorage | null, renewals: StoredRenewal[]): void => {
+interface StoredRenewalFile {
+  /** Fixed random salt for this session's stored renewals, kept in the same entry. */
+  salt: string;
+  renewals: StoredRenewal[];
+}
+
+const writeStoredRenewals = (store: RenewalStorage | null, file: StoredRenewalFile | null): void => {
   if (store === null) return;
   try {
-    if (renewals.length === 0) store.removeItem(RENEWAL_STORAGE_KEY);
-    else store.setItem(RENEWAL_STORAGE_KEY, JSON.stringify({ v: RENEWAL_STORAGE_VERSION, renewals }));
+    if (file === null || file.renewals.length === 0) store.removeItem(RENEWAL_STORAGE_KEY);
+    else {
+      // requestKnown is in-memory only: an entry stored before plan and keep were written keeps omitting them, so it
+      // still reads back as unknown rather than as plain.
+      const renewals = file.renewals.map((row) => ({
+        emailHash: row.emailHash, id: row.id, seenN: row.seenN, atMs: row.atMs,
+        ...(row.requestKnown ? { plan: row.plan, keep: row.keep } : {}),
+      }));
+      store.setItem(RENEWAL_STORAGE_KEY,
+        JSON.stringify({ v: RENEWAL_STORAGE_VERSION, salt: file.salt, renewals }));
+    }
   } catch {
     // Storage blocked or full: the page goes on without it.
   }
 };
 
-/** The valid, unexpired stored renewals. Damaged or expired data is dropped quietly and never throws. */
-export const readStoredRenewals = (
+/** The stored file: its fixed session salt and the valid, unexpired renewals. Damaged or expired data is dropped
+ *  quietly and never throws. */
+const readStoredFile = (
   nowMs: number = Date.now(), store: RenewalStorage | null = renewalStorage(),
-): StoredRenewal[] => {
-  if (store === null) return [];
+): StoredRenewalFile | null => {
+  if (store === null) return null;
   let raw: string | null;
   try {
     raw = store.getItem(RENEWAL_STORAGE_KEY);
   } catch {
-    return [];
+    return null;
   }
-  if (raw === null) return [];
+  if (raw === null) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    writeStoredRenewals(store, []);
-    return [];
+    writeStoredRenewals(store, null);
+    return null;
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    writeStoredRenewals(store, []);
-    return [];
+    writeStoredRenewals(store, null);
+    return null;
   }
   const file = parsed as Record<string, unknown>;
-  if (file['v'] !== RENEWAL_STORAGE_VERSION || !Array.isArray(file['renewals'])) {
-    writeStoredRenewals(store, []);
-    return [];
+  // An older version's entry (v1) is dropped silently on purpose: it did not carry the renewal's plan and save flag,
+  // and a blind second renewal is still blocked by the seenN check and the figures shown on the page.
+  if (file['v'] !== RENEWAL_STORAGE_VERSION || !isHex64(file['salt']) || !Array.isArray(file['renewals'])) {
+    writeStoredRenewals(store, null);
+    return null;
   }
   const renewals: StoredRenewal[] = [];
   for (const item of file['renewals']) {
     const record = parseStoredRenewal(item, nowMs);
     if (record !== null) renewals.push(record);
   }
-  if (renewals.length !== file['renewals'].length) writeStoredRenewals(store, renewals);
-  return renewals;
+  const kept: StoredRenewalFile = { salt: file['salt'], renewals };
+  if (renewals.length !== file['renewals'].length) writeStoredRenewals(store, kept);
+  return kept;
 };
 
+/** The valid, unexpired stored renewals. Damaged or expired data is dropped quietly and never throws. */
+export const readStoredRenewals = (
+  nowMs: number = Date.now(), store: RenewalStorage | null = renewalStorage(),
+): StoredRenewal[] => readStoredFile(nowMs, store)?.renewals ?? [];
+
 const rememberRenewal = (
-  email: string, renewal: { id: string; seenN: number }, atMs: number, store = renewalStorage(),
+  email: string, renewal: OpenRenewal, atMs: number, store = renewalStorage(),
 ): void => {
   if (store === null) return;
-  const hash = sha256Hex(email);
-  const next = readStoredRenewals(atMs, store).filter((row) => row.emailSha256 !== hash);
-  next.push({ emailSha256: hash, id: renewal.id, seenN: renewal.seenN, atMs });
-  writeStoredRenewals(store, next);
+  const file = readStoredFile(atMs, store);
+  const salt = file?.salt ?? newSaltHex();
+  if (salt === null) return;
+  const hash = hashEmail(email, salt);
+  const next = (file?.renewals ?? []).filter((row) => row.emailHash !== hash);
+  const request = requestOfKey(renewal.key, email);
+  next.push({
+    emailHash: hash, id: renewal.id, seenN: renewal.seenN, atMs,
+    plan: request?.plan ?? null, keep: request?.keep ?? false, requestKnown: request !== null,
+  });
+  writeStoredRenewals(store, { salt, renewals: next });
 };
 
 const forgetRenewal = (
   email: string, id: string, nowMs: number = Date.now(), store = renewalStorage(),
 ): void => {
   if (store === null) return;
-  const hash = sha256Hex(email);
-  const renewals = readStoredRenewals(nowMs, store);
-  const next = renewals.filter((row) => !(row.emailSha256 === hash && row.id === id));
-  if (next.length !== renewals.length) writeStoredRenewals(store, next);
+  const file = readStoredFile(nowMs, store);
+  if (file === null) return;
+  const hash = hashEmail(email, file.salt);
+  const next = file.renewals.filter((row) => !(row.emailHash === hash && row.id === id));
+  if (next.length !== file.renewals.length) writeStoredRenewals(store, { salt: file.salt, renewals: next });
 };
 
 const restoredRenewal = (
   email: string, nowMs: number = Date.now(), store = renewalStorage(),
 ): StoredRenewal | null => {
   if (store === null) return null;
-  const hash = sha256Hex(email);
-  return readStoredRenewals(nowMs, store).find((row) => row.emailSha256 === hash) ?? null;
+  const file = readStoredFile(nowMs, store);
+  if (file === null) return null;
+  const hash = hashEmail(email, file.salt);
+  return file.renewals.find((row) => row.emailHash === hash) ?? null;
 };
 
-/** The unanswered renewals map. Set writes the renewal to sessionStorage (with the address hashed); delete drops
- *  it once answered; get restores a stored renewal for that advocate after sign-out and sign-in in the same tab.
- *  A restored renewal never carries the key of a new request, so the next Renew reads again and asks to check. */
+/** A restored renewal that was not plainly stored carries this key so every press differs from it and takes the
+ *  check-text path (read the figures again, then let the admin re-confirm). */
+const RECHECK_PREFIX = 'renew-check|';
+
+/** The unanswered renewals map. Set writes the renewal to sessionStorage (with the address salted and hashed); delete
+ *  drops it once answered; get restores a stored renewal for that advocate after sign-out and sign-in in the same
+ *  tab. Only a stored plain renewal is restored under the plain key, so one press sends it again under its kept id
+ *  and the relay applies it at most once. One that carried a plan change or asked to save is never re-sent by one
+ *  press: its key differs from every renewal the page can ask for, so the check text asks the admin to confirm. */
 class RememberedRenewals extends Map<string, OpenRenewal> {
   override get(email: string): OpenRenewal | undefined {
     const current = super.get(email);
     if (current !== undefined) return current;
     const stored = restoredRenewal(email);
     if (stored === null) return undefined;
+    const plain = stored.requestKnown && stored.plan === null && !stored.keep;
     const restored: OpenRenewal = {
-      key: `renew-restored|${email}|${stored.id}`,
+      key: plain ? renewKey(email, null, false) : `${RECHECK_PREFIX}${email}`,
       id: stored.id,
       seenN: stored.seenN,
       inFlight: false,

@@ -8,6 +8,7 @@ import { MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import { estimateMaxCost } from '@arzi/core/prices'
 import { reserveInputTokens } from '@arzi/core/reserve'
 import type { ModelPrice, Prices } from '@arzi/core/types'
+import { MAX_OUTPUT_TOKENS } from './signaturesProvider'
 import type { ModelChoice, ModelsConfig } from './signaturesProvider'
 import type { ModelConfig } from './signatures'
 
@@ -29,18 +30,34 @@ const isBadChoice = (value: unknown): boolean =>
 const isChoice = (value: unknown): value is ModelChoice =>
   isObject(value) && typeof value.model === 'string' && typeof value.maxInputTokens === 'number'
 
+/**
+ * A usable output limit: a positive whole number, clamped to the configured output ceiling (MAX_OUTPUT_TOKENS).
+ * Anything else is damaged and carries no limit: a negative value, zero, a fraction, NaN, Infinity, a non-number
+ * or an unsafe integer is null, and a value above the ceiling counts as the ceiling only. A damaged prompt record
+ * therefore never raises the figure past the ceiling the relay itself enforces.
+ */
+const outputLimitOf = (value: unknown): number | null => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) return null
+  return Math.min(value, MAX_OUTPUT_TOKENS)
+}
+
 /** The reserve of one call: the measured-request bound capped by the input ceiling, priced by estimateMaxCost. */
-function reserveOf(price: ModelPrice | undefined, ceiling: number | undefined, outputLimit: number | undefined): number | null {
-  if (price === undefined) return null
+function reserveOf(price: ModelPrice | undefined, ceiling: unknown, outputLimit: unknown): number | null {
+  if (!isObject(price)) return null
   if (typeof ceiling !== 'number' || !Number.isSafeInteger(ceiling) || ceiling <= 0) return null
-  if (typeof outputLimit !== 'number' || !Number.isSafeInteger(outputLimit) || outputLimit <= 0) return null
+  const limit = outputLimitOf(outputLimit)
+  if (limit === null) return null
   try {
     // The largest measured request the routes accept (MAX_MODEL_BODY_BYTES); reserveInputTokens caps it at the
-    // configured input ceiling exactly as the routes do before estimateMaxCost.
+    // configured input ceiling exactly as the routes do before estimateMaxCost. A ceiling above the measured-request
+    // bound is capped by that bound (MAX_MODEL_BODY_BYTES + envelope = 401_000 tokens), never priced as itself.
     const maxInputTokens = reserveInputTokens({
       systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling,
     })
-    const bound = estimateMaxCost({ maxInputTokens, maxOutputTokens: outputLimit, price })
+    // Safe whole numbers only: anything that would leave the exact-integer range is unknown, not a wrong figure.
+    if (!Number.isSafeInteger(maxInputTokens) || maxInputTokens <= 0) return null
+    if (!Number.isSafeInteger(maxInputTokens + limit)) return null
+    const bound = estimateMaxCost({ maxInputTokens, maxOutputTokens: limit, price })
     return Number.isSafeInteger(bound) && bound > 0 ? bound : null
   } catch {
     return null
@@ -58,10 +75,12 @@ const largest = (bounds: readonly (number | null)[]): number | null => {
 /** The largest reserve of one configured call, or null when no setting it needs can be read. */
 export function largestCallMicroUsdOf(input: LargestCallInput): number | null {
   const { prices, config, models } = input
-  if (prices === null) return null
-  let promptMax = 0
+  if (prices === null || !isObject(prices.models)) return null
+  // Only usable prompt limits count, each clamped to the output ceiling.
+  let promptLimit: number | null = null
   for (const limit of input.promptOutputTokens) {
-    if (Number.isSafeInteger(limit) && limit > promptMax) promptMax = limit
+    const usable = outputLimitOf(limit)
+    if (usable !== null && (promptLimit === null || usable > promptLimit)) promptLimit = usable
   }
 
   if (models !== null) {
@@ -69,22 +88,24 @@ export function largestCallMicroUsdOf(input: LargestCallInput): number | null {
     // tasks block refuses every use: nothing to bound.
     if (models.whole !== null || typeof models.timeoutMs !== 'number' || isBadChoice(models.tasks)) return null
     const choices: unknown[] = [models.uses.drafting, models.uses.light]
-    if (models.tasks !== undefined && typeof models.tasks === 'object') choices.push(...Object.values(models.tasks))
+    if (isObject(models.tasks)) choices.push(...Object.values(models.tasks))
     const bounds: (number | null)[] = []
     for (const choice of choices) {
       if (!isChoice(choice)) continue
-      // The effective output limit: the use's own, or the prompt record's (the largest readable one as bound).
-      const outputLimit = choice.maxOutputTokens ?? promptMax
+      // The effective output limit is this use's own maxOutputTokens when the configuration gives a usable one,
+      // otherwise the largest usable prompt record limit (the bound the routes apply when a use sets none).
+      const outputLimit = outputLimitOf(choice.maxOutputTokens) ?? promptLimit
       bounds.push(reserveOf(prices.models[choice.model], choice.maxInputTokens, outputLimit))
     }
     return largest(bounds)
   }
 
   if (config === null) return null
-  // The legacy path: both configured models, with the prompt records' output limit.
+  // The legacy path: both configured models, each with its own input ceiling and the prompt records' output limit.
+  const ceilings = isObject(config.maxInputTokens) ? config.maxInputTokens : {}
   const bounds: (number | null)[] = []
   for (const model of [config.drafting, config.light]) {
-    bounds.push(reserveOf(prices.models[model], config.maxInputTokens[model], promptMax))
+    bounds.push(reserveOf(prices.models[model], ceilings[model], promptLimit))
   }
   return largest(bounds)
 }

@@ -198,6 +198,11 @@ Record the version, the date and the result of the sample check in the
 changelog. If the release needed a rollback, say so in the same entry and open
 an issue for the cause.
 
+## 12. Answer parsers
+
+The answer parsers on the page ignore unknown keys, so the relay can add a field
+first and an admin page left open across a release keeps reading its answers.
+
 ## Releases
 
 - Next version, unreleased. New documents, Hindi typing and dates change as set out below. The app still marks these document types "Not yet confirmed".
