@@ -129,9 +129,10 @@ describe('leading quote marks and & before a stop', () => {
 
 describe('ordinary words end a sentence', () => {
   // Decision (bug 28 review HIGH/MEDIUM): case-insensitive short forms must not swallow ordinary prose; reporter
-  // names and single letters need context, and lower-case "no." ends a sentence.
+  // names and single letters need context. Lower-case "no." and "nos." are always held as main did (bug 28 round 4
+  // HIGH 1), so "He was served or no." no longer ends a sentence.
   it.each(['There was no reply at all.', 'There was no reply in all.', 'He did not give his id.',
-    'He did not sub.', 'It was not his pet.', 'He was not mad.', 'He was served or no.',
+    'He did not sub.', 'It was not his pet.', 'He was not mad.',
     'The file was at p.', 'The file was to r.', 'The file was in s.', 'The file was on o.'])(
     'ends at %s', (sentence) => {
       const text = `${sentence} The claim stands ${M}.`
@@ -167,9 +168,13 @@ describe('a sentence start after a stop with or without a space', () => {
   })
 
   it.each([
-    [`Earlier words. The Court said "no." The claim stands ${M}. Next.`, 'The claim stands.'],
-    [`Earlier words. (See the order.) The claim stands ${M}. Next.`, 'The claim stands.'],
-  ])('starts after an English stop before a closing mark: %s', (text, expected) => {
+    [`Earlier words. The Court said "no." The claim stands ${M}. Next.`,
+      `The Court said "no." The claim stands.`],
+    [`Earlier words. (See the order.) The claim stands ${M}. Next.`,
+      `(See the order.) The claim stands.`],
+  ])('keeps a capital or digit after a closing mark in the same sentence: %s', (text, expected) => {
+    // Decision (bug 28 round 4 HIGH 3): a capital or digit after a closing quote or bracket does not cut by itself,
+    // matching main P, which kept these whole.
     expect(propOf(text)).toBe(expected)
     expect(selfOf(text)).toBe(expected)
   })
@@ -259,12 +264,18 @@ describe('bug 28 third-round review cases', () => {
   })
 
   it.each([
-    [`He said 'notice was not given.' The claim stands ${M}. Costs follow. Next one.`, 'The claim stands.'],
-    [`The Court did not say 'no.' The Court held ${M}. Another point was not argued.`, 'The Court held.'],
+    [`He said 'notice was not given.' The claim stands ${M}. Costs follow. Next one.`,
+      `He said 'notice was not given.' The claim stands.`],
+    [`The Court did not say 'no.' The Court held ${M}. Another point was not argued.`,
+      `The Court did not say 'no.' The Court held.`],
     [`The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`, 'The claim stands.'],
-    [`The Court said "notice was not served."Then it dismissed ${M}.`, 'Then it dismissed.'],
-    ['The claim was not proved!The Court ' + `${M} held.`, 'The Court held.'],
+    [`The Court said "notice was not served."Then it dismissed ${M}.`,
+      `The Court said "notice was not served."Then it dismissed.`],
+    ['The claim was not proved!The Court ' + `${M} held.`, 'The claim was not proved!The Court held.'],
   ])('does not swallow the next sentence: %s', (text, expected) => {
+    // Decision (bug 28 round 4 HIGH 2 and HIGH 3): a full stop, question or exclamation mark ends a sentence only
+    // when whitespace follows any closing marks; a danda at once. A capital after a closing mark stays in the
+    // sentence, as main P kept it.
     expect(propOf(text)).toBe(expected)
     expect(selfOf(text)).toBe(expected)
   })
@@ -282,6 +293,124 @@ describe('bug 28 third-round review cases', () => {
   })
 })
 
+describe('bug 28 fourth-round review cases', () => {
+  // Decision: every case quoted in the three reviews. A stop that is ambiguous keeps the sentence whole; a cut that
+  // loses a "not"/"नहीं" is the worst outcome. Main's results are matched or exceeded (never shorter), apart from
+  // the intended danda sentence start.
+  it.each([
+    [`It is not shown that M/s Quill&Co. paid the dues ${M}.`, `It is not shown that M/s Quill&Co. paid the dues.`],
+    [`It is not shown that Quill&Co. Selk gave notice ${M}.`, `It is not shown that Quill&Co. Selk gave notice.`],
+    [`It is not shown that R&B. Selk gave notice ${M}.`, `It is not shown that R&B. Selk gave notice.`],
+    [`It is not the case that A&B. Quill gave notice ${M}.`, `It is not the case that A&B. Quill gave notice.`],
+    [`It is not the view of the Bom. HC that notice is required ${M}.`, `It is not the view of the Bom. HC that notice is required.`],
+    [`It is not the view of the Del. HC that notice is required ${M}.`, `It is not the view of the Del. HC that notice is required.`],
+    [`It is not the view of the Raj. HC that notice is required ${M}.`, `It is not the view of the Raj. HC that notice is required.`],
+    [`It is not the view of the Del. H.C. that notice is required ${M}.`, `It is not the view of the Del. H.C. that notice is required.`],
+    [`It was not held by the Bom. HC that notice is required ${M}.`, `It was not held by the Bom. HC that notice is required.`],
+    [`It was not held by the Del. HC that notice is required ${M}.`, `It was not held by the Del. HC that notice is required.`],
+    [`It was not held by the Raj. HC that notice is required ${M}.`, `It was not held by the Raj. HC that notice is required.`],
+    [`It was not held in 1990 Bom. LR 45 that notice is required ${M}.`, `It was not held in 1990 Bom. LR 45 that notice is required.`],
+    [`यह नहीं माना गया कि म. प्र. सरकार ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि म. प्र. सरकार ने नोटिस दिया।`],
+    [`यह नहीं माना गया कि उ.प्र. सरकार ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि उ.प्र. सरकार ने नोटिस दिया।`],
+    [`यह नहीं माना गया कि प्रो. क्विल ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि प्रो. क्विल ने नोटिस दिया।`],
+    [`यह नहीं माना गया कि न्या. क्विल ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि न्या. क्विल ने नोटिस दिया।`],
+    [`यह नहीं माना गया कि ए.के. क्विल ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि ए.के. क्विल ने नोटिस दिया।`],
+    [`यह नहीं माना गया कि एन.आई. क्विल ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि एन.आई. क्विल ने नोटिस दिया।`],
+    [`यह नहीं माना गया कि डब्ल्यू. क्विल ने नोटिस दिया ${M}।`, `यह नहीं माना गया कि डब्ल्यू. क्विल ने नोटिस दिया।`],
+    [`उसने नोटिस दी. अदालत ने माना ${M}.`, `अदालत ने माना.`],
+    [`अनुमति नहीं दी. अदालत ने माना ${M}.`, `अदालत ने माना.`],
+    [`नोटिस नहीं दी. अदालत ने माना ${M}.`, `अदालत ने माना.`],
+    [`अनुमति नहीं ली. अदालत ने माना ${M}.`, `अदालत ने माना.`],
+    [`अनुमति नहीं की. अदालत ने माना ${M}.`, `अदालत ने माना.`],
+    [`नोटिस नहीं दे. अदालत ने माना ${M}.`, `अदालत ने माना.`],
+    [`He came at 5 p.m. The claim stands ${M}.`, `The claim stands.`],
+    [`पहला वाक्य।"दूसरा वाक्य" कहा ${M}।`, `"दूसरा वाक्य" कहा।`],
+    [`पहला वाक्य नहीं।"दूसरा वाक्य" कहा ${M}।`, `"दूसरा वाक्य" कहा।`],
+    [`The Court did not say 'no.' The Court held ${M}.`, `The Court did not say 'no.' The Court held.`],
+    [`He said no. The claim stands ${M}.`, `He said no. The claim stands.`],
+    [`It is not held in 'Dr. Quill' that notice is required ${M}.`, `It is not held in 'Dr. Quill' that notice is required.`],
+    [`It is not held in 'Mr. Quill' that notice is required ${M}.`, `It is not held in 'Mr. Quill' that notice is required.`],
+    [`It is not held in 'Shri. Quill' that notice is required ${M}.`, `It is not held in 'Shri. Quill' that notice is required.`],
+    [`It is not held in 'Pvt. Ltd.' that notice is required ${M}.`, `It is not held in 'Pvt. Ltd.' that notice is required.`],
+    [`It is not in 'S. 138' that notice is required ${M}.`, `It is not in 'S. 138' that notice is required.`],
+    [`It is not the case of O'B. Quill that notice is required ${M}.`, `It is not the case of O'B. Quill that notice is required.`],
+    [`It is not the case of 'A. K. Quill' that notice is required ${M}.`, `It is not the case of 'A. K. Quill' that notice is required.`],
+    [`It is not the entry at 'no. 5' that binds ${M}.`, `It is not the entry at 'no. 5' that binds.`],
+    [`It is not held in ‘Dr. Quill’ that notice is required ${M}.`, `It is not held in ‘Dr. Quill’ that notice is required.`],
+    [`It is not shown that the no. of days exceeded thirty ${M}.`, `It is not shown that the no. of days exceeded thirty.`],
+    [`It is not the case that respondent no. II gave notice ${M}.`, `It is not the case that respondent no. II gave notice.`],
+    [`It is not the case that complaint no. CC 12 of 2020 is pending ${M}.`, `It is not the case that complaint no. CC 12 of 2020 is pending.`],
+    [`It is not the case that respondent no. WP/12/2020 gave notice ${M}.`, `It is not the case that respondent no. WP/12/2020 gave notice.`],
+    [`It is not the case that vehicle no. HR26 1234 was served with notice ${M}.`, `It is not the case that vehicle no. HR26 1234 was served with notice.`],
+    [`It is not the case that application no. #123 is pending ${M}.`, `It is not the case that application no. #123 is pending.`],
+    [`It is not the case that entry no. ___ is pending ${M}.`, `It is not the case that entry no. ___ is pending.`],
+    [`It is not the case that item no. two was served ${M}.`, `It is not the case that item no. two was served.`],
+    [`It is not the case that item no. [1] was served ${M}.`, `It is not the case that item no. [1] was served.`],
+    [`It is not the case in suit no. CS/12/2020 that notice is required ${M}.`, `It is not the case in suit no. CS/12/2020 that notice is required.`],
+    [`It is not the case in appeal no. XII of 2020 that notice is required ${M}.`, `It is not the case in appeal no. XII of 2020 that notice is required.`],
+    [`It is not the case that vehicle no. DL3C1234 was served with notice ${M}.`, `It is not the case that vehicle no. DL3C1234 was served with notice.`],
+    [`It is not the case that respondent nos. A and B that notice is required ${M}.`, `It is not the case that respondent nos. A and B that notice is required.`],
+    [`It is not the case that rent, tax etc., were paid ${M}.`, `It is not the case that rent, tax etc., were paid.`],
+    [`It is not the case that Quill Estt., Varnal gave notice ${M}.`, `It is not the case that Quill Estt., Varnal gave notice.`],
+    [`It is not shown at https://x.in/?id=5 that notice was given ${M}.`, `It is not shown at https://x.in/?id=5 that notice was given.`],
+    [`It is not the case that Quill&Co. Selk gave notice ${M}.`, `It is not the case that Quill&Co. Selk gave notice.`],
+    [`The plea that "notice is required." Hon'ble Court did not accept ${M}.`, `The plea that "notice is required." Hon'ble Court did not accept.`],
+    [`It was not (sic!) Quill who gave notice ${M}.`, `It was not (sic!) Quill who gave notice.`],
+    [`It is not the case that Quill (Decd.) Through LRs gave notice ${M}.`, `It is not the case that Quill (Decd.) Through LRs gave notice.`],
+    [`अदालत ने यह नहीं माना (देखें आदेश।) कि नोटिस ज़रूरी है ${M}।`, `अदालत ने यह नहीं माना (देखें आदेश।) कि नोटिस ज़रूरी है।`],
+    [`It is not held under s. 138 that notice is required ${M}.`, `It is not held under s. 138 that notice is required.`],
+    [`It is not the case under O. 7 r. 11 that notice is required ${M}.`, `It is not the case under O. 7 r. 11 that notice is required.`],
+    [`It was not held at p. 12 that notice was served ${M}.`, `It was not held at p. 12 that notice was served.`],
+    [`It is not the case that respondent no. A-1 gave notice ${M}.`, `It is not the case that respondent no. A-1 gave notice.`],
+    [`It is not the case that respondent no. 5 gave notice ${M}.`, `It is not the case that respondent no. 5 gave notice.`],
+    [`It was not held by the Del. High Court that notice is required ${M}.`, `It was not held by the Del. High Court that notice is required.`],
+    [`It was not held by the All. High Court that notice is required ${M}.`, `It was not held by the All. High Court that notice is required.`],
+    [`It was not held by the Raj. H.C. that notice is required ${M}.`, `It was not held by the Raj. H.C. that notice is required.`],
+    [`It was not held in (1990) 2 Mad. L.J. 45 that notice was required ${M}.`, `It was not held in (1990) 2 Mad. L.J. 45 that notice was required.`],
+    [`It was not held in (1990) 2 Bom. L.R. 9 that notice was required ${M}.`, `It was not held in (1990) 2 Bom. L.R. 9 that notice was required.`],
+    [`It was not held by the dist. judge that notice is required ${M}.`, `It was not held by the dist. judge that notice is required.`],
+    [`IT IS NOT HELD BY THE DIST. JUDGE THAT NOTICE IS REQUIRED ${M}.`, `IT IS NOT HELD BY THE DIST. JUDGE THAT NOTICE IS REQUIRED.`],
+    [`It was not held in 1990 ALL. 45 that notice is required ${M}.`, `It was not held in 1990 ALL. 45 that notice is required.`],
+    [`It was held in Sup. Ct. that notice was not served ${M}.`, `It was held in Sup. Ct. that notice was not served.`],
+    [`It was not held (see the order.) that notice is required ${M}.`, `It was not held (see the order.) that notice is required.`],
+    [`He did not hold that 'notice is required. Costs follow' ${M}.`, `He did not hold that 'notice is required. Costs follow'.`],
+    [`The goods were not sold etc. 5 bags were short ${M}.`, `The goods were not sold etc. 5 bags were short.`],
+    [`It is not the case of the Ld. Counsel that notice is required ${M}.`, `It is not the case of the Ld. Counsel that notice is required.`],
+    [`It is not the case of the Ld. Add. Sessions Judge that notice is required ${M}.`, `It is not the case of the Ld. Add. Sessions Judge that notice is required.`],
+    [`It is not the case of Corpn. Quill that notice is required ${M}.`, `It is not the case of Corpn. Quill that notice is required.`],
+    [`It is not the case of Mt. Quill that notice is required ${M}.`, `It is not the case of Mt. Quill that notice is required.`],
+    [`It is not the case of SLP. Quill that notice is required ${M}.`, `It is not the case of SLP. Quill that notice is required.`],
+    [`It is not the case of V/s. Quill that notice is required ${M}.`, `It is not the case of V/s. Quill that notice is required.`],
+    [`It is not the case of u/ss. Quill that notice is required ${M}.`, `It is not the case of u/ss. Quill that notice is required.`],
+    [`It was not held by the dist. court that notice is required ${M}.`, `It was not held by the dist. court that notice is required.`],
+    [`It is not held under Cr.PC. s. 482 that notice is required ${M}.`, `It is not held under Cr.PC. s. 482 that notice is required.`],
+    [`It is not the case of Ld. APP. that notice is required ${M}.`, `It is not the case of Ld. APP. that notice is required.`],
+    [`It is not the case under O. VII r. XI that notice is required ${M}.`, `It is not the case under O. VII r. XI that notice is required.`],
+    [`It is not held under s. II that notice is required ${M}.`, `It is not held under s. II that notice is required.`],
+    [`It is not the case of Mr./Ms. Quill that notice is required ${M}.`, `It is not the case of Mr./Ms. Quill that notice is required.`],
+    [`Earlier words. The Court said "no." The claim stands ${M}. Next.`, `The Court said "no." The claim stands.`],
+    [`Earlier words. (See the order.) The claim stands ${M}. Next.`, `(See the order.) The claim stands.`],
+    [`The Court said "notice was not served."Then it dismissed ${M}.`, `The Court said "notice was not served."Then it dismissed.`],
+    [`The claim was not proved!The Court ${M} held.`, `The claim was not proved!The Court held.`],
+    [`He said 'notice was not given.' The claim stands ${M}. Costs follow. Next one.`, `He said 'notice was not given.' The claim stands.`],
+    [`The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`, `The claim stands.`],
+    [`नोटिस ज़रूरी नहीं है. अदालत ने माना ${M}।`, `अदालत ने माना।`],
+    [`नोटिस नहीं दिया।नोटिस ज़रूरी है ${M}।`, `नोटिस ज़रूरी है।`],
+    [`(…नहीं है।) अदालत ने माना ${M}।`, `अदालत ने माना।`],
+    [`अदालत ने "नोटिस ज़रूरी है।" ${M} नहीं माना।`, `अदालत ने "नोटिस ज़रूरी है।" नहीं माना।`],
+    [`अदालत ने "नोटिस ज़रूरी है।" नहीं माना ${M}।`, `अदालत ने "नोटिस ज़रूरी है।" नहीं माना।`],
+  ])('keeps %s whole in both callers', (text, expected) => {
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+
+  it('keeps an ellipsis inside the sentence whole in propositionFor', () => {
+    const text = `It is not held... that notice is required ${M}.`
+    expect(propOf(text)).toBe('It is not held... that notice is required.')
+    expect(selfOf(text)).toBe('It is not held. that notice is required.')
+  })
+})
+
 describe('performance', () => {
   it('cuts a 50,000-character paragraph in under 200 ms', () => {
     const sentence = 'The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है {{cite:abc#p1}}। '
@@ -292,5 +421,19 @@ describe('performance', () => {
     const elapsed = performance.now() - started
     expect(result).toBe('The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है।')
     expect(elapsed).toBeLessThan(200)
+  })
+
+  it('builds the sentence index once for 782 markers in 50,000 characters', () => {
+    // Decision (bug 28 round 4 MEDIUM 7): the sentence index is built once per text and cached, not rebuilt for
+    // every marker. The marker count is above 782; main takes seconds, this stays well under half a second.
+    const sentence = `The Board held that notice was required ${M}. `
+    const paragraph = sentence.repeat(Math.ceil(50000 / sentence.length)).slice(0, 50000)
+    const markers: number[] = []
+    for (let at = paragraph.indexOf(M); at >= 0; at = paragraph.indexOf(M, at + 1)) markers.push(at)
+    expect(markers.length).toBeGreaterThanOrEqual(782)
+    const started = performance.now()
+    for (const at of markers) expect(propositionFor(paragraph, at)).toBe('The Board held that notice was required.')
+    for (const at of markers) selfCheckProposition(paragraph, at, at + M.length)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 })

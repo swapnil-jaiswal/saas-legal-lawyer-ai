@@ -23,34 +23,35 @@ export const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set([
   'm.p', 'u.p', 'h.p', 'j.&k', 'p.&h', 'w.p', 's.l.p', 'c.a', 'cr.a', 'cr.p.c', 'c.p.c', 'i.p.c', 'b.n.s', 'b.n.s.s',
   'a.i.r', 's.c.c', 's.c.r', 'sup', 'l.j', 'l.r', 'h.c', 'mohd', 'md', 'pt', 'sch', 'reg', 'regn', 'edn', 'ker',
   'guj', 'kant', 'pat', 'ori', 'punj', 'respt', 'petr', 'appln', 'opp', 'bhd', 'jj', 'cj', 's/o', 'll.b', 'ph.d',
-  'u/sec',
+  'u/sec', 'u/ss', 'v/s', 'cr.pc', 'corpn', 'mt', 'slp', 'add', 'app', 'w.e.f',
+  // Lower-case "no." and "nos." are always held, as main did: "the no. of days", "suit no. CS/12/2020",
+  // "respondent nos. A and B".
+  'no', 'nos',
   // Hindi titles, abbreviations and letter names: Devanagari has no case.
   'डॉ', 'श्री', 'श्रीमती', 'मो', 'सं', 'क्र', 'पृ', 'रु', 'एड', 'वि',
-  'एस', 'एम', 'एन', 'एल', 'आर', 'एच', 'एफ', 'स्व',
+  'एस', 'एम', 'एन', 'एल', 'आर', 'एच', 'एफ', 'स्व', 'प्रो', 'न्या', 'प्र', 'डब्ल्यू',
+  'म.प्र', 'उ.प्र', 'ए.के', 'एन.आई',
 ])
 
 // Reporter names that are also ordinary English words: their short form is kept only with citation context
-// ("(2020) 3 All. 45", "AIR 1990 Del. 12", "Del. High Court", "Mad. L.J."), never as bare lower prose ("at all.").
-const REPORTER_SHORT_FORMS: ReadonlySet<string> = new Set(['all', 'bom', 'cal', 'del', 'mad', 'raj'])
+// ("(2020) 3 All. 45", "AIR 1990 Del. 12", "Del. High Court", "Del. HC", "1990 Bom. LR 45", "Mad. L.J."), never
+// as bare lower prose ("at all."). "HC" and "LR" are reporter parts themselves, needed after a reporter name.
+const REPORTER_SHORT_FORMS: ReadonlySet<string> = new Set(['all', 'bom', 'cal', 'del', 'mad', 'raj', 'hc', 'lr', 'lj'])
 
 // Forms that are short forms only when written capitalised ("Id. at 4", "Sub."); the ordinary lower-case word
 // ("id.", "sub.", "pet.", "gen.", "col.") ends its sentence. "dist." is held before "judge" in any case.
 const CAPITALISED_SHORT_FORMS: ReadonlySet<string> = new Set(['dist', 'id', 'sub', 'pet', 'gen', 'col'])
-// "No." is kept when capitalised ("No. 12") or when a number, "(" or a code like A-1 follows ("respondent no. 1"),
-// never as bare lower prose ("served or no.").
-const NUMBER_SHORT_FORMS: ReadonlySet<string> = new Set(['no', 'nos'])
 // Section, paragraph, order and rule references ("s. 138", "at p. 12", "O. 7 r. 11"): held before a number,
 // "(" or a code like A-1, but the ordinary word ("at p. The claim stands") ends its sentence.
 const REFERENCE_LETTERS: ReadonlySet<string> = new Set(['s', 'p', 'o', 'r'])
-// Common one-cluster Hindi words that are never initials.
+// Common one-cluster Hindi words that are never initials: "नोटिस नहीं दी. अदालत ने माना." ends at दी. as main did.
 const DEVANAGARI_NON_INITIALS: ReadonlySet<string> = new Set([
-  'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं',
+  'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं', 'दी', 'ली', 'की', 'दे',
 ])
 
 const WORD_BEFORE_STOP = /[\p{L}\p{M}./'&\u2019]/u
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u
-const SINGLE_LETTER = /^[\p{L}]$/u
 // One Devanagari letter with any vowel signs, nukta or virama attached: a Hindi initial such as ए. or के.
 const DEVANAGARI_INITIAL = /^(?=[\u0900-\u097F])\p{L}\p{M}*$/u
 const ALWAYS_ENDS: ReadonlySet<string> = new Set(['?', '!', '\u0964', '\u0965'])
@@ -97,8 +98,11 @@ const reporterHasContext = (text: string, at: number): boolean => {
   const rest = text.slice(at + 1).replace(/^\s+/u, '')
   // A party or exhibit code such as "respondent no. A-1".
   if (/^[\p{L}]{1,3}-[\p{N}]/u.test(rest)) return true
-  // "Del. High Court" and "Bom. H.C.".
+  // "Del. High Court", "Bom. H.C.", "Del. HC" and "Raj. HC".
   if (/^high\s+court\b/iu.test(rest)) return true
+  if (/^h\.?c\.?(?![\p{L}])/iu.test(rest)) return true
+  // A roman numeral after "O." or "s." ("O. VII r. XI", "s. II").
+  if (/^[IVXLCDM]+(?![\p{L}])/u.test(rest)) return true
   const bare = token.replace(/\.+$/u, '')
   const lower = bare.toLowerCase()
   if (SENTENCE_SHORT_FORMS.has(lower)) return true
@@ -115,34 +119,49 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
   const char = text.charAt(at)
   if (ALWAYS_ENDS.has(char)) return true
   if (char !== '.') return false
-  // A full stop inside a number ("1.5"), a dotted word ("a.b") or a "&" short form ("J.&K.") is not a stop.
+  // A full stop inside a number ("1.5"), a dotted word ("a.b"), a "&" short form ("J.&K.") or an ellipsis run
+  // ("held... that") is not a stop.
   if (LETTER_OR_DIGIT.test(text.charAt(at + 1)) || text.charAt(at + 1) === '&') return false
+  if (text.charAt(at - 1) === '.') return false
   let from = at
   while (from > 0 && at - from < 12 && WORD_BEFORE_STOP.test(text.charAt(from - 1))) from -= 1
   const rawWord = text.slice(from, at)
-  const first = rawWord.charAt(0)
-  const word = first === "'" || first === '’' || first === '‘' || first === '&'
-    ? rawWord.replace(/^['’‘&]+/u, '') : rawWord
+  const stripLeading = (value: string): string => value.replace(/^['’‘&]+/u, '')
+  // An "&" joins two words ("Quill&Co.", "A&B.") and an apostrophe inside a name joins "O'B.": the part after the
+  // last joining mark also decides, so "Co." and "B." hold (bug 28 round 4 HIGH 1).
+  const word = stripLeading(rawWord)
   if (word === '') return true
-  if (DOTTED_INITIALS.test(word)) return false
-  const firstCode = word.charCodeAt(0)
-  if (firstCode >= 0x0900 && firstCode <= 0x097F && !DEVANAGARI_NON_INITIALS.has(word)
-    && DEVANAGARI_INITIAL.test(word)) return false
-  const lower = word.toLowerCase()
-  if (SENTENCE_SHORT_FORMS.has(lower)) return false
-  if (REFERENCE_LETTERS.has(lower)) return !reporterHasContext(text, at)
-  if (lower === 'dist') {
-    if (nextWordIs(text, at, 'judge')) return false
-    return !isCapitalised(word)
-  }
-  if (CAPITALISED_SHORT_FORMS.has(lower)) return !isCapitalised(word)
-  if (NUMBER_SHORT_FORMS.has(lower)) return !(isCapitalised(word) || reporterHasContext(text, at))
-  if (REPORTER_SHORT_FORMS.has(lower)) return !reporterHasContext(text, at)
-  if (lower === 'etc' && nextWordIsSmall(text, at)) return false
-  const parts = word.split('.')
-  if (parts.length > 1 && parts.every((part) => SINGLE_LETTER.test(part) || SENTENCE_SHORT_FORMS.has(part.toLowerCase()))) {
+  const segmentHolds = (segment: string): boolean => {
+    if (segment === '') return false
+    if (DOTTED_INITIALS.test(segment)) return true
+    const firstCode = segment.charCodeAt(0)
+    if (firstCode >= 0x0900 && firstCode <= 0x097F && !DEVANAGARI_NON_INITIALS.has(segment)
+      && DEVANAGARI_INITIAL.test(segment)) return true
+    const lower = segment.toLowerCase()
+    if (SENTENCE_SHORT_FORMS.has(lower)) return true
+    if (REFERENCE_LETTERS.has(lower)) return reporterHasContext(text, at)
+    if (lower === 'dist') return nextWordIs(text, at, 'judge') || nextWordIs(text, at, 'court') || isCapitalised(segment)
+    if (CAPITALISED_SHORT_FORMS.has(lower)) return isCapitalised(segment)
+    if (REPORTER_SHORT_FORMS.has(lower)) return reporterHasContext(text, at)
+    if (lower === 'etc') return nextWordIsSmall(text, at)
+    // A slash-joined pair of short forms ("Mr./Ms.") holds.
+    if (segment.includes('/')) {
+      const tokens = segment.split('/').map((token) => token.replace(/^\.+|\.+$/g, '').toLowerCase())
+      if (tokens.every((token) => token === '' || SENTENCE_SHORT_FORMS.has(token))) return true
+    }
+    const parts = segment.split('.')
+    // Dotted single-letter initials are held only in capitals ("A. K.", "S.C.C."); a lower-case pair ("p.m.") ends
+    // the sentence as main did (bug 28 review LOW 5).
+    if (parts.length > 1 && parts.every((part) => (/^\p{Lu}$/u.test(part) || SENTENCE_SHORT_FORMS.has(part.toLowerCase())))) {
+      return true
+    }
     return false
   }
+  const lastAmpersand = word.lastIndexOf('&')
+  const lastApostrophe = Math.max(word.lastIndexOf("'"), word.lastIndexOf('’'))
+  const joinAt = Math.max(lastAmpersand, lastApostrophe)
+  if (segmentHolds(word)) return false
+  if (joinAt >= 0 && segmentHolds(stripLeading(word.slice(joinAt + 1)))) return false
   return true
 }
 
@@ -216,9 +235,12 @@ function quotationSpans(text: string): QuotationSpan[] {
   return spans
 }
 
-const QUOTE_CONTINUATION_WORD = /^(?:\u0914\u0930|\u0924\u0925\u093e|\u090f\u0935\u0902|\u0935|\u0905\u0925\u0935\u093e|\u092f\u093e|\u0915\u093f\u0928\u094d\u0924\u0941|\u0915\u093f\u0902\u0924\u0941|\u092a\u0930\u0928\u094d\u0924\u0941|\u092a\u0930\u0902\u0924\u0941|\u0932\u0947\u0915\u093f\u0928|\u091c\u092c\u0915\u093f|\u092c\u0932\u094d\u0915\u093f|\u0905\u092a\u093f\u0924\u0941|\u092f\u093e\u0928\u0940|\u0905\u0930\u094d\u0925\u093e\u0924\u094d|\u0905\u0930\u094d\u0925\u093e\u0924|\u0924\u0924\u094d\u092a\u0936\u094d\u091a\u093e\u0924|\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0905\u0924\u0903|\u0938\u093e\u0925|\u092e\u0917\u0930|\u091c\u094b|\u091c\u093f\u0938\u092e\u0947\u0902|\u0924\u093e\u0915\u093f)(?![\p{L}\p{M}])/u
+const QUOTE_CONTINUATION_WORD = /^(?:\u0914\u0930|\u0924\u0925\u093e|\u090f\u0935\u0902|\u0935|\u0905\u0925\u0935\u093e|\u092f\u093e|\u0915\u093f\u0928\u094d\u0924\u0941|\u0915\u093f\u0902\u0924\u0941|\u0915\u093f|\u092a\u0930\u0928\u094d\u0924\u0941|\u092a\u0930\u0902\u0924\u0941|\u0932\u0947\u0915\u093f\u0928|\u091c\u092c\u0915\u093f|\u092c\u0932\u094d\u0915\u093f|\u0905\u092a\u093f\u0924\u0941|\u092f\u093e\u0928\u0940|\u0905\u0930\u094d\u0925\u093e\u0924\u094d|\u0905\u0930\u094d\u0925\u093e\u0924|\u0924\u0924\u094d\u092a\u0936\u094d\u091a\u093e\u0924|\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0905\u0924\u0903|\u0938\u093e\u0925|\u092e\u0917\u0930|\u091c\u094b|\u091c\u093f\u0938\u092e\u0947\u0902|\u0924\u093e\u0915\u093f)(?![\p{L}\p{M}])/u
 
-/** True when the words after a closing quotation mark or bracket continue the same sentence. */
+/** True when the words after a closing quotation mark or bracket continue the same sentence. A capital letter or
+ * digit after a closing mark does not cut by itself: "The plea that \"notice is required.\" Hon'ble Court",
+ * "It was not (sic!) Quill" and "Quill (Decd.) Through LRs" are one sentence (bug 28 round 4 HIGH 3; main P kept
+ * them whole). Devanagari follows the lead-in rule because Hindi puts the verb last. */
 const quoteContinuesAfter = (text: string, from: number, devanagariContinues: boolean): boolean => {
   let at = from
   for (;;) {
@@ -231,11 +253,11 @@ const quoteContinuesAfter = (text: string, from: number, devanagariContinues: bo
       at += marker[0].length
       continue
     }
-    if (/^[\p{Lu}\p{N}]/u.test(rest)) return false
     if (/^\p{Ll}/u.test(rest)) return true
     if (/^\p{Lo}/u.test(rest)) return devanagariContinues || QUOTE_CONTINUATION_WORD.test(rest)
     if (/^[,;:-]/u.test(rest)) return true
     if (/^["'\u2018\u2019\u201c\u201d\u00ab\u00bb]/u.test(rest)) return true
+    if (/^[\p{Lu}\p{N}]/u.test(rest)) return true
     return true
   }
 }
@@ -243,7 +265,7 @@ const quoteContinuesAfter = (text: string, from: number, devanagariContinues: bo
 /** True when a stop does not end the sentence: inside an open quotation, or before a closing quote or bracket
  * whose words carry on. A wrong cut here would drop a "not", so continuation is the default. */
 const stopIsSuppressed = (text: string, at: number, char: string, spans: readonly QuotationSpan[],
-  prefixMax: readonly number[]): boolean => {
+  prefixMax: readonly number[], opens: ReadonlySet<number>): boolean => {
   let low = 0
   let high = spans.length
   while (low < high) {
@@ -273,7 +295,8 @@ const stopIsSuppressed = (text: string, at: number, char: string, spans: readonl
   }
   let next = at + 1
   let closing = false
-  while (next < text.length && CLOSING_AFTER_STOP.test(text.charAt(next))) {
+  // A quote mark that opens the next sentence is not a closing mark of this one.
+  while (next < text.length && CLOSING_AFTER_STOP.test(text.charAt(next)) && !opens.has(next)) {
     next += 1
     closing = true
   }
@@ -284,15 +307,18 @@ const stopIsSuppressed = (text: string, at: number, char: string, spans: readonl
 interface SentenceIndex {
   stops: number[]
   starts: number[]
+  opens: ReadonlySet<number>
 }
 
 const computeSentenceIndex = (text: string): SentenceIndex => {
   const stops: number[] = []
   const starts: number[] = [0]
   const spans = quotationSpans(text)
+  const opens = new Set<number>()
   const prefixMax: number[] = []
   let maxContentEnd = -1
   for (const span of spans) {
+    opens.add(span.open)
     maxContentEnd = Math.max(maxContentEnd, span.contentEnd)
     prefixMax.push(maxContentEnd)
   }
@@ -301,20 +327,43 @@ const computeSentenceIndex = (text: string): SentenceIndex => {
     const width = cp > 0xFFFF ? 2 : 1
     const char = String.fromCodePoint(cp)
     const isCandidate = char === '.' || ALWAYS_ENDS.has(char)
-    if (isCandidate && sentenceEndsAt(text, i) && !stopIsSuppressed(text, i, char, spans, prefixMax)) {
-      stops.push(i)
+    if (isCandidate && sentenceEndsAt(text, i) && !stopIsSuppressed(text, i, char, spans, prefixMax, opens)) {
       let next = i + 1
-      while (next < text.length && CLOSING_AFTER_STOP.test(text.charAt(next))) next += 1
+      while (next < text.length && CLOSING_AFTER_STOP.test(text.charAt(next)) && !opens.has(next)) next += 1
+      // Bug 28 round 4 HIGH 2: a full stop, question or exclamation mark ends a sentence only when whitespace
+      // follows any closing marks ("rent, tax etc., were paid", "https://x.in/?id=5" stay whole); only a danda
+      // starts the next sentence at once.
+      if (!DANDA.has(char) && next < text.length && !/\s/u.test(text.charAt(next))) {
+        i += width
+        continue
+      }
+      stops.push(i)
       if (next < text.length) starts.push(next)
     }
     i += width
   }
-  return { stops, starts }
+  return { stops, starts, opens }
+}
+
+// One index per text: every marker of a long paragraph asks for the same sentence boundaries, so building the
+// index again for each of 782 citations is wasted work. A small LRU keeps a few recent texts alive.
+const MAX_CACHED_INDEXES = 8
+const sentenceIndexCache = new Map<string, SentenceIndex>()
+const sentenceIndexFor = (text: string): SentenceIndex => {
+  const hit = sentenceIndexCache.get(text)
+  if (hit !== undefined) return hit
+  const built = computeSentenceIndex(text)
+  if (sentenceIndexCache.size >= MAX_CACHED_INDEXES) {
+    const oldest = sentenceIndexCache.keys().next().value
+    if (oldest !== undefined) sentenceIndexCache.delete(oldest)
+  }
+  sentenceIndexCache.set(text, built)
+  return built
 }
 
 /** The stop positions and sentence starts of `text`, with stops inside an open quotation left out. */
 export function sentenceBoundaries(text: string): { stops: number[]; starts: number[] } {
-  const { stops, starts } = computeSentenceIndex(text)
+  const { stops, starts } = sentenceIndexFor(text)
   return { stops, starts }
 }
 
@@ -368,7 +417,7 @@ const isMarkerAt = (text: string, at: number): boolean => at >= 0 && at < text.l
 /** The sentence a citation marker or citation position at `at` belongs to, as offsets into `text`. `endAt` is the
  * end of a plain citation occurrence at `at`, so stops inside the citation itself do not cut its sentence. */
 export function sentenceSpanForMarker(text: string, at: number, endAt = at): { from: number; to: number } {
-  const { stops, starts } = computeSentenceIndex(text)
+  const { stops, starts, opens } = sentenceIndexFor(text)
   const position = Math.max(0, Math.min(at, text.length))
   const through = Math.max(position, Math.min(endAt, text.length))
   let sentenceStart = starts[Math.max(lastAtOrBefore(starts, position), 0)] ?? 0
@@ -386,7 +435,7 @@ export function sentenceSpanForMarker(text: string, at: number, endAt = at): { f
         continue
       }
       let probe = before - 1
-      while (probe > 0 && CLOSING_MARKS.test(text.charAt(probe))) probe -= 1
+      while (probe > 0 && CLOSING_MARKS.test(text.charAt(probe)) && !opens.has(probe)) probe -= 1
       const found = probe >= 0 ? lastAtOrBefore(stops, probe) : -1
       if (probe >= 0 && found >= 0 && stops[found] === probe) {
         sentenceStart = starts[Math.max(lastAtOrBefore(starts, probe), 0)] ?? 0
@@ -403,7 +452,7 @@ export function sentenceSpanForMarker(text: string, at: number, endAt = at): { f
   if (stopAt < stops.length) {
     const stop = stops[stopAt] as number
     to = stop + 1
-    while (to < text.length && CLOSING_AFTER_STOP.test(text.charAt(to))) to += 1
+    while (to < text.length && CLOSING_AFTER_STOP.test(text.charAt(to)) && !opens.has(to)) to += 1
     for (;;) {
       let probe = to
       while (probe < text.length && SPACE_OR_TAB.test(text.charAt(probe))) probe += 1
@@ -421,11 +470,11 @@ export function sentenceSpanForMarker(text: string, at: number, endAt = at): { f
 /** The sentences of `text`, each with its stop, trimmed and with empty pieces left out. */
 export function splitSentences(text: string): string[] {
   const out: string[] = []
-  const { stops } = computeSentenceIndex(text)
+  const { stops, opens } = sentenceIndexFor(text)
   let from = 0
   for (const stop of stops) {
     let end = stop + 1
-    while (end < text.length && CLOSING_AFTER_STOP.test(text.charAt(end))) end += 1
+    while (end < text.length && CLOSING_AFTER_STOP.test(text.charAt(end)) && !opens.has(end)) end += 1
     const sentence = text.slice(from, end).trim()
     if (sentence !== '') out.push(sentence)
     from = end

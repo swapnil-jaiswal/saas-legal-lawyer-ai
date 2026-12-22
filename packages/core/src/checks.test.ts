@@ -328,9 +328,11 @@ describe('propositionFor bug 28 third-round review cases', () => {
     expect(propositionFor(text, text.indexOf(M))).toBe('अदालत ने "नोटिस ज़रूरी है।" नहीं माना।')
   })
 
-  it('starts after a straight single-closing quote', () => {
+  it('keeps the sentence whole after a straight single-closing quote before a capital', () => {
+    // Decision (bug 28 round 4 HIGH 3): a capital after a closing quote does not cut by itself; main P kept this
+    // whole. The round 3 expectation of a cut here is superseded.
     const text = `He said 'notice was not given.' The claim stands ${M}. Costs follow.`
-    expect(propositionFor(text, text.indexOf(M))).toBe('The claim stands.')
+    expect(propositionFor(text, text.indexOf(M))).toBe(`He said 'notice was not given.' The claim stands.`)
   })
 
   it('ends a Hindi sentence at a full stop after a verb and keeps two-letter initials', () => {
