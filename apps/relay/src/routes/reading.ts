@@ -445,7 +445,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
-  // check a request larger than the configured ceiling would cost more than was reserved for it.
+  // check a request larger than the configured ceiling would cost more than was reserved for it. The browser plans
+  // each part under READING_PART_MAX_BYTES, which leaves room for these fixed additions and the prompt records.
   const systemBytes = utf8Bytes(call.system)
   const userBytes = utf8Bytes(call.user)
   const toolBytes = utf8Bytes(JSON.stringify(call.tool))

@@ -7,7 +7,8 @@
 // refuses.
 import type { MaskMap } from '../masking'
 import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
-import { READING_MAX_PARTS } from './contract'
+import { utf8Bytes } from '../reserve'
+import { READING_MAX_PARTS, READING_PART_MAX_BYTES } from './contract'
 import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn, PlanPartsFn } from './contract'
 
 // The one token shape unmask() and findUnmasked() read. A new token is numbered past every one already in the map, so
@@ -356,43 +357,56 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   return { pages, map: full, unmaskedHits }
 }
 
-// A page whose text is longer than one part can never be sent, whatever the other pages are, so it is refused first:
-// no split helps it and no count of parts hides why.
-const firstTooLong = (pages: readonly MaskedPage[], limit: number): number => {
-  for (let index = 0; index < pages.length; index += 1) {
-    if (textOf(pages[index]).length > limit) return index
+/** One page's size in both units the part caps count: UTF-16 code units and UTF-8 bytes. */
+type PageSize = { chars: number; bytes: number }
+
+// A page whose text is longer than one part in either unit can never be sent, whatever the other pages are, so it is
+// refused first: no split helps it and no count of parts hides why.
+const firstTooLong = (sizes: readonly PageSize[], charLimit: number, byteLimit: number): number => {
+  for (let index = 0; index < sizes.length; index += 1) {
+    const size = sizes[index] as PageSize
+    if (size.chars > charLimit || size.bytes > byteLimit) return index
   }
   return -1
 }
 
 /**
- * Parts of at most maxChars of page text, in page order, never splitting a page. The count is of the page text only,
- * so the rest of a request's body is no part of it. A part is never empty, and at most READING_MAX_PARTS parts are
- * made: the refusal says how many leading pages did fit, which is what the advocate is told would fit.
+ * Parts of at most maxChars characters and maxBytes UTF-8 bytes of page text, in page order, never splitting a page
+ * (so never a character or a surrogate pair). The caps count the page text only, so the rest of a request's body is
+ * no part of them. A part is never empty, and at most READING_MAX_PARTS parts are made: the refusal says how many
+ * leading pages did fit, which is what the advocate is told would fit.
  */
-export const planParts: PlanPartsFn = (pages, maxChars) => {
-  const limit = Number.isFinite(maxChars) ? Math.max(0, Math.floor(maxChars)) : 0
-  const tooLong = firstTooLong(pages, limit)
+export const planParts: PlanPartsFn = (pages, maxChars, maxBytes = READING_PART_MAX_BYTES) => {
+  const charLimit = Number.isFinite(maxChars) ? Math.max(0, Math.floor(maxChars)) : 0
+  const byteLimit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0
+  const sizes = pages.map((page): PageSize => {
+    const text = textOf(page)
+    return { chars: text.length, bytes: utf8Bytes(text) }
+  })
+  const tooLong = firstTooLong(sizes, charLimit, byteLimit)
   const reach = tooLong === -1 ? pages.length : tooLong
   const parts: MaskedPage[][] = []
   let current: MaskedPage[] = []
   let chars = 0
+  let bytes = 0
   let placed = 0
   let full = false
   for (let index = 0; index < reach; index += 1) {
     const page = pages[index] as MaskedPage
-    const length = textOf(page).length
-    if (current.length > 0 && chars + length > limit) {
+    const size = sizes[index] as PageSize
+    if (current.length > 0 && (chars + size.chars > charLimit || bytes + size.bytes > byteLimit)) {
       parts.push(current)
       current = []
       chars = 0
+      bytes = 0
       if (parts.length >= READING_MAX_PARTS) {
         full = true
         break
       }
     }
     current.push(page)
-    chars += length
+    chars += size.chars
+    bytes += size.bytes
     placed += 1
   }
   if (!full && current.length > 0) parts.push(current)

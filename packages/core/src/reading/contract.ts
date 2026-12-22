@@ -15,12 +15,17 @@
 // 5. A point is good only if its quote, after normalising spaces, quotes, dashes and case, is found on the page or
 //    paragraph it names. A point whose quote is shorter than MIN_QUOTE_CHARS, longer than MAX_QUOTE_CHARS, names a page
 //    that does not exist, or was not read, goes to `notFound` and is shown apart as "not found in the document".
-// 6. Long documents: one request carries at most READING_PART_MAX_CHARS of masked page text (the 400000 byte body limit
-//    holds even when every character is a 3 byte Devanagari letter, with room for the rest of the body). A longer
+// 6. Long documents: one request carries at most READING_PART_MAX_CHARS characters AND READING_PART_MAX_BYTES UTF-8
+//    bytes of masked page text (the reference of a review counts in both caps). The byte cap, not a character count,
+//    keeps a part of 3 byte Devanagari letters under the model input ceiling: one part's bytes plus the largest fixed
+//    part of the relay call measured in reading.ts (tool schema 2623 bytes, focus instruction 1137 bytes, page labels
+//    and separators 3848 bytes and the 1000 token envelope = 8608 bytes) totals at most 158608 bytes, leaving more
+//    than 10 percent of the 200000 token ceiling in wrangler.toml for the prompt records and a clear margin. A longer
 //    document is read in parts, at most READING_MAX_PARTS, each part one call against the spend ceiling, then the part
 //    results are joined in one 'reading_join' call. All calls of one document carry the same docId: ONE unit.
-//    Honest limit: about 8 parts of 120000 characters, so a 150 page court paper of normal density fits; a denser one
-//    is refused before anything is sent, with the number of pages that would fit.
+//    Honest limit: about 8 parts of 120000 English characters (about 58000 Hindi characters at 2.57 bytes each), so
+//    a 150 page court paper of normal density fits; a denser one is refused before anything is sent, with the number
+//    of pages that would fit.
 // 7. Follow-up questions: 15 per document (limits.followUpsPerDocument), counted and enforced in the relay ledger,
 //    a warning when limits.followUpWarnRemaining or fewer remain. A follow-up on a long document sends the one part
 //    whose pages share most words with the question (pickPartForQuestion), and says which pages it looked at.
@@ -49,6 +54,11 @@ export const DEFAULT_PAGES_PER_DOCUMENT = 150 as const
 export const MIN_QUOTE_CHARS = 12 as const
 export const MAX_QUOTE_CHARS = 400 as const
 export const READING_PART_MAX_CHARS = 120_000 as const
+/** The most UTF-8 bytes of masked page text in one part. 150000 bytes plus the largest fixed part of the relay call
+ *  (measured in reading.ts as 8608 bytes: tool schema, focus instruction, page labels, separators and the 1000 token
+ *  envelope) is 158608 bytes, which leaves more than 10% of the 200000 token ceiling in wrangler.toml for the prompt
+ *  records. It is at least READING_PART_MAX_CHARS, so English text plans exactly as before. */
+export const READING_PART_MAX_BYTES = 150_000 as const
 export const READING_MAX_PARTS = 8 as const
 /** Decision 10: the most masked text the second paper of a review may carry; it rides with every review part. */
 export const READING_REFERENCE_MAX_CHARS = 60_000 as const
@@ -124,9 +134,10 @@ export interface MaskedDocument { pages: MaskedPage[]; map: MaskMap; unmaskedHit
 /** Masks every READ page with the map built from the parties plus the document's own hidden words. Pages not read are
  *  left out. unmaskedHits as findUnmasked gives them, over all pages. */
 export type MaskDocumentFn = (doc: ReadDocument, map: MaskMap, docHidden: readonly string[]) => MaskedDocument
-/** Splits the masked pages into parts of at most maxChars of page text, page order kept, never splitting a page. A
- *  single page over maxChars, or more than READING_MAX_PARTS parts, is { ok: false }. */
-export type PlanPartsFn = (pages: readonly MaskedPage[], maxChars: number) =>
+/** Splits the masked pages into parts of at most maxChars characters and maxBytes UTF-8 bytes of page text (maxBytes
+ *  defaults to READING_PART_MAX_BYTES), page order kept, never splitting a page or a character. A single page over
+ *  either cap, or more than READING_MAX_PARTS parts, is { ok: false }. */
+export type PlanPartsFn = (pages: readonly MaskedPage[], maxChars: number, maxBytes?: number) =>
   { ok: true; parts: MaskedPage[][] } | { ok: false; reason: 'page_too_long' | 'too_many_parts'; fitsPages: number }
 /** The index of the part with most question words (3 letters or more, case folded) on its pages; 0 on a tie or none. */
 export type PickPartForQuestionFn = (parts: readonly (readonly MaskedPage[])[], question: string) => number
