@@ -100,6 +100,11 @@ export interface UseDraftsOptions {
    * waiting it asks in the page and runs `go` only on the answer that leaves, otherwise it runs `go` at once.
    */
   guardLeave?: (go: () => void) => void;
+  /**
+   * The id and versions of the open draft as this tab's own last save stored them, or null when this tab has not
+   * saved it. Read only after a flush that answered true.
+   */
+  ownSavedOpenDraft?: () => { id: string; versions: Record<string, number> } | null;
 }
 
 export interface DraftsApi {
@@ -166,6 +171,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   flushOpenRef.current = o.flushOpenDraft;
   const guardLeaveRef = useRef(o.guardLeave);
   guardLeaveRef.current = o.guardLeave;
+  const ownSavedRef = useRef(o.ownSavedOpenDraft);
+  ownSavedRef.current = o.ownSavedOpenDraft;
   const openIdRef = useRef<string | null>(openId);
   openIdRef.current = openId;
 
@@ -447,9 +454,32 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       const current = accountRef.current;
       if (current === null) return;
 
+      // The open draft is written first, so the words typed a moment ago are in the store. This tab's own last save
+      // is then what the delete is checked against, because the list still holds the versions from before it. The
+      // store refuses the tombstone when anyone else saved since: a tab of this browser (same device id) or another
+      // device. A flush that fails keeps the versions the list was read with.
+      let own: Record<string, number> | undefined;
+      if (openIdRef.current === id) {
+        let saved: boolean;
+        try {
+          const flush = flushOpenRef.current;
+          saved = flush === undefined ? true : (await flush()) === true;
+        } catch {
+          saved = false;
+        }
+        if (accountRef.current?.generation !== current.generation) return;
+        const mine = saved ? (ownSavedRef.current?.() ?? null) : null;
+        if (mine !== null && mine.id === id) own = { ...mine.versions };
+      }
+
       // The versions the advocate saw. The store writes the tombstone only when the
       // record still holds them, so a save made elsewhere is never deleted unseen.
-      const seen = metasRef.current.find((meta) => meta.id === id)?.versions;
+      const listed = metasRef.current.find((meta) => meta.id === id)?.versions;
+      // This tab's own save counts only while it is at least as new as the list. After a refusal the list holds the
+      // newer version the advocate was shown, so the next press is checked against that one and goes through.
+      const ownIsNewest = own !== undefined
+        && Object.entries(listed ?? {}).every(([device, count]) => (own?.[device] ?? 0) >= count);
+      const seen = ownIsNewest ? own : listed;
       let expected: Record<string, number>;
       if (seen !== undefined) {
         expected = { ...seen };

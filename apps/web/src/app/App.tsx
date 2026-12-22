@@ -69,7 +69,7 @@ import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
-import { MatterWorkspace } from './MatterWorkspace';
+import { MatterWorkspace, type OwnSavedVersions } from './MatterWorkspace';
 import { ADDRESS_TABS, stageOfTab, type Stage } from './stages';
 import { ContinueCard, continueCardButtonStyle } from '../features/drafts/ContinueCard';
 import { useNavHistory } from './navHistory';
@@ -699,9 +699,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The open draft's own flush, handed here by MatterWorkspace while it is mounted. Absent: no draft is open to save.
   const flushDraftRef = useRef<(() => Promise<boolean>) | null>(null);
-  const registerFlush = useCallback((flush: (() => Promise<boolean>) | null): void => {
+  const ownSavedDraftRef = useRef<(() => OwnSavedVersions | null) | null>(null);
+  const registerFlush = useCallback((flush: (() => Promise<boolean>) | null, saved?: () => OwnSavedVersions | null): void => {
     flushDraftRef.current = flush;
+    ownSavedDraftRef.current = saved ?? null;
   }, []);
+  const ownSavedOpenDraft = useCallback((): OwnSavedVersions | null => ownSavedDraftRef.current?.() ?? null, []);
   const flushOpenDraft = useCallback(async (): Promise<boolean> => {
     const flush = flushDraftRef.current;
     if (flush === null) return true;
@@ -757,6 +760,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
     flushOpenDraft,
     guardLeave: guardDriveLeave,
+    ownSavedOpenDraft,
   });
   const { account, reload, isOpen } = drafts;
 
