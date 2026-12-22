@@ -341,7 +341,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       setBusy(false);
     });
   }, [steps, printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
-    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations, effectiveMargins]);
+    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations, registerBlocks, effectiveMargins]);
 
   return {
     documentId,
