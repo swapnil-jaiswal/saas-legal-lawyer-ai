@@ -106,7 +106,7 @@ describe('useReading, what a request body may carry', () => {
     act(() => h.result.current.addParty(ADDED))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     // The page text now holds her name: put it in the document the hook still holds, through a second run, and ask.
-    act(() => h.result.current.reading.onAsk(`Did ${ADDED} sign the written statement?`))
+    act(() => h.result.current.reading.onAsk(`Did ${ADDED} sign the written statement?`, h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
 
     const asked = relay.posts.filter((post) => post.url.endsWith('/v1/reading')).at(-1)?.body ?? ''
@@ -127,7 +127,7 @@ describe('useReading, what a request body may carry', () => {
     // The earlier answer is unmasked on screen, so the advocate can quote it back with the real name in it.
     const earlier = h.result.current.readings[0]?.results[0]?.points[0]?.text ?? ''
     expect(earlier).toContain('Harbans')
-    act(() => h.result.current.reading.onAsk(`You said "${earlier}" — from which month did the rent stop?`))
+    act(() => h.result.current.reading.onAsk(`You said "${earlier}" — from which month did the rent stop?`, h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
     const asked = relay.posts.filter((post) => post.url.endsWith('/v1/reading')).at(-1)?.body ?? ''
     expect(asked).not.toContain('Harbans')

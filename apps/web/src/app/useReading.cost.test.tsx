@@ -530,7 +530,7 @@ describe('useReading stopped-reading and cost review cases', () => {
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
-    act(() => h.result.current.reading.onAsk('What did the order say?'))
+    act(() => h.result.current.reading.onAsk('What did the order say?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.limit_stopped_admin'))
     expect(h.result.current.reading.noticeParams).toEqual({ limit: 'Your allowance is used up.' })
   })

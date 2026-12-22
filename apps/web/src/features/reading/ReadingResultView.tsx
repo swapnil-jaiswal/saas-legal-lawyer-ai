@@ -257,8 +257,8 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
     if (askDisabled) return
-    onAsk(asked)
-    setQuestion('')
+    // A question refused before it was taken stays in the box, so nothing typed is lost.
+    if (onAsk(asked, record.id) !== false) setQuestion('')
   }
 
   return (
