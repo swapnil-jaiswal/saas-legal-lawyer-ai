@@ -11,6 +11,8 @@ const ID = 'edit:join-case-name';
 export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onStart, onCancel }) => {
   const [chosen, setChosen] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const latestName = useRef(name);
+  latestName.current = name;
   const [refused, setRefused] = useState(false);
   const edits = useContext(UnsavedEditsContext);
   // A join or a start that is running holds the screen: a press does nothing until its answer comes.
@@ -44,15 +46,19 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
     return true;
   };
   const join = (caseId: string) => {
-    run(() => onJoin(caseId), () => {});
+    // Once the paper has joined a case, a name typed for a new case has no use, and saving it would start a second case.
+    run(() => onJoin(caseId), () => {
+      setName('');
+      edits?.report(ID, null);
+    });
   };
   const start = (): boolean => {
     const typed = name.trim();
     if (typed === '') return false;
     return run(() => onStart(typed), () => {
-      // A start stored after the screen closed leaves no typed name to keep, so its guard entry goes.
+      // A start stored after the screen closed leaves no typed name to keep, unless the name was changed since.
       if (!live.current) {
-        edits?.report(ID, null);
+        if (latestName.current === name) edits?.report(ID, null);
         return;
       }
       setName((current) => (current === name ? '' : current));

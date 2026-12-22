@@ -60,6 +60,9 @@ const asOf = (key: string | null, looks: readonly CaseEntry[]): AddItem['as'] | 
 
 export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf, onAdd, onCancel }) => {
   const [picks, setPicks] = useState<Record<string, Choice>>({});
+  // The choices as last shown, read by an answer that comes after the screen has closed.
+  const latest = useRef(picks);
+  latest.current = picks;
   const [problem, setProblem] = useState<Problem>(null);
   const edits = useContext(UnsavedEditsContext);
   // A save that is running holds the form: a press does nothing until its answer comes.
@@ -90,10 +93,6 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
   // a refused or failed one shows the not-saved words and keeps everything typed. A screen that has closed saves nothing.
   const send = (): boolean => {
     if (!live.current || busy.current || tickedCount === 0) return false;
-    if (Object.entries(picks).some(([id, c]) => !offerIds.has(id) && c.ticked)) {
-      setProblem('not_saved');
-      return false;
-    }
     const items: AddItem[] = [];
     let blocked: Problem = null;
     for (const offer of offers) {
@@ -131,9 +130,12 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     }
     const finish = (ok: boolean) => {
       busy.current = false;
-      // A stored add with no typed words left closes the entry, even when the screen has gone, so no later save runs.
-      if (ok && !Object.entries(held).some(([id, c]) => !saved.includes(id) && typedWords(c))) edits?.report(ID, null);
-      if (!live.current) return;
+      if (!live.current) {
+        // The screen has gone. With no typed words left beyond the stored ones, its entry goes too, so no later save runs.
+        const left = Object.entries(latest.current).some(([id, c]) => typedWords(c) && !(saved.includes(id) && c === held[id]));
+        if (ok && !left) edits?.report(ID, null);
+        return;
+      }
       if (!ok) {
         setProblem('not_saved');
         return;

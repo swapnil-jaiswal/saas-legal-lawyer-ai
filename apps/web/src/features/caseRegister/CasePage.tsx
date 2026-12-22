@@ -38,8 +38,9 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
   const rowOf = (draftId: string): PaperRow | undefined => rows.find((row) => row.draftId === draftId);
   const titleOf = (draftId: string): string => rowOf(draftId)?.title ?? '';
 
-  // A paper with no row in the record would vanish once taken out, so its row is added first, with its present
-  // purpose. If the record refuses that, the paper stays where it is.
+  // A paper with no row in the record would vanish once taken out, so its row is added first. The row carries no
+  // purpose, so it can't replace one typed on another device, and a row that has come meanwhile is left as it is.
+  // If the record refuses the change, the paper stays where it is.
   const writeState = (draftId: string, next: CasePaperState['state']): void => {
     const paper = state.papers.find((item) => item.meta.id === draftId);
     if (paper === undefined) return;
@@ -47,8 +48,11 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
     const held = caseRecord !== null && caseRecord.papers.some((one) => one.draftId === draftId);
     press(`link:${draftId}`, async () => {
       if (next === 'taken_out' && !held) {
-        const purpose = rowOf(draftId)?.purpose ?? '';
-        const added = await state.change((rec) => setPurpose(rec, draftId, titleOf(draftId), purpose, stamp()));
+        const title = titleOf(draftId);
+        const added = await state.change((rec) => (rec.deleted || rec.papers.some((one) => one.draftId === draftId) ? rec : {
+          ...rec,
+          papers: [...rec.papers, { draftId, title: { value: title, at: now(), device: deviceId }, purpose: null, filed: [] }],
+        }));
         if (!added) return false;
       }
       return onWritePaperState(draftId, { ...current, state: next });
