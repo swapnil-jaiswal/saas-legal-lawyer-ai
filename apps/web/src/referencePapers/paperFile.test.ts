@@ -1,4 +1,4 @@
-// P1-3 FILE. Every case is it.fails until the piece is built; the piece takes each `.fails` away (docs/REFERENCE_PAPERS.md).
+// P1-3 FILE. The cases of the file reader: the fingerprint, the reasons, and the texts kept apart from the paper.
 import { describe, expect, it } from 'vitest'
 import { readPaperFile } from './paperFile'
 
@@ -7,7 +7,7 @@ const own = { id: '00000000-0000-4000-8000-000000000001', at: '2031-03-01T10:00:
 const text = (words: string) => ({ name: 'invented.txt', type: 'text/plain', bytes: new TextEncoder().encode(words) })
 
 describe('readPaperFile', () => {
-  it.fails('gives the paper without text, and the texts apart', async () => {
+  it('gives the paper without text, and the texts apart', async () => {
     const out = await readPaperFile(text('abc'), limits, own)
     // The SHA-256 of "abc" is the published test value of the standard.
     expect(out).toEqual({ ok: true, texts: new Map([[1, 'abc']]), paper: { v: 1, id: own.id, name: 'invented.txt', source: 'text',
@@ -15,12 +15,12 @@ describe('readPaperFile', () => {
       unitCount: 1, unread: [], decisions: [], setAside: [] } })
   })
 
-  it.fails('passes on why a file could not be read', async () => {
+  it('passes on why a file could not be read', async () => {
     expect(await readPaperFile(text(''), limits, own)).toEqual({ ok: false, reason: 'empty' })
     expect(await readPaperFile({ name: 'a.exe', type: '', bytes: new Uint8Array([1, 2]) }, limits, own)).toEqual({ ok: false, reason: 'unsupported' })
   })
 
-  it.fails('holds no text for a page that was not read, and takes the fingerprint before the reader empties the bytes', async () => {
+  it('holds no text for a page that was not read, and takes the fingerprint before the reader empties the bytes', async () => {
     const words = 'Invented words long enough to count as a page that was read.'
     const pdfjs = { getDocument: ({ data }: { data: Uint8Array }) => {
       data.fill(0)
