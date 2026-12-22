@@ -569,8 +569,10 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     } else if (outcome.billing === 'none') {
       await release()
     } else {
-      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
+      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged, and
+      // the settled amount is reported as its cost (as routes/model.ts does), never shown as free.
       await settle(reservation.microUsd, 'failed')
+      return { outcome, costMicroUsd: reservation.microUsd }
     }
     return { outcome, costMicroUsd: 0 }
   })()

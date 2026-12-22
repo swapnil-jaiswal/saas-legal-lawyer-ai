@@ -33,7 +33,7 @@ describe('planParts: UTF-8 byte budget', () => {
     expect(utf8Bytes('😀')).toBe(4)
     expect(planParts(pages, 100, 7)).toEqual({ ok: true, parts: [pages] })
     expect(planParts(pages, 100, 6)).toEqual({ ok: true, parts: [[pages[0]], [pages[1]]] })
-    expect(planParts([page(1, '😀क')], 100, 6)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0 })
+    expect(planParts([page(1, '😀क')], 100, 6)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0, longPage: 1 })
   })
 
   it('refuses a Hindi page over the byte budget even when its character count fits', () => {
@@ -41,7 +41,7 @@ describe('planParts: UTF-8 byte budget', () => {
     expect(text.length).toBeLessThan(READING_PART_MAX_CHARS)
     expect(utf8Bytes(text)).toBeGreaterThan(READING_PART_MAX_BYTES)
     expect(planParts([page(1, text)], READING_PART_MAX_CHARS, READING_PART_MAX_BYTES))
-      .toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0 })
+      .toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0, longPage: 1 })
   })
 
   it('refuses more than eight byte-sized parts and says how many pages fit', () => {

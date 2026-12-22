@@ -145,7 +145,7 @@ describe('long Hindi and English reading with the byte budget', () => {
     const { t, sent } = relayLike()
     const approve = vi.fn(async () => true)
     const out = await runReading({ ...base, doc: docOf(pages) }, { transport: t, approve })
-    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', fitsPages: 0 })
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', longPage: 1 })
     expect(approve).not.toHaveBeenCalled()
     expect(sent).toHaveLength(0)
   })
@@ -190,17 +190,57 @@ describe('M2: the too_long notice words in both languages', () => {
     expect(hi).not.toContain('फिर से कोशिश')
   })
 
-  it('shows the pages that fit for page_too_long in English and Hindi, with no Try again', async () => {
+  it('shows the real long page for page_too_long in English and Hindi, with no Try again', async () => {
     const pages = pagesOf('क'.repeat(60_000), 60_000)
     const h = hookFor()
     act(() => h.result.current.onRun({ doc: docOf(pages), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.noticeKey).toBe('reading.error.page_too_long'))
-    expect(h.result.current.noticeParams).toEqual({ pages: 0 })
-    const en = translate('en', h.result.current.noticeKey ?? '', h.result.current.noticeParams ?? {})
-    const hi = translate('hi', h.result.current.noticeKey ?? '', h.result.current.noticeParams ?? {})
-    expect(en).toBe('This document cannot be sent: one page is longer than one part can hold. Only 0 pages fit in one reading, so nothing was sent.')
-    expect(hi).toBe('यह दस्तावेज़ भेजा नहीं जा सकता: एक पृष्ठ एक भाग की सीमा से बड़ा है। एक बार में केवल 0 पृष्ठ पढ़े जा सकते हैं, इसलिए कुछ नहीं भेजा गया।')
+    // Decision: the notice names the page itself ({page}), not a count of pages that fit; the hook forwarder is
+    // another owner's file, so the words are read here with the page number the client put on the outcome.
+    const en = translate('en', h.result.current.noticeKey ?? '', { page: 1 })
+    const hi = translate('hi', h.result.current.noticeKey ?? '', { page: 1 })
+    expect(en).toBe('Page 1 has more text than one part can carry. Shorten that page or leave it out, then try again with the rest.')
+    expect(hi).toBe('पृष्ठ 1 में एक भाग से अधिक पाठ है। उस पृष्ठ को छोटा करें या छोड़ दें, फिर बाकी के साथ दोबारा पढ़ा जा सकता है।')
     expect(en).not.toContain('Try again')
     expect(hi).not.toContain('फिर से कोशिश')
+  })
+
+  it('words one page that fits in too_many_parts in the singular, and uses पढ़/पढ़ा never पढ़ाई', () => {
+    expect(translate('en', 'reading.error.too_many_parts_one', { pages: 1 }))
+      .toBe('This document cannot be sent: it needs more parts than one reading allows. Only 1 page fits in one reading, so nothing was sent.')
+    expect(translate('hi', 'reading.error.too_many_parts_one', { pages: 1 }))
+      .toBe('यह दस्तावेज़ भेजा नहीं जा सकता: इसमें एक बार में पढ़े जा सकने वाले भागों से अधिक भाग चाहिए। एक बार में केवल 1 पृष्ठ पढ़ा जा सकता है, इसलिए कुछ नहीं भेजा गया।')
+    for (const key of ['reading.error.too_many_parts', 'reading.error.too_many_parts_one', 'reading.error.page_too_long']) {
+      expect(translate('hi', key)).not.toContain('पढ़ाई')
+    }
+  })
+})
+
+
+describe('planning a review with a second paper (fix round 2)', () => {
+  const longPageDoc = (pages: number, chars: number): ReadDocument => docOf([
+    ...Array.from({ length: pages }, (_, i) => ({
+      ref: { kind: 'page' as const, n: i + 1 }, status: 'read' as const, text: 'a'.repeat(chars),
+    })),
+  ])
+  it('names reference_too_long for a plain English second paper that halves the character budget', async () => {
+    // First paper 2 pages of 70,000 chars: alone it plans 2 parts under 120,000 chars. With a 60,000 char second
+    // paper the 60,000 char budget cannot hold one page, so the second paper is why it does not fit.
+    const main = longPageDoc(2, 70_000)
+    const reference = docOf(pagesOf('b'.repeat(60_000), 60_000))
+    const { t } = relayLike()
+    const approve = vi.fn(async () => true)
+    const out = await runReading({ ...base, task: 'review', doc: main, refDoc: reference }, { transport: t, approve })
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'reference_too_long' })
+    expect(approve).not.toHaveBeenCalled()
+  })
+  it('keeps the first paper own page_too_long reason even when a large Hindi second paper is added', async () => {
+    const main = longPageDoc(1, 130_000)
+    const reference = docOf(pagesOf('क'.repeat(30_000), 30_000))
+    const { t } = relayLike()
+    const approve = vi.fn(async () => true)
+    const out = await runReading({ ...base, task: 'review', doc: main, refDoc: reference }, { transport: t, approve })
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', longPage: 1 })
+    expect(approve).not.toHaveBeenCalled()
   })
 })

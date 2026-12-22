@@ -113,9 +113,16 @@ const keepPending = (store: ReadingPendingStore, entry: PendingReading): void =>
 const dropPending = (store: ReadingPendingStore, docId: string, task: 'summary' | 'review', signature: string): void => {
   store.pending.delete(pendingKey(docId, task, signature))
 }
-// True when this document still has kept parts under any task or signature (a stopped reading can Go on).
-export const hasPendingForDoc = (store: ReadingPendingStore, docId: string): boolean => {
-  for (const entry of store.pending.values()) if (entry.docId === docId) return true
+// True when this document still has kept parts matching the given task and signature; with neither given it keeps
+// the old check under any task or signature, so callers that pass docId alone (useReading) still work.
+export const hasPendingForDoc = (store: ReadingPendingStore, docId: string,
+  task?: 'summary' | 'review', signature?: string): boolean => {
+  for (const entry of store.pending.values()) {
+    if (entry.docId !== docId) continue
+    if (task !== undefined && entry.task !== task) continue
+    if (signature !== undefined && entry.signature !== signature) continue
+    return true
+  }
   return false
 }
 // Direct callers without a store keep their parts only for the lifetime of the mask map they were masked with.
@@ -264,15 +271,27 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   //    with the reason, before any approval is asked for and before anything is sent.
   const plan = planParts(pages, READING_PART_MAX_CHARS - referenceChars, READING_PART_MAX_BYTES - referenceBytes)
   if (!plan.ok) {
-    // L10/L5: when the second paper alone uses most of the byte budget, the first paper is refused for want of room
-    // the second paper took. The advocate is told about the second paper (existing code reference_too_long), not a
-    // page or part limit the first paper does not really have.
-    if (refOriginal !== null && referenceBytes > READING_PART_MAX_BYTES / 2) {
+    // With a second paper, plan the first paper again on its own: reference_too_long is returned only when that plan
+    // succeeds, so a plain English second paper that halves the character budget is named, and a first paper that is
+    // too long by itself keeps its own reason (never blamed on a large second paper).
+    const ownPlan = refOriginal === null && referenceChars === 0 && referenceBytes === 0
+      ? plan : planParts(pages, READING_PART_MAX_CHARS, READING_PART_MAX_BYTES)
+    if (refOriginal !== null && ownPlan.ok) {
       return { ok: false, stage: 'too_long', code: 'reference_too_long' }
     }
-    // M2: carry the number of pages that fit so the notice can tell the advocate; the stage stays too_long.
-    const tooLong = { ok: false as const, stage: 'too_long' as const, code: plan.reason, fitsPages: plan.fitsPages }
-    return tooLong
+    const reason = ownPlan.ok ? plan : ownPlan
+    if (!reason.ok) {
+      // M2: too_many_parts carries the pages that fit; page_too_long carries the real number of the long page, since
+      // the pages before it are not the answer the advocate needs. The stage stays too_long.
+      const tooLong = reason.reason === 'page_too_long'
+        ? { ok: false as const, stage: 'too_long' as const, code: 'page_too_long' as const,
+            longPage: reason.longPage }
+        : { ok: false as const, stage: 'too_long' as const, code: 'too_many_parts' as const,
+            fitsPages: reason.fitsPages }
+      return tooLong
+    }
+    const fallback = { ok: false as const, stage: 'too_long' as const, code: plan.reason, fitsPages: plan.fitsPages }
+    return fallback
   }
 
   const parts = plan.parts

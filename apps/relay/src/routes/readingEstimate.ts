@@ -76,6 +76,7 @@ function plannedOf(raw: Record<string, unknown>): PlannedParts | null {
   const bytes = raw['totalBytes']
   if (!isWholePositive(count) || !isWholePositive(bytes)) return null
   if (count > READING_MAX_PARTS || bytes > MAX_PLANNED_BYTES) return null
+  if (Math.ceil(bytes / count) > READING_PART_MAX_BYTES) return null
   return { plannedParts: count, totalBytes: bytes }
 }
 

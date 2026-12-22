@@ -258,8 +258,8 @@ describe('runReading, hard cases', () => {
     const { t, sent } = scripted(ok(empty))
     const approve = vi.fn(async () => true)
     const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve })
-    // M2: the number of pages that fit travels with the refusal.
-    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', fitsPages: 0 })
+    // M2: page_too_long names the real long page (page 1), not a count of pages before it.
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', longPage: 1 })
     expect(sent).toHaveLength(0)
   })
 

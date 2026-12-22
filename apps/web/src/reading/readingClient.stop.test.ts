@@ -7,7 +7,7 @@ import type { ReadDocument, ReadPage } from '@arzi/core/reading/contract'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { ReadingTransport } from '../contractReading'
 import { maskDocument, planParts } from '@arzi/core/reading/docMask'
-import { createReadingPendingStore, runReading } from './readingClient'
+import { createReadingPendingStore, hasPendingForDoc, runReading } from './readingClient'
 
 const NAME = 'Harbans Tolwalkar'
 const DOC_ID = '0b6f8c2e-5d1a-4c3b-9e7f-1a2b3c4d5e61'
@@ -392,5 +392,30 @@ describe('runReading keeps summary and review parts of one document apart', () =
     const joins = second.sent.filter((b) => b.task === 'reading_join')
     expect(joins).toHaveLength(1)
     expect(joins[0]?.partResults).toHaveLength(7)
+  })
+})
+
+
+// Fix round 2: hasPendingForDoc matches the task and signature when given, and keeps the doc-only check for callers
+// in useReading.ts that pass no task or signature. Invented text only.
+describe('hasPendingForDoc matches the asked task and signature', () => {
+  it('tells a summary from a review of the same document, and matches a given signature', async () => {
+    const doc = docOf(2) // two 65,000 character pages: two parts
+    const store = createReadingPendingStore()
+    const two = scripted((b, index) => index === 1
+      ? { ok: false as const, status: 502, code: 'upstream_error', message: 'failed' }
+      : { ok: true as const, body: reply(b, pointFor(index + 1)) })
+    const out = await runReading({ ...base(), doc }, { transport: two.t, approve: async () => true, pending: store })
+    expect(out).toMatchObject({ ok: false, stage: 'refused' })
+    expect(store.pending.size).toBe(1)
+    const entry = [...store.pending.values()][0]
+    expect(entry).toBeDefined()
+    if (entry === undefined) return
+    expect(entry.task).toBe('summary')
+    expect(hasPendingForDoc(store, DOC_ID)).toBe(true)
+    expect(hasPendingForDoc(store, DOC_ID, 'summary')).toBe(true)
+    expect(hasPendingForDoc(store, DOC_ID, 'review')).toBe(false)
+    expect(hasPendingForDoc(store, DOC_ID, 'summary', entry.signature)).toBe(true)
+    expect(hasPendingForDoc(store, DOC_ID, 'summary', 'other-signature')).toBe(false)
   })
 })

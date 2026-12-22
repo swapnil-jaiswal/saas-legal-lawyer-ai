@@ -45,7 +45,7 @@ describe('planParts', () => {
     expect(r).toEqual({ ok: true, parts: [[page(1, 10)], [page(2, 10), page(3, 5)]] })
   })
   it('refuses a single page longer than a part', () => {
-    expect(planParts([page(1, 30)], 20)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0 })
+    expect(planParts([page(1, 30)], 20)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0, longPage: 1 })
   })
   it('refuses more than 8 parts and says how many pages would fit', () => {
     const pages = Array.from({ length: 10 }, (_, i) => page(i + 1, 10))

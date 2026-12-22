@@ -9,7 +9,7 @@ import type { MaskMap } from '../masking'
 import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
 import { utf8Bytes } from '../reserve'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES } from './contract'
-import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn, PlanPartsFn } from './contract'
+import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn } from './contract'
 
 // The one token shape unmask() and findUnmasked() read. A new token is numbered past every one already in the map, so
 // it can never stand for a party or for a hidden word of the matter.
@@ -370,13 +370,19 @@ const firstTooLong = (sizes: readonly PageSize[], charLimit: number, byteLimit: 
   return -1
 }
 
+type PlanPartsOutcome = { ok: true; parts: MaskedPage[][] }
+  | { ok: false; reason: 'page_too_long'; fitsPages: number; longPage: number }
+  | { ok: false; reason: 'too_many_parts'; fitsPages: number }
+
 /**
  * Parts of at most maxChars characters and maxBytes UTF-8 bytes of page text, in page order, never splitting a page
  * (so never a character or a surrogate pair). The caps count the page text only, so the rest of a request's body is
  * no part of them. A part is never empty, and at most READING_MAX_PARTS parts are made: the refusal says how many
- * leading pages did fit, which is what the advocate is told would fit.
+ * leading pages did fit, which is what the advocate is told would fit. For page_too_long it also names the real
+ * number of the first page that is too long (longPage), because fitsPages only counts the pages before it.
  */
-export const planParts: PlanPartsFn = (pages, maxChars, maxBytes = READING_PART_MAX_BYTES) => {
+export const planParts = (pages: readonly MaskedPage[], maxChars: number,
+  maxBytes: number = READING_PART_MAX_BYTES): PlanPartsOutcome => {
   const charLimit = Number.isFinite(maxChars) ? Math.max(0, Math.floor(maxChars)) : 0
   const byteLimit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0
   const sizes = pages.map((page): PageSize => {
@@ -410,7 +416,10 @@ export const planParts: PlanPartsFn = (pages, maxChars, maxBytes = READING_PART_
     placed += 1
   }
   if (!full && current.length > 0) parts.push(current)
-  if (tooLong !== -1) return { ok: false, reason: 'page_too_long', fitsPages: placed }
+  if (tooLong !== -1) {
+    const longPage = pages[tooLong]?.ref.n ?? tooLong + 1
+    return { ok: false, reason: 'page_too_long', fitsPages: placed, longPage }
+  }
   if (full) return { ok: false, reason: 'too_many_parts', fitsPages: placed }
   return { ok: true, parts }
 }

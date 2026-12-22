@@ -404,6 +404,8 @@ describe('POST /v1/reading/estimate: M3 planned parts and total bytes', () => {
     { plannedParts: 9, totalBytes: 100 },
     { plannedParts: 1, totalBytes: -5 },
     { plannedParts: 1, totalBytes: 2_000_000 },
+    { plannedParts: 2, totalBytes: 300_001 },
+    { plannedParts: 3, totalBytes: 450_001 },
     { plannedParts: 1.5, totalBytes: 100 },
     { plannedParts: 2, totalBytes: 100.5 },
     { plannedParts: '2', totalBytes: 100 },
@@ -414,5 +416,16 @@ describe('POST /v1/reading/estimate: M3 planned parts and total bytes', () => {
     const r = await s.call({ pages: 51, purpose: 'summary', ...bogus })
     expect(r.status).toBe(200)
     expect(r.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
+  })
+
+  it('ignores planned fields whose per-part bytes exceed READING_PART_MAX_BYTES, and accepts exactly the cap', async () => {
+    const s = setup()
+    s.seedPeriod(0, 0)
+    const over = await s.call({ pages: 51, purpose: 'summary', plannedParts: 2, totalBytes: 300_001 })
+    expect(over.status).toBe(200)
+    expect(over.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
+    const onCap = await s.call({ pages: 51, purpose: 'summary', plannedParts: 2, totalBytes: 300_000 })
+    expect(onCap.status).toBe(200)
+    expect(onCap.json?.aboutMicroUsd).toBe(expectedPlanned(2, 300_000, 100_000))
   })
 })
