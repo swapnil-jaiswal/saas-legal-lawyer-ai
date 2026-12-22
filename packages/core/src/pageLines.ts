@@ -18,14 +18,14 @@ const RUNNING_TITLE_WORDS = 8
 
 /** True when a whole line is a page number, a page word with its number or a continuation line. */
 export const isPageNumberLine = (line: string): boolean => {
-  const trimmed = line.trim()
+  const trimmed = line.trim().replace(/\s+/gu, ' ')
   if (trimmed === '' || trimmed.length > PAGE_LINE_MAX) return false
   return PAGE_NUMBER_LINE.test(trimmed) || CONTD_LINE.test(trimmed)
 }
 
 /** True when a whole line is a short running title set in capitals. */
 export const isRunningTitle = (line: string): boolean => {
-  const trimmed = line.trim()
+  const trimmed = line.trim().replace(/\s+/gu, ' ')
   if (trimmed === '' || trimmed.length > PAGE_LINE_MAX) return false
   // A script with no capitals (Devanagari) gives no such sign, and a mask token or a Latin abbreviation inside a Hindi
   // line is no running title: the capitals rule reads cased letters only.

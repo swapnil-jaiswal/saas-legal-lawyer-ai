@@ -7,6 +7,7 @@
 // refuses.
 import type { MaskMap } from '../masking'
 import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
+import { isPageNumberLine, isRunningTitle } from '../pageLines'
 import { utf8Bytes } from '../reserve'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES } from './contract'
 import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn } from './contract'
@@ -170,33 +171,99 @@ const bodyWindow = (text: string): { start: number; end: number } => {
   return { start, end }
 }
 
+// A second window, beside the first: the shared page-line rule, with any line holding a word of a registered name
+// kept out of the furniture. It is read only when the first window hides nothing at a seam, and it may stop earlier
+// than the first window at a line that holds a name word: whatever it does not hide is left to the seam guard.
+// Every word of every name in the register, in the form the seam compares.
+const nameWordSet = (map: MaskMap): ReadonlySet<string> => {
+  const words = new Set<string>()
+  for (const entry of map.entries) {
+    for (const word of nameWords(entry.original)) {
+      for (const part of word.match(/[\p{L}\p{M}]+/gu) ?? []) words.add(compareForm(part))
+    }
+  }
+  return words
+}
+// A line holds a word of a registered name: compare after stripping punctuation and [[...]] mask tokens.
+const holdsNameWord = (line: string, names: ReadonlySet<string>): boolean => {
+  if (names.size === 0) return false
+  const plain = line.replace(/\[\[[^\]]*\]\]/gu, ' ')
+  for (const match of plain.matchAll(/[\p{L}\p{M}]+/gu)) {
+    if (names.has(compareForm(match[0]))) return true
+  }
+  return false
+}
+const isFurniture2 = (line: string, names: ReadonlySet<string>): boolean => {
+  const trimmed = line.trim()
+  // A blank line draws nothing, a line without a letter names no party.
+  if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true
+  if (holdsNameWord(trimmed, names)) return false
+  return isPageNumberLine(trimmed) || isRunningTitle(trimmed)
+}
+
+/** Where the body of a page begins and ends under the second window. */
+const bodyWindow2 = (text: string, names: ReadonlySet<string>): { start: number; end: number } => {
+  let start = 0
+  let end = text.length
+  for (let n = 0; n < FURNITURE_LINES && start < end; n += 1) {
+    const at = text.indexOf('\n', start)
+    if (at === -1 || at >= end) break
+    if (!isFurniture2(text.slice(start, at), names)) break
+    start = at + 1
+  }
+  for (let n = 0; n < FURNITURE_LINES && end > start; n += 1) {
+    const at = text.lastIndexOf('\n', end - 1)
+    if (at < start) {
+      if (isFurniture2(text.slice(start, end), names)) end = start
+      break
+    }
+    if (!isFurniture2(text.slice(at + 1, end), names)) break
+    end = at
+  }
+  return { start, end }
+}
+
 /**
  * Hides both halves of a name cut by the end of one page with the party's own token. Both halves are replaced, so the
  * model reads one token on the page that ends and one on the page that begins, never a piece of the name. False when no
  * cut of any name meets this seam, which leaves the seam to the guard below.
  */
-const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], map: MaskMap): boolean => {
-  const left = bodyWindow(a.text)
-  const right = bodyWindow(b.text)
-  const endText = a.text.slice(0, left.end)
-  const startText = b.text.slice(right.start)
-  for (const split of splits) {
-    const tail = split.tail.exec(endText)
-    if (tail === null) continue
-    const head = split.head.exec(startText)
-    if (head === null) continue
-    const at = tail.index ?? 0
-    const before = endText.slice(Math.max(0, at - 80), at)
-    const after = startText.slice(head[0].length, head[0].length + 80)
-    const chosen = maskWithContext(split.original, map, before, after)
-    const token = TOKEN.test(chosen) ? chosen : split.token
-    a.text = `${a.text.slice(0, left.end - tail[0].length)}${token}${a.text.slice(left.end)}`
-    // The dozen characters allowed before the second half are kept: a paragraph number or a bracket is no part of it.
-    const lead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
-    b.text = `${b.text.slice(0, right.start + lead)}${token}${b.text.slice(right.start + head[0].length)}`
-    return true
+const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], map: MaskMap,
+  names: ReadonlySet<string>): boolean => {
+  const attempt = (left: { start: number; end: number }, right: { start: number; end: number }): boolean => {
+    const endText = a.text.slice(0, left.end)
+    const startText = b.text.slice(right.start)
+    for (const split of splits) {
+      const tail = split.tail.exec(endText)
+      if (tail === null) continue
+      const head = split.head.exec(startText)
+      if (head === null) continue
+      // A seam is hidden only when this cut covers every other name cut that fits the same seam: two names that
+      // overlap without one holding the other are left to the seam guard, which refuses the request.
+      if (splits.some((other) => {
+        if (other === split) return false
+        const otherTail = other.tail.exec(endText)
+        if (otherTail === null) return false
+        const otherHead = other.head.exec(startText)
+        if (otherHead === null) return false
+        return otherTail[0].length > tail[0].length || otherHead[0].length > head[0].length
+      })) return false
+      const at = tail.index ?? 0
+      const before = endText.slice(Math.max(0, at - 80), at)
+      const after = startText.slice(head[0].length, head[0].length + 80)
+      const chosen = maskWithContext(split.original, map, before, after)
+      const token = TOKEN.test(chosen) ? chosen : split.token
+      a.text = `${a.text.slice(0, left.end - tail[0].length)}${token}${a.text.slice(left.end)}`
+      // The dozen characters allowed before the second half are kept: a paragraph number or a bracket is no part of it.
+      const lead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
+      b.text = `${b.text.slice(0, right.start + lead)}${token}${b.text.slice(right.start + head[0].length)}`
+      return true
+    }
+    return false
   }
-  return false
+  // The first window first, as before; the second window only when the first hides nothing here.
+  return attempt(bodyWindow(a.text), bodyWindow(b.text))
+    || attempt(bodyWindow2(a.text, names), bodyWindow2(b.text, names))
 }
 
 // The window of a page the seam guard reads: enough to hold the end of one page's body and the start of the next.
@@ -213,7 +280,7 @@ const SEAM_CUT_GAP = '[^\\S\\n]*(?:[-\\u00ad][^\\S\\n]*)?\\n[^\\S\\n]*'
  * masker hides what it can; this is the guard that decides whether the rest may go, and it is deliberately looser than
  * the masker, exactly as findUnmasked is inside a page.
  */
-const seamsRead = (pages: readonly MaskedPage[], map: MaskMap): string[] => {
+const seamsRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySet<string>): string[] => {
   const found: string[] = []
   const seen = new Set<string>()
   const watches: { original: string; regex: RegExp }[] = []
@@ -244,22 +311,29 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap): string[] => {
     })
   }
   if (watches.length === 0) return []
-  for (let at = 0; at < pages.length; at += 1) {
-    // The next page that has text: a blank page between the halves changes nothing.
-    const next = pages.slice(at + 1).find((page) => textOf(page) !== '')
-    if (next === undefined) break
-    const left = bodyWindow(textOf(pages[at]))
-    if (left.end <= left.start) continue
-    const right = bodyWindow(textOf(next))
-    const before = textOf(pages[at]).slice(Math.max(left.start, left.end - SEAM_WINDOW), left.end)
-    const after = textOf(next).slice(right.start, right.start + SEAM_WINDOW)
-    const joined = `${before}\n${after}`
-    for (const watch of watches) {
-      if (found.includes(watch.original)) continue
-      // The name must run from one page into the other: a name inside one page was the guard's business already.
-      const straddles = [...joined.matchAll(new RegExp(watch.regex.source, 'giu'))]
-        .some((match) => (match.index ?? 0) < before.length && (match.index ?? 0) + match[0].length > before.length + 1)
-      if (straddles) found.push(watch.original)
+  // Read the seams through both windows and report what either finds.
+  const windows: ((text: string) => { start: number; end: number })[] = [
+    (text) => bodyWindow(text),
+    (text) => bodyWindow2(text, names),
+  ]
+  for (const window of windows) {
+    for (let at = 0; at < pages.length; at += 1) {
+      // The next page that has text: a blank page between the halves changes nothing.
+      const next = pages.slice(at + 1).find((page) => textOf(page) !== '')
+      if (next === undefined) break
+      const left = window(textOf(pages[at]))
+      if (left.end <= left.start) continue
+      const right = window(textOf(next))
+      const before = textOf(pages[at]).slice(Math.max(left.start, left.end - SEAM_WINDOW), left.end)
+      const after = textOf(next).slice(right.start, right.start + SEAM_WINDOW)
+      const joined = `${before}\n${after}`
+      for (const watch of watches) {
+        if (found.includes(watch.original)) continue
+        // The name must run from one page into the other: a name inside one page was the guard's business already.
+        const straddles = [...joined.matchAll(new RegExp(watch.regex.source, 'giu'))]
+          .some((match) => (match.index ?? 0) < before.length && (match.index ?? 0) + match[0].length > before.length + 1)
+        if (straddles) found.push(watch.original)
+      }
     }
   }
   return found
@@ -306,7 +380,10 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   const readable = doc.pages.filter((page) => page.status === 'read')
   const texts = readable.map((page) => textOf(page))
   const full = withSpellings(documentMap(map, docHidden), texts)
-  const splits = seamSplits(full)
+  // The longest name first, so a name that begins or ends a longer one never takes the longer one's seam.
+  const splits = seamSplits(full).map((split, order) => ({ split, order, words: nameWords(split.original).length }))
+    .sort((x, y) => y.words - x.words || x.order - y.order).map((item) => item.split)
+  const names = nameWordSet(full)
   const CONTEXT = 80
   const tailOf = (text: string): string => {
     const body = bodyWindow(text)
@@ -350,9 +427,9 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
       if (textOf(pages[at]) === '') continue
       const next = pages.slice(at + 1).find((page) => textOf(page) !== '')
       if (next === undefined) break
-      hideSeam(pages[at] as MaskedPage, next, splits, full)
+      hideSeam(pages[at] as MaskedPage, next, splits, full, names)
     }
-    for (const hit of seamsRead(pages, full)) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
+    for (const hit of seamsRead(pages, full, names)) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
   }
   return { pages, map: full, unmaskedHits }
 }
