@@ -68,6 +68,15 @@ const withCaseError = (
   return { ...view.caseErrors, [id]: { ...current, [slot]: value } };
 };
 
+// One version for each account's case: a save bumps it and a read ignores an answer older than the version it began at.
+const caseVersionKey = (accountKey: string, id: string): string => JSON.stringify([accountKey, id]);
+const caseVersionOf = (versions: Map<string, number>, accountKey: string, id: string): number =>
+  versions.get(caseVersionKey(accountKey, id)) ?? 0;
+const bumpCaseVersion = (versions: Map<string, number>, accountKey: string, id: string): void => {
+  const key = caseVersionKey(accountKey, id);
+  versions.set(key, (versions.get(key) ?? 0) + 1);
+};
+
 interface SeenStamp {
   value: string;
   at: string;
@@ -203,6 +212,9 @@ export const useCaseRegister = (input: {
 
   const sessionRef = useRef<Session | null>(null);
   const sessionSeq = useRef(0);
+  const sessionWaiters = useRef<Array<{ key: string; expectedId: number; resolve: (session: Session | null) => void }>>([]);
+  const mountedRef = useRef(true);
+  const caseVersions = useRef(new Map<string, number>());
   const [view, setView] = useState<ViewState | null>(null);
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [openSeq, setOpenSeq] = useState(0);
@@ -229,11 +241,33 @@ export const useCaseRegister = (input: {
     };
   }, []);
 
+  // Wakes a callback that asked for the session of an account before its effect created one. Only the session
+  // the callback's own visit is about to create answers it; any other answer is null.
+  const settleWaiters = useCallback((created: Session | null): void => {
+    const waiters = sessionWaiters.current;
+    if (waiters.length === 0) return;
+    sessionWaiters.current = [];
+    for (const waiter of waiters) {
+      waiter.resolve(
+        created !== null && created.key === waiter.key && created.id === waiter.expectedId ? created : null,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      settleWaiters(null);
+    };
+  }, [settleWaiters]);
+
   // Opens the store once for the account, and closes it on unmount or an account change. The session flag makes
   // every pending step of an old account unable to touch the state or the store of the new one.
   useEffect(() => {
     if (deps === undefined || accountKey === null) {
       sessionRef.current = null;
+      settleWaiters(null);
       setView(null);
       return;
     }
@@ -243,6 +277,7 @@ export const useCaseRegister = (input: {
     sessionSeq.current += 1;
     const session: Session = { id: sessionSeq.current, key: accountKey, store: null, alive: true, open };
     sessionRef.current = session;
+    settleWaiters(session);
     setView(viewFor(accountKey, caseIdRef.current));
     const endOpen = track(session);
     void (async () => {
@@ -271,6 +306,15 @@ export const useCaseRegister = (input: {
       alive = false;
       session.alive = false;
       settle(null);
+      // A waiter for the session the next effect of this commit is about to create is kept for it; every other
+      // waiter, including one from an earlier visit, is answered null.
+      const nextId = session.id + 1;
+      const kept: typeof sessionWaiters.current = [];
+      for (const waiter of sessionWaiters.current) {
+        if (waiter.expectedId === nextId) kept.push(waiter);
+        else waiter.resolve(null);
+      }
+      sessionWaiters.current = kept;
       if (session.store !== null) {
         session.store.close();
         session.store = null;
@@ -283,7 +327,7 @@ export const useCaseRegister = (input: {
         return next;
       });
     };
-  }, [deps, accountKey, errorText, track]);
+  }, [deps, accountKey, errorText, settleWaiters, track]);
 
   // Reads the open case's record from the ready store, again when the case changes or a sync has merged data.
   useEffect(() => {
@@ -299,11 +343,13 @@ export const useCaseRegister = (input: {
     let alive = true;
     const store = session.store;
     const end = track(session);
+    const version = caseVersionOf(caseVersions.current, session.key, caseId);
     void (async () => {
       try {
         const stored = await store.get(caseId);
         if (!alive || sessionRef.current !== session || !session.alive) return;
         if (caseIdRef.current !== caseId) return;
+        if (caseVersionOf(caseVersions.current, session.key, caseId) !== version) return;
         setView((prev) => {
           const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
           return {
@@ -316,6 +362,7 @@ export const useCaseRegister = (input: {
       } catch {
         if (!alive || sessionRef.current !== session || !session.alive) return;
         if (caseIdRef.current !== caseId) return;
+        if (caseVersionOf(caseVersions.current, session.key, caseId) !== version) return;
         setView((prev) => {
           const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
           return {
@@ -475,13 +522,39 @@ export const useCaseRegister = (input: {
     }
   }, [deps, accountKey, caseId, drafts]);
 
+  const renderedSession = sessionRef.current;
+  const renderedReady = renderedSession !== null && renderedSession.alive && renderedSession.key === accountKey
+    ? renderedSession
+    : null;
+  const renderedSeq = sessionSeq.current;
   const change = useCallback(async (next: (record: CaseRecord) => CaseRecord): Promise<boolean> => {
-    if (deps === undefined) return false;
-    const session = sessionRef.current;
-    // A callback kept from the account that was open before a switch writes nothing anywhere.
-    if (session === null || !session.alive || session.key !== accountKey) return false;
+    if (deps === undefined || accountKey === null) return false;
     const id = caseId;
     if (id === null) return false;
+    let session = renderedReady;
+    if (session === null) {
+      // A callback from a render before the session effect ran: use the session this account has now, or
+      // wait for the one its effect is about to create.
+      const live = sessionRef.current;
+      if (live !== null && live.alive && live.key === accountKey && live.id === renderedSeq + 1) {
+        session = live;
+      } else {
+        if (!mountedRef.current || accountKeyRef.current !== accountKey || depsRef.current === undefined) return false;
+        // A newer session already exists: the visit that kept this callback is over, so it must not wait.
+        if (sessionSeq.current !== renderedSeq) return false;
+        const created = await new Promise<Session | null>((resolve) => {
+          sessionWaiters.current.push({ key: accountKey, expectedId: renderedSeq + 1, resolve });
+        });
+        if (created === null || !created.alive || created.key !== accountKey) return false;
+        if (created.id !== renderedSeq + 1) return false;
+        session = created;
+      }
+    }
+    // A callback kept from the account or case that was open before a switch writes nothing anywhere.
+    if (!session.alive || session.key !== accountKey) return false;
+    if (sessionRef.current !== session) return false;
+    if (caseIdRef.current !== id) return false;
+    if (accountKeyRef.current !== session.key) return false;
     const current = (): boolean =>
       session.alive && sessionRef.current === session && accountKeyRef.current === session.key;
     const end = track(session);
@@ -490,6 +563,8 @@ export const useCaseRegister = (input: {
       if (store === null) {
         const opened = await session.open;
         if (opened === null || !current()) return false;
+        // The case that was open when the change began must still be the open case after the store opened.
+        if (caseIdRef.current !== id || accountKeyRef.current !== session.key) return false;
         store = opened;
       }
       let wrote = false;
@@ -516,20 +591,27 @@ export const useCaseRegister = (input: {
         return false;
       }
       if (!wrote || stored === null || stored === undefined) return false;
-      if (current()) {
+      bumpCaseVersion(caseVersions.current, session.key, id);
+      const reopened = sessionRef.current;
+      const target = current()
+        ? session
+        : reopened !== null && reopened.alive && reopened.key === session.key
+          ? reopened
+          : null;
+      if (target !== null) {
         setView((prev) => {
-          const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseIdRef.current);
+          const base = prev !== null && prev.accountKey === target.key ? prev : viewFor(target.key, caseIdRef.current);
           const caseErrors = withCaseError(base, id, 'save', null);
           if (caseIdRef.current !== id) return { ...base, caseErrors };
           return { ...base, caseId: id, record: stored as CaseRecord, caseErrors };
         });
-        startRun(session);
+        startRun(target);
       }
       return true;
     } finally {
       end();
     }
-  }, [deps, accountKey, caseId, errorText, track, startRun]);
+  }, [deps, accountKey, caseId, renderedReady, renderedSeq, errorText, track, startRun]);
 
   const reload = useCallback((): void => { setRefreshSeq((value) => value + 1); }, []);
 
