@@ -89,6 +89,8 @@ const possibleStyles = {
 export interface SendPreviewProps extends HideNamePartProps {
   /** The masked body, as it will be sent. */
   json: string;
+  /** The workspace's document type, shown in the body's summary as a label only; never sent. */
+  docType?: string;
   /** The register's map, hidden words included, for the number warnings; absent reads as an empty map. */
   maskMap?: MaskMap;
   /** The matter changed after the body was built: it must be made again. */
@@ -115,7 +117,7 @@ export interface SendPreviewProps extends HideNamePartProps {
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
-  onCancel, onRefresh, visibleParts, parties, onHidePart, suggestedNotInRegister = [], onAddName,
+  onCancel, onRefresh, visibleParts, parties, docType, onHidePart, suggestedNotInRegister = [], onAddName,
   possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
@@ -250,7 +252,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {kanoonPassage ? <IkCreditMark /> : null}
       {/* Decision 6.10: the same masked body in readable form; the exact text stays behind its own fold. */}
       <div style={{ marginBottom: 16, minWidth: 0, maxWidth: '100%' }}>
-        <SentContent json={json} parties={parties} />
+        <SentContent json={json} parties={parties} docType={docType} />
       </div>
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>

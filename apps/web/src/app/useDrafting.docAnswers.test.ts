@@ -44,6 +44,17 @@ describe('document-type answers in the drafting request', () => {
     expect(build(matter({ docAnswers: { deceased_party: '   ' } })).matter.answers).toEqual([]);
   });
 
+  it('keeps the English question labels and Yes/No in the request for a Hindi draft, byte for byte', () => {
+    const req = build(matter({
+      draftLanguage: 'hi',
+      docAnswers: { setting_aside_abatement: true, deceased_party: '  Ramesh Kumar  ' },
+    }));
+    expect(req.language).toBe('hi');
+    expect(JSON.stringify(req.matter.answers)).toBe(
+      '[{"question":"Which party has died?","answer":"Ramesh Kumar"},'
+      + '{"question":"Is setting aside of abatement also sought?","answer":"Yes"}]');
+  });
+
   it('sends the notice sender label prefilled as Sender, the typed label, and omits it when cleared', () => {
     const notice = (answers: Record<string, string> | undefined) => buildDocRequest({ matter: matter({
       docTypeId: 'notice_tpa_106', docAnswers: answers,

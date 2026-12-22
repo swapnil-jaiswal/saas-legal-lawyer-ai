@@ -2997,6 +2997,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {drafting.preview !== null ? (
             <SendPreview
               json={drafting.preview.json}
+              docType={docType}
               outOfDate={drafting.previewOutOfDate}
               busy={drafting.busy !== null || drafting.extracting}
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
