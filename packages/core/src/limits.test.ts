@@ -269,6 +269,15 @@ describe('period views, history, allowance, act answers', () => {
     expect(parseAdminSpendResponse({
       ...old, periods: [{ ...entry, draftsPer25: { tooEarly: true, drafts: 0, value: 'x' } }],
     })).toBeNull()
+    // draftsPer25.value is a count rounded to one decimal: keep decimals, refuse negatives and unsafe numbers.
+    const withValue = (value: number) => ({
+      ...old, periods: [{ ...entry, draftsPer25: { tooEarly: false, drafts: 2, value } }],
+    })
+    expect(parseAdminSpendResponse(withValue(1.5))).toEqual(withValue(1.5))
+    expect(parseAdminSpendResponse(withValue(Number.MAX_SAFE_INTEGER))).toEqual(withValue(Number.MAX_SAFE_INTEGER))
+    expect(parseAdminSpendResponse(withValue(2 ** 60))).toBeNull()
+    expect(parseAdminSpendResponse(withValue(Number.MAX_SAFE_INTEGER + 2))).toBeNull()
+    expect(parseAdminSpendResponse(withValue(-0.1))).toBeNull()
     expect(parseAdminSpendResponse({ ...old, month: 1 })).toBeNull()
     const { month: _month, ...noMonth } = old
     expect(parseAdminSpendResponse(noMonth)).toBeNull()
