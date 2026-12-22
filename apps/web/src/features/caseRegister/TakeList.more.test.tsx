@@ -32,18 +32,18 @@ const base = { t, rows, value: noTakes, lastSyncedAt: null, heldOrder: null, not
 
 it('shows a tick on the version it was made on and unticks it on a second press', () => {
   const onChange = vi.fn();
-  const { rerender } = render(<TakeList {...base} value={oneTick} onChange={onChange} onAddAndTake={() => {}} />);
+  const { rerender } = render(<TakeList {...base} value={oneTick} onChange={onChange} onAddAndTake={() => Promise.resolve(true)} />);
   expect((screen.getAllByRole('checkbox')[0] as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getAllByRole('checkbox')[0]!);
   expect(onChange).toHaveBeenLastCalledWith([]);
-  rerender(<TakeList {...base} value={staleTick} onChange={onChange} onAddAndTake={() => {}} changed={onlyE1Changed} />);
+  rerender(<TakeList {...base} value={staleTick} onChange={onChange} onAddAndTake={() => Promise.resolve(true)} changed={onlyE1Changed} />);
   expect((screen.getAllByRole('checkbox')[0] as HTMLInputElement).checked).toBe(false);
   fireEvent.click(screen.getAllByRole('checkbox')[0]!);
   expect(onChange).toHaveBeenLastCalledWith([{ entryId: 'e1', versionId: 'v1', as: 'fact' }]);
 });
 
 it('sends an offer of this paper once when it is pressed twice, and again only when the offers change', () => {
-  const onAddAndTake = vi.fn();
+  const onAddAndTake = vi.fn(() => Promise.resolve(true));
   const { rerender } = render(<TakeList {...base} notYet={offers} onChange={() => {}} onAddAndTake={onAddAndTake} />);
   const box = screen.getByRole('checkbox', { name: 'Notice was served.' });
   fireEvent.click(box);
@@ -55,7 +55,7 @@ it('sends an offer of this paper once when it is pressed twice, and again only w
 });
 
 it('says why a withdrawn, conflicted or unreadable entry cannot be taken, and offers no tick for it', () => {
-  render(<TakeList {...base} onChange={() => {}} onAddAndTake={() => {}} />);
+  render(<TakeList {...base} onChange={() => {}} onAddAndTake={() => Promise.resolve(true)} />);
   expect(screen.getByText('This entry was taken off the list.')).toBeVisible();
   expect(screen.getByText('Two devices changed this entry. Settle it first.')).toBeVisible();
   expect(screen.getByText('Cannot be read in full')).toBeVisible();
@@ -65,25 +65,25 @@ it('says why a withdrawn, conflicted or unreadable entry cannot be taken, and of
 
 it('shows the held order beside an order and sends the impugned choice as it is', () => {
   const onChange = vi.fn();
-  render(<TakeList {...base} heldOrder="Earlier order." onChange={onChange} onAddAndTake={() => {}} />);
+  render(<TakeList {...base} heldOrder="Earlier order." onChange={onChange} onAddAndTake={() => Promise.resolve(true)} />);
   expect(screen.getByText('This paper already has an order: Earlier order.')).toBeVisible();
   fireEvent.click(screen.getByRole('radio', { name: 'Use as the impugned order of this paper' }));
   expect(onChange).toHaveBeenCalledWith([{ entryId: 'e3', versionId: 'v3', as: 'impugned_order' }]);
 });
 
 it('shows no held order line when the paper holds no order', () => {
-  render(<TakeList {...base} onChange={() => {}} onAddAndTake={() => {}} />);
+  render(<TakeList {...base} onChange={() => {}} onAddAndTake={() => Promise.resolve(true)} />);
   expect(screen.queryByText(/This paper already has an order/)).toBeNull();
 });
 
 it('marks the date choice as checked when a date row was taken', () => {
-  render(<TakeList {...base} value={[{ entryId: 'e3', versionId: 'v3', as: 'date' }]} onChange={() => {}} onAddAndTake={() => {}} />);
+  render(<TakeList {...base} value={[{ entryId: 'e3', versionId: 'v3', as: 'date' }]} onChange={() => {}} onAddAndTake={() => Promise.resolve(true)} />);
   expect((screen.getByRole('radio', { name: 'Use as a row in the list of dates' }) as HTMLInputElement).checked).toBe(true);
   expect((screen.getByRole('radio', { name: 'Use as the impugned order of this paper' }) as HTMLInputElement).checked).toBe(false);
 });
 
 it('says the same things in Hindi through the catalogue', () => {
-  render(<TakeList {...base} t={hi} onChange={() => {}} onAddAndTake={() => {}} />);
+  render(<TakeList {...base} t={hi} onChange={() => {}} onAddAndTake={() => Promise.resolve(true)} />);
   expect(screen.getByRole('heading', { name: 'मुकदमे के रजिस्टर से' })).toBeVisible();
   expect(screen.getByText('यह प्रविष्टि सूची से हटाई गई है।')).toBeVisible();
 });

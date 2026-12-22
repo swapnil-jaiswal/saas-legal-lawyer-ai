@@ -1,6 +1,6 @@
 // C5b: "From the case register". Controlled: a tick goes out through onChange and nothing is stored here. A tick
 // counts only for the version it was made on, so a tick on words that have changed since shows as unticked.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { PaperOffer } from '@arzi/core/caseEntries';
 import type { Take, TakeRefusal, TakeRow } from '@arzi/core/caseTaking';
@@ -125,9 +125,34 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
 };
 
 export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, heldOrder, notYet, onChange, onAddAndTake, changed }) => {
-  // The offer just sent is disabled until the list of offers changes, so a double press adds it once.
-  const [sent, setSent] = useState<string | null>(null);
-  useEffect(() => { setSent(null); }, [notYet]);
+  // An offer being saved, or saved and still in the list, is disabled, and a press on it does nothing. This holds however
+  // slow the answer is, and each offer is held on its own, so a double press adds it once.
+  const [stored, setStored] = useState<ReadonlySet<string>>(new Set());
+  const [failed, setFailed] = useState(false);
+  const busy = useRef(new Set<string>());
+  // An answer that comes after the list has gone sets no state.
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    const offered = new Set(notYet.map(offerKey));
+    for (const key of busy.current) if (!offered.has(key)) busy.current.delete(key);
+    setStored((before) => new Set([...before].filter((key) => offered.has(key))));
+  }, [notYet]);
+
+  const add = (offer: PaperOffer): void => {
+    const key = offerKey(offer);
+    if (busy.current.has(key)) return;
+    busy.current.add(key);
+    setFailed(false);
+    const finish = (saved: boolean): void => {
+      // Not stored: the offer can be pressed again at once.
+      if (!saved) busy.current.delete(key);
+      if (!alive.current) return;
+      if (saved) setStored((before) => new Set(before).add(key));
+      else setFailed(true);
+    };
+    onAddAndTake(offer).then(finish, () => finish(false));
+  };
 
   return (
     <section className="take-list" aria-labelledby="take-list-heading">
@@ -151,18 +176,14 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
               return (
                 <li key={key} className="take-list__row">
                   <label className="take-list__tick">
-                    <input type="checkbox" checked={false} disabled={sent === key}
-                      onChange={() => {
-                        if (sent !== null) return;
-                        setSent(key);
-                        onAddAndTake(offer);
-                      }} />
+                    <input type="checkbox" checked={false} disabled={stored.has(key)} onChange={() => add(offer)} />
                     <span className="take-list__words">{offer.content.kind === 'date' ? offer.content.dateText : null}{offer.content.text}</span>
                   </label>
                 </li>
               );
             })}
           </ul>
+          {failed ? <p role="alert" className="take-list__refusal">{t('case_register.error.not_saved')}</p> : null}
         </section>
       )}
     </section>
