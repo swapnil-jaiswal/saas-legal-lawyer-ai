@@ -80,6 +80,94 @@ describe('putRegisterWords', () => {
   })
 })
 
+const guardOne = (text: string, ppl: ReturnType<typeof personOf>[]) =>
+  withCaseNames(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }), [text], ppl, stampOf().newId)
+
+describe('review round: Devanagari and short hidden words', () => {
+  it('hides a Devanagari word beside a danda and quotes (H1)', () => {
+    for (const passage of ['यह टंडाकर।', "यह 'टंडाकर' ने कहा।"]) {
+      const guarded = guardOne(passage, [personOf('p2', 'Mirel Tandakar')])
+      expect(guarded.added).toEqual(['Mirel Tandakar'])
+      const map = buildMaskMapFromParties(guarded.matter.parties)
+      expect(mask(passage, map)).not.toContain('टंडाकर')
+      expect(findUnmasked(mask(passage, map), map)).toEqual([])
+    }
+  })
+  it('hides nukta, plain and precomposed spellings (H2)', () => {
+    const plain = 'ज़ोरवन'
+    const withoutNukta = 'जोरवन'
+    const precomposed = '\u095B\u094B\u0930\u0935\u0928'
+    for (const word of [plain, withoutNukta, precomposed]) {
+      const passage = `${word} ने कहा।`
+      const guarded = guardOne(passage, [personOf('p1', 'Zorvan Quillfeather')])
+      expect(guarded.added).toEqual(['Zorvan Quillfeather'])
+      const map = buildMaskMapFromParties(guarded.matter.parties)
+      expect(mask(passage, map)).not.toContain(word)
+      expect(findUnmasked(mask(passage, map), map)).toEqual([])
+    }
+  })
+  it('hides the anusvara spelling of m and n before a consonant (H3)', () => {
+    const passage = 'कंभोर ने कहा।'
+    const guarded = guardOne(passage, [personOf('p1', 'Kambhor Toral')])
+    expect(guarded.added).toEqual(['Kambhor Toral'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask(passage, map)).not.toContain('कंभोर')
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+  })
+  it('sees a short word beside punctuation (H4)', () => {
+    for (const passage of ['Rao, the tenant signed the deed.', '(Rao) paid.']) {
+      const guarded = guardOne(passage, [personOf('p1', 'Suresh Rao')])
+      expect(guarded.added).toEqual(['Suresh Rao'])
+      const map = buildMaskMapFromParties(guarded.matter.parties)
+      expect(mask(passage, map)).not.toMatch(/Rao/)
+      expect(findUnmasked(mask(passage, map), map)).toEqual([])
+    }
+  })
+  it('calls hiddenAliasesFor when the person is already a hidden party of the paper (H5)', () => {
+    const parties = [{ id: 'ph', role: 'other_person' as const, order: 1, name: 'Suresh Rao', aliases: [], description: 'hidden', hidden: true as const }]
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+    const guarded = withCaseNames(matter, ['Rao signed the deed.'], [personOf('p1', 'Suresh Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('Rao signed the deed.', map)).not.toMatch(/Rao/)
+  })
+  it('adds a further alias in putRegisterWords for a hidden party already on the paper (H5)', () => {
+    const parties = [{ id: 'ph', role: 'other_person' as const, order: 1, name: 'Suresh Rao', aliases: [], description: 'hidden', hidden: true as const }]
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+    const result = putRegisterWords(matter, [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Rao signed the deed.') }), as: 'fact', replaces: null }],
+      [personOf('p1', 'Suresh Rao')], stampOf())
+    expect(result.hiddenAdded).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(result.matter.parties)
+    expect(findUnmasked(mask(result.matter.facts[0]?.text ?? '', map), map)).toEqual([])
+  })
+  it('hides a long name whose Devanagari spellings pass the 128 cap (M4)', () => {
+    const passage = 'चंद्रतंडाकर ने कहा।'
+    const guarded = guardOne(passage, [personOf('p1', 'Chandratandakar')])
+    expect(guarded.added).toEqual(['Chandratandakar'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask(passage, map)).not.toContain('चंद्रतंडाकर')
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+  })
+  it('keeps a visible party alias and surname out of hidden words (M5)', () => {
+    const parties = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Asha Verma', aliases: [], description: '' }]
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+    const one = withCaseNames(matter, ['Asha Verma signed the deed.'], [personOf('p1', 'Mirel Tandakar', ['Asha Verma'])], stampOf().newId)
+    const hiddenOne = one.matter.parties.filter((party) => party.hidden === true).flatMap((party) => party.aliases.map((alias) => alias.toLowerCase()))
+    expect(hiddenOne).not.toContain('asha verma')
+    const two = withCaseNames(matter, ['आशा वर्मा ने कहा।'], [personOf('p2', 'Suresh Verma')], stampOf().newId)
+    const hiddenTwo = two.matter.parties.filter((party) => party.hidden === true).flatMap((party) => party.aliases)
+    expect(hiddenTwo).not.toContain('वर्मा')
+    const map = buildMaskMapFromParties(two.matter.parties)
+    expect(mask('आशा वर्मा ने कहा।', map)).toContain('आशा वर्मा')
+  })
+  it.each(['Enterprises', 'Traders', 'Industries', 'Associates', 'Company', 'Limited', 'Private', 'Pvt', 'Ltd', 'LLP',
+    'State', 'Bank', 'India', 'एंटरप्राइजेज', 'ट्रेडर्स', 'इंडस्ट्रीज', 'एसोसिएट्स', 'कंपनी', 'लिमिटेड', 'प्राइवेट'])(
+    'never makes the business word %s a single-word alias (M6)', (word) => {
+      const guarded = guardOne(`${word} filed the reply.`, [personOf('p1', `Zorvan ${word}`)])
+      expect(guarded.added).toEqual([])
+    })
+})
+
 describe('withCaseNames', () => {
   it('adds a missing case name found in an outgoing text', () => {
     const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })

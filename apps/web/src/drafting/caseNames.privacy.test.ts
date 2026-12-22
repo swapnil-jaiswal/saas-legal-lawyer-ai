@@ -56,6 +56,22 @@ describe('names of a case', () => {
       expect(json).not.toMatch(NAMES);
       expect(findUnmasked(json, map)).toEqual([]);
     });
+  it('hides a short surname beside punctuation in a support-check passage (H4)', () => {
+    for (const passage of ['Rao, the tenant signed the deed.', '(Rao) paid.']) {
+      const guarded = guardRequest({ matter: empty(), people, build: support(passage), newId: stampOf('g').newId });
+      expect(guarded.added.length).toBeGreaterThan(0);
+      const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+      expect(json).not.toMatch(NAMES);
+    }
+  });
+  it('hides a Devanagari word beside a danda in a support-check passage (H1)', () => {
+    for (const passage of ['यह टंडाकर।', "यह 'टंडाकर' ने कहा।"]) {
+      const guarded = guardRequest({ matter: empty(), people, build: support(passage), newId: stampOf('g').newId });
+      expect(guarded.added.length).toBeGreaterThan(0);
+      const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+      expect(json).not.toMatch(NAMES);
+    }
+  });
   it('hides a Devanagari spelling of a hidden person in an authority title', () => {
     const authority = { authority: { id: 'au1', title: 'मिरेल टंडाकर v State', citation: 'Invented 2031' }, passages: [{ id: 'p1' }] };
     const matter = { ...empty(), authorities: [authority] } as unknown as MatterBodyV1;
