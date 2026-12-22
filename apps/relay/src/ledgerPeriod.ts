@@ -211,6 +211,7 @@ function readRecord(raw: unknown, key: string): StoredPeriodRecord {
     if (!Number.isSafeInteger(paperDrafts) || !Number.isSafeInteger(paperMoney)) sumsSafe = false
   }
   const missingDrafts = raw.drafts - paperDrafts
+  // The repair is applied on every read and written back only with the next write; the result is the same either way.
   if (sumsSafe && missingDrafts > 0 && raw.drafts === draftIds.length
     && new Set(draftIds).size === draftIds.length && raw.settledMicroUsd === paperMoney) {
     const other = papers.other

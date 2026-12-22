@@ -226,7 +226,7 @@ The chart is headed "Spent per day (India time)". Each bar is one India day, whi
 
 New in 1.17.0: the relay works out the largest call as a ceiling for one call of any configured use, not only drafting. It is a ceiling for one call, not the cost of a usual draft. The figure is not shown as a number in Spending. It is used only for the low-limit warning on the "Safety limits" form.
 
-The relay works the figure out from its prices, its input ceiling, the prompt output limits and the largest request it accepts. The figure is unknown when the prompt list or a prompt read fails, or when prices or model settings are missing. A single damaged prompt record is skipped. An unknown figure stops no work.
+The relay works the figure out from its prices, its input ceiling, the output limits and the largest request it accepts. Each configured use takes its own output limit from its model setting when that setting has one. A prompt's output limit is used only when the setting has none. The figure is unknown when the prompt list or a prompt read fails, or when prices or model settings are missing. A single damaged prompt record is skipped. An unknown figure stops no work.
 
 The relay keeps the prompt output limits for up to one minute. Press "Refresh" to read the figures again, but it reads the kept limits too. After a prompt's output limit changes, the figure can take a minute or a little longer to catch up, even if you press Refresh.
 

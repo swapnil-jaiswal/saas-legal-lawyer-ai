@@ -5,7 +5,7 @@
 // 2. "Close without saving the last change" on the close-unsaved notice goes through the same dictation guard as
 //    Close: while speech is pending the microphone stops and the advocate is asked; nothing leaves until they say so.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { MatterBodyV1 } from '@arzi/core/matter'
 import { emptyMatter } from '@arzi/core/matterOps'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
@@ -81,12 +81,11 @@ const matterWithFacts = (): MatterBodyV1 => ({
 /** Focus a box and wait until the header names it as the dictation target. */
 const focusNamedBox = async (label: string, expected: string | RegExp): Promise<HTMLTextAreaElement> => {
   const box = (await screen.findByLabelText(label)) as HTMLTextAreaElement
-  // BoxDictation attaches its focus listener in an effect after the box first renders; under load the focus
-  // can land before that effect runs, so focus again until the header names the box.
-  await waitFor(() => {
-    fireEvent.focus(box)
-    expect(screen.getByText(expected)).toBeTruthy()
-  })
+  // BoxDictation attaches its focus listener in an effect after the box renders. Flush that effect, then focus the
+  // box once; the header names it when the listener is attached.
+  await act(async () => {})
+  fireEvent.focus(box)
+  await waitFor(() => expect(screen.getByText(expected)).toBeTruthy())
   return box
 }
 

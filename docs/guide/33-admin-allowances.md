@@ -20,7 +20,7 @@ A bad value is named beside its field and nothing is sent. The lines are "Enter 
 
 ## A renewal waiting after sign-out
 
-New in 1.17.0: if the answer to a renewal was lost before you signed out, the page keeps that renewal for the same advocate in the same tab. An answer is lost on a network error, a busy answer or a 503. A renewal still waiting when you sign out is not kept. A kept renewal is dropped after 24 hours, or once an answer arrives.
+New in 1.17.0: if the answer to a renewal was lost before you signed out, the page keeps that renewal for the same advocate in the same tab. An answer is lost on a network error, a busy answer or a 503. A renewal whose answer is lost after you sign out is not kept. One already kept from an earlier lost answer stays if a second try is waiting when you sign out, and you can finish it after signing in. A kept renewal is dropped after 24 hours, once an answer arrives, or after a successful figures check.
 
 Sign in again and open the same tab. A plain renewal is one sent by pressing "Renew", with no change to the plan and no tick to keep the values. Press "Renew" and the page sends it once more under the same request. The relay applies it at most once.
 

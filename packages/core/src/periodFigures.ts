@@ -24,6 +24,8 @@ export const draftsPer = (r: PeriodRecord, microUsd: number): DraftsPer => {
   const drafts = r.drafts
   if (drafts < DRAFTS_PER_MIN_BASIS || r.settledMicroUsd <= 0) return { tooEarly: true, drafts }
   const value = Math.round((drafts / r.settledMicroUsd) * microUsd * 10) / 10
+  // The no-figure shape reuses tooEarly, so a screen that shows tooEarly as "too early" would be wrong for this rare
+  // damaged case. No screen shows draftsPer25 today.
   if (!Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return { tooEarly: true, drafts }
   return { tooEarly: false, drafts, value }
 }
