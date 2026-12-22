@@ -8,6 +8,9 @@ import type { CourtTemplateId } from '@arzi/core/templateData';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
+import type { CarryChoice, NewDraftCarry, PaperForm } from '../../contractNewPaper';
+import { CarryList } from '../newPaper/CarryList';
+import { carryChoiceReady, firstCarryChoice } from '../newPaper/carryChoice';
 import { DocTypePicker } from '../doctype/DocTypePicker';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
@@ -112,6 +115,8 @@ export type NewDraftFormOwnProps = NewDraftFormProps & {
   defaultDraftLanguage?: 'en' | 'hi';
   onClose?: () => void;
   open?: boolean;
+  // F1 "New paper from this case": absent, the form is exactly the version it was before.
+  carry?: NewDraftCarry;
 };
 
 export const NewDraftForm = ({
@@ -124,14 +129,21 @@ export const NewDraftForm = ({
   t = englishT,
   onClose,
   open = true,
+  carry,
 }: NewDraftFormOwnProps) => {
   const fieldId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
-  const [title, setTitle] = useState('');
+  // The new paper starts on the source case's title; without carry the title starts empty as before.
+  const [title, setTitle] = useState(() => carry?.sourceTitle ?? '');
   const modal = onClose !== undefined;
   const modalOpen = modal && open;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // While Create is writing a stored draft, Cancel and Escape are ignored so the draft it makes is always opened
+  // and announced instead of being left behind by a close.
+  const carryBusy = carry?.busy === true;
+  const carryBusyRef = useRef(carryBusy);
+  carryBusyRef.current = carryBusy;
   // The list tools stand aside while this panel is in front (the list itself stays, under the dim).
   useEffect(() => {
     setDraftPanelOpen(modalOpen);
@@ -168,7 +180,7 @@ export const NewDraftForm = ({
       const sheet = sheetRef.current;
       if (sheet === null) return;
       if (event.key === 'Escape') {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (event.isComposing || event.keyCode === 229 || carryBusyRef.current) return;
         event.preventDefault();
         onCloseRef.current?.();
         return;
@@ -218,21 +230,43 @@ export const NewDraftForm = ({
   // The court template of a writ petition, Lucknow Bench to begin with. Stay and other documents keep no court choice.
   const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(DEFAULT_COURT_TEMPLATE_ID);
   const showCourt = docType === undefined || docType === 'petition';
+  // F1: the ticks and roles of the tick list. A change of paper type starts them again and keeps the typed title.
+  // Each party starts on the role shown in its row: a stored role that was never chosen starts as "Role not chosen",
+  // so carryChoiceReady can refuse to go on while a ticked party is left there.
+  const startCarryChoice = (offers: NewDraftCarry['offers'], parties: NewDraftCarry['parties']): CarryChoice => {
+    const base = firstCarryChoice(offers);
+    const roles: Record<string, CarryChoice['roles'][string]> = { ...base.roles };
+    for (const party of parties) {
+      if (party.roleChosen === false) roles[party.id] = null;
+    }
+    return { ...base, roles };
+  };
+  const [carryChoice, setCarryChoice] = useState<CarryChoice | null>(() =>
+    carry === undefined ? null : startCarryChoice(carry.offers, carry.parties));
+  const [showRolesRequired, setShowRolesRequired] = useState(false);
+  const applyDocType = (next: DocTypeId | undefined): void => {
+    if (next === docType) return;
+    setDocType(next);
+    if (carry !== undefined) {
+      setCarryChoice(startCarryChoice(carry.offers, carry.parties));
+      setShowRolesRequired(false);
+    }
+  };
 
   const pickType = (choice: TypeChoice): void => {
     setTypeChoice(choice);
     if (choice === 'petition') {
-      setDocType('petition');
+      applyDocType('petition');
       return;
     }
     if (choice === 'stay') {
-      setDocType('stay');
+      applyDocType('stay');
       return;
     }
     // "Other document types": open the picker on the first of the other types, or keep the one already chosen.
     const current = docType === undefined ? undefined : docTypeChoices.find((option) => option.id === docType);
     if (current === undefined || current.id === 'petition' || current.id === 'stay') {
-      setDocType(otherChoices[0]?.id ?? docTypeChoices[0]?.id);
+      applyDocType(otherChoices[0]?.id ?? docTypeChoices[0]?.id);
     }
   };
 
@@ -255,6 +289,7 @@ export const NewDraftForm = ({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (carry?.busy === true) return;
     const trimmed = title.trim();
     if (trimmed.length === 0) {
       setError(t('drafts.form.title_required'));
@@ -266,6 +301,20 @@ export const NewDraftForm = ({
     // The default court writes no template id, so a Lucknow petition is stored exactly as before; another court
     // travels as the draft's own template choice.
     const court = showCourt && courtTemplate !== DEFAULT_COURT_TEMPLATE_ID ? { templateId: courtTemplate } : {};
+    if (carry !== undefined) {
+      // While the parties come along, Create waits for "the roles are right for this paper".
+      if (carryChoice === null || !carryChoiceReady(carryChoice)) {
+        setShowRolesRequired(true);
+        return;
+      }
+      const form: PaperForm = docType === undefined
+        ? { title: trimmed, paperSize, draftLanguage, ...picked, ...court }
+        : { title: trimmed, paperSize, docType, draftLanguage, ...picked, ...court };
+      // The typed title and the picks stay as they are: a failure leaves the page ready for the next press.
+      carry.onCreate(form, carryChoice);
+      setError(null);
+      return;
+    }
     onCreate(docType === undefined
       ? { title: trimmed, paperSize, draftLanguage, ...picked, ...court }
       : { title: trimmed, paperSize, docType, draftLanguage, ...picked, ...court });
@@ -304,6 +353,14 @@ export const NewDraftForm = ({
     >
     <div className="new-draft-sheet__panel" style={modal ? panelStyle : undefined}>
     <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
+      {carry === undefined ? null : (
+        <div style={{ ...fieldStyle, marginBottom: 16 }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 20, lineHeight: '28px' }}>{t('new_paper.heading')}</h2>
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+            {t('new_paper.intro')}
+          </p>
+        </div>
+      )}
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-title`}>
           {t('polish_due_drafts.form.case_title')}
@@ -346,7 +403,7 @@ export const NewDraftForm = ({
         // that offers neither of those two rows shows the picker alone, as it did before.
         // lineHeight again: the picker's own label inherits it, so the picker is a whole number of pixels tall too.
         <div style={{ ...fieldStyle, lineHeight: '20px' }}>
-          <DocTypePicker t={t} choices={offerChoices ? otherChoices : docTypeChoices} value={docType ?? ''} onChange={setDocType} />
+          <DocTypePicker t={t} choices={offerChoices ? otherChoices : docTypeChoices} value={docType ?? ''} onChange={applyDocType} />
         </div>
       ) : null}
 
@@ -369,6 +426,33 @@ export const NewDraftForm = ({
             </div>
           ))}
         </fieldset>
+      ) : null}
+
+      {carry !== undefined && carryChoice !== null ? (
+        <>
+          <h3 style={{ margin: '0 0 8px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.carry_heading')}</h3>
+          {carry.offers.some((offer) => offer.available) ? (
+            <CarryList
+              t={t}
+              offers={carry.offers}
+              parties={carry.parties}
+              roleOptions={carry.rolesFor(docType)}
+              value={carryChoice}
+              onChange={(next) => {
+                setCarryChoice(next);
+                if (carryChoiceReady(next)) setShowRolesRequired(false);
+              }}
+              showRolesRequired={showRolesRequired}
+            />
+          ) : (
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+              {t('new_paper.nothing_to_carry')}
+            </p>
+          )}
+          <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+            {t('new_paper.allowance_note')}
+          </p>
+        </>
       ) : null}
 
       {/* Item 12: closed to begin with, so Create stands on the screen above the keyboard once a title is typed; the
@@ -424,9 +508,9 @@ export const NewDraftForm = ({
       </fieldset>
       </Fold>
 
-      {error !== null ? (
+      {error !== null || (carry?.error ?? null) !== null ? (
         <p role="alert" className="span-all" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' }}>
-          {error}
+          {error ?? carry?.error}
         </p>
       ) : null}
 
@@ -434,6 +518,7 @@ export const NewDraftForm = ({
         <button
           type="submit"
           className="btn-primary"
+          disabled={carry?.busy === true}
           style={{
             boxSizing: 'border-box',
             minHeight: 44,
@@ -450,7 +535,12 @@ export const NewDraftForm = ({
           {t('stagesix_home.form.create')}
         </button>
         {modal ? (
-          <button type="button" style={cancelStyle} onClick={() => onCloseRef.current?.()}>
+          <button
+            type="button"
+            style={cancelStyle}
+            disabled={carryBusy}
+            onClick={() => { if (!carryBusyRef.current) onCloseRef.current?.(); }}
+          >
             {t('polish_due_drafts.form.cancel')}
           </button>
         ) : null}

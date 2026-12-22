@@ -49,7 +49,7 @@ import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
 import { definitionFor } from '@arzi/core/buildDocument';
-import type { DocTypeDefinition } from '@arzi/core/doctype';
+import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
@@ -294,6 +294,8 @@ export interface MatterWorkspaceProps {
   openNonce?: number;
   /** Controls drawn in the "Draft actions" menu of the draft header. */
   headerActions?: ReactNode;
+  /** F1: starts a new paper from this case, opening the form on the suggestion's type. Absent: plain suggestions. */
+  onStartPaper?(id: DocTypeId): void;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
   onMenuClosed?(): void;
   /** The list the draft was opened from, where its Back returns (Due or Drafts). Absent: Drafts, as before. */
@@ -3334,7 +3336,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             </>
           )}
 
-          <DocSuggestions docTypeId={docType} matter={matter} />
+          <DocSuggestions docTypeId={docType} matter={matter}
+            {...(p.onStartPaper === undefined ? {} : { onStartPaper: p.onStartPaper })} />
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
 

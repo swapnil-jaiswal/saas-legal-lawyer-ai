@@ -17,6 +17,14 @@ import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import type { DocTypeId } from '@arzi/core/doctype';
+import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
+import { parseMatterBody } from '@arzi/core/matterOps';
+import { carryOffers } from '@arzi/core/newPaper';
+import type { CarryOffer } from '@arzi/core/newPaperTypes';
+import { realParties } from '@arzi/core/hiddenWords';
+import type { CarryChoice, CarryListProps, NewDraftCarry, PaperForm } from '../contractNewPaper';
+import { startPaper } from './startPaper';
 import type {
   DraftStore,
   GoogleAuth,
@@ -65,7 +73,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
-import type { Account } from './useDrafts';
+import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
@@ -247,6 +255,14 @@ const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
   confirmed: definition.confirmed,
   family: definition.family,
 }));
+
+// F1: the party roles the chosen document type names, in its order, then "other person".
+const rolesForDocType = (docType: DocTypeId | undefined): readonly PartyRole[] => {
+  const id = docType ?? DOC_TYPE_CHOICES[0]?.id;
+  const definition = ALL_DEFINITIONS.find((one) => one.id === id);
+  const roles: PartyRole[] = definition === undefined ? [] : definition.parties.map((side) => side.role);
+  return roles.includes('other_person') ? roles : [...roles, 'other_person'];
+};
 
 /** How long the page must have been hidden before coming back to it asks /v1/me for the day's seconds again. */
 export const DICTATION_VISIBILITY_REFRESH_MS = 5 * 60 * 1000;
@@ -690,6 +706,54 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Every new screen takes its words through this, so the same code reads in English or Hindi.
   const t = useCallback<T>((key, params) => translate(uiLang, key, params), [uiLang]);
 
+  // "New paper from this case" (F1): one form opened over the workspace with the tick list of the open draft.
+  interface NewPaperFlow {
+    token: number;
+    sourceId: string;
+    sourceTitle: string;
+    offers: readonly CarryOffer[];
+    parties: CarryListProps['parties'];
+    docType?: DocTypeId;
+    sourceLanguage: 'en' | 'hi';
+    accountKey: string;
+    generation: number;
+    store: DraftStore;
+  }
+  const [newPaperFlow, setNewPaperFlow] = useState<NewPaperFlow | null>(null);
+  const [newPaperBusy, setNewPaperBusy] = useState(false);
+  const [newPaperError, setNewPaperError] = useState<string | null>(null);
+  const [newPaperNotice, setNewPaperNotice] = useState<string | null>(null);
+  const newPaperSeq = useRef(0);
+  const newPaperBusyRef = useRef(false);
+  const newPaperFlowRef = useRef<NewPaperFlow | null>(null);
+  newPaperFlowRef.current = newPaperFlow;
+  const liveOwnerRef = useRef<{ store: DraftStore | null; generation: number | null; sub: string | null }>(
+    { store: null, generation: null, sub: null });
+
+  // The input passed to useDrafts.createDraft, shared by the ordinary form and the starting body of F1: the type's
+  // default set of page values, the advocate's paper pick and today's numerals, exactly as a new draft takes them.
+  const draftInputFor = useCallback((input: PaperForm, startBody?: MatterBodyV1): NewDraftInput => {
+    const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
+    const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+    const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
+      ? null
+      : defaultPageSetFor(pageLibrary, docType);
+    const copy = set === null ? undefined : draftSettingsFromSet(set);
+    const settings = copy === undefined || input.ownPaper === undefined
+      ? copy
+      : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+    return {
+      title: input.title,
+      paperSize: input.paperSize,
+      ...(input.docType === undefined ? {} : { docType: input.docType }),
+      ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
+      draftLanguage: input.draftLanguage ?? draftLanguage,
+      draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
+      ...(settings === undefined ? {} : { pageSettings: settings }),
+      ...(startBody === undefined ? {} : { startBody }),
+    };
+  }, [draftLanguage, devanagariNumerals, pageLibrary]);
+
   // One local day for the whole screen, read again at local midnight and on every return to the window. The tracker,
   // the week, the due list and the draft list all take their day from here, so no two of them can say different days.
   const day = useLocalDay(today);
@@ -1011,6 +1075,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       stopLost();
     };
   }, []);
+  liveOwnerRef.current = {
+    store: drafts.account?.store ?? null,
+    generation: drafts.account?.generation ?? null,
+    sub: sessionSub,
+  };
+  // A new sign-in or sign-out closes the new-paper form and drops any answer still on its way.
+  useEffect(() => {
+    newPaperSeq.current += 1;
+    newPaperBusyRef.current = false;
+    setNewPaperBusy(false);
+    setNewPaperFlow(null);
+    setNewPaperError(null);
+    setNewPaperNotice(null);
+  }, [sessionSub, drafts.account?.generation]);
   const moreSeq = useRef(0);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
@@ -1041,9 +1119,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         : { ...current, stops: [] }));
     });
   }, [sessionSub]);
-  // Another draft opened (or the open one closed) ends the visit the refused section belonged to.
+  // Another draft opened (or the open one closed) ends the visit the refused section belonged to, and drops any
+  // new-paper sentence that belonged to the draft just left.
   useEffect(() => {
+    newPaperSeq.current += 1;
     setLastStop(null);
+    setNewPaperNotice(null);
   }, [openVisitDraftId]);
   const bannerStop = lastStop ?? allowance?.stops[0] ?? null;
   const bannerStopKey = bannerStop === null ? null : `${bannerStop.limit}:${bannerStop.untilMs ?? 'null'}`;
@@ -1938,6 +2019,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // the advocate works from next.
   const closeDraft = useCallback((): void => {
     switchSeq.current += 1;
+    newPaperSeq.current += 1;
     setDeleteAsking(false);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -1946,6 +2028,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     void reload();
     setView(backToRef.current);
     setBackTo('drafts');
+    setNewPaperNotice(null);
     returnFocusToOpener.current = true;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -2243,6 +2326,153 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
+
+  // "New paper from this case" (F1): flush the open draft, read the stored source, offer its rows and open the form
+  // over the workspace. Every failure shows a sentence: not_saved when the flush fails, not_found when the record is
+  // missing or deleted, and not_readable when the store, the body or the offers cannot be read.
+  const openNewPaper = useCallback(async (docType?: DocTypeId): Promise<void> => {
+    const current = drafts.account;
+    const sourceId = openRecord?.meta.id ?? null;
+    if (current === null || sourceId === null || sessionSub === null) return;
+    const seq = ++newPaperSeq.current;
+    setNewPaperNotice(null);
+    // The open draft must stay the source through every await: switching or closing it drops this open request.
+    const stillOnSource = (): boolean => seq === newPaperSeq.current && openVisitDraftRef.current === sourceId;
+    let saved: boolean;
+    try {
+      saved = await flushOpenDraft();
+    } catch {
+      saved = false;
+    }
+    if (!stillOnSource()) return;
+    const liveAfterFlush = liveOwnerRef.current;
+    if (liveAfterFlush.store !== current.store || liveAfterFlush.generation !== current.generation
+      || liveAfterFlush.sub !== sessionSub) return;
+    if (!saved) {
+      setNewPaperNotice(t('new_paper.error.not_saved'));
+      return;
+    }
+    let rec: DraftRecord | null;
+    try {
+      rec = await current.store.get(sourceId);
+    } catch {
+      if (!stillOnSource()) return;
+      setNewPaperNotice(t('new_paper.error.not_readable'));
+      return;
+    }
+    if (!stillOnSource()) return;
+    const live = liveOwnerRef.current;
+    if (live.store !== current.store || live.generation !== current.generation || live.sub !== sessionSub) return;
+    if (rec === null || rec.meta.deleted) {
+      setNewPaperNotice(t('new_paper.error.not_found'));
+      return;
+    }
+    const parsed = parseMatterBody(rec.body);
+    if (!parsed.ok) {
+      setNewPaperNotice(t('new_paper.error.not_readable'));
+      return;
+    }
+    const matter = parsed.matter;
+    let offers: CarryOffer[];
+    try {
+      offers = carryOffers(matter);
+    } catch {
+      setNewPaperNotice(t('new_paper.error.not_readable'));
+      return;
+    }
+    if (!stillOnSource()) return;
+    newPaperBusyRef.current = false;
+    setNewPaperBusy(false);
+    setNewPaperError(null);
+    setNewPaperNotice(null);
+    setNewPaperFlow({
+      token: seq,
+      sourceId,
+      sourceTitle: rec.meta.title,
+      offers,
+      parties: realParties(matter.parties).map((party) => ({
+        id: party.id, name: party.name, role: party.role, roleChosen: party.roleChosen,
+      })),
+      ...(docType === undefined ? {} : { docType }),
+      sourceLanguage: matter.draftLanguage === 'hi' ? 'hi' : 'en',
+      accountKey: sessionSub,
+      generation: current.generation,
+      store: current.store,
+    });
+  }, [drafts.account, openRecord, sessionSub, flushOpenDraft, t]);
+
+  const closeNewPaper = useCallback((): void => {
+    newPaperSeq.current += 1;
+    newPaperBusyRef.current = false;
+    setNewPaperBusy(false);
+    setNewPaperFlow(null);
+    setNewPaperError(null);
+    setNewPaperNotice(null);
+  }, []);
+
+  // One press of Create: flush the source through the existing registerFlush, read the stored source, build the body
+  // and write the new draft. Two quick presses make one draft; an answer after leaving or an account change is dropped.
+  const startNewPaper = (flow: NewPaperFlow, form: PaperForm, choice: CarryChoice): void => {
+    if (newPaperBusyRef.current) return;
+    const live = liveOwnerRef.current;
+    if (live.store !== flow.store || live.generation !== flow.generation || live.sub !== flow.accountKey) return;
+    newPaperBusyRef.current = true;
+    setNewPaperBusy(true);
+    setNewPaperError(null);
+    const ownerStillOn = (): boolean => {
+      const now = liveOwnerRef.current;
+      return newPaperSeq.current === flow.token
+        && newPaperFlowRef.current?.token === flow.token
+        && now.store === flow.store && now.generation === flow.generation && now.sub === flow.accountKey;
+    };
+    // At Create the form must carry the parties it showed, and only while Parties is ticked: if the source's party
+    // ids, names, roles or roleChosen changed since the form opened, the read marks it and create refuses with the
+    // parties_changed sentence. When Parties is unticked a party change does not refuse Create.
+    let partyChanged = false;
+    const partySig = (list: NewPaperFlow['parties']): string =>
+      list.map((party) => [party.id, party.name, party.role,
+        party.roleChosen === false ? '0' : '-'].join('\u0000'))
+        .sort().join('\u0001');
+    const deps = {
+      flush: (): Promise<boolean> => flushOpenDraft(),
+      read: async (): Promise<DraftRecord | null> => {
+        const record = await flow.store.get(flow.sourceId);
+        if (record !== null && !record.meta.deleted) {
+          const parsed = parseMatterBody(record.body);
+          if (parsed.ok && choice.picks.parties) {
+            const shown = partySig(flow.parties);
+            const now = partySig(realParties(parsed.matter.parties));
+            partyChanged = shown !== now;
+          }
+        }
+        return record;
+      },
+      create: (formNow: PaperForm, startBody: MatterBodyV1): Promise<string | null> => {
+        if (!ownerStillOn() || partyChanged) return Promise.resolve(null);
+        return drafts.createDraft(draftInputFor(formNow, startBody));
+      },
+    };
+    void startPaper(form, choice, deps).then((result) => {
+      if (!ownerStillOn()) return;
+      newPaperBusyRef.current = false;
+      setNewPaperBusy(false);
+      if (result.ok) {
+        setNewPaperFlow(null);
+        setNewPaperError(null);
+        setCreatedId(null);
+        setCreatedId(result.id);
+      } else {
+        setNewPaperError(t(result.reason === 'not_created' && partyChanged
+          ? 'new_paper.error.parties_changed'
+          : `new_paper.error.${result.reason}`));
+      }
+    }).catch(() => {
+      if (!ownerStillOn()) return;
+      newPaperBusyRef.current = false;
+      setNewPaperBusy(false);
+      setNewPaperError(t('new_paper.error.not_created'));
+    });
+  };
 
   // Below 640 px: the phone frame, where Settings carries Sign out (item 8). jsdom without matchMedia is not a phone.
   const phoneFrame = useWide(PHONE_QUERY);
@@ -2699,9 +2929,21 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </button>
       </div>
     ) : (
-      <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
-        {t('drafts.delete_this')}
-      </button>
+      <>
+        <button
+          type="button"
+          className="btn-quiet"
+          onClick={() => {
+            setDeleteAsking(false);
+            void openNewPaper();
+          }}
+        >
+          {t('new_paper.open')}
+        </button>
+        <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+          {t('drafts.delete_this')}
+        </button>
+      </>
     );
   // The controlled tab and the header actions are the shared contract of the workspace header; the spread keeps this
   // file building against the base before that piece lands too.
@@ -2713,6 +2955,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // cleared too. The workspace calls this optional prop; it is passed through this spread until the workspace has it.
     onMenuClosed: () => { setDeleteAsking(false); },
     backTo,
+    onStartPaper: (id: DocTypeId) => { void openNewPaper(id); },
   };
   // The switch beside the fields of the draft is handed down only while the draft is in front. A view in front of it
   // shows the one on the settings screen instead, so the page never holds two boxes that say the same state, and a
@@ -2762,6 +3005,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {workspaceView}
       </div>
     );
+
+  // F1: the form opened from the menu or a suggestion, with the tick list filled from the stored source draft.
+  const newPaperCarry: NewDraftCarry | null = newPaperFlow === null ? null : {
+    sourceTitle: newPaperFlow.sourceTitle,
+    offers: newPaperFlow.offers,
+    parties: newPaperFlow.parties,
+    rolesFor: rolesForDocType,
+    busy: newPaperBusy,
+    error: newPaperError,
+    onCreate: (form, choice) => { startNewPaper(newPaperFlow, form, choice); },
+  };
+  const newPaperForm = newPaperFlow === null || newPaperCarry === null ? null : (
+    <NewDraftForm
+      key={`new-paper-${newPaperFlow.token}`}
+      defaultDraftLanguage={newPaperFlow.sourceLanguage}
+      onCreate={() => undefined}
+      open
+      onClose={closeNewPaper}
+      docTypeChoices={DOC_TYPE_CHOICES}
+      defaultDocType={newPaperFlow.docType ?? DOC_TYPE_CHOICES[0]?.id}
+      setPaperFor={(docType, templateId) => {
+        const court = templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+        const set = docType === undefined || court !== DEFAULT_COURT_TEMPLATE_ID
+          ? null
+          : defaultPageSetFor(pageLibrary, docType);
+        return set === null ? null : { paper: set.values.paper, setName: set.name };
+      }}
+      t={t}
+      carry={newPaperCarry}
+    />
+  );
 
   // The bar at the top that says the draft is still open while a view is in front of it, with the one press that
   // brings it back. It is not the drafts view and not the draft: it is the way between them.
@@ -2915,30 +3189,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
               // starts with a copy of the default set of page values of its document type, when one is named.
               onCreate={(input) => {
-                const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
-                // A set saved as the default can only have been checked against the Lucknow standard, so it starts a
-                // draft of that court alone and never lays its margins, font or spacing over another court template.
-                const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
-                const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
-                  ? null
-                  : defaultPageSetFor(pageLibrary, docType);
-                const copy = set === null ? undefined : draftSettingsFromSet(set);
-                // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
-                // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
-                const settings = copy === undefined || input.ownPaper === undefined
-                  ? copy
-                  : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
                 setNewDraftOpen(false);
                 setCreatedId(null);
-                return drafts.createDraft({
-                  title: input.title,
-                  paperSize: input.paperSize,
-                  ...(input.docType === undefined ? {} : { docType: input.docType }),
-                  ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
-                  draftLanguage: input.draftLanguage ?? draftLanguage,
-                  draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
-                  ...(settings === undefined ? {} : { pageSettings: settings }),
-                }).then((id) => { setCreatedId(id); });
+                return drafts.createDraft(draftInputFor(input)).then((id) => { setCreatedId(id); });
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.
@@ -3072,6 +3325,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         documentOpen={draftShown} />
       {signInAgainBar}
       {stillOpenBar}
+      {newPaperNotice === null ? null : (
+        <div className="app-banner" role="alert">
+          <span>{newPaperNotice}</span>{' '}
+          <button type="button" className="btn-quiet" onClick={() => setNewPaperNotice(null)}>
+            {t('interview.dismiss')}
+          </button>
+        </div>
+      )}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
       {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
       {pendingOpenId === null ? null : (
@@ -3127,6 +3388,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {statusRow}
       </div>
       {draftPage}
+      {newPaperForm}
       {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:
           the relay says the service is set up, or a draft on this device already holds an authority from it. */}
       {ikConnected === true || storedIkData ? (

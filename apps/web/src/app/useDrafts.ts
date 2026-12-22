@@ -9,6 +9,7 @@ import { bumpVersion, goodDate } from '@arzi/core/drafts';
 import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
+import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import type { DocTypeId } from '@arzi/core/doctype';
@@ -54,7 +55,10 @@ export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: 
   /** The court template chosen for this draft; absent: the default Lucknow Bench template. */
   templateId?: CourtTemplateId;
   /** The copy of a named set of page values this draft starts with; absent: the standard values. */
-  pageSettings?: DraftPageSettings }
+  pageSettings?: DraftPageSettings;
+  /** "New paper from this case": the body the draft starts with (buildPaperFromCase). The type, the template, the
+   *  language and the page values above always win over what it holds. Not read yet: useDrafts.startBody.test.ts. */
+  startBody?: MatterBodyV1 }
 
 /** A change that could not be saved, written out so the advocate can copy it. */
 export interface UnsavedChange {
@@ -390,15 +394,35 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         // A draft made in Hindi holds its language and numerals from its first save: no other device and no later change
         // of the settings decides them. An English draft is stored exactly as version 1 stored it, unless it starts
         // with a copy of a set's page values: that copy is written into the body beside the rest of the matter.
-        const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
-          && input.pageSettings === undefined && input.templateId === undefined
-          ? null
-          : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
-            ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
-            ...(input.draftLanguage !== 'hi' ? {} : { draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' }) };
-        const body: Record<string, unknown> = withSettings === null ? {}
-          : input.pageSettings === undefined ? withSettings
-            : withDraftPageSettings(withSettings as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
+        // A starting body is copied, never changed. Its own type, template, language, numerals and page values are
+        // dropped: the form decides them, so the rule of the new type wins.
+        let body: Record<string, unknown>;
+        if (input.startBody === undefined) {
+          const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
+            && input.pageSettings === undefined && input.templateId === undefined
+            ? null
+            : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
+              ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
+              ...(input.draftLanguage !== 'hi' ? {} : { draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' }) };
+          body = withSettings === null ? {}
+            : input.pageSettings === undefined ? withSettings
+              : withDraftPageSettings(withSettings as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
+        } else {
+          const copy = structuredClone(input.startBody) as unknown as Record<string, unknown>;
+          delete copy.docTypeId;
+          delete copy.templateId;
+          delete copy.draftLanguage;
+          delete copy.draftNumerals;
+          delete copy[DRAFT_PAGE_SETTINGS_KEY];
+          if (input.docType !== undefined) copy.docTypeId = input.docType;
+          if (input.templateId !== undefined) copy.templateId = input.templateId;
+          if (input.draftLanguage === 'hi') {
+            copy.draftLanguage = 'hi';
+            copy.draftNumerals = input.draftNumerals ?? 'latin';
+          }
+          body = input.pageSettings === undefined ? copy
+            : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
+        }
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
