@@ -195,19 +195,25 @@ describe('dictation stops when the draft is not in front', () => {
     expect(screen.queryByRole('button', { name: 'Stop', hidden: true })).toBeNull()
   })
 
-  it('stops the recorder once and keeps the bar text when the workspace unmounts', async () => {
+  it('stops the recorder once and starts or sends nothing more when the workspace unmounts', async () => {
     window.history.replaceState(null, '', '/')
     const view = renderApp()
     await openDraft()
     await startDictationWithWords()
-    expect(speech.stopCount).toBe(0)
+    // Read before the unmount, while the bar is still on screen: the words heard, the recorders started and the sends made.
     expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
+    expect(speech.stopCount).toBe(0)
+    const startsBefore = speech.startCount
+    const sendsBefore = speech.sends.length
 
     await act(async () => {
       view.unmount()
       await flush()
     })
 
+    // After the unmount the recorder has stopped once, and nothing new is started or sent for the gone bar.
     expect(speech.stopCount).toBe(1)
+    expect(speech.startCount).toBe(startsBefore)
+    expect(speech.sends).toHaveLength(sendsBefore)
   })
 })
