@@ -26,6 +26,8 @@ const BOTTOM_BASELINE_PT = 22
 const MIN_TEXT_PT = 4
 /** Helvetica's descender, as a fraction of the font size: a `g` or a `y` reaches this far below the baseline. */
 const DESCENDER_EM = 0.207
+// The clear space kept between the annexure label and the page number when both are drawn on one page.
+const MARK_GAP_PT = 2
 
 const refuse = (why: string): never => {
   throw new Error(`joinPdfs: ${why}`)
@@ -195,6 +197,21 @@ const numberPlace = (font: PDFFont, text: string, settings: FilingSettings,
   return { u, v, size }
 }
 
+/** The box one line of margin text takes in the page as it is seen: a full em above the baseline and the descender below. */
+type TextBox = { left: number; right: number; bottom: number; top: number }
+
+const boxOf = (font: PDFFont, text: string, spot: TextSpot): TextBox => ({
+  left: spot.u,
+  right: spot.u + font.widthOfTextAtSize(text, spot.size),
+  bottom: spot.v - DESCENDER_EM * spot.size,
+  top: spot.v + spot.size,
+})
+
+/** Two lines of text that keep at least MARK_GAP_PT clear of each other, from any side. */
+const clearOf = (a: TextBox, b: TextBox): boolean =>
+  a.right + MARK_GAP_PT <= b.left || b.right + MARK_GAP_PT <= a.left
+  || a.top + MARK_GAP_PT <= b.bottom || b.top + MARK_GAP_PT <= a.bottom
+
 /**
  * One bookmark as pdf-lib writes it. The keys are PDF names and the title is a PDF string, so a reader shows the
  * part's own words and never a word made up here.
@@ -327,23 +344,29 @@ const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: 
       const seen = seenSize(page)
       const printed = settings.numberStart + entry.firstPage - 1 + index
       const pageNo = entry.firstPage + index
+      // Both spots are worked out before anything is drawn, so the label can give way to the number when the two
+      // would meet in a small visible box. The number is kept, since it is what finds the page.
+      let label: { text: string; spot: TextSpot } | null = null
       if (settings.labelAnnexures && entry.part.kind === 'annexure' && index === 0) {
-        const label = oneLine(entry.part.label ?? '')
-        if (label.length > 0) {
-          if (!canShow(font, label)) leftOff.add(pageNo)
-          else {
-            const spot = labelPlace(font, label, settings, seen)
-            if (spot === null) leftOff.add(pageNo)
-            else drawLine(pdfLib, page, font, label, spot.size, spot.u, spot.v)
-          }
+        const text = oneLine(entry.part.label ?? '')
+        if (text.length > 0) {
+          const spot = canShow(font, text) ? labelPlace(font, text, settings, seen) : null
+          if (spot === null) leftOff.add(pageNo)
+          else label = { text, spot }
         }
       }
-      if (settings.pageNumbers) {
-        const text = String(printed)
-        const spot = numberPlace(font, text, settings, seen)
-        if (spot === null) leftOff.add(pageNo)
-        else drawLine(pdfLib, page, font, text, spot.size, spot.u, spot.v)
+      const numberText = String(printed)
+      const number = settings.pageNumbers ? { text: numberText, spot: numberPlace(font, numberText, settings, seen) } : null
+      if (number !== null && number.spot === null) leftOff.add(pageNo)
+      if (label !== null && number?.spot) {
+        const numberBox = boxOf(font, number.text, number.spot)
+        if (!clearOf(boxOf(font, label.text, label.spot), numberBox)) {
+          leftOff.add(pageNo)
+          label = null
+        }
       }
+      if (label !== null) drawLine(pdfLib, page, font, label.text, label.spot.size, label.spot.u, label.spot.v)
+      if (number?.spot) drawLine(pdfLib, page, font, number.text, number.spot.size, number.spot.u, number.spot.v)
     })
   }
 
