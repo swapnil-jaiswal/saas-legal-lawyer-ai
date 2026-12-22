@@ -21,6 +21,7 @@ const hook = vi.hoisted(() => ({
     confirmations: [],
   },
   flush: vi.fn(async (): Promise<unknown> => true),
+  dropPending: vi.fn(),
   edit: vi.fn(),
   editWith: vi.fn(),
   reload: vi.fn(async () => undefined),
@@ -38,6 +39,7 @@ vi.mock('./useMatterAutosave', () => ({
     edit: hook.edit,
     editWith: hook.editWith,
     flush: hook.flush,
+    dropPending: hook.dropPending,
     reload: hook.reload,
     dismissNotice: hook.dismissNotice,
   }),
@@ -80,6 +82,7 @@ beforeEach(() => {
   window.localStorage.setItem('arzi.dictation.notice', 'seen')
   hook.flush.mockReset()
   hook.flush.mockImplementation(async () => true)
+  hook.dropPending.mockReset()
 })
 
 afterEach(() => {
@@ -117,9 +120,10 @@ describe('MatterWorkspace Close while a slow save is pending', () => {
     expect(onClose).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull())
 
-    // Close anyway is consent for this close and leaves after the save.
+    // Close anyway is consent for this close and leaves after the save; a plain Close never drops the change.
     fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(hook.dropPending).not.toHaveBeenCalled()
   })
 
   it('closes as before when the slow save finishes with nothing dictated', async () => {
@@ -139,5 +143,16 @@ describe('MatterWorkspace Close while a slow save is pending', () => {
     })
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+
+  it('Close without saving drops the change when no dictation is waiting', async () => {
+    const onClose = vi.fn()
+    mount(onClose)
+    await focusFacts()
+    hook.flush.mockImplementationOnce(async () => false)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close without saving the last change' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(hook.dropPending).toHaveBeenCalledTimes(1)
   })
 })

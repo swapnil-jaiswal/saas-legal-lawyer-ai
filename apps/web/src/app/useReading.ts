@@ -213,7 +213,8 @@ export interface ReadingController {
     surnameWords: string[]; maskMap: MaskMap }
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
     focus?: string }): void
-  onAsk(question: string): void
+  /** False when the question was refused and not taken, so the box keeps the typed words. */
+  onAsk(question: string, recordId: string): boolean
   onCopy(text: string): void
   onDownload(record: ReadingRecord, result: ReadingResult): void
 }
@@ -1089,16 +1090,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [snapshotFor, onReadings, askNow])
   openPreviewRef.current = openAskPreview
 
-  const onAsk = useCallback((question: string): void => {
-    if (busyRef.current) return
+  const onAsk = useCallback((question: string, recordId: string): boolean => {
+    if (busyRef.current) return false
     const asked = question.trim()
-    if (asked === '') return
-    // The newest reading of the draft. Its document text is only in memory while the draft is open in this browser.
-    const record = [...readingsRef.current].reverse().find((entry) => entry.results.length > 0)
+    if (asked === '') return false
+    // The reading the question was typed under. Its document text is only in memory while the draft is open here.
+    const record = readingsRef.current.find((entry) => entry.id === recordId && entry.results.length > 0)
     const live = currentDoc.current
     if (record === undefined || live === null || live.id !== record.id) {
       showNotice(RUN_NO_DOCUMENT)
-      return
+      return false
     }
     const docHidden = [...record.docHidden]
     const snap = snapshotFor(live, asked, docHidden)
@@ -1107,10 +1108,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // Nothing is sent yet. The question waits for the advocate: hide the doubtful words for this document, or tick
       // that the visible name part, number or changed pages were checked, or send it as it is.
       openAskPreview(record.id, live, asked, docHidden, false)
-      return
+      return true
     }
     askFlow.sent(record.id, null)
     askNow(live, record, asked, docHidden)
+    return true
   }, [snapshotFor, openAskPreview, askNow, showNotice])
 
   const onCopy = useCallback((text: string): void => {

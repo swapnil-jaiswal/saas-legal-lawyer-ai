@@ -31,11 +31,13 @@ The text is then held to one side under "Text waiting". The app shows nothing of
 
 Kept text is added to the impugned order. A text file stays on your computer and is not sent anywhere.
 
-## A PDF is listed, not read
+## A PDF is read page by page, and listed
 
-A .pdf file is not read. The app says so in one line: "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
+A .pdf file is read here, in the browser, one page at a time. About the file itself, the app prints one line: "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
 
-So the annexure list gains a row for the PDF and you attach the file by hand at the filing counter. If you need the words inside it, type or paste them.
+The annexure list gains a row for the PDF and you attach the file by hand at the filing counter.
+
+A page with no readable text gives no words. That includes a blank page and a picture of a page. The app names those pages before "Keep imported text". An example: Pages 2 and 4 had no readable text. Type or paste them. For one page it says "Page 3 had no readable text. Type or paste it.". Type or paste those pages yourself. The notice stays while the imported text waits, even if you close and open the panel.
 
 ## Before you can send
 

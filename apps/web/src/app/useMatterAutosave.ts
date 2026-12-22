@@ -58,10 +58,52 @@ import { planRefusedSave } from './autosavePlan';
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
 const RETRY_MS = 2000;
+// After an unmount a failed write is still tried a few times, so words typed before a sign-out, account switch or a
+// forced session expiry that did not wait for a successful flush are not lost silently. A dropped change is not
+// retried at all. The bound stops a store that stays down from running timers forever after the screen is gone.
+const MAX_UNMOUNTED_RETRIES = 5;
 // A save that keeps being refused makes at most one copy per divergence, so it settles in a round or two. The
 // bound is only a stop for a store that answers nonsense; the text stays pending and the next flush tries again.
 const MAX_ROUNDS = 6;
 const MAX_COPY_TRIES = 20;
+
+// The app is told when a save lands, so a notice about an earlier failed save can go away, and when the bounded
+// retries after an unmount have all failed, so the advocate is told the last change was not saved. Saved events
+// carry the store and the draft id, never draft text or any name; a lost event also carries the draft title so
+// the notice can name the draft it is about. Nothing here goes to the relay or any log.
+export interface AutosaveSavedEvent {
+  store: DraftStore;
+  draftId: string;
+}
+export interface AutosaveLostEvent {
+  store: DraftStore;
+  draftId: string;
+  title: string;
+}
+export type AutosaveSavedListener = (event: AutosaveSavedEvent) => void;
+export type AutosaveLostListener = (event: AutosaveLostEvent) => void;
+const autosaveSavedListeners = new Set<AutosaveSavedListener>();
+const autosaveLostListeners = new Set<AutosaveLostListener>();
+
+/** Listens for a save that was stored; the returned function stops listening. */
+export const subscribeAutosaveSaved = (listener: AutosaveSavedListener): (() => void) => {
+  autosaveSavedListeners.add(listener);
+  return () => { autosaveSavedListeners.delete(listener); };
+};
+
+/** Listens for the last failed unmounted retry of a change that is still unsaved; returns a stop function. */
+export const subscribeAutosaveLost = (listener: AutosaveLostListener): (() => void) => {
+  autosaveLostListeners.add(listener);
+  return () => { autosaveLostListeners.delete(listener); };
+};
+
+const publishAutosaveSaved = (event: AutosaveSavedEvent): void => {
+  for (const listener of Array.from(autosaveSavedListeners)) listener(event);
+};
+
+const publishAutosaveLost = (event: AutosaveLostEvent): void => {
+  for (const listener of Array.from(autosaveLostListeners)) listener(event);
+};
 
 export const AUTOSAVE_FAILED = 'Your change was not saved. Your draft is as it was before. Try again.';
 // The conflict copy could not be written, so nothing was written at all: fresh is untouched and the text on screen
@@ -147,6 +189,11 @@ export interface Autosave {
    * answer leaves the text pending, so the workspace can keep itself open and offer another try.
    */
   flush(): Promise<boolean>;
+  /**
+   * Drops the change still waiting to be saved, for "close without saving": nothing writes it afterwards, and a
+   * write already running in the store may still finish. Only the close without saving calls it.
+   */
+  dropPending(): void;
   /** Reads the stored record again and takes it as the new base. */
   reload(): Promise<void>;
   dismissNotice(): void;
@@ -169,14 +216,29 @@ export interface Autosave {
 export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const { store, deviceId, draftId, initial, now, newId, onSaved, retryMs = RETRY_MS } = o;
 
+  // False once the hook has unmounted, so setState is not called on a hook that has no screen. Set again on mount
+  // for strict mode.
+  const mountedRef = useRef(false);
+
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
-  const [matter, setMatter] = useState<MatterBodyV1>(() => (opened.ok ? opened.matter : emptyMatter()));
-  const [saving, setSaving] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [conflictCopyId, setConflictCopyId] = useState<string | null>(null);
-  const [unreadable, setUnreadable] = useState(!opened.ok);
+  const [matter, setMatterState] = useState<MatterBodyV1>(() => (opened.ok ? opened.matter : emptyMatter()));
+  const [saving, setSavingState] = useState(false);
+  const [pending, setPendingState] = useState(false);
+  const [notice, setNoticeState] = useState<string | null>(null);
+  const [conflictCopyId, setConflictCopyIdState] = useState<string | null>(null);
+  const [unreadable, setUnreadableState] = useState(!opened.ok);
+  const [movedToCopy, setMovedToCopyState] = useState(false);
+  // State updates from an async write can land after an unmount; each setter is guarded by mountedRef.
+  const setMatter = useCallback((v: MatterBodyV1): void => { if (mountedRef.current) setMatterState(v); }, []);
+  const setSaving = useCallback((v: boolean): void => { if (mountedRef.current) setSavingState(v); }, []);
+  const setPending = useCallback((v: boolean): void => { if (mountedRef.current) setPendingState(v); }, []);
+  const setNotice = useCallback((v: string | null): void => { if (mountedRef.current) setNoticeState(v); }, []);
+  const setConflictCopyId = useCallback((v: string | null): void => {
+    if (mountedRef.current) setConflictCopyIdState(v);
+  }, []);
+  const setUnreadable = useCallback((v: boolean): void => { if (mountedRef.current) setUnreadableState(v); }, []);
+  const setMovedToCopy = useCallback((v: boolean): void => { if (mountedRef.current) setMovedToCopyState(v); }, []);
 
   const baseRef = useRef<DraftRecord>(initial);
   const matterRef = useRef<MatterBodyV1>(matter);
@@ -208,10 +270,15 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
    * and is never written into.
    */
   const wroteRef = useRef(new Map<string, DraftRecord>());
-  const [movedToCopy, setMovedToCopy] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Retries scheduled after an unmount, bounded by MAX_UNMOUNTED_RETRIES; cleared by a successful write. */
+  const unmountedRetriesRef = useRef(0);
+  /** True once the advocate was told the last unmounted retry failed, so one lost change is reported once. */
+  const lostReportedRef = useRef(false);
+  /** Set by dropPending: the unsaved change is never written, by any round, timer or flush from now on. */
+  const droppedRef = useRef(false);
   // Writes run one after another: a flush never overlaps the write before it.
   const queue = useRef<Promise<void>>(Promise.resolve());
 
@@ -233,7 +300,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // editor already carries its own fields, and writing the values of the old render over them would put this
     // editor's stale value back (a court changed on the other device, say) with an extra write.
     if (ownSave) onSaved?.(record);
-  }, [onSaved]);
+  }, [onSaved, setMatter]);
 
   /** Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. */
   const takeOther = useCallback((record: DraftRecord): void => {
@@ -244,9 +311,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const write = useCallback(async (): Promise<boolean> => {
     // An unreadable draft cannot be typed into, so there is nothing to store. Nothing is ever written over it.
     if (unreadableRef.current) return !pendingRef.current;
+    // A change that was dropped is never written, not even by a write queued behind the one that dropped it.
+    if (droppedRef.current) return true;
     /** One write of the editor's words as a draft of its own, or onto the copy that holds them already. */
     const writeCopy = async (from: DraftRecord, copy: DraftRecord | null, screen: Record<string, unknown>):
       Promise<DraftRecord | null> => {
+      if (droppedRef.current) return null;
       if (copy !== null) {
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen };
         if (!await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next)) return null;
@@ -302,6 +372,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           // can read and write in one step without a lock. So the words are written once more under the versions
           // just read: that conditional write is the proof a live record holds them, and a refusal means the copy
           // moved or was deleted, so the loop starts again from a new one.
+          if (droppedRef.current) return null;
           const touch: DraftRecord = { ...stored, meta: bumpVersion(stored.meta, deviceId, now()) };
           if (!await store.replaceIf(stored.meta.id, { ...stored.meta.versions }, touch)) {
             // Nothing was written. Tell a copy that moved on from a store that refuses every write apart, so a store
@@ -359,7 +430,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     busyRef.current = true;
     let rounds = 0;
     try {
-      while (pendingRef.current) {
+      while (pendingRef.current && !droppedRef.current) {
         if (unreadableRef.current) return false;
         if (rounds >= MAX_ROUNDS) {
           setNotice(AUTOSAVE_FAILED);
@@ -388,6 +459,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         } catch {
           // A store that cannot be read here is answered by the write itself, as before.
         }
+        // Dropped while the read above waited: the change is not written.
+        if (droppedRef.current) return true;
         let written = false;
         if (clash === null) {
           // The store now holds `next` before the base is updated: a read of it meanwhile is this editor's own save.
@@ -407,6 +480,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           baseRef.current = next;
           writingRef.current = null;
           setNotice(null);
+          lostReportedRef.current = false;
+          publishAutosaveSaved({ store, draftId: next.meta.id });
           onSaved?.(next);
           // Typed while the write waited: that text is newer than what was stored. It stays on screen and the
           // loop writes it next, so the older snapshot never reaches the screen.
@@ -424,6 +499,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           pendingRef.current = true;
           return false;
         }
+        // Dropped while the store was read: no copy or other record is written for the change.
+        if (droppedRef.current) return true;
 
         if (fresh === null || fresh.meta.deleted) {
           // A tombstone, or no record at all: nothing here may be written over a deleted draft, and the text on
@@ -526,24 +603,41 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         void reloadRef.current();
       }
     }
-  }, [store, deviceId, now, newId, onSaved, adopt, takeOther]);
+  }, [store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();
     const run = queue.current.then(() => write());
     queue.current = run.then(() => undefined, () => undefined);
     return run.then((stored) => {
+      // A dropped change has nothing left to store or to retry.
+      if (droppedRef.current) return true;
+      if (stored) unmountedRetriesRef.current = 0;
       // A rejected or refused write stays pending, and is tried again by itself after a short wait. An unreadable
-      // draft has nothing to retry.
+      // draft has nothing to retry. While the workspace is open it retries for as long as the change is pending;
+      // after an unmount (sign-out, account switch, forced session expiry) a change that was not dropped still gets
+      // a bounded number of tries, so typed words are not lost in silence when the store recovers later. When those
+      // tries are used up the app is told, so it can say the last change was not saved.
       if (!stored && !unreadableRef.current && pendingRef.current && retryTimer.current === null) {
-        retryTimer.current = setTimeout(() => {
-          retryTimer.current = null;
-          void flush();
-        }, retryMs);
+        if (mountedRef.current) {
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = null;
+            void flush();
+          }, retryMs);
+        } else if (unmountedRetriesRef.current < MAX_UNMOUNTED_RETRIES) {
+          unmountedRetriesRef.current += 1;
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = null;
+            void flush();
+          }, retryMs);
+        } else if (!lostReportedRef.current) {
+          lostReportedRef.current = true;
+          publishAutosaveLost({ store, draftId: baseRef.current.meta.id, title: baseRef.current.meta.title });
+        }
       }
       return stored;
     });
-  }, [clearTimers, write, retryMs]);
+  }, [clearTimers, write, retryMs, store]);
 
   const schedule = useCallback((): void => {
     if (idleTimer.current !== null) clearTimeout(idleTimer.current);
@@ -559,16 +653,30 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     }
   }, [flush]);
 
+  /**
+   * Drops the change that is still unsaved, for "close without saving": the waiting retry is cancelled, and no later
+   * flush, queued write or round stores it. A write already running in the store cannot be recalled. A new edit
+   * after this is a new change and is saved as usual.
+   */
+  const dropPending = useCallback((): void => {
+    droppedRef.current = true;
+    pendingRef.current = false;
+    clearTimers();
+    setPending(false);
+  }, [clearTimers, setPending]);
+
   const edit = useCallback((next: MatterBodyV1): void => {
     // An unreadable draft is not changed, so it is never written over.
     if (unreadableRef.current) return;
+    droppedRef.current = false;
+    lostReportedRef.current = false;
     matterRef.current = next;
     genRef.current += 1;
     setMatter(next);
     pendingRef.current = true;
     setPending(true);
     schedule();
-  }, [schedule]);
+  }, [schedule, setMatter, setPending]);
 
   const editWith = useCallback((change: (current: MatterBodyV1) => MatterBodyV1): boolean => {
     // An unreadable draft is not changed, and the caller is told so its words are not reported as saved.
@@ -639,9 +747,16 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // Taken up, so the line that said a change was on its way goes away with it.
     takeOther(record);
     setNotice(null);
-  }, [store, deviceId, now, newId, takeOther]);
+  }, [store, deviceId, now, newId, takeOther, setNotice, setUnreadable]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Flush on blur, on tab hide, on unload and when the workspace leaves.
   useEffect(() => {
@@ -665,7 +780,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  const dismissNotice = useCallback((): void => setNotice(null), []);
+  const dismissNotice = useCallback((): void => setNotice(null), [setNotice]);
 
   const currentLine = useCallback((): string => lineRef.current, []);
   const recordId = useCallback((): string => baseRef.current.meta.id, []);
@@ -703,6 +818,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     return 'gone';
   }, [store, deviceId, now, editWith]);
 
-  return { matter, saving, pending, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice,
-    currentLine, editLine, recordId, movedToCopy };
+  return { matter, saving, pending, notice, conflictCopyId, unreadable, edit, editWith, flush, dropPending, reload,
+    dismissNotice, currentLine, editLine, recordId, movedToCopy };
 };

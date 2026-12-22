@@ -36,7 +36,7 @@ describe('New draft panel and the list tools', () => {
         <div id="new-draft-form">
           <NewDraftForm onCreate={vi.fn()} onClose={onClose} open />
         </div>
-        <DraftsSearch drafts={drafts} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={noop}
+        <DraftsSearch drafts={drafts} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={async () => true}
           statuses={[...STATUSES]} />
       </div>,
     );
@@ -53,7 +53,7 @@ describe('New draft panel and the list tools', () => {
         <div id="new-draft-form" hidden>
           <NewDraftForm onCreate={vi.fn()} onClose={onClose} open={false} />
         </div>
-        <DraftsSearch drafts={drafts} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={noop}
+        <DraftsSearch drafts={drafts} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={async () => true}
           statuses={[...STATUSES]} />
       </div>,
     );
@@ -74,7 +74,7 @@ describe('New draft panel and the list tools', () => {
 
   it('offers the search and the filters only from 8 drafts', () => {
     const { rerender } = render(
-      <DraftsSearch drafts={drafts.slice(0, 7)} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={noop}
+      <DraftsSearch drafts={drafts.slice(0, 7)} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={async () => true}
         statuses={[...STATUSES]} />,
     );
     // Seven drafts: the list alone, every row shown, no search and no Filters.
@@ -82,7 +82,7 @@ describe('New draft panel and the list tools', () => {
     expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
     expect(document.querySelectorAll('.draft-row__open')).toHaveLength(7);
     rerender(
-      <DraftsSearch drafts={drafts} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={noop}
+      <DraftsSearch drafts={drafts} today="2026-12-12" store={null} onOpen={noop} onUpdateMeta={async () => true}
         statuses={[...STATUSES]} />,
     );
     expect(screen.getByRole('search')).toBeInTheDocument();

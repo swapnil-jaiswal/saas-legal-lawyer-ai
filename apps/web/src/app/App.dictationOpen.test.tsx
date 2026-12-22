@@ -273,6 +273,8 @@ describe('opening another draft while dictation is pending', () => {
     expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    // Scan finding C: sign-out with dictated words waiting asks first, with its own "Sign out anyway" choice.
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }))
     expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible()
     act(() => {
       emit(sessionA)

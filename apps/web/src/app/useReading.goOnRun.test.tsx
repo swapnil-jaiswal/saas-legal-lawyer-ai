@@ -212,7 +212,7 @@ describe('useReading Go on after a stop at a limit', () => {
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     const rec = h.result.current.readings[0]!
-    act(() => h.result.current.reading.onAsk('Was the rent paid in cash?'))
+    act(() => h.result.current.reading.onAsk('Was the rent paid in cash?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
 
     clock = new Date(UNTIL).toISOString()

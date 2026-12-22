@@ -113,6 +113,27 @@ const defaultPaperNote = (
   return t('backup.default_paper_note', { titles: namedTitles(titles, t) });
 };
 
+/** One plain note when a restored draft had a date that was not a real date, naming each such draft. */
+const clearedDateNote = (
+  result: { clearedDateTitles?: readonly string[] },
+  t: T,
+): string | null => {
+  const titles = result.clearedDateTitles;
+  if (titles === undefined || titles.length === 0) return null;
+  return t('backup.cleared_date_note', { titles: namedTitles(titles, t) });
+};
+
+/** One plain sentence when a later deletion in the backup removed live drafts from this device, naming each of them. */
+const removedNote = (
+  result: { removedTitles?: readonly string[] },
+  t: T,
+): string | null => {
+  const titles = result.removedTitles;
+  if (titles === undefined || titles.length === 0) return null;
+  const key = titles.length === 1 ? 'backup.removed_one' : 'backup.removed_many';
+  return t(key, { count: titles.length, titles: namedTitles(titles, t) });
+};
+
 /**
  * Two complete sentences: how many drafts came in, and the copy kept because both places differ.
  */
@@ -164,7 +185,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const [importPassword, setImportPassword] = useState('');
   const [importError, setImportError] = useState<Words | null>(null);
   const [importNotice, setImportNotice] = useState<{
-    imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+    imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[];
   } | null>(null);
   const [importing, setImporting] = useState(false);
   // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
@@ -357,12 +378,26 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           </p>
         ) : null}
         {importNotice ? (
-          <p role="status" className="callout callout--ok">
+          <p role="status" className={importNotice.failed || (importNotice.removedTitles?.length ?? 0) > 0 ? 'callout callout--warn' : 'callout callout--ok'}>
             {describeImport(importNotice, t)}
             {(() => {
               const note = defaultPaperNote(importNotice, t);
               return note === null ? null : ` ${note}`;
             })()}
+            {(() => {
+              const note = clearedDateNote(importNotice, t);
+              return note === null ? null : ` ${note}`;
+            })()}
+            {(() => {
+              const note = removedNote(importNotice, t);
+              return note === null ? null : ` ${note}`;
+            })()}
+          </p>
+        ) : null}
+        {importNotice?.failed ? (
+          // Shown here as well as on the page, so it stays with the import result and a page notice cannot hide it.
+          <p role="alert" className="callout callout--danger">
+            {t('workspace.app.part_of_backup_lost')}
           </p>
         ) : null}
       </section>

@@ -20,6 +20,7 @@ export const workspaceWords: UiCatalogue = {
   'workspace.saving': { en: 'Saving…', hi: 'सहेजा जा रहा है…' },
   'workspace.opening': { en: 'Opening draft…', hi: 'मसौदा खुल रहा है…' },
   'workspace.load_failed': { en: 'This draft could not be read. Try again.', hi: 'यह मसौदा पढ़ा नहीं जा सका। फिर से कोशिश करें।' },
+  'workspace.draft_missing': { en: 'This draft is no longer here.', hi: 'यह मसौदा अब यहाँ नहीं है।' },
   'workspace.close_unsaved': {
     en: 'Your last change was not saved. The draft is still open.',
     hi: 'आपका पिछला बदलाव सहेजा नहीं गया। मसौदा अभी भी खुला है।',

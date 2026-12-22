@@ -5,7 +5,8 @@
 // are dropped.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import { bumpVersion } from '@arzi/core/drafts';
+import { bumpVersion, goodDate } from '@arzi/core/drafts';
+import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
@@ -32,6 +33,11 @@ const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
 const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
 const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
+const INVALID_DATE = translate('en', 'date.not_a_date');
+
+// A date change the store must never take: anything but empty, null (cleared) or a good date as the form checks it.
+const badDate = (value: unknown): boolean =>
+  value !== undefined && value !== null && !goodDate(value);
 
 const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   status: 'Status',
@@ -95,6 +101,17 @@ export interface UseDraftsOptions {
    * Connect Google Drive asks this before leaving for Google; absent: nothing to flush.
    */
   flushOpenDraft?: () => Promise<boolean>;
+  /**
+   * Runs the open draft's dictation check before the page leaves for Google from Connect Google Drive: with dictation
+   * waiting it asks in the page and answers true (the answer runs `go` after a save), otherwise false and the caller
+   * runs `go` itself. `onNotSaved` shows the not-saved notice when a save fails after the answer.
+   */
+  guardLeave?: (go: () => void, onNotSaved: () => void) => boolean;
+  /**
+   * The id and versions of the open draft as this tab's own last save stored them, or null when this tab has not
+   * saved it. Read only after a flush that answered true.
+   */
+  ownSavedOpenDraft?: () => { id: string; versions: Record<string, number> } | null;
 }
 
 export interface DraftsApi {
@@ -159,8 +176,16 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   autoConnectRef.current = o.autoConnectDrive === true;
   const flushOpenRef = useRef(o.flushOpenDraft);
   flushOpenRef.current = o.flushOpenDraft;
+  const guardLeaveRef = useRef(o.guardLeave);
+  guardLeaveRef.current = o.guardLeave;
+  const ownSavedRef = useRef(o.ownSavedOpenDraft);
+  ownSavedRef.current = o.ownSavedOpenDraft;
   const openIdRef = useRef<string | null>(openId);
   openIdRef.current = openId;
+  // Date saves waiting per draft and field: only the latest value is written after the one in flight, so an
+  // earlier send can never land last on a slow store.
+  type DateSlot = { pending: { generation: number; patch: MetaPatch; resolve(ok: boolean): void } | null };
+  const dateQueueRef = useRef<Map<string, DateSlot>>(new Map());
 
   const isOpen = useCallback((store: DraftStore): boolean => accountRef.current?.store === store, []);
 
@@ -197,6 +222,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     setUnsaved(null);
     setSync(NOT_CONNECTED);
     disconnectedRef.current = false;
+    for (const slot of dateQueueRef.current.values()) slot.pending?.resolve(false);
+    dateQueueRef.current.clear();
 
     if (accountKey === null) return;
 
@@ -321,8 +348,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
   const retry = useCallback((): void => {
     setNotice(null);
-    // Opening the store again is the only way back from a store that failed to open.
-    setAttempt((count) => count + 1);
+    // Opening the store again is the only way back from a store that failed to open. A store that is
+    // already open keeps its account and any open draft; only the list is read again.
+    if (accountRef.current === null) setAttempt((count) => count + 1);
     void reload();
   }, [reload]);
 
@@ -381,11 +409,14 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     [now, newId, reload],
   );
 
-  const updateMeta = useCallback(
-    async (id: string, patch: MetaPatch): Promise<boolean> => {
-      const current = accountRef.current;
-      if (current === null) return false;
+  const writeMeta = useCallback(
+    async (current: Account, id: string, patch: MetaPatch): Promise<boolean> => {
       setUnsaved(null);
+      if (badDate(patch.dueDate) || badDate(patch.nextDate)) {
+        // The old value stays stored; the screen says what a real date looks like.
+        setNotice(INVALID_DATE);
+        return false;
+      }
 
       // The versions the row in the list was loaded with; the first try writes
       // against those, so a stale row is refused rather than trusted.
@@ -434,14 +465,88 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     [now, reload],
   );
 
+  const updateMeta = useCallback(
+    (id: string, patch: MetaPatch): Promise<boolean> => {
+      const current = accountRef.current;
+      if (current === null) return Promise.resolve(false);
+      const isDate = 'dueDate' in patch || 'nextDate' in patch;
+      if (!isDate) return writeMeta(current, id, patch);
+
+      const field = ['dueDate' in patch ? 'due' : '', 'nextDate' in patch ? 'next' : '']
+        .filter((part) => part !== '').join('+');
+      const key = `${id}:${field}`;
+      const generation = current.generation;
+      const slots = dateQueueRef.current;
+      const running = slots.get(key);
+
+      if (running !== undefined) {
+        // A write for this draft and field is in flight: keep only this latest patch and answer the replaced
+        // wait true, because a newer value will be written after the write in flight.
+        running.pending?.resolve(true);
+        return new Promise<boolean>((resolve) => {
+          running.pending = { generation, patch, resolve };
+        });
+      }
+
+      const slot: DateSlot = { pending: null };
+      slots.set(key, slot);
+      return new Promise<boolean>((resolve) => {
+        const run = async (entryPatch: MetaPatch, entryResolve: (ok: boolean) => void): Promise<void> => {
+          const owner = accountRef.current;
+          const ok = owner !== null && owner.generation === generation
+            ? await writeMeta(owner, id, entryPatch)
+            : false;
+          entryResolve(ok);
+          const next = slot.pending;
+          if (next === null) {
+            if (slots.get(key) === slot) slots.delete(key);
+            return;
+          }
+          slot.pending = null;
+          if (next.generation !== generationRef.current || accountRef.current === null) {
+            next.resolve(false);
+            if (slots.get(key) === slot) slots.delete(key);
+            return;
+          }
+          void run(next.patch, next.resolve);
+        };
+        void run(patch, resolve);
+      });
+    },
+    [writeMeta],
+  );
+
   const removeDraft = useCallback(
     async (id: string): Promise<void> => {
       const current = accountRef.current;
       if (current === null) return;
 
+      // The open draft is written first, so the words typed a moment ago are in the store. This tab's own last save
+      // is then what the delete is checked against, because the list still holds the versions from before it. The
+      // store refuses the tombstone when anyone else saved since: a tab of this browser (same device id) or another
+      // device. A flush that fails keeps the versions the list was read with.
+      let own: Record<string, number> | undefined;
+      if (openIdRef.current === id) {
+        let saved: boolean;
+        try {
+          const flush = flushOpenRef.current;
+          saved = flush === undefined ? true : (await flush()) === true;
+        } catch {
+          saved = false;
+        }
+        if (accountRef.current?.generation !== current.generation) return;
+        const mine = saved ? (ownSavedRef.current?.() ?? null) : null;
+        if (mine !== null && mine.id === id) own = { ...mine.versions };
+      }
+
       // The versions the advocate saw. The store writes the tombstone only when the
       // record still holds them, so a save made elsewhere is never deleted unseen.
-      const seen = metasRef.current.find((meta) => meta.id === id)?.versions;
+      const listed = metasRef.current.find((meta) => meta.id === id)?.versions;
+      // This tab's own save counts only while it is at least as new as the list. After a refusal the list holds the
+      // newer version the advocate was shown, so the next press is checked against that one and goes through.
+      const ownIsNewest = own !== undefined
+        && Object.entries(listed ?? {}).every(([device, count]) => (own?.[device] ?? 0) >= count);
+      const seen = ownIsNewest ? own : listed;
       let expected: Record<string, number>;
       if (seen !== undefined) {
         expected = { ...seen };
@@ -498,23 +603,35 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         return;
       }
       const generation = current.generation;
-      void (async () => {
-        // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
-        // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
-        let saved: boolean;
-        try {
-          const flush = flushOpenRef.current;
-          saved = flush === undefined ? true : (await flush()) === true;
-        } catch {
-          saved = false;
-        }
-        if (accountRef.current?.generation !== generation) return;
-        if (!saved) {
-          setNotice(OPEN_DRAFT_NOT_SAVED);
-          return;
-        }
-        one.begin({ drive: true });
-      })();
+      const notSaved = (): void => {
+        if (accountRef.current?.generation === generation) setNotice(OPEN_DRAFT_NOT_SAVED);
+      };
+      const leave = (): void => {
+        void (async () => {
+          // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
+          // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
+          let saved: boolean;
+          try {
+            const flush = flushOpenRef.current;
+            saved = flush === undefined ? true : (await flush()) === true;
+          } catch {
+            saved = false;
+          }
+          if (accountRef.current?.generation !== generation) return;
+          if (!saved) {
+            setNotice(OPEN_DRAFT_NOT_SAVED);
+            return;
+          }
+          // Dictation started while the save was pending stops and asks again before the page goes, as Sign in again
+          // does. Its answer runs this whole leave again: the draft is saved once more before the page goes.
+          const guardLeave = guardLeaveRef.current;
+          if (guardLeave !== undefined && guardLeave(leave, notSaved)) return;
+          one.begin({ drive: true });
+        })();
+      };
+      // Dictation still waiting asks in the page before anything is flushed or Google is asked for the grant.
+      const guardLeave = guardLeaveRef.current;
+      if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
       return;
     }
     void syncRef.current?.connect();
