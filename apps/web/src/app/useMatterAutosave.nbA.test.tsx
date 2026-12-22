@@ -23,35 +23,37 @@ const mount = (store: Parameters<typeof useMatterAutosave>[0]['store'], opening:
 afterEach(cleanup);
 
 describe('bounded unmounted retries', () => {
-  it('stop at the bound and report the lost change once with the store only', async () => {
+  it('stop at the bound and report the lost change once with the store, draft id and title', async () => {
     const fake = fakeStore([initial()]);
     fake.store.replaceIf.mockRejectedValue(new Error('invented write failure'));
     const seen: unknown[] = [];
-    const stop = subscribeAutosaveLost((store) => seen.push(store));
+    const stop = subscribeAutosaveLost((event) => seen.push(event));
     try {
       const h = mount(fake.store, fake.rows.get('d1') as DraftRecord, 10);
       act(() => h.result.current.edit(matterOf({ bareFacts: 'invented words' })));
       h.unmount();
-      await waitFor(() => expect(seen).toEqual([fake.store]), { timeout: 2000 });
+      await waitFor(() => expect(seen).toEqual([{
+        store: fake.store, draftId: 'd1', title: 'Invented bail plea',
+      }]), { timeout: 2000 });
       // One flush on unmount and the five bounded retries, and no more after the last one.
       expect(fake.store.replaceIf).toHaveBeenCalledTimes(6);
       await new Promise((resolve) => setTimeout(resolve, 120));
       expect(fake.store.replaceIf).toHaveBeenCalledTimes(6);
-      expect(seen).toEqual([fake.store]);
+      expect(seen).toEqual([{ store: fake.store, draftId: 'd1', title: 'Invented bail plea' }]);
     } finally {
       stop();
     }
   });
 
-  it('reports a stored save with the store only, so an earlier not-saved notice can clear', async () => {
+  it('reports a stored save with the store and draft id, so an earlier not-saved notice can clear', async () => {
     const fake = fakeStore([initial()]);
     const seen: unknown[] = [];
-    const stop = subscribeAutosaveSaved((store) => seen.push(store));
+    const stop = subscribeAutosaveSaved((event) => seen.push(event));
     try {
       const h = mount(fake.store, fake.rows.get('d1') as DraftRecord, 10);
       act(() => h.result.current.edit(matterOf({ bareFacts: 'stored words' })));
       await act(async () => { expect(await h.result.current.flush()).toBe(true); });
-      expect(seen).toEqual([fake.store]);
+      expect(seen).toEqual([{ store: fake.store, draftId: 'd1' }]);
     } finally {
       stop();
     }
