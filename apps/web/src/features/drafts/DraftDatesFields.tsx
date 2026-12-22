@@ -170,11 +170,35 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
         setNextError(false);
       }
     };
+    // The latest save stored its value and nothing is pending or typed since: the box is no longer holding an edit
+    // of its own. Without this a pick-then-clear with the pick failed leaves the box dirty for good, so a date
+    // later brought in by sync stays hidden and a tab through the empty box erases it.
+    const succeed = (): void => {
+      if (!mountedRef.current) return;
+      if (field === 'due') {
+        if (seq !== dueSeq.current || pending.current > 0 || dueTypedSince.current) return;
+        dueLastSent.current = undefined;
+        dueBadInput.current = false;
+        dueTypedSince.current = false;
+        dueDirty.current = false;
+        setDueText(valuesRef.current.dueDate ?? '');
+        setDueError(false);
+      } else {
+        if (seq !== nextSeq.current || pending.current > 0 || nextTypedSince.current) return;
+        nextLastSent.current = undefined;
+        nextBadInput.current = false;
+        nextTypedSince.current = false;
+        nextDirty.current = false;
+        setNextText(valuesRef.current.nextDate ?? '');
+        setNextError(false);
+      }
+    };
     if (result !== null && typeof result === 'object'
       && typeof (result as PromiseLike<unknown>).then === 'function') {
       void Promise.resolve(result as PromiseLike<unknown>).then((ok) => {
         settled();
         if (ok === false) fail();
+        else if (ok === true) succeed();
       }, () => {
         settled();
         fail();
@@ -182,6 +206,7 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
     } else {
       settled();
       if (result === false) fail();
+      else if (result === true) succeed();
     }
   };
 

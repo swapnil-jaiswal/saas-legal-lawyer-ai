@@ -50,11 +50,13 @@ const setBadInput = (box: Element, badInput: boolean): void => {
 type PendingSave = { patch: DraftDatesPatch; settle(ok: boolean): void };
 
 /** A parent whose saves settle later, as the Drafts list's store does; only a successful save changes its values. */
-const DelayedHarness = ({ initialDue, initialNext, pending, log }: {
+const DelayedHarness = ({ initialDue, initialNext, pending, log, syncDue }: {
   initialDue: string | null;
   initialNext: string | null;
   pending: PendingSave[];
   log: DraftDatesPatch[];
+  /** A date brought in from outside (a sync), when given. */
+  syncDue?: string | null;
 }) => {
   const [current, setCurrent] = useState<DraftDatesValues>({
     status: 'in_progress', dueDate: initialDue, urgent: false, nextDate: initialNext, orderNote: '',
@@ -62,7 +64,7 @@ const DelayedHarness = ({ initialDue, initialNext, pending, log }: {
   return (
     <DraftDatesFields
       fieldId="f"
-      values={current}
+      values={{ ...current, ...(syncDue === undefined ? {} : { dueDate: syncDue }) }}
       statuses={STATUSES}
       t={tEn}
       onChange={(patch) => {
@@ -349,5 +351,36 @@ describe('DraftDatesFields: a delayed parent and a failed save', () => {
       await Promise.resolve();
     });
     expect(next).toHaveValue('2027-01-05');
+  });
+
+  it('shows a date brought in by sync after a pick failed and the clear that followed it succeeded', async () => {
+    // Decision of NB3-E (Opus MEDIUM): the latest save succeeded with nothing pending or typed since, so the box
+    // forgets its dirty mark and last sent value; a later sync value shows and a tab through it sends nothing.
+    const pending: PendingSave[] = [];
+    const log: DraftDatesPatch[] = [];
+    const base = { initialDue: null, initialNext: null, pending, log };
+    const view = render(<DelayedHarness {...base} />);
+    const due = screen.getByLabelText(/Due date/);
+    fireEvent.change(due, { target: { value: '2027-02-02' } });
+    expect(pending).toHaveLength(1);
+    // Cleared while that pick is still in flight.
+    fireEvent.change(due, { target: { value: '' } });
+    expect(pending).toHaveLength(2);
+    expect(due).toHaveValue('');
+    await act(async () => {
+      pending[0]!.settle(false);
+      await Promise.resolve();
+    });
+    expect(due).toHaveValue('');
+    await act(async () => {
+      pending[1]!.settle(true);
+      await Promise.resolve();
+    });
+    expect(log).toEqual([{ dueDate: '2027-02-02' }, { dueDate: null }]);
+    view.rerender(<DelayedHarness {...base} syncDue="2027-03-03" />);
+    expect(due).toHaveValue('2027-03-03');
+    fireEvent.blur(due);
+    expect(due).toHaveValue('2027-03-03');
+    expect(log).toEqual([{ dueDate: '2027-02-02' }, { dueDate: null }]);
   });
 });
