@@ -23,7 +23,7 @@ export const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set([
   'm.p', 'u.p', 'h.p', 'j.&k', 'p.&h', 'w.p', 's.l.p', 'c.a', 'cr.a', 'cr.p.c', 'c.p.c', 'i.p.c', 'b.n.s', 'b.n.s.s',
   'a.i.r', 's.c.c', 's.c.r', 'sup', 'l.j', 'l.r', 'h.c', 'mohd', 'md', 'pt', 'sch', 'reg', 'regn', 'edn', 'ker',
   'guj', 'kant', 'pat', 'ori', 'punj', 'respt', 'petr', 'appln', 'opp', 'bhd', 'jj', 'cj', 's/o', 'll.b', 'ph.d',
-  'u/sec', 'u/ss', 'v/s', 'cr.pc', 'corpn', 'mt', 'slp', 'add', 'app', 'w.e.f',
+  'u/sec', 'u/ss', 'v/s', 'cr.pc', 'corpn', 'mt', 'slp', 'w.e.f',
   // Lower-case "no." and "nos." are always held, as main did: "the no. of days", "suit no. CS/12/2020",
   // "respondent nos. A and B".
   'no', 'nos',
@@ -45,9 +45,14 @@ const CAPITALISED_SHORT_FORMS: ReadonlySet<string> = new Set(['dist', 'id', 'sub
 // "(" or a code like A-1, but the ordinary word ("at p. The claim stands") ends its sentence.
 const REFERENCE_LETTERS: ReadonlySet<string> = new Set(['s', 'p', 'o', 'r'])
 // Common one-cluster Hindi words that are never initials: "नोटिस नहीं दी. अदालत ने माना." ends at दी. as main did.
+// Scan 6 H1: the one-letter postpositions and particles end a sentence too; "के." is not listed because it is also
+// an initial in "ए. के. क्विल", where the initial-sequence test below holds it.
 const DEVANAGARI_NON_INITIALS: ReadonlySet<string> = new Set([
   'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं', 'दी', 'ली', 'की', 'दे',
+  'में', 'ने', 'से', 'को', 'का', 'तो', 'भी', 'ही', 'जो',
 ])
+// "add." and "app." are ordinary words in prose, so they hold only as citation titles after "Ld." (scan 6 M2).
+const CITATION_TITLE_SHORT_FORMS: ReadonlySet<string> = new Set(['add', 'app'])
 
 const WORD_BEFORE_STOP = /[\p{L}\p{M}./'&\u2019]/u
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
@@ -89,6 +94,41 @@ const nextWordIs = (text: string, at: number, word: string): boolean => {
   let j = i
   while (j < text.length && /[\p{L}\p{M}]/u.test(text.charAt(j))) j += 1
   return text.slice(i, j).toLowerCase() === word
+}
+
+// The word written just before the word that ends at `at`, lower-case without a trailing full stop:
+// "Ld. Add." reads "ld" before "Add".
+const previousWordIs = (text: string, at: number, word: string): boolean => {
+  let i = at - 1
+  while (i >= 0 && /[\p{L}\p{M}.&'’]/u.test(text.charAt(i))) i -= 1
+  while (i >= 0 && /\s/u.test(text.charAt(i))) i -= 1
+  let k = i
+  while (k >= 0 && /[\p{L}\p{M}.&'’]/u.test(text.charAt(k))) k -= 1
+  const raw = text.slice(k + 1, i + 1).replace(/^['’&]+/u, '').replace(/\.+$/u, '')
+  return raw.toLowerCase() === word
+}
+
+// Scan 6 H1: a Devanagari single-cluster word before a full stop is an initial only inside an initial sequence
+// ("ए. के. क्विल", "एस. के. क्विल", "म. प्र. सरकार"): the word after it, or the one before it, is itself an
+// initial written with a stop (a one-cluster letter or a listed Hindi title or abbreviation such as एस or प्र).
+const isDevanagariInitialForm = (word: string): boolean =>
+  DEVANAGARI_INITIAL.test(word) || SENTENCE_SHORT_FORMS.has(word.toLowerCase())
+
+const nextWordIsDevanagariInitial = (text: string, at: number): boolean => {
+  let i = at + 1
+  while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
+  let j = i
+  while (j < text.length && /[\p{L}\p{M}]/u.test(text.charAt(j))) j += 1
+  return j > i && text.charAt(j) === '.' && isDevanagariInitialForm(text.slice(i, j))
+}
+
+const previousWordIsDevanagariInitial = (text: string, wordStart: number): boolean => {
+  let i = wordStart - 1
+  while (i >= 0 && /\s/u.test(text.charAt(i))) i -= 1
+  if (i < 0 || text.charAt(i) !== '.') return false
+  let j = i
+  while (j > 0 && /[\p{L}\p{M}]/u.test(text.charAt(j - 1))) j -= 1
+  return j < i && (j === 0 || !/[\p{L}\p{M}]/u.test(text.charAt(j - 1))) && isDevanagariInitialForm(text.slice(j, i))
 }
 
 const reporterHasContext = (text: string, at: number, wordLower: string): boolean => {
@@ -137,9 +177,12 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
     if (DOTTED_INITIALS.test(segment)) return true
     const firstCode = segment.charCodeAt(0)
     if (firstCode >= 0x0900 && firstCode <= 0x097F && !DEVANAGARI_NON_INITIALS.has(segment)
-      && DEVANAGARI_INITIAL.test(segment)) return true
+      && DEVANAGARI_INITIAL.test(segment)
+      && (nextWordIsDevanagariInitial(text, at)
+        || previousWordIsDevanagariInitial(text, at - segment.length))) return true
     const lower = segment.toLowerCase()
     if (SENTENCE_SHORT_FORMS.has(lower)) return true
+    if (CITATION_TITLE_SHORT_FORMS.has(lower)) return previousWordIs(text, at - segment.length, 'ld')
     if (REFERENCE_LETTERS.has(lower)) return reporterHasContext(text, at, lower)
     if (lower === 'dist') return nextWordIs(text, at, 'judge') || nextWordIs(text, at, 'court') || isCapitalised(segment)
     if (CAPITALISED_SHORT_FORMS.has(lower)) return isCapitalised(segment)

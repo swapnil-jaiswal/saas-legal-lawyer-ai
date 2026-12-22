@@ -438,6 +438,37 @@ describe('round 5 review findings', () => {
   })
 })
 
+describe('scan 6 H1: a one-letter Hindi word before a Latin full stop ends the sentence', () => {
+  // Decision: a Devanagari single-letter word is an initial only inside an initial sequence ("ए. के."), never when
+  // it stands alone before a full stop; "में. ने. से. को. के. का. तो. भी. ही. जो." end a sentence.
+  it.each(['में', 'ने', 'से', 'को', 'के', 'का', 'तो', 'भी', 'ही', 'जो'])('ends at %s.', (word) => {
+    const text = `पहला वाक्य ${word}. दूसरा वाक्य ${M}।`
+    expect(splitSentences(text)).toEqual([`पहला वाक्य ${word}.`, `दूसरा वाक्य ${M}।`])
+    expect(propOf(text)).toBe('दूसरा वाक्य।')
+    expect(selfOf(text)).toBe('दूसरा वाक्य।')
+  })
+
+  it('splits a Hindi sentence ending in में. from the next', () => {
+    expect(splitSentences('नोटिस घर में. अदालत ने माना।')).toEqual(['नोटिस घर में.', 'अदालत ने माना।'])
+  })
+})
+
+describe('scan 6 M2: add. and app. hold only as citation titles after Ld.', () => {
+  it.each([
+    ['The Court will add. The next sentence stands.', ['The Court will add.', 'The next sentence stands.']],
+    ['The Court opened the app. The order followed.', ['The Court opened the app.', 'The order followed.']],
+  ])('ends a sentence at %s', (text, expected) => {
+    expect(splitSentences(text)).toEqual(expected)
+  })
+
+  it('still keeps Ld. Add. Sessions Judge and Ld. APP. whole', () => {
+    for (const text of ['It is not the case of the Ld. Add. Sessions Judge that notice is required.',
+      'It is not the case of Ld. APP. that notice is required.']) {
+      expect(splitSentences(text)).toEqual([text])
+    }
+  })
+})
+
 describe('performance', () => {
   it('cuts a 50,000-character paragraph in under 200 ms', () => {
     const sentence = 'The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है {{cite:abc#p1}}। '

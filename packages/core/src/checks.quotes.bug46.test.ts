@@ -110,6 +110,18 @@ describe('a single quote mark after s closes before a citation marker or the sen
   });
 });
 
+describe('scan 6 M1: a closing single quote after s before a lower-case word, a bracket or "and" closes', () => {
+  it.each([
+    ["The Court held 'the order binds the parties' and 'notice is required'.", "'the order binds the parties'"],
+    ["The Court held 'the order binds the parties' read with 'the schedule'.", "'the order binds the parties'"],
+    ["The Court held 'the order binds the parties' (as extracted) and 'notice is required'.", "'the order binds the parties'"],
+  ])('%s', (text, first) => {
+    const index = indexDraftQuotations(text);
+    expect(index.spans[0]?.text).toBe(first);
+    expect(index.spans[0]?.unclosed).toBe(false);
+  });
+});
+
 describe('a real unclosed quotation is still reported', () => {
   it('keeps the unclosed quotation and blocks when its words are not in the passage', () => {
     const text = `The Court held 'the order binds the tenants to pay costs ${M1}.`;
