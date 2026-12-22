@@ -77,7 +77,8 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(fileId: string): Promise<DraftRecord | null>;
   upload(r: DraftRecord): Promise<RemoteDraftFile>; remove(fileId: string): Promise<void>;
   accountEmail(): Promise<string> }
-export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal }) => DriveApi;
+// requestTimeoutMs: the limit for one request, its response and its body read (tests shorten it).
+export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal; requestTimeoutMs?: number }) => DriveApi;
 // Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
 // owned) so App and the sync session can tell it apart from other errors with instanceof.
 export class DriveAccountError extends Error {
