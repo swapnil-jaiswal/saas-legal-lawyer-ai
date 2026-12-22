@@ -298,6 +298,37 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
   return 'none';
 };
 
+// A busy machine slows every run by a factor, so the growth from a small text to a large one is the signal, and the
+// fastest of several runs of each is the measurement. Sixteen times the sentences take about sixteen times as long in a
+// linear index and up to 256 times in one that rescans from every stop. Shorter texts hide a rescan behind the
+// ordinary work, so the texts are long and the limit is 30 times. Small and
+// large runs take turns, so a busy spell falls on both. The ceiling catches an index that is slow at every size.
+const SMALL_SENTENCES = 4_000;
+const LARGE_SENTENCES = 64_000;
+const ROUNDS = 5;
+const CEILING_MS = 10_000;
+const LINEAR_TEST_TIMEOUT_MS = 60_000;
+const expectLinearIndexing = (unit: string): void => {
+  const smallText = unit.repeat(SMALL_SENTENCES);
+  const largeText = unit.repeat(LARGE_SENTENCES);
+  const timed = (text: string): number => {
+    const started = performance.now();
+    indexDraftQuotations(text);
+    return performance.now() - started;
+  };
+  timed(smallText);
+  timed(largeText);
+  let small = Number.POSITIVE_INFINITY;
+  let large = Number.POSITIVE_INFINITY;
+  for (let round = 0; round < ROUNDS; round += 1) {
+    small = Math.min(small, timed(smallText));
+    large = Math.min(large, timed(largeText));
+  }
+  const measured = `${LARGE_SENTENCES} sentences took ${large.toFixed(1)} ms against ${small.toFixed(1)} ms for ${SMALL_SENTENCES}`;
+  expect(large, measured).toBeLessThanOrEqual(30 * Math.max(small, 0.5) + 50);
+  expect(large, measured).toBeLessThan(CEILING_MS);
+};
+
 describe('quotation rules table', () => {
   it('holds at least 90 rows', () => {
     expect(table.length).toBeGreaterThanOrEqual(90);
@@ -314,13 +345,10 @@ describe('quotation rules table', () => {
     expect(compareQuotation('[T]he order was void', 'The order was void').exact).toBe(true);
     expect(compareQuotation('the order was notic[e]', 'the order was notice').exact).toBe(true);
   });
-  it('indexes 16,000 repeated sentences in under one second (R7)', () => {
+  it('indexes 4,000 and 64,000 repeated sentences in linear time (R7)', () => {
     const unit = `The Court held “Notice is required.” {{cite:a1#p1}} The Court agreed. `;
-    const text = unit.repeat(16000);
-    const started = performance.now();
-    indexDraftQuotations(text);
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+    expectLinearIndexing(unit);
+  }, LINEAR_TEST_TIMEOUT_MS);
   it('reads 400 year marks in one sentence in under one second', () => {
     const text = `In '24 the view was taken and `.repeat(400) + '.';
     const started = performance.now();
@@ -333,12 +361,10 @@ describe('quotation rules table', () => {
     indexDraftQuotations(text);
     expect(performance.now() - started).toBeLessThan(1000);
   });
-  it('reads 16,000 sentences with years, apostrophes and brackets in under one second', () => {
-    const text = `In '24 the landlords' “notice [to quit] served” was upheld. `.repeat(16000);
-    const started = performance.now();
-    indexDraftQuotations(text);
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
+  it('reads 4,000 and 64,000 sentences with years, apostrophes and brackets in linear time', () => {
+    const unit = `In '24 the landlords' “notice [to quit] served” was upheld. `;
+    expectLinearIndexing(unit);
+  }, LINEAR_TEST_TIMEOUT_MS);
   it('reads 16,000 nested unclosed outer and closed inner quotations in under one second (R7)', () => {
     const text = `He said “a b ‘c d’ more. `.repeat(16000);
     const started = performance.now();
