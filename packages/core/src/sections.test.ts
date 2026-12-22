@@ -112,6 +112,59 @@ describe('toPromptMatter', () => {
     expect(pm.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
   })
 
+  // Finding M: an alias made only of zero-width characters or punctuation is not a name, so it never becomes the
+  // sent name of a nameless row: the row is sent under its first alias that holds at least one letter.
+  it('skips an alias made only of zero-width characters or punctuation when it picks the name of a nameless row', async () => {
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '', aliases: ['\u200b', '\u200c\u200d\u2060\ufeff\u00ad', '...', '—', 'Orlin Bhai'],
+        description: 'agent', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+    ] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([
+      { name: 'Orlin Bhai', role: 'other_person', description: 'agent' },
+      { name: 'Mirel Tandakar', role: 'respondent', description: 'officer' },
+    ])
+  })
+
+  it('drops a row whose name and every alias are zero-width or punctuation only', async () => {
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '\u200b', aliases: ['---', '\u00ad', '\u2060'], description: '', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+    ] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
+  })
+
+  it('accepts a Devanagari alias with nukta as a name, because it holds letters', async () => {
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '', aliases: ['\u200b', 'ज़ोरवन क्विल्फ़ेदर'], description: 'agent', roleChosen: false },
+    ] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([{ name: 'ज़ोरवन क्विल्फ़ेदर', role: 'other_person', description: 'agent' }])
+  })
+
+  // Finding L: a nameless row whose first alias is another party's name is sent under that alias and the mask shares
+  // that party's token, so the name never reaches the model and no new token is invented.
+  it('shares the token of the party named by the first alias of a nameless row, with no leak', async () => {
+    const { toPromptMatter } = await load()
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '', aliases: ['Orlin Bhai', 'Zorvan Quillfeather'],
+        description: 'agent', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Orlin Bhai', aliases: [], description: 'owner' },
+    ] })
+    const map = buildMaskMapFromParties(m.parties)
+    const masked = maskDeep(toPromptMatter(m), map)
+    const json = JSON.stringify(masked)
+    expect(json).not.toContain('Orlin')
+    expect(json).not.toContain('Zorvan')
+    expect(findUnmasked(json, map)).toEqual([])
+    expect(masked.parties).toEqual([
+      { name: '[[PARTY_2]]', role: 'other_person', description: 'agent' },
+      { name: '[[PARTY_2]]', role: 'respondent', description: 'owner' },
+    ])
+  })
+
   it('masks the alias of a nameless row to its placeholder and lists the placeholder with its role', async () => {
     const { toPromptMatter } = await load()
     const m = matter({ parties: [

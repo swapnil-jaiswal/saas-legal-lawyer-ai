@@ -54,12 +54,15 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
 export const toPromptMatter: ToPromptMatterFn = (m) => {
-  // A party row with a blank name is sent under its first non-blank alias, so the placeholder that alias already
-  // carries in the request is explained to the model with the row's role and description. A row whose name and
-  // every alias are blank is left out of the sent register: an empty party tells the model nothing and there is no
-  // name to read. Every non-blank alias is still masked from the full register before the request is built.
+  // A party row with a blank name is sent under its first readable alias, so the placeholder that alias already
+  // carries in the request is explained to the model with the row's role and description. A name or alias counts
+  // only when it holds at least one letter: zero-width characters (U+200B, U+200C, U+200D, U+2060, U+FEFF, U+00AD
+  // and the rest of Cf) and punctuation alone show nothing readable, so they are blank. A row whose name and every
+  // alias are blank is left out of the sent register: an empty party tells the model nothing and there is no name
+  // to read. Every non-blank alias is still masked from the full register before the request is built.
+  const hasLetter = (text: string): boolean => /\p{L}/u.test(text)
   const parties = [...m.parties].sort((a, b) => a.order - b.order)
-    .map((p) => ({ p, name: p.name.trim() !== '' ? p.name : (p.aliases.map((a) => a.trim()).find((a) => a !== '') ?? '') }))
+    .map((p) => ({ p, name: hasLetter(p.name) ? p.name : (p.aliases.map((a) => a.trim()).find(hasLetter) ?? '') }))
     .filter(({ name }) => name !== '')
   return {
     parties: parties.map(({ p, name }) => (isHiddenWord(p)
