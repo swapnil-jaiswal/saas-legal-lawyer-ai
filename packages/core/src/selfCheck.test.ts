@@ -148,6 +148,20 @@ describe('selfCheckProposition and fingerprint', () => {
       expect(selfCheckProposition(text, start, start + '{{cite:a#b}}'.length)).toBe(sentence + '.')
     }
   })
+  it("ends a sentence at a possessive, and keeps whole-word s. for a section", () => {
+    // Decision (bug 28): a bare lower-case 's' after an apostrophe is a possessive, not the short form "s.".
+    const marker = '{{cite:a#b}}'
+    const second = `The land is not the plaintiff's. The claim stands ${marker}.`
+    const atSecond = second.indexOf(marker)
+    expect(selfCheckProposition(second, atSecond, atSecond + marker.length)).toBe('The claim stands.')
+    const first = `The land is not the plaintiff's ${marker}. The claim stands.`
+    const atFirst = first.indexOf(marker)
+    expect(selfCheckProposition(first, atFirst, atFirst + marker.length)).toBe("The land is not the plaintiff's.")
+    const section = `It is not a case under s. 138 that notice is required ${marker}.`
+    const atSection = section.indexOf(marker)
+    expect(selfCheckProposition(section, atSection, atSection + marker.length))
+      .toBe('It is not a case under s. 138 that notice is required.')
+  })
   it('still ends a sentence at an ordinary word, even a short one', () => {
     const text = `There was no reply at all. The claim stands ${CITE}.`
     const start = text.indexOf(CITE)

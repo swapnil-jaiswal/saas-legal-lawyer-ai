@@ -252,13 +252,16 @@ const matchesShortFormOrInitial = (candidate: string): boolean => candidate !== 
 
 /** The initials test and the short-form test read the word, the word without leading quote or bracket marks, and
  *  the part after its last apostrophe (likewise stripped). A mark in front of a word is an opening quotation mark,
- *  and an apostrophe inside a name (O'B.) starts no new word. */
+ *  and an apostrophe inside a name (O'B.) starts no new word. A bare lower-case 's' after an apostrophe is a
+ *  possessive (plaintiff's, landlords'), not the short form "s." for a section. */
 const isShortFormOrInitial = (word: string): boolean => {
   if (matchesShortFormOrInitial(word)) return true
   const stripped = LEADING_MARKS.test(word) ? word.replace(LEADING_MARKS, '') : word
   if (stripped !== word && matchesShortFormOrInitial(stripped)) return true
   const at = Math.max(stripped.lastIndexOf("'"), stripped.lastIndexOf('\u2019'))
-  return at >= 0 && matchesShortFormOrInitial(stripped.slice(at + 1))
+  if (at < 0) return false
+  const after = stripped.slice(at + 1)
+  return after !== 's' && matchesShortFormOrInitial(after)
 }
 
 const endsSentenceAt = (text: string, at: number): boolean => {
