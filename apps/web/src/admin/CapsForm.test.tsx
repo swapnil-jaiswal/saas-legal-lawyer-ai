@@ -2,8 +2,9 @@
 // conversion by digits, each field's bad input, only changed values sent after one question that lists each change,
 // Back to the default, both order warnings that still allow saving, a repeated click while busy, and an error answer
 // that keeps what was typed.
+import { useCallback, useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CapsForm, type CapsFormProps, type CapsKey, type CapsValues } from './CapsForm';
 
 const MONEY_ERROR = 'Enter dollars with at most two decimals, for example 12.50.';
@@ -501,6 +502,51 @@ describe('CapsForm', () => {
     view.unmount();
   });
 
+  it('keeps focus in the note when the admin moves there while a save is busy and the save then settles', () => {
+    const onSave = vi.fn();
+    const onBackToDefault = vi.fn();
+    let settle: () => void = () => {};
+    // Models the real parent: onSave goes busy in the same update that closes the question.
+    const Parent = (): ReactElement => {
+      const [busy, setBusy] = useState(false);
+      const save = useCallback((changed: Partial<CapsValues>): void => {
+        onSave(changed);
+        setBusy(true);
+      }, []);
+      settle = () => { setBusy(false); };
+      return (
+        <>
+          <CapsForm
+            who="advocate@example.com"
+            values={base}
+            defaults={defaults}
+            own={[]}
+            busy={busy}
+            error={null}
+            onSave={save}
+            onBackToDefault={onBackToDefault}
+          />
+          <label htmlFor="admin-note">Note</label>
+          <textarea id="admin-note" />
+        </>
+      );
+    };
+    render(<Parent />);
+    type('draftsPerDay', '21');
+    openQuestion();
+    confirmQuestion();
+    expect(onSave).toHaveBeenCalledWith({ draftsPerDay: 21 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('.caps-form')?.getAttribute('aria-busy')).toBe('true');
+    // The save is busy now; the admin moves into the note while it runs, and the answer then comes back.
+    const note = screen.getByLabelText('Note');
+    note.focus();
+    expect(note).toHaveFocus();
+    act(() => { settle(); });
+    expect(document.querySelector('.caps-form')?.getAttribute('aria-busy')).toBe('false');
+    expect(note).toHaveFocus();
+  });
+
   it('ignores a damaged largest-call value and never warns on a damaged limit', () => {
     const bads: unknown[] = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -5, 0, '5', {}];
     for (const bad of bads) {
@@ -513,5 +559,15 @@ describe('CapsForm', () => {
       largestCallMicroUsd: 5_000_000,
     });
     expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(1);
+  });
+
+  it('keeps a field the admin typed into when loaded values arrive late, while untouched fields take the load', () => {
+    // Decision: a late load never changes a field the admin has already edited; untouched fields may still take it.
+    const view = renderForm({ who: 'advocate@example.com', values: base, defaults: null });
+    type('draftsPerDay', '7');
+    const loaded: CapsValues = { ...base, perDocumentMicroUsd: 3_000_000, draftsPerDay: 10 };
+    view.rerender(<CapsForm {...view.props} values={loaded} />);
+    expect(screen.getByLabelText(LABELS.draftsPerDay)).toHaveValue('7');
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('3.00');
   });
 });
