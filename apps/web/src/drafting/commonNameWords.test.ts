@@ -1,6 +1,8 @@
-// Common-name words: a single name word that is also an ordinary English or place word is hidden only in Title
-// Case or in capitals (as cause titles write names), never inside a known place or public phrase and never as the first word of a question. Both outgoing paths
-// are checked: the document answer and the revise request, as the body really sent. Invented names only.
+// Common-name words: a single name word that is also an ordinary English or place word is hidden in every casing
+// unless short grammar shows the ordinary word (ruling 22 Dec: a registered name is hidden in every casing unless
+// grammar shows the ordinary word); a place or public phrase exempts only the occurrence, never a title, relation or
+// role word. Both outgoing paths are checked: the document answer and the revise request, as the body really sent.
+// Invented names only.
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
 import * as K from '@arzi/core/masking';
@@ -39,7 +41,9 @@ const EXPECTED = [
   // Ruling 22 Dec: a word in capitals is read as a name, as cause titles write names; hiding this ordinary
   // all-capital WILL is the safe side.
   'NAME governs this deed.',
-  'The west side is open.',
+  // Ruling 22 Dec: a registered name is hidden in every casing unless grammar shows the ordinary word; this
+  // lower-case "west" is the ordinary direction, not one of the short grammar exemptions, so it is hidden.
+  'The NAME side is open.',
   'West Bengal and West Delhi are places.',
   'North Goa and South Mumbai are places.',
   'Will the court agree?',
@@ -102,7 +106,6 @@ const reviseBody = (parties: typeof ZORVAN[], text: string) => {
 
 const CLEAR = [
   'The court will consider the law.',
-  'The west side is open.',
   'West Bengal and West Delhi are places.',
   'North Goa and South Mumbai are places.',
   'Will the court agree?',
@@ -153,8 +156,11 @@ describe('common name words on the revise path', () => {
 describe('common name words in the core masker', () => {
   it('leaves a lower-case ordinary use clear and hides the title-case and all-capital name', () => {
     const map = K.buildMaskMap(['Will', 'West']);
-    expect(K.mask('will west WILL WEST', map)).toBe('will west [[PARTY_1]] [[PARTY_2]]');
+    // Ruling 22 Dec: a registered name is hidden in every casing unless grammar shows the ordinary word.
+    expect(K.mask('will west WILL WEST', map)).toBe('[[PARTY_1]] [[PARTY_2]] [[PARTY_1]] [[PARTY_2]]');
     expect(K.mask('West signed. Will appeared.', map)).toBe('[[PARTY_2]] signed. [[PARTY_1]] appeared.');
+    expect(K.mask('The court will consider the law.', map)).toBe('The court will consider the law.');
+    expect(K.mask('The west side is open.', map)).toBe('The [[PARTY_2]] side is open.');
   });
 });
 
