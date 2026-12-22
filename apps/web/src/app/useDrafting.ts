@@ -454,8 +454,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [error, setError] = useState<string | null>(null);
   // N5: the relay's refusal in the advocate's words. It is cleared by the next action that can replace it.
   const [fault, setFault] = useState<RelayFault | null>(null);
-  // The last action, so Try again can make that same preview once more. It never sends: Confirm is still a press.
-  const lastPress = useRef<null | { kind: 'preview'; sectionId: ModelSectionId; instruction: string | null }
+  // The call that caused the fault shown, so Try again repeats that action and no other. A Draft pressed while a call runs
+  // does not replace it. It never sends: Confirm is still a press.
+  const faultCause = useRef<null | { kind: 'preview'; sectionId: ModelSectionId; instruction: string | null }
     | { kind: 'extract' }>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState<'entry' | 'questions' | null>(null);
@@ -564,7 +565,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     // A new action: the result of the last one is no longer what the advocate is waiting for.
     clearStatus();
     setFault(null);
-    lastPress.current = { kind: 'preview', sectionId, instruction };
     // A fresh body, built from the matter and the passages as they are now.
     setPreviewStale(false);
     const basedOn = latest.current;
@@ -787,6 +787,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       } else {
         // N5: the code decides the words, and the relay's own message is never shown. A section cut at the output limit
         // is told in its own words, with the Try again button.
+        faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
         setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
       }
     }
@@ -800,7 +801,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
       return;
     }
-    lastPress.current = { kind: 'extract' };
     setFault(null);
     running.current = true;
     extractingRef.current = true;
@@ -842,7 +842,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } else {
       // N5: a refused extraction is told from its code, in the advocate's words. A cut-off answer is told in the
       // facts cut-off words, not as a general bad answer.
-      if (!stopped()) setFault(relayFault('model', factsFaultCode(result.code, result.message)));
+      if (!stopped()) {
+        faultCause.current = { kind: 'extract' };
+        setFault(relayFault('model', factsFaultCode(result.code, result.message)));
+      }
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus]);
 
@@ -850,7 +853,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // paid call waits for the advocate's own press of Confirm and send. An extraction is never sent from here either:
   // the workspace opens the Preview tab, where the text is ticked and confirmed again as it now stands.
   const retryFault = useCallback((): 'preview' | null => {
-    const last = lastPress.current;
+    const last = faultCause.current;
     setFault(null);
     if (last === null) return null;
     if (last.kind === 'extract') return 'preview';
