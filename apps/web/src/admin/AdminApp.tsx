@@ -237,8 +237,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       return answer.value;
     }
     // Decision (scan5-31 review): an older failed answer must not set loading false or show its error while a newer
-    // read is still in flight; the newer read alone decides both.
-    if (seq < loadSeq.current) return overviewRef.current;
+    // read is still in flight; the newer read alone decides both. It returns null: the old overview is not its own
+    // answer, so a caller such as the refusal's re-read says the newest numbers could not be read.
+    if (seq < loadSeq.current) return null;
     loadFailedSeq.current = Math.max(loadFailedSeq.current, seq);
     setLoading(false);
     setLoadError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
