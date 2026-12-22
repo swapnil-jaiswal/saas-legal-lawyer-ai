@@ -30,8 +30,8 @@ import {
 } from './spendRows';
 import type { MoreRequestsResponse } from '@arzi/core/limits';
 import {
-  AdminPendingContext, createPendingStore, openRenewals, pauseKey, PENDING_CHANGE_TEXT, RENEWAL_CHECK_TEXT, renewKey,
-  RETRY_GONE_TEXT, type PendingStore,
+  AdminPendingContext, createPendingStore, holdOpenRenewals, openRenewals, pauseKey, PENDING_CHANGE_TEXT,
+  RENEWAL_CHECK_TEXT, renewKey, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
 
 /** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
@@ -178,6 +178,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const pendingRef = useRef<PendingStore | null>(null);
   if (pendingRef.current === null) pendingRef.current = createPendingStore();
   const pending = pendingRef.current;
+  // Sign-out unmounts the app: a renewal answer that settles after that must not be remembered for the next sign-in.
+  useEffect(() => holdOpenRenewals(pending), [pending]);
 
   const failClosed = useCallback((): void => {
     if (goneRef.current) return;

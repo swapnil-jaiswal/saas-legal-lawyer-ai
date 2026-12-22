@@ -12,6 +12,7 @@ export type DictationErrorKind =
   | 'not_allowed'
   | 'too_long'
   | 'piece_charged'
+  | 'service_failed'
   | 'body_unreadable'
   | 'part_too_long'
   | 'service_busy'
@@ -126,9 +127,14 @@ const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   if (code === 'dictation_piece_charged') return 'piece_charged';
   // The speech service could not be given a slot: busy is its own retryable failure, never a spent day.
   if (code === 'dictation_service_busy') return 'service_busy';
-  // The relay reached the speech call and it failed: the part may already be charged and no text arrived, so it
-  // is shown with the same "Try again uses more seconds" words as an unreadable 200 answer.
-  if (code === 'upstream_error') return 'body_unreadable';
+  // The relay reached the speech call and it failed: it settled the piece with no text, so nothing was
+  // transcribed. It is the ONLY kind on which Retry renews the piece id: the relay told us no text exists, so
+  // the "uses more seconds" retry is an advertised new charge, never a second charge of words. A repeat of such
+  // a piece answers dictation_piece_failed and maps to the same kind, so any other kind (a timeout, a broken
+  // 200 body, a network failure, signed_out/failed after a broken 200 or a relabelled part, a busy answer) keeps
+  // its id: a part that may already be transcribed is never resent under a new id. A part relabelled later from
+  // service_failed gets dictation_piece_failed on its same-id retry and only then renews.
+  if (code === 'upstream_error' || code === 'dictation_piece_failed') return 'service_failed';
   if (status === 400 && code === 'bad_request') return 'part_too_long';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';

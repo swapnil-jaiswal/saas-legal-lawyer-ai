@@ -174,26 +174,33 @@ const newSaltHex = (): string | null => {
  *  cannot be matched against it. It does not stop someone who reads the entry from testing guessed addresses. */
 const hashEmail = (email: string, salt: string): string => sha256Hex(`${salt}\n${email}`);
 
-/** The plan change and save flag carried by a renewal key, or null when the key is not one for this address. */
+/** The plan change and save flag carried by a renewal key, or null when the key is not one for this address.
+ *  Parsed from the ends: the fields after the address have fixed shapes (`stored|keep`, `stored|once`,
+ *  `<microUsd>|<drafts>|<days>|keep` or `<microUsd>|<drafts>|<days>|once`), so an address that itself contains `|`
+ *  keeps working and keys of plain addresses already stored are unchanged. */
 const requestOfKey = (key: string, email: string): { plan: RenewalPlanChange | null; keep: boolean } | null => {
-  const prefix = `renew|${email}|`;
+  const prefix = 'renew|';
   if (!key.startsWith(prefix)) return null;
   const parts = key.slice(prefix.length).split('|');
-  if (parts.length === 2 && parts[0] === 'stored') {
-    const flag = parts[1];
-    if (flag === 'keep' || flag === 'once') return { plan: null, keep: flag === 'keep' };
-    return null;
-  }
-  if (parts.length !== 4) return null;
-  const [microUsdText, draftsText, daysText, flag] = parts as [string, string, string, string];
+  if (parts.length < 3) return null;
+  const flag = parts[parts.length - 1];
   if (flag !== 'keep' && flag !== 'once') return null;
+  const keep = flag === 'keep';
+  if (parts[parts.length - 2] === 'stored') {
+    if (parts.slice(0, -2).join('|') !== email) return null;
+    return { plan: null, keep };
+  }
+  if (parts.length < 5) return null;
+  const [microUsdText, draftsText, daysText] = parts.slice(-4, -1) as [string, string, string];
+  if (parts.slice(0, -4).join('|') !== email) return null;
+  if (![microUsdText, draftsText, daysText].every((text) => /^\d+$/.test(text))) return null;
   const plan: RenewalPlanChange = {
     microUsd: Number(microUsdText), drafts: Number(draftsText), days: Number(daysText),
   };
   if (![plan.microUsd, plan.drafts, plan.days].every((value) => Number.isSafeInteger(value) && value >= 0)) {
     return null;
   }
-  return { plan, keep: flag === 'keep' };
+  return { plan, keep };
 };
 
 const validBaseRenewal = (
@@ -388,6 +395,22 @@ const RECHECK_PREFIX = 'renew-check|';
  *  and the relay applies it at most once. One that carried a plan change or asked to save is never re-sent by one
  *  press: its key differs from every renewal the page can ask for, so the check text asks the admin to confirm. */
 class RememberedRenewals extends Map<string, OpenRenewal> {
+  private holders = 0;
+  /** True once a mounted surface has held this map; a map that was never held remembers as before. */
+  private everHeld = false;
+
+  /** A mounted admin surface that can hold a renewal; the returned function releases it. A later hold re-opens it. */
+  hold(): () => void {
+    this.holders += 1;
+    this.everHeld = true;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holders = Math.max(0, this.holders - 1);
+    };
+  }
+
   override get(email: string): OpenRenewal | undefined {
     const current = super.get(email);
     if (current !== undefined) return current;
@@ -407,8 +430,10 @@ class RememberedRenewals extends Map<string, OpenRenewal> {
   override set(email: string, renewal: OpenRenewal): this {
     super.set(email, renewal);
     // Only a renewal whose answer was lost (no longer on its way) is remembered in storage; one still in flight is
-    // not yet an unanswered change and never outlives a reload on its own.
-    if (!renewal.inFlight) rememberRenewal(email, renewal, Date.now());
+    // not yet an unanswered change and never outlives a reload on its own. While a mounted surface holds the map
+    // (holders > 0) a lost renewal is remembered; after sign-out (every holder unmounted) a late answer is not
+    // remembered, and a later hold (sign-in, or the drawer reopening) opens the memory again.
+    if ((this.holders > 0 || !this.everHeld) && !renewal.inFlight) rememberRenewal(email, renewal, Date.now());
     return this;
   }
 
@@ -421,6 +446,13 @@ class RememberedRenewals extends Map<string, OpenRenewal> {
 }
 
 const openRenewalMaps = new WeakMap<PendingStore, Map<string, OpenRenewal>>();
+
+/** Keeps the renewal memory open while a mounted admin surface (the app or the drawer) is on screen; once the last
+ *  one unmounts, as on sign-out, a late renewal answer is not stored for the next sign-in. */
+export const holdOpenRenewals = (store: PendingStore): (() => void) => {
+  const found = openRenewals(store);
+  return found instanceof RememberedRenewals ? found.hold() : () => undefined;
+};
 
 /** The unanswered renewals by advocate, one at most for each. The requests list and the drawer share them, and unlike
  *  the store's ids they outlive a Refresh, so one renewal never goes out under two ids. */

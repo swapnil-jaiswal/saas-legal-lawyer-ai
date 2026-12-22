@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import type { DraftMeta } from '@arzi/core/types';
 import { App } from './App';
 import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, settle } from './appFakes';
 
 const TITLE = 'Invented bail plea';
+const OTHER_TITLE = 'Invented reply';
 
 const approvals = () => {
   const allowed = new Map<string, string>();
@@ -64,22 +66,25 @@ afterEach(() => {
 describe('a view chosen while the first-load address restore is still pending', () => {
   it('the chosen view stays in front when the list arrives and the draft is not pulled back in', async () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
-    // The list read is held back: while it waits the restore of #/draft/d1/brief is pending.
+    // Every list read is held back: while they wait the restore of #/draft/d1/brief is pending, and a second
+    // list call cannot make the restore happen early.
     let release: (() => void) | null = null;
-    const rows = [...fake.rows.values()].map((r) => r.meta);
-    fake.store.list.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(rows); }));
+    const held: Promise<DraftMeta[]> = new Promise((resolve) => {
+      release = () => resolve([...fake.rows.values()].map((r) => r.meta));
+    });
+    fake.store.list.mockImplementation(() => held);
     window.history.replaceState(null, '', '/#/draft/d1/brief');
     renderApp(fake);
 
     await screen.findByRole('navigation', { name: 'Main' });
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
+    await waitFor(() => expect(release).not.toBeNull());
 
     // The advocate picks Due while the list is still loading.
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Due' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Due' })).toBeVisible());
 
     // The list arrives: the late restore must not open the draft or switch the view.
-    expect(release).not.toBeNull();
     await act(async () => {
       release?.();
       await settle(60);
@@ -91,19 +96,31 @@ describe('a view chosen while the first-load address restore is still pending', 
   });
 
   it('with no view chosen, the held list still opens the draft named in the address when it arrives', async () => {
-    const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    const fake = fakeStore([
+      record({ id: 'd1', title: TITLE }, {}),
+      record({ id: 'd2', title: OTHER_TITLE }, {}),
+    ]);
     let release: (() => void) | null = null;
-    const rows = [...fake.rows.values()].map((r) => r.meta);
-    fake.store.list.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(rows); }));
+    const held: Promise<DraftMeta[]> = new Promise((resolve) => {
+      release = () => resolve([...fake.rows.values()].map((r) => r.meta));
+    });
+    fake.store.list.mockImplementation(() => held);
     window.history.replaceState(null, '', '/#/draft/d1/brief');
     renderApp(fake);
 
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(release).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
+    await waitFor(() => expect(release).not.toBeNull());
+    // Before the list arrives the draft in the address is not open yet.
+    expect(screen.queryByRole('heading', { level: 1, name: TITLE })).toBeNull();
+    expect(document.getElementById('workspace-heading')).toBeNull();
+
     await act(async () => {
       release?.();
       await settle(60);
     });
     expect(await screen.findByRole('heading', { level: 1, name: TITLE })).toBeVisible();
+    expect(screen.queryByRole('heading', { level: 1, name: OTHER_TITLE })).toBeNull();
+    await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));
   });
 });

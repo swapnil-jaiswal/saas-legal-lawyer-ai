@@ -434,17 +434,22 @@ describe('bounds of the record', () => {
     expect(settled.day).toEqual({ day: '2030-01-16', microUsd: 300, drafts: 1 })
   })
 
-  it('above 50 open matters a record stored before the fix still reads and its settle counts no second draft', () => {
+  it('above 50 open matters a record stored before the fix is upgraded: its missing draft goes to other, day count untouched', () => {
+    // Decision (1.16.0 overflow upgrade): the old build counted the draft in drafts/draftIds but not in papers.
+    // readRecord repairs the shortfall onto 'other', leaves a real paper alone, invents no day draft and moves no money.
     const open: Record<string, number> = {}
     for (let i = 0; i < PERIOD_OPEN_MAX; i++) open[M(i)] = 1
     const old = record({ open, drafts: 1, draftIds: [M(999)], papers: {}, docs: { [M(999)]: 300 }, reservedMicroUsd: 300,
       day: { day: '2030-01-15', microUsd: 300, drafts: 0 } })
     const values = store({ [periodKey(A)]: old })
-    expect(readPeriod(values, A)).toEqual(old)
+    expect(readPeriod(values, A)).toEqual({
+      ...old, papers: { other: { calls: 0, microUsd: 0, drafts: 1 } },
+    })
     const r = periodOnSettle(values, res({ microUsd: 300, matterId: M(999), paper: 'petition' }), 120, false, T0 + 1000)
       .get(periodKey(A)) as PeriodRecord
     expect(r).toMatchObject({ drafts: 1, draftIds: [M(999)], settledMicroUsd: 120,
-      papers: { petition: { calls: 1, microUsd: 120, drafts: 0 } }, day: { day: '2030-01-15', microUsd: 120, drafts: 0 } })
+      papers: { other: { calls: 0, microUsd: 0, drafts: 1 }, petition: { calls: 1, microUsd: 120, drafts: 0 } },
+      day: { day: '2030-01-15', microUsd: 120, drafts: 0 } })
   })
 
   it('H1: a new matter above the 50 open map is counted by its id at the claim, once, and leaves no place behind', () => {
@@ -780,6 +785,160 @@ function step(values: Map<string, unknown>, key: string, writes: Map<string, unk
   for (const [k, v] of writes) next.set(k, v)
   return next
 }
+
+describe('1.16.0 overflow upgrade in readRecord', () => {
+  // A 1.16.0 record: the open map was full at the claim, so the draft was counted in drafts and draftIds but no
+  // paper tally was written. No version marker and no 'other' overflow paper exist, so the repair uses the record
+  // shape itself: a positive shortfall of drafts over the paper draft tallies with drafts === draftIds.length.
+  const overflowRecord = (over: Partial<PeriodRecord> = {}): PeriodRecord => record({
+    drafts: 1, draftIds: [M(999)], papers: {},
+    reservedMicroUsd: 300, settledMicroUsd: 0, calls: 0,
+    day: { day: '2030-01-15', microUsd: 300, drafts: 0 },
+    ...over,
+  })
+  const openWith = (count: number): Record<string, number> => {
+    const open: Record<string, number> = {}
+    for (let i = 0; i < count; i++) open[M(i)] = 1
+    return open
+  }
+
+  it('repairs a shortfall even when the open map has since dropped below 50 (49 here)', () => {
+    const old = overflowRecord({ open: openWith(PERIOD_OPEN_MAX - 1) })
+    const read = readPeriod(store({ [periodKey(A)]: old }), A)
+    expect(read?.papers).toEqual({ other: { calls: 0, microUsd: 0, drafts: 1 } })
+    expect(read?.drafts).toBe(1)
+    expect(read?.draftIds).toEqual([M(999)])
+    // day.drafts is a one-day bucket, not a period total: it stays as stored, no day count invented.
+    expect(read?.day).toEqual({ day: '2030-01-15', microUsd: 300, drafts: 0 })
+  })
+
+  it('repairs history records through readPeriodHist too', () => {
+    const old = overflowRecord({ n: 2, endedMs: T0 + DAY, endedBy: 'dollars', open: openWith(0) })
+    const read = readPeriodHist(store({ [periodHistKey(A, 2)]: old }), A, 2)
+    expect(read?.papers).toEqual({ other: { calls: 0, microUsd: 0, drafts: 1 } })
+  })
+
+  it('puts every missing draft on other, keeps an existing other tally and leaves real papers alone', () => {
+    const old = overflowRecord({
+      drafts: 3, draftIds: [M(1), M(2), M(3)], settledMicroUsd: 450,
+      papers: {
+        petition: { calls: 2, microUsd: 400, drafts: 0 },
+        other: { calls: 1, microUsd: 50, drafts: 0 },
+      },
+    })
+    const read = readPeriod(store({ [periodKey(A)]: old }), A)
+    expect(read?.papers.petition).toEqual({ calls: 2, microUsd: 400, drafts: 0 })
+    expect(read?.papers.other).toEqual({ calls: 1, microUsd: 50, drafts: 3 })
+  })
+
+  it('never charges a real paper for the overflow: a shortfall on a paper whose tally already has drafts', () => {
+    const old = overflowRecord({
+      drafts: 3, draftIds: [M(1), M(2), M(3)], settledMicroUsd: 400,
+      papers: { petition: { calls: 2, microUsd: 400, drafts: 2 } },
+    })
+    const read = readPeriod(store({ [periodKey(A)]: old }), A)
+    expect(read?.papers.petition).toEqual({ calls: 2, microUsd: 400, drafts: 2 })
+    expect(read?.papers.other).toEqual({ calls: 0, microUsd: 0, drafts: 1 })
+  })
+
+  it('leaves money totals unchanged', () => {
+    const old = overflowRecord({
+      drafts: 2, draftIds: [M(1), M(2)],
+      reservedMicroUsd: 300, settledMicroUsd: 400, calls: 2,
+      papers: { petition: { calls: 2, microUsd: 400, drafts: 1 } },
+      day: { day: '2030-01-15', microUsd: 700, drafts: 1 },
+    })
+    const read = readPeriod(store({ [periodKey(A)]: old }), A)
+    expect(read?.reservedMicroUsd).toBe(300)
+    expect(read?.settledMicroUsd).toBe(400)
+    expect(read?.papers.petition?.microUsd).toBe(400)
+    expect(read?.papers.other?.microUsd).toBe(0)
+    expect(Object.values(read?.papers ?? {}).reduce((sum, tally) => sum + tally.microUsd, 0)).toBe(400)
+    expect(read?.day.microUsd).toBe(700)
+  })
+
+  it('is idempotent: reading twice, and reading the repaired record back, gives the same record', () => {
+    const values = store({ [periodKey(A)]: overflowRecord({ open: openWith(PERIOD_OPEN_MAX - 1) }) })
+    const first = readPeriod(values, A)
+    expect(readPeriod(values, A)).toEqual(first)
+    const stored = store({ [periodKey(A)]: first })
+    expect(readPeriod(stored, A)).toEqual(first)
+    expect(first?.papers.other?.drafts).toBe(1)
+  })
+
+  it('leaves a record with no shortfall unchanged, adding no other paper', () => {
+    const fine = record({
+      drafts: 1, draftIds: [M(1)], papers: { petition: { calls: 1, microUsd: 40, drafts: 1 } },
+    })
+    const read = readPeriod(store({ [periodKey(A)]: fine }), A)
+    expect(read).toEqual(fine)
+    expect(read?.papers.other).toBeUndefined()
+  })
+
+  // Decision: main (a1e99310) accepted these records unchanged, so the repair adds no new unreadable case; a record
+  // it cannot safely repair is left exactly as stored.
+  it('a record whose paper draft totals exceed drafts is left unchanged, not unreadable', () => {
+    const damaged = overflowRecord({
+      drafts: 1, draftIds: [M(1)],
+      papers: { petition: { calls: 2, microUsd: 40, drafts: 2 } },
+    })
+    expect(readPeriod(store({ [periodKey(A)]: damaged }), A)).toEqual(damaged)
+  })
+
+  it('a shortfall whose drafts and draftIds disagree is left unchanged, not unreadable', () => {
+    const noIds = overflowRecord({ drafts: 2, draftIds: [], papers: {} })
+    expect(readPeriod(store({ [periodKey(A)]: noIds }), A)).toEqual(noIds)
+    const tooFewIds = overflowRecord({ drafts: 2, draftIds: [M(1)], papers: {} })
+    expect(readPeriod(store({ [periodKey(A)]: tooFewIds }), A)).toEqual(tooFewIds)
+    const tooManyIds = overflowRecord({ drafts: 1, draftIds: [M(1), M(2)], papers: {} })
+    expect(readPeriod(store({ [periodKey(A)]: tooManyIds }), A)).toEqual(tooManyIds)
+  })
+
+  it('a record whose settled money is above the paper tallies is left unchanged, not unreadable', () => {
+    const old = overflowRecord({ drafts: 1, draftIds: [M(999)], papers: {}, settledMicroUsd: 50 })
+    expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
+  })
+
+  // Decision: settledMicroUsd equals the sum of papers[].microUsd in every record periodOnSettle writes (it adds
+  // the actual to both in the same step), so money below the paper tallies is a damaged record, not an overflow.
+  it('a record whose settled money is below the paper tallies is left unchanged, not unreadable', () => {
+    const old = overflowRecord({
+      drafts: 2, draftIds: [M(1), M(2)], settledMicroUsd: 1,
+      papers: { petition: { calls: 1, microUsd: 2, drafts: 1 } },
+    })
+    expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
+  })
+
+  // Decision: reserveIn's overflow branch and periodOnSettle only push an id absent from draftIds, so a repeated id
+  // is not a 1.16.0 overflow record; leave it exactly as stored rather than inventing an 'other' tally.
+  it('a duplicate-id record is left unchanged, not unreadable', () => {
+    const old = overflowRecord({
+      drafts: 2, draftIds: [M(1), M(1)], settledMicroUsd: 1,
+      papers: { petition: { calls: 1, microUsd: 1, drafts: 1 } },
+    })
+    expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
+  })
+
+  it('adds other while the paper-key limit allows it, and leaves the record unrepaired when it does not', () => {
+    const tallies = (count: number): Record<string, { calls: number; microUsd: number; drafts: number }> => {
+      const out: Record<string, { calls: number; microUsd: number; drafts: number }> = {}
+      for (let i = 0; i < count; i++) out[`paper-${i}`] = { calls: 0, microUsd: 0, drafts: 0 }
+      return out
+    }
+    const atEdge = overflowRecord({ papers: tallies(PAPER_KEYS_MAX - 1) })
+    const repaired = readPeriod(store({ [periodKey(A)]: atEdge }), A)
+    expect(Object.keys(repaired?.papers ?? {})).toHaveLength(PAPER_KEYS_MAX)
+    expect(repaired?.papers.other).toEqual({ calls: 0, microUsd: 0, drafts: 1 })
+
+    const full = overflowRecord({ papers: tallies(PAPER_KEYS_MAX) })
+    const unrepaired = readPeriod(store({ [periodKey(A)]: full }), A)
+    expect(Object.keys(unrepaired?.papers ?? {})).toHaveLength(PAPER_KEYS_MAX)
+    expect(unrepaired?.papers.other).toBeUndefined()
+    expect(Object.values(unrepaired?.papers ?? {}).reduce((sum, tally) => sum + tally.drafts, 0)).toBe(0)
+    // Idempotent even when unrepaired: reading it again gives the same record.
+    expect(readPeriod(store({ [periodKey(A)]: full }), A)).toEqual(unrepaired)
+  })
+})
 
 describe('a record a later build wrote', () => {
   it('reads a closed record with renewedBy, and keeps it', () => {

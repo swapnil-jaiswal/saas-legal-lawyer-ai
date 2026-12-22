@@ -6,6 +6,7 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall } from '../contractAdmin';
 import type { OverrideFormProps } from '../contractAdminLater';
 import { newIdempotencyId } from './adminAct';
+import { focusIsFree } from './focusIsFree';
 
 interface FieldSpec {
   name: OverrideField;
@@ -58,6 +59,7 @@ interface Failure {
   text: string;
   request: LimitOverride;
   retry: boolean;
+  clear: boolean;
 }
 
 const failureText = (
@@ -82,6 +84,17 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const pendingRef = useRef<{ key: string; id: string } | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const hadConfirmRef = useRef(false);
+  const openerRef = useRef<'save' | 'clear'>('save');
+  // Set when Retry is pressed: the Retry button goes away while the request runs, so focus returns afterwards.
+  const returnFocusRef = useRef(false);
+  // Set by a successful Clear all: the button turns off when the override reloads, so focus goes to Save even if the
+  // reload and the answer land in the same render (the reset effect below clears hadConfirmRef first).
+  const focusSaveRef = useRef(false);
   const currentRef = useRef(current);
   currentRef.current = current;
 
@@ -99,7 +112,51 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     setFieldError(null);
     setResult(null);
     pendingRef.current = null;
+    hadConfirmRef.current = false;
   }, [syncKey]);
+
+  // Focus follows the confirm box: into Confirm when it opens, and back to the button that opened it (Save or
+  // Clear all, else the next enabled button) once it closes and the busy save has settled, as CapsForm does.
+  useEffect(() => {
+    if (confirm !== null) {
+      hadConfirmRef.current = true;
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!hadConfirmRef.current && !focusSaveRef.current) return;
+    if (busy) return;
+    hadConfirmRef.current = false;
+    focusSaveRef.current = false;
+    // The admin may have moved on while the save ran: never take the keyboard back from them.
+    if (!focusIsFree(formRef.current)) return;
+    const opener = openerRef.current === 'clear' ? clearRef.current : saveRef.current;
+    if (opener !== null && !opener.disabled) {
+      opener.focus();
+      return;
+    }
+    if (saveRef.current !== null && !saveRef.current.disabled) {
+      saveRef.current.focus();
+      return;
+    }
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (next !== null && next !== undefined) next.focus();
+  }, [confirm, busy]);
+
+  // A failed save's Retry button disappears while the retry runs; once it settles, return focus to Save (or the next
+  // enabled button) when focus was left on the page body.
+  useEffect(() => {
+    if (busy || !returnFocusRef.current) return;
+    returnFocusRef.current = false;
+    const active = document.activeElement;
+    const lost = active === null || active === document.body || !active.isConnected;
+    if (!lost) return;
+    if (saveRef.current !== null && !saveRef.current.disabled) {
+      saveRef.current.focus();
+      return;
+    }
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (next !== null && next !== undefined) next.focus();
+  }, [busy, failure, result, fieldError]);
 
   const visible = FIELDS.filter((field) =>
     field.name !== 'secondsPerDayPerAccount' || base[field.name] !== undefined);
@@ -137,6 +194,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const openSave = (): void => {
+    openerRef.current = 'save';
     setFailure(null);
     setResult(null);
     setFieldError(null);
@@ -155,6 +213,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const openClear = (): void => {
+    openerRef.current = 'clear';
     setFailure(null);
     setResult(null);
     setFieldError(null);
@@ -166,7 +225,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     setConfirm({ override: {}, lines, clear: true });
   };
 
-  const send = async (override: LimitOverride): Promise<void> => {
+  const send = async (override: LimitOverride, clear = false): Promise<void> => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -187,7 +246,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         busyRef.current = false;
         setBusy(false);
         setFailure({ text: 'This browser cannot generate a safe request id. Use a current browser and try again.',
-          request: override, retry: false });
+          request: override, retry: false, clear });
         return;
       }
       pendingRef.current = { key, id };
@@ -197,6 +256,11 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     setBusy(false);
     if (answer.ok) {
       pendingRef.current = null;
+      // After a successful Clear all the button turns off once the override reloads, so focus goes to Save instead.
+      if (clear) {
+        openerRef.current = 'save';
+        focusSaveRef.current = true;
+      }
       setValues(valuesFrom(answer.value.after));
       setResult(answer.value.result === 'repeat' ? 'Already saved.' : 'Saved.');
       onSaved();
@@ -204,15 +268,15 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     }
     if (answer.kind === 'gone') {
       pendingRef.current = null;
-      setFailure({ text: 'This page is not available.', request: override, retry: false });
+      setFailure({ text: 'This page is not available.', request: override, retry: false, clear });
       return;
     }
     // A refused or network answer keeps the id: Retry repeats the same change, and a new change mints a new id.
-    setFailure({ text: failureText(answer), request: override, retry: true });
+    setFailure({ text: failureText(answer), request: override, retry: true, clear });
   };
 
   return (
-    <div className="admin-override">
+    <div className="admin-override" ref={formRef}>
       <div className="admin-override__fields">
         {visible.map((field) => (
           <div key={field.name} className="admin-override__field">
@@ -226,6 +290,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               value={values[field.name]}
               onChange={(event) => {
                 const next = event.target.value;
+                hadConfirmRef.current = false;
                 setValues((prev) => ({ ...prev, [field.name]: next }));
                 setConfirm(null);
                 setFailure(null);
@@ -237,8 +302,8 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         ))}
       </div>
       <div className="admin-drawer__actions">
-        <button type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
-        <button type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
+        <button ref={saveRef} type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
+        <button ref={clearRef} type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
       </div>
       {confirm !== null ? (
         <div className="admin-confirm" role="dialog" aria-modal="true" aria-label="Confirm override">
@@ -256,15 +321,17 @@ export const OverrideForm: FC<OverrideFormProps> = ({
             <button
               type="button"
               className="admin-btn"
+              data-role="cancel"
               onClick={() => { setConfirm(null); }}
               disabled={busy}
             >
               Cancel
             </button>
             <button
+              ref={confirmRef}
               type="button"
               className="admin-btn admin-btn--primary"
-              onClick={() => { void send(confirm.override); }}
+              onClick={() => { void send(confirm.override, confirm.clear); }}
               disabled={busy}
             >
               Confirm
@@ -280,7 +347,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
             <button
               type="button"
               className="admin-btn"
-              onClick={() => { void send(failure.request); }}
+              onClick={() => { returnFocusRef.current = true; void send(failure.request, failure.clear); }}
               disabled={busy}
             >
               Retry

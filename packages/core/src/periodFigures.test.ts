@@ -43,6 +43,16 @@ describe('draftsPer', () => {
       .toEqual({ tooEarly: false, drafts: 7, value: 58.3 })
     expect(draftsPer(record({ drafts: 9, settledMicroUsd: 0 }), 25_000_000)).toEqual({ tooEarly: true, drafts: 9 })
   })
+  it('a value above Number.MAX_SAFE_INTEGER or not finite is too early (no figure)', () => {
+    // Decision: the Spending parser (limits.ts parseDraftsPer) refuses a value above MAX_SAFE_INTEGER, so a damaged
+    // record with 400,000,000 drafts and 1 micro-USD settled must emit the existing no-figure shape, not 1e16.
+    expect(draftsPer(record({ drafts: 400_000_000, settledMicroUsd: 1 }), 25_000_000))
+      .toEqual({ tooEarly: true, drafts: 400_000_000 })
+    expect(draftsPer(record({ drafts: 5, settledMicroUsd: 1 }), Number.POSITIVE_INFINITY))
+      .toEqual({ tooEarly: true, drafts: 5 })
+    expect(draftsPer(record({ drafts: 5, settledMicroUsd: 1 }), -25_000_000))
+      .toEqual({ tooEarly: true, drafts: 5 })
+  })
 })
 
 describe('daysSince (India days)', () => {

@@ -18,6 +18,14 @@ Press "Renew with changes" to give the new allowance other values. The fields ar
 
 A bad value is named beside its field and nothing is sent. The lines are "Enter dollars with at most two decimals, for example 12.50.", "Enter a whole number of drafts." and "Enter a whole number of days.". Under the fields the card says "0 means no limit of this kind.". A field set to 0 shows "No limit" beside it. All three at 0 is refused: "Set at least one of dollars, drafts or days.".
 
+## A renewal waiting after sign-out
+
+New in 1.17.0: if the answer to a renewal was lost before you signed out, the page keeps that renewal for the same advocate in the same tab. An answer is lost on a network error, a busy answer or a 503. A renewal whose answer is lost after you sign out is not kept. One already kept from an earlier lost answer stays if a second try is waiting when you sign out, and you can finish it after signing in. A kept renewal is dropped after 24 hours, once an answer arrives, or after a successful figures check.
+
+Sign in again and open the same tab. A plain renewal is one sent by pressing "Renew", with no change to the plan and no tick to keep the values. Press "Renew" and the page sends it once more under the same request. The relay applies it at most once.
+
+If the lost renewal changed the plan or asked to keep the values, one press does not send it again. Press "Renew" or "Renew with changes". A press on "Renew with changes" asks for the figures check even when you leave every value as it was. The page reads the figures again and shows "The last renewal may have gone through.". It asks you to "check it, and renew only if it is still needed.". Check the allowance shown here. Press "Renew" again only if it is still needed. If the figures cannot be read again, the page says "The last change may have gone through. Refresh before trying again.".
+
 ## Automatic renewal
 
 Each advocate has their own setting for it. In the safety limits form the tick is "Renew the allowance by itself when it ends". When it is on, the next allowance starts at once with the same values when the old one ends. The tick is off by default.
@@ -30,7 +38,9 @@ A value of 0 means no limit of that kind. The form shows 0 with "No limit" besid
 
 The form shows where each value comes from. For a default value it says "This is the default.". For a value set for this advocate it says "Set for this advocate." and gives the default. A value changed and not yet saved says "Not saved yet.". Press "Back to the default" to remove the advocate's own value and show the default.
 
-A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A dollar limit so low that even one long call could be refused shows "At this limit even one long call can be refused. You can still save.". A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
+New in 1.17.0: a limit you have typed stays as typed if the saved figures arrive late. A late answer fills only fields you have not changed. When you open another advocate, the form starts again from that advocate's saved values. Your typed value still says "Not saved yet." until you save it.
+
+A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A dollar limit so low that even one long call could be refused shows "At this limit even one long call can be refused. You can still save.". When the largest call can't be worked out, the form shows this note: Largest call unknown, so the low-limit warning can't be checked. A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
 
 ## Reset a counter
 

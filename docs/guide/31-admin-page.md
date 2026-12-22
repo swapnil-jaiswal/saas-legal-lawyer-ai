@@ -1,6 +1,6 @@
 # The admin page: shared limits, alerts, Pause all AI and the advocate note
 
-This page is for the person who runs Arzi for the office. It is not for the advocate. Sign in with the office account to open the page headed "Arzi Admin". The top bar has three buttons: "Refresh", "Audit" and "Sign out".
+This page is for the person who runs Arzi for the office. It is not for the advocate. The admin page is in English only and stays in English even when an advocate's Arzi is set to Hindi. Sign in with the office account to open the page headed "Arzi Admin". The top bar has three buttons: "Refresh", "Audit" and "Sign out".
 
 ## The three shared limits
 
@@ -221,6 +221,16 @@ The second table is named "By paper". It lists each kind of paper with its calls
 Money is counted by month on the UTC clock, so the month starts at half past five in the morning India time, while a day is an India day. The first hours of the 1st, India time, can therefore show in the month before.
 
 The chart is headed "Spent per day (India time)". Each bar is one India day, which starts at midnight India time. A day with no spend between the first and last day is drawn as zero. The line at the top marks the highest day. Press "Show as a table" for the same figures as a table, and "Show as a chart" to go back. Money that belongs to no day is shown on its own line, "Not counted by day:".
+
+### The largest call
+
+New in 1.17.0: the relay works out the largest call as a ceiling for one call of any configured use, not only drafting. It is a ceiling for one call, not the cost of a usual draft. The figure is not shown as a number in Spending. It is used only for the low-limit warning on the "Safety limits" form.
+
+The relay works the figure out from its prices, its input ceiling, the output limits and the largest request it accepts. Each configured use takes its own output limit from its model setting when that setting has one. A prompt's output limit is used only when the setting has none. The figure is unknown when the prompt list or a prompt read fails, or when prices or model settings are missing. A single damaged prompt record is skipped. An unknown figure stops no work.
+
+The relay keeps the prompt output limits for up to one minute. Press "Refresh" to read the figures again, but it reads the kept limits too. After a prompt's output limit changes, the figure can take a minute or a little longer to catch up, even if you press Refresh.
+
+In the "Safety limits" form, a dollar limit above 0 and below this figure shows a warning: "At this limit even one long call can be refused. You can still save.". When the figure can't be worked out, the form shows this note: Largest call unknown, so the low-limit warning can't be checked.
 
 ### Limits reached
 

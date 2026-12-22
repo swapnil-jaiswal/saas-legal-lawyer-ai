@@ -340,15 +340,29 @@ export function parseAllowanceView(raw: unknown): AllowanceView | null {
   return { period, leftMicroUsd: raw.leftMicroUsd, stops, pct: raw.pct }
 }
 
-/** An admin act answer whose before/after each pass `inner`. `inner` returns undefined for a damaged value; a null
- *  return is a valid inner value where T allows it. The parsed values replace raw.before/raw.after, so unknown keys
- *  (and an own __proto__ key) never reach page state. */
-export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => T | undefined): AdminActResponse<T> | null {
+/** The result of an inner answer parser: a tagged value, or a refusal of damaged input. `value` is required and
+ *  never undefined (a T that allows undefined is narrowed), so { ok: true } with no value cannot be built. A plain
+ *  boolean guard or a T | null parser does not fit, so false or null can never pass as a valid before/after value. */
+export type Parsed<T> = { ok: true; value: Exclude<T, undefined> } | { ok: false }
+
+/** Unwraps an inner parser's tagged result. Anything but an { ok: true } with an own `value` that is not undefined is
+ *  refused as { ok: false }, so a missing value never reaches page state. A null value stays valid where T allows it. */
+export function unwrapParsed<T>(result: unknown): Parsed<T> {
+  if (!isObj(result) || result.ok !== true) return { ok: false }
+  if (!Object.hasOwn(result, 'value') || result.value === undefined) return { ok: false }
+  return { ok: true, value: result.value as Exclude<T, undefined> }
+}
+
+/** An admin act answer whose before/after each pass `inner`. `inner` returns { ok: false } for a damaged value; a
+ *  null value is valid only when T allows it and is returned as { ok: true, value: null }. The parsed values replace
+ *  raw.before/raw.after, so unknown keys (and an own __proto__ key) never reach page state. Damage (including an
+ *  inner that returns something other than a tagged result, or { ok: true } without a value) is null, never a throw. */
+export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => Parsed<T>): AdminActResponse<T> | null {
   if (!isObj(raw) || (raw.result !== 'applied' && raw.result !== 'repeat')) return null
-  const before = inner(raw.before)
-  const after = inner(raw.after)
-  if (before === undefined || after === undefined) return null
-  return { result: raw.result, before, after }
+  const before = unwrapParsed<T>(inner(raw.before))
+  const after = unwrapParsed<T>(inner(raw.after))
+  if (!before.ok || !after.ok) return null
+  return { result: raw.result, before: before.value, after: after.value }
 }
 export const isPeriodViewOrNull = (v: unknown): v is PeriodView | null => v === null || parsePeriodView(v) !== null
 export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPartAnswer(v) !== null
@@ -358,9 +372,11 @@ export const isRequestState = (v: unknown): v is 'open' | 'done' | null => v ===
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const parseDraftsPer = (raw: unknown): AdvocatePeriod['draftsPer25'] | null => {
   if (!isObj(raw) || typeof raw.tooEarly !== 'boolean' || !isWhole(raw.drafts)) return null
-  if (Object.hasOwn(raw, 'value') && !isFiniteNumber(raw.value)) return null
+  // Counts of drafts per $25 allowance cannot exceed the safe-integer range without losing precision.
+  const valueOk = (v: unknown): v is number => isFiniteNumber(v) && v <= Number.MAX_SAFE_INTEGER
+  if (Object.hasOwn(raw, 'value') && !valueOk(raw.value)) return null
   if (raw.tooEarly) return { tooEarly: true, drafts: raw.drafts }
-  if (!isFiniteNumber(raw.value)) return null
+  if (!valueOk(raw.value)) return null
   return { tooEarly: false, drafts: raw.drafts, value: raw.value }
 }
 const parsePeriodEntry = (raw: unknown): AdvocatePeriod | null => {
