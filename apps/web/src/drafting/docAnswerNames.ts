@@ -577,10 +577,17 @@ const supportsLowerName = (text: string, tokens: readonly TextToken[], index: nu
   return titleBeforeToken(text, token);
 };
 // Round 5 ruling: a name that starts with a capital ends before the first word in small letters ("Receiver Nazir
-// sign it"): with no verb list, the case change is the boundary. A name typed all in small letters keeps its span.
-const capitalSpan = (span: readonly TextToken[]): TextToken[] => {
+// sign it"): with no verb list, the case change is the boundary. A name typed all in small letters keeps only the
+// words its support names ("receiver kumar sign it" keeps "kumar" when Kumar is registered).
+const capitalSpan = (span: readonly TextToken[], support?: LowerSupport): TextToken[] => {
   const first = span[0];
-  if (first === undefined || /^\p{Ll}/u.test(first.text)) return [...span];
+  if (first === undefined) return [];
+  if (/^\p{Ll}/u.test(first.text)) {
+    if (support === undefined) return [...span];
+    const known = (part: TextToken): boolean => support.words.has(part.word) || support.hidden.has(part.word);
+    const cut = span.findIndex((part, index) => index > 0 && !known(part));
+    return cut === -1 ? [...span] : span.slice(0, cut);
+  }
   const cut = span.findIndex((part, index) => index > 0 && /^\p{Ll}/u.test(part.text));
   return cut === -1 ? [...span] : span.slice(0, cut);
 };
@@ -644,7 +651,7 @@ const roleThenNames = (text: string, tokens: readonly TextToken[], support: Lowe
     if (!ROLE_WORD_SET.has(token.word)) continue;
     const next = tokens[index + 1]!;
     if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(token.end, next.start))) continue;
-    const span = capitalSpan(nameSpanFrom(text, tokens, index + 1, 4));
+    const span = capitalSpan(nameSpanFrom(text, tokens, index + 1, 4), support);
     if (span.length === 0) continue;
     // Round 5 ruling: a lower-case word after a role needs support (a title, a registered name or a name already
     // found in the text); a single all-capitals word needs support too.
