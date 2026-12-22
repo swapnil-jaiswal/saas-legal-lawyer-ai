@@ -168,6 +168,65 @@ describe('review round: Devanagari and short hidden words', () => {
     })
 })
 
+describe('hidden names beside visible parties and Devanagari spellings', () => {
+  it('hides a surname when a visible party has the same name as the hidden person', () => {
+    const parties = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Suresh Rao', aliases: [], description: '' }]
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+    const guarded = withCaseNames(matter, ['Rao signed the deed.'], [personOf('p3', 'Suresh Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('Rao signed the deed.', map)).not.toMatch(/Rao/)
+    expect(findUnmasked(mask('Rao signed the deed.', map), map)).toEqual([])
+    const result = putRegisterWords(matter,
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Rao signed the deed.') }), as: 'fact', replaces: null }],
+      [personOf('p3', 'Suresh Rao')], stampOf('r'))
+    expect(result.hiddenAdded).toEqual(['Suresh Rao'])
+    const stored = buildMaskMapFromParties(result.matter.parties)
+    expect(mask('Rao signed the deed.', stored)).not.toMatch(/Rao/)
+  })
+  it('hides a shared surname alone and keeps a visible party’s own full name', () => {
+    const parties = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Anil Rao', aliases: [], description: '' }]
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+    const alone = withCaseNames(matter, ['Rao signed the deed.'], [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(alone.added).toEqual(['Mira Rao'])
+    const aloneMap = buildMaskMapFromParties(alone.matter.parties)
+    expect(mask('Rao signed the deed.', aloneMap)).not.toMatch(/Rao/)
+    expect(findUnmasked(mask('Rao signed the deed.', aloneMap), aloneMap)).toEqual([])
+    const full = withCaseNames(matter, ['Anil Rao signed the deed.'], [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(full.added).toEqual([])
+    expect(full.matter.parties.filter((party) => party.hidden === true)).toEqual([])
+  })
+  it.each([
+    ['ज़ोरवन', 'जोरवन ने कहा।', 'जोरवन'],
+    ['जोरवन', 'ज़ोरवन ने कहा।', 'ज़ोरवन'],
+    ['ज़ोरवन', '\u095B\u094B\u0930\u0935\u0928 ने कहा।', '\u095B\u094B\u0930\u0935\u0928'],
+    ['कंभोर', 'कम्भोर ने कहा।', 'कम्भोर'],
+    ['कम्भोर', 'कंभोर ने कहा।', 'कंभोर'],
+  ])('hides the Devanagari spelling %s in %s', (name, passage, word) => {
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties: [
+      { id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }] })
+    const guarded = withCaseNames(matter, [passage], [personOf('p1', name)], stampOf().newId)
+    expect(guarded.added).toEqual([name])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask(passage, map)).not.toContain(word)
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+  })
+  it('preloads the Devanagari spellings of a hidden person when the paper words are Latin', () => {
+    const result = putRegisterWords(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Mirel Tandakar signed the deed.') }), as: 'fact', replaces: null }],
+      [personOf('p1', 'Mirel Tandakar')], stampOf())
+    expect(result.hiddenAdded).toEqual(['Mirel Tandakar'])
+    const hidden = result.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).toContain('मिरेल')
+    expect(hidden?.aliases).toContain('टंडाकर')
+    const map = buildMaskMapFromParties(result.matter.parties)
+    const passage = 'मिरेल टंडाकर ने कहा।'
+    expect(mask(passage, map)).not.toContain('मिरेल')
+    expect(mask(passage, map)).not.toContain('टंडाकर')
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+  })
+})
+
 describe('withCaseNames', () => {
   it('adds a missing case name found in an outgoing text', () => {
     const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })
