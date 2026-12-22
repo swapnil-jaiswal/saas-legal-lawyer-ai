@@ -835,6 +835,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
   const [closeDictation, setCloseDictation] = useState(false);
+  // Set when that question was opened by "Close without saving", so its "Close anyway" drops the unsaved change.
+  const dropOnClose = useRef(false);
   const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
   const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
   // "Show <box>" in the single Dictate button's header: open the stage, and on the Brief the step, the target box
@@ -2317,6 +2319,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
+      dropOnClose.current = false;
       setCloseDictation(true);
       return;
     }
@@ -2330,11 +2333,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
+      dropOnClose.current = true;
       setCloseDictation(true);
       return;
     }
+    autosave.dropPending();
     onClose();
-  }, [dictationGuard, onClose]);
+  }, [autosave, dictationGuard, onClose]);
 
   const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
     en: {
@@ -2983,6 +2988,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <button type="button" onClick={() => {
               dictationGuard.current?.discardPending();
               setCloseDictation(false);
+              if (dropOnClose.current) {
+                dropOnClose.current = false;
+                autosave.dropPending();
+              }
               flushAndClose();
             }}>{closeWords.closeAnyway}</button>
           </div>
