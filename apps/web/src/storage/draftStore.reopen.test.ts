@@ -173,6 +173,72 @@ describe('openDraftStore when the connection is lost', () => {
     expect(await store.get('d1')).toBeNull();
   });
 
+  it('forgets a connection that fails a running request with UnknownError, without retrying the write', async () => {
+    const key = freshKey();
+    const name = `arzi-${key}`;
+    const spy = vi.spyOn(indexedDB, 'open');
+    const store = await openDraftStore(key);
+    await store.put(record('d1', 'Kept', { devA: 1 }));
+    const first = openedAt(spy, name, 0);
+    const realTransaction = first.transaction.bind(first);
+    const counter = { readwriteStarts: 0 };
+    let injected = true;
+    first.transaction = ((storeNames: string | string[], mode?: IDBTransactionMode) => {
+      if (mode === 'readwrite') counter.readwriteStarts++;
+      if (injected && mode === 'readwrite') {
+        injected = false;
+        const error = new Error('The connection stopped working');
+        error.name = 'UnknownError';
+        return {
+          store: { get: () => Promise.reject(error) },
+          done: Promise.resolve(),
+        } as unknown as IDBTransaction;
+      }
+      return realTransaction(storeNames, mode);
+    }) as IDBDatabase['transaction'];
+
+    await expect(store.put(record('d2', 'After error'))).rejects.toMatchObject({ name: 'UnknownError' });
+    expect(counter.readwriteStarts).toBe(1);
+
+    // The dead connection is forgotten, so the next call opens a new one and works.
+    expect(await store.get('d1')).toEqual(record('d1', 'Kept', { devA: 1 }));
+    expect(connectionsOf(spy, name)).toHaveLength(2);
+    expect((await store.list()).map((m) => m.id)).toEqual(['d1']);
+  });
+
+  it('forgets the connection when the second transaction() throws too, and the next call opens again', async () => {
+    const key = freshKey();
+    const name = `arzi-${key}`;
+    const spy = vi.spyOn(indexedDB, 'open');
+    const store = await openDraftStore(key);
+    await store.put(record('d1'));
+    const first = openedAt(spy, name, 0);
+    const proto = Object.getPrototypeOf(first) as IDBDatabase;
+    const original = proto.transaction;
+    let throwsLeft = 2;
+    const invalid = () => {
+      const error = new Error('The connection is closing');
+      error.name = 'InvalidStateError';
+      return error;
+    };
+    proto.transaction = (function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+      if (throwsLeft > 0) {
+        throwsLeft -= 1;
+        throw invalid();
+      }
+      return original.apply(this, args);
+    }) as IDBDatabase['transaction'];
+    try {
+      await expect(store.get('d1')).rejects.toMatchObject({ name: 'InvalidStateError' });
+      expect(connectionsOf(spy, name)).toHaveLength(2);
+    } finally {
+      proto.transaction = original;
+    }
+
+    expect(await store.get('d1')).toEqual(record('d1'));
+    expect(connectionsOf(spy, name)).toHaveLength(3);
+  });
+
   it('a replaceIf whose transaction fails after it started is not run a second time', async () => {
     const key = freshKey();
     const name = `arzi-${key}`;

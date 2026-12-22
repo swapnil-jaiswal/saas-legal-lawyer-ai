@@ -2,6 +2,7 @@
 // draftId, revision and updatedAt kept in appProperties so listing needs one call.
 import type { DraftRecord } from '@arzi/core/types';
 import { DriveAccountError, type CreateDriveApi, type RemoteDraftFile } from '../contract';
+import { cancelTokenRequest } from './driveToken';
 
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const ABOUT_URL = 'https://www.googleapis.com/drive/v3/about';
@@ -13,6 +14,8 @@ const PAGE_SIZE = 1000;
 const MAX_PAGES = 50;
 // Long enough for a large draft over a slow phone upload, short enough that a request that never answers frees the sync.
 const REQUEST_TIMEOUT_MS = 120_000;
+// The connect click may open the consent window, so its token wait is bounded only by this long limit.
+const SIGN_IN_TOKEN_TIMEOUT_MS = 300_000;
 
 interface DriveFileResource {
   id?: string;
@@ -101,8 +104,8 @@ export const createDriveApi: CreateDriveApi = (d) => {
 
   // Its own class so the account check can tell the request limit's expiry from any other failure.
   class DriveTimeoutError extends Error {
-    constructor() {
-      super(`Drive request timed out after ${requestTimeoutMs} ms`);
+    constructor(limitMs = requestTimeoutMs) {
+      super(`Drive request timed out after ${limitMs} ms`);
       this.name = 'DriveTimeoutError';
     }
   }
@@ -188,25 +191,61 @@ export const createDriveApi: CreateDriveApi = (d) => {
   };
 
   // The token wait runs under the same limit and session signal as the request, so a hung silent refresh fails the
-  // sync at the limit instead of freezing it; the next sync asks again. The token source takes no signal, so the
-  // wait is raced against the request signal here. accountEmail() is left unlimited: connect() calls it from the
-  // advocate's click, where the first sign-in may open the consent window.
+  // sync at the limit instead of freezing it. When a wait is abandoned the token source's request is cancelled, so
+  // the next sync asks again instead of joining the hung one. accountEmail() uses its own long limit instead:
+  // connect() calls it from the advocate's click, where the first sign-in may open the consent window.
   const tokenWithin = (requestSignal: AbortSignal): Promise<string> => {
     if (requestSignal.aborted) return Promise.reject(abortError());
     const pending = d.getAccessToken();
     return new Promise<string>((resolve, reject) => {
-      const onAbort = (): void => reject(abortError());
+      let done = false;
+      const onAbort = (): void => {
+        if (done) return;
+        done = true;
+        requestSignal.removeEventListener('abort', onAbort);
+        cancelTokenRequest(pending);
+        reject(abortError());
+      };
       requestSignal.addEventListener('abort', onAbort, { once: true });
       const settle = (): void => requestSignal.removeEventListener('abort', onAbort);
       pending.then(
         (token) => {
+          if (done) return;
+          done = true;
           settle();
           resolve(token);
         },
         (error: unknown) => {
+          if (done) return;
+          done = true;
           settle();
           reject(error);
         },
+      );
+    });
+  };
+
+  // accountEmail's interactive wait: bounded by a long limit, so a connect click that hangs still ends, and the
+  // token request is cancelled so the next click asks again. A consent window the advocate is using stays open.
+  const interactiveToken = (): Promise<string> => {
+    const pending = d.getAccessToken();
+    return new Promise<string>((resolve, reject) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        cancelTokenRequest(pending);
+        reject(new DriveTimeoutError(SIGN_IN_TOKEN_TIMEOUT_MS));
+      }, SIGN_IN_TOKEN_TIMEOUT_MS);
+      const finish = (settle: () => void): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        settle();
+      };
+      pending.then(
+        (token) => finish(() => resolve(token)),
+        (error: unknown) => finish(() => reject(error)),
       );
     });
   };
@@ -317,7 +356,7 @@ export const createDriveApi: CreateDriveApi = (d) => {
   // session compares it, and every other call is checked before it runs.
   const accountEmail = async (): Promise<string> => {
     checkStopped();
-    const token = await d.getAccessToken();
+    const token = await interactiveToken();
     checkStopped();
     return readAccountEmail(token);
   };

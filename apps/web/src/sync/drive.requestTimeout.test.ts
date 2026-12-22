@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { DriveAccountError } from '../contract';
 import { createDriveApi } from './drive';
+import { createDriveTokenSource } from './driveToken';
 
 const LIMIT = 1000;
 const EXPECTED = 'advocate@example.com';
@@ -109,6 +110,54 @@ describe('createDriveApi request limit', () => {
     ]);
   });
 
+  it('cancels a hung silent token request at the limit so the next sync asks again and succeeds', async () => {
+    let now = 1_000_000_000_000;
+    let requests = 0;
+    let pendingConfig:
+      | { callback: (r: { access_token?: string; expires_in?: number }) => void }
+      | undefined;
+    const initTokenClient = vi.fn((cfg: { callback: (r: { access_token?: string; expires_in?: number }) => void }) => {
+      pendingConfig = cfg;
+      return {
+        requestAccessToken: () => {
+          requests += 1;
+          if (requests === 2) return; // The silent refresh hangs and never calls back.
+          cfg.callback({ access_token: `tok-${requests}`, expires_in: 3600 });
+        },
+      };
+    });
+    const google = { accounts: { oauth2: { initTokenClient, revoke: vi.fn() } } };
+    const source = createDriveTokenSource({
+      clientId: 'client-1',
+      loginHint: EXPECTED,
+      getGoogle: () => google,
+      nowMs: () => now,
+    });
+    expect(await source.getAccessToken()).toBe('tok-1');
+    now += 3600 * 1000 + 1;
+    expect(pendingConfig).toBeDefined();
+
+    const drive = createDriveApi({
+      getAccessToken: () => source.getAccessToken(),
+      expectedEmail: EXPECTED,
+      fetchImpl: fetchWith(() => json({ files: [fileResource('f1')] })),
+      requestTimeoutMs: LIMIT,
+    });
+
+    const first = drive.listRemote();
+    const failed = expect(first).rejects.toThrow(`Drive request timed out after ${LIMIT} ms`);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await failed;
+    expect(requests).toBe(2);
+
+    // The hung request was cancelled, so this sync starts a new token request and succeeds.
+    await expect(drive.listRemote()).resolves.toEqual([
+      { fileId: 'f1', draftId: 'd1', revision: 3, updatedAt: '2026-12-02T10:00:00.000Z' },
+    ]);
+    expect(requests).toBe(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('stops a token wait with AbortError when the session signal aborts, not as a timeout', async () => {
     const controller = new AbortController();
     const drive = createDriveApi({
@@ -146,6 +195,44 @@ describe('createDriveApi request limit', () => {
 
     resolveToken?.('drive-tok');
     await expect(pending).resolves.toBe(EXPECTED);
+  });
+
+  it('ends a hung connect token wait after five minutes and asks again on the next connect', async () => {
+    let requests = 0;
+    const initTokenClient = vi.fn((cfg: { callback: (r: { access_token?: string; expires_in?: number }) => void }) => ({
+      requestAccessToken: () => {
+        requests += 1;
+        if (requests === 1) return; // The connect click hangs and never calls back.
+        cfg.callback({ access_token: `tok-${requests}`, expires_in: 3600 });
+      },
+    }));
+    const google = { accounts: { oauth2: { initTokenClient, revoke: vi.fn() } } };
+    const source = createDriveTokenSource({
+      clientId: 'client-1',
+      loginHint: EXPECTED,
+      getGoogle: () => google,
+      nowMs: () => 1_000_000_000_000,
+    });
+    const drive = createDriveApi({
+      getAccessToken: () => source.getAccessToken(),
+      expectedEmail: EXPECTED,
+      fetchImpl: fetchWith(() => json({ files: [] })),
+      requestTimeoutMs: LIMIT,
+    });
+
+    const failed = drive.accountEmail().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(300_000 - 1);
+    let early = false;
+    void failed.then(() => { early = true; });
+    await Promise.resolve();
+    expect(early).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const error = await failed;
+    expect((error as Error).message).toBe('Drive request timed out after 300000 ms');
+
+    await expect(drive.accountEmail()).resolves.toBe(EXPECTED);
+    expect(requests).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('keeps the Drive connection when the account check times out', async () => {
