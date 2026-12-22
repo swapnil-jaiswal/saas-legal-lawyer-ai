@@ -1,3 +1,5 @@
+import { sentenceEndsAt } from './sentences'
+
 // Word-for-word comparison of a quotation in a draft with the text fetched from the judgment.
 // Pure: no I/O, no clock. Every result is computed from the two strings passed in.
 //
@@ -37,28 +39,7 @@ const SHORT_QUOTE_WORDS = 1
 /** The citation marker the draft carries, by stable reference id. A marker is not a word of the sentence. */
 const CITE_MARKER_SOURCE = '\\{\\{\\s*cite\\s*:[A-Za-z0-9_-]+\\s*#[A-Za-z0-9_-]+\\s*\\}\\}'
 
-const SENTENCE_END = /[.!?]/
-
-// Short forms whose full stop does not end a sentence: case names, titles and the references of filing text. A wrong
-// entry only makes a shown sentence longer, while a missing one cuts "Rovan v. Selk" in two.
-const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
-  'km', 'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol', 'ed',
-  'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr',
-  'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug',
-  'sep', 'sept', 'oct', 'nov', 'dec'])
-
-/** True when the character at `i` ends a sentence: not inside a number, and not the stop of a short form or initial. */
-const endsSentence = (text: string, i: number): boolean => {
-  const char = text.charAt(i)
-  if (!SENTENCE_END.test(char)) return false
-  if (char !== '.') return true
-  if (/[\p{L}\p{N}]/u.test(text.charAt(i + 1))) return false
-  let from = i
-  while (from > 0 && i - from < 12 && /[\p{L}\p{M}./]/u.test(text.charAt(from - 1))) from -= 1
-  const word = text.slice(from, i)
-  if (/^(?:\p{Lu}\.)*\p{Lu}$/u.test(word)) return false
-  return !SHORT_FORMS.has(word.toLowerCase())
-}
+// The one sentence-end rule lives in sentences.ts, shared with the quotation check and the self-check.
 
 /**
  * Word characters, so a match ending or starting inside a longer word is rejected: "notice" is not exact inside
@@ -112,7 +93,7 @@ function indexQuotations(text: string): QuoteIndex {
   const markerStarts: number[] = []
   const markerEnds: number[] = []
   for (let i = 0; i < text.length; i += 1) {
-    if (endsSentence(text, i)) {
+    if (sentenceEndsAt(text, i)) {
       stops.push(i)
       if (/\s/.test(text.charAt(i + 1))) sentenceStarts.push(i + 1)
     }
@@ -195,7 +176,7 @@ function markerAttribution(index: QuoteIndex, text: string, at: number): { sente
       pos = earlier
       continue
     }
-    if (before > 0 && endsSentence(text, before - 1)) {
+    if (before > 0 && sentenceEndsAt(text, before - 1)) {
       return { sentence: sentenceOf(index, before - 1), anchor: before - 1 }
     }
     return { sentence: sentenceOf(index, at), anchor: at }

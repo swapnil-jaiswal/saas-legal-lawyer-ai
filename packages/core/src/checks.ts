@@ -11,6 +11,7 @@ import type {
 } from './signatures';
 import { CITE_MARKER_SOURCE } from './citations';
 import { normalizeForQuote, sentenceSpanForMarker } from './quotation';
+import { sentenceEndsAt } from './sentences';
 import type { QuotationComparison } from './quotation';
 
 const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
@@ -164,7 +165,7 @@ export const propositionFor: PropositionForFn = (paragraphText, markerStart) => 
   return paragraphText.slice(from, to)
     .replace(CITE_MARKER, '')
     .replace(/\s+/g, ' ')
-    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\s+([.,;:!?\u0964\u0965])/g, '$1')
     .trim();
 };
 
@@ -262,44 +263,7 @@ const isApostropheAt = (text: string, i: number): boolean => {
   return false
 }
 
-// Sentence stops as quotation.ts reads them, plus the Devanagari danda and double danda that end a Hindi sentence.
-const QUOTE_STOPS = /[.!?\u0964\u0965]/u
-const QUOTE_SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri',
-  'shri', 'km', 'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol',
-  'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl',
-  'cr', 'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
-  'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'addl', 'asstt', 'dy', 'jt', 'sr', 'jr', 'secy', 'commr', 'distt',
-  'cri', 'ltr', 'regd', 'retd', 'approx', 'pet', 'applt', 'resp', 'sub', 'ch', 'fig', 'col', 'lt', 'maj', 'capt', 'prof', 'er',
-  'deptt', 'messrs', 'suptd', 'insp', 'spl', 'ct', 'ld', 'advo', 'honble', "hon'ble", 'hon\u2019ble',
-  'gen', 'brig', 'adm', 'cmde', 'sgt'])
-
-// "etc" is not a short form here: it commonly ends a sentence. A small letter after it keeps the sentence going
-// ("etc. in the order"), while a capital letter ends it.
-const nextWordAfter = (text: string, i: number): string => {
-  let at = i + 1
-  while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
-  return text.charAt(at)
-}
-const nextWordIsSmall = (text: string, i: number): boolean => /\p{Ll}/u.test(nextWordAfter(text, i))
-
-// The ONE test of what ends a sentence for this whole file: short forms, single capitals and dotted words.
-const sentenceStopAt = (text: string, i: number): boolean => {
-  const char = text.charAt(i)
-  if (!QUOTE_STOPS.test(char)) return false
-  if (char !== '.') return true
-  if (/[\p{L}\p{N}]/u.test(text.charAt(i + 1))) return false
-  let from = i
-  while (from > 0 && i - from < 12 && /[\p{L}\p{M}./'\u2019]/u.test(text.charAt(from - 1))) from -= 1
-  const word = text.slice(from, i)
-  if (/^\p{Lu}$/u.test(word)) return false
-  if (QUOTE_SHORT_FORMS.has(word.toLowerCase())) return false
-  if (word.toLowerCase() === 'etc' && nextWordIsSmall(text, i)) return false
-  const parts = word.split('.')
-  if (parts.length > 1 && parts.every((part) => /^\p{L}$/u.test(part) || QUOTE_SHORT_FORMS.has(part.toLowerCase()))) {
-    return false
-  }
-  return true
-}
+// The one sentence-end rule lives in sentences.ts, shared with quotation.ts and selfCheck.ts.
 
 const closesQuote = (kind: QuoteKind, text: string, j: number): boolean => {
   const char = text.charAt(j)
@@ -417,7 +381,7 @@ const scanRightToLeft = (text: string): RightScan => {
       if (counting) quotationIndexVisits.markers += 1
     }
     nextMarker[i] = lastMarker
-    if (sentenceStopAt(text, i)) lastStop = i
+    if (sentenceEndsAt(text, i)) lastStop = i
     nextStop[i] = lastStop
     const char = text.charAt(i)
     let role = ROLE_NONE
@@ -592,7 +556,7 @@ const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monoto
 
 const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotation[],
   monotonic: boolean, roles: Uint8Array, widest: DraftQuotation | null = null): boolean => {
-  if (!sentenceStopAt(text, i)) return false
+  if (!sentenceEndsAt(text, i)) return false
   const containing = stopInsideQuotation(spans, i, monotonic, widest)
   if (containing === null) return true
   // A stop inside a quotation never ends the sentence around it when the quotation goes on or the sentence does.

@@ -46,6 +46,7 @@ import type { IsoDate, IsoDateTime } from './types'
 import { legacyNormalizeCitation, normalizeCitation, stripUnlisted } from './citations'
 import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
 import { contextText, sha256Hex } from './checks'
+import { sentenceEndsAt } from './sentences'
 
 export const SELF_CHECK_SOURCES = ['book', 'website', 'certified_copy'] as const
 export type SelfCheckSource = (typeof SELF_CHECK_SOURCES)[number]
@@ -224,41 +225,12 @@ export const plainCitationOccurrences = (paragraphs: readonly { id: string; text
   return out
 }
 
-// The sentence of a proposition ends at a full stop, a question or exclamation mark, or a Devanagari danda, which is
-// what Hindi prose uses: a Hindi sentence ends at '।'. quotation.ts cuts a sentence from a marker and stops at Latin
-// stops only, so it cannot be reused here.
-const SENTENCE_STOPS: ReadonlySet<string> = new Set(['.', '!', '?', '\u0964', '\u0965'])
-
-// A full stop that belongs to one of these does not end a sentence: the short forms of case names, titles and filing
-// text. A missing entry only makes the proposition longer; a wrong one cuts a sentence in two.
-const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
-  'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol', 'ed', 'ors',
-  'anr', 'ltd', 'pvt', 'co', 'corp', 'inc', 'govt', 'dept', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr', 'civ',
-  'misc', 'appl', 'supp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec'])
-
-const WORD_BEFORE_DOT = /[\p{L}\p{M}./]/u
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
-// The initials of a report or a court: 'S', 'S.C', 'S.C.C'.
-const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u
-
-const endsSentenceAt = (text: string, at: number): boolean => {
-  const char = text.charAt(at)
-  if (!SENTENCE_STOPS.has(char)) return false
-  if (char !== '.') return true
-  // A full stop inside a number or a dotted word is not a stop.
-  if (LETTER_OR_DIGIT.test(text.charAt(at + 1))) return false
-  let from = at
-  while (from > 0 && at - from < 12 && WORD_BEFORE_DOT.test(text.charAt(from - 1))) from -= 1
-  const word = text.slice(from, at)
-  if (word === '') return true
-  if (DOTTED_INITIALS.test(word)) return false
-  return !SHORT_FORMS.has(word.toLowerCase())
-}
 
 // The first character of the sentence holding `at`, or 0.
 const sentenceStartAt = (text: string, at: number): number => {
   for (let i = at - 1; i >= 0; i -= 1) {
-    if (endsSentenceAt(text, i)) return i + 1
+    if (sentenceEndsAt(text, i)) return i + 1
   }
   return 0
 }
@@ -266,7 +238,7 @@ const sentenceStartAt = (text: string, at: number): number => {
 // The character just after the first stop at or after `from`, or the end of the text.
 const sentenceEndAt = (text: string, from: number): number => {
   for (let i = from; i < text.length; i += 1) {
-    if (endsSentenceAt(text, i)) return i + 1
+    if (sentenceEndsAt(text, i)) return i + 1
   }
   return text.length
 }
