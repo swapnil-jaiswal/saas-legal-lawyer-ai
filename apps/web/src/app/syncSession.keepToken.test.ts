@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import type { DraftStore, DriveApi, SyncSnapshot } from '../contract';
+import { DriveAccountError } from '../contract';
 import { createDriveApi } from '../sync/drive';
 import { syncDrafts } from '../sync/sync';
 import { createSyncSession } from './syncSession';
@@ -145,17 +146,18 @@ const setup = (server: ReturnType<typeof driveServer>, initial: DraftRecord[]) =
   const local = fakeStore(initial);
   const tokens = tokenSource();
   const states: SyncSnapshot[] = [];
+  const openDrive = vi.fn(() => ({
+    drive: createDriveApi({
+      getAccessToken: () => tokens.getAccessToken(),
+      expectedEmail: EXPECTED,
+      fetchImpl: server.fetchImpl,
+    }) as DriveApi,
+    revoke: () => tokens.revoke(),
+  }));
   const session = createSyncSession({
     store: local.store,
     email: EXPECTED,
-    openDrive: () => ({
-      drive: createDriveApi({
-        getAccessToken: () => tokens.getAccessToken(),
-        expectedEmail: EXPECTED,
-        fetchImpl: server.fetchImpl,
-      }) as DriveApi,
-      revoke: () => tokens.revoke(),
-    }),
+    openDrive,
     syncDrafts,
     merge: mergeDrafts,
     now: () => T1,
@@ -165,7 +167,51 @@ const setup = (server: ReturnType<typeof driveServer>, initial: DraftRecord[]) =
     onSynced: vi.fn(),
   });
   created.push(session);
-  return { local, tokens, states, session };
+  return { local, tokens, states, session, openDrive };
+};
+
+/** Like setup, but every openDrive call opens its own token source, as a new sign-in does. */
+const setupEach = (
+  server: ReturnType<typeof driveServer>,
+  initial: DraftRecord[],
+  syncDraftsFn: typeof syncDrafts = syncDrafts,
+) => {
+  const local = fakeStore(initial);
+  const states: SyncSnapshot[] = [];
+  const sources: ReturnType<typeof tokenSource>[] = [];
+  const openDrive = vi.fn(() => {
+    const tokens = tokenSource();
+    sources.push(tokens);
+    return {
+      drive: createDriveApi({
+        getAccessToken: () => tokens.getAccessToken(),
+        expectedEmail: EXPECTED,
+        fetchImpl: server.fetchImpl,
+      }) as DriveApi,
+      revoke: () => tokens.revoke(),
+    };
+  });
+  const session = createSyncSession({
+    store: local.store,
+    email: EXPECTED,
+    openDrive,
+    syncDrafts: syncDraftsFn,
+    merge: mergeDrafts,
+    now: () => T1,
+    newId: () => 'copy-1',
+    deviceId: 'devA',
+    onChange: (s) => states.push(s),
+    onSynced: vi.fn(),
+  });
+  created.push(session);
+  return { local, sources, states, session, openDrive };
+};
+
+/** The token source opened by call `index`, so a missing one fails the test with a clear message. */
+const sourceAt = (sources: ReturnType<typeof tokenSource>[], index: number) => {
+  const source = sources[index];
+  if (source === undefined) throw new Error(`token source ${index} was not opened`);
+  return source;
 };
 
 describe('a token with no renewal key and the account check (BUG 26)', () => {
@@ -191,6 +237,26 @@ describe('a token with no renewal key and the account check (BUG 26)', () => {
     expect((await s.local.store.get('d1'))?.body).toEqual(draft.body);
   });
 
+  it('a second Connect after an offline check keeps the shared token and syncs', async () => {
+    const server = driveServer();
+    const draft = rec('d1', 'text kept over a fresh connect');
+    const s = setup(server, [draft]);
+    server.setOffline(true);
+
+    await s.session.connect();
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: DRIVE_UNREACHABLE });
+    expect(s.tokens.revoke).not.toHaveBeenCalled();
+    expect(s.tokens.token()).toBe('fake-drive-token-1');
+
+    // Redirect mode hands back the same shared token source on every openDrive call.
+    server.setOffline(false);
+    await s.session.connect();
+    expect(s.session.snapshot()).toMatchObject({ state: 'idle', message: null });
+    expect(server.files.size).toBe(1);
+    expect(s.tokens.revoke).not.toHaveBeenCalled();
+    expect(s.tokens.token()).toBe('fake-drive-token-1');
+  });
+
   it('keeps the token when the account check gets a 429, and saving resumes on the next try', async () => {
     vi.useFakeTimers();
     const server = driveServer();
@@ -211,6 +277,7 @@ describe('a token with no renewal key and the account check (BUG 26)', () => {
   });
 
   it('forgets the token when Google answers 401, so the next check needs a new sign-in', async () => {
+    vi.useFakeTimers();
     const server = driveServer();
     const s = setup(server, [rec('d1', 'text kept after the refusal')]);
     server.failAbout(401);
@@ -219,15 +286,94 @@ describe('a token with no renewal key and the account check (BUG 26)', () => {
     expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: CHECK_FAILED });
     expect(s.tokens.revoke).toHaveBeenCalled();
     expect(s.tokens.token()).toBeNull();
+
+    // L: the refused token has no renewal, so the check is not retried by itself; the advocate connects again.
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(s.openDrive).toHaveBeenCalledTimes(1);
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: CHECK_FAILED });
+    expect(s.tokens.revoke).toHaveBeenCalledTimes(1);
   });
 
-  it('forgets a token that belongs to another account', async () => {
+  it('forgets a token that belongs to another account, and the token kept from an earlier failed check too', async () => {
     const server = driveServer('a-different-google-account');
-    const s = setup(server, [rec('d1', 'text kept after the refusal')]);
+    const s = setupEach(server, [rec('d1', 'text kept after the refusal')]);
 
+    // The first check cannot run: its token is kept, not revoked.
+    server.setOffline(true);
+    await s.session.connect();
+    expect(s.sources).toHaveLength(1);
+    expect(sourceAt(s.sources, 0).revoke).not.toHaveBeenCalled();
+    expect(sourceAt(s.sources, 0).token()).toBe('fake-drive-token-1');
+
+    // The next connect signs in again; its check finds another account.
+    server.setOffline(false);
     await s.session.connect();
     expect(s.session.snapshot().message).toMatch(/different (Google )?account/i);
-    expect(s.tokens.revoke).toHaveBeenCalled();
-    expect(s.tokens.token()).toBeNull();
+    expect(s.sources).toHaveLength(2);
+    expect(sourceAt(s.sources, 0).revoke).toHaveBeenCalled();
+    expect(sourceAt(s.sources, 1).revoke).toHaveBeenCalled();
+    expect(sourceAt(s.sources, 1).token()).toBeNull();
+  });
+
+  it('a replaced source\'s handle is revoked at stop, and so is the new one', async () => {
+    const server = driveServer();
+    const s = setupEach(server, [rec('d1', 'text kept until the next connect')]);
+    server.setOffline(true);
+    await s.session.connect();
+    expect(sourceAt(s.sources, 0).revoke).not.toHaveBeenCalled();
+
+    server.setOffline(false);
+    await s.session.connect();
+    expect(s.sources).toHaveLength(2);
+    // A fresh connect keeps the earlier handle held instead of revoking it first, because in redirect
+    // mode it may reopen the same shared token source (rv-26b M1). stop() revokes every handle.
+    expect(sourceAt(s.sources, 0).revoke).not.toHaveBeenCalled();
+    expect(sourceAt(s.sources, 0).token()).toBe('fake-drive-token-1');
+    expect(s.session.snapshot()).toMatchObject({ state: 'idle', message: null });
+    expect(server.files.size).toBe(1);
+
+    s.session.stop();
+    expect(sourceAt(s.sources, 0).revoke).toHaveBeenCalledTimes(1);
+    expect(sourceAt(s.sources, 1).revoke).toHaveBeenCalledTimes(1);
+    expect(sourceAt(s.sources, 0).token()).toBeNull();
+    expect(sourceAt(s.sources, 1).token()).toBeNull();
+  });
+
+  it('M1: revokes every held handle at stop, including one replaced by an automatic retry', async () => {
+    vi.useFakeTimers();
+    const server = driveServer();
+    const s = setupEach(server, [rec('d1', 'text kept over a retry')]);
+    server.setOffline(true);
+    await s.session.connect();
+    expect(s.sources).toHaveLength(1);
+
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.openDrive).toHaveBeenCalledTimes(2);
+    expect(sourceAt(s.sources, 0).revoke).not.toHaveBeenCalled();
+    expect(sourceAt(s.sources, 1).revoke).not.toHaveBeenCalled();
+
+    s.session.stop();
+    expect(sourceAt(s.sources, 0).revoke).toHaveBeenCalled();
+    expect(sourceAt(s.sources, 1).revoke).toHaveBeenCalled();
+    expect(sourceAt(s.sources, 0).token()).toBeNull();
+    expect(sourceAt(s.sources, 1).token()).toBeNull();
+  });
+
+  it('L: stops after one refused token mid-sync instead of retrying without a renewal', async () => {
+    vi.useFakeTimers();
+    const server = driveServer();
+    const s = setupEach(server, [rec('d1', 'text kept after a 401')], async () => {
+      throw new DriveAccountError('unauthorized');
+    });
+
+    await s.session.connect();
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: CHECK_FAILED });
+    expect(sourceAt(s.sources, 0).revoke).toHaveBeenCalled();
+    expect(sourceAt(s.sources, 0).token()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(s.openDrive).toHaveBeenCalledTimes(1);
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: CHECK_FAILED });
   });
 });
