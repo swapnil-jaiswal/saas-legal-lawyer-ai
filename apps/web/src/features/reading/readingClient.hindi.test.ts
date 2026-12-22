@@ -1,14 +1,17 @@
 // Long Hindi reading: parts are planned by UTF-8 bytes, so a 110,000 character Hindi paper is read in parts under the
 // relay's input ceiling instead of being refused 413. Invented text only; transport is faked.
 import { describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { buildMaskMap } from '@arzi/core/masking'
+import { translate } from '@arzi/core/i18n'
 import { utf8Bytes } from '@arzi/core/reserve'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
-import type { MaskedPage, ReadDocument, ReadPage } from '@arzi/core/reading/contract'
+import type { MaskedPage, ReadDocument, ReadingRecord, ReadPage } from '@arzi/core/reading/contract'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import { planParts } from '@arzi/core/reading/docMask'
 import type { ReadingTransport } from '../../contractReading'
 import { runReading } from '../../reading/readingClient'
+import { useReading } from '../../app/useReading'
 
 const NAME = 'Zorvan Quillfeather'
 const DOC_ID = '0b6f8c2e-5d1a-4c3b-9e7f-1a2b3c4d5e6f'
@@ -18,8 +21,9 @@ const ENGLISH_PHRASE = 'The invented defendant denied every invented averment of
 const HINDI_CHARS = 110_000
 const ENGLISH_CHARS = 110_000
 // The largest fixed part of the relay call measured in reading.ts: tool schema, focus instruction, page labels,
-// separators and the 1000 token envelope.
+// separators and the 1000 token envelope. DS3: the prompt records (common, task, Hindi language) count too.
 const RELAY_FIXED_BYTES = 8_608
+const RELAY_SYSTEM_PROMPT_BYTES = 40_000
 const RELAY_MAX_INPUT_TOKENS = 200_000
 
 const textOfLength = (phrase: string, total: number): string => {
@@ -44,14 +48,15 @@ const empty = (b: ReadingRequest): ReadingResponse => ({ task: b.task, requestId
 const base = { task: 'summary' as const, docId: DOC_ID, map: buildMaskMap([NAME]), docHidden: [] as string[],
   newRequestId: (() => { let k = 0; return () => `r${++k}` })() }
 
-// A fake relay that applies the real byte ceiling check (prompt fixed bytes + page text bytes) and answers 413 past it.
+// A fake relay that applies the real input ceiling check (prompt size + fixed bytes + page text bytes) and answers
+// 413 past it.
 function relayLike() {
   const sent: ReadingRequest[] = []
   const post = vi.fn(async (b: ReadingRequest) => {
     sent.push(b)
     const pageBytes = b.pages.reduce((sum, page) => sum + utf8Bytes(page.text), 0)
     const refBytes = (b.reference ?? []).reduce((sum, page) => sum + utf8Bytes(page.text), 0)
-    if (pageBytes + refBytes + RELAY_FIXED_BYTES > RELAY_MAX_INPUT_TOKENS) {
+    if (pageBytes + refBytes + RELAY_FIXED_BYTES + RELAY_SYSTEM_PROMPT_BYTES > RELAY_MAX_INPUT_TOKENS) {
       return { ok: false as const, status: 413, code: 'payload_too_large', message: 'The request is too large.' }
     }
     return { ok: true as const, body: empty(b) }
@@ -82,9 +87,16 @@ describe('long Hindi and English reading with the byte budget', () => {
     for (const body of reads) {
       const bytes = body.pages.reduce((sum, page) => sum + utf8Bytes(page.text), 0)
       expect(bytes).toBeLessThanOrEqual(READING_PART_MAX_BYTES)
-      expect(bytes + RELAY_FIXED_BYTES).toBeLessThanOrEqual(RELAY_MAX_INPUT_TOKENS * 0.9)
+      expect(bytes + RELAY_FIXED_BYTES + RELAY_SYSTEM_PROMPT_BYTES).toBeLessThanOrEqual(RELAY_MAX_INPUT_TOKENS)
     }
     expect(approve).toHaveBeenCalledTimes(1)
+  })
+
+  it('DS3: the whole part budget plus fixed bytes plus the 40,000 byte prompt allowance fits the ceiling', () => {
+    // 150000 + 8608 + 40000 = 198608 <= 200000, so the relay refusal before approval cannot hit a planned part.
+    expect(READING_PART_MAX_BYTES + RELAY_FIXED_BYTES + RELAY_SYSTEM_PROMPT_BYTES).toBe(198_608)
+    expect(READING_PART_MAX_BYTES + RELAY_FIXED_BYTES + RELAY_SYSTEM_PROMPT_BYTES)
+      .toBeLessThanOrEqual(RELAY_MAX_INPUT_TOKENS)
   })
 
   it('plans 110,000 characters of English exactly as before: one part', () => {
@@ -121,7 +133,8 @@ describe('long Hindi and English reading with the byte budget', () => {
     const { t, sent } = relayLike()
     const approve = vi.fn(async () => true)
     const out = await runReading({ ...base, doc: docOf(pages) }, { transport: t, approve })
-    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'too_many_parts' })
+    // M2: the number of pages that fit is carried with the refusal, never dropped.
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'too_many_parts', fitsPages: 8 })
     expect(approve).not.toHaveBeenCalled()
     expect(sent).toHaveLength(0)
     expect(t.post).not.toHaveBeenCalled()
@@ -132,8 +145,62 @@ describe('long Hindi and English reading with the byte budget', () => {
     const { t, sent } = relayLike()
     const approve = vi.fn(async () => true)
     const out = await runReading({ ...base, doc: docOf(pages) }, { transport: t, approve })
-    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long' })
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', fitsPages: 0 })
     expect(approve).not.toHaveBeenCalled()
     expect(sent).toHaveLength(0)
+  })
+
+  it('L10/L5 names the second paper when it alone uses most of the byte budget', async () => {
+    // First paper 70,000 bytes; second paper 90,000 bytes (30,000 Hindi characters). The second paper takes most
+    // of the 150,000 byte budget, leaving 60,000 for the first paper: the reason names the second paper.
+    const main = docOf(pagesOf('a'.repeat(70_000), 70_000))
+    const reference = docOf(pagesOf('क'.repeat(30_000), 30_000))
+    const { t, sent } = relayLike()
+    const approve = vi.fn(async () => true)
+    const out = await runReading({ ...base, task: 'review', doc: main, refDoc: reference }, { transport: t, approve })
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'reference_too_long' })
+    expect(approve).not.toHaveBeenCalled()
+    expect(sent).toHaveLength(0)
+  })
+})
+
+describe('M2: the too_long notice words in both languages', () => {
+  const EMPTY_READINGS: ReadingRecord[] = []
+  const MASK_MAP = buildMaskMap([NAME])
+  const noReadings = (): void => undefined
+  const fakeFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+  const hookFor = () => renderHook(() => useReading({
+    relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl: fakeFetch,
+    maskMap: MASK_MAP, readings: EMPTY_READINGS, onReadings: noReadings,
+    now: () => '2026-01-02T03:04:05.000Z', newUuid: () => DOC_ID,
+  }))
+
+  it('shows the pages that fit for too_many_parts in English and Hindi, with no Try again', async () => {
+    const pages = pagesOf('क'.repeat(360_000), 40_000)
+    const h = hookFor()
+    act(() => h.result.current.onRun({ doc: docOf(pages), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.noticeKey).toBe('reading.error.too_many_parts'))
+    expect(h.result.current.noticeKey).not.toBe('reading.run_failed')
+    expect(h.result.current.noticeParams).toEqual({ pages: 8 })
+    const en = translate('en', h.result.current.noticeKey ?? '', h.result.current.noticeParams ?? {})
+    const hi = translate('hi', h.result.current.noticeKey ?? '', h.result.current.noticeParams ?? {})
+    expect(en).toBe('This document cannot be sent: it needs more parts than one reading allows. Only 8 pages fit in one reading, so nothing was sent.')
+    expect(hi).toBe('यह दस्तावेज़ भेजा नहीं जा सकता: इसमें एक पढ़ाई की सीमा से अधिक भाग चाहिए। एक पढ़ाई में केवल 8 पृष्ठ आते हैं, इसलिए कुछ नहीं भेजा गया।')
+    expect(en).not.toContain('Try again')
+    expect(hi).not.toContain('फिर से कोशिश')
+  })
+
+  it('shows the pages that fit for page_too_long in English and Hindi, with no Try again', async () => {
+    const pages = pagesOf('क'.repeat(60_000), 60_000)
+    const h = hookFor()
+    act(() => h.result.current.onRun({ doc: docOf(pages), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.noticeKey).toBe('reading.error.page_too_long'))
+    expect(h.result.current.noticeParams).toEqual({ pages: 0 })
+    const en = translate('en', h.result.current.noticeKey ?? '', h.result.current.noticeParams ?? {})
+    const hi = translate('hi', h.result.current.noticeKey ?? '', h.result.current.noticeParams ?? {})
+    expect(en).toBe('This document cannot be sent: one page is longer than one part can hold. Only 0 pages fit in one reading, so nothing was sent.')
+    expect(hi).toBe('यह दस्तावेज़ भेजा नहीं जा सकता: एक पृष्ठ एक भाग की सीमा से बड़ा है। एक पढ़ाई में केवल 0 पृष्ठ आते हैं, इसलिए कुछ नहीं भेजा गया।')
+    expect(en).not.toContain('Try again')
+    expect(hi).not.toContain('फिर से कोशिश')
   })
 })

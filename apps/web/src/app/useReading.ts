@@ -11,10 +11,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MaskMap } from '@arzi/core/masking'
 import { compareForm, previewMask, visibleNameParts } from '@arzi/core/masking'
-import { maskDocument, maskQuestion, questionMap, surnameWords } from '@arzi/core/reading/docMask'
-import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
+import { maskDocument, maskQuestion, planParts, questionMap, surnameWords } from '@arzi/core/reading/docMask'
+import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
 import type { MaskedPage, ReadDocument, ReadOutcome, ReadingRecord, ReadingResult } from '@arzi/core/reading/contract'
+import { utf8Bytes } from '@arzi/core/reserve'
 import { API_PREFIX, ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { isLimitKind, parseReadingEstimateResponse } from '@arzi/core/limits'
@@ -58,6 +59,9 @@ const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
 const RUN_REFERENCE_TOO_LONG = 'reading.error.reference_too_long'
 // P7: the focus of a summary became longer than the cap once names were hidden; nothing was sent.
 const RUN_FOCUS_TOO_LONG = 'reading.error.focus_too_long'
+// M2: the document cannot be sent in parts at all, so the notice names the pages that fit and offers no Try again.
+const RUN_TOO_MANY_PARTS = 'reading.error.too_many_parts'
+const RUN_PAGE_TOO_LONG = 'reading.error.page_too_long'
 /** How long the estimate request may take before the reading goes on without a notice. */
 export const ESTIMATE_TIMEOUT_MS = 5_000
 
@@ -384,15 +388,29 @@ const isReadingResponse = (body: unknown): body is ReadingResponse => {
   return isRecord(followUps) && isCount(followUps['used']) && isCount(followUps['limit']) && isCount(followUps['remaining'])
 }
 
+/** The pages that fit, as the shared client returned them with a too_long refusal (absent on older outcomes: 0). */
+const fitsPagesOf = (outcome: Extract<RunReadingOutcome, { ok: false }>): number => {
+  const raw = (outcome as { fitsPages?: unknown }).fitsPages
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : 0
+}
+
+interface RunNotice { key: string; params: Readonly<Record<string, string | number>> | null }
+const failedNotice = (): RunNotice => ({ key: RUN_FAILED, params: null })
+
 /** The sentence of a failed run, as a catalogue key. Never a message with text from the file in it. */
-const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): string => {
+const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RunNotice => {
   const code = outcome.code ?? ''
-  if (code === 'unmasked') return RUN_UNMASKED
-  if (code === DOCUMENT_USED_UP) return RUN_DOCUMENT_USED_UP
-  if (code === 'reference_too_long') return RUN_REFERENCE_TOO_LONG
-  if (code === 'focus_too_long') return RUN_FOCUS_TOO_LONG
-  if (code === 'limit_reached') return 'reading.limit_stopped_plain'
-  return RUN_FAILED
+  if (outcome.stage === 'too_long' && (code === 'too_many_parts' || code === 'page_too_long')) {
+    // M2: the pages that fit are part of the sentence, and neither key is reading.run_failed: trying again cannot work.
+    return { key: code === 'too_many_parts' ? RUN_TOO_MANY_PARTS : RUN_PAGE_TOO_LONG,
+      params: { pages: fitsPagesOf(outcome) } }
+  }
+  if (code === 'unmasked') return { key: RUN_UNMASKED, params: null }
+  if (code === DOCUMENT_USED_UP) return { key: RUN_DOCUMENT_USED_UP, params: null }
+  if (code === 'reference_too_long') return { key: RUN_REFERENCE_TOO_LONG, params: null }
+  if (code === 'focus_too_long') return { key: RUN_FOCUS_TOO_LONG, params: null }
+  if (code === 'limit_reached') return { key: 'reading.limit_stopped_plain', params: null }
+  return failedNotice()
 }
 
 /** N5: a run the relay refused, in the advocate's words. Null for a file this browser could not read, or a stage name. */
@@ -652,9 +670,26 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
 
+  // M3: the parts and bytes the shared client will really plan, so a Hindi paper is estimated at its byte cost.
+  const estimatePlanOf = useCallback((doc: ReadDocument, docHidden: string[]): { plannedParts: number; totalBytes: number } | null => {
+    try {
+      const masked = maskDocument(doc, maskMapRef.current, docHidden)
+      const pages = masked.pages.filter((page) => typeof page.text === 'string' && page.text !== '')
+      if (pages.length === 0) return null
+      const plan = planParts(pages, READING_PART_MAX_CHARS, READING_PART_MAX_BYTES)
+      if (!plan.ok) return null
+      const totalBytes = pages.reduce((sum, page) => sum + utf8Bytes(page.text), 0)
+      if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) return null
+      return { plannedParts: plan.parts.length, totalBytes }
+    } catch {
+      return null
+    }
+  }, [])
+
   // The estimate before a long document is read: any failure, refusal, unknown path, damaged answer or timeout is no
   // reason to stop the reading, so it returns null and the reading goes on without a notice.
-  const requestEstimate = useCallback(async (pages: number, purpose: 'summary' | 'review'):
+  const requestEstimate = useCallback(async (pages: number, purpose: 'summary' | 'review',
+    planned: { plannedParts: number; totalBytes: number } | null = null):
     Promise<ReadingEstimateResponse | null> => {
     const root = relayBaseUrl.replace(/\/+$/, '')
     let token: string | null
@@ -672,7 +707,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         resolve(null)
       }, ESTIMATE_TIMEOUT_MS)
     })
-    const request: ReadingEstimateRequest = { pages, purpose }
+    const request: ReadingEstimateRequest & { plannedParts?: number; totalBytes?: number } = {
+      pages, purpose,
+      ...(planned === null ? {} : { plannedParts: planned.plannedParts, totalBytes: planned.totalBytes }),
+    }
     // The timer covers the whole call: the request, reading the answer body and parsing it.
     const call = (async (): Promise<ReadingEstimateResponse | null> => {
       try {
@@ -827,8 +865,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         if (stop !== null) {
           const notice = stopNotice(stop)
           showNotice(notice.key, notice.params)
+        } else if (fault === null) {
+          const notice = noticeFor(outcome)
+          showNotice(notice.key, notice.params)
         } else {
-          showNotice(fault === null ? noticeFor(outcome) : null)
+          showNotice(null)
         }
         if (outcome.stage === 'refused') onRelayCall?.()
         return
@@ -903,7 +944,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     busyRef.current = true
     setBusy(true)
     estimateInFlight.current = true
-    void requestEstimate(pages, args.task).then((estimate) => {
+    void requestEstimate(pages, args.task, estimatePlanOf(args.doc, args.docHidden)).then((estimate) => {
       // The panel was closed while the estimate was on its way: nothing is shown for it and nothing is sent.
       if (costSeq.current !== seq) return
       estimateInFlight.current = false
@@ -927,7 +968,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       sendRun(args)
     })
-  }, [requestEstimate, sendRun, showNotice])
+  }, [requestEstimate, estimatePlanOf, sendRun, showNotice])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -971,8 +1012,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         if (stop !== null) {
           const notice = stopNotice(stop)
           showNotice(notice.key, notice.params)
+        } else if (fault === null) {
+          const notice = noticeFor(outcome)
+          showNotice(notice.key, notice.params)
         } else {
-          showNotice(fault === null ? noticeFor(outcome) : null)
+          showNotice(null)
         }
         if (outcome.stage === 'refused') onRelayCall?.()
         return

@@ -177,6 +177,16 @@ export const readingWords: UiCatalogue = {
     en: 'The description of your case is too long after names are hidden. Shorten it before sending.',
     hi: 'नाम छिपाने के बाद आपका मामला बताने वाला विवरण बहुत लंबा हो गया है। भेजने से पहले इसे छोटा करें।',
   },
+  // M2: the document cannot be sent in parts at all, so trying again cannot work. The number of pages that fit is
+  // named (measured when the parts were planned); no Try again is offered for these two codes.
+  'reading.error.too_many_parts': {
+    en: 'This document cannot be sent: it needs more parts than one reading allows. Only {pages} pages fit in one reading, so nothing was sent.',
+    hi: 'यह दस्तावेज़ भेजा नहीं जा सकता: इसमें एक पढ़ाई की सीमा से अधिक भाग चाहिए। एक पढ़ाई में केवल {pages} पृष्ठ आते हैं, इसलिए कुछ नहीं भेजा गया।',
+  },
+  'reading.error.page_too_long': {
+    en: 'This document cannot be sent: one page is longer than one part can hold. Only {pages} pages fit in one reading, so nothing was sent.',
+    hi: 'यह दस्तावेज़ भेजा नहीं जा सकता: एक पृष्ठ एक भाग की सीमा से बड़ा है। एक पढ़ाई में केवल {pages} पृष्ठ आते हैं, इसलिए कुछ नहीं भेजा गया।',
+  },
 
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.
   'reading.run_failed': {

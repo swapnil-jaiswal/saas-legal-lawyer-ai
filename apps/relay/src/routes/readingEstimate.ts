@@ -8,7 +8,7 @@
 import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
-import { READING_MAX_PARTS, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import { READING_MAX_PARTS, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
 import { estimateReading, leftOf } from '@arzi/core/readingEstimate'
 import type { ReadingEstimateRequest as CoreEstimateRequest, ReadingPart } from '@arzi/core/readingEstimate'
 import type { ReadingEstimateRequest, ReadingEstimateResponse } from '@arzi/core/readingEstimateApi'
@@ -61,11 +61,41 @@ const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKe
 type Choice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacySettings }
 
 /**
+ * M3: an optional planned part count and total byte count from the browser, the parts it really planned (a Hindi
+ * paper is planned by UTF-8 bytes). Present and valid: the estimate uses them, with the count bounded to 1..8 and
+ * the bytes to the whole document budget. Absent or damaged: today's pages rule stands, so an old client works.
+ */
+interface PlannedParts { plannedParts: number; totalBytes: number }
+const MAX_PLANNED_BYTES = READING_MAX_PARTS * READING_PART_MAX_BYTES
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isWholePositive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+function plannedOf(raw: Record<string, unknown>): PlannedParts | null {
+  const count = raw['plannedParts']
+  const bytes = raw['totalBytes']
+  if (!isWholePositive(count) || !isWholePositive(bytes)) return null
+  if (count > READING_MAX_PARTS || bytes > MAX_PLANNED_BYTES) return null
+  return { plannedParts: count, totalBytes: bytes }
+}
+
+/**
  * The parts one document of `pages` pages is read in: total text is pages x ESTIMATE_PAGE_CHARS, split evenly into
  * the fewest parts of at most READING_PART_MAX_CHARS, never more than READING_MAX_PARTS. Capped pages keep the
  * multiplication and the parts inside the safe integer range. Bytes equal characters (English-like prose).
+ * M3: with planned fields, the parts the browser planned are used instead, each carrying its share of total bytes.
  */
-function partsOf(pages: number): ReadingPart[] {
+function partsOf(pages: number, planned: PlannedParts | null): ReadingPart[] {
+  if (planned !== null) {
+    const base = Math.floor(planned.totalBytes / planned.plannedParts)
+    const extra = planned.totalBytes % planned.plannedParts
+    const plannedSoFar: ReadingPart[] = []
+    for (let index = 0; index < planned.plannedParts; index += 1) {
+      const bytes = base + (index < extra ? 1 : 0)
+      plannedSoFar.push({ chars: bytes, bytes })
+    }
+    return plannedSoFar
+  }
   const counted = Math.max(1, Math.min(pages, ESTIMATE_MAX_PAGES))
   const totalChars = counted * ESTIMATE_PAGE_CHARS
   const count = Math.max(1, Math.min(READING_MAX_PARTS, Math.ceil(totalChars / READING_PART_MAX_CHARS)))
@@ -97,8 +127,13 @@ export const handleReadingEstimate: HandleReadingEstimate = async (req, env, dep
   } catch {
     return fail(deps, 'bad_request', MESSAGES.badRequest)
   }
-  const request: ReadingEstimateRequest | null = parseReadingEstimateRequest(raw)
+  // M3: the closed request shape plus the two optional planned fields; any other key still makes it a bad request.
+  if (!isRecord(raw)) return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const allowed = ['pages', 'purpose', 'plannedParts', 'totalBytes']
+  if (!Object.keys(raw).every((key) => allowed.includes(key))) return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const request: ReadingEstimateRequest | null = parseReadingEstimateRequest({ pages: raw['pages'], purpose: raw['purpose'] })
   if (request === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const planned = plannedOf(raw)
 
   // Sign-in first, without a need: the estimate claims nothing and counts nothing.
   let signedIn: Awaited<ReturnType<ReadingEstimateRouteDeps['authorize']>>
@@ -169,7 +204,7 @@ export const handleReadingEstimate: HandleReadingEstimate = async (req, env, dep
   // The pure estimate: the same system text, tool schema, ceiling and output limit a reading call would carry.
   const system = [common.text, prompt.text].join('\n\n')
   const tool = readingTool(task, prompt.toolDescription, { reference: false, ratio: false })
-  const estimateRequest: CoreEstimateRequest = { parts: partsOf(request.pages), referenceBytes: 0 }
+  const estimateRequest: CoreEstimateRequest = { parts: partsOf(request.pages, planned), referenceBytes: 0 }
   const estimate = estimateReading(
     estimateRequest,
     {

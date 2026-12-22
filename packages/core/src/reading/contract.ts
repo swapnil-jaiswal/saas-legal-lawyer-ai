@@ -17,12 +17,15 @@
 //    that does not exist, or was not read, goes to `notFound` and is shown apart as "not found in the document".
 // 6. Long documents: one request carries at most READING_PART_MAX_CHARS characters AND READING_PART_MAX_BYTES UTF-8
 //    bytes of masked page text (the reference of a review counts in both caps). The byte cap, not a character count,
-//    keeps a part of 3 byte Devanagari letters under the model input ceiling: one part's bytes plus the largest fixed
-//    part of the relay call measured in reading.ts (tool schema 2623 bytes, focus instruction 1137 bytes, page labels
-//    and separators 3848 bytes and the 1000 token envelope = 8608 bytes) totals at most 158608 bytes, leaving more
-//    than 10 percent of the 200000 token ceiling in wrangler.toml for the prompt records and a clear margin. A longer
-//    document is read in parts, at most READING_MAX_PARTS, each part one call against the spend ceiling, then the part
-//    results are joined in one 'reading_join' call. All calls of one document carry the same docId: ONE unit.
+//    keeps a part of 3 byte Devanagari letters under the model input ceiling: one part's bytes (150000) plus the
+//    largest fixed part of the relay call measured in reading.ts (tool schema 2623 bytes, focus instruction 1137
+//    bytes, page labels and separators 3848 bytes and the 1000 token envelope = 8608 bytes) plus the prompt records
+//    the relay counts in systemBytes (system.common, the task record and the Hindi language record, bounded here at
+//    40000 bytes) totals at most 198608 bytes, under the 200000 token ceiling in wrangler.toml with 1392 bytes
+//    left. The relay itself refuses a call whose system bytes + page bytes + tool bytes + 1000 overhead pass the
+//    configured ceiling, so with prompt records within 40000 bytes a planned part can never be refused there. A
+//    longer document is read in parts, at most READING_MAX_PARTS, each part one call against the spend ceiling, then
+//    the part results are joined in one 'reading_join' call. All calls of one document carry the same docId: ONE unit.
 //    Honest limit: about 8 parts of 120000 English characters (about 58000 Hindi characters at 2.57 bytes each), so
 //    a 150 page court paper of normal density fits; a denser one is refused before anything is sent, with the number
 //    of pages that would fit.
@@ -56,8 +59,9 @@ export const MAX_QUOTE_CHARS = 400 as const
 export const READING_PART_MAX_CHARS = 120_000 as const
 /** The most UTF-8 bytes of masked page text in one part. 150000 bytes plus the largest fixed part of the relay call
  *  (measured in reading.ts as 8608 bytes: tool schema, focus instruction, page labels, separators and the 1000 token
- *  envelope) is 158608 bytes, which leaves more than 10% of the 200000 token ceiling in wrangler.toml for the prompt
- *  records. It is at least READING_PART_MAX_CHARS, so English text plans exactly as before. */
+ *  envelope) plus the prompt records the relay counts (system.common, task and Hindi language records, bounded at
+ *  40000 bytes) is 198608 bytes, under the 200000 token ceiling in wrangler.toml with 1392 bytes left. It is at
+ *  least READING_PART_MAX_CHARS, so English text plans exactly as before. */
 export const READING_PART_MAX_BYTES = 150_000 as const
 export const READING_MAX_PARTS = 8 as const
 /** Decision 10: the most masked text the second paper of a review may carry; it rides with every review part. */

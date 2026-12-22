@@ -256,8 +256,10 @@ describe('runReading, hard cases', () => {
   it('one page longer than a part is too_long, with the reason, and nothing is sent', async () => {
     const doc = docOf(page(1, `${FILLER}${'x'.repeat(READING_PART_MAX_CHARS)}`))
     const { t, sent } = scripted(ok(empty))
-    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
-    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long' })
+    const approve = vi.fn(async () => true)
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve })
+    // M2: the number of pages that fit travels with the refusal.
+    expect(out).toEqual({ ok: false, stage: 'too_long', code: 'page_too_long', fitsPages: 0 })
     expect(sent).toHaveLength(0)
   })
 

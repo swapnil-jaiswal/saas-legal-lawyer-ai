@@ -263,7 +263,17 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   // 2. Plan the parts by characters and by UTF-8 bytes. A document that cannot be sent whole or in parts is refused
   //    with the reason, before any approval is asked for and before anything is sent.
   const plan = planParts(pages, READING_PART_MAX_CHARS - referenceChars, READING_PART_MAX_BYTES - referenceBytes)
-  if (!plan.ok) return { ok: false, stage: 'too_long', code: plan.reason }
+  if (!plan.ok) {
+    // L10/L5: when the second paper alone uses most of the byte budget, the first paper is refused for want of room
+    // the second paper took. The advocate is told about the second paper (existing code reference_too_long), not a
+    // page or part limit the first paper does not really have.
+    if (refOriginal !== null && referenceBytes > READING_PART_MAX_BYTES / 2) {
+      return { ok: false, stage: 'too_long', code: 'reference_too_long' }
+    }
+    // M2: carry the number of pages that fit so the notice can tell the advocate; the stage stays too_long.
+    const tooLong = { ok: false as const, stage: 'too_long' as const, code: plan.reason, fitsPages: plan.fitsPages }
+    return tooLong
+  }
 
   const parts = plan.parts
   const first = parts[0] ?? []
