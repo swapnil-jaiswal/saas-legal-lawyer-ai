@@ -4,7 +4,7 @@
 // "No requests for more." line shows. 200: no sideways scroll, the count shown is right, and the last row opens.
 // Only the relay's answers and Google's redirect are faked; the page, its CSS, its controls and its words are
 // the real ones. All names,
-// addresses and numbers are invented. Every step is bounded and names itself.
+// addresses and numbers are invented. Each step is a named Playwright step with 10 s action and expect timeouts.
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 // The one allowed address; every request row uses a plus-address variant built from it in code.
@@ -92,21 +92,6 @@ interface Fake {
 
 type Lang = 'en' | 'hi';
 
-/** Runs one step with a hard bound and a message that names it, so a stuck wait says which step stuck. */
-const step = async <T>(name: string, run: () => Promise<T>, ms = WAIT_MS + 2_000): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const guard = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`step timed out after ${String(ms)} ms: ${name}`));
-    }, ms);
-  });
-  try {
-    return await Promise.race([run(), guard]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-};
-
 /** Fakes the relay's admin answers and Google's redirect, then signs in. Invented numbers and rows only. */
 const openAdmin = async (page: Page, opts: { lang: Lang; requests: RequestRow[] }): Promise<Fake> => {
   // The admin page is English-only by design: admin.html is lang="en" and every admin string is fixed English or
@@ -193,7 +178,7 @@ const openAdmin = async (page: Page, opts: { lang: Lang; requests: RequestRow[] 
     return route.fulfill({ status: 302, headers: { Location: target.toString() } });
   });
 
-  await step(`sign in to the admin page (${opts.lang})`, async () => {
+  await test.step(`sign in to the admin page (${opts.lang})`, async () => {
     await page.goto('/admin.html', { timeout: WAIT_MS });
     const signIn = page.getByRole('button', { name: /sign in/i });
     await expect(signIn, 'admin sign-in button').toBeVisible({ timeout: WAIT_MS });
@@ -204,7 +189,7 @@ const openAdmin = async (page: Page, opts: { lang: Lang; requests: RequestRow[] 
       .toBeVisible({ timeout: WAIT_MS });
     const htmlLang = await page.evaluate<string>('document.documentElement.lang');
     expect(htmlLang, `admin page html lang with ${opts.lang} preference`).toBe('en');
-  }, WAIT_MS * 5 + 2_000);
+  });
 
   return {
     state,
@@ -232,11 +217,6 @@ const sidewaysProblems = (page: Page): Promise<string[]> => page.evaluate<string
 for (const width of [360, 1280]) {
   test.describe(`admin requests for more at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
-    // The step guards add up to more than Playwright's default 30 s test timeout; the largest sum is the
-    // 1-open-request test at 52 + 72 + 52 + 62 + 12 = 250 s (sign-in plus its four steps). Keep the test timeout
-    // just above that sum so a stuck step fails with its own named message first.
-    test.setTimeout(260_000);
-
     for (const lang of ['en', 'hi'] as const) {
       const langNote = lang === 'hi'
         ? 'admin page stays English with the Hindi app setting'
@@ -247,12 +227,12 @@ for (const width of [360, 1280]) {
         // text stands in its place. "No requests for more." shows only after the last open request is answered
         // (AdminApp's moreCleared flag), which the 1-open test checks.
         const fake = await openAdmin(page, { lang, requests: [] });
-        await step(`${lang}: the empty requests list is read once`, async () => {
+        await test.step(`${lang}: the empty requests list is read once`, async () => {
           await expect.poll(() => fake.callsOf('more-requests').length, {
             timeout: WAIT_MS, message: `${lang}: more-requests called once`,
           }).toBe(1);
         });
-        await step(`${lang}: no section, no heading and no failure with 0 open requests`, async () => {
+        await test.step(`${lang}: no section, no heading and no failure with 0 open requests`, async () => {
           await expect(page.getByRole('region', { name: 'Requests for more' }), `${lang}: no requests section`)
             .toHaveCount(0, { timeout: WAIT_MS });
           await expect(page.locator('.admin-more-requests'), `${lang}: no requests list`)
@@ -264,7 +244,7 @@ for (const width of [360, 1280]) {
           await expect(page.locator('.admin-failure'), `${lang}: no failure line`).toHaveCount(0, { timeout: WAIT_MS });
           await expect(page.getByRole('heading', { name: 'Arzi Admin' }), `${lang}: admin heading stays`)
             .toBeVisible({ timeout: WAIT_MS });
-        }, WAIT_MS * 6 + 2_000);
+        });
       });
 
       test(`1 open request shows its row and working answer controls (${langNote})`, async ({ page }) => {
@@ -275,7 +255,7 @@ for (const width of [360, 1280]) {
         });
         const heading = page.getByRole('heading', { name: 'Requests for more (1)' });
         const row = page.locator('.admin-more-requests__row');
-        await step(`${lang}: one row and the count 1 are shown`, async () => {
+        await test.step(`${lang}: one row and the count 1 are shown`, async () => {
           await expect(heading, `${lang}: requests heading with count 1`).toBeVisible({ timeout: WAIT_MS });
           await expect(row, `${lang}: exactly one request row`).toHaveCount(1, { timeout: WAIT_MS });
           await expect(row, `${lang}: row shows its address`).toContainText(one, { timeout: WAIT_MS });
@@ -286,8 +266,8 @@ for (const width of [360, 1280]) {
             .toBeVisible({ timeout: WAIT_MS });
           await expect(page.getByRole('button', { name: `Not now for ${one}` }), `${lang}: Not now button`)
             .toBeVisible({ timeout: WAIT_MS });
-        }, WAIT_MS * 7 + 2_000);
-        await step(`${lang}: Renew opens its question and Cancel closes it`, async () => {
+        });
+        await test.step(`${lang}: Renew opens its question and Cancel closes it`, async () => {
           await page.getByRole('button', { name: `Renew for ${one}` }).click({ timeout: WAIT_MS });
           const dialog = page.getByRole('dialog', { name: `Confirm renew for ${one}` });
           await expect(dialog, `${lang}: renew question`).toBeVisible({ timeout: WAIT_MS });
@@ -298,8 +278,8 @@ for (const width of [360, 1280]) {
           await dialog.getByRole('button', { name: 'Cancel' }).click({ timeout: WAIT_MS });
           await expect(dialog, `${lang}: renew question closed`).toHaveCount(0, { timeout: WAIT_MS });
           expect(fake.callsOf('renew-period'), `${lang}: no renewal sent after Cancel`).toEqual([]);
-        }, WAIT_MS * 5 + 2_000);
-        await step(`${lang}: Not now answers the request and the row goes`, async () => {
+        });
+        await test.step(`${lang}: Not now answers the request and the row goes`, async () => {
           await page.getByRole('button', { name: `Not now for ${one}` }).click({ timeout: WAIT_MS });
           const dialog = page.getByRole('dialog', { name: `Confirm not now for ${one}` });
           await expect(dialog, `${lang}: not now question`).toBeVisible({ timeout: WAIT_MS });
@@ -313,8 +293,8 @@ for (const width of [360, 1280]) {
           await expect(heading, `${lang}: requests heading gone`).toHaveCount(0, { timeout: WAIT_MS });
           await expect(page.getByText('No requests for more.'), `${lang}: empty answer text after the last answer`)
             .toBeVisible({ timeout: WAIT_MS });
-        }, WAIT_MS * 6 + 2_000);
-        await step(`${lang}: nothing scrolls sideways`, async () => {
+        });
+        await test.step(`${lang}: nothing scrolls sideways`, async () => {
           expect(await sidewaysProblems(page), `${lang}: sideways problems`).toEqual([]);
         });
       });
@@ -329,26 +309,26 @@ for (const width of [360, 1280]) {
       }));
       const fake = await openAdmin(page, { lang: 'en', requests });
       const heading = page.getByRole('heading', { name: 'Requests for more (200)' });
-      await step('200: heading, count and rows shown', async () => {
+      await test.step('200: heading, count and rows shown', async () => {
         await expect(heading, 'requests heading with count 200').toBeVisible({ timeout: WAIT_MS });
         await expect(heading, 'requests heading count words')
           .toHaveText('Requests for more (200)', { timeout: WAIT_MS });
         await expect(page.locator('.admin-more-requests__row'), '200 request rows')
           .toHaveCount(200, { timeout: WAIT_MS });
-      }, WAIT_MS * 3 + 2_000);
-      await step('200: nothing scrolls sideways', async () => {
+      });
+      await test.step('200: nothing scrolls sideways', async () => {
         expect(await sidewaysProblems(page), 'sideways problems with 200 rows').toEqual([]);
       });
       const lastEmail = requestEmail(200);
-      await step('200: scroll to the last row and open its question', async () => {
+      await test.step('200: scroll to the last row and open its question', async () => {
         const last = page.locator('.admin-more-requests__row').last();
         await last.scrollIntoViewIfNeeded({ timeout: WAIT_MS });
         await expect(last, 'last row shows the 200th address').toContainText(lastEmail, { timeout: WAIT_MS });
         await page.getByRole('button', { name: `Not now for ${lastEmail}` }).click({ timeout: WAIT_MS });
         const dialog = page.getByRole('dialog', { name: `Confirm not now for ${lastEmail}` });
         await expect(dialog, 'last row question opened').toBeVisible({ timeout: WAIT_MS });
-      }, WAIT_MS * 4 + 2_000);
-      await step('200: answering the last row works and the count becomes 199', async () => {
+      });
+      await test.step('200: answering the last row works and the count becomes 199', async () => {
         const dialog = page.getByRole('dialog', { name: `Confirm not now for ${lastEmail}` });
         await dialog.getByRole('button', { name: 'Yes, not now' }).click({ timeout: WAIT_MS });
         await expect.poll(() => fake.callsOf('close-request').length, {
@@ -361,7 +341,7 @@ for (const width of [360, 1280]) {
           .toBeVisible({ timeout: WAIT_MS });
         await expect(page.locator('.admin-more-requests__row'), '199 rows left after the answer')
           .toHaveCount(199, { timeout: WAIT_MS });
-      }, WAIT_MS * 4 + 2_000);
+      });
     });
   });
 }
