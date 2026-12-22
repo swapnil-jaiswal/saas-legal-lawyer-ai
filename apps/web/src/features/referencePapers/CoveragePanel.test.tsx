@@ -1,10 +1,11 @@
 // P2-4 COVERAGE PANEL. Plan: docs/REFERENCE_PAPERS.md.
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { translate } from '@arzi/core/i18n'
-import { AT, entry, paper } from '@arzi/core/referencePapers/testPapers'
+import { AT, entry, paper, print } from '@arzi/core/referencePapers/testPapers'
 import type { CoveragePanelProps, TranslateFn2 } from '../../contractReferencePapers'
 import { UnsavedEditsContext } from '../../app/unsavedEdits'
+import type { UnsavedEntry } from '../../app/unsavedEdits'
 import { CoveragePanel } from './CoveragePanel'
 
 const t: TranslateFn2 = (key, params) => translate('en', key, params)
@@ -80,5 +81,73 @@ describe('CoveragePanel', () => {
     expect(screen.getByText(translate('hi', 'reference_papers.before_page', { sent: 147, total: 150 }))).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: translate('hi', 'reference_papers.typed_save') })).toHaveLength(3)
     expect(screen.getByLabelText(translate('hi', 'reference_papers.type_in', { place: translate('hi', 'reading.place.page_one', { n: 12 }) }))).toBeInTheDocument()
+  })
+  it('keeps words typed for an earlier file on screen, marked with its page, until they are discarded', () => {
+    const own = props()
+    const { rerender } = render(<CoveragePanel {...own} />)
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'My words' } })
+    rerender(<CoveragePanel {...own} entries={[entry(paper({ fingerprint: print('f'), name: 'better.pdf' }))]} />)
+    expect(screen.getByLabelText('Page 12: type its text')).not.toHaveValue('My words')
+    expect(screen.getByText('My words')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Page 12: delete this choice' }))
+    expect(screen.getByText('My words')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Page 12: delete this choice' }))
+    expect(screen.queryByText('My words')).not.toBeInTheDocument()
+    expect(own.onDecide).not.toHaveBeenCalled()
+  })
+
+  it('never saves words of an earlier file onto the file that replaced it', () => {
+    const report = vi.fn()
+    const own = props()
+    const { rerender } = render(
+      <UnsavedEditsContext.Provider value={{ report, pending: (): string[] => [] }}>
+        <CoveragePanel {...own} />
+      </UnsavedEditsContext.Provider>,
+    )
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'My words' } })
+    rerender(
+      <UnsavedEditsContext.Provider value={{ report, pending: (): string[] => [] }}>
+        <CoveragePanel {...own} entries={[entry(paper({ fingerprint: print('f'), name: 'better.pdf' }))]} />
+      </UnsavedEditsContext.Provider>,
+    )
+    const id = `reference_paper:${one.id}:${print('a')}:12`
+    const calls = report.mock.calls.filter(([key]) => key === id)
+    const held = calls[calls.length - 1]?.[1] as UnsavedEntry
+    expect(held.save()).toBe(false)
+    expect(own.onDecide).not.toHaveBeenCalled()
+    act(() => { held.discard() })
+    expect(screen.queryByText('My words')).not.toBeInTheDocument()
+  })
+
+  it('keeps the box open when its page gets a typed choice, and asks before saving over it', () => {
+    const own = props()
+    const { rerender } = render(<CoveragePanel {...own} />)
+    fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'My words' } })
+    rerender(<CoveragePanel {...own} entries={[entry(paper({ decisions: [{ kind: 'typed', n: 12, text: 'Old', at: AT }] }))]} />)
+    expect(screen.queryByDisplayValue('My words')).not.toBeNull()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
+    expect(own.onDecide).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
+    expect(own.onDecide).toHaveBeenCalledWith(one.id, { kind: 'typed', n: 12, text: 'My words', at: AT })
+  })
+
+  it('deleting a typed earlier choice asks first, and a second press deletes it', () => {
+    const own = props({ entries: [entry(paper({ setAside: [{ kind: 'typed', n: 12, text: 'Old work', at: AT }] }))] })
+    render(<CoveragePanel {...own} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Page 12: delete this choice' }))
+    expect(own.onDeleteSetAside).not.toHaveBeenCalled()
+    expect(screen.getByText('Take this back? The text you typed for Page 12 is deleted.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Page 12: delete this choice' }))
+    expect(own.onDeleteSetAside).toHaveBeenCalledWith(one.id, 0)
+  })
+
+  it('keeps unsaved words when the list goes empty for a moment and comes back', () => {
+    const own = props()
+    const { rerender } = render(<CoveragePanel {...own} />)
+    fireEvent.change(screen.getByLabelText('Page 13: type its text'), { target: { value: 'Still here' } })
+    rerender(<CoveragePanel {...own} entries={[]} />)
+    expect(screen.queryByLabelText('Page 13: type its text')).not.toBeInTheDocument()
+    rerender(<CoveragePanel {...own} entries={[entry(one)]} />)
+    expect(screen.getByLabelText('Page 13: type its text')).toHaveValue('Still here')
   })
 })
