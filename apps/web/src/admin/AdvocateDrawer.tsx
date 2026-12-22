@@ -23,6 +23,7 @@ import {
 } from './adminAct';
 import { OverrideForm } from './OverrideForm';
 import { NoteField } from './NoteField';
+import { PapersSwitch } from './PapersSwitch';
 import { RefusalHistory } from './RefusalHistory';
 import { PeriodCard, type PeriodEnded, type PeriodInfo, type PeriodPlan as CardPlan } from './PeriodCard';
 import { PeriodHistory, type PeriodEndReason, type PeriodHistoryRow } from './PeriodHistory';
@@ -874,6 +875,47 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     };
   }, [email, laterClient, newId, pending, reloadLater]);
 
+  // S-6: the reference papers switch. Its id is kept like the note's, one per change, so Retry repeats the same change.
+  const setPapersFor = useCallback(async (
+    target: boolean, retry = false,
+  ): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }> => {
+    if (email === '' || laterClient === undefined || laterClient.setPapers === undefined) {
+      return { ok: false, message: GONE_ACT_TEXT, retry: false };
+    }
+    const key = `papers|${email}|${target ? 'on' : 'off'}`;
+    // A change that starts or finishes here forgets the kept id of the other direction, so a later press there is new.
+    const otherKey = `papers|${email}|${target ? 'off' : 'on'}`;
+    if (!retry && pending.get(key) !== null) return { ok: false, message: PENDING_CHANGE_TEXT, retry: true };
+    let id = pending.get(key);
+    if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
+    if (id === null) {
+      id = newId();
+      pending.keep(key, id);
+      pending.settle(otherKey);
+    }
+    const answer = await laterClient.setPapers({ email, on: target, idempotencyId: id });
+    if (answer.ok) {
+      if (pending.get(key) === id) pending.settle(key);
+      pending.settle(otherKey);
+      reloadLater();
+      return { ok: true };
+    }
+    if (answer.kind === 'gone') {
+      if (pending.get(key) === id) pending.settle(key);
+      pending.settle(otherKey);
+      return { ok: false, message: GONE_ACT_TEXT, retry: false };
+    }
+    const keep = answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+    if (!keep && pending.get(key) === id) pending.settle(key);
+    if (!keep) pending.settle(otherKey);
+    return {
+      ok: false,
+      message: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
+      retry: keep && pending.get(key) !== null,
+    };
+  }, [email, laterClient, newId, pending, reloadLater]);
+
   const amount = useMemo(() => okayAmount(amountText), [amountText]);
   const amountOk = Number.isSafeInteger(amount) && amount > 0;
   const key = `${email}|${kind}|${amountOk ? String(amount) : amountText.trim()}`;
@@ -1348,6 +1390,15 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             ) : later !== null && later.email === email ? (
               <>
                 <RefusalHistory days={later.view.days} />
+                {laterClient.setPapers !== undefined && typeof later.view.referencePapers === 'boolean' ? (
+                  // An older relay sends no field: no switch, and the papers read as off.
+                  <PapersSwitch
+                    email={email}
+                    on={later.view.referencePapers === true}
+                    bound={row.bound}
+                    onSet={setPapersFor}
+                  />
+                ) : null}
                 <section aria-labelledby="admin-override-title">
                   <h3 id="admin-override-title">Extra for this month</h3>
                   <p className="admin-quiet">
