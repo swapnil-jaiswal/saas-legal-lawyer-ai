@@ -232,11 +232,13 @@ const SENTENCE_STOPS: ReadonlySet<string> = new Set(['.', '!', '?', '\u0964', '\
 // A full stop that belongs to one of these does not end a sentence: the short forms of case names, titles and filing
 // text. A missing entry only makes the proposition longer; a wrong one cuts a sentence in two.
 const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
-  'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol', 'ed', 'ors',
-  'anr', 'ltd', 'pvt', 'co', 'corp', 'inc', 'govt', 'dept', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr', 'civ',
-  'misc', 'appl', 'supp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec'])
+  'hon', "hon'ble", 'hon\u2019ble', 'adv', 'advs', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras',
+  'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'corpn', 'inc', 'govt', 'dept', 'rs', 'ref', 'annex',
+  'ex', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'supp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep',
+  'sept', 'oct', 'nov', 'dec', 'ld', 'sr', 'jr', 'mt', 'addl', 'asstt', 'spl', 'dist', 'distt', 'ss', 'ch', 'resp',
+  'petr', 'w.p', 'slp'])
 
-const WORD_BEFORE_DOT = /[\p{L}\p{M}./]/u
+const WORD_BEFORE_DOT = /[\p{L}\p{M}./'\u2019]/u
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 // The initials of a report or a court: 'S', 'S.C', 'S.C.C'.
 const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u

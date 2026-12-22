@@ -114,6 +114,26 @@ describe('selfCheckProposition and fingerprint', () => {
     const start = PARA.indexOf(CITE)
     expect(selfCheckProposition(PARA, start, start + CITE.length)).toBe('See Quillmere v. Board of Varnal.')
   })
+  it('keeps legal short forms inside the sentence, so "not" is not dropped', () => {
+    const cases: [string, string][] = [
+      ['Ld. Counsel', 'It is not the case of Ld. Counsel that notice is required'],
+      ["Hon'ble Court", "It is not the order of the Hon'ble Court that notice is required"],
+      ['Ld. Sr. Adv.', 'It is not the view of the Ld. Sr. Adv. that notice is required'],
+      ['Pvt. Ltd.', 'It is not the case that M/s Quill Pvt. Ltd. gave notice'],
+      ['Shri Quill', 'It is not the case of Shri Quill that notice is required'],
+    ]
+    for (const [label, sentence] of cases) {
+      const text = `${sentence} ${CITE}.`
+      const start = text.indexOf(CITE)
+      expect({ label, proposition: selfCheckProposition(text, start, start + CITE.length) })
+        .toEqual({ label, proposition: sentence + '.' })
+    }
+  })
+  it('still ends a sentence at an ordinary word, even a short one', () => {
+    const text = `There was no reply at all. The claim stands ${CITE}.`
+    const start = text.indexOf(CITE)
+    expect(selfCheckProposition(text, start, start + CITE.length)).toBe('The claim stands.')
+  })
   it('hashes the unnumbered paragraph, the proposition and the normalised citation', async () => {
     const start = PARA.indexOf(CITE)
     const fp = await selfCheckFingerprint({ key: k('p1', 'plain', '0'), paragraphId: 'p1', citation: CITE, start, end: start + CITE.length }, PARA)
