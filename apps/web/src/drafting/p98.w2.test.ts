@@ -67,23 +67,25 @@ const reviseBody = (parties: typeof ZORVAN[], text: string) => {
     map, request, parsed };
 };
 
-// A whole name stays hidden, the subject word beside it is no reason to split the surname out, and the court post or
-// place word stays readable.
+// A whole name stays hidden, the subject word beside it is no reason to split the surname out.
+// Round 3 ruling (privacy first): a court post or place word that is also a possible name (Mediator, Bailiff,
+// Registry, Nazir, Receiver, Sadar, Saket, Agra) right before an unknown name is hidden with the name; Magistrate
+// stays readable.
 const HIDDEN = [
   ['The witness Christian Marriage signed the affidavit.', 'The witness [[PARTY_2]] signed the affidavit.'],
   ['Christian Adoptions signed the reply.', '[[PARTY_2]] signed the reply.'],
   ['Family Court Mediator Zendrik Vexmoor signed. The Mediators signed.',
-    'Family Court Mediator [[PARTY_2]] signed. The Mediators signed.'],
+    'Family Court [[PARTY_2]] signed. The Mediators signed.'],
   ['District Court Bailiff Zendrik Vexmoor served it. The Bailiffs signed.',
-    'District Court Bailiff [[PARTY_2]] served it. The Bailiffs signed.'],
-  ['Family Court Mediator Zendrik Vexmoor signed.', 'Family Court Mediator [[PARTY_2]] signed.'],
-  ['District Court Registry Zendrik Vexmoor signed.', 'District Court Registry [[PARTY_2]] signed.'],
-  ['Family Court Nazir Zendrik Vexmoor filed the report.', 'Family Court Nazir [[PARTY_2]] filed the report.'],
+    'District Court [[PARTY_2]] served it. The Bailiffs signed.'],
+  ['Family Court Mediator Zendrik Vexmoor signed.', 'Family Court [[PARTY_2]] signed.'],
+  ['District Court Registry Zendrik Vexmoor signed.', 'District Court [[PARTY_2]] signed.'],
+  ['Family Court Nazir Zendrik Vexmoor filed the report.', 'Family Court [[PARTY_2]] filed the report.'],
   ['Sessions Court Magistrate Zendrik Vexmoor signed.', 'Sessions Court Magistrate [[PARTY_2]] signed.'],
-  ['Family Court Receiver Zendrik Vexmoor signed.', 'Family Court Receiver [[PARTY_2]] signed.'],
-  ['District Court Sadar Zendrik Vexmoor signed.', 'District Court Sadar [[PARTY_2]] signed.'],
-  ['District Court Saket Zendrik Vexmoor signed.', 'District Court Saket [[PARTY_2]] signed.'],
-  ['Family Court Agra Zendrik Vexmoor signed.', 'Family Court Agra [[PARTY_2]] signed.'],
+  ['Family Court Receiver Zendrik Vexmoor signed.', 'Family Court [[PARTY_2]] signed.'],
+  ['District Court Sadar Zendrik Vexmoor signed.', 'District Court [[PARTY_2]] signed.'],
+  ['District Court Saket Zendrik Vexmoor signed.', 'District Court [[PARTY_2]] signed.'],
+  ['Family Court Agra Zendrik Vexmoor signed.', 'Family Court [[PARTY_2]] signed.'],
 ] as const;
 
 // Bounded legal phrases, court prose and lower-case words after a role stay readable, with no refusal.

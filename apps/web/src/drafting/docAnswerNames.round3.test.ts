@@ -227,8 +227,7 @@ for (const [label, text, expected] of [
   describe(`${label}: Agra before an unregistered name is hidden`, () => {
     const setup = setupFor(NO_INPUT_NAME_REGISTERED);
     for (const field of FIELDS) {
-      // Fails today: Agra is read as the place after the forum and stays clear.
-      it.fails(`hides Agra with Quillon in the ${field.label}`, () => {
+      it(`hides Agra with Quillon in the ${field.label}`, () => {
         const out = field.sent(setup, text);
         expect(out.sent).toMatch(expected);
         expect(out.sent).not.toContain('Agra');
@@ -255,8 +254,7 @@ describe('case 7: person name Nazir Quillon after High Court', () => {
   const text = 'The High Court Nazir Quillon signed.';
   for (const field of FIELDS) {
     // The forum stays readable and the whole name Nazir Quillon is hidden.
-    // Fails today: Nazir is a court-paper word, so it stays clear and only Quillon is masked.
-    it.fails(`hides Nazir Quillon in the ${field.label}`, () => {
+    it(`hides Nazir Quillon in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^The High Court \[\[PARTY_\d+\]\] signed\.$/u);
       expect(out.sent).not.toContain('Nazir');
