@@ -31,7 +31,7 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
     if (waiting.current.has(key)) return;
     waiting.current.add(key);
     const notSaved = (): void => { setRefused((before) => new Set(before).add(key)); };
-    setRefused(new Set());
+    setRefused((before) => new Set([...before].filter((one) => one !== key)));
     run()
       .then((stored) => { if (!stored) notSaved(); })
       .catch(notSaved)
