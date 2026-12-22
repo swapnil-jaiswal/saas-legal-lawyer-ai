@@ -8,14 +8,17 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
 const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const LABEL = /^\s*[^:]{1,30}:\s*$/
-const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+\s*$/u
+const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
-const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\s+[0-9\u0966-\u096F]+(?:(?:\s*,\s*|\s+and\s+|\s+और\s+)[0-9\u0966-\u096F]+)*(?:\s*(?:to|-|से)\s*[0-9\u0966-\u096F]+)?/giu
+const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
 const NUMBER = /[0-9\u0966-\u096F]+/g
-// A reference to another paper: "of the impugned order", "of the counter affidavit".
-const AFTER_JUDGMENT = /^\s+of\s+(?:\S+\s+){0,3}(?:judgment|order|counter|affidavit|reply|petition|rejoinder|notice|FIR|complaint|report|plaint|written\s+statement|award)\b/i
+// A reference to another paper: "of the impugned order". "Of this petition" or "of the present petition" is this paper.
+const AFTER_JUDGMENT = /^\s+of\s+(?!(?:this|(?:the\s+)?(?:present|instant))\b)(?:\S+\s+){0,3}(?:judgment|order|counter|affidavit|reply|petition|rejoinder|notice|FIR|complaint|report|plaint|written\s+statement|award)\b/i
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
 const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन)\s+(?:के|की|का|में)\s+$/u
+const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
+// The paragraph of a cited judgment stands right behind its citation: ", para 44" or " at paras 12 and 13".
+const RIGHT_BEHIND = /^(?!.*(?:\bsee\b|देखें))[^.;]{0,20}$/iu
 const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount']
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
@@ -150,9 +153,10 @@ const referencesIn = (line: string, carried: Set<number>): FinalWordFinding[] =>
   for (const hit of line.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    if (citations.some((cite) => cite.end <= at)) continue
+    if (citations.some((cite) => cite.end <= at && RIGHT_BEHIND.test(line.slice(cite.end, at)))) continue
     if (AFTER_JUDGMENT.test(line.slice(end))) continue
-    if (BEFORE_JUDGMENT.test(line.slice(Math.max(0, at - 60), at))) continue
+    const before = line.slice(Math.max(0, at - 60), at)
+    if (BEFORE_JUDGMENT.test(before) && !OWN_PAPER.test(before)) continue
     const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
     if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line })
   }

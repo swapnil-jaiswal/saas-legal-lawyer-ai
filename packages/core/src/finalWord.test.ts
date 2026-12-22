@@ -59,7 +59,7 @@ describe('checkFinalWord: blanks', () => {
   })
   it('leaves alone an ellipsis of three dots, a signature line, a rule of signs and a list with dot leaders', () => {
     const lines = ['5. He said "wait ... no" to them.', '____________________', 'Place: ____________ Date: ____________',
-      'Index of papers ........ 14', '* * *', '----------']
+      'Index of papers ........ 14', 'Memo of petition ........ 1-12', 'Annexures ........ 13 to 15', '* * *', '----------']
     expect(check(text(...DRAFT, ...lines)).findings).toEqual([])
   })
 })
@@ -81,6 +81,18 @@ describe('checkFinalWord: paragraph numbers', () => {
       '4. Paragraph 19 of the impugned order is wrong.', '4. Para 21 of the counter affidavit is denied.', '4. अनुच्छेद 226 के अधीन।']) {
       expect(check(with_(3, line)).findings.filter((one) => one.kind === 'reference')).toEqual([])
     }
+  })
+  it('reads a reference to this same paper, and one that only shares a line with a citation', () => {
+    const wordsOf = (line: string) => check(with_(3, line)).findings.filter((one) => one.kind === 'reference').map((one) => one.words)
+    expect(wordsOf('4. See paragraph 40 of this petition.')).toEqual(['paragraph 40'])
+    expect(wordsOf('4. See para 40 of the present writ petition.')).toEqual(['para 40'])
+    expect(wordsOf('4. इस याचिका के पैरा 40 में कहा गया है।')).toEqual(['पैरा 40'])
+    expect(wordsOf('4. विवादित आदेश के पैरा 40 में कहा गया है।')).toEqual([])
+    expect(wordsOf(`4. The rule in ${cite(9055)} applies, as the facts of paragraph 40 above show.`)).toEqual(['paragraph 40'])
+  })
+  it.each(['para no. 40', 'पैरा संख्या 40', 'paragraphs 2 & 40', 'paragraphs 3\u201340', 'paras 1 to 3 and 40', 'para. 40'])('reads "%s"', (words) => {
+    const line = `4. See ${words} above.`
+    expect(check(with_(3, line)).findings).toEqual([{ kind: 'reference', words, line }])
   })
   it('does not check references when the paragraphs carry no typed numbers', () => {
     const plain = text('The shop was sealed on 12.03.2030.', 'The petitioner paid Rs. 5,00,000/- as the fee.',
