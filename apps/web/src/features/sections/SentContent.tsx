@@ -70,6 +70,8 @@ interface OutgoingParts {
   groups: Group[];
   /** Text the body carries that has no heading of its own, so that nothing sent is left off the screen. */
   also: string[];
+  /** The workspace's document type when the body does not send it (a petition or a stay): shown, never as sent. */
+  typeNotSent: string | null;
 }
 
 // Keys whose values name a record, a task or a choice rather than carry words of the matter. They are shown only in
@@ -197,7 +199,8 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   const all: { path: string; key: string; text: string }[] = [];
   stringsIn(parsed, '', '', all);
   const also = [
-    ...(docTypeShown ? [docTypeLine(typeShown)] : []),
+    // Only a type the body itself carries is listed as sent.
+    ...(bodyNamesType ? [docTypeLine(typeShown)] : []),
     ...all
       .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
       .map((item) => item.text.trim()),
@@ -205,7 +208,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
 
   return {
     sectionId: sectionId === '' ? null : sectionId, facts, instruction: instruction === '' ? null : instruction, passages,
-    groups, also,
+    groups, also, typeNotSent: docTypeShown && !bodyNamesType ? docTypeLine(typeShown) : null,
   };
 };
 
@@ -234,6 +237,11 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '' }: SentCo
 
   return (
     <div className="sent-content">
+      {parts.typeNotSent === null ? null : (
+        <p className="sent-content__not-sent" style={textStyle}>
+          {parts.typeNotSent} <span style={sourceStyle}>({t('stagesix_sheet.type_not_sent')})</span>
+        </p>
+      )}
       {parts.sectionId === null ? null : (
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.section')}</h3>

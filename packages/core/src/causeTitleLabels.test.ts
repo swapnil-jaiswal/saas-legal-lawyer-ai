@@ -71,24 +71,39 @@ describe('cause-title side labels', () => {
     }
   });
 
-  it('follows the appeal labels for an application filed in an appeal, in English and Hindi', () => {
+  // Built the way the workspace builds an application draft: docTypeId is the application's own id and the main case
+  // is known only from the advocate's main_case answer.
+  it('follows the appeal labels when the main-case answer names an appeal, in English and Hindi', () => {
     for (const app of APPLICATION_IDS) {
-      const en = causeTexts(build(matter('first_appeal', 'en'), app));
-      expect(en, app).toContain('…Appellant(s)');
-      expect(en, app).toContain('…Respondent(s)');
-      expect(en, app).not.toContain('…Petitioner(s)');
-      const hi = causeTexts(build(matter('second_appeal', 'hi'), app));
+      for (const mainCase of ['First Appeal No. 12 of 2091', 'SECOND APPEAL 4/2091', 'F.A.F.O. No. 3 of 2091']) {
+        const en = causeTexts(build(matter(app, 'en', { docAnswers: { main_case: mainCase } }), app));
+        expect(en, `${app} ${mainCase}`).toContain('…Appellant(s)');
+        expect(en, `${app} ${mainCase}`).toContain('…Respondent(s)');
+        expect(en, `${app} ${mainCase}`).not.toContain('…Petitioner(s)');
+      }
+      const hi = causeTexts(build(matter(app, 'hi', { docAnswers: { main_case: 'द्वितीय अपील संख्या ४ वर्ष २०९१' } }), app));
       expect(hi, app).toContain('…अपीलार्थी(गण)');
       expect(hi, app).toContain('…प्रतिवादी(गण)');
     }
   });
 
+  it('keeps Petitioner and Respondent when the main-case answer is empty, missing or names no appeal', () => {
+    for (const app of APPLICATION_IDS) {
+      for (const over of [{}, { docAnswers: { main_case: '' } }, { docAnswers: { main_case: 'Writ Petition No. 7 of 2091' } },
+        { docAnswers: { main_case: 'Appealing facts were noted' } }]) {
+        const en = causeTexts(build(matter(app, 'en', over), app));
+        expect(en, app).toContain('…Petitioner(s)');
+        expect(en, app).not.toContain('…Appellant(s)');
+      }
+    }
+  });
+
   it('keeps Petitioner and Respondent for an application filed in a petition, in English and Hindi', () => {
     for (const app of APPLICATION_IDS) {
-      const en = causeTexts(build(matter('petition', 'en'), app));
+      const en = causeTexts(build(matter(app, 'en'), app));
       expect(en, app).toContain('…Petitioner(s)');
       expect(en, app).toContain('…Respondent(s)');
-      const hi = causeTexts(build(matter('petition', 'hi'), app));
+      const hi = causeTexts(build(matter(app, 'hi'), app));
       expect(hi, app).toContain('…याचिकाकर्ता(गण)');
       expect(hi, app).toContain('…प्रतिवादी(गण)');
       expect(hi.join('\n'), app).not.toContain('Applicant');

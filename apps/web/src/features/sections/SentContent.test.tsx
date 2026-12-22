@@ -533,6 +533,20 @@ describe('SentContent', () => {
       expect(shownEnglish, `${definition.id} English bytes`).toBe(before);
       expect(english.container.textContent ?? '', `${definition.id} type name in English`)
         .toContain(`Document type: ${docTypeName(definition.id, (key) => translate('en', key))}`);
+      // The type is listed under "Also sent" only when the body itself sends it; otherwise it is marked as not sent.
+      const typeLine = `Document type: ${docTypeName(definition.id, (key) => translate('en', key))}`;
+      const sendsType = JSON.parse(before).docType !== undefined;
+      const alsoHeading = english.queryByRole('heading', { level: 3, name: 'Also sent' });
+      const alsoText = alsoHeading?.closest('section')?.textContent ?? '';
+      const notSent = english.container.querySelector('.sent-content__not-sent')?.textContent ?? '';
+      if (sendsType) {
+        expect(alsoText, `${definition.id} sent type under Also sent`).toContain(typeLine);
+        expect(notSent, `${definition.id} no not-sent line`).toBe('');
+      } else {
+        expect(alsoText, `${definition.id} unsent type not under Also sent`).not.toContain(typeLine);
+        expect(notSent, `${definition.id} unsent type marked`).toContain(typeLine);
+        expect(notSent, `${definition.id} unsent type marked`).toContain('shown here only, not sent');
+      }
       english.unmount();
       const hindi = renderHindi(<SentContent json={before} parties={partiesOf(m)} docType={definition.id} />);
       const shownHindi = hindi.getByLabelText(hiT('sections.preview.body')).textContent;

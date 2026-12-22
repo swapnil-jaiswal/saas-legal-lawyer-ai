@@ -21,7 +21,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
-import { causeSideLabelsFor } from './causeLabels';
+import { causeSideLabelsFor, mainCaseNamesAppeal } from './causeLabels';
 import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -351,17 +351,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
   };
-  // The main case an application is filed in: the matter's own type when that is a main case and not this
-  // application, else the application's parent. The matter stores no link to a separate main-case draft, so an
-  // application draft with no main case in the matter reads as a petition application and keeps the template pair.
-  const mainCaseOf = (): DocTypeDefinition | null => {
-    if (definition.family !== 'application') return null;
-    const named = m.docTypeId === undefined ? null : definitionFor(m.docTypeId);
-    if (named !== null && named.id !== definition.id && named.family !== 'application') return named;
-    if (definition.parent !== null) return definitionFor(definition.parent);
-    return null;
-  };
-  const causeLabels = causeSideLabelsFor(definition, mainCaseOf());
+  // The main case an application is filed in is known only from the advocate's main_case answer (see causeLabels.ts):
+  // the draft stores the application's own type and no link to another draft.
+  const causeLabels = causeSideLabelsFor(definition, mainCaseNamesAppeal(docAnswerOf(m.docAnswers, 'main_case')));
   const followsMainPetition = definition.family === 'application'
     && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only

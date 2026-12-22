@@ -840,6 +840,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
+  // The fact texts kept to speed up typing never outlive the signed-in advocate: every way a session ends or changes
+  // (the Sign out button, an expired token answered 401, a sign-out in another tab, an account switch) changes the
+  // sub, and the cache is emptied in this one place.
+  useEffect(() => {
+    clearFactDetailCache();
+  }, [sessionSub]);
   const subNowRef = useRef(sessionSub);
   subNowRef.current = sessionSub;
   const moreSeq = useRef(0);
@@ -1136,7 +1142,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
     // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
     clearStoredWords();
-    clearFactDetailCache();
     auth.signOut();
   }, [auth]);
 
