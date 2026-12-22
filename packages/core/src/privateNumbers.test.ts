@@ -348,6 +348,25 @@ describe('long private numbers on the request map', () => {
     expect(new Set(tokens).size).toBe(tokens.length);
   });
 
+  it('restores a hidden number that touches a letter in its own spelling', () => {
+    // A number written with a Hindi postposition or "th" attached keeps its own spelling on restore.
+    // Main's mask hides the plain 123456789 and leaves the attached spelling readable; none of those
+    // spellings may stay readable here.
+    const cases = [
+      { text: 'The account number 123456789 and १२३४५६७८९को were noted.', spellings: ['123456789', '१२३४५६७८९'] },
+      { text: 'The account number 123456789 and 12345-6789में was noted.', spellings: ['123456789', '12345-6789'] },
+      { text: 'The account number 123456789 and 1234-56789th was noted.', spellings: ['123456789', '1234-56789'] },
+    ];
+    for (const { text, spellings } of cases) {
+      const { out, map } = maskedWith(text);
+      for (const spelling of spellings) expect(out, text).not.toContain(spelling);
+      expect(map.entries.filter((entry) => entry.hidden === true).map((entry) => entry.original).sort(), text)
+        .toEqual([...spellings].sort());
+      expect((out.match(/\[\[PARTY_\d+\]\]/g) ?? []).length, text).toBe(spellings.length);
+      expect(unmaskDeep(out, map), text).toBe(text);
+    }
+  });
+
   it('grows linearly for many account numbers in long running text', () => {
     const timeOf = (sentences: number): number => {
       const text = Array.from({ length: sentences }, (_, index) => `The account ${String(100000001 + index)} was noted.`).join(' ');

@@ -428,8 +428,6 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
       const raw = match[0];
       const start = match.index ?? 0;
       const end = start + raw.length;
-      if (start > 0 && isWordChar(text[start - 1])) continue;
-      if (isWordChar(text[end])) continue;
       if (insideKeep(start, end)) continue;
       for (const key of candidateKeys(digitKey(raw))) {
         if (!hiddenKeys.has(key)) continue;
