@@ -58,6 +58,11 @@ const describe = (row: AuditRow): string => {
       return `marked the request for more of ${who} as done`;
     case 'reset-counter':
       return `reset a counter of ${who}`;
+    // Reference papers switch of one advocate (docs/REFERENCE_PAPERS.md, part S): only the email is in the row.
+    case 'papers-on':
+      return `turned reference papers on for ${who}`;
+    case 'papers-off':
+      return `turned reference papers off for ${who}`;
     default:
       // A row written by a newer relay with an action this build does not know: shown plainly, never left blank.
       return 'changed a setting';
