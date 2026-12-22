@@ -52,7 +52,7 @@ Deleting is the one step that cannot be undone in the app. A backup taken before
 
 ## Reopening a draft from its address
 
-Arzi keeps the name of the open draft and its stage in the page address. When you reload the page or open that address again, Arzi shows the "Drafts" view while it waits for the drafts list. Once the list has loaded, it opens that draft on the stage the address names.
+Arzi keeps the open draft's own random id and its stage in the page address. It never keeps the draft's name or title there. When you reload the page or open that address again, Arzi shows the "Drafts" view while it waits for the drafts list. Once the list has loaded, it opens that draft on the stage the address names.
 
 If you choose a view while the list is still loading, for example "Due" or "Drafts", Arzi keeps your choice. It does not jump back to the draft when the list arrives.
 
