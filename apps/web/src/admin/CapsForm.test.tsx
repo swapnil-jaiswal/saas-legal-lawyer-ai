@@ -560,4 +560,14 @@ describe('CapsForm', () => {
     });
     expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(1);
   });
+
+  it('keeps a field the admin typed into when loaded values arrive late, while untouched fields take the load', () => {
+    // Decision: a late load never changes a field the admin has already edited; untouched fields may still take it.
+    const view = renderForm({ who: 'advocate@example.com', values: base, defaults: null });
+    type('draftsPerDay', '7');
+    const loaded: CapsValues = { ...base, perDocumentMicroUsd: 3_000_000, draftsPerDay: 10 };
+    view.rerender(<CapsForm {...view.props} values={loaded} />);
+    expect(screen.getByLabelText(LABELS.draftsPerDay)).toHaveValue('7');
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('3.00');
+  });
 });

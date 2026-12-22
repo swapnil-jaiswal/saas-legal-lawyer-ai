@@ -161,18 +161,37 @@ export const CapsForm: FC<CapsFormProps> = ({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const valuesRef = useRef(values);
   valuesRef.current = values;
+  // Fields the admin has typed into since this advocate was last shown: a late load never changes them.
+  const editedRef = useRef<Set<CapsKey>>(new Set());
+  const whoRef = useRef(who);
 
-  // Another advocate, or values that changed after a save, starts from the stored values again. The key is a plain
-  // string, so a parent making a new object with the same values never resets what is being typed.
+  // Another advocate starts from the stored values again. For the same advocate, values that arrive later (a load or
+  // a save answer) fill only the fields the admin has not edited: what was typed is kept. The key is a plain string,
+  // so a parent making a new object with the same values never resets what is being typed.
   const syncKey = `${who}\n${JSON.stringify(values)}\n${JSON.stringify(defaults)}\n${own.join(',')}`;
   useEffect(() => {
     const fresh = valuesRef.current;
-    setTexts(textsFrom(fresh));
-    setRenew(fresh.autoRenew);
+    const freshTexts = textsFrom(fresh);
+    if (whoRef.current !== who) {
+      whoRef.current = who;
+      editedRef.current.clear();
+      setTexts(freshTexts);
+      setRenew(fresh.autoRenew);
+    } else {
+      const edited = editedRef.current;
+      setTexts((prev) => {
+        const next = { ...prev };
+        for (const key of Object.keys(freshTexts) as FieldText[]) {
+          if (!edited.has(key)) next[key] = freshTexts[key];
+        }
+        return next;
+      });
+      if (!edited.has('autoRenew')) setRenew(fresh.autoRenew);
+    }
     setAsking(null);
     setReverted([]);
     sendingRef.current = false;
-  }, [syncKey]);
+  }, [syncKey, who]);
 
   const typed: Record<FieldText, number | null> = {
     perDocumentMicroUsd: parseDollars(texts.perDocumentMicroUsd),
@@ -352,6 +371,7 @@ export const CapsForm: FC<CapsFormProps> = ({
                     onChange={(event) => {
                       sendingRef.current = false;
                       hadDialog.current = false;
+                      editedRef.current.add('autoRenew');
                       setRenew(event.target.checked);
                       setAsking(null);
                     }}
@@ -385,6 +405,7 @@ export const CapsForm: FC<CapsFormProps> = ({
                   sendingRef.current = false;
                   hadDialog.current = false;
                   const next = event.target.value;
+                  editedRef.current.add(textKey);
                   setTexts((prev) => ({ ...prev, [textKey]: next }));
                   setAsking(null);
                 }}
