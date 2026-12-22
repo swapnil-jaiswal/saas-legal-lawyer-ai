@@ -6,6 +6,7 @@ Commits that reached the main branch without a review round are listed here, wit
 | --- | --- | --- |
 | 2026-12-12 | d92e5bd..2b4b00b (commits dd53785 and 2b4b00b) | Second fix round on the stage 0 scaffold, pushed after its three reviews. To be covered by the review brief of the contract pull request (p0-contract) |
 | 2026-12-12 | d184ac4 and 95e476e | Initial plan documents, committed before any review process existed |
+| 2026-12-22 | ee63ca32..a4b51fb3 (fix commit e035c885) | Design batch (pull request 101) fix after its Sol review. Opus 5.5, Opus 5.6 and CI cleared it; Sol reached its usage limit at 6:31 PM IST. To be covered by the next Sol batch review (the second-release batch) |
 
 ## Pending third review
 
