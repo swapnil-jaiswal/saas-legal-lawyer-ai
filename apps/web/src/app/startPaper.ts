@@ -4,6 +4,44 @@
 // body with buildPaperFromCase, create. A step that fails or throws stops with its reason and nothing is created. The
 // open draft is only read. Nothing here reaches the relay. A record without a body, which version 1 stores for an
 // untouched draft, is an empty matter and not a failure.
+import type { DraftRecord } from '@arzi/core/types';
+import { parseMatterBody } from '@arzi/core/matterOps';
+import { buildPaperFromCase } from '@arzi/core/newPaper';
 import type { StartPaper } from '../contractNewPaper';
 
-export const startPaper: StartPaper = async () => { throw new Error('not built yet'); };
+export const startPaper: StartPaper = async (form, choice, deps) => {
+  let saved: boolean;
+  try {
+    saved = (await deps.flush()) === true;
+  } catch {
+    saved = false;
+  }
+  if (!saved) return { ok: false, reason: 'not_saved' };
+
+  let record: DraftRecord | null;
+  try {
+    record = await deps.read();
+  } catch {
+    return { ok: false, reason: 'not_found' };
+  }
+  if (record === null || record.meta.deleted) return { ok: false, reason: 'not_found' };
+
+  const parsed = parseMatterBody(record.body);
+  if (!parsed.ok) return { ok: false, reason: 'not_readable' };
+
+  let startBody;
+  try {
+    startBody = buildPaperFromCase({ source: parsed.matter, picks: choice.picks, roles: choice.roles });
+  } catch {
+    return { ok: false, reason: 'not_created' };
+  }
+
+  let id: string | null;
+  try {
+    id = await deps.create(form, startBody);
+  } catch {
+    return { ok: false, reason: 'not_created' };
+  }
+  if (id === null) return { ok: false, reason: 'not_created' };
+  return { ok: true, id };
+};
