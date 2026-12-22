@@ -160,6 +160,7 @@ export const CapsForm: FC<CapsFormProps> = ({
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const sendingRef = useRef(false);
+  const revertPendingRef = useRef(false);
   const saveRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const hadDialog = useRef(false);
@@ -199,7 +200,27 @@ export const CapsForm: FC<CapsFormProps> = ({
     setAsking(null);
     setReverted([]);
     sendingRef.current = false;
+    revertPendingRef.current = false;
   }, [syncKey, who]);
+
+  // A failed Back to the default puts the saved value back on screen with the error.
+  useEffect(() => {
+    if (!revertPendingRef.current || busy) return;
+    if (error === null || error === '') return;
+    const saved = textsFrom(valuesRef.current);
+    const back = new Set(reverted);
+    if (back.size === 0) return;
+    setTexts((prev) => {
+      const next = { ...prev };
+      for (const key of back) {
+        if (key !== 'autoRenew') next[key as FieldText] = saved[key as FieldText];
+      }
+      return next;
+    });
+    if (back.has('autoRenew')) setRenew(valuesRef.current.autoRenew);
+    setReverted([]);
+    revertPendingRef.current = false;
+  }, [busy, error, reverted]);
 
   const typed: Record<FieldText, number | null> = {
     perDocumentMicroUsd: parseDollars(texts.perDocumentMicroUsd),
@@ -321,9 +342,17 @@ export const CapsForm: FC<CapsFormProps> = ({
     if (defaults === null) return null;
     const isOwn = own.includes(key) && !reverted.includes(key);
     const defaultText = valueText(key, defaults[key]);
+    // Compare amounts as numbers, not text: "3", "3.00" and "03" are the same saved amount. Untouched text is
+    // never a change, even when the stored amount holds a part of a cent.
+    const shownText = key === 'autoRenew' ? '' : shownTexts[key as FieldText];
+    const typedText = key === 'autoRenew' ? '' : texts[key as FieldText];
     const dirty = key === 'autoRenew'
       ? renew !== effValues.autoRenew
-      : texts[key] !== shownTexts[key];
+      : typedText === shownText
+        ? false
+        : typed[key as FieldText] === null
+          ? true
+          : typed[key as FieldText] !== effValues[key];
     // What the admin typed is not stored yet: say that in place of where the shown value comes from.
     const sourceLine = dirty
       ? 'Not saved yet.'
@@ -348,6 +377,7 @@ export const CapsForm: FC<CapsFormProps> = ({
                 if (Object.keys(nextTexts).length > 0) setTexts((prev) => ({ ...prev, ...nextTexts }));
                 setReverted((prev) => (prev.includes(key) ? prev : [...prev, key]));
                 setAsking(null);
+                revertPendingRef.current = true;
               }
               onBackToDefault([key]);
             }}

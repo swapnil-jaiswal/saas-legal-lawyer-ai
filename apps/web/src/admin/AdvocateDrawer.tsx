@@ -577,10 +577,23 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const target = email;
     const key = renewKey(target, plan, keep);
     const open = openRenewals(pending);
-    const earlier = open.get(target) ?? null;
+    let earlier = open.get(target) ?? null;
     // A renewal needs the number of the allowance the page shows. The figures are read again with a Refresh; a
-    // repeat keeps the number of its first try. With no number known nothing is sent and nothing is said to have changed.
+    // repeat keeps the number of its first try while that number is still the one shown. With no number known
+    // nothing is sent and nothing is said to have changed.
     if (earlier === null && !(spend !== null && spend.email === target)) {
+      setRenewError(FIGURES_FIRST_TEXT);
+      return false;
+    }
+    const spendShown = spend !== null && spend.email === target ? spend.entry?.period?.n ?? 0 : null;
+    // A lost renewal of an earlier allowance is never sent again once the figures show the next one: each Renew
+    // sends its own request for the current period.
+    if (earlier !== null && !earlier.inFlight && spendShown !== null && earlier.seenN !== spendShown) {
+      open.delete(target);
+      pending.settle(earlier.key);
+      earlier = null;
+    }
+    if (earlier === null && spendShown === null) {
       setRenewError(FIGURES_FIRST_TEXT);
       return false;
     }
@@ -622,8 +635,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     pending.keep(key, id);
     // The allowance the drawer showed for this advocate (0 when none): the relay refuses a renewal whose seenN is no
     // longer the stored n, so one renewal never happens twice. A repeat carries the number of its first try.
-    const shownN = spend !== null && spend.email === target ? spend.entry?.period?.n ?? 0 : 0;
-    const seenN = earlier !== null ? earlier.seenN : shownN;
+    const seenN = earlier !== null ? earlier.seenN : spendShown ?? 0;
     open.set(target, { key, id, seenN, inFlight: true });
     const settled = (): void => {
       pending.settle(key);
@@ -645,9 +657,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       }
       if (answer.ok) {
         settled();
+        const repeated = answer.value.result === 'repeat';
         if (current) {
           void loadSpend(target);
           void loadHistory(target);
+          if (repeated) setRenewError(RENEWAL_CHECK_TEXT);
         }
         onChanged();
         return;

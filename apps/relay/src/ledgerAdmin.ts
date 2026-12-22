@@ -46,6 +46,7 @@ import { OVERRIDE_ACCOUNTS, applyOverride, overrideKey, readOverride, readOverri
 import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits } from './ledgerShared'
 import { PAUSE_BEFORE_KEY, pausedAllOf } from './ledgerAdminPauseAll'
 import { noteKey, readNote } from './ledgerAdminNote'
+import { closeRequest as closeMoreRequest, moreReqKey } from './ledgerMoreReq'
 import { periodKey, readPeriod } from './ledgerPeriod'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
@@ -725,6 +726,19 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
   if (act.outcome === 'ok' && act.change === 'remove' && values.has(noteKey(act.email))) {
     writes.set(noteKey(act.email), null)
   }
+  // Removing access closes an open request for more in the same step.
+  if (act.outcome === 'ok' && act.change === 'remove' && account !== null && account.length > 0) {
+    try {
+      const closed = closeMoreRequest(values, account)
+      if (closed.ok) {
+        for (const [key, value] of closed.writes) writes.set(key, value)
+      }
+    } catch (error) {
+      const key = moreReqKey(account)
+      if (!(error instanceof Error) || error.message !== unreadable(key).message) throw error
+      writes.set(key, null)
+    }
+  }
   // SG7/SG9: allowFinish (ok or kv_failed) of the lock's own request releases the email's in-flight lock.
   writes.set(adminAllowBusyKey(act.email), null)
   return okAct({ ...response, result: 'applied' }, kvStep, writes)
@@ -984,7 +998,7 @@ export const adminKeys: AdminKeys = (op, first) => {
   if (act.act === 'allowFinish' && act.change === 'remove' && first !== undefined) {
     const raw = first.get(adminDoneKey(op.idempotencyId))
     if (isRecord(raw) && typeof raw.account === 'string' && raw.account.length > 0) {
-      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS, periodKey(raw.account))
+      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS, periodKey(raw.account), moreReqKey(raw.account))
     }
   }
   return dedupe(keys)

@@ -309,20 +309,19 @@ describe('Escape closes an open question, not the drawer, and focus goes back to
   });
 });
 
-describe('the renewal number: a repeat keeps the first try id and seenN', () => {
-  it('from the drawer after a Refresh that shows the next allowance: same id, same seenN, repeat shown as success', async () => {
+describe('the renewal number: a renewal of the current allowance is its own request', () => {
+  // Decision: after the figures show the next allowance, Renew never resends the lost renewal of the earlier period:
+  // it sends its own request for the current period with a new id and the shown seenN.
+  it('from the drawer after a Refresh that shows the next allowance: new id, seenN of the shown period', async () => {
     const pendingStore = createPendingStore();
     let currentN = 1;
     let calls = 0;
-    const pending: Array<() => void> = [];
     const { later, spend, renewPeriod } = makeLater({
       spend: () => ok(spendOf(currentN)),
       renewPeriod: () => {
         calls += 1;
         if (calls === 1) return Promise.resolve<AdminCall<unknown>>({ ok: false, kind: 'network' });
-        return new Promise<AdminCall<unknown>>((resolve) => {
-          pending.push(() => resolve({ ok: true, value: { result: 'repeat', before: null, after: periodOf(2) } }));
-        });
+        return ok({ result: 'applied', before: null, after: periodOf(3) });
       },
     });
     const onChanged = vi.fn();
@@ -348,12 +347,10 @@ describe('the renewal number: a repeat keeps the first try id and seenN', () => 
     await userEvent.click(within(secondDialog).getByRole('button', { name: /^Renew$/ }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
     const second = renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string; seenN: number };
-    expect(second.idempotencyId).toBe(first.idempotencyId);
-    expect(second.seenN).toBe(1);
-    pending.forEach((finish) => finish());
+    expect(second.idempotencyId).not.toBe(first.idempotencyId);
+    expect(second.seenN).toBe(2);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByText('Could not reach the relay. Try again.')).toBeNull();
   });
 
   it('from the list after a Refresh that shows the next allowance: same id, same seenN, repeat closes the row', async () => {

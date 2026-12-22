@@ -437,10 +437,12 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     second.unmount();
   });
 
-  it('the next Renew in the drawer sends a restored renewal on one press under its kept id', async () => {
+  // Decision: the restored renewal was for allowance 1 while the figures now show allowance 2. A press of Renew is
+  // its own request for the current allowance: a new id with seenN 2, never the old renewal again.
+  it('the next Renew in the drawer renews the allowance shown, not the old restored renewal', async () => {
     const seed = openRenewals(createPendingStore());
     seed.set(EMAIL, { key: renewKey(EMAIL, null, false), id: 'lost-1', seenN: 1, inFlight: false });
-    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(3) }));
     const later: AdminLaterClient = {
       refusals: vi.fn((req: unknown) => ok({
         email: (req as { email: string }).email, days: [], override: {}, base: {},
@@ -461,17 +463,19 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
-    expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'lost-1', seenN: 1 });
+    const sent = renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string; seenN: number };
+    expect(sent).toMatchObject({ seenN: 2 });
+    expect(sent.idempotencyId).not.toBe('lost-1');
     expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
   });
 
-  it('a plan+save renewal lost to sign-out is not re-sent by one press and shows the check text', async () => {
+  it('a plan+save renewal of the earlier allowance is not re-sent: the press sends its own plain renewal of the allowance shown', async () => {
     const seed = openRenewals(createPendingStore());
     seed.set(EMAIL, {
       key: renewKey(EMAIL, { microUsd: PLAN.microUsd, drafts: 55, days: PLAN.days }, true),
       id: 'lost-plan-1', seenN: 1, inFlight: false,
     });
-    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(3) }));
     const later: AdminLaterClient = {
       refusals: vi.fn((req: unknown) => ok({
         email: (req as { email: string }).email, days: [], override: {}, base: {},
@@ -491,10 +495,12 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
-    // Decision: one press must not re-send a lost renewal that carried a plan change and save; it reads the figures
-    // again and asks the admin to re-confirm instead.
-    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
-    expect(renewPeriod).not.toHaveBeenCalled();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    const sent = renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string; seenN: number; plan?: unknown };
+    expect(sent).toMatchObject({ seenN: 2 });
+    expect(sent.idempotencyId).not.toBe('lost-plan-1');
+    expect(sent.plan).toBeUndefined();
+    expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
   });
 
   it('a v1 entry lost before this release restores under the check-first key and shows the check text', async () => {
@@ -525,12 +531,13 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     expect(renewPeriod).not.toHaveBeenCalled();
   });
 
-  it('an address with "|" restored as a plain renewal is re-sent by one press with no check text', async () => {
+  // Decision: as with any address, the old renewal of allowance 1 is not sent again; the press renews allowance 2.
+  it('an address with "|" restored as a plain renewal renews the allowance shown with a new id', async () => {
     // The one sample address with a '|' put inside its local part.
     const PIPE_EMAIL = EMAIL.replace('advocate', 'adv|ocate');
     const seed = openRenewals(createPendingStore());
     seed.set(PIPE_EMAIL, { key: renewKey(PIPE_EMAIL, null, false), id: 'lost-pipe-1', seenN: 1, inFlight: false });
-    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(3) }));
     const later: AdminLaterClient = {
       refusals: vi.fn((req: unknown) => ok({
         email: (req as { email: string }).email, days: [], override: {}, base: {},
@@ -551,11 +558,13 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
-    expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'lost-pipe-1', seenN: 1 });
+    const sent = renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string; seenN: number };
+    expect(sent).toMatchObject({ seenN: 2 });
+    expect(sent.idempotencyId).not.toBe('lost-pipe-1');
     expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
   });
 
-  it('a plan+save renewal with "|" in the address is restored under the check-first key', async () => {
+  it('a plan+save renewal with "|" in the address is not re-sent; the press renews the allowance shown', async () => {
     // The one sample address with a '|' put inside its local part.
     const PIPE_EMAIL = EMAIL.replace('advocate', 'adv|ocate');
     const seed = openRenewals(createPendingStore());
@@ -563,7 +572,7 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
       key: renewKey(PIPE_EMAIL, { microUsd: PLAN.microUsd, drafts: 55, days: PLAN.days }, true),
       id: 'lost-pipe-plan-1', seenN: 1, inFlight: false,
     });
-    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(3) }));
     const later: AdminLaterClient = {
       refusals: vi.fn((req: unknown) => ok({
         email: (req as { email: string }).email, days: [], override: {}, base: {},
@@ -583,8 +592,11 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
-    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
-    expect(renewPeriod).not.toHaveBeenCalled();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    const sent = renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string; seenN: number; plan?: unknown };
+    expect(sent).toMatchObject({ seenN: 2 });
+    expect(sent.idempotencyId).not.toBe('lost-pipe-plan-1');
+    expect(sent.plan).toBeUndefined();
   });
 
   it('a definite answer forgets the renewal at once', async () => {

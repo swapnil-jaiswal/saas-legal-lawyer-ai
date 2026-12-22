@@ -518,7 +518,8 @@ export async function handleAdminCaps(
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }
-  if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
+  // A removed advocate's open request can still be closed; other acts need an allowed advocate.
+  if (!advocate.allowed && parsed.path !== 'close-request') return fail('bad_request', MESSAGES.badRequest)
 
   if (parsed.path === 'period-history') {
     if (advocate.account === null) {
