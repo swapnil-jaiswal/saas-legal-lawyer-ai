@@ -16,7 +16,8 @@ const NAME_ENDS: ReadonlySet<string> = new Set(`बनाम वर्सेस 
   किया किए की करता करती करते कहा दिया दी लिया हस्ताक्षर उपस्थित याचिकाकर्ता प्रतिवादी वादी प्रार्थी अपीलार्थी
   आवेदक उत्तरदाता साक्षी अधिवक्ता वकील जी
   न्यायालय अदालत उच्च सर्वोच्च जिला पारिवारिक सत्र दीवानी फौजदारी राजस्व उपभोक्ता न्यायाधिकरण आयोग प्राधिकरण मंडल बोर्ड
-  परिषद विभाग कार्यालय निगम समिति`.trim().split(/\s+/u).map(compareForm));
+  परिषद विभाग कार्यालय निगम समिति
+  न्यायाधीश न्यायमूर्ति मजिस्ट्रेट जज रजिस्ट्रार महोदय महोदया अधिकारी कलेक्टर तहसीलदार थानाध्यक्ष निरीक्षक`.trim().split(/\s+/u).map(compareForm));
 
 const WORD = /[\p{Script=Devanagari}\p{M}]+|[A-Za-z]+\.?|[^\s]/gu;
 const DEVANAGARI_WORD = /^[\p{Script=Devanagari}\p{M}]+$/u;
@@ -34,6 +35,7 @@ export const hindiTitleNames = (text: string): string[] => {
     let next = index + 1;
     // "डॉ." and "स्व." carry a full stop of their own.
     if (tokens[next]?.word === '.') next += 1;
+    // An office word right after the title (श्रीमान न्यायाधीश) is the office, not a name: nothing is read.
     const run: { word: string; at: number }[] = [];
     while (next < tokens.length && run.length < LONGEST_NAME) {
       const token = tokens[next] as { word: string; at: number };
