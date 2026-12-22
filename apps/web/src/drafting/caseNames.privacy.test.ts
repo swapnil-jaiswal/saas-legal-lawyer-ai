@@ -21,7 +21,8 @@ const sent = (matter: MatterBodyV1, request: ReturnType<typeof build>): string =
   if (!out.ok) throw new Error(out.message);
   return JSON.stringify(out.body);
 };
-const empty = () => matterOf({ docTypeId: 'early_hearing_application', caseRegister: { version: 1, state: 'in', links: [] } });
+// One visible party: a map of hidden words only is refused by outgoing.ts before any name check.
+const empty = () => matterOf({ docTypeId: 'early_hearing_application', parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }], caseRegister: { version: 1, state: 'in', links: [] } });
 
 describe('names of a case', () => {
   it('never leave with words taken from the register', () => {
