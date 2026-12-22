@@ -27,4 +27,14 @@ export const adminWords: UiCatalogue = {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
     hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',
   },
+  // A lost renewal was asked about under its kept id when the figures had moved on. The Hindi waits for a native
+  // speaker, as every other key in this area does.
+  'admin.renew.moved': {
+    en: 'An earlier renewal had no answer, and the allowance shown is now number {n}.',
+    hi: 'पहले के नवीनीकरण का कोई उत्तर नहीं मिला था, और अब दिखाया गया भत्ता क्रमांक {n} है।',
+  },
+  'admin.renew.moved_confirm': {
+    en: 'Renew the allowance shown (number {n})',
+    hi: 'दिखाया गया भत्ता नवीनीकृत करें (क्रमांक {n})',
+  },
 }

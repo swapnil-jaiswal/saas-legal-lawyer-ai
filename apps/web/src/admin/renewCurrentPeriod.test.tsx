@@ -1,8 +1,8 @@
-// Each Renew sends its own request for the current allowance: a lost renewal from an earlier period is never resent
-// once the figures show the next period, and a repeated answer is not shown as a fresh success. Invented names and
-// numbers only.
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+// One press of Renew never renews twice: a lost renewal announced itself under its kept id first, a repeat answer
+// says the earlier renewal went through rather than a new success, and after the figures moved on a separate confirm
+// button is the only path that sends a new id for the allowance shown. Invented names and numbers only.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminErrorsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
@@ -10,9 +10,12 @@ import type { AdvocateRow } from '@arzi/core/apiAdmin';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdminLaterClient } from '../contractAdminLater';
 import { AdvocateDrawer } from './AdvocateDrawer';
-import { createPendingStore, RENEWAL_CHECK_TEXT } from './adminPending';
+import {
+  createPendingStore, openRenewals, RENEWAL_CHECK_TEXT, RENEWAL_WENT_THROUGH_TEXT, renewKey,
+} from './adminPending';
 
 const A = 'advocate@example.com';
+const UUID = /^[0-9a-f-]{36}$/;
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
 
@@ -54,38 +57,9 @@ const v1Client = (): AdminClient => ({
   allowAdd: vi.fn(), allowRemove: vi.fn(), audit: vi.fn(), signOut: vi.fn(() => Promise.resolve()),
 });
 
-interface AppliedRenewal {
-  idempotencyId: string;
-  seenN: number;
-}
-
-const fakeRelay = (o: { repeatReply?: boolean } = {}) => {
-  let n = 1;
-  let loseNext = true;
-  const answers = new Map<string, unknown>();
-  const applied: AppliedRenewal[] = [];
-  const spend = vi.fn(() => ok(spendOf(n)));
-  const renewPeriod = vi.fn((req: unknown): Promise<AdminCall<unknown>> => {
-    const r = req as { idempotencyId: string; seenN: number };
-    const earlierAnswer = answers.get(r.idempotencyId);
-    if (earlierAnswer !== undefined) return ok(earlierAnswer);
-    if (r.seenN !== n) {
-      return Promise.resolve({ ok: false as const, kind: 'refused' as const, status: 409, code: 'bonus_cap_reached' as const });
-    }
-    applied.push({ idempotencyId: r.idempotencyId, seenN: r.seenN });
-    const before = periodOf(n);
-    n += 1;
-    const answer = { result: 'applied' as const, before, after: periodOf(n) };
-    answers.set(r.idempotencyId, answer);
-    if (loseNext) {
-      loseNext = false;
-      return Promise.resolve({ ok: false as const, kind: 'network' as const });
-    }
-    if (o.repeatReply === true) {
-      return ok({ ...answer, result: 'repeat' as const });
-    }
-    return ok(answer);
-  });
+const makeLater = (o: { n?: () => number; renewPeriod: (req: unknown) => Promise<AdminCall<unknown>> }) => {
+  const renewPeriod = vi.fn(o.renewPeriod);
+  const spend = vi.fn(() => ok(spendOf((o.n ?? (() => 1))())));
   const later: AdminLaterClient = {
     refusals: vi.fn((req: unknown) => ok({
       email: (req as { email: string }).email, days: [], override: {}, base: {},
@@ -99,7 +73,7 @@ const fakeRelay = (o: { repeatReply?: boolean } = {}) => {
     periodHistory: vi.fn(() => ok({ email: A, periods: [] })) as never,
     resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
   };
-  return { later, spend, renewPeriod, applied, n: () => n, setN: (next: number) => { n = next; } };
+  return { later, spend, renewPeriod };
 };
 
 const drawerOf = (later: AdminLaterClient, pending: ReturnType<typeof createPendingStore>) => (
@@ -117,61 +91,143 @@ const renewPlain = async (): Promise<void> => {
     .getByRole('button', { name: 'Renew' }));
 };
 
-describe('Renew sends its own request for the current allowance', () => {
-  it('never resends a lost renewal from the previous allowance: the next press renews the current period with a new id', async () => {
-    const pending = createPendingStore();
-    const relay = fakeRelay();
-    const view = render(drawerOf(relay.later, pending));
-    await cardOf();
-    await renewPlain();
-    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
-    expect(relay.applied).toHaveLength(1);
-    expect(relay.applied[0]?.seenN).toBe(1);
-    const firstId = relay.applied[0]?.idempotencyId;
+const MOVE_TEXT = 'An earlier renewal had no answer, and the allowance shown is now number 2.';
+const CONFIRM_NAME = 'Renew the allowance shown (number 2)';
 
-    // The figures are read again (the drawer reopens) and now show the next allowance n = 2.
-    view.rerender(<div />);
-    view.rerender(drawerOf(relay.later, pending));
-    await waitFor(() => expect(relay.spend).toHaveBeenCalledTimes(2));
+beforeEach(() => {
+  window.sessionStorage.clear();
+});
+
+describe('one press of Renew never renews twice', () => {
+  it('a lost renewal that was applied: the kept id answers repeat, no new renewal is sent, and the text says it went through', async () => {
+    const pending = createPendingStore();
+    openRenewals(pending).set(A, {
+      key: renewKey(A, null, false), id: 'kept-1', seenN: 1, inFlight: false,
+    });
+    const { later, renewPeriod } = makeLater({
+      n: () => 2,
+      renewPeriod: () => ok({ result: 'repeat', before: periodOf(1), after: periodOf(2) }),
+    });
+    render(drawerOf(later, pending));
     await renewPlain();
-    await waitFor(() => expect(relay.applied).toHaveLength(2));
-    expect(relay.applied[1]?.seenN).toBe(2);
-    expect(relay.applied[1]?.idempotencyId).not.toBe(firstId);
-    expect(relay.n()).toBe(3);
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'kept-1', seenN: 1 });
+    expect(await screen.findByText(RENEWAL_WENT_THROUGH_TEXT)).toBeInTheDocument();
+    expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
+    // No new renewal was sent: one call only, under the kept id.
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
+  });
+
+  it('a lost renewal that was not applied: the kept id answers applied, one renewal happens and it succeeds', async () => {
+    const pending = createPendingStore();
+    openRenewals(pending).set(A, {
+      key: renewKey(A, null, false), id: 'kept-2', seenN: 1, inFlight: false,
+    });
+    const { later, spend, renewPeriod } = makeLater({
+      n: () => 1,
+      renewPeriod: () => ok({ result: 'applied', before: periodOf(1), after: periodOf(2) }),
+    });
+    render(drawerOf(later, pending));
+    await renewPlain();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'kept-2', seenN: 1 });
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(RENEWAL_WENT_THROUGH_TEXT)).toBeNull();
+    expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
+  });
+
+  it('figures moved by an automatic renewal with no lost renewal: a normal press renews once', async () => {
+    const pending = createPendingStore();
+    const { later, spend, renewPeriod } = makeLater({
+      n: () => 2,
+      renewPeriod: () => ok({ result: 'applied', before: periodOf(2), after: periodOf(3) }),
+    });
+    render(drawerOf(later, pending));
+    await renewPlain();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    const sent = renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string; seenN: number };
+    expect(sent.seenN).toBe(2);
+    expect(sent.idempotencyId).toMatch(UUID);
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the confirm path: the message and a separate confirm button; the confirm sends exactly one new id with the shown seenN', async () => {
+    const pending = createPendingStore();
+    openRenewals(pending).set(A, {
+      key: renewKey(A, null, false), id: 'lost-confirm', seenN: 1, inFlight: false,
+    });
+    let calls = 0;
+    const { later, renewPeriod } = makeLater({
+      n: () => 2,
+      renewPeriod: (req) => {
+        calls += 1;
+        if (calls === 1) {
+          expect(req).toMatchObject({ idempotencyId: 'lost-confirm', seenN: 1 });
+          return ok({ result: 'repeat', before: periodOf(1), after: periodOf(2) });
+        }
+        return ok({ result: 'applied', before: periodOf(2), after: periodOf(3) });
+      },
+    });
+    render(drawerOf(later, pending));
+    await renewPlain();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
+    const confirm = await screen.findByRole('button', { name: CONFIRM_NAME });
+    await userEvent.click(confirm);
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    const sent = renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string; seenN: number };
+    expect(sent.seenN).toBe(2);
+    expect(sent.idempotencyId).toMatch(UUID);
+    expect(sent.idempotencyId).not.toBe('lost-confirm');
+    // Exactly one new id, on top of the one ask under the kept id.
+    const ids = renewPeriod.mock.calls.map((call) => (call[0] as { idempotencyId: string }).idempotencyId);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.queryByText(MOVE_TEXT)).toBeNull();
   });
 
-  it('an old pending renewal whose seenN is below the allowance shown is never sent again', async () => {
+  it('a double press sends one request', async () => {
     const pending = createPendingStore();
-    const relay = fakeRelay();
-    const view = render(drawerOf(relay.later, pending));
-    await cardOf();
-    await renewPlain();
-    await screen.findByText('Could not reach the relay. Try again.');
-    const firstId = relay.applied[0]?.idempotencyId;
-    // The page now shows n = 2 while the earlier renewal (seenN 1) is still kept as unanswered for that period.
-    view.rerender(<div />);
-    view.rerender(drawerOf(relay.later, pending));
-    await waitFor(() => expect(relay.spend).toHaveBeenCalledTimes(2));
-    await renewPlain();
-    await waitFor(() => expect(relay.renewPeriod).toHaveBeenCalledTimes(2));
-    const second = relay.renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string; seenN: number };
-    expect(second.seenN).toBe(2);
-    expect(second.idempotencyId).not.toBe(firstId);
+    let resolveAnswer!: (value: { ok: true; value: { result: 'applied'; before: PeriodView; after: PeriodView } }) => void;
+    const answer = new Promise<AdminCall<unknown>>((resolve) => {
+      resolveAnswer = resolve;
+    });
+    const { later, renewPeriod } = makeLater({
+      n: () => 1,
+      renewPeriod: () => answer,
+    });
+    render(drawerOf(later, pending));
+    const card = await cardOf();
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    const send = within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    resolveAnswer({ ok: true, value: { result: 'applied', before: periodOf(1), after: periodOf(2) } });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
   });
 
-  it('a repeated answer is not shown as a fresh success', async () => {
+  it('a lost plan+save renewal keeps the check text and is not sent by one press', async () => {
     const pending = createPendingStore();
-    const relay = fakeRelay({ repeatReply: true });
-    // No lost answer first: the relay answers the current period with repeat.
-    relay.setN(1);
-    const laterWithRepeat: AdminLaterClient = {
-      ...relay.later,
-      renewPeriod: vi.fn(async () => ok({ result: 'repeat', before: periodOf(1), after: periodOf(2) })) as never,
-    };
-    render(drawerOf(laterWithRepeat, pending));
-    await cardOf();
+    openRenewals(pending).set(A, {
+      key: renewKey(A, { microUsd: PLAN.microUsd, drafts: 55, days: PLAN.days }, true),
+      id: 'lost-plan-1', seenN: 1, inFlight: false,
+    });
+    const { later, renewPeriod } = makeLater({
+      n: () => 2,
+      renewPeriod: () => ok({ result: 'applied', before: periodOf(2), after: periodOf(3) }),
+    });
+    render(drawerOf(later, pending));
     await renewPlain();
     expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
+    expect(renewPeriod).toHaveBeenCalledTimes(0);
   });
 });

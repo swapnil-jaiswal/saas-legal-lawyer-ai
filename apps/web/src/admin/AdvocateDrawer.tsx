@@ -15,8 +15,8 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
-  giveKey, holdOpenRenewals, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey,
-  RETRY_GONE_TEXT, usePendingStore, type PendingStore,
+  giveKey, holdOpenRenewals, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT,
+  RENEWAL_WENT_THROUGH_TEXT, renewKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix,
@@ -495,6 +495,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const [periodGone, setPeriodGone] = useState(false);
   const [renewBusy, setRenewBusy] = useState(false);
   const [renewError, setRenewError] = useState<string | null>(null);
+  // True after a lost renewal was asked about under its kept id and the figures had moved on: the admin is offered
+  // a separate confirm button for a renewal of the allowance shown, and nothing else sends a new id.
+  const [renewMoved, setRenewMoved] = useState(false);
   const renewBusyRef = useRef(false);
   const [historyRows, setHistoryRows] = useState<PeriodHistoryRow[] | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -520,6 +523,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setPeriodGone(renewGoneAfterRef.current);
     setRenewBusy(false);
     setRenewError(null);
+    setRenewMoved(false);
     setHistoryRows(null);
     setHistoryBusy(false);
     setHistoryError(null);
@@ -577,26 +581,18 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const target = email;
     const key = renewKey(target, plan, keep);
     const open = openRenewals(pending);
-    let earlier = open.get(target) ?? null;
-    // A renewal needs the number of the allowance the page shows. The figures are read again with a Refresh; a
-    // repeat keeps the number of its first try while that number is still the one shown. With no number known
-    // nothing is sent and nothing is said to have changed.
-    if (earlier === null && !(spend !== null && spend.email === target)) {
-      setRenewError(FIGURES_FIRST_TEXT);
-      return false;
-    }
-    const spendShown = spend !== null && spend.email === target ? spend.entry?.period?.n ?? 0 : null;
-    // A lost renewal of an earlier allowance is never sent again once the figures show the next one: each Renew
-    // sends its own request for the current period.
-    if (earlier !== null && !earlier.inFlight && spendShown !== null && earlier.seenN !== spendShown) {
-      open.delete(target);
-      pending.settle(earlier.key);
-      earlier = null;
-    }
+    const earlier = open.get(target) ?? null;
+    const spendHere = spend !== null && spend.email === target;
+    const spendShown = spendHere ? spend.entry?.period?.n ?? 0 : null;
+    // A renewal needs the number of the allowance the page shows. With no number known nothing is sent and nothing
+    // is said to have changed.
     if (earlier === null && spendShown === null) {
       setRenewError(FIGURES_FIRST_TEXT);
       return false;
     }
+    // While the confirm button for an allowance shown after a moved lost renewal is up, only that button sends the
+    // new renewal.
+    if (renewMoved && earlier === null) return false;
     if (earlier !== null && earlier.key !== key) {
       // Another renewal of this advocate has no answer yet: nothing is sent on top of it. Once it is no longer on its
       // way the period is read again and shown, and the next press is a new renewal made with that in view.
@@ -618,6 +614,68 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         renewBusyRef.current = false;
         setRenewBusy(false);
         setRenewError(readAgain ? RENEWAL_CHECK_TEXT : PENDING_CHANGE_TEXT);
+      })();
+      return true;
+    }
+    // The figures have moved on since the unanswered renewal: first ask the relay with the KEPT id (it can never
+    // apply the same renewal twice, and a repeat answer proves it was applied). Then show what is known and offer a
+    // separate confirm button; only that confirm sends a NEW id with the allowance shown.
+    if (earlier !== null && !earlier.inFlight && spendShown !== null && earlier.seenN !== spendShown) {
+      const kept = earlier;
+      renewBusyRef.current = true;
+      setRenewBusy(true);
+      setRenewError(null);
+      setRenewMoved(false);
+      void (async () => {
+        const answer = await laterClient.renewPeriod!({
+          email: target, idempotencyId: kept.id, seenN: kept.seenN,
+          ...(plan === null ? {} : { plan: { microUsd: plan.microUsd, drafts: plan.drafts, days: plan.days } }),
+          ...(keep ? { save: true as const } : {}),
+        });
+        const current = target === shownEmail.current;
+        if (current) {
+          renewBusyRef.current = false;
+          setRenewBusy(false);
+        }
+        if (answer.ok) {
+          pending.settle(kept.key);
+          if (open.get(target)?.id === kept.id) open.delete(target);
+          const repeated = answer.value.result === 'repeat';
+          if (current) {
+            if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
+            setRenewMoved(true);
+            void loadSpend(target);
+            void loadHistory(target);
+          }
+          onChanged();
+          return;
+        }
+        if (answer.kind === 'gone') {
+          pending.settle(kept.key);
+          if (open.get(target)?.id === kept.id) open.delete(target);
+          if (current) {
+            renewGoneAfterRef.current = true;
+            setRenewError(GONE_ACT_TEXT);
+          }
+          return;
+        }
+        const keepId = answer.kind === 'network'
+          || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+        if (keepId) {
+          if (open.get(target)?.id === kept.id) open.set(target, { ...kept, inFlight: false });
+          if (current) setRenewError(capsFailureText(answer));
+          return;
+        }
+        // A definite refusal (409: the allowance moved on) applied nothing: show what is known and let the admin
+        // confirm any renewal of the allowance shown.
+        pending.settle(kept.key);
+        if (open.get(target)?.id === kept.id) open.delete(target);
+        if (current) {
+          setRenewMoved(true);
+          void loadSpend(target);
+          const conflict = answer.kind === 'refused' && answer.status === 409;
+          if (!conflict) setRenewError(capsFailureText(answer));
+        }
       })();
       return true;
     }
@@ -644,6 +702,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     renewBusyRef.current = true;
     setRenewBusy(true);
     setRenewError(null);
+    setRenewMoved(false);
     void (async () => {
       const answer = await laterClient.renewPeriod!({
         email: target, idempotencyId: id, seenN,
@@ -659,9 +718,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         settled();
         const repeated = answer.value.result === 'repeat';
         if (current) {
+          // A repeat proves the earlier renewal was applied; this press applied nothing new and is never a success.
+          if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
           void loadSpend(target);
           void loadHistory(target);
-          if (repeated) setRenewError(RENEWAL_CHECK_TEXT);
         }
         onChanged();
         return;
@@ -690,6 +750,84 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       }
     })();
     return true;
+  }, [email, laterClient, loadHistory, loadSpend, newId, onChanged, pending, renewMoved, spend]);
+
+  // The separate confirm for a renewal of the allowance shown after a lost renewal's figures had moved on. This is
+  // the only path that mints a new id there, and it carries the shown seenN; success only when the relay applies it.
+  const confirmMovedRenew = useCallback((): void => {
+    if (email === '' || laterClient?.renewPeriod === undefined || renewBusyRef.current) return;
+    const target = email;
+    const open = openRenewals(pending);
+    const shownNow = spend !== null && spend.email === target ? spend.entry?.period?.n ?? 0 : null;
+    if (shownNow === null) {
+      setRenewError(FIGURES_FIRST_TEXT);
+      return;
+    }
+    const existing = open.get(target) ?? null;
+    if (existing !== null && existing.inFlight) {
+      setRenewError(PENDING_CHANGE_TEXT);
+      return;
+    }
+    const key = renewKey(target, null, false);
+    let id: string;
+    try {
+      id = newId();
+    } catch {
+      setRenewError(ID_ERROR);
+      return;
+    }
+    pending.keep(key, id);
+    open.set(target, { key, id, seenN: shownNow, inFlight: true });
+    const settled = (): void => {
+      pending.settle(key);
+      if (open.get(target)?.id === id) open.delete(target);
+    };
+    renewBusyRef.current = true;
+    setRenewBusy(true);
+    setRenewError(null);
+    void (async () => {
+      const answer = await laterClient.renewPeriod!({
+        email: target, idempotencyId: id, seenN: shownNow,
+      });
+      const current = target === shownEmail.current;
+      if (current) {
+        renewBusyRef.current = false;
+        setRenewBusy(false);
+      }
+      if (answer.ok) {
+        settled();
+        const repeated = answer.value.result === 'repeat';
+        if (current) {
+          setRenewMoved(false);
+          if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
+          void loadSpend(target);
+          void loadHistory(target);
+        }
+        onChanged();
+        return;
+      }
+      if (answer.kind === 'gone') {
+        settled();
+        if (current) {
+          renewGoneAfterRef.current = true;
+          setRenewMoved(false);
+          setRenewError(GONE_ACT_TEXT);
+        }
+        return;
+      }
+      const keepId = answer.kind === 'network'
+        || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
+      if (!keepId) settled();
+      else if (open.get(target)?.id === id) open.set(target, { key, id, seenN: shownNow, inFlight: false });
+      const conflict = answer.kind === 'refused' && answer.status === 409;
+      if (current) {
+        setRenewMoved(false);
+        setRenewError(conflict
+          ? 'This allowance has changed since the page was read. Refresh and look again.'
+          : capsFailureText(answer));
+        if (conflict) void loadSpend(target);
+      }
+    })();
   }, [email, laterClient, loadHistory, loadSpend, newId, onChanged, pending, spend]);
 
   // Returns true when the limits change was taken and the parent is busy with it; false when nothing was sent (a
@@ -1194,6 +1332,21 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               error={renewError}
               onRenew={renewCard}
             />
+            {renewMoved ? (
+              <div className="admin-failure period-card__failure" role="status">
+                <p className="admin-failure__text">
+                  {translate('en', 'admin.renew.moved', { n: spendEntry?.period?.n ?? 0 })}
+                </p>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn--primary"
+                  disabled={renewBusy}
+                  onClick={() => confirmMovedRenew()}
+                >
+                  {translate('en', 'admin.renew.moved_confirm', { n: spendEntry?.period?.n ?? 0 })}
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
