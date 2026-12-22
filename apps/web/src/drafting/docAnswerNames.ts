@@ -274,8 +274,11 @@ const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Pro
 // Dravell, Board"): the role word alone is not a title, so it is named here and never read as a judicial title.
 const PRIVATE_ROLE_WORD = '(?:its[ \\t]+|the[ \\t]+)?(?:proprietor|partner|director|secretary|karta|guardian|manager)';
 const PRIVATE_ROLE_ONLY = new RegExp(`^${PRIVATE_ROLE_WORD}$`, 'u');
+// Round 5 ruling: back to main's four words (the first word plus at most three), so a long sentence after a title is
+// not taken into its name. A full stop after Advocate, Judge or Justice ends the title phrase.
+const ADVOCATE_STOPS: ReadonlySet<string> = new Set(['advocate', 'judge', 'justice']);
 const SINGLE_AFTER_TITLE = new RegExp(
-  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|${PRIVATE_ROLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,4})`, 'gu');
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|${PRIVATE_ROLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
 // Only a judicial title (Judge, Justice, Principal Judge, Chief Justice...) lets a following forum phrase stay in
 // clear. Dr, Mr, Smt and the private roles (widow of, son of...) never do: "Dr Daniel Board", "son of Grace Council".
 const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
@@ -384,11 +387,17 @@ const titleSingleNames = (text: string): string[] => {
     || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key);
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
     let word = match[2] ?? '';
-    const rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
+    let rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
     const title = match[1] ?? '';
     // Round 5 ruling: a role word takes no abbreviation stop. "a manager. Her services" ends a sentence after the
     // role; the capitalised word after the stop is no name it governs.
     if (PRIVATE_ROLE_ONLY.test(title) && text[(match.index ?? 0) + title.length] === '.') continue;
+    // Round 5 ruling: a full stop after Advocate, Judge or Justice ends the phrase. Only a single name word right
+    // after it may still be hidden (main hides "Justice. Kelvar"); an ordinary word such as IT starts no name.
+    if (ADVOCATE_STOPS.has(normalWord(title)) && text[(match.index ?? 0) + title.length] === '.') {
+      if (isCommonWord(normalWord(word))) continue;
+      rest = [];
+    }
     const judicial = isJudicialTitle(title);
     // A known forum phrase right after a judicial title ("Judge Family Court Agra", "Judge Motor Accident Claims
     // Tribunal") is the court, not a person's name. Dr/Mr/Smt and a private role never get the forum exception.
@@ -493,33 +502,6 @@ const LOWER_PROSE: ReadonlySet<string> = new Set(`
   firm firms appointed appoint ad litem awarded status quo prima facie quashed ratified
   son sons daughter daughters wife wives husband husbands widow widows father father mother mothers of
 `.trim().split(/\s+/u));
-// Ordinary English verb forms that stand after a forum or a role and name nobody: "The High Court remanded",
-// "The partner refused". A lower-case word after a forum or role is taken as a name only when it is not ordinary prose.
-const ORDINARY_VERB_BASES: readonly string[] = `accept add adjourn allow appear apply appoint approve argue arise
-  ask attend award bear bring call carry challenge charge claim close come commence commit consider continue decide
-  declare decline decree deem deliver deny depart dismiss dispose divide elect enable enforce enter establish execute
-  exist fail file fix follow give grant hear hold impose include increase issue join lead leave limit live maintain
-  make mean meet mention move note notify offer open operate order own pass pay permit place pray prefer present
-  preserve prevent proceed produce prohibit promise propose protect prove provide publish put raise reach read
-  receive record recover reduce refer refuse regard register reject relate release rely remain remand remit remove
-  render repeal replace represent request require reserve resolve respond restore result retain return review revoke
-  reside run save say seek send serve settle show sign specify stand start state stay stipulate stop submit succeed suffer
-  sue suggest summon supply support suppose survive suspect suspend take tell terminate testify transfer treat trust try
-  turn understand undertake use vary verify vest visit waive want warn wish withdraw witness work write wrong`
-  .trim().split(/\s+/u);
-const ordinaryVerbForms = (): Set<string> => {
-  const forms = new Set<string>();
-  for (const base of ORDINARY_VERB_BASES) {
-    forms.add(base);
-    forms.add(`${base}s`);
-    forms.add(base.endsWith('e') ? `${base}d` : base.endsWith('y') ? `${base.slice(0, -1)}ied` : `${base}ed`);
-    forms.add(base.endsWith('e') ? `${base.slice(0, -1)}ing` : `${base}ing`);
-    forms.add(`${base}ly`);
-  }
-  forms.add('wrongly');
-  return forms;
-};
-const ORDINARY_VERB_WORDS: ReadonlySet<string> = ordinaryVerbForms();
 // A word token of a text with its position, used to read a forum or role phrase and the name it governs.
 interface TextToken { text: string; word: string; start: number; end: number }
 const TEXT_TOKEN = /[\p{L}\p{M}]+/gu;
@@ -532,8 +514,7 @@ const tokensOf = (text: string): TextToken[] => [...text.matchAll(TEXT_TOKEN)].f
 const isNameToken = (token: TextToken, words: readonly string[], index: number,
   initial: boolean = false, allowCourtPosts: boolean = false): boolean => {
   if (/^\p{Ll}/u.test(token.text)) {
-    if ((token.word.length < 2 && !initial) || isCommonWord(token.word) || LOWER_PROSE.has(token.word)
-      || ORDINARY_VERB_WORDS.has(token.word)) return false;
+    if ((token.word.length < 2 && !initial) || isCommonWord(token.word) || LOWER_PROSE.has(token.word)) return false;
   } else if (/^\p{Lu}/u.test(token.text)) {
     if (isCommonWord(token.word) && !ALSO_NAMES.has(token.word)) return false;
   } else if (/\p{Script=Devanagari}/u.test(token.text)) {
@@ -568,10 +549,37 @@ const nameSpanFrom = (text: string, tokens: readonly TextToken[], from: number, 
   }
   return span;
 };
+// Round 5 ruling: a lower-case word after a forum or a role is a name only when a title, a registered name or a name
+// already found in the text supports it. No verb list decides it.
+interface LowerSupport { words: ReadonlySet<string>; keys: ReadonlySet<string>; hidden: ReadonlySet<string> }
+const isAllCapsToken = (token: TextToken): boolean => /\p{Lu}/u.test(token.text)
+  && token.text === token.text.toUpperCase() && token.text !== token.text.toLowerCase();
+// Titles and relation words support a lower-case name; a role word is not a title ("The partner refused." stays
+// prose).
+const SUPPORT_TITLE_BEFORE = new RegExp(
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|son\\s+of|daughter\\s+of|wife\\s+of|husband\\s+of|widow\\s+of|father\\s+of`
+  + '|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?,?[ \\t]+$', 'iu');
+const titleBeforeToken = (text: string, token: TextToken): boolean => {
+  const from = Math.max(0, token.start - 80);
+  const before = (from > 0 ? text[from - 1] ?? '' : '') + text.slice(from, token.start);
+  return SUPPORT_TITLE_BEFORE.test(before);
+};
+const supportsLowerName = (text: string, tokens: readonly TextToken[], index: number,
+  support: LowerSupport): boolean => {
+  const token = tokens[index];
+  if (token === undefined) return false;
+  if (support.words.has(token.word) || support.hidden.has(token.word)) return true;
+  const words = tokens.slice(index, index + 4).map((part) => part.word);
+  for (let end = 1; end <= words.length; end += 1) {
+    const key = words.slice(0, end).join(' ');
+    if (support.keys.has(key) || support.hidden.has(key)) return true;
+  }
+  return titleBeforeToken(text, token);
+};
 // A forum name of two to six words followed by a person name ("Real Estate Regulatory Authority Dravin Qorrel"):
 // the forum is a known phrase, so the words after it are read as the name and hidden, even a single word or one
 // the five-word name suggester cut off.
-const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] => {
+const forumThenNames = (text: string, tokens: readonly TextToken[], support: LowerSupport): string[] => {
   const names: string[] = [];
   const connectors = new Set(['of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by', 'from', 'with', 'under',
     'over', 'into', 'upon', 'a', 'an']);
@@ -604,20 +612,24 @@ const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] =>
     // A comma or colon ends the forum phrase: the name after it is read as its own phrase. A word of the forum
     // never reaches across the punctuation (joined stops at it above).
     if (!/^[ \t]*[,:]?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
-    // Round 5 ruling: after a forum written with capitals, a lower-case Latin word is ordinary prose ("The Kerala
-    // State Electricity Board disconnected supply"), as on main. A forum typed all in small letters ("high court
-    // dravin qorrel") gives no such contrast, and the words after it are still read as a name.
-    const forumHasCapital = tokens.slice(start, forumEnd).some((token) => /\p{Lu}/u.test(token.text));
-    if (forumHasCapital && /^[a-z]/u.test(first.text)) continue;
+    // Round 5 ruling: a lower-case word after a forum needs support (a title, a registered name or a name already
+    // found in the text). A forum typed all in small letters keeps its names, as before: hiding that much is safe.
+    if (/^\p{Ll}/u.test(first.text)) {
+      const lowerForum = tokens.slice(start, forumEnd).every((token) => !/\p{Lu}/u.test(token.text));
+      if (!lowerForum && !supportsLowerName(text, tokens, forumEnd, support)) continue;
+    }
     const span = nameSpanFrom(text, tokens, forumEnd, 4, true);
     if (span.length === 0) continue;
+    // A single all-capitals word after a forum is an ordinary word in a capitals sentence ("THE BOARD MET.") unless
+    // it is supported: a full name of two or more words still hides whole.
+    if (span.length === 1 && isAllCapsToken(span[0]!) && !supportsLowerName(text, tokens, forumEnd, support)) continue;
     names.push(text.slice(span[0]!.start, span[span.length - 1]!.end));
   }
   return names;
 };
 // A role word followed by the person it governs ("through its proprietor, Rera", "Its proprietor Rera testified."):
 // the word after the role is the name even when it is one word, also a forum alias, or in small letters.
-const roleThenNames = (text: string, tokens: readonly TextToken[]): string[] => {
+const roleThenNames = (text: string, tokens: readonly TextToken[], support: LowerSupport): string[] => {
   const names: string[] = [];
   for (let index = 0; index + 1 < tokens.length; index += 1) {
     const token = tokens[index]!;
@@ -626,6 +638,13 @@ const roleThenNames = (text: string, tokens: readonly TextToken[]): string[] => 
     if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(token.end, next.start))) continue;
     const span = nameSpanFrom(text, tokens, index + 1, 4);
     if (span.length === 0) continue;
+    // Round 5 ruling: a lower-case word after a role needs support (a title, a registered name or a name already
+    // found in the text); a single all-capitals word needs support too.
+    const firstPart = span[0]!;
+    if (/^\p{Ll}/u.test(firstPart.text) && !supportsLowerName(text, tokens, index + 1, support)) continue;
+    if (span.length === 1 && isAllCapsToken(firstPart) && !supportsLowerName(text, tokens, index + 1, support)) {
+      continue;
+    }
     const keys = span.map((part) => part.word);
     const aliasWord = keys.some((key) => ALSO_NAMES.has(key)
       || (STATUTE_FORUM_WORDS.has(key) && !LEGAL_WORDS.has(key) && !PAPER_WORDS.has(key)
@@ -719,9 +738,18 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
   // Lower-case titled names are trusted keys as well, so a later bare lower-case mention ("nazir") stays hidden.
   const titleRuns = [...titleSingleNames(text), ...lowerTitleNames(text)];
   const titleKeys = new Set(titleRuns.map(normalWord));
-  const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
-    ...hindiBeforeOffice(text), ...hindiTitleNames(text), ...titleRuns, ...forumThenNames(text, tokens),
-    ...roleThenNames(text, tokens)];
+  const priorRuns = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
+    ...hindiBeforeOffice(text), ...hindiTitleNames(text), ...titleRuns];
+  // A name supported by a title, the register or a name already found in the text may stand lower case after a
+  // forum or a role (round 5 ruling); the other suggester runs are the names already hidden.
+  const hiddenKeys = new Set<string>();
+  for (const run of priorRuns) {
+    for (const key of [normalWord(run), ...run.split(/\s+/u).map(normalWord)]) {
+      if (key !== '') hiddenKeys.add(key);
+    }
+  }
+  const support: LowerSupport = { words: registeredWords, keys: registeredKeys, hidden: hiddenKeys };
+  const runs = [...priorRuns, ...forumThenNames(text, tokens, support), ...roleThenNames(text, tokens, support)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
