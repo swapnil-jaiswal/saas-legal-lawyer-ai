@@ -60,7 +60,8 @@ it('does not save an offer again once it is stored, and shows no alert', async (
     onAddAndTake={onAddAndTake} changed={[]} />);
   const box = screen.getByRole('checkbox') as HTMLInputElement;
   fireEvent.click(box);
-  await waitFor(() => expect(box.disabled).toBe(true));
+  await waitFor(() => expect(box.getAttribute('aria-disabled')).toBe('true'));
+  expect(box.disabled).toBe(false);
   fireEvent.click(box);
   expect(onAddAndTake).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('alert')).toBeNull();
