@@ -1,0 +1,40 @@
+/* The forms of "Add to case register" and "Add to a case". Laptop first; a 360 px phone stacks every control. */
+.case-register-form {
+  max-width: 48rem;
+}
+.case-register-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.case-register-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #ddd;
+}
+.case-register-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.case-register-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+@media (max-width: 360px) {
+  .case-register-list > li,
+  .case-register-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .case-register-form input[type='text'],
+  .case-register-form select,
+  .case-register-form button {
+    width: 100%;
+  }
+}
