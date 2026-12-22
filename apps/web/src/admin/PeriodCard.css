@@ -147,7 +147,7 @@
   }
 }
 
-.period-card__title:focus {
+.period-card__title:focus-visible {
   outline: 2px solid var(--accent, #1f3a5f);
   outline-offset: 2px;
 }

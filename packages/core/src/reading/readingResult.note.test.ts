@@ -45,6 +45,16 @@ describe('readingNoteText, in the language it is asked for', () => {
     expect(followUp).toContain(readingResultWords['reading_result.heading.answer']?.hi ?? '')
   })
 
+  it('writes the nothing-found line in the note language, never the English sentence in a Hindi note', () => {
+    const empty = result({ points: [], unread: [] })
+    const en = readingNoteText('judgment.pdf', empty)
+    const hi = readingNoteText('judgment.pdf', empty, 'hi')
+    expect(en).toContain(readingResultWords['reading_result.nothing_found']?.en ?? '')
+    expect(hi).toContain(readingResultWords['reading_result.nothing_found']?.hi ?? '')
+    expect(hi).toContain('दस्तावेज़ में कुछ नहीं मिला।')
+    expect(hi).not.toContain('Nothing was found in the document.')
+  })
+
   it('names all six review headings, with the empty line under each heading that holds no point (RV M1)', () => {
     const review = readingNoteText('reply.pdf', result({ task: 'review',
       points: [{ heading: 'admitted', text: 'The tenancy is admitted.', ref: { kind: 'page', n: 2 }, quote: QUOTE }] }))
