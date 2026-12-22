@@ -416,6 +416,7 @@ const LOWER_PROSE: ReadonlySet<string> = new Set(`
   read reads run runs work works function functions operate operates remain remains remained continue continues
   continued pending heard sitting dated bears bear mention mentions mentioned state states file filed lie live lives
   residing lives carry carries carried pay pays paid charge charges charged deposit deposits deposited
+  name names named naming
 `.trim().split(/\s+/u));
 // A word token of a text with its position, used to read a forum or role phrase and the name it governs.
 interface TextToken { text: string; word: string; start: number; end: number }
@@ -451,6 +452,8 @@ const nameSpanFrom = (text: string, tokens: readonly TextToken[], from: number, 
       if (!/^[ \t]+$/u.test(gap)
         && !(previous.text.length === 1 && /^\.[ \t]+$/u.test(gap))) break;
     }
+    // A role word ("karta", "proprietor") is no part of a name: it governs the name after it, read on its own.
+    if (ROLE_WORD_SET.has(token.word)) break;
     const words = [...span.map((part) => part.word), token.word];
     const initial = token.text.length === 1 && text.startsWith('.', token.end);
     if (!isNameToken(token, words, words.length - 1, initial)) break;
