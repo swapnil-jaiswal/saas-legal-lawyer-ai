@@ -5,8 +5,8 @@ import {
   parseReadingEstimateResponse,
 } from './limits'
 
-// Seeded, deterministic fuzz of the answer parsers in limits.ts. Nothing here touches source code: a mutation that
-// is wrongly accepted is recorded with it.fails and reported.
+// Seeded, deterministic fuzz of the answer parsers in limits.ts. A mutation of a known key must be refused unless
+// the key's type allows the new value.
 
 const EMAIL = 'advocate@example.com'
 const AT = Date.UTC(2026, 11, 21, 6, 0)
@@ -291,13 +291,13 @@ describe('limits answer parsers fuzz', () => {
     }
   })
 
-  // Known hole found by this fuzz: parseDraftsPer checks Number.isFinite and >= 0 for draftsPer25.value, so a
-  // finite but unsafe number is accepted. 1.5 is valid on purpose (value is one decimal). Source left unchanged.
-  it.fails('known hole: refuses draftsPer25.value 2**60 (fuzz case 3496)', () => {
+  // Hole first found by this fuzz (case 3496): parseDraftsPer accepted a finite but unsafe draftsPer25.value. It now
+  // refuses values above Number.MAX_SAFE_INTEGER. 1.5 stays valid on purpose (value is one decimal).
+  it('refuses draftsPer25.value 2**60 (fuzz case 3496)', () => {
     expect(parseAdminSpendResponse(spendWithValue(2 ** 60))).toBeNull()
   })
 
-  it.fails('known hole: refuses draftsPer25.value MAX_SAFE_INTEGER+2', () => {
+  it('refuses draftsPer25.value MAX_SAFE_INTEGER+2', () => {
     expect(parseAdminSpendResponse(spendWithValue(Number.MAX_SAFE_INTEGER + 2))).toBeNull()
   })
 
@@ -356,15 +356,10 @@ describe('limits answer parsers fuzz', () => {
           (valueName === 'empty array' && isArray) ||
           (valueName === 'true' && isBool) ||
           (valueName === '1.5' && isDecimal)
-        // Known hole (see it.fails below): parseDraftsPer checks Number.isFinite, not a safe-integer bound, so an
-        // unsafe finite number for draftsPer25.value is accepted (fuzz case 3496 in this seed is 2**60).
-        const knownHole = isDecimal && (valueName === '2**60' || valueName === 'MAX_SAFE+2')
         if (accepted) {
           if (result === null) throw new Error(`${label}: accepted value was refused (${String(value)})`)
         } else if (result !== null) {
-          if (!knownHole) throw new Error(`${label}: mutated known key was accepted: ${JSON.stringify(result)}`)
-        } else if (knownHole) {
-          throw new Error(`${label}: known hole is closed; change the it.fails below to a normal test`)
+          throw new Error(`${label}: mutated known key was accepted: ${JSON.stringify(result)}`)
         }
       } else if (c.op === 'delete') {
         const optional = container.partial || container.optional.has(key)
