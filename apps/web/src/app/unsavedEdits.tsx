@@ -126,7 +126,8 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const entries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
   // Set when Save changes was pressed on an edit that cannot be saved now: the question is gone and this says why.
-  const [saveNote, setSaveNote] = useState<string | null>(null);
+  // It goes once that edit is saved, discarded or can be saved again.
+  const [saveNote, setSaveNote] = useState<{ id: string; text: string } | null>(null);
   const askingRef = useRef<Asking | null>(asking);
   askingRef.current = asking;
 
@@ -135,6 +136,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     report: (id, entry) => {
       if (entry === null) entries.current.delete(id);
       else entries.current.set(id, entry);
+      if (entry?.blocked === undefined) setSaveNote((note) => (note?.id === id ? null : note));
     },
     pending: () => [...entries.current.keys()],
   }), []);
@@ -218,12 +220,13 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   // action runs exactly once.
   // Save all and Discard all answer every pending edit at once: a refused save stops there, as one by one does.
   // Save changes on an edit whose switch went off after the question opened: nothing is saved and the action does not
-  // run. The question closes with an alert that says the words were not saved and the words stay pending on screen.
-  const refuseBlockedSave = (entry: UnsavedEntry, ask: Asking): void => {
+  // run. The question closes with an alert that says the words were not saved and the words stay pending.
+  const refuseBlockedSave = (id: string, entry: UnsavedEntry, ask: Asking): void => {
     entry.reveal?.();
     askingRef.current = null;
     setAsking(null);
-    setSaveNote(entry.blockedNote ?? entry.blocked ?? null);
+    const text = entry.blockedNote ?? entry.blocked;
+    setSaveNote(text === undefined ? null : { id, text });
     keepFocus(ask);
     ask.onKeep?.();
   };
@@ -234,7 +237,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     for (const [id, entry] of asked(ask.only)) {
       if (kind === 'save') {
         if (entry.blocked !== undefined) {
-          refuseBlockedSave(entry, ask);
+          refuseBlockedSave(id, entry, ask);
           return;
         }
         if (entry.save() === false) {
@@ -263,7 +266,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       const [id, entry] = first;
       if (kind === 'save') {
         if (entry.blocked !== undefined) {
-          refuseBlockedSave(entry, ask);
+          refuseBlockedSave(id, entry, ask);
           return;
         }
         if (entry.save() === false) {
@@ -297,7 +300,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const blocked = firstPending?.[1].blocked;
   // The alert is drawn as it appears, so the announcer reads it out when Save changes was refused.
   const notice = saveNote === null ? null : (
-    <p role="alert" className="muted" style={refusedLineStyle} data-save-blocked-note="">{saveNote}</p>
+    <p role="alert" className="muted" style={refusedLineStyle} data-save-blocked-note="">{saveNote.text}</p>
   );
   const choice = asking === null ? notice : (
     <>

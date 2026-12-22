@@ -9,7 +9,7 @@ import type { UnsavedEdits, UnsavedEntry } from './unsavedEdits';
 
 const PAPER_ID = 'reference_paper:p1:12';
 const BLOCKED = 'Reference papers are switched off. Turn them back on to save these words.';
-const NOT_SAVED = 'Reference papers are switched off, so your typed words were not saved. They are still on this screen.';
+const NOT_SAVED = 'Reference papers are switched off, so your typed words were not saved. They are kept while this draft is open and can be saved when reference papers are switched on again.';
 
 interface Box {
   edits: UnsavedEdits | null;

@@ -130,7 +130,7 @@ export const referencePapersWords: UiCatalogue = {
   },
   // translator: check
   'reference_papers.typed_not_saved_off': {
-    en: 'Reference papers are switched off, so your typed words were not saved. They are still on this screen.',
-    hi: 'संदर्भ काग़ज़ात बंद हैं, इसलिए आपके टाइप किए शब्द सहेजे नहीं गए। वे अब भी इसी स्क्रीन पर हैं।',
+    en: 'Reference papers are switched off, so your typed words were not saved. They are kept while this draft is open and can be saved when reference papers are switched on again.',
+    hi: 'संदर्भ काग़ज़ात बंद हैं, इसलिए आपके टाइप किए शब्द सहेजे नहीं गए। यह मसौदा खुला रहने तक वे रखे रहेंगे और संदर्भ काग़ज़ात फिर चालू होने पर सहेजे जा सकेंगे।',
   },
 }
