@@ -66,11 +66,18 @@ export const windowText = (startMs: number, endsMs: number, microUsd: number, dr
       ? `Counting since ${start}. This allowance would end on ${indiaDate(endsMs)}. No limit on dollars or drafts.`
       : `Counting since ${start}. No limit and no end date.`;
   }
-  const caps = noMoney
-    ? `No limit on dollars, or at ${drafts} drafts`
-    : noDrafts
-      ? `No limit on drafts, or at ${moneyText(microUsd)}`
-      : `At ${moneyText(microUsd)} or at ${drafts} drafts`;
+  // Only one cap is 0: "No limit" belongs to that part alone, and there is nothing to compare "whichever comes first".
+  if (noMoney) {
+    return hasEnd
+      ? `Counting since ${start}. This allowance would end on ${indiaDate(endsMs)}, at ${drafts} drafts (no limit on dollars).`
+      : `Counting since ${start}. No end date. At ${drafts} drafts (no limit on dollars).`;
+  }
+  if (noDrafts) {
+    return hasEnd
+      ? `Counting since ${start}. This allowance would end on ${indiaDate(endsMs)}, at ${moneyText(microUsd)} (no limit on drafts).`
+      : `Counting since ${start}. No end date. At ${moneyText(microUsd)} (no limit on drafts).`;
+  }
+  const caps = `At ${moneyText(microUsd)} or at ${drafts} drafts`;
   return hasEnd
     ? `Counting since ${start}. This allowance would end on ${indiaDate(endsMs)}, ${caps}, whichever comes first.`
     : `Counting since ${start}. No end date. ${caps}.`;

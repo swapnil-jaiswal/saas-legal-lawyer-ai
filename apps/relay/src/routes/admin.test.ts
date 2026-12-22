@@ -440,10 +440,13 @@ describe('handleAdminRoute: preview-bonus and give-bonus', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(preview)
     const [, , read] = ledger.read.mock.calls[0] as [AdminSessionClaim, number, Record<string, unknown>]
+    // Decision (admin-allowance-2, M1): the preview also carries the relay's largest call (here null: no prices are
+    // configured in this env), the same figure the overview and Spending answer use for the allowance check.
     expect(read).toEqual({
       view: 'preview',
       advocate: { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
       kind: 'drafts', amount: 3, month: '2030-01', day: '2030-01-15', limits, dictationLimits,
+      largestCallMicroUsd: null,
     })
   })
 

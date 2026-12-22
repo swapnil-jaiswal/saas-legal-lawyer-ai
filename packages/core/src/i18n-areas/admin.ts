@@ -32,4 +32,14 @@ export const adminWords: UiCatalogue = {
     en: 'This allowance is used up.',
     hi: 'यह सीमा पूरी हो गई है।',
   },
+  // The drafting refusal when only a new matter is blocked: a matter already counted or open can still go on.
+  'admin.refusal.drafts_new_matter': {
+    en: 'Drafts on matters already started can continue.',
+    hi: 'जिन मामलों पर काम पहले शुरू हो चुका है, उन पर मसौदा जारी रह सकता है।',
+  },
+  // One advocate's drafting counters could not be read (a damaged period, plan or throttle record).
+  'admin.refusal.unreadable': {
+    en: 'Could not be read',
+    hi: 'पढ़ा नहीं जा सका',
+  },
 }

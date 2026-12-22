@@ -84,16 +84,21 @@ const capsValuesOf = (plan: PeriodPlan | null): CapsValues => ({
 });
 
 /** The card's period from the spend answer's PeriodView; only a cap ending (dollars, drafts, days) is shown. A
- *  running period that has reached a cap is marked used up, the same caps a draft check refuses on. */
-const periodInfoOf = (entry: AdvocatePeriod | null): PeriodInfo | null => {
+ *  running period that has reached a cap is marked used up, only when the same draft check a claim runs would stop a
+ *  new draft: the rule must be on and the period enforced, autoRenew must not be about to renew it, days count from
+ *  the exact start (start + days * 24 h, as capCheck does) and open places count with the drafts. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+const periodInfoOf = (entry: AdvocatePeriod | null, ruleOn: boolean, nowMs: number): PeriodInfo | null => {
   const period = entry?.period;
   if (period === null || period === undefined) return null;
   const ended: PeriodEnded | null =
     period.endedBy === 'dollars' || period.endedBy === 'drafts' || period.endedBy === 'days' ? period.endedBy : null;
   const day = entry?.daysSince ?? 0;
-  const usedUp = (period.plan.microUsd > 0 && period.spentMicroUsd >= period.plan.microUsd)
-    || (period.plan.drafts > 0 && period.drafts >= period.plan.drafts)
-    || (period.plan.days > 0 && day >= period.plan.days);
+  const daysEndMs = period.startMs + period.plan.days * DAY_MS;
+  const usedUp = ruleOn && period.enforced && period.endedBy === null && !period.plan.autoRenew
+    && ((period.plan.microUsd > 0 && period.spentMicroUsd >= period.plan.microUsd)
+      || (period.plan.drafts > 0 && period.drafts + (period.openDrafts ?? 0) >= period.plan.drafts)
+      || (period.plan.days > 0 && Number.isFinite(nowMs) && nowMs >= daysEndMs));
   return {
     startMs: period.startMs,
     spentMicroUsd: period.spentMicroUsd,
@@ -308,6 +313,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // without the spend path answers 404: the block is simply not shown, with no alert.
   const [spend, setSpend] = useState<{
     email: string; entry: AdvocatePeriod | null; defaults: CapsValues | null; largestCall: number | null;
+    ruleOn: boolean;
   } | null>(null);
   const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
   const [spendUnavailable, setSpendUnavailable] = useState(false);
@@ -457,7 +463,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (answer.ok) {
       setSpend({
         email: target, entry: advocatePeriodOf(answer.value, target), defaults: capsDefaultsOf(answer.value),
-        largestCall: largestCallOf(answer.value),
+        largestCall: largestCallOf(answer.value), ruleOn: answer.value.ruleOn === true,
       });
       return true;
     }
@@ -1056,6 +1062,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   if (row === null) return null;
 
   const spendEntry = spend !== null && spend.email === email ? spend.entry : null;
+  const spendRuleOn = spend !== null && spend.email === email ? spend.ruleOn : false;
   const capsDefaults = spend !== null && spend.email === email ? spend.defaults : null;
   // Three-state for the form: undefined while the Spending answer is not loaded or failed (nothing is shown; the
   // Spending section shows its own load error), otherwise the loaded answer's figure or null when it carries none.
@@ -1179,7 +1186,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             <PeriodCard
               key={`period-${email}`}
               email={email}
-              period={periodInfoOf(spendEntry)}
+              period={periodInfoOf(spendEntry, spendRuleOn, Date.now())}
               plan={cardPlan}
               autoRenew={spendEntry?.period?.plan.autoRenew ?? false}
               busy={renewBusy}

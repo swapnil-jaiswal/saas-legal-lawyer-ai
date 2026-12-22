@@ -50,7 +50,8 @@ import { periodKey, readPeriod } from './ledgerPeriod'
 import { advPlanKey } from './ledgerAdvPlan'
 import { throttleKey } from './ledgerCaps'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
-import { draftBlockedNow } from './admin/allowanceNow'
+import { draftBlockNow, type DraftBlock } from './admin/allowanceNow'
+import type { AccountId } from './signatures'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
 } from './signaturesAdmin'
@@ -421,29 +422,51 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
   // pausedAll (T2): "Pause all AI" is on when a remembered value is readable AND all three switches are paused.
   // A damaged or absent remembered value is simply false; it never fails the overview (pausedAllOf never throws).
   const pausedAll = pausedAllOf(values, paused)
-  // PLAN3 3b: with the allowance rule on, the drafting label uses the same capCheck a draft claim runs.
+  // PLAN3 3b: with the allowance rule on, the drafting label uses the same capCheck a draft claim runs. The reserve
+  // is the relay's largest call (the same largestCallMicroUsd the Spending answer carries, largestCall.ts): a claim
+  // reserves that at most, so the label is never open where a real draft claim would be refused. Absent: 1.
   const ruleOn = limits.draftPeriod?.rule === 'on'
+  const reserve = typeof read.largestCallMicroUsd === 'number' && Number.isSafeInteger(read.largestCallMicroUsd)
+    && read.largestCallMicroUsd > 0 ? read.largestCallMicroUsd : 1
   const advocates = read.advocates.map((ref) => {
     const counts = countsFor(values, ref.account, month, day, limits, dictationLimits)
-    const allowanceBlocked = ruleOn && ref.account !== null
-      ? draftBlockedNow(values, ref.account, limits, nowMs)
-      : false
+    // The order a claim decides in: not allowed, paused, the month's spend ceiling. When one of those already
+    // refuses, the period, advPlan and throttle keys are not read at all (a damaged one cannot fail the row).
+    const decidedEarlier = !ref.allowed || paused.drafting
+      || totals.modelSpendMicroUsd >= limits.modelSpendCeilingMicroUsd
+    let allowance: DraftBlock = { blocked: false, newMatterOnly: false }
+    let unreadableDrafting = false
+    if (ruleOn && ref.account !== null && !decidedEarlier) {
+      try {
+        allowance = draftBlockNow(values, ref.account, limits, nowMs, reserve)
+      } catch {
+        // A damaged counting key changes only this advocate's drafting state: it is shown as unreadable, and every
+        // other advocate's row is read as usual.
+        unreadableDrafting = true
+      }
+    }
     const refusedBy: Readonly<Record<AdminService, RefusedBy>> = wouldRefuse({
-      allowed: ref.allowed, paused, counts, totals, limits, dictationLimits, allowanceBlocked,
+      allowed: ref.allowed, paused, counts, totals, limits, dictationLimits, allowanceBlocked: allowance.blocked,
     })
     // The admin's own note about this advocate (adminNote.ts): a label only, shown to the admin page only, and
     // left out entirely when none is stored or the stored value is damaged.
     const note = readNote(values, ref.email)
-    return note === ''
-      ? { email: ref.email, bound: ref.bound, counts, refusedBy }
-      : { email: ref.email, bound: ref.bound, counts, refusedBy, note }
+    // Two extra labels for the drafting cell: its counters could not be read, or the block is only for a new matter.
+    const draftState = unreadableDrafting
+      ? { draftingUnreadable: true }
+      : allowance.newMatterOnly && refusedBy.drafting === 'drafts' ? { draftingNewMatterOnly: true } : {}
+    return {
+      email: ref.email, bound: ref.bound, counts, refusedBy,
+      ...(note === '' ? {} : { note }),
+      ...draftState,
+    }
   })
   const audit = auditRows(values).slice(0, OVERVIEW_AUDIT_ROWS).map((entry) => entry.row)
   return { meters, paused, pausedAll, audit, advocates }
 }
 
 function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'preview' }>,
-  month: MonthKey, day: string): ReadResult {
+  month: MonthKey, day: string, nowMs: number): ReadResult {
   const amount = requirePositiveAmount(read.amount)
   if (!isKind(read.kind)) throw new RangeError('bad bonus kind')
   const advocate = read.advocate
@@ -474,10 +497,27 @@ function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRe
   const counts = countsFor(values, advocate.account, month, day, limits, dictationLimits, bonusAfter)
   const totals = totalsFor(values, month, day)
   const paused = pausedFlags(values)
+  // PLAN3 3b: under the allowance rule on a drafts bonus cannot lift the period's caps (giving it adds to the
+  // period only, and the allowance check still sees the period's figures), so the preview runs the same check the
+  // overview's drafting label runs. Only when the rule is on, a draft kind is being given and no earlier check
+  // (allowed, paused, month ceiling) already answers. A damaged counting key leaves the check as not blocked.
+  const decidedEarlier = !advocate.allowed || paused.drafting
+    || totals.modelSpendMicroUsd >= overLimits.modelSpendCeilingMicroUsd
+  let allowanceBlocked = false
+  if (read.kind === 'drafts' && (overLimits.draftPeriod?.rule ?? 'off') === 'on' && !decidedEarlier) {
+    const largest = typeof read.largestCallMicroUsd === 'number' && Number.isSafeInteger(read.largestCallMicroUsd)
+      && read.largestCallMicroUsd > 0 ? read.largestCallMicroUsd : 1
+    try {
+      allowanceBlocked = draftBlockNow(values, advocate.account, overLimits, nowMs, largest).blocked
+    } catch {
+      // A damaged counting key cannot be read; the preview keeps its other clauses and does not throw.
+    }
+  }
   // Decision (fix round AF2, Fable M5 / Opus M7): the preview judges only the kind being given, because the relay's
   // claims are per kind: a drafts bonus is never blocked by a spent summary-review limit and the reverse.
   const refusedByAfter = wouldRefuseKind({
     allowed: advocate.allowed, paused, counts, totals, limits: overLimits, dictationLimits: overDictation,
+    allowanceBlocked,
   }, read.kind)
   const endsAt = read.kind === 'dictationSeconds' ? dayEndMs(day) : monthEndMs(month)
   return { ok: true, value: { before: base + current, after: base + current + amount, cap: base, refusedByAfter, endsAt } }
@@ -874,7 +914,7 @@ function apply(values: ReadonlyMap<string, unknown>, op: AdminOp): { result: unk
       )
     }
     if (read.view === 'preview') {
-      const result = readPreview(values, read, month, day)
+      const result = readPreview(values, read, month, day, op.nowMs)
       return stampPinned({ result, writes: result.ok ? gate.writes : new Map() }, gate.writes, op.session.email)
     }
     const latestView = asAllowLatestRead(read)
@@ -914,6 +954,32 @@ const advocateKeys = (account: string, month: MonthKey, day: string): string[] =
   [usageKey(account, month), bonusKey(month, account), dictationBonusKey(day, account), dictationAccountKey(day, account),
     overrideKey(account)]
 
+/** True when the allowance check of this read will look at the period, advPlan and throttle keys of the account:
+ *  the rule is on, the advocate is allowed, drafting is not paused and the month's spend has not reached its
+ *  ceiling. The order is the one a claim decides in (refusal.ts), so a key is never read for a row already decided
+ *  by an earlier answer. A damaged first-pass value leaves the keys in, so the row reports them unreadable. */
+function allowanceKeysNeeded(read: { limits: Limits }, first: ReadonlyMap<string, unknown>, month: MonthKey,
+  account: AccountId, allowed: boolean): boolean {
+  if (!allowed || (read.limits.draftPeriod?.rule ?? 'off') !== 'on') return false
+  let paused: PauseFlags
+  try {
+    paused = pausedFlags(first)
+  } catch {
+    return true
+  }
+  if (paused.drafting) return false
+  let limits: Limits
+  let total: number
+  try {
+    limits = withSharedLimits(read.limits, first)
+    total = readSpend(first, month)
+  } catch {
+    return true
+  }
+  if (total >= limits.modelSpendCeilingMicroUsd) return false
+  return account !== ''
+}
+
 export const adminKeys: AdminKeys = (op, first) => {
   if (op.op === 'adminSignOut') return sessionKeys(op.session)
   if (op.op === 'getBonus') return [bonusKey(op.month, op.account), dictationBonusKey(op.day, op.account)]
@@ -929,17 +995,34 @@ export const adminKeys: AdminKeys = (op, first) => {
         keys.push(noteKey(advocate.email))
         if (advocate.account !== null) {
           keys.push(...advocateKeys(advocate.account, month, day))
-          // The drafting-allowance check of the overview (rule on): the period, the advocate's plan and the throttle.
+        }
+      }
+      // A second pass, once auditSeq is known: the last rows may sit in any of the kept months. The drafting
+      // allowance keys are read in this pass only, and only for an advocate whose drafting label is not already
+      // decided by an earlier check (not allowed, paused, the month's spend ceiling), in the order a claim checks.
+      if (first !== undefined) {
+        keys.push(...auditCandidateKeys(op.nowMs, readAuditSeq(first), OVERVIEW_AUDIT_ROWS))
+        for (const advocate of read.advocates) {
+          if (advocate.account === null) continue
+          if (!allowanceKeysNeeded(read, first, month, advocate.account, advocate.allowed)) continue
           keys.push(periodKey(advocate.account), advPlanKey(advocate.account), throttleKey(advocate.account))
         }
       }
-      // A second pass, once auditSeq is known: the last rows may sit in any of the kept months.
-      if (first !== undefined) keys.push(...auditCandidateKeys(op.nowMs, readAuditSeq(first), OVERVIEW_AUDIT_ROWS))
       return dedupe(keys)
     }
     if (read.view === 'preview') {
       keys.push(...totalsKeys(month, day), bonusAccountsKey(month))
-      if (read.advocate.account !== null) keys.push(...advocateKeys(read.advocate.account, month, day))
+      if (read.advocate.account !== null) {
+        keys.push(...advocateKeys(read.advocate.account, month, day))
+      }
+      // The drafting-allowance keys of a drafts preview under the rule on: second pass only, and only when no earlier
+      // check (not allowed, paused, the month's spend ceiling) already answers the preview.
+      if (first !== undefined && read.kind === 'drafts' && read.advocate.account !== null) {
+        if (allowanceKeysNeeded(read, first, month, read.advocate.account, read.advocate.allowed)) {
+          keys.push(periodKey(read.advocate.account), advPlanKey(read.advocate.account),
+            throttleKey(read.advocate.account))
+        }
+      }
       return dedupe(keys)
     }
     const latestView = asAllowLatestRead(read)

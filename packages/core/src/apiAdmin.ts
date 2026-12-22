@@ -80,7 +80,13 @@ export type AdvocateRefusals = Readonly<Record<AdminService, RefusedBy>>
 /** bound: a Google account is bound to this email (KV `bind:` or a sub in `allow:`). */
 /** note: the admin's own short note about this advocate (adminNote.ts); absent when none. It is sent to the admin page
  *  only, never in /v1/me and never in an audit row. */
-export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCounts; refusedBy: AdvocateRefusals; note?: string }
+export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCounts; refusedBy: AdvocateRefusals; note?: string
+  /** True when the drafting block is only for a new matter: a matter already counted (or holding an open place) in
+   *  the period or today would still pass. Absent when it does not apply. */
+  draftingNewMatterOnly?: boolean
+  /** True when the advocate's drafting counters (period, advPlan or throttle) could not be read: drafting state is
+   *  unreadable, and refusedBy.drafting says nothing. Absent when all could be read. */
+  draftingUnreadable?: boolean }
 
 /** set-override and announce: the LATER items (apiAdminLater.ts); an announce row never copies the text. */
 export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce' | 'set-limit'

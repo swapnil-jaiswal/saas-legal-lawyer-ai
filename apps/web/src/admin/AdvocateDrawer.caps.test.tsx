@@ -472,17 +472,22 @@ describe('AdvocateDrawer: allowance wiring', () => {
 });
 
 describe('AdvocateDrawer: the card says when the allowance is used up', () => {
+  // Decision (admin-allowance-2, M2): the used-up line follows the draft check a claim runs, so the rule must be on
+  // (`ruleOn: true`) and the period enforced. The old fixture was an unenforced counting period.
+  const RULE_ON = { ruleOn: true } as const;
+  const ENFORCED: PeriodView = { ...PERIOD, enforced: true };
+
   it('shows the used-up line when the period has spent its dollar cap', async () => {
-    const spent = { ...PERIOD, spentMicroUsd: PLAN.microUsd };
-    const spend = () => ok({ ...SPEND, periods: [{ ...ENTRY, period: spent }] });
+    const spent = { ...ENFORCED, spentMicroUsd: PLAN.microUsd };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
     const { later } = makeLater({ spend });
     renderDrawer(later);
     expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
   });
 
   it('shows no used-up line one micro-dollar before the cap', async () => {
-    const spent = { ...PERIOD, spentMicroUsd: PLAN.microUsd - 1 };
-    const spend = () => ok({ ...SPEND, periods: [{ ...ENTRY, period: spent }] });
+    const spent = { ...ENFORCED, spentMicroUsd: PLAN.microUsd - 1 };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
     const { later } = makeLater({ spend });
     renderDrawer(later);
     await screen.findByRole('heading', { name: 'Drafting allowance' });
@@ -490,10 +495,67 @@ describe('AdvocateDrawer: the card says when the allowance is used up', () => {
   });
 
   it('shows the used-up line when the period has used its draft cap', async () => {
-    const spent = { ...PERIOD, drafts: PLAN.drafts };
-    const spend = () => ok({ ...SPEND, periods: [{ ...ENTRY, period: spent }] });
+    const spent = { ...ENFORCED, drafts: PLAN.drafts };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
     const { later } = makeLater({ spend });
     renderDrawer(later);
     expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('(a) shows no used-up line when the rule is off or the period is not enforced', async () => {
+    const atCap = { ...ENFORCED, spentMicroUsd: PLAN.microUsd };
+    for (const answer of [
+      { ...SPEND, periods: [{ ...ENTRY, period: atCap }] },
+      { ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: { ...atCap, enforced: false } }] },
+    ]) {
+      const { later } = makeLater({ spend: () => ok(answer) });
+      const { unmount } = renderDrawer(later);
+      await screen.findByRole('heading', { name: 'Drafting allowance' });
+      expect(screen.queryByText('This allowance is used up.')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('(b) shows no used-up line when autoRenew would renew the period', async () => {
+    const spent = { ...ENFORCED, plan: { ...PLAN, autoRenew: true }, drafts: PLAN.drafts };
+    const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+  });
+
+  it('(c) counts days from the exact start: not used up until start + days x 24 h', async () => {
+    const oneDay = { ...ENFORCED, plan: { ...PLAN, days: 1 } };
+    const early = { ...oneDay, startMs: Date.now() - 23 * 3_600_000 };
+    const exact = { ...oneDay, startMs: Date.now() - 24 * 3_600_000 - 1000 };
+    const { later: earlyLater } = makeLater({
+      spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, daysSince: 1, period: early }] }),
+    });
+    const earlyRender = renderDrawer(earlyLater);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+    earlyRender.unmount();
+    const { later: exactLater } = makeLater({
+      spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, daysSince: 1, period: exact }] }),
+    });
+    renderDrawer(exactLater);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('(d) counts open places with the drafts: 9 drafts and 1 open place of 10 is used up', async () => {
+    const ten = { ...PLAN, drafts: 10 };
+    const open = { ...ENFORCED, plan: ten, drafts: 9, openDrafts: 1 };
+    const { later } = makeLater({ spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: open }] }) });
+    const first = renderDrawer(later);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+    first.unmount();
+    const none = { ...ENFORCED, plan: ten, drafts: 9, openDrafts: 0 };
+    const { later: laterNone } = makeLater({
+      spend: () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: none }] }),
+    });
+    renderDrawer(laterNone);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
   });
 });

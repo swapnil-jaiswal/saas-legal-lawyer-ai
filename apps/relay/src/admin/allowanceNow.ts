@@ -8,24 +8,52 @@ import { readAdvPlan } from '../ledgerAdvPlan'
 import { nextDraftStops } from '../ledgerCaps'
 import { capsOf, periodInForce, readPeriod, type PeriodNeed } from '../ledgerPeriod'
 
-/** True when the rule is on and the next draft would be stopped by the allowance check. Rule off: false.
- *  A damaged counting key throws under the rule on, as a claim does (a damaged limit never lifts a limit). */
-export function draftBlockedNow(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits,
-  nowMs: number): boolean {
+/** What the overview needs to say about the next draft: whether it is stopped, and whether only a NEW matter is. */
+export interface DraftBlock {
+  /** True when a draft claim on a new matter would be refused by the allowance check now. */
+  blocked: boolean
+  /** True when the block is only for a new matter: a matter already counted (or holding an open place) in the
+   *  period or today would still pass, because capCheck leaves out the draft-count stops for it. */
+  newMatterOnly: boolean
+}
+
+const NEW_MATTER_ONLY: readonly string[] = ['period_drafts', 'day_drafts']
+
+/**
+ * The allowance check for the next draft. `reserveMicroUsd` is the reserve a real draft claim sends
+ * (routes/model.ts: estimateMaxCost on the measured request, bounded above by the relay's largest call,
+ * largestCall.ts); it must be the same value the claim would reserve, never a made-up number. Rule off: no block.
+ * A damaged counting key throws under the rule on, as a claim does.
+ */
+export function draftBlockNow(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits,
+  nowMs: number, reserveMicroUsd: number): DraftBlock {
   const rule = limits.draftPeriod?.rule ?? 'off'
-  if (rule !== 'on') return false
+  if (rule !== 'on') return { blocked: false, newMatterOnly: false }
   const plan = planOf(limits.draftPeriod, readAdvPlan(values, account))
   const period = readPeriod(values, account)
   // The in-force mirror has no matter: a period count end is renewed by a draft claim only, which the checkPlan
   // autoRenew filter below covers, so the stored window is judged as found.
-  const endNeed: PeriodNeed = { matterId: null, paper: 'other', max: 1 }
+  const endNeed: PeriodNeed = { matterId: null, paper: 'other', max: reserveMicroUsd }
   const inForce = periodInForce(period, rule, nowMs, endNeed, plan)
   const checkPlan = inForce === null
     ? plan
     : { ...plan, microUsd: inForce.plan.microUsd, drafts: inForce.plan.drafts, days: inForce.plan.days }
   const stops = nextDraftStops(values, account, checkPlan, rule,
-    inForce === null ? null : capsOf(inForce), 1, nowMs)
+    inForce === null ? null : capsOf(inForce), reserveMicroUsd, nowMs)
   // With autoRenew on a period window that has ended renews in the claim's own step and passes, as the banner's
   // stop list does (ledgerMoreOps allowanceViewOf).
-  return stops.some((stop) => !(checkPlan.autoRenew && stop.limit.startsWith('period_')))
+  const standing = stops.filter((stop) => !(checkPlan.autoRenew && stop.limit.startsWith('period_')))
+  if (standing.length === 0) return { blocked: false, newMatterOnly: false }
+  // matterId '' is a matter no advocate has, so the draft-count caps judge it as a new draft. Those stops are the
+  // only ones a matter already counted in the period or day passes (core capCheck: draftIds/openMatters).
+  return {
+    blocked: true,
+    newMatterOnly: standing.every((stop) => NEW_MATTER_ONLY.includes(stop.limit)),
+  }
+}
+
+/** True when the rule is on and the next draft would be stopped by the allowance check. Rule off: false. */
+export function draftBlockedNow(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits,
+  nowMs: number, reserveMicroUsd: number): boolean {
+  return draftBlockNow(values, account, limits, nowMs, reserveMicroUsd).blocked
 }

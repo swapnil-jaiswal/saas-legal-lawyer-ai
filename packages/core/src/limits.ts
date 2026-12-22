@@ -311,6 +311,11 @@ export function parsePeriodView(raw: unknown): PeriodView | null {
     }
     view.own = own
   }
+  // The drafting places held open by a running call (admin answers only): a whole number, absent on older relays.
+  if (Object.hasOwn(raw, 'openDrafts')) {
+    if (!isWhole(raw.openDrafts)) return null
+    view.openDrafts = raw.openDrafts
+  }
   return view
 }
 

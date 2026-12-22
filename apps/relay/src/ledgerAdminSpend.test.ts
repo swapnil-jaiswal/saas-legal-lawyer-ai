@@ -109,10 +109,12 @@ describe('readSpend', () => {
 
     const a1 = out.periods[0]!
     expect(a1.email).toBe(A1)
+    // Decision (admin-allowance-2, M2): the period view also carries the draft places held open by running calls
+    // (here none), so the card's used-up line counts them with the drafts as the claim check does.
     expect(a1.period).toEqual({
       n: 1, startMs: Date.UTC(2030, 0, 2), endsMs: Date.UTC(2030, 0, 2) + 30 * 86_400_000, enforced: false,
       plan: PLAN, spentMicroUsd: 600, settledMicroUsd: 550, calls: 3, drafts: 5, usedDays: 3,
-      endedMs: null, endedBy: null, renewedBy: null, own: [],
+      endedMs: null, endedBy: null, renewedBy: null, own: [], openDrafts: 0,
     })
     expect(a1.outsideMicroUsd).toBe(0) // the period began this month and holds all 600
     // Average per draft counts draft papers only: petition 300 / 5 drafts.

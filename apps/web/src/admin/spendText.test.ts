@@ -211,12 +211,20 @@ describe('windowText: the counting window of an allowance', () => {
     expect(text).not.toContain('would end');
   });
 
-  it('shows No limit for a 0 cap beside a real one', () => {
+  it('shows No limit for a 0 cap beside a real one, only for that part', () => {
+    // Decision (admin-allowance-2, LOW): one 0 cap says "no limit" for that part alone; there is nothing to compare
+    // "whichever comes first" against.
     expect(windowText(START, END, 0, 100)).toBe(
-      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, No limit on dollars, or at 100 drafts, whichever comes first.',
+      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, at 100 drafts (no limit on dollars).',
     );
     expect(windowText(START, END, 25_000_000, 0)).toBe(
-      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, No limit on drafts, or at $25.00, whichever comes first.',
+      'Counting since 21 Dec 2026. This allowance would end on 20 Jan 2027, at $25.00 (no limit on drafts).',
+    );
+    expect(windowText(START, START, 0, 100)).toBe(
+      'Counting since 21 Dec 2026. No end date. At 100 drafts (no limit on dollars).',
+    );
+    expect(windowText(START, START, 25_000_000, 0)).toBe(
+      'Counting since 21 Dec 2026. No end date. At $25.00 (no limit on drafts).',
     );
   });
 

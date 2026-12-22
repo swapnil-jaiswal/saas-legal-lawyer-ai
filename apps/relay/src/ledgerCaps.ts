@@ -286,7 +286,9 @@ export function capsOnClaim(values: ReadonlyMap<string, unknown>, account: Accou
 /**
  * Read-only: every cap that would stop a NEW draft now, from the same capCheck and the same state capsOnClaim builds
  * (period caps given, a fresh paper, the stored throttle). matterId '' is never a real matter id, so the draft-count
- * caps judge it as a new draft. The least call (maxMicroUsd 1) makes a cap count as reached at used >= limit.
+ * caps judge it as a new draft. maxMicroUsd is the reserve a real draft claim sends (routes/model.ts: estimateMaxCost,
+ * bounded above by the relay's largest call, largestCall.ts), so a dollar cap counts as reached exactly when the
+ * claim would be refused (used + reserve > limit); the caller never passes a made-up call size.
  * Rule off: no stops. Damaged keys throw, as a claim does under the rule on.
  */
 export function nextDraftStops(values: ReadonlyMap<string, unknown>, account: AccountId, plan: PeriodPlan,

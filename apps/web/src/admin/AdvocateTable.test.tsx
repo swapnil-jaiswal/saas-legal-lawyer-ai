@@ -154,4 +154,24 @@ describe('AdvocateTable: helpers', () => {
     expect(refusalText({ drafting: null, ik: null, dictation: null })).toBe('—');
     expect(refusalText({ drafting: 'not_allowed', ik: null, dictation: null })).toBe('Not allowed');
   });
+
+  it('shows the new-matter line under a drafting refusal that only blocks new matters', () => {
+    const rows = [{
+      ...row(('amy' + '@' + 'example.com'), { refusedBy: { drafting: 'drafts' } }),
+      draftingNewMatterOnly: true,
+    }];
+    const first = render(<AdvocateTable rows={rows} onSelect={() => undefined} />);
+    expect(cell(1, 3)).toHaveTextContent('Drafts limit');
+    expect(cell(1, 3)).toHaveTextContent('Drafts on matters already started can continue.');
+    first.unmount();
+    const plain = [row(('bob' + '@' + 'example.com'), { refusedBy: { drafting: 'drafts' } })];
+    render(<AdvocateTable rows={plain} onSelect={() => undefined} />);
+    expect(screen.queryByText('Drafts on matters already started can continue.')).toBeNull();
+  });
+
+  it('shows the drafting state as unreadable when the counters could not be read', () => {
+    const rows = [{ ...row(('amy' + '@' + 'example.com')), draftingUnreadable: true }];
+    render(<AdvocateTable rows={rows} onSelect={() => undefined} />);
+    expect(cell(1, 3)).toHaveTextContent('Could not be read');
+  });
 });

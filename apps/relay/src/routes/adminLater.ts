@@ -204,7 +204,7 @@ async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<n
 
 /** The largest reserve of one model call from this request's configuration, or null when a setting it needs is
  *  missing or damaged (prices, ceilings, output limits, measured-request bound). Never throws. */
-async function largestCallOf(env: Env): Promise<number | null> {
+export async function largestCallOf(env: Env): Promise<number | null> {
   let prices: ReturnType<typeof parsePrices> | null
   try {
     prices = parsePrices(env.PRICES_JSON ?? '')

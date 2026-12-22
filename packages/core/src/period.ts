@@ -169,6 +169,9 @@ export interface PeriodView {
   n: number; startMs: number; endsMs: number; enforced: boolean; plan: PeriodPlan;
   spentMicroUsd: number;            // reserved + settled
   settledMicroUsd: number; calls: number; drafts: number;
+  /** Drafting places held open by a running call on a matter not counted yet (admin answers only, optional). A new
+   *  draft on a new matter would add one more; the draft check counts them with `drafts`. */
+  openDrafts?: number;
   usedDays: number; endedMs: number | null; endedBy: PeriodEndedBy | null;
   /** Optional: who renewed this closed period ('admin' | 'auto'); null when it was not renewed or is still
    *  running, absent on an older relay's answer. */
