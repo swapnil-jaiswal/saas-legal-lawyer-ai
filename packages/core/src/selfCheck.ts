@@ -234,7 +234,8 @@ const SENTENCE_STOPS: ReadonlySet<string> = new Set(['.', '!', '?', '\u0964', '\
 const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
   'hon', "hon'ble", 'hon\u2019ble', 'adv', 'advs', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras',
   'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'corpn', 'inc', 'govt', 'dept', 'rs', 'ref', 'annex',
-  'ex', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'supp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep',
+  'ex', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'supp', 's', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr',
+  'jun', 'jul', 'aug', 'sep',
   'sept', 'oct', 'nov', 'dec', 'ld', 'sr', 'jr', 'mt', 'addl', 'asstt', 'spl', 'dist', 'distt', 'ss', 'ch', 'resp',
   'petr', 'w.p', 'slp'])
 

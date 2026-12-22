@@ -140,6 +140,14 @@ describe('selfCheckProposition and fingerprint', () => {
         .toEqual({ label, proposition: sentence + '.' })
     }
   })
+  it('keeps m/s, u/s and r/w whole, so "not" is not dropped', () => {
+    for (const label of ['M/s. Quill', 'u/s. 138', 'r/w s. 12']) {
+      const sentence = `It is not the case of ${label} that notice is required`
+      const text = `${sentence} {{cite:a#b}}.`
+      const start = text.indexOf('{{cite:a#b}}')
+      expect(selfCheckProposition(text, start, start + '{{cite:a#b}}'.length)).toBe(sentence + '.')
+    }
+  })
   it('still ends a sentence at an ordinary word, even a short one', () => {
     const text = `There was no reply at all. The claim stands ${CITE}.`
     const start = text.indexOf(CITE)
