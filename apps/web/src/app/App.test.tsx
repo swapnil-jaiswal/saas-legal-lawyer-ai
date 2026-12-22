@@ -686,7 +686,8 @@ describe('App', () => {
       });
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await importFile([backupD2, record({ id: 'd3', title: 'Invented backup only' })]);
-      expect(await screen.findByText(/not every draft/i)).toBeInTheDocument();
+      // Said by the page notice and by the Backup panel beside its result.
+      expect(await screen.findAllByText(/not every draft/i)).toHaveLength(2);
       expect(rows.get('d2')).toEqual(localD2);
       expect(rows.get('d3')?.meta.title).toBe('Invented backup only');
     });
@@ -742,7 +743,8 @@ describe('App', () => {
         record({ id: 'd1', title: 'Invented backup newer', versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2 }),
         record({ id: 'd2', title: 'Invented backup only' }),
       ]);
-      expect(await screen.findByText(/not every draft/i)).toBeInTheDocument();
+      // Said by the page notice and by the Backup panel beside its result.
+      expect(await screen.findAllByText(/not every draft/i)).toHaveLength(2);
       expect(rows.get('d2')?.meta.title).toBe('Invented backup only');
       expect(rows.get('d1')?.meta.title).toBe('Invented local first');
       const tries = store.replaceIf.mock.calls.filter(([id]) => id === 'd1').length;
@@ -758,7 +760,8 @@ describe('App', () => {
       });
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await importFile([record({ id: 'd1', title: 'Invented backup first' }), record({ id: 'd2', title: 'Invented backup only' })]);
-      expect(await screen.findByText(/not every draft/i)).toBeInTheDocument();
+      // Said by the page notice and by the Backup panel beside its result.
+      expect(await screen.findAllByText(/not every draft/i)).toHaveLength(2);
       await vi.waitFor(() => expect(rows.get('d2')?.meta.title).toBe('Invented backup only'));
       expect(rows.has('d1')).toBe(false);
     });

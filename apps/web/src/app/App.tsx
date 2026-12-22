@@ -1319,7 +1319,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const importBackup = useCallback(
     async (file: File, password: string): Promise<{
-      imported: number; conflictCopies: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[];
+      imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[];
     }> => {
       if (account === null) throw new Error('No account is open');
       const store = account.store;
@@ -1354,6 +1354,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
+        // A restore of the account that was left reports no failure on the next account's screen either.
+        failed: isOpen(store) ? outcome.failed : 0,
         ...(outcome.defaultPaperTitles === undefined ? {} : { defaultPaperTitles: outcome.defaultPaperTitles }),
         ...(outcome.clearedDateTitles === undefined ? {} : { clearedDateTitles: outcome.clearedDateTitles }),
       };

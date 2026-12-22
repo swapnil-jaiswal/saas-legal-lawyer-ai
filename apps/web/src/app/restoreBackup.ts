@@ -160,7 +160,9 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
       return giveUp();
     }
     if (!d.isCurrent()) return giveUp();
-    if (written) return done(1, defaultedPaper);
+    // A tombstone is written so the deletion carries over, but nothing on screen shows it: it is not counted as
+    // imported and the A4 note names only drafts the advocate can see.
+    if (written) return done(record.meta.deleted ? 0 : 1, defaultedPaper);
     // Another tab saved first: read the draft again and merge onto that copy.
   }
 
