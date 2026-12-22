@@ -243,6 +243,7 @@ const parseFacts = (value: unknown, errors: string[]): Fact[] => {
       status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
       quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
       createdAt: readDateTime(raw.createdAt, `${at}.createdAt`, errors),
+      ...(raw.carriedFrom === 'earlier_paper' ? { carriedFrom: 'earlier_paper' as const } : {}),
     })
   })
   return facts
@@ -272,6 +273,7 @@ const parseChronology = (value: unknown, errors: string[]): ChronologyEntry[] =>
       quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
       status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
       ...(raw.proposedBy === 'model' ? { proposedBy: 'model' as const } : {}),
+      ...(raw.carriedFrom === 'earlier_paper' ? { carriedFrom: 'earlier_paper' as const } : {}),
     })
   })
   return entries

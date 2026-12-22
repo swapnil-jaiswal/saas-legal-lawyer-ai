@@ -19,14 +19,20 @@ const CARRIED = {
       age: '41', parentage: 'Son of Orlin', address: 'Lane 4, Zentapur' },
     { id: 'b', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '', roleChosen: false },
     { id: 'h', role: 'other_person', order: 3, name: 'Zentapur School', aliases: [], description: 'A hidden word.', hidden: true }],
-  facts: [{ id: 'f1', text: 'Mirel Tandakar sealed the shop.', source: 'advocate', status: 'confirmed', quote: null, createdAt: AT }],
+  facts: [{ id: 'f1', text: 'Mirel Tandakar sealed the shop.', source: 'advocate', status: 'proposed',
+    quote: null, createdAt: AT, carriedFrom: 'earlier_paper' }],
   impugnedOrder: { text: 'Zorvan Bhai shall leave.', date: '2031-01-05', authority: 'Tehsildar', reference: 'R-1' },
   bareFacts: 'The shop of ZORVAN QUILLFEATHER stands beside Zentapur School.',
 } as const
+const SOURCE_FACT = { id: 'f1', text: 'Mirel Tandakar sealed the shop.', source: 'advocate', status: 'confirmed',
+  quote: null, createdAt: AT } as const
 const DETAILS = { court: 'Invented High Court', bench: 'Bench Two', caseNumber: 'Writ C 17 of 2031',
   advocateName: 'Advocate Example', advocateEnrolment: 'E/17/2031' }
 const ROW = { id: 'c1', date: '2031-01-09', dateText: '9 January 2031', event: 'mirel tandakar came.', factIds: ['f1'],
   annexureId: 'x1', quote: null, status: 'confirmed' } as const
+// Decision (owner's coordinator, safer default): a carried fact and row arrive unconfirmed, marked from the earlier
+// paper, and the advocate confirms them again in the new paper.
+const CARRIED_ROW = { ...ROW, status: 'proposed', carriedFrom: 'earlier_paper', annexureId: null } as const
 
 /** One entry for every key of the NEVER list. Each holds the word NEVER, so a copy of any part shows. */
 const NEVER: Record<string, unknown> = {
@@ -59,7 +65,7 @@ const NEVER: Record<string, unknown> = {
 }
 const NEVER_DETAILS: Record<string, string> = { counselFor: 'NEVER', deponent: 'NEVER', place: 'NEVER', date: 'NEVER',
   applicationNumber: 'NEVER', earlierPetition: 'NEVER' }
-const CLEAN = { ...emptyMatter(), ...structuredClone(CARRIED), chronology: [structuredClone(ROW)],
+const CLEAN = { ...emptyMatter(), ...structuredClone(CARRIED), facts: [{ ...SOURCE_FACT }], chronology: [structuredClone(ROW)],
   caseDetails: { ...DETAILS } } as unknown as MatterBodyV1
 const SOURCE = { ...CLEAN, ...NEVER, caseDetails: { ...DETAILS, ...NEVER_DETAILS } } as unknown as MatterBodyV1
 const build = (source: MatterBodyV1, some: CarryPicks): MatterBodyV1 => buildPaperFromCase({ source, picks: some, roles: {} })
@@ -79,7 +85,7 @@ describe('carryOffers', () => {
   })
 
   it('counts no proposed entry, no blank text and no hidden word as a party', () => {
-    const thin = { ...emptyMatter(), parties: CLEAN.parties.slice(2), facts: [{ ...CLEAN.facts[0], status: 'proposed' }],
+    const thin = { ...emptyMatter(), parties: CLEAN.parties.slice(2), facts: [{ ...SOURCE_FACT, status: 'proposed' }],
       chronology: [{ ...ROW, status: 'proposed' }], bareFacts: ' \n', caseDetails: { court: ' ', advocateName: '' },
       impugnedOrder: { text: ' ', date: null, authority: '', reference: '' } } as unknown as MatterBodyV1
     expect(carryOffers(thin).filter((one) => one.available).map((one) => one.key)).toEqual(['hidden_words'])
@@ -97,7 +103,7 @@ describe('carryOffers', () => {
 describe('buildPaperFromCase', () => {
   it('brings every field of both lists and nothing else when everything is ticked', () => {
     expect(build(SOURCE, picks(true))).toEqual({ ...emptyMatter(), ...CARRIED, caseDetails: DETAILS,
-      chronology: [{ ...ROW, annexureId: null }] })
+      chronology: [CARRIED_ROW] })
   })
 
   it.each(Object.keys(NEVER))('never copies %s', (key) => {

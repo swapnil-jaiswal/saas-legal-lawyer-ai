@@ -10,6 +10,8 @@
 // 4. Ids of parties, facts and rows stay as they are: they are the draft's own, and the links between them hold.
 // 5. The builder never writes templateId, docTypeId, draftLanguage, draftNumerals or page settings: createDraft does,
 //    from the form, so the rule of the new type wins.
+// 6. Confirmed facts and rows of dates are offered, and they arrive unconfirmed (status 'proposed'), marked
+//    carriedFrom 'earlier_paper'. The advocate confirms them again in the new paper; the source is not changed.
 import type { MatterBodyV1, PartyRole } from './matter'
 
 /** Ticked at the start when the source holds something for them. */
