@@ -308,9 +308,9 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
       lastField.current = field
       undoOf.current.delete(field)
       // Text that did not arrive as the advocate's own letters by sound: a paste, a drop, a correction the keyboard
-      // made for itself, dictation. None of it is read as a word, and all of it becomes part of what stood in the
-      // field, so the words typed after it are not read against the text before them either.
-      if (/paste|drop|yank|dictation|replacement/.test(inputType)) {
+      // made for itself, dictation, an undo or redo. None of it is read as a word, and all of it becomes part of what
+      // stood in the field, so the words typed after it are not read against the text before them either.
+      if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
         baseOf.current.set(field, field.value)
         return
       }
