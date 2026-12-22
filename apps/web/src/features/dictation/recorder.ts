@@ -519,6 +519,9 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       const started = next.recorder.start() as unknown;
       if (started !== null && typeof started === 'object' && typeof (started as PromiseLike<unknown>).then === 'function') {
         Promise.resolve(started).catch(() => {
+          // The never-started session is dropped before the refusal stops the recorder, so it is never finalized
+          // as a phantom failed gap for sound that was never recorded (rv-s4041 LOW).
+          if (active === next) active = null;
           if (stopping === null) refuseNextPiece();
         });
       }

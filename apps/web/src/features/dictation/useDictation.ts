@@ -420,9 +420,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         relaySecondsRef.current = Math.max(0, Math.floor(result.secondsLeftToday));
         updateSeconds(result.secondsLeftToday, true);
         publishSegments();
-        if (result.secondsLeftToday <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+        if (
+          result.secondsLeftToday <= 0 &&
+          (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing')
+        ) {
           // The day is used up: stop at once. Pieces still on their way are kept as failed parts with their sound
-          // (time used up), never silently discarded, so each can be left out on its own.
+          // (time used up), never silently discarded, so each can be left out on its own. A tail piece answered
+          // while the phase is already 'finishing' pauses the day just the same (rv-s4041 MEDIUM).
           forcedPausedRef.current = true;
           stopQueuedSends(segment, 'paused');
           publishSegments();
