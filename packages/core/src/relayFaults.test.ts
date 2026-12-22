@@ -92,7 +92,10 @@ describe('relayFault', () => {
       expect(fault.counted, route).toBe('unknown')
       expect(fault.retryable, route).toBe(true)
       expect(translate('en', fault.keys.happened), route).toContain('The service was busy')
-      expect(translate('en', fault.keys.happened), route).toContain('cannot tell whether this used one of your notices')
+      // Decision (bug 29): what happened says only that the call did not finish. Arzi has no "notice" unit, and the
+      // counted line below says "cannot tell" in the route's own unit.
+      expect(translate('en', fault.keys.happened), route).toBe('The service was busy and did not finish this call.')
+      for (const lang of UI_LANGS) expect(translate(lang, fault.keys.happened), `${route} ${lang}`).not.toMatch(/notice/i)
       expect(translate('en', fault.keys.now), route).toContain('in a minute')
       expect(translate('hi', fault.keys.happened), route).toMatch(DEVANAGARI)
       expect(translate('hi', fault.keys.happened), route).toContain('सेवा व्यस्त थी')

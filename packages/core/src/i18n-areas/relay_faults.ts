@@ -14,8 +14,11 @@ export const relayFaultWords: UiCatalogue = {
     hi: 'कुछ मिनट बाद "फिर कोशिश करें" दबाएँ।',
   },
   'relay_fault.shared.busy_uncertain.happened': {
-    en: 'The service was busy, so Arzi cannot tell whether this used one of your notices.',
-    hi: 'सेवा व्यस्त थी, इसलिए Arzi नहीं बता सकता कि इससे आपकी सूचनाओं में से एक गई या नहीं।',
+    // Decision (bug 29): what happened says only that the call did not finish; the counted line below says
+    // "cannot tell" in the route's own unit, and Arzi has no "notice" unit.
+    en: 'The service was busy and did not finish this call.',
+    // translator: check
+    hi: 'सेवा व्यस्त थी और उसने यह कॉल पूरी नहीं की।',
   },
   'relay_fault.shared.busy_uncertain.now': {
     en: 'Try again in a minute.',
