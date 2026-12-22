@@ -1,9 +1,9 @@
 // P1-6 and P2-6 WIRING. The it.fails cases wait for their pieces, which take each `.fails` away. The plain cases hold
 // today and prove that nothing changes with the switch off (docs/REFERENCE_PAPERS.md).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { emptyMatter } from '@arzi/core/matterOps'
-import type { Fact, Party } from '@arzi/core/matter'
+import type { Fact, Party, SectionDraft } from '@arzi/core/matter'
 import { AT, paper } from '@arzi/core/referencePapers/testPapers'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { DEVICE, NOW, fakeStore, record } from './appFakes'
@@ -126,5 +126,156 @@ describe('P2-6: the block at the draft button', () => {
     await takeBackTyped()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(WAITS)).toBeInTheDocument()
+  })
+})
+
+// P2-6 repair: the gate at each way into drafting, the block notice, the focus after "Show the papers", and the words
+// typed for a page while its switch is off.
+describe('P2-6 repair: the gate, the notice, the focus and the typed words', () => {
+  const parties: Party[] = [party]
+  const grounds: SectionDraft = { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'p1', text: 'Old ground.', factIds: [], basis: 'records' }] }] }
+  let calls: string[] = []
+  const recordCalls = (async (u: RequestInfo | URL) => { calls.push(String(u)); return new Response('{}', { status: 500 }) }) as typeof fetch
+  const mountCase = (papers: unknown[] | undefined, on: boolean, extra: Record<string, unknown> = {}) => {
+    const body = { ...emptyMatter(), parties, facts: [fact], ...(papers === undefined ? {} : { referencePapers: papers }), ...extra }
+    const { store } = fakeStore([record({ id: 'd1' }, body)])
+    const ui = (lawyer: boolean) => <MatterWorkspace draftId="d1" store={store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
+      relayBaseUrl="https://relay.example.com" getIdToken={token} accountKey="sub-0001" fetchImpl={recordCalls} now={now} newId={newId}
+      onRelayCall={nothing} onClose={nothing} referencePapers={lawyer} />
+    const r = render(ui(on))
+    return { flip: (v: boolean) => act(async () => { r.rerender(ui(v)) }) }
+  }
+  const pause = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+  const press = async (e: Element) => { await act(async () => { fireEvent.click(e); await new Promise((r) => setTimeout(r, 30)) }) }
+  const btn = (name: string | RegExp) => screen.getByRole('button', { name })
+  const tab = (name: string) => press(screen.getByRole('tab', { name }))
+  const region = (n: string) => within(screen.getByRole('region', { name: n }))
+  const previewShown = () => screen.queryByRole('region', { name: 'What will be sent' }) !== null
+  const pageInput = () => document.querySelector('#reference-papers input[type=file][multiple]') as HTMLInputElement
+  const dirtyThenRedraft = async () => {
+    await press(btn('Edit sections'))
+    await press(region('Grounds').getByRole('button', { name: 'Edit' }))
+    fireEvent.change(region('Grounds').getByRole('textbox', { name: 'Paragraph text' }), { target: { value: 'My words.' } })
+    fireEvent.change(region('Grounds').getByLabelText('Tell Arzi what to change'), { target: { value: 'Shorter' } })
+    await press(region('Grounds').getByRole('button', { name: 'Redraft' }))
+  }
+  beforeEach(() => { calls = []; window.localStorage.clear(); vi.stubEnv('VITE_REFERENCE_PAPERS', 'on') })
+
+  it('Confirm and send waits while a page is still being read', async () => {
+    mountCase([typed], true); await pause(); await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    expect(previewShown()).toBe(true)
+    await tab('Brief')
+    const file = new File(['x'], 'slow.txt', { type: 'text/plain' })
+    Object.defineProperty(file, 'arrayBuffer', { value: () => new Promise(() => undefined) })
+    await act(async () => { fireEvent.change(pageInput(), { target: { files: [file] } }) })
+    await tab('Draft')
+    const before = calls.length
+    await press(btn('Confirm and send'))
+    expect(screen.getByText(WAITS)).toBeInTheDocument()
+    expect(calls.length).toBe(before)
+    expect(previewShown()).toBe(true)
+  })
+
+  it('turning the switch on with the preview open makes Confirm and send wait', async () => {
+    const { flip } = mountCase([unread], false); await pause(); await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await flip(true)
+    await press(btn('Confirm and send'))
+    expect(screen.getByText(WAITS)).toBeInTheDocument()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('turning the switch on while an unsaved question is open makes the queued draft wait', async () => {
+    const { flip } = mountCase([unread], false, { sections: { grounds } }); await pause(); await tab('Draft')
+    await dirtyThenRedraft()
+    expect(btn('Discard changes')).toBeTruthy()
+    await flip(true)
+    await press(btn('Discard changes'))
+    expect(screen.getByText(WAITS)).toBeInTheDocument()
+    expect(previewShown()).toBe(false)
+  })
+
+  it('turning the switch on while an unsaved question is open makes the queued send wait', async () => {
+    const { flip } = mountCase([unread], false, { sections: { grounds } }); await pause(); await tab('Draft')
+    await press(btn('Edit sections'))
+    fireEvent.change(region('Grounds').getByLabelText('Tell Arzi what to change'), { target: { value: 'Shorter' } })
+    await press(region('Grounds').getByRole('button', { name: 'Redraft' }))
+    await press(region('Grounds').getByRole('button', { name: 'Edit' }))
+    fireEvent.change(region('Grounds').getByRole('textbox', { name: 'Paragraph text' }), { target: { value: 'My words.' } })
+    await press(btn('Confirm and send'))
+    await flip(true)
+    await press(btn('Discard changes'))
+    expect(screen.getByText(WAITS)).toBeInTheDocument()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('Try again after an extraction is not held by a blocked Draft press', async () => {
+    mountCase([unread], true, { bareFacts: 'The plot was sold in March.' }); await pause()
+    await press(btn('Check what will be sent'))
+    await press(btn('Confirm and send'))
+    expect(btn('Try again')).toBeTruthy()
+    await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    expect(screen.getByText(WAITS)).toBeInTheDocument()
+    await press(btn('Try again'))
+    // the failed call was the extraction: its preview sheet must open again
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeNull()
+  })
+
+  it('the block notice does not come back when the switch goes off and on', async () => {
+    const { flip } = mountCase([unread], true); await pause(); await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await flip(false)
+    expect(screen.queryByText(WAITS)).toBeNull()
+    await flip(true)
+    expect(screen.queryByText(WAITS)).toBeNull()
+  })
+
+  it('the block notice does not come back when a new file is read after the papers were resolved', async () => {
+    mountCase([unread], true); await pause(); await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await tab('Brief')
+    await press(btn(/Page 1.*not needed|not needed/i))
+    expect(screen.queryByText(WAITS)).toBeNull()
+    const file = new File(['x'], 'slow.txt', { type: 'text/plain' })
+    Object.defineProperty(file, 'arrayBuffer', { value: () => new Promise(() => undefined) })
+    await act(async () => { fireEvent.change(pageInput(), { target: { files: [file] } }) })
+    expect(screen.queryByText(WAITS)).toBeNull()
+  })
+
+  it('Show the papers moves focus to the papers', async () => {
+    mountCase([unread], true); await pause(); await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(btn('Show the papers'))
+    expect(document.querySelector('#reference-papers')!.contains(document.activeElement)).toBe(true)
+  })
+
+  it('Show the papers moves focus to the papers when Brief is already open', async () => {
+    mountCase([unread], true); await pause(); await tab('Draft')
+    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await tab('Brief')
+    await press(btn('Show the papers'))
+    expect(document.querySelector('#reference-papers')!.contains(document.activeElement)).toBe(true)
+  })
+
+  it('typed words survive the switch going off and on', async () => {
+    const { flip } = mountCase([unread], true); await pause()
+    const box = () => document.querySelector('#reference-papers textarea') as HTMLTextAreaElement | null
+    fireEvent.change(box()!, { target: { value: 'Half typed page.' } })
+    await flip(false); await flip(true)
+    expect(box()!.value).toBe('Half typed page.')
+  })
+
+  it('switch off: hidden words do not hold a stage change', async () => {
+    const { flip } = mountCase([unread], true); await pause()
+    fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
+    await flip(false)
+    await tab('Draft')
+    // the words wait in the panel: no question asks about them, so the stage changes at once
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
   })
 })

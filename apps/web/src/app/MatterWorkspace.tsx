@@ -172,7 +172,7 @@ import { StageStepper } from './workspace/StageStepper';
 import './workspace/draftHeader.css';
 import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
-import type { UnsavedGuardHandle } from './unsavedEdits';
+import type { UnsavedEdits, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
 import { EntrySteps } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
@@ -2134,17 +2134,44 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     enabled: papersOn, stored: matter.referencePapers, loaded: papers.loaded, reading: papers.reading.length,
   }), [papersOn, matter.referencePapers, papers.loaded, papers.reading.length]);
   const [papersNoticeOn, setPapersNoticeOn] = useState(false);
+  // The notice is over once no reason is left (every page resolved, or the switch off). Only a new blocked press shows it again.
+  useEffect(() => {
+    if (papersBlocks.length === 0) setPapersNoticeOn(false);
+  }, [papersBlocks.length]);
+  // Show the papers: the papers' heading takes the focus once Brief is shown, also when Brief was already open.
+  const [papersFocus, setPapersFocus] = useState(0);
+  useEffect(() => {
+    if (papersFocus === 0 || stage !== 'brief') return;
+    const heading = globalThis.document.querySelector('#reference-papers .papers-panel__heading');
+    if (!(heading instanceof HTMLElement)) return;
+    heading.tabIndex = -1;
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus();
+    setPapersFocus(0);
+  }, [papersFocus, stage]);
+  // While the switch is off the coverage panel is kept with its words, but no paper is read to save them to. Its words
+  // are not reported to the guard then, so no question asks about them; they wait in the panel until the switch is on.
+  const papersEdits = useMemo<UnsavedEdits>(() => (papersOn ? edits : {
+    report: (id, entry) => { if (!id.startsWith('reference_paper:')) edits.report(id, entry); },
+    pending: () => edits.pending().filter((id) => !id.startsWith('reference_paper:')),
+  }), [edits, papersOn]);
+  useEffect(() => {
+    if (papersOn) return;
+    for (const id of edits.pending()) {
+      if (id.startsWith('reference_paper:')) edits.report(id, null);
+    }
+  }, [edits, papersOn]);
   // The kind of the last press that could fail: a Try again after a failed section draft waits, one after an extraction does not.
   const lastDraftPress = useRef<'section' | 'extract'>('extract');
   const [queuedDraft, setQueuedDraft] = useState<{ sectionId: ModelSectionId; instruction: string | null } | null>(null);
   // True while the preview on screen was made again because words were saved at Confirm and send (below).
   const [previewRemade, setPreviewRemade] = useState(false);
   const startDraft = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
-    lastDraftPress.current = 'section';
     if (papersBlocks.length > 0) {
       setPapersNoticeOn(true);
       return;
     }
+    lastDraftPress.current = 'section';
     let asked = false;
     const taken = guard(() => {
       if (asked) setQueuedDraft({ sectionId, instruction });
@@ -2293,7 +2320,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [edit, matter, newId]);
 
   const runExtraction = useCallback((): void => {
-    lastDraftPress.current = 'extract';
+    // A press refused because a call is running leaves the Try again choice as it was.
+    if (drafting.busy === null && !drafting.extracting) lastDraftPress.current = 'extract';
     void drafting.extract();
   }, [drafting]);
 
@@ -2923,7 +2951,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   );
 
   return (
-    <UnsavedEditsContext.Provider value={edits}>
+    <UnsavedEditsContext.Provider value={papersEdits}>
     <BoxDictationProvider
       status={p.dictation}
       draftKey={draftId}
@@ -3002,7 +3030,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {papersBlocks.map((block, index) => (
             <p key={index} style={{ margin: '4px 0 0' }}>{blockLine(uiLang, block)}</p>
           ))}
-          <button type="button" onClick={() => { goStage('brief'); }}>{t('reference_papers.block_show')}</button>
+          <button type="button" onClick={() => { goStage('brief'); setPapersFocus((n) => n + 1); }}>{t('reference_papers.block_show')}</button>
         </div>
       ) : null}
       <p role="status" aria-label={t('workspace.last_request_label')} style={statusShown === null ? statusEmptyStyle : statusStyle}>
