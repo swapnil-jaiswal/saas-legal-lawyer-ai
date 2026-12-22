@@ -821,7 +821,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure,
         // a timeout (OP H1), a busy answer, or a 200 whose body broke or stalled (PR 48 a) keeps the same id so
         // the relay can answer a repeat without charging twice. Busy (piece_pending) means a live claim may
-        // exist for this very id: a new id could be charged again.
+        // exist for this very id: a new id could be charged again. service_failed (the relay's upstream_error)
+        // means the speech call failed and the relay settled the piece with no text, so it is sent as a new
+        // piece: no transcribed words exist to charge again, and the Retry button already says it uses seconds.
         if (
           previousError !== 'offline' &&
           previousError !== 'timed_out' &&
