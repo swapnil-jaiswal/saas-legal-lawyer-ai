@@ -5,7 +5,7 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, findUnmasked, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, findUnmasked, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
@@ -719,46 +719,122 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
-/** The request map before the added entries: the map withRequestHiddenBase builds. */
-
 /**
  * The request map with the added entries beside the entries of withRequestHiddenBase: Devanagari names after Hindi
- * titles, names after a court, authority or role word, and long numbers. Each pass returns a new map; the same map
- * masks the body and unmasks the reply, so a saved draft restores exactly.
+ * titles and long numbers. Each pass returns a new map; the same map masks the body and unmasks the reply, so a saved
+ * draft restores exactly.
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
   const base = withRequestHiddenBase(map, definition, matter, request);
-  const full = withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts);
-  return withAddedEntriesTheCheckAccepts(base, full, request);
+  return withAddedEntries(base, texts, request);
 };
 
+/** The base map with the added passes, kept to the added entries that keep both conditions of withAddedEntriesKept. */
+const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unknown): MaskMap =>
+  withAddedEntriesKept(base, withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts), texts, subject);
+
 /** True when the final check of the outgoing body would find a name still readable with this map. */
-const checkRefuses = (request: unknown, map: MaskMap): boolean => {
-  const json = JSON.stringify(maskDeep(request, map));
+const checkRefuses = (subject: unknown, map: MaskMap): boolean => {
+  const json = JSON.stringify(maskDeep(subject, map));
   return typeof json === 'string' && findUnmasked(json, map).length > 0;
 };
 
 const entryKey = (entry: MaskEntry): string => `${entry.original}\u0000${entry.token}`;
+const TOKEN_IN_TEXT = /\[\[[A-Z]+_\d+\]\]/gu;
 
 /**
- * The map with the added entries the final check accepts. When the check passes with every added entry, or already
- * refuses with the base map, the full map is kept. Otherwise the added entries are tried in groups, halving a group
- * the check refuses, and an entry is kept only when the check still passes with it.
+ * The stretches of a text that a map hides, as [start, end) pairs: the masked text is read as the text's own runs
+ * between tokens, each found in order in the text, and every stretch between two runs is hidden.
  */
-const withAddedEntriesTheCheckAccepts = (base: MaskMap, full: MaskMap, request: unknown): MaskMap => {
-  if (!checkRefuses(request, full) || checkRefuses(request, base)) return full;
+const hiddenStretches = (text: string, map: MaskMap): (readonly [number, number])[] => {
+  const masked = mask(text, map);
+  if (masked === text) return [];
+  const runs = masked.split(TOKEN_IN_TEXT);
+  const stretches: (readonly [number, number])[] = [];
+  let from = 0;
+  runs.forEach((run, index) => {
+    const at = run === '' ? from : text.indexOf(run, from);
+    const start = at < 0 ? from : at;
+    if (index > 0 && start > from) stretches.push([from, start]);
+    from = at < 0 ? from : start + run.length;
+  });
+  if (runs.length > 1 && from < text.length && runs[runs.length - 1] === '') stretches.push([from, text.length]);
+  return stretches;
+};
+
+/** The places (not spaces) inside the given stretches of a text. */
+const placesIn = (text: string, stretches: readonly (readonly [number, number])[]): Set<number> => {
+  const places = new Set<number>();
+  for (const [start, end] of stretches) for (let i = start; i < end; i += 1) if (!/\s/u.test(text.charAt(i))) places.add(i);
+  return places;
+};
+
+/** By text, the stretches the base map hides in which the given map leaves a place readable. */
+const placesLeftReadable = (texts: readonly string[], base: MaskMap, map: MaskMap): Map<number, (readonly [number, number])[]> => {
+  const out = new Map<number, (readonly [number, number])[]>();
+  texts.forEach((text, index) => {
+    const before = hiddenStretches(text, base);
+    if (before.length === 0) return;
+    const after = placesIn(text, hiddenStretches(text, map));
+    const open = before.filter((stretch) => [...placesIn(text, [stretch])].some((place) => !after.has(place)));
+    if (open.length > 0) out.set(index, open);
+  });
+  return out;
+};
+
+/** The added entries whose own spelling stands in a text over one of the given stretches. */
+const entriesOver = (added: readonly MaskEntry[], texts: readonly string[],
+  stretches: Map<number, (readonly [number, number])[]>): Set<string> => {
+  const found = new Set<string>();
+  for (const [index, list] of stretches) {
+    const text = texts[index] ?? '';
+    for (const entry of added) {
+      if (entry.original === '' || found.has(entryKey(entry))) continue;
+      for (let at = text.indexOf(entry.original); at !== -1; at = text.indexOf(entry.original, at + 1)) {
+        const end = at + entry.original.length;
+        if (list.some(([start, stop]) => at < stop && end > start)) {
+          found.add(entryKey(entry));
+          break;
+        }
+      }
+    }
+  }
+  return found;
+};
+
+/**
+ * The full map kept to the added entries that keep two conditions: every place of the texts that the base map hides
+ * is still hidden, and the final check refuses nothing it does not refuse with the base map. Added entries over a
+ * place left readable are dropped (all of them when none is found there); then, when the check refuses with the
+ * added entries and not without them, they are tried in groups, halving a group the check refuses. When nothing has
+ * to be dropped this costs one reading of the places and one check.
+ */
+export const withAddedEntriesKept = (base: MaskMap, full: MaskMap, texts: readonly string[], subject: unknown): MaskMap => {
   const baseKeys = new Set(base.entries.map(entryKey));
   const added = full.entries.filter((entry) => !baseKeys.has(entryKey(entry)));
+  if (added.length === 0) return full;
+  const mapOf = (keys: ReadonlySet<string>): MaskMap =>
+    ({ ...full, entries: full.entries.filter((entry) => baseKeys.has(entryKey(entry)) || keys.has(entryKey(entry))) });
+
+  let keys = new Set(added.map(entryKey));
+  for (let round = 0; round < 4 && keys.size > 0; round += 1) {
+    const left = placesLeftReadable(texts, base, mapOf(keys));
+    if (left.size === 0) break;
+    const over = entriesOver(added.filter((entry) => keys.has(entryKey(entry))), texts, left);
+    keys = over.size === 0 || round === 3 ? new Set() : new Set([...keys].filter((key) => !over.has(key)));
+  }
+  if (keys.size > 0 && placesLeftReadable(texts, base, mapOf(keys)).size > 0) keys = new Set();
+
+  const candidates = added.filter((entry) => keys.has(entryKey(entry)));
+  if (candidates.length === 0) return mapOf(new Set());
+  if (!checkRefuses(subject, mapOf(keys)) || checkRefuses(subject, base)) return mapOf(keys);
   const kept = new Set<string>();
-  const mapWith = (extra: readonly MaskEntry[]): MaskMap => {
-    const keys = new Set([...kept, ...extra.map(entryKey)]);
-    return { ...full, entries: full.entries.filter((entry) => baseKeys.has(entryKey(entry)) || keys.has(entryKey(entry))) };
-  };
   const tryGroup = (group: readonly MaskEntry[]): void => {
     if (group.length === 0) return;
-    if (!checkRefuses(request, mapWith(group))) {
+    const trial = new Set([...kept, ...group.map(entryKey)]);
+    if (!checkRefuses(subject, mapOf(trial)) && placesLeftReadable(texts, base, mapOf(trial)).size === 0) {
       for (const entry of group) kept.add(entryKey(entry));
       return;
     }
@@ -767,20 +843,19 @@ const withAddedEntriesTheCheckAccepts = (base: MaskMap, full: MaskMap, request: 
     tryGroup(group.slice(0, half));
     tryGroup(group.slice(half));
   };
-  tryGroup(added);
-  return mapWith([]);
+  tryGroup(candidates);
+  return mapOf(kept);
 };
 
 /**
  * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known
  * it is walked directly (withRequestHidden), so every field sent is covered; otherwise the toPromptMatter view is read.
+ * Both ways keep the added entries by the same rule, so a preview and a send of one request use one map.
  */
 export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  instruction: string | null = null, request?: unknown): MaskMap =>
-  request !== undefined
-    ? withRequestHidden(map, definition, matter, request)
-    : (() => {
-      const texts = outgoingFreeTexts(definition, matter, instruction);
-      const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
-      return withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts);
-    })();
+  instruction: string | null = null, request?: unknown): MaskMap => {
+  if (request !== undefined) return withRequestHidden(map, definition, matter, request);
+  const texts = outgoingFreeTexts(definition, matter, instruction);
+  const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+  return withAddedEntries(base, texts, texts);
+};
