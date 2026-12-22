@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { ERROR_STATUS } from './api'
 import {
-  ADMIN_CAPS_PATHS, LIMIT_KINDS, RESET_COUNTERS, isPlanPart, parseActResponse,
+  ADMIN_CAPS_PATHS, LIMIT_KINDS, RESET_COUNTERS, isPeriodViewOrNull, isPlanPart, parseActResponse,
   parseAllowanceView, parseCloseRequest, parseLimitReached, parseLimitStop, parseMoreRequest, parseMoreRequestResponse,
   parseMoreRequestsResponse, parsePeriodHistoryRequest, parsePeriodHistoryResponse, parsePeriodView, parsePlanChange,
   parsePlanPartAnswer, parseReadingStopped, parseRenewRequest, parseResetCounterRequest, parseSetPlanRequest,
   parseAdminSpendResponse,
 } from './limits'
+import type { Parsed } from './limits'
 import { PERIOD_DEFAULTS } from './period'
 
 const EMAIL = 'advocate@example.com'
@@ -20,9 +21,12 @@ const VIEW = {
   n: 1, startMs: AT, endsMs: AT + 30 * 86_400_000, enforced: false, plan: PLAN, spentMicroUsd: 1_500_000,
   settledMicroUsd: 1_000_000, calls: 4, drafts: 2, usedDays: 1, endedMs: null, endedBy: null,
 }
-const parseViewOrNull = (v: unknown) => (v === null ? null : parsePeriodView(v) ?? undefined)
-const parsePlanPartAnswerForAct = (v: unknown) => parsePlanPartAnswer(v) ?? undefined
-const parseStateOrUndefined = (v: unknown) => (v === null || v === 'open' || v === 'done' ? v : undefined)
+const parsed = <T>(value: T | null): Parsed<T> => (value === null ? { ok: false } : { ok: true, value })
+const parseViewOrNull = (v: unknown): Parsed<ReturnType<typeof parsePeriodView>> =>
+  (v === null ? { ok: true, value: null } : parsed(parsePeriodView(v)))
+const parsePlanPartAnswerForAct = (v: unknown) => parsed(parsePlanPartAnswer(v))
+const parseState = (v: unknown): Parsed<'open' | 'done' | null> =>
+  (v === null || v === 'open' || v === 'done' ? { ok: true, value: v } : { ok: false })
 
 describe('limit kinds and codes', () => {
   it('has the seven kinds of PLAN3 and limit_reached answers 429', () => {
@@ -203,7 +207,7 @@ describe('period views, history, allowance, act answers', () => {
   it('act answers', () => {
     expect(parseActResponse({ result: 'applied', before: null, after: VIEW }, parseViewOrNull)).not.toBeNull()
     expect(parseActResponse({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } }, parsePlanPartAnswerForAct)).not.toBeNull()
-    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done' }, parseStateOrUndefined)).not.toBeNull()
+    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done' }, parseState)).not.toBeNull()
     // Decision (docs/RELEASES.md, Answer parsers): extra keys on the envelope and the inner answer are ignored, and
     // parseActResponse rebuilds the inner value through its parser, dropping them.
     expect(parseActResponse(
@@ -211,8 +215,27 @@ describe('period views, history, allowance, act answers', () => {
     )).toEqual({ result: 'applied', before: null, after: VIEW })
     expect(parseActResponse({ result: 'repeat', before: { extra: 1 }, after: { draftsPerDay: 0, extra: 1 } }, parsePlanPartAnswerForAct))
       .toEqual({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } })
-    expect(parseActResponse({ result: 'later', before: 'open', after: 'done' }, parseStateOrUndefined)).toBeNull()
-    expect(parseActResponse({ result: 'applied', before: 'open', after: 'gone' }, parseStateOrUndefined)).toBeNull()
+    expect(parseActResponse({ result: 'later', before: 'open', after: 'done' }, parseState)).toBeNull()
+    expect(parseActResponse({ result: 'applied', before: 'open', after: 'gone' }, parseState)).toBeNull()
+  })
+  it('the inner parser must return a tagged result', () => {
+    // A boolean type guard or a T | null parser does not fit the tagged inner contract.
+    // @ts-expect-error a type guard returns a boolean, not Parsed<T>
+    parseActResponse({ result: 'applied', before: 'open', after: VIEW }, isPeriodViewOrNull)
+    // @ts-expect-error a T | null parser returns null on damage, not Parsed<T>
+    parseActResponse({ result: 'applied', before: {}, after: {} }, parsePlanPartAnswer)
+    // A guard passed at runtime (through a cast) is refused, never read as a valid false value.
+    const guard = isPeriodViewOrNull as unknown as (v: unknown) => Parsed<unknown>
+    expect(parseActResponse({ result: 'applied', before: 'open', after: VIEW }, guard)).toBeNull()
+    // Decision (this piece): a T | null parser passed by mistake is refused, never a throw.
+    const nullParser = parsePlanPartAnswer as unknown as (v: unknown) => Parsed<unknown>
+    expect(parseActResponse({ result: 'applied', before: null, after: {} }, nullParser)).toBeNull()
+    // null is refused where the type does not allow it.
+    expect(parseActResponse({ result: 'applied', before: null, after: {} }, parsePlanPartAnswerForAct)).toBeNull()
+    expect(parseActResponse({ result: 'applied', before: {}, after: null }, parsePlanPartAnswerForAct)).toBeNull()
+    const parseCount = (v: unknown): Parsed<number> =>
+      (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? { ok: true, value: v } : { ok: false })
+    expect(parseActResponse({ result: 'applied', before: 0, after: null }, parseCount)).toBeNull()
   })
   it('the default plan reads as a plan part', () => {
     const { rule: _rule, ...plan } = PERIOD_DEFAULTS

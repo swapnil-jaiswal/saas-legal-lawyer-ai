@@ -340,15 +340,20 @@ export function parseAllowanceView(raw: unknown): AllowanceView | null {
   return { period, leftMicroUsd: raw.leftMicroUsd, stops, pct: raw.pct }
 }
 
-/** An admin act answer whose before/after each pass `inner`. `inner` returns undefined for a damaged value; a null
- *  return is a valid inner value where T allows it. The parsed values replace raw.before/raw.after, so unknown keys
- *  (and an own __proto__ key) never reach page state. */
-export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => T | undefined): AdminActResponse<T> | null {
+/** The result of an inner answer parser: a tagged value, or a refusal of damaged input. A plain boolean guard or a
+ *  T | null parser does not fit, so false or null can never pass as a valid before/after value. */
+export type Parsed<T> = { ok: true; value: T } | { ok: false }
+
+/** An admin act answer whose before/after each pass `inner`. `inner` returns { ok: false } for a damaged value; a
+ *  null value is valid only when T allows it and is returned as { ok: true, value: null }. The parsed values replace
+ *  raw.before/raw.after, so unknown keys (and an own __proto__ key) never reach page state. Damage (including an
+ *  inner that returns something other than a tagged result) is null, never a throw. */
+export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => Parsed<T>): AdminActResponse<T> | null {
   if (!isObj(raw) || (raw.result !== 'applied' && raw.result !== 'repeat')) return null
-  const before = inner(raw.before)
-  const after = inner(raw.after)
-  if (before === undefined || after === undefined) return null
-  return { result: raw.result, before, after }
+  const before = inner(raw.before) as unknown
+  const after = inner(raw.after) as unknown
+  if (!isObj(before) || before.ok !== true || !isObj(after) || after.ok !== true) return null
+  return { result: raw.result, before: before.value as T, after: after.value as T }
 }
 export const isPeriodViewOrNull = (v: unknown): v is PeriodView | null => v === null || parsePeriodView(v) !== null
 export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPartAnswer(v) !== null
