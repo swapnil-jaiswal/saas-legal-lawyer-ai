@@ -64,21 +64,35 @@ const turnOf = (page: PDFPage): 0 | 90 | 180 | 270 => {
   return 0
 }
 
-/** The part of the page a reader sees: its crop box, or the whole page when there is none. */
-const visibleBox = (page: PDFPage): { x: number; y: number; width: number; height: number } => {
-  let box: { x: number; y: number; width: number; height: number }
+type PageBox = { x: number; y: number; width: number; height: number }
+
+/** A box as two corners: x and y are the lower left corner and width and height are never negative. */
+const cornersOf = (box: PageBox): PageBox => ({
+  x: box.width >= 0 ? box.x : box.x + box.width,
+  y: box.height >= 0 ? box.y : box.y + box.height,
+  width: Math.abs(box.width),
+  height: Math.abs(box.height),
+})
+
+/**
+ * The part of the page a reader sees: its crop box where that lies on the media box, or the whole media box when
+ * there is no crop box or the two do not meet at all. A crop box that reaches past the media box is clipped, because
+ * a reader shows only what lies on the page and a label or a number must never be drawn in the hidden part.
+ */
+const visibleBox = (page: PDFPage): PageBox => {
+  const media = cornersOf(page.getMediaBox())
+  let crop: PageBox
   try {
-    box = page.getCropBox()
+    crop = cornersOf(page.getCropBox())
   } catch {
-    box = page.getMediaBox()
+    return media
   }
-  // A box is two corners. A file that gives them the other way round still describes the same visible part.
-  return {
-    x: box.width >= 0 ? box.x : box.x + box.width,
-    y: box.height >= 0 ? box.y : box.y + box.height,
-    width: Math.abs(box.width),
-    height: Math.abs(box.height),
-  }
+  const left = Math.max(crop.x, media.x)
+  const right = Math.min(crop.x + crop.width, media.x + media.width)
+  const bottom = Math.max(crop.y, media.y)
+  const top = Math.min(crop.y + crop.height, media.y + media.height)
+  if (right <= left || top <= bottom) return media
+  return { x: left, y: bottom, width: right - left, height: top - bottom }
 }
 
 /** The page as the reader sees it, after the page's own turn. */
@@ -91,8 +105,8 @@ const seenSize = (page: PDFPage): { width: number; height: number } => {
 /**
  * Draws one line so it reads upright on the page as the reader sees it. u is the left end of the line and v its
  * baseline, both measured from the foot and the left edge of the page as it is seen. On a turned page the line is
- * turned with the page, so the number and the label are never printed sideways. The seen page is the crop box, so
- * the line is placed from the crop box's own corner and never in the hidden part of the page.
+ * turned with the page, so the number and the label are never printed sideways. The seen page is the crop box
+ * clipped to the media box, so the line is placed from that box's own corner and never outside the page.
  */
 const drawLine = (pdfLib: PdfLib, page: PDFPage, font: PDFFont, text: string, size: number, u: number,
   v: number): void => {

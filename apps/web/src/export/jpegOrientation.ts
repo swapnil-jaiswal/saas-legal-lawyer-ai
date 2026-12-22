@@ -7,41 +7,45 @@ export type JpegOrientation = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
 const UPRIGHT: JpegOrientation = 1
 
-const asOrientation = (value: number): JpegOrientation =>
-  value >= 1 && value <= 8 ? (value as JpegOrientation) : UPRIGHT
+const asOrientation = (value: number): JpegOrientation | null =>
+  value >= 1 && value <= 8 ? (value as JpegOrientation) : null
 
 const ORIENTATION_TAG = 0x0112
 const TIFF_SHORT = 3
 
-/** The orientation in a TIFF block that runs from start to end of the given bytes. */
-const orientationInTiff = (bytes: Uint8Array, start: number, end: number): JpegOrientation => {
-  if (end - start < 8) return UPRIGHT
+/**
+ * The orientation in a TIFF block that runs from start to end of the given bytes, or null when the block holds no
+ * readable orientation. Null lets the caller look at a later Exif block: the first readable mark wins.
+ */
+const orientationInTiff = (bytes: Uint8Array, start: number, end: number): JpegOrientation | null => {
+  if (end - start < 8) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset + start, end - start)
   const first = view.getUint8(0)
   const second = view.getUint8(1)
   let little: boolean
   if (first === 0x49 && second === 0x49) little = true
   else if (first === 0x4d && second === 0x4d) little = false
-  else return UPRIGHT
-  if (view.getUint16(2, little) !== 42) return UPRIGHT
+  else return null
+  if (view.getUint16(2, little) !== 42) return null
   const ifd = view.getUint32(4, little)
-  if (ifd + 2 > view.byteLength) return UPRIGHT
+  if (ifd + 2 > view.byteLength) return null
   const count = view.getUint16(ifd, little)
   for (let index = 0; index < count; index += 1) {
     const at = ifd + 2 + index * 12
-    if (at + 12 > view.byteLength) return UPRIGHT
+    if (at + 12 > view.byteLength) return null
     if (view.getUint16(at, little) !== ORIENTATION_TAG) continue
     const type = view.getUint16(at + 2, little)
     const values = view.getUint32(at + 4, little)
-    if (type !== TIFF_SHORT || values < 1) return UPRIGHT
+    if (type !== TIFF_SHORT || values < 1) return null
     return asOrientation(view.getUint16(at + 8, little))
   }
-  return UPRIGHT
+  return null
 }
 
 /**
  * The orientation mark of a JPEG, or 1 when there is none or it cannot be read. Only APP1 segments that start with
- * the Exif header are read; other APP1 segments (for example XMP) are stepped over.
+ * the Exif header are read; other APP1 segments (for example XMP) are stepped over. An Exif block that holds no
+ * readable orientation is stepped over too, and the first later Exif block that does hold one is used.
  */
 export const jpegOrientationOf = (bytes: Uint8Array): JpegOrientation => {
   try {
@@ -65,7 +69,8 @@ export const jpegOrientationOf = (bytes: Uint8Array): JpegOrientation => {
       if (marker === 0xe1 && bodyEnd - body >= 6
         && bytes[body] === 0x45 && bytes[body + 1] === 0x78 && bytes[body + 2] === 0x69
         && bytes[body + 3] === 0x66 && bytes[body + 4] === 0 && bytes[body + 5] === 0) {
-        return orientationInTiff(bytes, body + 6, bodyEnd)
+        const found = orientationInTiff(bytes, body + 6, bodyEnd)
+        if (found !== null) return found
       }
       at = bodyEnd
     }

@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { PDFArray, PDFDocument, decodePDFRawStream } from 'pdf-lib'
 import type { FilingSettings, JoinPart } from '@arzi/core/pdfJoinFormat'
 import { joinPdfs } from './pdfJoin'
+import { jpegOrientationOf } from './jpegOrientation'
 import { readSource } from './pdfRead'
 
 const SETTINGS: FilingSettings = {
@@ -288,5 +289,58 @@ describe('a phone photo and its orientation mark', () => {
       expect(facts.damaged).toBe(false)
       expect(facts.rotated).toEqual([])
     }
+  })
+})
+
+/** A baseline 8 by 8 JPEG with the given APP1 payloads, in the order they are written into the file. */
+const buildJpegWithBlocks = (payloads: readonly (readonly number[])[]): Uint8Array => {
+  const base = buildJpeg(null)
+  const blocks = payloads.flatMap((payload) => segment(0xe1, payload))
+  return new Uint8Array([0xff, 0xd8, ...blocks, ...base.subarray(2)])
+}
+
+const XMP_BLOCK = [0x68, 0x74, 0x74, 0x70, 0x3a, 0x2f, 0x2f, 0x6e, 0x73, 0x2e, 0x61, 0x64, 0x6f, 0x62, 0x65, 0x00]
+
+describe('a photo with more than one APP1 block', () => {
+  it('reads the orientation from a later Exif block when the first holds no readable one', () => {
+    const emptyTiff = exifPayload([])
+    const cutTiff = exifPayload([0x49, 0x49, 0x2a, 0x00])
+    for (const first of [emptyTiff, cutTiff]) {
+      expect(jpegOrientationOf(buildJpegWithBlocks([first, exifPayload(tiffWithOrientation(6, 'II'))]))).toBe(6)
+      // The same bytes show on the joined page as a quarter-turned photo: the page swaps its sides.
+    }
+    const noTag = exifPayload([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+    expect(jpegOrientationOf(buildJpegWithBlocks([noTag, exifPayload(tiffWithOrientation(8, 'MM'))]))).toBe(8)
+  })
+
+  it('keeps the first readable orientation and ignores a later one', () => {
+    expect(jpegOrientationOf(buildJpegWithBlocks([
+      exifPayload(tiffWithOrientation(3, 'II')),
+      exifPayload(tiffWithOrientation(6, 'II')),
+    ]))).toBe(3)
+  })
+
+  it('steps over an XMP block before the Exif block and still reads the orientation', () => {
+    expect(jpegOrientationOf(buildJpegWithBlocks([XMP_BLOCK, exifPayload(tiffWithOrientation(6, 'II'))]))).toBe(6)
+  })
+
+  it('ends on an APP1 block whose length is zero or reaches past the end of the file', () => {
+    const zeroLength = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x00, ...exifPayload(tiffWithOrientation(6, 'II'))])
+    expect(jpegOrientationOf(zeroLength)).toBe(1)
+    const pastEnd = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x7f, 0xff, ...exifPayload(tiffWithOrientation(6, 'II'))])
+    expect(jpegOrientationOf(pastEnd)).toBe(1)
+  })
+
+  it('draws a photo whose first Exif block is unreadable upright by a later block', async () => {
+    const bytes = buildSizedJpeg(600, 400, null)
+    const withBlocks = new Uint8Array([0xff, 0xd8,
+      ...segment(0xe1, exifPayload([])),
+      ...segment(0xe1, exifPayload(tiffWithOrientation(6, 'II'))),
+      ...bytes.subarray(2)])
+    const joined = await joinedCorners(withBlocks)
+    // Mark 6 swaps the sides: a 600 by 400 pixel photo becomes a 300 by 450 point page.
+    expect(joined.pageWidth).toBe(300)
+    expect(joined.pageHeight).toBe(450)
+    expect(joined.rotation).toBe(0)
   })
 })

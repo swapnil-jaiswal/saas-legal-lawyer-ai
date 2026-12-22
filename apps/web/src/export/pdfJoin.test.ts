@@ -108,69 +108,70 @@ describe('joinPdfs, one file', () => {
   })
 })
 
+/** The decoded content streams of one page. */
+const pageStreamText = (doc: PDFDocument, page: import('pdf-lib').PDFPage): string => {
+  const contents = page.node.Contents()
+  if (contents === undefined) return ''
+  const looked = doc.context.lookup(contents)
+  const out: string[] = []
+  const readOne = (value: import('pdf-lib').PDFObject | import('pdf-lib').PDFRef | undefined) => {
+    if (value === undefined) return
+    const stream = doc.context.lookup(value)
+    if (stream !== null && typeof stream === 'object' && 'contents' in stream) {
+      const raw = decodePDFRawStream(stream as import('pdf-lib').PDFRawStream).decode()
+      out.push(new TextDecoder('latin1').decode(raw))
+    }
+  }
+  if (looked instanceof PDFArray) {
+    for (let index = 0; index < looked.size(); index += 1) readOne(looked.get(index))
+  } else {
+    readOne(looked)
+  }
+  return out.join('\n')
+}
+
+type Box = { text: string; corners: { x: number; y: number }[] }
+
+/** Every text drawn by the join, with the box its baseline and glyph height span in page space. */
+const drawnBoxes = async (bytes: Uint8Array): Promise<Box[]> => {
+  const doc = await PDFDocument.load(bytes)
+  const probe = await PDFDocument.create()
+  const helvetica = await probe.embedFont(StandardFonts.Helvetica)
+  const boxes: Box[] = []
+  const pattern = /([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) Tm\s*<([0-9A-Fa-f]*)> Tj/g
+  for (const page of doc.getPages()) {
+    const source = pageStreamText(doc, page)
+    for (const match of source.matchAll(pattern)) {
+      const [a, b, c, d, e, f] = match.slice(1, 7).map(Number) as [number, number, number, number, number, number]
+      const text = Buffer.from(match[7] ?? '', 'hex').toString('latin1')
+      const size = Number((/\/(?:[^\s]+) ([-\d.eE]+) Tf/.exec(source)?.[1]) ?? 10)
+      const width = helvetica.widthOfTextAtSize(text, size)
+      const point = (tx: number, ty: number) => ({ x: a * tx + c * ty + e, y: b * tx + d * ty + f })
+      boxes.push({
+        text,
+        corners: [point(0, 0), point(width, 0), point(width, size), point(0, size)],
+      })
+    }
+  }
+  return boxes
+}
+
 describe('joinPdfs, the visible part of a cropped page', () => {
   const CROP = { x: 80, y: 40, width: 320, height: 460 }
 
-  const croppedPart = async (rotation: 0 | 90 | 180 | 270): Promise<JoinPart> => {
+  const croppedPart = async (crop: { x: number; y: number; width: number; height: number },
+    rotation: 0 | 90 | 180 | 270): Promise<JoinPart> => {
     const doc = await PDFDocument.create()
     const page = doc.addPage([600, 800])
-    page.setCropBox(CROP.x, CROP.y, CROP.width, CROP.height)
+    page.setCropBox(crop.x, crop.y, crop.width, crop.height)
     if (rotation !== 0) page.setRotation(degrees(rotation))
     const bytes = await doc.save()
     return { key: 'a1', kind: 'annexure', label: 'Annexure A-2', pages: 1, bytes }
   }
 
-  /** The decoded content streams of one page. */
-  const pageStreamText = (doc: PDFDocument, page: import('pdf-lib').PDFPage): string => {
-    const contents = page.node.Contents()
-    if (contents === undefined) return ''
-    const looked = doc.context.lookup(contents)
-    const out: string[] = []
-    const readOne = (value: import('pdf-lib').PDFObject | import('pdf-lib').PDFRef | undefined) => {
-      if (value === undefined) return
-      const stream = doc.context.lookup(value)
-      if (stream !== null && typeof stream === 'object' && 'contents' in stream) {
-        const raw = decodePDFRawStream(stream as import('pdf-lib').PDFRawStream).decode()
-        out.push(new TextDecoder('latin1').decode(raw))
-      }
-    }
-    if (looked instanceof PDFArray) {
-      for (let index = 0; index < looked.size(); index += 1) readOne(looked.get(index))
-    } else {
-      readOne(looked)
-    }
-    return out.join('\n')
-  }
-
-  type Box = { text: string; corners: { x: number; y: number }[] }
-
-  /** Every text drawn by the join, with the box its baseline and glyph height span in page space. */
-  const drawnBoxes = async (bytes: Uint8Array): Promise<Box[]> => {
-    const doc = await PDFDocument.load(bytes)
-    const probe = await PDFDocument.create()
-    const helvetica = await probe.embedFont(StandardFonts.Helvetica)
-    const boxes: Box[] = []
-    const pattern = /([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) Tm\s*<([0-9A-Fa-f]*)> Tj/g
-    for (const page of doc.getPages()) {
-      const source = pageStreamText(doc, page)
-      for (const match of source.matchAll(pattern)) {
-        const [a, b, c, d, e, f] = match.slice(1, 7).map(Number) as [number, number, number, number, number, number]
-        const text = Buffer.from(match[7] ?? '', 'hex').toString('latin1')
-        const size = Number((/\/(?:[^\s]+) ([-\d.eE]+) Tf/.exec(source)?.[1]) ?? 10)
-        const width = helvetica.widthOfTextAtSize(text, size)
-        const point = (tx: number, ty: number) => ({ x: a * tx + c * ty + e, y: b * tx + d * ty + f })
-        boxes.push({
-          text,
-          corners: [point(0, 0), point(width, 0), point(width, size), point(0, size)],
-        })
-      }
-    }
-    return boxes
-  }
-
   it.each([0, 90, 180, 270] as const)('keeps the number and label inside the crop box (turn %i)', async (rotation) => {
     const out = await joinPdfs({
-      parts: [await croppedPart(rotation)],
+      parts: [await croppedPart(CROP, rotation)],
       settings: SETTINGS,
       mainTitle: 'Petition, Zorvan',
     })
@@ -184,6 +185,54 @@ describe('joinPdfs, the visible part of a cropped page', () => {
         expect(corner.y).toBeLessThanOrEqual(CROP.y + CROP.height + 0.01)
       }
     }
+  })
+})
+
+describe('joinPdfs, a crop box that reaches past the page', () => {
+  // MediaBox [0, 0, 600, 800]. The crop box reaches x 900 and y 1100, so a reader shows only what lies on the page:
+  // [500, 700] to [600, 800], a square of 100 points, 35.3 mm. The number and the label go in that part.
+  const MEDIA = { x: 0, y: 0, width: 600, height: 800 }
+  const PARTLY_OUTSIDE = { x: 500, y: 700, width: 400, height: 400 }
+  const ON_THE_PAGE = { x: 500, y: 700, width: 100, height: 100 }
+  const WHOLLY_OUTSIDE = { x: 700, y: 900, width: 100, height: 100 }
+
+  const partCropped = async (crop: { x: number; y: number; width: number; height: number },
+    rotation: 0 | 90 | 180 | 270): Promise<JoinPart> => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([MEDIA.width, MEDIA.height])
+    page.setCropBox(crop.x, crop.y, crop.width, crop.height)
+    if (rotation !== 0) page.setRotation(degrees(rotation))
+    return { key: 'a1', kind: 'annexure', label: 'Annexure A-3', pages: 1, bytes: await doc.save() }
+  }
+
+  const expectInside = (boxes: readonly Box[], area: typeof MEDIA): void => {
+    expect(boxes.map((box) => box.text).sort()).toEqual(['1', 'Annexure A-3'])
+    for (const box of boxes) {
+      for (const corner of box.corners) {
+        expect(corner.x).toBeGreaterThanOrEqual(area.x - 0.01)
+        expect(corner.x).toBeLessThanOrEqual(area.x + area.width + 0.01)
+        expect(corner.y).toBeGreaterThanOrEqual(area.y - 0.01)
+        expect(corner.y).toBeLessThanOrEqual(area.y + area.height + 0.01)
+      }
+    }
+  }
+
+  it.each([0, 90] as const)('places the label and the number in the crop box only where it lies on the page (turn %i)', async (rotation) => {
+    const out = await joinPdfs({ parts: [await partCropped(PARTLY_OUTSIDE, rotation)], settings: SETTINGS,
+      mainTitle: 'Petition, Zorvan' })
+    expectInside(await drawnBoxes(out[0]!.bytes), ON_THE_PAGE)
+  })
+
+  it.each([0, 90] as const)('uses the whole page when the crop box lies wholly outside it (turn %i)', async (rotation) => {
+    const out = await joinPdfs({ parts: [await partCropped(WHOLLY_OUTSIDE, rotation)], settings: SETTINGS,
+      mainTitle: 'Petition, Zorvan' })
+    expectInside(await drawnBoxes(out[0]!.bytes), MEDIA)
+  })
+
+  it('leaves a crop box that lies inside the page as it is', async () => {
+    const inside = { x: 80, y: 40, width: 320, height: 460 }
+    const out = await joinPdfs({ parts: [await partCropped(inside, 0)], settings: SETTINGS, mainTitle: 'Petition, Zorvan' })
+    expectInside(await drawnBoxes(out[0]!.bytes), inside)
   })
 })
 

@@ -58,6 +58,41 @@ describe('readSource, a PDF', () => {
     expect(facts.rotated).toEqual([2])
   })
 
+  it('reports the paper of a cropped page from the part of its crop box that lies on the page', async () => {
+    // MediaBox [0, 0, 600, 800]. The crop box reaches x 900 and y 1100; a viewer shows only the overlap with the
+    // media box: [500, 700] to [600, 800], 100 by 100 points, which is 35.3 by 35.3 mm.
+    const doc = await PDFDocument.create()
+    const plain = doc.addPage([600, 800])
+    plain.setCropBox(500, 700, 400, 400)
+    const turned = doc.addPage([600, 800])
+    turned.setCropBox(500, 700, 400, 400)
+    turned.setRotation(degrees(90))
+    const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await doc.save())
+    expect(facts.pageSizes[0]).toEqual({ widthMm: 35.3, heightMm: 35.3 })
+    expect(facts.pageSizes[1]).toEqual({ widthMm: 35.3, heightMm: 35.3 })
+    expect(facts.rotated).toEqual([2])
+  })
+
+  it('reports the paper of a crop box that meets the page in a rectangle and turns it', async () => {
+    const doc = await PDFDocument.create()
+    const plain = doc.addPage([600, 800])
+    plain.setCropBox(500, 600, 400, 400)      // overlap [500, 600] to [600, 800]: 100 by 200 points
+    const turned = doc.addPage([600, 800])
+    turned.setCropBox(500, 600, 400, 400)
+    turned.setRotation(degrees(90))
+    const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await doc.save())
+    expect(facts.pageSizes[0]).toEqual({ widthMm: 35.3, heightMm: 70.6 })
+    expect(facts.pageSizes[1]).toEqual({ widthMm: 70.6, heightMm: 35.3 })
+  })
+
+  it('reports the whole page when the crop box lies wholly outside it', async () => {
+    const doc = await PDFDocument.create()
+    const plain = doc.addPage([600, 800])
+    plain.setCropBox(700, 900, 100, 100)
+    const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await doc.save())
+    expect(facts.pageSizes[0]).toEqual({ widthMm: 211.7, heightMm: 282.2 })
+  })
+
   it('names the pages that hold searchable text and leaves out the page that holds none', async () => {
     const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await buildPdf())
     expect(facts.textChecked).toBe(true)
