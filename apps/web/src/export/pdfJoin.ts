@@ -63,9 +63,26 @@ const turnOf = (page: PDFPage): 0 | 90 | 180 | 270 => {
   return 0
 }
 
+/** The part of the page a reader sees: its crop box, or the whole page when there is none. */
+const visibleBox = (page: PDFPage): { x: number; y: number; width: number; height: number } => {
+  let box: { x: number; y: number; width: number; height: number }
+  try {
+    box = page.getCropBox()
+  } catch {
+    box = page.getMediaBox()
+  }
+  // A box is two corners. A file that gives them the other way round still describes the same visible part.
+  return {
+    x: box.width >= 0 ? box.x : box.x + box.width,
+    y: box.height >= 0 ? box.y : box.y + box.height,
+    width: Math.abs(box.width),
+    height: Math.abs(box.height),
+  }
+}
+
 /** The page as the reader sees it, after the page's own turn. */
 const seenSize = (page: PDFPage): { width: number; height: number } => {
-  const { width, height } = page.getSize()
+  const { width, height } = visibleBox(page)
   const turn = turnOf(page)
   return turn === 90 || turn === 270 ? { width: height, height: width } : { width, height }
 }
@@ -73,23 +90,24 @@ const seenSize = (page: PDFPage): { width: number; height: number } => {
 /**
  * Draws one line so it reads upright on the page as the reader sees it. u is the left end of the line and v its
  * baseline, both measured from the foot and the left edge of the page as it is seen. On a turned page the line is
- * turned with the page, so the number and the label are never printed sideways.
+ * turned with the page, so the number and the label are never printed sideways. The seen page is the crop box, so
+ * the line is placed from the crop box's own corner and never in the hidden part of the page.
  */
 const drawLine = (pdfLib: PdfLib, page: PDFPage, font: PDFFont, text: string, size: number, u: number,
   v: number): void => {
-  const { width, height } = page.getSize()
+  const { x: left, y: bottom, width, height } = visibleBox(page)
   const turn = turnOf(page)
-  let x = u
-  let y = v
+  let x = left + u
+  let y = bottom + v
   if (turn === 90) {
-    x = width - v
-    y = u
+    x = left + width - v
+    y = bottom + u
   } else if (turn === 180) {
-    x = width - u
-    y = height - v
+    x = left + width - u
+    y = bottom + height - v
   } else if (turn === 270) {
-    x = v
-    y = height - u
+    x = left + v
+    y = bottom + height - u
   }
   page.drawText(text, { x, y, size, font, rotate: pdfLib.degrees(turn) })
 }

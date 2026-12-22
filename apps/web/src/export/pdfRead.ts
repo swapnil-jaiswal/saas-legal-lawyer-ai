@@ -243,7 +243,14 @@ export const readSource: ReadSourceFn = async (key, name, type, bytes) => {
     pages = doc.getPageCount()
     for (let index = 0; index < pages; index += 1) {
       const page = doc.getPage(index)
-      const { width, height } = page.getSize()
+      let box: { width: number; height: number }
+      try {
+        box = page.getCropBox()
+      } catch {
+        box = page.getMediaBox()
+      }
+      const width = Math.abs(box.width)
+      const height = Math.abs(box.height)
       const angle = page.getRotation().angle
       pageSizes.push(paperOf(width, height, angle))
       if (angle % 360 !== 0) rotated.push(index + 1)

@@ -4,7 +4,7 @@
 // Words on the page are letters only ('alpha'), so a digit found in the page text can only be a page number.
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFArray, PDFDocument, StandardFonts, decodePDFRawStream, degrees } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { FilingSettings, JoinInput, JoinPart } from '@arzi/core/pdfJoinFormat'
 import { joinPdfs } from './pdfJoin'
@@ -105,6 +105,85 @@ describe('joinPdfs, one file', () => {
     const before = given.parts.map((entry) => Array.from(entry.bytes))
     await joinPdfs(given)
     expect(given.parts.map((entry) => Array.from(entry.bytes))).toEqual(before)
+  })
+})
+
+describe('joinPdfs, the visible part of a cropped page', () => {
+  const CROP = { x: 80, y: 40, width: 320, height: 460 }
+
+  const croppedPart = async (rotation: 0 | 90 | 180 | 270): Promise<JoinPart> => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([600, 800])
+    page.setCropBox(CROP.x, CROP.y, CROP.width, CROP.height)
+    if (rotation !== 0) page.setRotation(degrees(rotation))
+    const bytes = await doc.save()
+    return { key: 'a1', kind: 'annexure', label: 'Annexure A-2', pages: 1, bytes }
+  }
+
+  /** The decoded content streams of one page. */
+  const pageStreamText = (doc: PDFDocument, page: import('pdf-lib').PDFPage): string => {
+    const contents = page.node.Contents()
+    if (contents === undefined) return ''
+    const looked = doc.context.lookup(contents)
+    const out: string[] = []
+    const readOne = (value: import('pdf-lib').PDFObject | import('pdf-lib').PDFRef | undefined) => {
+      if (value === undefined) return
+      const stream = doc.context.lookup(value)
+      if (stream !== null && typeof stream === 'object' && 'contents' in stream) {
+        const raw = decodePDFRawStream(stream as import('pdf-lib').PDFRawStream).decode()
+        out.push(new TextDecoder('latin1').decode(raw))
+      }
+    }
+    if (looked instanceof PDFArray) {
+      for (let index = 0; index < looked.size(); index += 1) readOne(looked.get(index))
+    } else {
+      readOne(looked)
+    }
+    return out.join('\n')
+  }
+
+  type Box = { text: string; corners: { x: number; y: number }[] }
+
+  /** Every text drawn by the join, with the box its baseline and glyph height span in page space. */
+  const drawnBoxes = async (bytes: Uint8Array): Promise<Box[]> => {
+    const doc = await PDFDocument.load(bytes)
+    const probe = await PDFDocument.create()
+    const helvetica = await probe.embedFont(StandardFonts.Helvetica)
+    const boxes: Box[] = []
+    const pattern = /([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) Tm\s*<([0-9A-Fa-f]*)> Tj/g
+    for (const page of doc.getPages()) {
+      const source = pageStreamText(doc, page)
+      for (const match of source.matchAll(pattern)) {
+        const [a, b, c, d, e, f] = match.slice(1, 7).map(Number) as [number, number, number, number, number, number]
+        const text = Buffer.from(match[7] ?? '', 'hex').toString('latin1')
+        const size = Number((/\/(?:[^\s]+) ([-\d.eE]+) Tf/.exec(source)?.[1]) ?? 10)
+        const width = helvetica.widthOfTextAtSize(text, size)
+        const point = (tx: number, ty: number) => ({ x: a * tx + c * ty + e, y: b * tx + d * ty + f })
+        boxes.push({
+          text,
+          corners: [point(0, 0), point(width, 0), point(width, size), point(0, size)],
+        })
+      }
+    }
+    return boxes
+  }
+
+  it.each([0, 90, 180, 270] as const)('keeps the number and label inside the crop box (turn %i)', async (rotation) => {
+    const out = await joinPdfs({
+      parts: [await croppedPart(rotation)],
+      settings: SETTINGS,
+      mainTitle: 'Petition, Zorvan',
+    })
+    const boxes = await drawnBoxes(out[0]!.bytes)
+    expect(boxes.map((box) => box.text).sort()).toEqual(['1', 'Annexure A-2'])
+    for (const box of boxes) {
+      for (const corner of box.corners) {
+        expect(corner.x).toBeGreaterThanOrEqual(CROP.x - 0.01)
+        expect(corner.x).toBeLessThanOrEqual(CROP.x + CROP.width + 0.01)
+        expect(corner.y).toBeGreaterThanOrEqual(CROP.y - 0.01)
+        expect(corner.y).toBeLessThanOrEqual(CROP.y + CROP.height + 0.01)
+      }
+    }
   })
 })
 

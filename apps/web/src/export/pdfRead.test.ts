@@ -43,6 +43,21 @@ describe('readSource, a PDF', () => {
     expect(facts.rotated).toEqual([3])
   })
 
+  it('reports the paper of a cropped page from its crop box, before and after a turn', async () => {
+    const doc = await PDFDocument.create()
+    const plain = doc.addPage([600, 800])
+    plain.setCropBox(80, 40, 320, 460)
+    const turned = doc.addPage([600, 800])
+    turned.setCropBox(80, 40, 320, 460)
+    turned.setRotation(degrees(90))
+    const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await doc.save())
+    expect(near(facts.pageSizes[0]!.widthMm, 112.9)).toBe(true)
+    expect(near(facts.pageSizes[0]!.heightMm, 162.3)).toBe(true)
+    expect(near(facts.pageSizes[1]!.widthMm, 162.3)).toBe(true)
+    expect(near(facts.pageSizes[1]!.heightMm, 112.9)).toBe(true)
+    expect(facts.rotated).toEqual([2])
+  })
+
   it('names the pages that hold searchable text and leaves out the page that holds none', async () => {
     const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await buildPdf())
     expect(facts.textChecked).toBe(true)
