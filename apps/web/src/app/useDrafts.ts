@@ -5,7 +5,8 @@
 // are dropped.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import { bumpVersion } from '@arzi/core/drafts';
+import { bumpVersion, isIsoDate } from '@arzi/core/drafts';
+import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
@@ -32,6 +33,10 @@ const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
 const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
 const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
+const INVALID_DATE = translate('en', 'date.not_a_date');
+
+// A date change the store must never take: anything but empty or a real four-digit-year date.
+const badDate = (value: unknown): boolean => typeof value === 'string' && value !== '' && !isIsoDate(value);
 
 const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   status: 'Status',
@@ -402,6 +407,11 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       const current = accountRef.current;
       if (current === null) return false;
       setUnsaved(null);
+      if (badDate(patch.dueDate) || badDate(patch.nextDate)) {
+        // The old value stays stored; the screen says what a real date looks like.
+        setNotice(INVALID_DATE);
+        return false;
+      }
 
       // The versions the row in the list was loaded with; the first try writes
       // against those, so a stale row is refused rather than trusted.

@@ -113,6 +113,16 @@ const defaultPaperNote = (
   return t('backup.default_paper_note', { titles: namedTitles(titles, t) });
 };
 
+/** One plain note when a restored draft had a date that was not a real date, naming each such draft. */
+const clearedDateNote = (
+  result: { clearedDateTitles?: readonly string[] },
+  t: T,
+): string | null => {
+  const titles = result.clearedDateTitles;
+  if (titles === undefined || titles.length === 0) return null;
+  return t('backup.cleared_date_note', { titles: namedTitles(titles, t) });
+};
+
 /**
  * Two complete sentences: how many drafts came in, and the copy kept because both places differ.
  */
@@ -164,7 +174,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const [importPassword, setImportPassword] = useState('');
   const [importError, setImportError] = useState<Words | null>(null);
   const [importNotice, setImportNotice] = useState<{
-    imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+    imported: number; conflictCopies: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[];
   } | null>(null);
   const [importing, setImporting] = useState(false);
   // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
@@ -361,6 +371,10 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             {describeImport(importNotice, t)}
             {(() => {
               const note = defaultPaperNote(importNotice, t);
+              return note === null ? null : ` ${note}`;
+            })()}
+            {(() => {
+              const note = clearedDateNote(importNotice, t);
               return note === null ? null : ` ${note}`;
             })()}
           </p>

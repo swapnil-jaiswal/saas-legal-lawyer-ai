@@ -1,0 +1,71 @@
+// A mistyped year in a draft's dueDate or nextDate must not refuse the whole backup: only that date is cleared, and
+// every draft in the file still restores. Made-up names only; the password is assembled at runtime.
+import { describe, expect, it } from 'vitest'
+import type { BackupPayload, DraftRecord } from './types'
+import { checkBackupPayload, decryptBackup, encryptBackup, wasRestoredWithClearedDate } from './backup'
+
+const PASSWORD = 'correct ' + 'horse 1'
+
+const draft = (id: string, title: string, dueDate: string | null, nextDate: string | null = null): DraftRecord => ({
+  schemaVersion: 1,
+  meta: {
+    id,
+    title,
+    status: 'in_progress',
+    dueDate: dueDate as DraftRecord['meta']['dueDate'],
+    urgent: false,
+    nextDate: nextDate as DraftRecord['meta']['nextDate'],
+    orderNote: '',
+    paperSize: 'A4',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    versions: { devA: 1 },
+    revision: 1,
+    deleted: false,
+  },
+  body: { note: `invented body ${id}` },
+})
+
+const open = async (drafts: DraftRecord[]): Promise<BackupPayload> => {
+  const file = await encryptBackup(
+    { schemaVersion: 1, exportedAt: '2026-12-21T10:00:00Z', drafts },
+    PASSWORD,
+    { iterations: 1000 },
+  )
+  return decryptBackup(file, PASSWORD)
+}
+
+describe('a backup that holds a bad date', () => {
+  it('restores the good draft and clears only the bad date, naming that draft', async () => {
+    const good = draft('d1', 'Invented good draft', '2026-12-20')
+    const bad = draft('d2', 'Invented bad date draft', '20266-01-05', '2026-13-40')
+    const read = await open([good, bad])
+    expect(read.drafts).toHaveLength(2)
+    expect(read.drafts[0]).toEqual(good)
+    expect(read.drafts[0]!.meta.dueDate).toBe('2026-12-20')
+    expect(read.drafts[1]!.meta.dueDate).toBeNull()
+    expect(read.drafts[1]!.meta.nextDate).toBeNull()
+    expect(read.drafts[1]!.meta.title).toBe('Invented bad date draft')
+    expect(wasRestoredWithClearedDate(read.drafts[1]!)).toBe(true)
+    expect(wasRestoredWithClearedDate(read.drafts[0]!)).toBe(false)
+  })
+
+  it('a backup made from current valid data always passes the import check', async () => {
+    const drafts = [
+      draft('d1', 'Invented dated draft', '2026-12-20', '2027-01-05'),
+      draft('d2', 'Invented undated draft', null),
+    ]
+    const payload: BackupPayload = {
+      schemaVersion: 1, exportedAt: '2026-12-21T10:00:00.000Z', drafts,
+      settings: { reportOrder: ['LiveLaw'] },
+    }
+    expect(() => checkBackupPayload(payload)).not.toThrow()
+    const file = await encryptBackup(payload, PASSWORD, { iterations: 1000 })
+    await expect(decryptBackup(file, PASSWORD)).resolves.toMatchObject({ drafts })
+  })
+
+  it('still refuses a bad date in a draft from current data at the export check only when the file is unusable', () => {
+    const unusable = { schemaVersion: 1, exportedAt: '2026-12-21T10:00:00Z', drafts: [{ ...draft('d1', 'Invented draft', null), body: 'not an object' }] }
+    expect(() => checkBackupPayload(unusable)).toThrow()
+  })
+})
