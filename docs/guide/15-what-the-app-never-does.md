@@ -26,7 +26,7 @@ The drafting step is told to use only your facts and the app checks its answer. 
 
 - A fact you did not give. A gap should become a question.
 - A step in the history. The list of dates is built from what you typed and what you confirmed.
-- The contents of an annexure. A scanned page is a line in the list, not text.
+- The contents of an annexure. A scanned page is a line in the list, not text. The app never scans, photographs or recognises text in a page.
 - The basis of a sworn statement. Only you set it.
 - A citation. One that is not on your list is taken out of the drafted text and becomes a question. One that you type yourself blocks the download until it is on the list and confirmed.
 

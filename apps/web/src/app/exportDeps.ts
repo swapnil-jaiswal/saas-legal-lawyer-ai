@@ -107,15 +107,19 @@ export const readImportPdf = async (input: E.ImportInput, deps?: PdfDeps): Promi
     deps,
   ).catch(() => null);
   if (outcome === null || !outcome.ok) return pdfNotRead;
-  // Only the pages that were really read carry text; a scanned or unreadable page is left out and says nothing.
+  // Only the pages that were really read carry text; a page with no readable text (blank or a picture) is left out.
+  const hasText = (page: (typeof outcome.doc.pages)[number]): boolean =>
+    page.status === 'read' && page.text.trim() !== '';
   const text = outcome.doc.pages
-    .filter((page) => page.status === 'read' && page.text.trim() !== '')
+    .filter(hasText)
     .map((page) => page.text)
     .join('\n\n');
   const paragraphCount = countParagraphs(text);
   if (paragraphCount === 0) return pdfNotRead;
+  // The pages left out are named by their own numbers, in page order, so the panel can ask for them.
+  const noTextPages = outcome.doc.pages.filter((page) => !hasText(page)).map((page) => page.ref.n);
   return { kind: 'pdf', text, paragraphCount, annexure: { description: 'PDF attachment', scanned: false },
-    messageKey: 'imported' };
+    messageKey: 'imported', ...(noTextPages.length === 0 ? {} : { noTextPages }) };
 };
 
 /** A picked File as an ImportInput. A file above the limit is refused before a byte is read. */
