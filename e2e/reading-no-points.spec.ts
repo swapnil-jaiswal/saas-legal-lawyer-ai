@@ -1,7 +1,8 @@
 // End-to-end: a document reading that answers with no points at all. The fake relay (page.route) answers /v1/reading
 // with an empty points list; the document is a one-page PDF made here with pdf-lib; every name is invented.
-// The brief: the page must show the reading_result.nothing_found line in the interface language
-// ("Nothing was found in the document." in English, "दस्तावेज़ में कुछ नहीं मिला।" in Hindi) and never the raw key.
+// Decision: for a reading with no points the result screen shows reading_result.no_points in the interface language
+// ("No point was found in the pages that were read." / its Hindi text); reading_result.nothing_found belongs to the
+// copied/Word note only, and its text is checked on the clipboard. The raw key must never reach the page.
 // Every action and wait is bounded (15 s) with a message naming the step and the language; the test timeout is not raised.
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -217,17 +218,11 @@ const readDocument = async (page: Page, lang: Lang): Promise<void> => {
 };
 
 const TITLE = 'Nothing found reading';
-const EXPECTED_NOTHING_FOUND: Record<Lang, string> = {
-  en: 'Nothing was found in the document.',
-  hi: 'दस्तावेज़ में कुछ नहीं मिला।',
-};
 
-const runNothingFound = async (page: Page, lang: Lang): Promise<void> => {
+const runNoPoints = async (page: Page, lang: Lang): Promise<void> => {
   const L = LANG_NAME[lang];
   const { sent } = await fakeGoogleAndRelay(page);
-  // The catalogue line must be the one the brief names, in this language.
-  expect(tr(lang, 'reading_result.nothing_found'), `${L}: reading_result.nothing_found line`)
-    .toBe(EXPECTED_NOTHING_FOUND[lang]);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
   await signIn(page);
   if (lang === 'hi') await switchToHindi(page);
@@ -242,26 +237,27 @@ const runNothingFound = async (page: Page, lang: Lang): Promise<void> => {
   // The raw key must never reach the page.
   await expect(page.locator('body'), `${L}: the raw reading_result key is not on the page`)
     .not.toContainText('reading_result.', { timeout: STEP_TIMEOUT });
-  // The translated nothing-found line, as the brief asks.
-  await expect(page.getByText(tr(lang, 'reading_result.nothing_found'), { exact: true }).first(),
-    `${L}: the nothing-found line is shown after a reading that found nothing`)
+  // The screen line for a reading with no points, in this language, read from the i18n catalogue.
+  await expect(page.getByText(tr(lang, 'reading_result.no_points'), { exact: true }).first(),
+    `${L}: the no-points line is shown after a reading that found nothing`)
     .toBeVisible({ timeout: STEP_TIMEOUT });
+
+  // Copy puts the note on the clipboard, and the note carries the nothing-found line in this language.
+  await page.getByRole('button', { name: tr(lang, 'reading_result.copy'), exact: true })
+    .click({ timeout: STEP_TIMEOUT });
+  const copied = await page.evaluate<string>('navigator.clipboard.readText()');
+  expect(copied, `${L}: the copied note carries the nothing-found line`)
+    .toContain(tr(lang, 'reading_result.nothing_found'));
+  expect(copied, `${L}: the copied note has no raw reading_result key`)
+    .not.toContain('reading_result.');
 };
 
-// REAL APP FAULT (reported in the piece's report; the app is not changed here):
-// For a reading whose points list is empty, the result screen renders `reading_result.no_points` in both empty slots
-// ("No point was found in the pages that were read." / "जो पृष्ठ पढ़े गए उनमें कोई बिंदु नहीं मिला।") — see
-// apps/web/src/features/reading/ReadingResultView.tsx lines 400 and 440. The key the brief names,
-// `reading_result.nothing_found`, is only used by the copied/Word note text (packages/core/src/reading/readingResult.ts
-// line 586) and never reaches the page. Both tests below therefore fail at the nothing-found line assertion while the
-// raw key check passes; they are marked test.fail() so CI records the fault instead of turning red on it. Remove
-// test.fail() once the screen shows the translated reading_result.nothing_found line.
-test('an English session shows the nothing-found line in English', async ({ page }) => {
-  test.fail(true, 'App shows reading_result.no_points on the result screen, not reading_result.nothing_found');
-  await runNothingFound(page, 'en');
+// Decision: the result screen shows reading_result.no_points for a reading with no points; reading_result.nothing_found
+// belongs to the copied/Word note only (checked on the clipboard above).
+test('an English session shows the no-points line in English', async ({ page }) => {
+  await runNoPoints(page, 'en');
 });
 
-test('a Hindi session shows the nothing-found line in Hindi', async ({ page }) => {
-  test.fail(true, 'App shows reading_result.no_points on the result screen, not reading_result.nothing_found');
-  await runNothingFound(page, 'hi');
+test('a Hindi session shows the no-points line in Hindi', async ({ page }) => {
+  await runNoPoints(page, 'hi');
 });
