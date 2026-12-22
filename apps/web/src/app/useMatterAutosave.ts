@@ -133,6 +133,8 @@ export interface Autosave {
   notice: string | null;
   /** The id of a conflict copy this session made, else null. */
   conflictCopyId: string | null;
+  /** True from a conflict copy until a later change of this draft is stored. The copy line stays either way. */
+  copyUnsaved: boolean;
   /** True when the stored body cannot be read here: nothing may be edited and nothing may be written over it. */
   unreadable: boolean;
   edit(next: MatterBodyV1): void;
@@ -176,6 +178,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [conflictCopyId, setConflictCopyId] = useState<string | null>(null);
+  const [copyUnsaved, setCopyUnsaved] = useState(false);
   const [unreadable, setUnreadable] = useState(!opened.ok);
 
   const baseRef = useRef<DraftRecord>(initial);
@@ -348,6 +351,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     const sayNotSaved = (copy: DraftRecord | null): void => {
       if (copy !== null) {
         setConflictCopyId(copy.meta.id);
+        setCopyUnsaved(true);
         linesRef.current.set(lineRef.current, copy.meta.id);
         setNotice(AUTOSAVE_FAILED);
         return;
@@ -407,6 +411,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           baseRef.current = next;
           writingRef.current = null;
           setNotice(null);
+          setCopyUnsaved(false);
           onSaved?.(next);
           // Typed while the write waited: that text is newer than what was stored. It stays on screen and the
           // loop writes it next, so the older snapshot never reaches the screen.
@@ -499,6 +504,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           if (again !== null && !again.meta.deleted && readMatter(again.body).ok) current = again;
         }, (copy) => {
           setConflictCopyId(copy.meta.id);
+          setCopyUnsaved(true);
           // From here the screen shows words another editor wrote: what was asked for the old ones belongs to the copy.
           linesRef.current.set(lineRef.current, copy.meta.id);
           lineRef.current = `${lineRef.current}+`;
@@ -703,6 +709,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     return 'gone';
   }, [store, deviceId, now, editWith]);
 
-  return { matter, saving, pending, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice,
+  return { matter, saving, pending, notice, conflictCopyId, copyUnsaved, unreadable, edit, editWith, flush, reload, dismissNotice,
     currentLine, editLine, recordId, movedToCopy };
 };

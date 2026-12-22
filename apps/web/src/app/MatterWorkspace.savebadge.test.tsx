@@ -13,6 +13,7 @@ const hook = vi.hoisted(() => ({
   pending: false,
   notice: null as string | null,
   conflictCopyId: null as string | null,
+  copyUnsaved: false,
   unreadable: false,
   movedToCopy: false,
   // One stable body and one stable set of functions: a new object on every render would restart the screens.
@@ -36,6 +37,7 @@ vi.mock('./useMatterAutosave', () => ({
     pending: hook.pending,
     notice: hook.notice,
     conflictCopyId: hook.conflictCopyId,
+    copyUnsaved: hook.copyUnsaved,
     unreadable: hook.unreadable,
     movedToCopy: hook.movedToCopy,
     edit: hook.edit,
@@ -80,6 +82,7 @@ const reset = (): void => {
   hook.pending = false;
   hook.notice = null;
   hook.conflictCopyId = null;
+  hook.copyUnsaved = false;
   hook.unreadable = false;
   hook.movedToCopy = false;
 };
@@ -129,6 +132,7 @@ describe('MatterWorkspace: the save badge', () => {
 
   it('says Not saved after a conflict copy and the press focuses the conflict line', async () => {
     hook.conflictCopyId = 'copy-1';
+    hook.copyUnsaved = true;
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });
