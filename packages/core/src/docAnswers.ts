@@ -1,14 +1,72 @@
 // Answers to a document type's questions, and the title variant they select. Pure: no I/O, no clock.
-import type { DocTitleVariant, DocTypeDefinition } from './doctype';
+import type { DocQuestion, DocTitleVariant, DocTypeDefinition } from './doctype';
 import { catalogueHindi } from './hindiPrint';
+import { translate } from './i18n';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
+
+/** The language a screen reads in. */
+export type ScreenLanguage = 'en' | 'hi';
 
 /** One answer this draft holds for a question of its document type, or undefined when it holds none. */
 export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAnswer | undefined => {
   if (answers === undefined || !Object.hasOwn(answers, key)) return undefined;
   return answers[key];
+};
+
+/** True when the catalogue holds a non-blank word for this key in the language asked. */
+const catalogueHolds = (language: ScreenLanguage, key: string): boolean => {
+  const word = translate(language, key);
+  return word !== key && word.trim() !== '';
+};
+
+/** The catalogue key of a question's screen label, or null when the catalogue holds neither language for it. */
+const docQuestionCatalogueKey = (definition: DocTypeDefinition, question: DocQuestion): string | null => {
+  const typed = `doctype.question.${definition.id}.${question.key}`;
+  if (catalogueHolds('en', typed) || catalogueHolds('hi', typed)) return typed;
+  const shared = `doctype.question.${question.key}`;
+  return catalogueHolds('en', shared) || catalogueHolds('hi', shared) ? shared : null;
+};
+
+/**
+ * One screen word from the catalogue: the word in the language asked, else the English catalogue word, else the
+ * fallback. A missing or blank Hindi word never leaves the screen empty.
+ */
+const screenCatalogueWord = (key: string, language: ScreenLanguage, fallback: string): string => {
+  if (catalogueHolds(language, key)) return translate(language, key);
+  if (language !== 'en' && catalogueHolds('en', key)) return translate('en', key);
+  return fallback !== '' ? fallback : key;
+};
+
+/**
+ * The screen label of a document type's question in the interface language: the same catalogue key the question box
+ * reads (the type's own key when the catalogue holds it, else the shared key), else the definition's own label. The
+ * printed wording and the drafting request never read this: they keep the definition's label.
+ */
+export const docQuestionScreenLabel = (definition: DocTypeDefinition, question: DocQuestion,
+  language: ScreenLanguage = 'en'): string => {
+  const key = docQuestionCatalogueKey(definition, question);
+  if (key === null) return question.label !== '' ? question.label : question.key;
+  return screenCatalogueWord(key, language, question.label);
+};
+
+/**
+ * One stored answer line as the preview screen shows it: the question label from the catalogue word the question box
+ * shows, and a yes/no answer by the catalogue's Yes or No word. A text answer stays exactly as typed, and a question
+ * the definition does not know (an older draft) keeps its stored text. The body that is sent keeps the stored line.
+ */
+export const docAnswerScreenLine = (definition: DocTypeDefinition | null,
+  line: { question: string; answer: string }, language: ScreenLanguage = 'en'): { question: string; answer: string } => {
+  if (definition === null) return line;
+  const question = definition.questions.find((one) => one.label === line.question);
+  if (question === undefined) return line;
+  const label = docQuestionScreenLabel(definition, question, language);
+  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: line.answer };
+  const answerKey = line.answer === 'Yes' ? 'doctype.answer.yes'
+    : line.answer === 'No' ? 'doctype.answer.no' : null;
+  if (answerKey === null) return { question: label, answer: line.answer };
+  return { question: label, answer: screenCatalogueWord(answerKey, language, line.answer) };
 };
 
 /** The first title variant whose yes/no question is answered with its own answer, or null when none is selected. */
