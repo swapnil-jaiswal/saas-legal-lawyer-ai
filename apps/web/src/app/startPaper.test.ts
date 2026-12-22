@@ -33,8 +33,10 @@ describe('startPaper', () => {
     const { deps, steps, create } = setup();
     expect(await startPaper(FORM, CHOICE, deps)).toEqual({ ok: true, id: 'made' });
     expect(steps).toEqual(['flush', 'read', 'create']);
-    expect(build).toHaveBeenCalledExactlyOnceWith({ source: STORED, picks: CHOICE.picks, roles: CHOICE.roles });
-    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, BUILT);
+    expect(build).toHaveBeenCalledExactlyOnceWith({ source: STORED, picks: CHOICE.picks, roles: CHOICE.roles,
+      sourceTitle: 'Invented matter' });
+    // Decision (F1 join): the case link is a body key, root from the source's link else the source id.
+    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, { ...BUILT, caseLink: { root: 'old', sourceDraftId: 'old' } });
   });
 
   it('stops with its reason, reads nothing after a failed save and creates nothing', async () => {
@@ -65,6 +67,26 @@ describe('startPaper', () => {
     const { deps, create } = setup();
     expect(await startPaper(FORM, CHOICE, deps)).toEqual(failed);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the root of the source caseLink and names the direct source as sourceDraftId', async () => {
+    const linked = record({ ...STORED, caseLink: { root: 'case-root', sourceDraftId: 'earlier' } });
+    const { deps, create } = setup({ read: async () => linked });
+    expect(await startPaper(FORM, CHOICE, deps)).toEqual({ ok: true, id: 'made' });
+    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, { ...BUILT, caseLink: { root: 'case-root', sourceDraftId: 'old' } });
+  });
+
+  it('passes the source title to the builder, so a party named only there becomes a hidden word', async () => {
+    const actual = await vi.importActual<typeof import('@arzi/core/newPaper')>('@arzi/core/newPaper');
+    build.mockImplementation(actual.buildPaperFromCase);
+    const body = { ...STORED, parties: [{ id: 'b', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' }] };
+    const source = record(body, false);
+    const titled = { ...source, meta: { ...source.meta, title: 'Mirel Tandakar v Invented Board' } };
+    const { deps, create } = setup({ read: async () => titled });
+    const choice: CarryChoice = { ...CHOICE, picks: { ...CHOICE.picks, parties: false }, roles: {}, rolesConfirmed: false };
+    expect(await startPaper(FORM, choice, deps)).toEqual({ ok: true, id: 'made' });
+    const made = create.mock.calls[0]?.[1];
+    expect(made?.parties.find((one) => one.id === 'b')).toMatchObject({ name: 'Mirel Tandakar', hidden: true });
   });
 
   it('starts from an untouched draft, which is stored without a body', async () => {

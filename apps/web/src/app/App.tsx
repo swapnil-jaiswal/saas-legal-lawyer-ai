@@ -23,7 +23,6 @@ import { parseMatterBody } from '@arzi/core/matterOps';
 import { carryOffers } from '@arzi/core/newPaper';
 import type { CarryOffer } from '@arzi/core/newPaperTypes';
 import { realParties } from '@arzi/core/hiddenWords';
-import { caseOf } from '@arzi/core/newPaperCase';
 import type { CarryChoice, CarryListProps, NewDraftCarry, PaperForm } from '../contractNewPaper';
 import { startPaper } from './startPaper';
 import type {
@@ -682,7 +681,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The input passed to useDrafts.createDraft, shared by the ordinary form and the starting body of F1: the type's
   // default set of page values, the advocate's paper pick and today's numerals, exactly as a new draft takes them.
-  const draftInputFor = useCallback((input: PaperForm, startBody?: MatterBodyV1, sourceMeta?: DraftMeta): NewDraftInput => {
+  const draftInputFor = useCallback((input: PaperForm, startBody?: MatterBodyV1): NewDraftInput => {
     const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
     const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
     const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
@@ -701,8 +700,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
       ...(settings === undefined ? {} : { pageSettings: settings }),
       ...(startBody === undefined ? {} : { startBody }),
-      // The case link of a new paper points back to the first draft of its case; an ordinary new draft has none.
-      ...(sourceMeta === undefined ? {} : { caseId: caseOf(sourceMeta), sourceDraftId: sourceMeta.id }),
     };
   }, [draftLanguage, devanagariNumerals, pageLibrary]);
 
@@ -2123,7 +2120,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // At Create the form must carry the parties it showed: if the source's party ids changed since the form
     // opened, the read marks it and create refuses with the parties_changed sentence.
     let partyChanged = false;
-    let sourceMeta: DraftMeta | null = null;
     const deps = {
       flush: (): Promise<boolean> => flushOpenDraft(),
       read: async (): Promise<DraftRecord | null> => {
@@ -2134,14 +2130,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             const shown = flow.parties.map((party) => party.id).sort().join('\u0000');
             const now = realParties(parsed.matter.parties).map((party) => party.id).sort().join('\u0000');
             partyChanged = shown !== now;
-            sourceMeta = record.meta;
           }
         }
         return record;
       },
       create: (formNow: PaperForm, startBody: MatterBodyV1): Promise<string | null> => {
         if (!ownerStillOn() || partyChanged) return Promise.resolve(null);
-        return drafts.createDraft(draftInputFor(formNow, startBody, sourceMeta ?? undefined));
+        return drafts.createDraft(draftInputFor(formNow, startBody));
       },
     };
     void startPaper(form, choice, deps).then((result) => {

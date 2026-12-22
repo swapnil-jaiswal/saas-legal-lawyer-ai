@@ -1,15 +1,29 @@
-// F1: the link from a new paper back to the case it came from. The two optional fields are kept out of types.ts
-// so that an older build reads the same record unchanged: its meta validator accepts unknown fields.
+// F1: the link from a new paper back to the case it came from, kept at the top level of the draft body under
+// caseLink: { root, sourceDraftId }. An older build keeps a body key it does not name, so the link survives a save
+// by an older build and no meta field is needed.
 import type { DraftMeta } from './types'
 
-declare module './types' {
-  export interface DraftMeta {
-    /** The id of the case the paper belongs to: the first draft of the chain. Absent on older drafts. */
-    caseId?: string
-    /** The id of the draft this paper was started from. Absent on older drafts. */
-    sourceDraftId?: string
-  }
+/** The link of a new paper to its case: root is the first draft of the chain, sourceDraftId the draft it came from. */
+export interface CaseLink {
+  root: string
+  sourceDraftId: string
 }
 
-/** The case a draft belongs to: its own caseId, or its own id when it is the first draft of the case. */
-export const caseOf = (meta: Pick<DraftMeta, 'id' | 'caseId'>): string => meta.caseId ?? meta.id
+/** Reads a stored caseLink defensively: null unless both fields are non-empty strings. */
+export const readCaseLink = (value: unknown): CaseLink | null => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const root = record.root
+  const sourceDraftId = record.sourceDraftId
+  if (typeof root !== 'string' || root === '' || typeof sourceDraftId !== 'string' || sourceDraftId === '') return null
+  return { root, sourceDraftId }
+}
+
+/** The case a draft belongs to: the root of its body caseLink when present, else its own id (the first draft). */
+export const caseOf = (record: { meta: Pick<DraftMeta, 'id'>; body?: unknown }): string => {
+  const body = record.body
+  const link = body !== null && typeof body === 'object' && !Array.isArray(body)
+    ? readCaseLink((body as Record<string, unknown>).caseLink)
+    : null
+  return link?.root ?? record.meta.id
+}

@@ -140,14 +140,12 @@ const fakeDrive = (initial: { file: RemoteDraftFile; record: DraftRecord }[]) =>
 afterEach(cleanup);
 
 describe('caseLink in the draft body', () => {
-  // until L1 adds body.caseLink (F1 join)
-  it.fails('a new paper made from a first paper gets caseLink root and sourceDraftId from the source meta id', async () => {
+  it('a new paper made from a first paper gets caseLink root and sourceDraftId from the source meta id', async () => {
     const { made } = await makeNewPaper(sourceRecord());
     expect(made.body.caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: SOURCE_ID });
   });
 
-  // until L1 adds body.caseLink (F1 join)
-  it.fails('a chain A -> B -> C keeps the first root and names the direct source', async () => {
+  it('a chain A -> B -> C keeps the first root and names the direct source', async () => {
     const { made: b } = await makeNewPaper(sourceRecord(), 'paper-b');
     expect(b.body.caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: SOURCE_ID });
     const { made: c } = await makeNewPaper(b, 'paper-c');
@@ -165,8 +163,7 @@ describe('caseLink in the draft body', () => {
     expect(JSON.stringify(rows.get(SOURCE_ID))).toBe(before);
   });
 
-  // until L1 adds body.caseLink (F1 join)
-  it.fails('caseOf returns body.caseLink.root when present and meta.id otherwise', async () => {
+  it('caseOf returns body.caseLink.root when present and meta.id otherwise', async () => {
     const caseOf = await loadCaseOf();
     const linked: DraftRecord = {
       schemaVersion: 1,
@@ -180,8 +177,7 @@ describe('caseLink in the draft body', () => {
     expect(caseOf(absent)).toBe(SOURCE_ID);
   });
 
-  // until L1 adds body.caseLink (F1 join)
-  it.fails('buildPaperFromCase keeps caseLink when given a body that has one', () => {
+  it('buildPaperFromCase keeps caseLink when given a body that has one', () => {
     const body = { ...structuredClone(SOURCE_BODY), caseLink: { ...LINK } } as unknown as MatterBodyV1;
     const made = buildPaperFromCase({ source: body, picks: CHOICE.picks, roles: CHOICE.roles });
     expect((made as unknown as Record<string, unknown>).caseLink).toEqual(LINK);
@@ -195,8 +191,7 @@ describe('caseLink in the draft body', () => {
     expect((parsed.matter as unknown as Record<string, unknown>).caseLink).toEqual(LINK);
   });
 
-  // until L1 adds body.caseLink (F1 join)
-  it.fails('the new paper keeps its caseLink through backup, restore, two-device sync and an older build save', async () => {
+  it('the new paper keeps its caseLink through backup, restore, two-device sync and an older build save', async () => {
     const expected = { root: ROOT, sourceDraftId: SOURCE_ID };
     const { made } = await makeNewPaper(linkedSourceRecord());
     expect(made.body.caseLink).toEqual(expected);

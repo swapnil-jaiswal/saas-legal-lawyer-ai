@@ -140,6 +140,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // letter. A note to themselves: never printed, never sent to the relay or a model, and never a block on a download.
   // Absent on a matter that has none, so a draft saved before this field opens and saves exactly as it was.
   leftOutDetails?: { key: string; fingerprint: string }[];
+  // The link of a new paper back to the case it came from (newPaperCase.ts): the root draft of the chain and the
+  // draft it was started from. A top-level body key so an older build keeps it unchanged; absent on older drafts.
+  caseLink?: { root: string; sourceDraftId: string };
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

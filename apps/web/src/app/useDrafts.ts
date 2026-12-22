@@ -50,9 +50,6 @@ export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: 
   templateId?: CourtTemplateId;
   /** The copy of a named set of page values this draft starts with; absent: the standard values. */
   pageSettings?: DraftPageSettings;
-  /** "New paper from this case" case link (newPaperCase.ts): the first draft's id and the draft this one came from. */
-  caseId?: string;
-  sourceDraftId?: string;
   /** "New paper from this case": the body the draft starts with (buildPaperFromCase). The type, the template, the
    *  language and the page values above always win over what it holds. Not read yet: useDrafts.startBody.test.ts. */
   startBody?: MatterBodyV1 }
@@ -355,8 +352,6 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         paperSize,
         // Only when the form asked for a type: a draft made without one is stored exactly as version 1 stored it.
         ...(input.docType === undefined ? {} : { docType: input.docType }),
-        ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
-        ...(input.sourceDraftId === undefined ? {} : { sourceDraftId: input.sourceDraftId }),
         createdAt: at,
         updatedAt: at,
         versions: { [current.deviceId]: 1 },

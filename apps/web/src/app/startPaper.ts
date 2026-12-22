@@ -5,8 +5,10 @@
 // open draft is only read. Nothing here reaches the relay. A record without a body, which version 1 stores for an
 // untouched draft, is an empty matter and not a failure.
 import type { DraftRecord } from '@arzi/core/types';
+import type { MatterBodyV1 } from '@arzi/core/matter';
 import { parseMatterBody } from '@arzi/core/matterOps';
 import { buildPaperFromCase } from '@arzi/core/newPaper';
+import { readCaseLink } from '@arzi/core/newPaperCase';
 import type { StartPaper } from '../contractNewPaper';
 
 export const startPaper: StartPaper = async (form, choice, deps) => {
@@ -29,9 +31,15 @@ export const startPaper: StartPaper = async (form, choice, deps) => {
   const parsed = parseMatterBody(record.body);
   if (!parsed.ok) return { ok: false, reason: 'not_readable' };
 
-  let startBody;
+  // The new paper's body carries the case link: the root of the source's link, else the source's own id, and the
+  // id of the draft it came from. The source is only read, never written, and its title counts as carried text.
+  const sourceLink = readCaseLink((parsed.matter as unknown as Record<string, unknown>).caseLink);
+  const caseLink = { root: sourceLink?.root ?? record.meta.id, sourceDraftId: record.meta.id };
+  let startBody: MatterBodyV1;
   try {
-    startBody = buildPaperFromCase({ source: parsed.matter, picks: choice.picks, roles: choice.roles });
+    const built = buildPaperFromCase({ source: parsed.matter, picks: choice.picks, roles: choice.roles,
+      sourceTitle: record.meta.title });
+    startBody = { ...built, caseLink };
   } catch {
     return { ok: false, reason: 'not_created' };
   }

@@ -206,8 +206,10 @@ describe('New paper from this case: wiring', () => {
     await waitFor(() => expect(rows.size).toBe(2));
     await settle(30);
     const second = rows.get('new-1');
-    expect(second?.meta.caseId).toBe('d1');
-    expect(second?.meta.sourceDraftId).toBe('d1');
+    // Decision (F1 join): the case link is in the draft body under caseLink, not in meta.
+    expect(second?.body.caseLink).toEqual({ root: 'd1', sourceDraftId: 'd1' });
+    expect(second?.meta).not.toHaveProperty('caseId');
+    expect(second?.meta).not.toHaveProperty('sourceDraftId');
     expect(rows.get('d1')).toEqual(before);
     expect(await screen.findByRole('heading', { name: 'Invented second paper' })).toBeInTheDocument();
 
@@ -219,8 +221,7 @@ describe('New paper from this case: wiring', () => {
     await waitFor(() => expect(rows.size).toBe(3));
     await settle(30);
     const third = rows.get('new-2');
-    expect(third?.meta.caseId).toBe('d1');
-    expect(third?.meta.sourceDraftId).toBe('new-1');
+    expect(third?.body.caseLink).toEqual({ root: 'd1', sourceDraftId: 'new-1' });
     expect(rows.get('d1')).toEqual(before);
   });
 

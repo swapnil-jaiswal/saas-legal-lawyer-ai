@@ -9,10 +9,12 @@
 // picks that holds nothing brings nothing. parseMatterBody reads the result back unchanged.
 import { hiddenWordsOf, realParties } from './hiddenWords'
 import { emptyMatter } from './matterOps'
+import { readCaseLink } from './newPaperCase'
 import { carryFacts } from './newPaperFacts'
 import { carryFields } from './newPaperFields'
 import { carryParties } from './newPaperParties'
 import { CARRY_KEYS, OFFER_KEYS } from './newPaperTypes'
+import type { MatterBodyV1 } from './matter'
 import type { BuildPaperFromCaseFn, CarryKey, CarryOffer, CarryOffersFn } from './newPaperTypes'
 
 export const carryOffers: CarryOffersFn = (source) => {
@@ -53,5 +55,10 @@ export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, picks, roles,
     ...hiddenWordsOf(source.parties).flatMap((one) => [one.description, one.age, one.parentage, one.address]),
   ].filter((text): text is string => typeof text === 'string' && text !== '')
   const parties = carryParties({ parties: source.parties, ticked: picks.parties, roles, carriedTexts })
-  return { ...emptyMatter(), ...fields, facts, chronology, parties }
+  // The case link is set explicitly: it is not on the carry lists, and a new paper keeps the root of the source's
+  // link. With no link on the source, startPaper supplies both ids from the source meta id.
+  const link = readCaseLink((source as unknown as Record<string, unknown>).caseLink)
+  const body = { ...emptyMatter(), ...fields, facts, chronology, parties,
+    ...(link === null ? {} : { caseLink: { root: link.root, sourceDraftId: link.sourceDraftId } }) }
+  return body as MatterBodyV1
 }
