@@ -86,6 +86,8 @@ const HIDDEN = [
   ['District Court Sadar Zendrik Vexmoor signed.', 'District Court [[PARTY_2]] signed.'],
   ['District Court Saket Zendrik Vexmoor signed.', 'District Court [[PARTY_2]] signed.'],
   ['Family Court Agra Zendrik Vexmoor signed.', 'Family Court [[PARTY_2]] signed.'],
+  // round 4 ruling: back to main; Saket after District Court hides as main does.
+  ['District Court Saket heard the matter.', 'District Court [[PARTY_2]] heard the matter.'],
 ] as const;
 
 // Bounded legal phrases, court prose and lower-case words after a role stay readable, with no refusal.
@@ -100,7 +102,6 @@ const CLEAR = [
   'The court granted status quo and found a prima facie case.',
   'The Mediators signed. The Bailiffs served. The Registry filed the record. The Nazir reported. The Receiver attended.',
   'Family Court Agra heard the matter.',
-  'District Court Saket heard the matter.',
 ] as const;
 
 describe('legal phrase split, court words and lower-case prose after a role on the document answer path', () => {

@@ -187,9 +187,7 @@ const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant add
   revenue revision sabha salary sanction school second secondary secretary senior service settlement show special
   speed staff stamp standing statement station statutory stay store sub subordinate suit superintendent supply survey
   suspension tax teacher technical tender tenancy termination title traffic transfer transport treasury under urban
-  vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi
-  registry nazir mediator mediators bailiff bailiffs receiver receivers sadar saket
-  awarded quashed ratified status quo prima facie`.trim().split(/\s+/u));
+  vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi`.trim().split(/\s+/u));
 // Court post and court-room words that may also be a person's name: a run holding one of these next to an unknown
 // capitalised name hides the word with the name, and a lone court post word after a forum hides as a name too.
 const COURT_POST_WORDS: ReadonlySet<string> = new Set(['registry', 'nazir', 'mediator', 'mediators', 'bailiff',
@@ -489,6 +487,7 @@ const LOWER_PROSE: ReadonlySet<string> = new Set(`
   residing lives carry carries carried pay pays paid charge charges charged deposit deposits deposited
   name names named naming agree agrees agreed disagree consider considers
   firm firms appointed appoint ad litem awarded status quo prima facie quashed ratified
+  son sons daughter daughters wife wives husband husbands widow widows father father mother mothers of
 `.trim().split(/\s+/u));
 // Ordinary English verb forms that stand after a forum or a role and name nobody: "The High Court remanded",
 // "The partner refused". A lower-case word after a forum or role is taken as a name only when it is not ordinary prose.
@@ -500,8 +499,8 @@ const ORDINARY_VERB_BASES: readonly string[] = `accept add adjourn allow appear 
   preserve prevent proceed produce prohibit promise propose protect prove provide publish put raise reach read
   receive record recover reduce refer refuse regard register reject relate release rely remain remand remit remove
   render repeal replace represent request require reserve resolve respond restore result retain return review revoke
-  run save say seek send serve settle show sign specify stand start state stay stipulate stop submit succeed suffer
-  sue suggest supply support suppose survive suspect suspend take tell terminate testify transfer treat trust try
+  reside run save say seek send serve settle show sign specify stand start state stay stipulate stop submit succeed suffer
+  sue suggest summon supply support suppose survive suspect suspend take tell terminate testify transfer treat trust try
   turn understand undertake use vary verify vest visit waive want warn wish withdraw witness work write wrong`
   .trim().split(/\s+/u);
 const ordinaryVerbForms = (): Set<string> => {
@@ -773,49 +772,14 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     if (found.length === 0) return null;
     return allJudicial ? 'judicial' : 'other';
   };
-  // A place name right after a court or forum is the place, not part of the person's name ("Family Court Agra
-  // Zendrik Vexmoor"): the leading place word stays readable only when the next word is not a name itself.
-  // Where hiding and readability conflict, hide: a place word that could open a name hides with it.
-  const stripPlaceAfterForum = (run: string): string => {
-    const tokens = run.trim().split(/\s+/u).filter((token) => token !== '');
-    if (tokens.length < 2) return run;
-    const keys = tokens.map(normalWord);
-    let drop = 0;
-    while (drop < tokens.length - 1) {
-      const key = keys[drop] ?? '';
-      if (key === '' || !PUBLIC_PLACES.has(key) || ALSO_NAMES.has(key)) break;
-      const nextKey = keys[drop + 1] ?? '';
-      if (nextKey !== '' && (registeredWords.has(nextKey) || registeredNameAt(keys, drop + 1)
-        || nameWordAt(keys, drop + 1))) break;
-      drop += 1;
-    }
-    if (drop === 0) return run;
-    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
-    if (found.length === 0) return run;
-    const forumBefore = (start: number): boolean => {
-      const before = text.slice(0, start).trimEnd();
-      // A comma or colon ends the forum: a place after the punctuation is not read as right after the court.
-      if (/[:,]$/u.test(before)) return false;
-      const words = before.split(/\s+/u).filter((word) => word !== '');
-      const last = normalWord(words[words.length - 1] ?? '');
-      const previous = normalWord(words[words.length - 2] ?? '');
-      // A judicial title before a place word is a person's name, not a court: only a court or forum word is a forum.
-      const isForum = (key: string): boolean =>
-        !JUDGE_TITLES.has(key)
-        && (LEGAL_WORDS.has(key) || FORUM_HEAD_WORDS.has(key) || ORGANISATION_WORDS.has(key));
-      return isForum(last) || (['of', 'at', 'in'].includes(last) && isForum(previous));
-    };
-    if (!found.every((match) => forumBefore(match.index ?? 0))) return run;
-    return tokens.slice(drop).join(' ');
-  };
   for (const suggestedRun of runs) {
     const suggested = stripHindiPlaceBeforeForum(text, suggestedRun);
     if (suggested === '') continue;
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const trimmed = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
     if (trimmed === '') continue;
-    const run = stripPlaceAfterForum(trimmed);
+    // Round 4 ruling: back to main. A place word before a name after a forum hides with the name.
+    const run = trimmed;
     // A word found as part of a name after a title stays a name even when it is also a forum or body word
     // ("Sales" after "Judge Kelvar Sales Tribunal", "Board" after "Dr Daniel Board").
     if (titleKeys.has(normalWord(run))) { outcomes.push(run); continue; }
@@ -840,6 +804,10 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     if (insideReadable(run)) continue;
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
     const runWords = runTokens.map(normalWord);
+    // Round 4 ruling: a lone ordinary word is no name on its own unless a title stands before it (handled above)
+    // or the register holds it: main keeps an all-capital common word such as MAY or WILL readable in prose.
+    if (runTokens.length === 1 && isCommonWord(runWords[0] ?? '')
+      && !registeredWords.has(runWords[0] ?? '')) continue;
     const loneCourtPost = runTokens.length === 1 && /^\p{Lu}/u.test(runTokens[0] ?? '')
       && COURT_POST_WORDS.has(runWords[0] ?? '');
     if (loneCourtPost) { outcomes.push(run); continue; }
@@ -872,18 +840,14 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     if (oneEnd) {
       const block = runTokens.slice(first, last + 1).join(' ');
       const knownTokens = first === 0 ? runTokens.slice(last + 1) : runTokens.slice(0, first);
-      const knownPhrase = knownTokens.join(' ');
-      // A phrase is split out only with evidence of a bounded legal phrase: it must hold a real legal, court-paper or
-      // body head word, so a bare subject word like "Marriage" or "Adoptions" beside a surname stays inside the name.
       const knownKeys = knownTokens.map(normalWord);
       const boundedPhrase = knownKeys.some((key) => LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
         || ORGANISATION_WORDS.has(key) || FORUM_HEAD_WORDS.has(key));
-      // A single trailing known word is never peeled off a two or three word personal name ("Mohd Nazir",
-      // "Kelvar Board"): only a leading known phrase or a phrase of two or more words stays clear beside the name.
-      const knownClear = knownTokens.length > 0 && (knownTokens.length >= 2 || first > 0) && boundedPhrase
-        && (isLegalOrInstitutionRun(knownPhrase) || isPlaceOrPaperRun(knownPhrase));
-      // A leading or trailing block of unknown words is the name, and the known phrase beside it stays clear.
-      // An unknown word or block in the middle hides the whole run.
+      // Round 4 ruling: back to main. A leading forum or paper phrase before an unknown name stays clear
+      // ("Permanent Lok Adalat Qorrel"), while a trailing paper or body phrase after a person's name
+      // ("Kelvar Sales Board") stays inside the name.
+      const knownClear = first > 0 && boundedPhrase
+        && (isLegalOrInstitutionRun(knownTokens.join(' ')) || isPlaceOrPaperRun(knownTokens.join(' ')));
       if (hasLegal || knownClear) {
         if (last === runTokens.length - 1) {
           outcomes.push(...extendedTrailingBlock(text, run, runTokens, first, block));
@@ -1061,10 +1025,26 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
   const texts = sentTexts.map((text) => text.replace(APP_CODE,
     (code) => (ownIds.has(code.toLowerCase()) ? ' ' : code)));
   const held = new Set(map.entries.map((entry) => entry.original.trim()));
+  const existingByLower = new Map<string, MaskEntry>();
+  for (const entry of map.entries) {
+    const key = entry.original.trim().toLowerCase();
+    if (key !== '' && !existingByLower.has(key)) existingByLower.set(key, entry);
+  }
+  // Round 4 ruling: a casing of a name already in the map keeps that entry's token in the sent text (main's
+  // output), while the entry of the registered spelling moves to a fresh token so unmask restores both exactly.
+  const collision: { spelling: string; same: MaskEntry }[] = [];
   const add: string[] = [];
   const remember = (text: string): void => {
     const trimmed = text.trim();
     if (trimmed === '' || held.has(trimmed) || add.includes(trimmed)) return;
+    const same = existingByLower.get(trimmed.toLowerCase());
+    const allCaps = trimmed === trimmed.toUpperCase() && trimmed !== trimmed.toLowerCase();
+    if (same !== undefined && allCaps) {
+      if (!collision.some((item) => item.spelling === trimmed && item.same.token === same.token)) {
+        collision.push({ spelling: trimmed, same });
+      }
+      return;
+    }
     add.push(trimmed);
   };
   const foundNames: string[] = [];
@@ -1094,7 +1074,7 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
   }
   if (suitNumber !== undefined && suitNumber.trim() !== '') remember(suitNumber);
   const keep = [...new Set([...(map.keepIds ?? []), ...ownIds])];
-  if (add.length === 0) return keep.length === 0 ? map : { ...map, keepIds: keep };
+  if (add.length === 0 && collision.length === 0) return keep.length === 0 ? map : { ...map, keepIds: keep };
   let next = 0;
   for (const entry of map.entries) {
     const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
@@ -1111,8 +1091,33 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     }
     return entry;
   });
+  const front: MaskEntry[] = [];
+  const freshToken = new Map<string, string>();
+  const reassigned = new Map<string, string>();
+  for (const item of collision) {
+    const baseKey = `${item.same.token}\u0000${item.same.original}`;
+    const oldToken = item.same.token;
+    // The first spelling in this casing takes the registered entry's token; the register entry takes a new one.
+    if (!reassigned.has(baseKey)) {
+      next += 1;
+      reassigned.set(baseKey, `[[PARTY_${String(next)}]]`);
+      front.push({ original: item.spelling, token: oldToken, hidden: true });
+    } else {
+      let token = freshToken.get(item.spelling);
+      if (token === undefined) {
+        next += 1;
+        token = `[[PARTY_${String(next)}]]`;
+        freshToken.set(item.spelling, token);
+      }
+      front.push({ original: item.spelling, token, hidden: true });
+    }
+  }
+  const entries = map.entries.map((entry) => {
+    const replaced = reassigned.get(`${entry.token}\u0000${entry.original}`);
+    return replaced === undefined ? entry : { ...entry, token: replaced };
+  });
   const forumWords = { heads: [...FORUM_HEAD_WORDS], designations: [...FORUM_DESIGNATION_WORDS] };
-  return { entries: [...map.entries, ...extra], forumWords, ...(keep.length === 0 ? {} : { keepIds: keep }) };
+  return { entries: [...front, ...entries, ...extra], forumWords, ...(keep.length === 0 ? {} : { keepIds: keep }) };
 };
 
 const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers | undefined): string | undefined => {

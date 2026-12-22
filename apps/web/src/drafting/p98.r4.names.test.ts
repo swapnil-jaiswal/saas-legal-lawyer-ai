@@ -170,6 +170,48 @@ const M1: readonly Case[] = [
 ];
 for (const c of M1) describe(`M1 ${c.id}`, () => expectCase(c));
 
+// R4 follow-up: whole name runs of list words, three-word names, no refusals, verbs and relations readable.
+const R4: readonly Case[] = [
+  // Item 1: an untitled run of list words is a personal name and hides whole, as on main.
+  { id: 'R4.1a untitled two-word name', input: 'Nazir Sadar signed the affidavit.',
+    expected: '[[PARTY_2]] signed the affidavit.' },
+  { id: 'R4.1b witness saw the name', input: 'The witness saw Nazir Sadar sign the affidavit.',
+    expected: 'The witness saw [[PARTY_2]] sign the affidavit.' },
+  { id: 'R4.1c capitals name', input: 'Did NAZIR SADAR sign it?',
+    expected: 'Did [[PARTY_2]] sign it?' },
+  { id: 'R4.1d repeated name', input: 'Nazir Sadar is the tenant and Nazir Sadar paid rent.',
+    expected: '[[PARTY_2]] is the tenant and [[PARTY_2]] paid rent.' },
+  { id: 'R4.1e name after the court', input: 'At the Family Court, Nazir Sadar signed the affidavit.',
+    expected: 'At the Family Court, [[PARTY_2]] signed the affidavit.' },
+  { id: 'R4.1f single-word register hides the whole run', input: 'Nazir Sadar signed the affidavit.',
+    expected: '[[PARTY_2]] signed the affidavit.', register: ['Nazir'] },
+  // Item 2: part of a name run is never left clear.
+  { id: 'R4.2 Let two-word name sign it', input: 'Let Nazir Sadar sign it.',
+    expected: '[[PARTY_2]] sign it.' },
+  // Item 3: three-word names hide whole; the last words are never peeled off.
+  { id: 'R4.3a Kelvar Nazir Nazir', input: 'Kelvar Nazir Nazir signed the affidavit.',
+    expected: '[[PARTY_2]] signed the affidavit.' },
+  { id: 'R4.3b Kelvar Sadar Kumar', input: 'Kelvar Sadar Kumar signed the affidavit.',
+    expected: '[[PARTY_2]] signed the affidavit.' },
+  // Item 4: no refusal where main sends; the whole run is hidden before the guard looks.
+  { id: 'R4.4a summoned Kelvar Sadar Kumar', input: 'The Tribunal summoned Kelvar Sadar Kumar and Kelvar Sadar Kumar appeared.',
+    expected: 'The Tribunal summoned [[PARTY_2]] and [[PARTY_2]] appeared.' },
+  { id: 'R4.4b same with Sadar registered', input: 'The Tribunal summoned Kelvar Sadar Kumar and Kelvar Sadar Kumar appeared.',
+    expected: 'The Tribunal summoned [[PARTY_2]] and [[PARTY_2]] appeared.', register: ['Sadar'] },
+  { id: 'R4.4c same with Sadar Khan registered', input: 'The Tribunal summoned Kelvar Sadar Kumar and Kelvar Sadar Kumar appeared.',
+    expected: 'The Tribunal summoned [[PARTY_2]] and [[PARTY_2]] appeared.', register: ['Sadar Khan'] },
+  // Item 5: lower-case verbs and relation words after a name stay readable, as on main.
+  { id: 'R4.5a summoned stays readable', input: 'The Tribunal summoned Nazir Nazir and Nazir Nazir appeared.',
+    expected: 'The Tribunal summoned [[PARTY_2]] and [[PARTY_2]] appeared.' },
+  { id: 'R4.5b resides stays readable', input: 'According to the affidavit, Nazir Board resides at the address given.',
+    expected: 'According to the affidavit, [[PARTY_2]] resides at the address given.' },
+  { id: 'R4.5c son stays readable', input: 'Imran Receiver, son of Imran Khan, is the tenant.',
+    expected: '[[PARTY_2]], son of [[PARTY_3]], is the tenant.' },
+  { id: 'R4.5d Tribunal stays readable', input: 'Tribunal Nazir signed.',
+    expected: 'Tribunal [[PARTY_2]] signed.' },
+];
+for (const c of R4) describe(`R4 ${c.id}`, () => expectCase(c));
+
 describe('M5: a bounded title look-back keeps a 10,000-character text fast and unchanged', () => {
   const setup = setupFor(NO_INPUT_NAME_REGISTERED);
   const repeated = 'The petitioner Zorvan Quillfeather and Mr Kelvar Nazir filed the reply before the court. ';
