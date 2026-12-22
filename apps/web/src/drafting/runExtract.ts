@@ -200,11 +200,13 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   if (deps.signal?.aborted) return failed('network', '', false);
   if (!answer.ok) return failed(answer.code, answer.message, answer.retryable);
 
-  // The cut-off mark is checked before the answer is read: a cut-off reply may carry no output at all, and that
-  // must still be told as cut off, not as an answer this app cannot read.
-  if (answer.data.truncated && answer.data.output === null) return failed('invalid_output', CUT_OFF_FAILED, false);
-
+  // L4: the reply must belong to this very request and task before any of its marks are read, so a cut-off answer
+  // meant for another request is refused as a wrong answer, never shown as this request's cut-off.
   if (!answersThis(body.body.json, answer.data)) return failed('invalid_output', INVALID_OUTPUT, false);
+
+  // The cut-off mark is read next: a cut-off reply may carry no output at all, and that must still be told as cut
+  // off, not as an answer this app cannot read.
+  if (answer.data.truncated && answer.data.output === null) return failed('invalid_output', CUT_OFF_FAILED, false);
 
   const parsed = core.parseExtractOutput(answer.data.output);
   if (parsed === null) {

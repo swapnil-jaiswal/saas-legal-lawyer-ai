@@ -131,8 +131,12 @@ describe('relayFault', () => {
         const fault = relayFault(route, code)
         const shared = fault.keys.happened.startsWith('relay_fault.shared.')
         if (!shared) {
-          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(fault.faultClass)
-          expect(fault.keys.happened, `${route} ${code}`).toContain(`relay_fault.${route}.${fault.faultClass}.`)
+          // A code may read in its own declared word class (the facts cut-off keeps the cut_off class for its
+          // button, with words of its own because no section is involved); the key names that class.
+          const wordClass = fault.keys.happened.split('.')[2] ?? '';
+          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(fault.faultClass);
+          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(wordClass);
+          expect(fault.keys.happened, `${route} ${code}`).toContain(`relay_fault.${route}.${wordClass}.`);
         }
       }
     }

@@ -127,6 +127,15 @@ export const relayFaultWords: UiCatalogue = {
     en: 'Press Try again and send a shorter section.',
     hi: '"फिर कोशिश करें" दबाएँ और छोटा भाग भेजें।',
   },
+  // A facts reading has no section to shorten: its cut-off says what to do with the order itself.
+  'relay_fault.model.cut_off_facts.happened': {
+    en: 'The answer was cut off before it finished, so no facts or dates were read.',
+    hi: 'जवाब पूरा होने से पहले काट दिया गया, इसलिए कोई तथ्य या तारीखें नहीं पढ़ी गईं।',
+  },
+  'relay_fault.model.cut_off_facts.now': {
+    en: 'Press Try again, or paste a shorter order.',
+    hi: '"फिर कोशिश करें" दबाएँ, या छोटा आदेश चिपकाएँ।',
+  },
 
   // Reading a document: its own allowance and its own units.
   'relay_fault.reading.allowance.happened': {

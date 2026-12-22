@@ -580,6 +580,15 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   // A cut-off answer whose JSON could not be read still reaches the browser as cut off: it carries no parseable
   // output of its own and is marked truncated, so earlier parts are kept and the reading is marked incomplete.
   const cutoff = !outcome.ok && outcome.cutoff === true
+  // L7: one fixed line for a cut-off call, so the owner can see an output limit set too low. Task, model and (on the
+  // MODELS_JSON path) provider only: never the request, the page text, the prompt or any reply text.
+  if ((outcome.ok && outcome.truncated) || cutoff) {
+    const logged = provider === undefined
+      ? { event: 'model_call_cut_off', task: request.task, model }
+      : { event: 'model_call_cut_off', task: request.task, model, provider }
+    // eslint-disable-next-line no-console -- the one line the owner can read when a model answer is cut off
+    console.error(JSON.stringify(logged))
+  }
   if (!outcome.ok && !cutoff) {
     // The same single fixed log line routes/model.ts writes: the kind and the status only, so a fault can be
     // found; never the request, the page text, the reply, the key or the account. On the MODELS_JSON path the

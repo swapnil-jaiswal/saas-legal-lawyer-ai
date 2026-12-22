@@ -16,13 +16,13 @@ export const FAULT_CODES = ['bad_request', 'unauthenticated', 'not_allowed', 'or
   'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'service_paused',
   'upstream_unavailable', 'internal',
   'payload_too_large', 'not_configured', 'upstream_error', 'upstream_timeout',
-  'network', 'invalid_output', 'unmasked_name', 'truncated'] as const;
+  'network', 'invalid_output', 'unmasked_name', 'truncated', 'extract_cut_off'] as const;
 export type FaultCode = (typeof FAULT_CODES)[number];
 
 /** One group of words: what happened and what to do now. */
 export type FaultClass = 'busy' | 'timeout' | 'no_connection' | 'signed_out' | 'not_allowed' | 'wrong_address'
   | 'unmasked' | 'service' | 'paused' | 'allowance' | 'spend' | 'not_configured' | 'too_long' | 'cut_off'
-  | 'bad_answer' | 'cap';
+  | 'cut_off_facts' | 'bad_answer' | 'cap';
 
 /** Whether the call was counted against an allowance: it never was, or the app cannot tell. */
 export type CountState = 'not_counted' | 'unknown';
@@ -33,7 +33,7 @@ const SHARED_CLASSES: readonly FaultClass[] = ['busy', 'timeout', 'no_connection
 
 /** Codes whose words depend on the route, because the allowance, the unit and the next step differ. */
 export const ROUTE_CLASSES: Readonly<Record<RelayRoute, readonly FaultClass[]>> = {
-  model: ['allowance', 'spend', 'not_configured', 'too_long', 'cut_off', 'bad_answer'],
+  model: ['allowance', 'spend', 'not_configured', 'too_long', 'cut_off', 'cut_off_facts', 'bad_answer'],
   reading: ['allowance', 'spend', 'not_configured', 'too_long', 'cut_off', 'bad_answer'],
   ik: ['cap', 'not_configured', 'too_long', 'bad_answer'],
 };
@@ -74,6 +74,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     invalid_output: 'bad_answer',
     unmasked_name: 'unmasked',
     truncated: 'cut_off',
+    extract_cut_off: 'cut_off',
   },
   reading: {
     bad_request: 'wrong_address',
@@ -96,6 +97,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     invalid_output: 'bad_answer',
     unmasked_name: 'unmasked',
     truncated: 'cut_off',
+    extract_cut_off: 'cut_off',
   },
   ik: {
     bad_request: 'wrong_address',
@@ -118,7 +120,16 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     invalid_output: 'bad_answer',
     unmasked_name: 'unmasked',
     truncated: 'bad_answer',
+    extract_cut_off: 'bad_answer',
   },
+};
+
+/**
+ * A code whose words differ from its fault class: the facts reading's cut-off keeps the cut_off class so the notice
+ * offers Try again and counts it like a section cut-off, but it has words of its own because no section is involved.
+ */
+const WORD_CLASS_OF: Readonly<Partial<Record<`${RelayRoute}.${FaultCode}`, FaultClass>>> = {
+  'model.extract_cut_off': 'cut_off_facts',
 };
 
 export const RETRY_KEY = 'relay_fault.try_again';
@@ -164,6 +175,7 @@ export const relayFault = (route: RelayRoute | string, code: FaultCode | string 
   const r: RelayRoute = isRoute(route) ? route : 'model';
   const c: FaultCode = typeof code === 'string' && isFaultCode(code) ? code : 'internal';
   const faultClass = CLASS_OF[r][c];
+  const wordClass = WORD_CLASS_OF[`${r}.${c}`] ?? faultClass;
   const counted: CountState = NEVER_COUNTED.has(c) ? 'not_counted' : 'unknown';
   return {
     route: r,
@@ -173,8 +185,8 @@ export const relayFault = (route: RelayRoute | string, code: FaultCode | string 
     automatic: false,
     counted,
     keys: {
-      happened: classKey(r, faultClass, 'happened'),
-      now: classKey(r, faultClass, 'now'),
+      happened: classKey(r, wordClass, 'happened'),
+      now: classKey(r, wordClass, 'now'),
       safe: SAFE_KEY,
       counted: `relay_fault.${r}.counted.${counted}`,
       tryAgain: RETRY_KEY,

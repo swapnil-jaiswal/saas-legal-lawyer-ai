@@ -593,6 +593,19 @@ describe('an answer that belongs elsewhere', () => {
     expect(r.message).not.toBe('The model answer is not an extraction this app can read')
   })
 
+  it('L4: a cut-off answer that belongs to another request or task is refused before its cut-off mark is read', async () => {
+    const { deps: other } = setup({ output: null, truncated: true, requestId: 'request-of-an-older-press' })
+    const older = await runExtract(extractOf(matter()), other)
+    expect(older).toMatchObject({ ok: false, code: 'invalid_output' })
+    if (older.ok) throw new Error('expected a failure')
+    expect(older.message).toBe('The model answer is not an extraction this app can read')
+    const { deps: wrongTask } = setup({ output: null, truncated: true, task: 'draft_section' })
+    const wrong = await runExtract(extractOf(matter()), wrongTask)
+    expect(wrong).toMatchObject({ ok: false, code: 'invalid_output' })
+    if (wrong.ok) throw new Error('expected a failure')
+    expect(wrong.message).toBe('The model answer is not an extraction this app can read')
+  })
+
   it('a cut-off answer is not applied as a whole section', async () => {
     // The relay says truncated: true (modelClient.ts:59 keeps the flag, contract.ts:219 promises the answer is a
     // whole one). Neither runner reads it, so a half-written answer becomes a full revision with no notice.

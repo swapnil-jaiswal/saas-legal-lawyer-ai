@@ -50,7 +50,7 @@ function setup(o: { outcome?: AnthropicOutcome; claim?: ClaimResult | Error; set
     return o.claim ?? { ok: true, countsNew: true, record: record([OTHER, MATTER]),
       reservation: { id: 'res-1', kind: 'model', account, month, microUsd: need.maxCostMicroUsd } }
   })
-  const ledger = { getUsage: vi.fn(async () => record()), claim, claimIk: vi.fn(), settle: vi.fn(o.settle ?? (async () => undefined)),
+  const ledger = { getUsage: vi.fn(async () => record([OTHER, MATTER])), claim, claimIk: vi.fn(), settle: vi.fn(o.settle ?? (async () => undefined)),
     release: vi.fn(async () => undefined), totalSpend: vi.fn(async () => 0) }
   const authorize = vi.fn(async (..._a: Parameters<ModelRouteDeps['authorize']>): Promise<AuthorizeResult> => o.auth ?? { ok: true, email: 'advocate@example.com', account: ACCOUNT, month: MONTH,
     record: record(), limits, countsNew: false, reservation: null })
@@ -176,6 +176,18 @@ describe('handleModel: claim and call', () => {
     expect(body).toMatchObject({ task: 'draft_section', requestId: 'r1', output: { paragraphs: [] }, truncated: false,
       usage: { model: 'model-d', promptVersion: 'pv-GROUNDS', inputTokens: 100, outputTokens: 20, costMicroUsd: 1234 },
       drafts: { used: 2, limit: 10, remaining: 8 } })
+    // The answer's own draft counts when the screen re-reads /v1/me, so no extra read is made on a success.
+    expect(s.ledger.getUsage).not.toHaveBeenCalled()
+  })
+
+  it('L6: the cut-off 200 reports the drafts count after the failed settle gave the place back', async () => {
+    // The claim-time record held this matter; the failed settle gave its place back, so getUsage now holds only OTHER.
+    const s = setup({ outcome: { ...success, truncated: true } })
+    s.ledger.getUsage.mockResolvedValue(record([OTHER]))
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json.drafts).toEqual({ used: 1, limit: 10, remaining: 9 })
+    expect(s.ledger.getUsage).toHaveBeenCalledWith(ACCOUNT, MONTH)
   })
 
   it('writes nothing to KV', async () => {
@@ -290,6 +302,39 @@ describe('handleModel: settlement', () => {
       usage: { model: 'model-d', promptVersion: 'pv-GROUNDS', inputTokens: 7, outputTokens: 800, costMicroUsd: 1234 } })
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
     expect(s.ledger.release).not.toHaveBeenCalled()
+  })
+
+  it('L5: a cut-off with unknown usage settles the whole reservation and reports it as the cost, tokens 0', async () => {
+    const s = setup({ outcome: { ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'unknown',
+      cutoff: true } })
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json).toMatchObject({ task: 'draft_section', requestId: 'r1', output: null, truncated: true,
+      usage: { model: 'model-d', promptVersion: 'pv-GROUNDS', inputTokens: 0, outputTokens: 0, costMicroUsd: 5000 } })
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')
+    expect(s.ledger.release).not.toHaveBeenCalled()
+  })
+
+  it('L7: a cut-off model call writes one fixed content-free model_call_cut_off line', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      for (const outcome of [{ ...success, truncated: true },
+        { ok: false as const, kind: 'bad_response' as const, status: 200, retryable: false,
+          billing: 'usage' as const, usage: { inputTokens: 7, outputTokens: 800 }, cutoff: true as const }]) {
+        const s = setup({ outcome })
+        await run(s)
+        const lines = spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('model_call_cut_off'))
+        expect(lines).toHaveLength(1)
+        expect(JSON.parse(lines[0] ?? '{}')).toEqual({ event: 'model_call_cut_off', task: 'draft_section', model: 'model-d' })
+        expect(lines[0]).not.toContain(INPUT)
+        expect(lines[0]).not.toContain(KEY)
+        expect(lines[0]).not.toContain('advocate@example.com')
+        expect(lines[0]).not.toContain(MATTER)
+        spy.mockClear()
+      }
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('a timeout with unknown billing settles the full reservation and is 504', async () => {
