@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
@@ -474,5 +477,33 @@ describe('authorize', () => {
     if (result.ok) return
     expect(result.response.status).toBe(503)
     expect(await errorCode(result.response)).toBe('upstream_unavailable')
+  })
+})
+// /v1/health says the release version and nothing else: no account, no id, no setting of the relay.
+describe('health reports the version and nothing else', () => {
+  const relayDir = fileURLToPath(new URL('..', import.meta.url))
+
+  it('answers exactly ok and the version, with no setting, id or token in the body or headers', async () => {
+    const secretish: Env = { ...env, GOOGLE_CLIENT_ID: 'client-zz-health-check.apps.example', RELEASE_VERSION: '9.8.7-health' }
+    const res = await handleRequest(req('/v1/health?matterId=zz-matter-0001&account=zz-account', { token: GOOD_TOKEN }),
+      secretish, deps())
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    const body = JSON.parse(text) as Record<string, unknown>
+    expect(Object.keys(body).sort()).toEqual(['ok', 'version'])
+    expect(body).toEqual({ ok: true, version: '9.8.7-health' })
+    const said = text + JSON.stringify([...res.headers.entries()])
+    for (const value of [secretish.GOOGLE_CLIENT_ID, secretish.LIMITS_JSON, GOOD_TOKEN, EMAIL, SUB, 'zz-matter-0001', 'zz-account',
+      'draftsPerMonth']) {
+      expect(said, value).not.toContain(value)
+    }
+  })
+
+  it('the version the relay is given is the relay package version, the same in both wrangler blocks', () => {
+    const pkg = JSON.parse(readFileSync(join(relayDir, 'package.json'), 'utf8')) as { version: string }
+    const toml = readFileSync(join(relayDir, 'wrangler.toml'), 'utf8')
+    const versions = [...toml.matchAll(/^RELEASE_VERSION = "([^"]*)"$/gmu)].map((match) => match[1])
+    expect(versions.length).toBeGreaterThanOrEqual(2)
+    for (const version of versions) expect(version).toBe(pkg.version)
   })
 })
