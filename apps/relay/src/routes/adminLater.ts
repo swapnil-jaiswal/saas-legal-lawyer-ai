@@ -24,7 +24,7 @@ import type {
 import type { PeriodPlan } from '@arzi/core/period'
 import type {
   AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminPauseAllResponse, AdminRefusalsResponse,
-  AdminSetNoteResponse, AdminSetOverrideResponse, AdvocateNote, LimitOverride,
+  AdminSetNoteResponse, AdminSetOverrideResponse, AdminSetPapersResponse, AdvocateNote, LimitOverride, PapersSwitch,
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
 import { parseModelConfig } from '../config'
@@ -42,7 +42,9 @@ import {
  *  {text, idempotencyId, until} with text passing announcementText (packages/core/src/announcement.ts, which also
  *  trims it) and until a positive safe integer (its allowed day is checked by the ledger, after the repeat lookup,
  *  against the request clock; a clear, text '', ignores and drops until whatever it is). email is lowercased;
- *  idempotencyId a UUID. set-limit {limit, value, idempotencyId} (aboveOwnerAmount: true only, and only for ik):
+ *  idempotencyId a UUID. set-reference-papers {email, on, idempotencyId} with on a boolean; the email must have a
+ *  bound account, checked here as set-override does. set-limit {limit, value, idempotencyId} (aboveOwnerAmount: true
+ *  only, and only for ik):
  *  limit one of the three shared limit names, value null (back to the default) or a non-negative safe integer in
  *  the limit's own unit (micro-USD for drafting and ik, seconds for dictation). Whether the value is below what is
  *  used, above the highest or needs the second confirmation is checked by the ledger. pause-all {paused, idempotencyId}
@@ -58,6 +60,7 @@ export type LaterBody =
   | { path: 'pause-all'; paused: boolean; idempotencyId: string }
   | { path: 'set-note'; email: string; text: string; idempotencyId: string }
   | { path: 'spend' }
+  | { path: 'set-reference-papers'; email: string; on: boolean; idempotencyId: string }
 
 /** The checked body of each ADMIN_CAPS_PATHS path (core limits.ts parsers), or null (400 bad_request). */
 export type CapsBody =
@@ -309,9 +312,15 @@ export function parseLaterBody(path: AdminLaterPath | AdminCapsPath, body: unkno
     // PLAN3 3a: the Spending read. An empty body, like errors.
     case 'spend':
       return Object.keys(body).length === 0 ? { path: 'spend' } : null
-    // docs/REFERENCE_PAPERS.md, piece S-3. Not in LATER_PATHS yet, so the path is still 404 and never gets here.
-    case 'set-reference-papers':
-      return null
+    // docs/REFERENCE_PAPERS.md, part S. Exact keys; on a boolean; the account is checked in the handler (a 400
+    // bad_request for an address with no bound account, as for set-override).
+    case 'set-reference-papers': {
+      if (!hasExactKeys(body, ['email', 'on', 'idempotencyId'])) return null
+      const email = emailOf(body.email)
+      const idempotencyId = idOf(body.idempotencyId)
+      if (email === null || idempotencyId === null || typeof body.on !== 'boolean') return null
+      return { path: 'set-reference-papers', email, on: body.on, idempotencyId }
+    }
   }
 }
 
@@ -442,6 +451,17 @@ export async function handleAdminLater(
       if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     }
     act = { act: 'setNote', email: parsed.email, text: parsed.text }
+  } else if (parsed.path === 'set-reference-papers') {
+    // The switch belongs to the Google account, as the override does: an address with no bound account has none
+    // yet, so it is a bad request (400), as for set-override.
+    let advocate: AdvocateRef
+    try {
+      advocate = await advocateRef(deps.kv, parsed.email)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    act = { act: 'setPapers', email: parsed.email, account: advocate.account, on: parsed.on }
   } else {
     act = parsed.until === undefined
       ? { act: 'announce', text: parsed.text }
@@ -459,11 +479,12 @@ export async function handleAdminLater(
       return refused(answer.reason)
     }
     await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
-    const value = answer.value as AdminActResponse<LimitOverride | string | PauseFlags | AdvocateNote>
+    const value = answer.value as AdminActResponse<LimitOverride | string | PauseFlags | AdvocateNote | PapersSwitch>
     if (parsed.path === 'set-override') return deps.respond(200, value as AdminSetOverrideResponse)
     if (parsed.path === 'set-limit') return deps.respond(200, value as unknown as AdminSetLimitResponse)
     if (parsed.path === 'pause-all') return deps.respond(200, value as AdminPauseAllResponse)
     if (parsed.path === 'set-note') return deps.respond(200, value as AdminSetNoteResponse)
+    if (parsed.path === 'set-reference-papers') return deps.respond(200, value as AdminSetPapersResponse)
     return deps.respond(200, value as AdminAnnounceResponse)
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
