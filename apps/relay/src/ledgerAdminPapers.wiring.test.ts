@@ -1,5 +1,5 @@
 // S-2 LEDGER WIRING: the switch through the real ledger steps, reading only the keys that each step names.
-// Every it.fails case waits for its piece, which takes each `.fails` away
+// Every failing case waits for its piece, which takes each `.fails` away
 // (docs/REFERENCE_PAPERS.md, part S).
 import { describe, expect, it } from 'vitest'
 import type { Limits } from '@arzi/core/types'
@@ -63,7 +63,7 @@ describe('the switch in the ledger', () => {
     expect(store().later(meOp)).not.toHaveProperty('referencePapers')
   })
 
-  it.fails('on, a repeat of the same change, then off', () => {
+  it('on, a repeat of the same change, then off', () => {
     const s = store()
     expect(s.later(setOp('id-1', true))).toMatchObject({ ok: true, value: { result: 'applied', after: { on: true } } })
     expect(s.later(meOp)).toMatchObject({ referencePapers: true })
@@ -75,14 +75,14 @@ describe('the switch in the ledger', () => {
     expect(s.later(meOp)).not.toHaveProperty('referencePapers')
   })
 
-  it.fails('the drawer always gets a boolean, also before the first sign-in and for a damaged value', () => {
+  it('the drawer always gets a boolean, also before the first sign-in and for a damaged value', () => {
     expect(store().later(drawerOp(null))).toMatchObject({ ok: true, value: { referencePapers: false } })
     const damaged = store({ [KEY]: 'on' })
     expect(damaged.later(drawerOp(ACC))).toMatchObject({ ok: true, value: { referencePapers: false } })
     expect(damaged.later(meOp)).not.toHaveProperty('referencePapers')
   })
 
-  it.fails('both changes are in the action log', () => {
+  it('both changes are in the action log', () => {
     const s = store()
     s.later(setOp('id-1', true))
     s.later(setOp('id-2', false))
@@ -90,7 +90,7 @@ describe('the switch in the ledger', () => {
     expect(log.value.rows).toMatchObject([{ action: 'papers-off', email: EMAIL }, { action: 'papers-on', email: EMAIL }])
   })
 
-  it.fails('a finished removal turns it off', () => {
+  it('a finished removal turns it off', () => {
     const s = store({ [KEY]: ON })
     expect(remove(s, 'ok')).toMatchObject({ ok: true })
     expect(s.data.has(KEY)).toBe(false)
@@ -102,7 +102,7 @@ describe('the switch in the ledger', () => {
     expect(s.data.get(KEY)).toEqual(ON)
   })
 
-  it.fails('the yearly clean-up also takes its done records', () => {
+  it('the yearly clean-up also takes its done records', () => {
     const done = { op: 'setPapers', response: { result: 'applied', before: { on: false }, after: { on: true } },
       kvStep: null, outcome: 'applied', atMs: NOW, bodyHash: 'h' }
     expect(sweepAdmin(new Map([[adminDoneKey('id-1'), done]]), Date.UTC(2031, 2, 1)).get(adminDoneKey('id-1'))).toBeNull()
