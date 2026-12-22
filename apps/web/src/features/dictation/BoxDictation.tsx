@@ -432,6 +432,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         accountKey={accountKey}
         draftKey={draftKey}
         tab={tab}
+        inFront={inFront}
         onShowTarget={onShowTarget}
         recoveredParts={recovered[barKey]}
         pendingText={kept[barKey]?.text ?? ''}
