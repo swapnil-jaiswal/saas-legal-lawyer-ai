@@ -130,8 +130,9 @@ const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   // The relay reached the speech call and it failed: it settled the piece with no text, so nothing was
   // transcribed. It is retryable with the same words as an unreadable 200 answer, but Retry sends it as a NEW
   // piece: the relay told us no text exists, so the "uses more seconds" retry is an advertised new charge, never
-  // a second charge of words.
-  if (code === 'upstream_error') return 'service_failed';
+  // a second charge of words. A repeat of such a piece answers dictation_piece_failed and maps to the same kind,
+  // so a timed_out piece retried with its same id then offers Retry as a new part.
+  if (code === 'upstream_error' || code === 'dictation_piece_failed') return 'service_failed';
   if (status === 400 && code === 'bad_request') return 'part_too_long';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';
