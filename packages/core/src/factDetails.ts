@@ -182,6 +182,12 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
 // in the notes, though its text did not change, so the suggestions for one text are kept; a text is never rewritten,
 // so a text string is its own key. Bounded, so a long sitting cannot hold every draft ever typed.
 const suggestionCache = new Map<string, { places: string[]; names: string[] }>()
+/** Forgets every kept text and its suggestions: on sign-out and when another draft opens, so no fact outlives it. */
+export const clearFactDetailCache = (): void => {
+  suggestionCache.clear()
+}
+/** How many texts are kept now; for tests only. */
+export const factDetailCacheSize = (): number => suggestionCache.size
 const suggestionsOf = (text: string): { places: string[]; names: string[] } => {
   const cached = suggestionCache.get(text)
   if (cached !== undefined) return cached

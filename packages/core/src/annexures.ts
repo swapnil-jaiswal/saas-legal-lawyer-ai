@@ -97,6 +97,8 @@ const buildLabelScan = (labelOf: (n: number) => string): LabelScan | null => {
   }
   if (forms.length === 0) return null
   forms.sort((a, b) => b.length - a.length)
+  // The matcher is global and kept with the scan, so it is shared: it is only used through matchAll (which works on a
+  // copy) after lastIndex is set to 0, never with test or exec.
   return { matcher: new RegExp(`${BEFORE_LABEL}(?:${forms.map((form) => form.pattern).join('|')})${AFTER_LABEL}`, 'g'),
     labelOfText, lists: listScan(labelOf) }
 }
@@ -148,6 +150,7 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
   const letters = prefix.replace(/[^\p{L}]+$/u, '')
   const spelled = numbered && /^\p{L}+$/u.test(letters) ? new RegExp(`${BEFORE_LABEL}${letters}${BETWEEN}*(?=\\d)`, 'gu') : null
   return { prefixed: (read) => (spelled === null ? read : read.replace(spelled, prefix)),
+    // Global and shared with every read of this template: used only through matchAll after lastIndex = 0.
     head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
     item: new RegExp(`^[(\\[${QUOTES}]*${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)[)\\]${QUOTES}]*`, 'u'), full, bare, labelOf }
 }
@@ -223,19 +226,37 @@ const labelsIn = (text: string, scan: LabelScan): string[] => {
 // The labels the template builds, numbered from 1 to the scan limit. The caller owns the template and the formatter,
 // so this file still names no court.
 const makers = new WeakMap<(n: number, style: unknown) => string, Map<string, (n: number) => string>>()
+const MAKERS_PER_FORMAT = 32
+// A style is keyed by its own plain fields (text, number, true or false, null). A style that carries anything else,
+// such as a nested object or a function, is never kept, since its key could not tell two such styles apart.
+const plainStyleKey = (style: unknown): string | null => {
+  if (style === null || style === undefined) return String(style)
+  if (typeof style !== 'object') return typeof style === 'function' ? null : `${typeof style}:${String(style)}`
+  if (Array.isArray(style)) return null
+  const fields: [string, unknown][] = []
+  for (const name of Object.keys(style).sort()) {
+    const value = (style as Record<string, unknown>)[name]
+    if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return null
+    fields.push([name, value])
+  }
+  return JSON.stringify(fields)
+}
 export const annexureLabelMaker = <S>(pattern: string, format: (n: number, style: S) => string,
   style: S): ((n: number) => string) => {
-  const key = `${pattern}\u0000${JSON.stringify(style)}`
+  const make = (n: number): string => pattern.split(SLOT).join(format(n, style))
+  const styleKey = plainStyleKey(style)
+  if (styleKey === null) return make
+  const key = `${pattern}\u0000${styleKey}`
   let byKey = makers.get(format as (n: number, style: unknown) => string)
   if (byKey === undefined) {
     byKey = new Map()
     makers.set(format as (n: number, style: unknown) => string, byKey)
   }
-  let make = byKey.get(key)
-  if (make === undefined) {
-    make = (n: number) => pattern.split(SLOT).join(format(n, style))
-    byKey.set(key, make)
-  }
+  const kept = byKey.get(key)
+  if (kept !== undefined) return kept
+  // Bounded: a long sitting with many styles starts the list again rather than keep every one.
+  if (byKey.size >= MAKERS_PER_FORMAT) byKey.clear()
+  byKey.set(key, make)
   return make
 }
 
