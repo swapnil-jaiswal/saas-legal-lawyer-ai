@@ -142,7 +142,7 @@ export type MaskDocumentFn = (doc: ReadDocument, map: MaskMap, docHidden: readon
  *  defaults to READING_PART_MAX_BYTES), page order kept, never splitting a page or a character. A single page over
  *  either cap, or more than READING_MAX_PARTS parts, is { ok: false }. */
 export type PlanPartsFn = (pages: readonly MaskedPage[], maxChars: number, maxBytes?: number) =>
-  { ok: true; parts: MaskedPage[][] } | { ok: false; reason: 'page_too_long' | 'too_many_parts'; fitsPages: number }
+  { ok: true; parts: MaskedPage[][] } | { ok: false; reason: 'page_too_long' | 'too_many_parts'; fitsPages: number; longPage?: number }
 /** The index of the part with most question words (3 letters or more, case folded) on its pages; 0 on a tie or none. */
 export type PickPartForQuestionFn = (parts: readonly (readonly MaskedPage[])[], question: string) => number
 

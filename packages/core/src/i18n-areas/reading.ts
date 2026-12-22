@@ -195,7 +195,7 @@ export const readingWords: UiCatalogue = {
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.
   'reading.run_failed': {
     en: 'The reading could not be made this time. Any part already read is kept and will not be sent again. Try again, or have a look at your usage.',
-    hi: 'इस बार दस्तावेज़ पढ़ा नहीं जा सका। जो भाग अभी पढ़ा जा चुका है वह सहेजा गया है और फिर से नहीं भेजा जाएगा। फिर से कोशिश करें, या अपना उपयोग देख लें।',
+    hi: 'इस बार दस्तावेज़ पढ़ा नहीं जा सका। पहले पढ़ा जा चुका हर भाग सहेजा गया है और फिर से नहीं भेजा जाएगा। फिर से कोशिश करें, या अपना उपयोग देख लें।',
   },
   'reading.run_unmasked': {
     en: 'A word that must stay hidden is still in the text, so nothing was sent. Hide it for this document, then try again.',
