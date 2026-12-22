@@ -7,6 +7,7 @@
 // refuses.
 import type { MaskMap } from '../masking'
 import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
+import { isPageNumberLine, isRunningTitle } from '../pageLines'
 import { utf8Bytes } from '../reserve'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES } from './contract'
 import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn } from './contract'
@@ -135,36 +136,38 @@ const seamSplits = (map: MaskMap): SeamSplit[] => {
 
 // The lines a court paper prints at the top and the bottom of every page: a page number, a running title. They stand
 // between the two halves of a name when a page ends inside it, and they are no part of the name.
-const PAGE_NUMBER_LINE = /^[\s\u00a0]*[-\u2013(]?[\s\u00a0]*(?:page|pg\.?|p\.?)?[\s\u00a0]*(?:no\.?)?[\s\u00a0]*\d{1,4}(?:[\s\u00a0]*(?:of|\/)[\s\u00a0]*\d{1,4})?[\s\u00a0]*[-\u2013)\]]?[\s\u00a0]*$/iu
-const RUNNING_TITLE_MAX = 80
-const isFurniture = (line: string): boolean => {
+const isFurniture = (line: string, names: ReadonlySet<string> | null): boolean => {
   const trimmed = line.trim()
   // A blank line draws nothing, a page number names no party, a short line in capitals is a running title.
   if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true
-  if (PAGE_NUMBER_LINE.test(trimmed)) return true
-  return trimmed.length <= RUNNING_TITLE_MAX && trimmed === trimmed.toUpperCase()
-    && trimmed.split(/\s+/u).length <= 8 && /\p{Lu}/u.test(trimmed)
+  if (isPageNumberLine(trimmed)) return true
+  // A single capital word at a page edge can be a name half: it is furniture only when it is no word of a name in
+  // the register. Without the register's words it stays page body.
+  if (trimmed.split(/\s+/u).length < 2 && (names === null || names.has(compareForm(trimmed)))) return false
+  return isRunningTitle(trimmed)
 }
+// Every word of every name in the register, in the form the seam compares.
+const nameWordSet = (map: MaskMap): ReadonlySet<string> => new Set(map.entries.flatMap((entry) => nameWords(entry.original)))
 // A page has furniture at its top and at its bottom, never in the middle: four lines each side is generous.
 const FURNITURE_LINES = 4
 
 /** Where the body of a page begins and ends: its first and last lines, less the page furniture at either edge. */
-const bodyWindow = (text: string): { start: number; end: number } => {
+const bodyWindow = (text: string, names: ReadonlySet<string> | null = null): { start: number; end: number } => {
   let start = 0
   let end = text.length
   for (let n = 0; n < FURNITURE_LINES && start < end; n += 1) {
     const at = text.indexOf('\n', start)
     if (at === -1 || at >= end) break
-    if (!isFurniture(text.slice(start, at))) break
+    if (!isFurniture(text.slice(start, at), names)) break
     start = at + 1
   }
   for (let n = 0; n < FURNITURE_LINES && end > start; n += 1) {
     const at = text.lastIndexOf('\n', end - 1)
     if (at < start) {
-      if (isFurniture(text.slice(start, end))) end = start
+      if (isFurniture(text.slice(start, end), names)) end = start
       break
     }
-    if (!isFurniture(text.slice(at + 1, end))) break
+    if (!isFurniture(text.slice(at + 1, end), names)) break
     end = at
   }
   return { start, end }
@@ -176,8 +179,9 @@ const bodyWindow = (text: string): { start: number; end: number } => {
  * cut of any name meets this seam, which leaves the seam to the guard below.
  */
 const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], map: MaskMap): boolean => {
-  const left = bodyWindow(a.text)
-  const right = bodyWindow(b.text)
+  const names = nameWordSet(map)
+  const left = bodyWindow(a.text, names)
+  const right = bodyWindow(b.text, names)
   const endText = a.text.slice(0, left.end)
   const startText = b.text.slice(right.start)
   for (const split of splits) {
@@ -215,6 +219,7 @@ const SEAM_CUT_GAP = '[^\\S\\n]*(?:[-\\u00ad][^\\S\\n]*)?\\n[^\\S\\n]*'
  */
 const seamsRead = (pages: readonly MaskedPage[], map: MaskMap): string[] => {
   const found: string[] = []
+  const names = nameWordSet(map)
   const seen = new Set<string>()
   const watches: { original: string; regex: RegExp }[] = []
   for (const entry of map.entries) {
@@ -248,9 +253,9 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap): string[] => {
     // The next page that has text: a blank page between the halves changes nothing.
     const next = pages.slice(at + 1).find((page) => textOf(page) !== '')
     if (next === undefined) break
-    const left = bodyWindow(textOf(pages[at]))
+    const left = bodyWindow(textOf(pages[at]), names)
     if (left.end <= left.start) continue
-    const right = bodyWindow(textOf(next))
+    const right = bodyWindow(textOf(next), names)
     const before = textOf(pages[at]).slice(Math.max(left.start, left.end - SEAM_WINDOW), left.end)
     const after = textOf(next).slice(right.start, right.start + SEAM_WINDOW)
     const joined = `${before}\n${after}`
