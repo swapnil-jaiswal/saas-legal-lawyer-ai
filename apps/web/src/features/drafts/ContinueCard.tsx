@@ -19,13 +19,13 @@ export interface ContinueCardProps {
 }
 
 // Labels can be long (a stage name in either language), so a button never forces the row wider than the screen.
-// 44 px on a laptop and 48 px on a phone (--tap-min). The Drafts screen's "+ New draft" shares this style and the
+// 44 px on a laptop and 48 px on a phone (--tap-target). The Drafts screen's "+ New draft" shares this style and the
 // continue-card__new class, so the two buttons never drift apart.
 export const continueCardButtonStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   minWidth: 0,
-  minHeight: 'var(--tap-min, 44px)',
+  minHeight: 'var(--tap-target, 44px)',
   whiteSpace: 'normal',
   overflowWrap: 'anywhere',
   textAlign: 'left',

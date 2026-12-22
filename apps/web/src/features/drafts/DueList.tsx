@@ -72,7 +72,7 @@ const metaStyle: CSSProperties = { fontSize: 14, lineHeight: '20px', overflowWra
 const addDateStyle: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: 'var(--tap-min, 44px)',
+  minHeight: 'var(--tap-target, 44px)',
   padding: '6px 0',
   background: 'none',
   border: 'none',

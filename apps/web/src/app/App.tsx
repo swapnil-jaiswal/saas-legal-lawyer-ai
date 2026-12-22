@@ -160,9 +160,9 @@ const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
 ];
 
 // The switch is a row of buttons that wraps at 375 px; each is 44 px tall on a laptop and 48 px on a phone
-// (--tap-min) so a thumb can hit it.
+// (--tap-target) so a thumb can hit it.
 const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
-const viewButtonStyle = { minHeight: 'var(--tap-min, 44px)', padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
+const viewButtonStyle = { minHeight: 'var(--tap-target, 44px)', padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
 // Item 8: the pressed view looks the same everywhere: 600 weight, --accent border and --tint fill from the shared
 // pressed rule, no underline. The buttons stay separate so a wrapped label at 375 px never breaks a joined group.
 const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 600 } as const;

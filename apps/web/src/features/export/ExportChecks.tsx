@@ -298,7 +298,7 @@ const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   display: 'inline-block',
   maxWidth: '100%',
-  minHeight: 'var(--tap-min, 44px)',
+  minHeight: 'var(--tap-target, 44px)',
   padding: '10px 16px',
   fontSize: 16,
 };
@@ -735,7 +735,7 @@ const layoutNoteHeadingStyle: CSSProperties = {
 };
 
 // The link stands on the callout's text edge (no negative margin) while its target keeps the phone's height.
-const layoutNoteButtonStyle: CSSProperties = { ...buttonStyle, paddingInline: 0, minHeight: 'var(--tap-min, 44px)' };
+const layoutNoteButtonStyle: CSSProperties = { ...buttonStyle, paddingInline: 0, minHeight: 'var(--tap-target, 44px)' };
 
 /**
  * The layout the file prints with when nobody has confirmed it: one sentence naming the layout and its revision, and

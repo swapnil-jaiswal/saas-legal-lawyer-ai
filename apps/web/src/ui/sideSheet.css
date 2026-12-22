@@ -37,8 +37,8 @@
 }
 
 /* On a laptop the sheet lifts off the workspace it covers (design round 2, item 11); below 1024 px it is the full
-   width, so it keeps the plain seam. */
-@media (min-width: 1024px) {
+   width, so it keeps the plain seam. Screen only, so a printed sheet keeps the flat edge it always had. */
+@media screen and (min-width: 1024px) {
   .side-sheet {
     box-shadow: -8px 0 24px rgb(31 58 95 / 12%);
   }
