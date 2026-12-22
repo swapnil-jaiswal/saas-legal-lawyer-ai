@@ -15,6 +15,11 @@ describe('hindiTitleNames', () => {
     expect(hindiTitleNames('श्रीमती बनाम राज्य')).toEqual([]);
     expect(hindiTitleNames('श्री')).toEqual([]);
   });
+  it('ends the name before a Hindi forum', () => {
+    expect(hindiTitleNames('श्री द्रावेल उच्च न्यायालय में पेश हुए।')).toEqual(['द्रावेल']);
+    expect(hindiTitleNames('डॉ द्रावेल पारिवारिक न्यायालय में पेश हुए।')).toEqual(['द्रावेल']);
+    expect(hindiTitleNames('श्रीमती ज़ेंड्रिक वेक्समूर जिला न्यायालय')).toEqual(['ज़ेंड्रिक वेक्समूर', 'ज़ेंड्रिक', 'वेक्समूर']);
+  });
   it('stops at four words', () => {
     expect(hindiTitleNames('श्री क ख ग घ ङ')[0]).toBe('क ख ग घ');
   });
