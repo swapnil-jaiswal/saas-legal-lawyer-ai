@@ -1,22 +1,21 @@
 // The Dates form of one draft: its status, the day its work is due, Urgent, the next court date and the order note.
 // The Drafts list opens it under a row; Due opens the same form in a sheet from \"Add date\" (phone round, item 9).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftStatus } from '@arzi/core/types';
-import { isIsoDate } from '@arzi/core/drafts';
+import { DATE_MIN, goodDate } from '@arzi/core/drafts';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const NOTE_MAX = 280;
-const DATE_MIN = '1000-01-01';
 const DATE_MAX = '9999-12-31';
 // The same field-message style the document type date fields use.
 const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
-// A date box value this app can store: empty clears the date, anything else must be a real four-digit-year date
-// no earlier than 1000-01-01. The store uses this same check, so the form and the store agree on what a date is.
-export const goodDate = (value: unknown): boolean =>
-  typeof value === 'string' && (value === '' || (isIsoDate(value) && value >= DATE_MIN));
+
+// A change the parent may report back: the store hook answers true or false once the write settles, the Due sheet
+// writes through its queue and answers nothing.
+export type DraftDateChange = void | boolean | Promise<void | boolean>;
 
 // Chrome reports a date box's year digit by digit while it is typed (0002, 0020, 0202, 2027): such a value has
 // four year digits but a year below the floor. It is a date still being typed, never a reason to clear the saved one.
@@ -67,7 +66,7 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   fieldId: string;
   values: DraftDatesValues;
   statuses: readonly DraftStatus[];
-  onChange(patch: DraftDatesPatch): void;
+  onChange(patch: DraftDatesPatch): DraftDateChange;
   t: T;
 }) {
   const dueId = `${fieldId}-due`;
@@ -79,13 +78,109 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   const [dueError, setDueError] = useState(false);
   const [nextError, setNextError] = useState(false);
 
-  // A saved date that changes from outside the box (another draft, a discard, a settled save) shows in the box.
+  // The latest stored values, for a save that settles after a re-render.
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const mountedRef = useRef(true);
   useEffect(() => {
-    setDueText(values.dueDate ?? '');
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // For each date box: the last date sent to the parent (undefined before any send), whether the user typed after
+  // that send, whether the box holds text the stored value does not, whether Chrome reported an empty value with
+  // validity.badInput, and a number that tells one write from a later one.
+  const dueLastSent = useRef<string | null | undefined>(undefined);
+  const dueTypedSince = useRef(false);
+  const dueDirty = useRef(false);
+  const dueBadInput = useRef(false);
+  const dueSeq = useRef(0);
+  const nextLastSent = useRef<string | null | undefined>(undefined);
+  const nextTypedSince = useRef(false);
+  const nextDirty = useRef(false);
+  const nextBadInput = useRef(false);
+  const nextSeq = useRef(0);
+
+  // A saved date that changes from outside the box (another draft, a discard, a settled save) shows in the box.
+  // While the box holds text of its own, only the echo of the exact value it sent is adopted, and only when the
+  // user has not typed since that send: a late save never replaces newer typing.
+  useEffect(() => {
+    const stored = values.dueDate ?? '';
+    if (dueDirty.current) {
+      const echo = dueLastSent.current !== undefined && stored === (dueLastSent.current ?? '');
+      if (!echo || dueTypedSince.current) return;
+    }
+    setDueText(stored);
+    dueLastSent.current = undefined;
+    dueTypedSince.current = false;
+    dueDirty.current = false;
+    dueBadInput.current = false;
   }, [values.dueDate]);
   useEffect(() => {
-    setNextText(values.nextDate ?? '');
+    const stored = values.nextDate ?? '';
+    if (nextDirty.current) {
+      const echo = nextLastSent.current !== undefined && stored === (nextLastSent.current ?? '');
+      if (!echo || nextTypedSince.current) return;
+    }
+    setNextText(stored);
+    nextLastSent.current = undefined;
+    nextTypedSince.current = false;
+    nextDirty.current = false;
+    nextBadInput.current = false;
   }, [values.nextDate]);
+
+  // A failed save leaves the stored date in force: the box shows it again, never a date the store does not hold.
+  // A result for an earlier write, or one after newer typing, does not touch the box.
+  const watchResult = (result: DraftDateChange, field: 'due' | 'next', seq: number): void => {
+    const fail = (): void => {
+      if (!mountedRef.current) return;
+      if (field === 'due') {
+        if (seq !== dueSeq.current || dueTypedSince.current) return;
+        dueLastSent.current = undefined;
+        dueBadInput.current = false;
+        dueTypedSince.current = false;
+        dueDirty.current = false;
+        setDueText(valuesRef.current.dueDate ?? '');
+        setDueError(false);
+      } else {
+        if (seq !== nextSeq.current || nextTypedSince.current) return;
+        nextLastSent.current = undefined;
+        nextBadInput.current = false;
+        nextTypedSince.current = false;
+        nextDirty.current = false;
+        setNextText(valuesRef.current.nextDate ?? '');
+        setNextError(false);
+      }
+    };
+    if (result !== null && typeof result === 'object'
+      && typeof (result as PromiseLike<unknown>).then === 'function') {
+      void Promise.resolve(result as PromiseLike<unknown>).then((ok) => {
+        if (ok === false) fail();
+      }, fail);
+    } else if (result === false) {
+      fail();
+    }
+  };
+
+  const sendDue = (value: string | null, patch: DraftDatesPatch): void => {
+    dueLastSent.current = value;
+    dueTypedSince.current = false;
+    dueDirty.current = value !== (valuesRef.current.dueDate ?? '');
+    const seq = dueSeq.current + 1;
+    dueSeq.current = seq;
+    watchResult(onChange(patch), 'due', seq);
+  };
+  const sendNext = (value: string | null, patch: DraftDatesPatch): void => {
+    nextLastSent.current = value;
+    nextTypedSince.current = false;
+    nextDirty.current = value !== (valuesRef.current.nextDate ?? '');
+    const seq = nextSeq.current + 1;
+    nextSeq.current = seq;
+    watchResult(onChange(patch), 'next', seq);
+  };
+
   return (
     <div className="form-grid form-grid--narrow">
       <div style={fieldStyle}>
@@ -120,30 +215,53 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           aria-describedby={dateBoxDescribedBy(dueId, values.dueDate ?? '', dueError ? `${dueId}-error` : null)}
           onChange={(event) => {
             const value = event.target.value;
-            if (value === '') {
+            const badInput = event.target.validity?.badInput === true;
+            if (value === '' && !badInput) {
               // Cleared on purpose: the saved date is cleared.
               setDueText('');
               setDueError(false);
-              onChange({ dueDate: null });
+              dueBadInput.current = false;
+              sendDue(null, { dueDate: null });
+              return;
+            }
+            if (value === '' && badInput) {
+              // Chrome says '' while one part is blanked or impossible (31 Feb): hold it locally, save nothing.
+              setDueText('');
+              setDueError(false);
+              dueBadInput.current = true;
+              dueTypedSince.current = true;
+              dueDirty.current = '' !== (valuesRef.current.dueDate ?? '');
               return;
             }
             if (goodDate(value)) {
               setDueText(value);
               setDueError(false);
-              onChange({ dueDate: value });
+              dueBadInput.current = false;
+              sendDue(value, { dueDate: value });
               return;
             }
             if (isPartialDate(value)) {
               // A year being typed digit by digit: hold the digits, save nothing and show no error yet.
               setDueText(value);
               setDueError(false);
+              dueBadInput.current = false;
+              dueTypedSince.current = true;
+              dueDirty.current = value !== (valuesRef.current.dueDate ?? '');
               return;
             }
             // A complete value the app cannot store: refused, the box keeps showing the date it already held.
             setDueError(true);
           }}
           onBlur={() => {
-            if (dueText !== '' && !goodDate(dueText)) setDueError(true);
+            const bad = dueBadInput.current || (dueText !== '' && !goodDate(dueText));
+            if (bad) {
+              setDueError(true);
+              setDueText(values.dueDate ?? '');
+              dueBadInput.current = false;
+              dueTypedSince.current = false;
+              dueDirty.current = false;
+              dueLastSent.current = undefined;
+            }
           }}
         />
         {dueError ? <p id={`${dueId}-error`} style={messageStyle}>{t('date.not_a_date')}</p> : null}
@@ -177,30 +295,53 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           aria-describedby={dateBoxDescribedBy(nextId, values.nextDate ?? '', nextError ? `${nextId}-error` : null)}
           onChange={(event) => {
             const value = event.target.value;
-            if (value === '') {
+            const badInput = event.target.validity?.badInput === true;
+            if (value === '' && !badInput) {
               // Cleared on purpose: the saved date is cleared.
               setNextText('');
               setNextError(false);
-              onChange({ nextDate: null, nextDateFrom: 'advocate' });
+              nextBadInput.current = false;
+              sendNext(null, { nextDate: null, nextDateFrom: 'advocate' });
+              return;
+            }
+            if (value === '' && badInput) {
+              // Chrome says '' while one part is blanked or impossible (31 Feb): hold it locally, save nothing.
+              setNextText('');
+              setNextError(false);
+              nextBadInput.current = true;
+              nextTypedSince.current = true;
+              nextDirty.current = '' !== (valuesRef.current.nextDate ?? '');
               return;
             }
             if (goodDate(value)) {
               setNextText(value);
               setNextError(false);
-              onChange({ nextDate: value, nextDateFrom: 'advocate' });
+              nextBadInput.current = false;
+              sendNext(value, { nextDate: value, nextDateFrom: 'advocate' });
               return;
             }
             if (isPartialDate(value)) {
               // A year being typed digit by digit: hold the digits, save nothing and show no error yet.
               setNextText(value);
               setNextError(false);
+              nextBadInput.current = false;
+              nextTypedSince.current = true;
+              nextDirty.current = value !== (valuesRef.current.nextDate ?? '');
               return;
             }
             // A complete value the app cannot store: refused, the box keeps showing the date it already held.
             setNextError(true);
           }}
           onBlur={() => {
-            if (nextText !== '' && !goodDate(nextText)) setNextError(true);
+            const bad = nextBadInput.current || (nextText !== '' && !goodDate(nextText));
+            if (bad) {
+              setNextError(true);
+              setNextText(values.nextDate ?? '');
+              nextBadInput.current = false;
+              nextTypedSince.current = false;
+              nextDirty.current = false;
+              nextLastSent.current = undefined;
+            }
           }}
         />
         {nextError ? <p id={`${nextId}-error`} style={messageStyle}>{t('date.not_a_date')}</p> : null}

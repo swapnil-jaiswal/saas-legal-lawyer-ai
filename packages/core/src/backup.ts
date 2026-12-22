@@ -1,6 +1,6 @@
 import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftRecord, PaperSize } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
-import { isIsoDate, isIsoTimestamp, validateMeta } from './drafts'
+import { goodDate, isIsoTimestamp, validateMeta } from './drafts'
 import { isValidDefectSettings } from './defectSettings'
 
 const FORMAT = 'arzi-backup'
@@ -136,8 +136,11 @@ const clearedDateRecords = new WeakSet<object>()
 export function normalizeDraftForRestore(draft: DraftRecord): DraftRecord {
   const meta = draft.meta as unknown as Record<string, unknown>
   const hasPaper = Object.prototype.hasOwnProperty.call(meta, 'paperSize')
-  const dueBad = meta.dueDate !== null && meta.dueDate !== undefined && !isIsoDate(meta.dueDate)
-  const nextBad = meta.nextDate !== null && meta.nextDate !== undefined && !isIsoDate(meta.nextDate)
+  // The same check the form and the store use, with the 1000-01-01 floor: an empty string is not a stored date.
+  const dateBad = (value: unknown): boolean =>
+    value !== null && value !== undefined && (value === '' || !goodDate(value))
+  const dueBad = dateBad(meta.dueDate)
+  const nextBad = dateBad(meta.nextDate)
   if (hasPaper && !dueBad && !nextBad) return draft
   const normalized = {
     ...draft,

@@ -50,6 +50,15 @@ describe('a backup that holds a bad date', () => {
     expect(wasRestoredWithClearedDate(read.drafts[0]!)).toBe(false)
   })
 
+  it('clears a year below 1000 like any other bad date', async () => {
+    const early = draft('d3', 'Invented early year draft', '0002-12-12', '0999-12-31')
+    const read = await open([early])
+    expect(read.drafts).toHaveLength(1)
+    expect(read.drafts[0]!.meta.dueDate).toBeNull()
+    expect(read.drafts[0]!.meta.nextDate).toBeNull()
+    expect(wasRestoredWithClearedDate(read.drafts[0]!)).toBe(true)
+  })
+
   it('a backup made from current valid data always passes the import check', async () => {
     const drafts = [
       draft('d1', 'Invented dated draft', '2026-12-20', '2027-01-05'),

@@ -5,8 +5,7 @@
 // are dropped.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import { bumpVersion } from '@arzi/core/drafts';
-import { goodDate } from '../features/drafts/DraftDatesFields';
+import { bumpVersion, goodDate } from '@arzi/core/drafts';
 import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';

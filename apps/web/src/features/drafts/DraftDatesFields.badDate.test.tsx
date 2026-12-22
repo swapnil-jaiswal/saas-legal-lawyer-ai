@@ -3,7 +3,7 @@
 // held on screen and never clears the saved date.
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { translate } from '@arzi/core/i18n';
 import type { DraftStatus } from '@arzi/core/types';
 import { DraftDatesFields } from './DraftDatesFields';
@@ -37,6 +37,51 @@ const Harness = ({ dueDate, nextDate, log }: {
           ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
           ...(patch.nextDate !== undefined ? { nextDate: patch.nextDate } : {}),
         }));
+      }}
+    />
+  );
+};
+
+/** Chrome reports '' with validity.badInput while a part of the date is blanked or impossible; fireEvent cannot set it. */
+const setBadInput = (box: Element, badInput: boolean): void => {
+  Object.defineProperty(box, 'validity', { configurable: true, get: () => ({ badInput }) });
+};
+
+type PendingSave = { patch: DraftDatesPatch; settle(ok: boolean): void };
+
+/** A parent whose saves settle later, as the Drafts list's store does; only a successful save changes its values. */
+const DelayedHarness = ({ initialDue, initialNext, pending, log }: {
+  initialDue: string | null;
+  initialNext: string | null;
+  pending: PendingSave[];
+  log: DraftDatesPatch[];
+}) => {
+  const [current, setCurrent] = useState<DraftDatesValues>({
+    status: 'in_progress', dueDate: initialDue, urgent: false, nextDate: initialNext, orderNote: '',
+  });
+  return (
+    <DraftDatesFields
+      fieldId="f"
+      values={current}
+      statuses={STATUSES}
+      t={tEn}
+      onChange={(patch) => {
+        log.push(patch);
+        return new Promise<boolean>((resolve) => {
+          pending.push({
+            patch,
+            settle: (ok) => {
+              if (ok) {
+                setCurrent((before) => ({
+                  ...before,
+                  ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
+                  ...(patch.nextDate !== undefined ? { nextDate: patch.nextDate } : {}),
+                }));
+              }
+              resolve(ok);
+            },
+          });
+        });
       }}
     />
   );
@@ -128,7 +173,7 @@ describe('DraftDatesFields: a year typed digit by digit', () => {
     }
   });
 
-  it('shows the error on blur for a partial year, and clears it once the date is complete', () => {
+  it('shows the error on blur for a partial year, resets the box to the saved date, and clears it once complete', () => {
     const log: DraftDatesPatch[] = [];
     render(<Harness dueDate="2026-12-20" nextDate={null} log={log} />);
     const due = screen.getByLabelText(/Due date/);
@@ -136,10 +181,31 @@ describe('DraftDatesFields: a year typed digit by digit', () => {
     expect(screen.queryByText(translate('en', 'date.not_a_date'))).toBeNull();
     fireEvent.blur(due);
     expect(screen.getByText(translate('en', 'date.not_a_date'))).toBeInTheDocument();
+    expect(due).toHaveValue('2026-12-20');
     expect(log).toEqual([]);
     fireEvent.change(due, { target: { value: '2027-12-12' } });
     expect(screen.queryByText(translate('en', 'date.not_a_date'))).toBeNull();
     expect(log).toEqual([{ dueDate: '2027-12-12' }]);
+  });
+
+  it('holds an empty value reported with validity.badInput and never clears the saved date', () => {
+    for (const label of [/Due date/, /Next date/] as const) {
+      const log: DraftDatesPatch[] = [];
+      const view = render(<Harness dueDate="2026-12-20" nextDate="2027-01-05" log={log} />);
+      const box = screen.getByLabelText(label);
+      const saved = label.source?.includes('Due') ? '2026-12-20' : '2027-01-05';
+      setBadInput(box, true);
+      fireEvent.change(box, { target: { value: '' } });
+      expect(box).toHaveValue('');
+      expect(log).toEqual([]);
+      expect(screen.queryByText(translate('en', 'date.not_a_date'))).toBeNull();
+      fireEvent.blur(box);
+      expect(box).toHaveValue(saved);
+      expect(log).toEqual([]);
+      expect(screen.getByText(translate('en', 'date.not_a_date'))).toBeInTheDocument();
+      setBadInput(box, false);
+      view.unmount();
+    }
   });
 
   it('clears the date when the box is cleared on purpose', () => {
@@ -153,5 +219,56 @@ describe('DraftDatesFields: a year typed digit by digit', () => {
     fireEvent.change(next, { target: { value: '' } });
     expect(next).toHaveValue('');
     expect(log).toEqual([{ dueDate: null }, { nextDate: null, nextDateFrom: 'advocate' }]);
+  });
+});
+
+describe('DraftDatesFields: a delayed parent and a failed save', () => {
+  it('never lets a late save overwrite newer typing in the box', async () => {
+    const pending: PendingSave[] = [];
+    const log: DraftDatesPatch[] = [];
+    render(<DelayedHarness initialDue="2026-12-20" initialNext={null} pending={pending} log={log} />);
+    const due = screen.getByLabelText(/Due date/);
+    fireEvent.change(due, { target: { value: '2027-12-12' } });
+    expect(pending).toHaveLength(1);
+    expect(due).toHaveValue('2027-12-12');
+    // The user retypes the year before the first save settles.
+    fireEvent.change(due, { target: { value: '0002-12-12' } });
+    expect(due).toHaveValue('0002-12-12');
+    await act(async () => {
+      pending[0]!.settle(true);
+      await Promise.resolve();
+    });
+    expect(due).toHaveValue('0002-12-12');
+    // A later complete date is typed while the first save is still what the parent last stored.
+    fireEvent.change(due, { target: { value: '2028-01-01' } });
+    expect(pending).toHaveLength(2);
+    await act(async () => {
+      pending[1]!.settle(true);
+      await Promise.resolve();
+    });
+    expect(due).toHaveValue('2028-01-01');
+    expect(log).toEqual([{ dueDate: '2027-12-12' }, { dueDate: '2028-01-01' }]);
+  });
+
+  it('resets the box to the stored date when a save fails, for due and next', async () => {
+    const pending: PendingSave[] = [];
+    const log: DraftDatesPatch[] = [];
+    render(<DelayedHarness initialDue="2026-12-20" initialNext="2027-01-05" pending={pending} log={log} />);
+    const due = screen.getByLabelText(/Due date/);
+    fireEvent.change(due, { target: { value: '2027-12-12' } });
+    expect(due).toHaveValue('2027-12-12');
+    await act(async () => {
+      pending[0]!.settle(false);
+      await Promise.resolve();
+    });
+    expect(due).toHaveValue('2026-12-20');
+    const next = screen.getByLabelText(/Next date/);
+    fireEvent.change(next, { target: { value: '2028-02-02' } });
+    expect(next).toHaveValue('2028-02-02');
+    await act(async () => {
+      pending[1]!.settle(false);
+      await Promise.resolve();
+    });
+    expect(next).toHaveValue('2027-01-05');
   });
 });
