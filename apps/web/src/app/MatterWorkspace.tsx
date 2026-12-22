@@ -1746,6 +1746,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         if (fresh !== null && !fresh.meta.deleted) {
           const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
           landed = await store.replaceIf(id, { ...fresh.meta.versions }, next);
+          // This tab's own save: Delete right after a paper change is checked against the versions this tab stored.
+          if (landed) ownSaved.current = { id, versions: { ...next.meta.versions } };
         }
       } catch {
         // A refused paper write leaves the draft as it was; autosave rebases the next edit onto fresh.
@@ -1768,7 +1770,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // effective page-settings margins again. Writes are serialized, a refused replaceIf is retried on the newest
   // record, and a write that cannot be stored shows a plain alert instead of losing the typed margins silently.
   const marginWriter = useMemo(
-    () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
+    () => createMarginWriter({
+      store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now,
+      // A successful margin write is this tab's own save, so Delete right after it is not refused once.
+      onSaved: (written) => { ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } }; },
+    }),
     [store, autosave.recordId, autosave.flush, deviceId, now],
   );
   // Download waits for a margin save that is still running, then uses what really landed. rawOnExport ref always
@@ -2316,10 +2322,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
   const close = useCallback((): void => {
+    // A plain Close never drops the unsaved change; a drop left over from an earlier "Close without saving" is cleared.
+    dropOnClose.current = false;
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
-      dropOnClose.current = false;
       setCloseDictation(true);
       return;
     }
@@ -2984,7 +2991,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div role="alert" style={noticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
           <div style={barStyle}>
-            <button type="button" onClick={() => { setCloseDictation(false); }}>{closeWords.goBack}</button>
+            <button type="button" onClick={() => { dropOnClose.current = false; setCloseDictation(false); }}>{closeWords.goBack}</button>
             <button type="button" onClick={() => {
               dictationGuard.current?.discardPending();
               setCloseDictation(false);

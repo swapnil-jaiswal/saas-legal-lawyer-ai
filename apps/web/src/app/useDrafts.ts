@@ -97,9 +97,10 @@ export interface UseDraftsOptions {
   flushOpenDraft?: () => Promise<boolean>;
   /**
    * Runs the open draft's dictation check before the page leaves for Google from Connect Google Drive: with dictation
-   * waiting it asks in the page and runs `go` only on the answer that leaves, otherwise it runs `go` at once.
+   * waiting it asks in the page and answers true (the answer runs `go` after a save), otherwise false and the caller
+   * runs `go` itself. `onNotSaved` shows the not-saved notice when a save fails after the answer.
    */
-  guardLeave?: (go: () => void) => void;
+  guardLeave?: (go: () => void, onNotSaved: () => void) => boolean;
   /**
    * The id and versions of the open draft as this tab's own last save stored them, or null when this tab has not
    * saved it. Read only after a flush that answered true.
@@ -536,7 +537,10 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         return;
       }
       const generation = current.generation;
-      const go = (): void => {
+      const notSaved = (): void => {
+        if (accountRef.current?.generation === generation) setNotice(OPEN_DRAFT_NOT_SAVED);
+      };
+      const leave = (): void => {
         void (async () => {
           // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
           // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
@@ -552,13 +556,16 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
             setNotice(OPEN_DRAFT_NOT_SAVED);
             return;
           }
+          // Dictation started while the save was pending stops and asks again before the page goes, as Sign in again
+          // does. Its answer runs this whole leave again: the draft is saved once more before the page goes.
+          const guardLeave = guardLeaveRef.current;
+          if (guardLeave !== undefined && guardLeave(leave, notSaved)) return;
           one.begin({ drive: true });
         })();
       };
       // Dictation still waiting asks in the page before anything is flushed or Google is asked for the grant.
       const guardLeave = guardLeaveRef.current;
-      if (guardLeave === undefined) go();
-      else guardLeave(go);
+      if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
       return;
     }
     void syncRef.current?.connect();

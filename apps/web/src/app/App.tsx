@@ -193,6 +193,9 @@ const signOutAnywayWords: Record<UiLang, string> = {
 };
 // The draft open for editing could not be read. The same English line as the catalogue's workspace.load_failed, so Hindi shows.
 const OPEN_DRAFT_UNREADABLE = 'This draft could not be read. Try again.';
+// The open draft's record is gone (deleted here or elsewhere). It gets its own line through the catalogue's
+// workspace.draft_missing, so English and Hindi both read plainly; a failed read keeps the line above.
+const OPEN_DRAFT_MISSING = 'This draft is no longer here.';
 const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
@@ -722,19 +725,28 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // Dictation still recording or waiting when the page is about to leave: the microphone stops and the same question
   // Close asks stands in the page until the advocate answers it.
-  const [leaveAsk, setLeaveAsk] = useState<{ kind: 'closeAnyway' | 'signOut'; proceed: () => void } | null>(null);
-  const checkDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void): void => {
+  const [leaveAsk, setLeaveAsk] = useState<{ kind: 'closeAnyway' | 'signOut'; proceed: () => void; onNotSaved?: () => void } | null>(null);
+  // Sign out could not save the open draft: the advocate stays signed in, with Go back and Sign out anyway offered.
+  const [signOutNotSaved, setSignOutNotSaved] = useState(false);
+  const askDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
+    onNotSaved?: () => void): boolean => {
     const guard = dictationGuard.current;
-    if (guard !== null && guard.hasPending()) {
-      guard.stopRecording();
-      setLeaveAsk({ kind, proceed });
-      return;
-    }
-    proceed();
+    if (guard === null || !guard.hasPending()) return false;
+    guard.stopRecording();
+    setLeaveAsk({ kind, proceed, onNotSaved });
+    return true;
   }, []);
-  const guardDriveLeave = useCallback((go: () => void): void => {
-    checkDictationLeave('closeAnyway', go);
-  }, [checkDictationLeave]);
+  const checkDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
+    onNotSaved?: () => void): void => {
+    if (!askDictationLeave(kind, proceed, onNotSaved)) proceed();
+  }, [askDictationLeave]);
+  const guardDriveLeave = useCallback((go: () => void, onNotSaved: () => void): boolean =>
+    askDictationLeave('closeAnyway', go, onNotSaved), [askDictationLeave]);
+  // A changed account starts with no question left from the one before it.
+  useEffect(() => {
+    setLeaveAsk(null);
+    setSignOutNotSaved(false);
+  }, [session?.sub]);
 
   // Closing or reloading the tab while dictated words are still waiting: the browser asks first, as Close does.
   useEffect(() => {
@@ -810,23 +822,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     let cancelled = false;
     const store = account.store;
-    // The draft could not be read or is missing: the notice says so, and the open id is cleared, so a second press
-    // on the same draft reads it again. A late answer for a draft that is no longer open changes nothing.
-    const unreadable = (): void => {
+    // The draft could not be read or is missing: each says so in its own line, and the open id is cleared, so a
+    // second press on the same draft reads it again. A late answer for a draft that is no longer open changes nothing.
+    const closeWith = (notice: string): void => {
       if (cancelled || !isOpen(store)) return;
       setEditingRecord(null);
-      setRestoreNotice(OPEN_DRAFT_UNREADABLE);
+      setRestoreNotice(notice);
       setOpenId(null);
     };
     void store
       .get(openId)
       .then((record) => {
         if (cancelled || !isOpen(store)) return;
-        if (record === null || record === undefined) return unreadable();
+        if (record === null || record === undefined) return closeWith(OPEN_DRAFT_MISSING);
         setEditingRecord(record);
-        setRestoreNotice((notice) => (notice === OPEN_DRAFT_UNREADABLE ? null : notice));
+        setRestoreNotice((notice) => (notice === OPEN_DRAFT_UNREADABLE || notice === OPEN_DRAFT_MISSING ? null : notice));
       })
-      .catch(unreadable);
+      .catch(() => closeWith(OPEN_DRAFT_UNREADABLE));
     return () => {
       cancelled = true;
     };
@@ -1226,17 +1238,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           setSignInAgainFailed(true);
           return;
         }
-        // Dictation started while the save was pending stops and asks the same question before the page goes.
+        // Dictation started while the save was pending stops and asks the same question before the page goes. Its
+        // "Close anyway" runs this whole leave again: the draft is saved once more before the page goes.
         const late = dictationGuard.current;
         if (late !== null && late.hasPending()) {
           late.stopRecording();
-          setLeaveAsk({ kind: 'closeAnyway', proceed: () => oneSignIn.begin({ drive }) });
+          setLeaveAsk({ kind: 'closeAnyway', proceed: leave, onNotSaved: () => setSignInAgainFailed(true) });
           return;
         }
         oneSignIn.begin({ drive });
       });
     };
-    checkDictationLeave('closeAnyway', leave);
+    checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
   }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave]);
 
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
@@ -1484,17 +1497,41 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return true;
   }, [endHold]);
 
+  // Saves the open draft and signs out only when the save answered true. A failed save stays signed in with the
+  // not-saved notice, from which "Sign out anyway" saves once more and signs out if it can. Speech started while the
+  // save waited stops and asks the sign-out question, whose answer runs this whole leave again.
+  const signOutLeaveRef = useRef<(dropDictation: boolean) => void>(() => undefined);
+  const signOutLeave = useCallback((dropDictation: boolean): void => {
+    void flushOpenDraft().then((saved) => {
+      if (!saved) {
+        setSignOutNotSaved(true);
+        return;
+      }
+      if (dropDictation) dictationGuard.current?.discardPending();
+      const late = dictationGuard.current;
+      if (late !== null && late.hasPending()) {
+        late.stopRecording();
+        setLeaveAsk({ kind: 'signOut', proceed: () => signOutLeaveRef.current(false),
+          onNotSaved: () => setSignOutNotSaved(true) });
+        return;
+      }
+      signOutNow();
+    });
+  }, [flushOpenDraft, signOutNow]);
+  signOutLeaveRef.current = signOutLeave;
+
   // Sign out with an open draft asks the same questions as its Close: unfinished edits first, then dictation waiting
-  // (with its own "Sign out anyway" choice). Forced sign-outs never come here.
+  // (with its own "Sign out anyway" choice), and saves the open draft before leaving. Forced sign-outs never come
+  // here.
   const signOut = useCallback((): void => {
     if (drafts.openId === null) {
       signOutNow();
       return;
     }
     askUnsaved(() => {
-      checkDictationLeave('signOut', signOutNow);
+      checkDictationLeave('signOut', () => signOutLeave(false), () => setSignOutNotSaved(true));
     }, () => undefined);
-  }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow]);
+  }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow, signOutLeave]);
 
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
@@ -1714,14 +1751,21 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (pendingOpenId !== null || leaveAsk !== null) goBackButtonRef.current?.focus();
   }, [pendingOpenId, leaveAsk]);
 
-  // "Close anyway" or "Sign out anyway" drops the dictated words the question was about, then runs the leave.
+  // "Close anyway" or "Sign out anyway" saves the open draft first and drops the dictated words the question was
+  // about only once the flush answered true. A failed save stays on the page with the ask's not-saved notice.
   const answerLeave = useCallback((): void => {
     const ask = leaveAsk;
     if (ask === null) return;
     setLeaveAsk(null);
-    dictationGuard.current?.discardPending();
-    ask.proceed();
-  }, [leaveAsk]);
+    void flushOpenDraft().then((saved) => {
+      if (!saved) {
+        ask.onNotSaved?.();
+        return;
+      }
+      dictationGuard.current?.discardPending();
+      ask.proceed();
+    });
+  }, [leaveAsk, flushOpenDraft]);
 
   // Closing a draft puts the list it was opened from in front (Due or Drafts): the status row and that list are what
   // the advocate works from next.
@@ -2875,6 +2919,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           </div>
         </div>
       )}
+      {/* The open draft could not be saved, so Sign out stayed signed in. "Sign out anyway" saves once more first. */}
+      {signOutNotSaved ? (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{t('frame.sign_in_again.unsaved')}</p>
+          <div style={dictationBarStyle}>
+            <button type="button" onClick={() => setSignOutNotSaved(false)}>
+              {pendingOpenWords.goBack}
+            </button>
+            <button type="button" onClick={() => { setSignOutNotSaved(false); signOutLeave(true); }}>
+              {signOutAnywayWords[uiLang] ?? signOutAnywayWords.en}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {unsavedField}
       <div hidden={draftShown}>
         {body}

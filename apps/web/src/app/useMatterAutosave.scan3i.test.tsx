@@ -90,16 +90,21 @@ describe('the ordinary close and retries are unchanged', () => {
       { timeout: 1000 });
   });
 
-  it('after an ordinary unmount with a failing store, no retry runs on', async () => {
+  it('after an ordinary unmount with a failing store, a bounded retry stores the words once the store recovers', async () => {
+    // Decision: an unmount does not mean the words may be dropped. Only "close without saving" drops them. A failed
+    // write after an unmount (sign-out, account switch, forced session expiry) retries a bounded number of times.
     const fake = fakeStore([initial()]);
-    fake.store.replaceIf.mockRejectedValue(new Error('the store refused'));
+    fake.store.replaceIf
+      .mockRejectedValueOnce(new Error('the store refused'))
+      .mockRejectedValueOnce(new Error('the store refused'));
     const h = mount(fake.store, fake.rows.get('d1') as DraftRecord, { retryMs: 20 });
 
     act(() => h.result.current.edit(matterOf({ bareFacts: 'still typed' })));
     expect(await h.result.current.flush()).toBe(false);
-    // The unmount flush fails too. Its failure must not start a timer, so only the two writes above ever run.
+    // The unmount flush fails too, and the store works again after it: the bounded retry writes the words.
     h.unmount();
-    await new Promise((resolve) => { setTimeout(resolve, 150); });
-    expect(fake.store.replaceIf).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect((fake.rows.get('d1') as DraftRecord).body.bareFacts).toBe('still typed'),
+      { timeout: 1000 });
+    expect(fake.store.replaceIf).toHaveBeenCalledTimes(3);
   });
 });
