@@ -37,7 +37,7 @@ A .pdf file is read here, in the browser, one page at a time. About the file its
 
 The annexure list gains a row for the PDF and you attach the file by hand at the filing counter.
 
-A page with no readable text gives no words. That includes a blank page and a picture of a page. The app names those pages before "Keep imported text". An example: Pages 2 and 4 had no readable text. Type or paste them. For one page it says "Page {pages} had no readable text. Type or paste it.". Type or paste those pages yourself. The notice stays while the imported text waits, even if you close and open the panel.
+A page with no readable text gives no words. That includes a blank page and a picture of a page. The app names those pages before "Keep imported text". An example: Pages 2 and 4 had no readable text. Type or paste them. For one page it says "Page 3 had no readable text. Type or paste it.". Type or paste those pages yourself. The notice stays while the imported text waits, even if you close and open the panel.
 
 ## Before you can send
 

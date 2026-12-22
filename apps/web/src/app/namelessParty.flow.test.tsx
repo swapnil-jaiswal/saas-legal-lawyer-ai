@@ -92,4 +92,24 @@ describe('the outgoing request with an empty row beside a named party', () => {
     const empty = buildMaskMapFromParties([blank]);
     expect(buildOutgoing('model', request as never, empty)).toMatchObject({ ok: false, code: 'unmasked_name' });
   });
+
+  it('never sends an alias held by a nameless party', () => {
+    const map = buildMaskMapFromParties([
+      { id: 'p0', name: '', order: 1, aliases: ['Zorvan Quillfeather'] },
+      { id: 'p2', name: 'Mirel Tandakar', order: 2, aliases: [] },
+    ]);
+    const withAlias = {
+      ...request,
+      matter: { ...request.matter, facts: [{ id: 'f1', text: 'Zorvan Quillfeather met Mirel Tandakar.' }] },
+    };
+    const sent = buildOutgoing('model', withAlias as never, map);
+    expect(sent.ok).toBe(true);
+    if (!sent.ok) return;
+    expect(sent.body.json).not.toContain('Zorvan');
+    expect(sent.body.json).not.toContain('Quillfeather');
+    expect(sent.body.json).not.toContain('Mirel');
+    expect(sent.body.json).not.toContain('Tandakar');
+    expect(sent.body.json).toContain('[[PARTY_1]]');
+    expect(sent.body.json).toContain('[[PARTY_2]]');
+  });
 });

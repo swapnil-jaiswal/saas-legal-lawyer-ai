@@ -55,4 +55,19 @@ describe('PartyRegister: a party with no name', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(items()).toHaveLength(1);
   });
+
+  it('keeps a new party closed without a name when another field was typed', async () => {
+    render(<Harness initial={[zorvan]} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add party' }));
+    const sheet = screen.getByRole('dialog', { name: 'New party' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Address and other details' }));
+    await userEvent.type(within(sheet).getByRole('textbox', { name: 'Address' }), 'House 4, Mirel Lane');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(items()).toHaveLength(2);
+    await userEvent.click(within(items()[1]!).getByRole('button', { name: 'Edit' }));
+    const reopened = screen.getByRole('dialog');
+    await userEvent.click(within(reopened).getByRole('button', { name: 'Address and other details' }));
+    expect(within(reopened).getByRole('textbox', { name: 'Address' })).toHaveValue('House 4, Mirel Lane');
+  });
 });

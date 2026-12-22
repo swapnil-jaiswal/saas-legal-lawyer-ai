@@ -79,6 +79,15 @@ describe('toPromptMatter', () => {
     expect(pm.answers).toEqual([{ question: 'Notice date?', answer: '03.02.2030' }])
     expect(pm.parties[0]).toEqual({ name: 'Zorvan Quillfeather', role: 'petitioner', description: 'teacher' })
   })
+
+  it('leaves out a party row with no name instead of sending an empty party', async () => {
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '', aliases: [], description: '', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+    ] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
+  })
 })
 
 describe('buildSectionRequest', () => {
