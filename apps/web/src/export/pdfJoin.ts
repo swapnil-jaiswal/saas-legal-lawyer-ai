@@ -24,6 +24,8 @@ const LINE_LEADING_PT = 14
 const BOTTOM_BASELINE_PT = 22
 /** The smallest size at which margin text is still readable. Below it the text is left off the page and reported. */
 const MIN_TEXT_PT = 4
+/** Helvetica's descender, as a fraction of the font size: a `g` or a `y` reaches this far below the baseline. */
+const DESCENDER_EM = 0.207
 
 const refuse = (why: string): never => {
   throw new Error(`joinPdfs: ${why}`)
@@ -160,9 +162,13 @@ const labelPlace = (font: PDFFont, text: string, settings: FilingSettings,
   seen: { width: number; height: number }): TextSpot | null => {
   const textWidth = font.widthOfTextAtSize(text, LABEL_SIZE_PT)
   const topGap = isTopPlace(settings) && settings.pageNumbers ? MARGIN_PT + LINE_LEADING_PT : MARGIN_PT
-  const scale = fitOf(LABEL_SIZE_PT, [seen.width / (MARGIN_PT + textWidth), seen.height / topGap])
+  // Descenders reach below the baseline, so the height fit and the baseline leave room for the font's descent.
+  const descent = DESCENDER_EM * LABEL_SIZE_PT
+  const scale = fitOf(LABEL_SIZE_PT, [seen.width / (MARGIN_PT + textWidth), seen.height / (topGap + descent)])
   if (scale === null) return null
-  return { u: MARGIN_PT * scale, v: seen.height - topGap * scale, size: LABEL_SIZE_PT * scale }
+  const size = LABEL_SIZE_PT * scale
+  const v = Math.max(seen.height - topGap * scale, DESCENDER_EM * size)
+  return { u: MARGIN_PT * scale, v, size }
 }
 
 /** Where one number sits in the page as it is seen, or null when it cannot fit readably. */
@@ -173,7 +179,10 @@ const numberPlace = (font: PDFFont, text: string, settings: FilingSettings,
   const side = settings.numberPlace === 'bottom_left' ? 'left'
     : settings.numberPlace === 'bottom_right' || settings.numberPlace === 'top_right' ? 'right' : 'centre'
   const sideLimit = side === 'centre' ? seen.width / textWidth : seen.width / (MARGIN_PT + textWidth)
-  const heightLimit = top ? seen.height / MARGIN_PT : seen.height / (BOTTOM_BASELINE_PT + NUMBER_SIZE_PT)
+  // The font's descender is kept inside the box too: the baseline never sits closer to the foot than the descent.
+  const descent = DESCENDER_EM * NUMBER_SIZE_PT
+  const baseline = Math.max(BOTTOM_BASELINE_PT, descent)
+  const heightLimit = top ? seen.height / (MARGIN_PT + descent) : seen.height / (baseline + NUMBER_SIZE_PT)
   const scale = fitOf(NUMBER_SIZE_PT, [sideLimit, heightLimit])
   if (scale === null) return null
   const size = NUMBER_SIZE_PT * scale
@@ -181,7 +190,8 @@ const numberPlace = (font: PDFFont, text: string, settings: FilingSettings,
   if (side === 'left') u = MARGIN_PT * scale
   else if (side === 'right') u = seen.width - (MARGIN_PT + textWidth) * scale
   else u = (seen.width - textWidth * scale) / 2
-  const v = top ? seen.height - MARGIN_PT * scale : BOTTOM_BASELINE_PT * scale
+  const v = top ? Math.max(seen.height - MARGIN_PT * scale, DESCENDER_EM * size)
+    : Math.max(baseline * scale, DESCENDER_EM * size)
   return { u, v, size }
 }
 
@@ -319,10 +329,13 @@ const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: 
       const pageNo = entry.firstPage + index
       if (settings.labelAnnexures && entry.part.kind === 'annexure' && index === 0) {
         const label = oneLine(entry.part.label ?? '')
-        if (label.length > 0 && canShow(font, label)) {
-          const spot = labelPlace(font, label, settings, seen)
-          if (spot === null) leftOff.add(pageNo)
-          else drawLine(pdfLib, page, font, label, spot.size, spot.u, spot.v)
+        if (label.length > 0) {
+          if (!canShow(font, label)) leftOff.add(pageNo)
+          else {
+            const spot = labelPlace(font, label, settings, seen)
+            if (spot === null) leftOff.add(pageNo)
+            else drawLine(pdfLib, page, font, label, spot.size, spot.u, spot.v)
+          }
         }
       }
       if (settings.pageNumbers) {

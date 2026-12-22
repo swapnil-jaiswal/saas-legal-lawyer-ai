@@ -132,7 +132,10 @@ const pageStreamText = (doc: PDFDocument, page: import('pdf-lib').PDFPage): stri
 
 type Box = { text: string; corners: { x: number; y: number }[] }
 
-/** Every text drawn by the join, with the box its baseline and glyph height span in page space. */
+/** Helvetica's descender, as a fraction of the font size: a `g` or a `y` reaches this far below the baseline. */
+const DESCENDER_EM = 0.207
+
+/** Every text drawn by the join, with the box its ascent and descent span in page space. */
 const drawnBoxes = async (bytes: Uint8Array): Promise<Box[]> => {
   const doc = await PDFDocument.load(bytes)
   const probe = await PDFDocument.create()
@@ -152,9 +155,11 @@ const drawnBoxes = async (bytes: Uint8Array): Promise<Box[]> => {
       const text = Buffer.from(match[8] ?? '', 'hex').toString('latin1')
       const width = helvetica.widthOfTextAtSize(text, size)
       const point = (tx: number, ty: number) => ({ x: a * tx + c * ty + e, y: b * tx + d * ty + f })
+      const descent = DESCENDER_EM * size
       boxes.push({
         text,
-        corners: [point(0, 0), point(width, 0), point(width, size), point(0, size)],
+        corners: [point(0, 0), point(width, 0), point(width, size), point(0, size),
+          point(0, -descent), point(width, -descent)],
       })
     }
   }
@@ -250,7 +255,7 @@ describe('joinPdfs, a visible box smaller than the usual margins', () => {
     const page = doc.addPage([MEDIA.width, MEDIA.height])
     page.setCropBox(SMALL.x, SMALL.y, SMALL.width, SMALL.height)
     if (rotation !== 0) page.setRotation(degrees(rotation))
-    return { key: 'a1', kind: 'annexure', label: 'Annexure A-3', pages: 1, bytes: await doc.save() }
+    return { key: 'a1', kind: 'annexure', label: 'Annexure G-3', pages: 1, bytes: await doc.save() }
   }
 
   const expectInside = (boxes: readonly Box[], area: typeof MEDIA): void => {
@@ -296,7 +301,7 @@ describe('joinPdfs, a visible box smaller than the usual margins', () => {
   it('scales the label and the number down to stay in a 100 by 20 point crop box', async () => {
     const out = await joinPdfs({ parts: [await smallPart(0)], settings: SETTINGS, mainTitle: 'Petition, Zorvan' })
     const boxes = await drawnBoxes(out[0]!.bytes)
-    expect(boxes.map((box) => box.text).sort()).toEqual(['1', 'Annexure A-3'])
+    expect(boxes.map((box) => box.text).sort()).toEqual(['1', 'Annexure G-3'])
     expectInside(boxes, SMALL)
     expect(out[0]!.warnings ?? []).toEqual([])
   })
@@ -313,6 +318,17 @@ describe('joinPdfs, a visible box smaller than the usual margins', () => {
     const out = await joinPdfs({
       parts: [{ key: 'a1', kind: 'annexure', label: 'Annexure A-1', pages: 1, bytes: orientationTwo() }],
       settings: SETTINGS, mainTitle: 'Petition, Zorvan',
+    })
+    expect(await drawnBoxes(out[0]!.bytes)).toEqual([])
+    expect(out[0]!.warnings).toEqual([{ id: 'marks_left_off', pages: [1] }])
+  })
+
+  it('reports a page whose annexure label the font cannot show, and draws nothing', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage(A4)
+    const out = await joinPdfs({
+      parts: [{ key: 'a1', kind: 'annexure', label: 'अनुबंध क-1', pages: 1, bytes: await doc.save() }],
+      settings: { ...SETTINGS, pageNumbers: false }, mainTitle: 'Petition, Zorvan',
     })
     expect(await drawnBoxes(out[0]!.bytes)).toEqual([])
     expect(out[0]!.warnings).toEqual([{ id: 'marks_left_off', pages: [1] }])

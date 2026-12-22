@@ -309,6 +309,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const [refused, setRefused] = useState<Readonly<Record<string, Refusal>>>({});
   const [deviceRefused, setDeviceRefused] = useState(false);
   const [madeOver, setMadeOver] = useState<readonly { part: string; over: number; limit: number }[]>([]);
+  const [leftOffMarks, setLeftOffMarks] = useState<readonly { file: string | null; pages: readonly number[] }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [saved, setSaved] = useState<number | null>(null);
@@ -529,6 +530,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const send = (change: Partial<FilingSettings>) => {
     if (making.current) return;
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     onChange({ ...current, ...change });
   };
@@ -540,6 +542,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     if (application === defaultMainApplication) delete next.mainApplication;
     else next.mainApplication = application;
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     onChange(next);
   };
@@ -549,6 +552,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const sendAnnexureApplication = (annexureId: string, application: string) => {
     if (making.current || onAnnexureChange === undefined) return;
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     onAnnexureChange(annexures.map((annexure) =>
       (annexure.id === annexureId
@@ -735,6 +739,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       });
       setDeviceRefused(false);
       setMadeOver([]);
+      setLeftOffMarks([]);
       setChangedWhileMaking(false);
       return;
     }
@@ -779,6 +784,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     setError(false);
     setSaved(null);
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     setRefused((held) => {
       const next = { ...held };
@@ -893,6 +899,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     const held = Array.isArray(current.paperApplications) ? current.paperApplications : [];
     if (held.includes(application)) return;
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     onChange({ ...current, paperApplications: [...held, application] });
   };
@@ -903,6 +910,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     const held = Array.isArray(current.paperApplications) ? current.paperApplications : [];
     const remaining = held.filter((id) => id !== application);
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     onChange({ ...current, paperApplications: remaining });
     void choose(principalKey(application), null);
@@ -942,6 +950,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     setError(false);
     setSaved(null);
     setMadeOver([]);
+    setLeftOffMarks([]);
     setChangedWhileMaking(false);
     try {
       const parts: readonly JoinPart[] = usedRows.map((row) => ({
@@ -990,6 +999,18 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
         })));
         return;
       }
+      const leftOff: { file: string | null; pages: readonly number[] }[] = [];
+      for (const output of outputs) {
+        for (const warning of output.warnings ?? []) {
+          if (warning.pages.length > 0) {
+            leftOff.push({
+              file: usedSettings.onePerApplication ? output.fileName : null,
+              pages: [...warning.pages],
+            });
+          }
+        }
+      }
+      setLeftOffMarks(leftOff);
       for (const output of outputs) save(output.fileName, output.bytes);
       setSaved(outputs.length);
     } catch {
@@ -1347,6 +1368,14 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 </p>
               ))}
               {madeOver.length === 0 ? null : <p style={lineStyle}>{t('pdf_join.made_nothing_saved')}</p>}
+              {leftOffMarks.map((item, at) => {
+                const line = t('pdf_join.warning.marks_left_off', { pages: item.pages.join(', ') });
+                return (
+                  <p style={lineStyle} role="status" key={`${at}-${item.file ?? 'one'}`}>
+                    {item.file === null ? line : `${item.file}: ${line}`}
+                  </p>
+                );
+              })}
               {saved === null ? null : <p style={lineStyle}>{t('pdf_join.saved', { count: saved })}</p>}
             </div>
           </>
