@@ -237,6 +237,36 @@ describe('AdminApp: shared limits on the meter cards', () => {
     expect(captured.results[2]).toMatchObject({ ok: false, message: expect.stringContaining('Press Refresh') as unknown });
   });
 
+  // Review B4 / Fable LOW4: a refused re-read overtaken by a newer successful overview still answers with the
+  // newest numbers on screen instead of claiming they could not be read.
+  it('a superseded re-read after a refusal still uses the latest applied overview', async () => {
+    const refused = { ok: false as const, kind: 'refused' as const, status: 409, code: 'bonus_cap_reached' as const };
+    let finish: (value: AdminCall<AdminOverviewResponse>) => void = () => undefined;
+    const slow = new Promise<AdminCall<AdminOverviewResponse>>((done) => { finish = done; });
+    const c = makeClient();
+    c.overview = vi.fn()
+      .mockReturnValueOnce(ok(overview()))
+      .mockReturnValueOnce(slow)
+      .mockReturnValueOnce(ok(overview({ drafting: { used: 3_500_000, ceiling: 20_000_000, limit: INFO } })));
+    render(
+      <AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater({ setLimit: vi.fn(() => Promise.resolve(refused)) })}
+        renderAdvocates={({ reload }) => <button type="button" onClick={reload}>reload others</button>} />,
+    );
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(within(screen.getByTestId('meter-drafting')).getByRole('button', { name: 'Change limit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+
+    // A newer reload answers first and is applied; the older re-read is then stale when it returns.
+    await userEvent.click(screen.getByRole('button', { name: 'reload others' }));
+    expect(await screen.findByText('$3.50 of $20.00 this month')).toBeInTheDocument();
+    finish({ ok: true, value: overview() });
+    await waitFor(() => expect(captured.results).toHaveLength(1));
+    expect(captured.results[0]).toEqual({
+      ok: false, message: 'The amount used has just changed. Check the numbers and try again.', retry: false,
+    });
+  });
+
   it('a 503 keeps the id for Retry and a 409 above the highest shows the page wording, never the settings name', async () => {
     const c = makeClient();
     const setLimit = vi.fn()
