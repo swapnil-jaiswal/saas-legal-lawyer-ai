@@ -188,9 +188,9 @@ describe('Sign out with an unsaved paragraph edit (finding C)', () => {
 });
 
 describe('Sign out anyway with dictated words waiting and a save that never settles', () => {
-  // The advocate's answer to "Dictated text has not been put in the draft." accepted dropping those waiting words;
-  // the draft's save that never answers must not sign out silently past a typed change, so after the limit the
-  // not-saved notice stands and its own bounded "Sign out anyway" is what signs out.
+  // The advocate's answer to "Dictated text has not been put in the draft." accepted dropping those waiting words,
+  // and the leave then runs the one bounded sign-out save: a save that never answers shows the not-saved notice after
+  // the limit instead of signing out, and the notice's own bounded "Sign out anyway" is what signs out.
   const SIGN_OUT_NOTICE = 'Your last change could not be saved on this device. Go back to keep working, ' +
     'or sign out anyway and lose that change.';
 
@@ -223,30 +223,105 @@ describe('Sign out anyway with dictated words waiting and a save that never sett
     fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
   };
 
-  it('shows the signing-out state during the wait and bounds the second save after the first answers true', async () => {
+  it('signs out at once when the save answers true', async () => {
     const { auth } = renderApp(true);
     await openDraft();
     await leaveDictatedWordsWaiting();
 
-    // First save answers true; signOutLeave's own second save stalls. It is bounded by the same limit.
-    let calls = 0;
-    workspaceSpy.flush = vi.fn(() => {
-      calls += 1;
-      return calls === 1 ? Promise.resolve(true) : new Promise<boolean>(() => undefined);
-    });
+    workspaceSpy.flush = vi.fn(() => Promise.resolve(true));
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
+    expect(screen.queryByText(SIGN_OUT_NOTICE)).toBeNull();
+    expect(screen.queryByText('Signing out…')).toBeNull();
+  }, 20_000);
+
+  it('plain Sign out with a stalled save shows the not-saved notice after the limit, and its Sign out anyway signs out bounded', async () => {
+    const { auth } = renderApp();
+    await openDraft();
+    workspaceSpy.flush = vi.fn(() => new Promise<boolean>(() => undefined));
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      // The second save is in hand: the state says so while its limit runs.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
       expect(screen.getByText('Signing out…')).toBeTruthy();
       expect(auth.signOut).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.advanceTimersByTime(4999);
+        await Promise.resolve();
+      });
+      expect(auth.signOut).not.toHaveBeenCalled();
+      expect(screen.queryByText(SIGN_OUT_NOTICE)).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+        await Promise.resolve();
+      });
+      // Timed out: the notice stands, no sign-out.
+      expect(auth.signOut).not.toHaveBeenCalled();
+      expect(screen.getByText(SIGN_OUT_NOTICE)).toBeTruthy();
+      expect(screen.queryByText('Signing out…')).toBeNull();
+
+      // The notice's own "Sign out anyway" is bounded and signs out even when the save still never answers.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+      expect(auth.signOut).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('the draft area takes no input while the bounded sign-out wait runs', async () => {
+    renderApp();
+    await openDraft();
+    workspaceSpy.flush = vi.fn(() => new Promise<boolean>(() => undefined));
+    const facts = screen.getByLabelText('Bare facts');
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+      // The workspace is inert and busy while the save that may be abandoned is in hand.
+      expect(facts.closest('[inert]')).not.toBeNull();
+      expect(facts.closest('[aria-busy="true"]')).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+      expect(screen.getByText(SIGN_OUT_NOTICE)).toBeTruthy();
+      // The wait is over and the advocate is back on the page: the draft area takes input again.
+      expect(facts.closest('[inert]')).toBeNull();
+      expect(facts.closest('[aria-busy="true"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('a second press of Sign out during the wait keeps one bounded wait and is never stuck', async () => {
+    const { auth } = renderApp();
+    await openDraft();
+    let calls = 0;
+    workspaceSpy.flush = vi.fn(() => {
+      calls += 1;
+      return new Promise<boolean>(() => undefined);
+    });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+      expect(calls).toBe(1);
+
+      // The second press calls the first wait off and starts one fresh bounded wait; the status stays on screen.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+      expect(calls).toBe(2);
       await act(async () => {
         vi.advanceTimersByTime(4999);
         await Promise.resolve();
@@ -256,8 +331,50 @@ describe('Sign out anyway with dictated words waiting and a save that never sett
         vi.advanceTimersByTime(1);
         await Promise.resolve();
       });
+      expect(calls).toBe(2);
+      expect(auth.signOut).not.toHaveBeenCalled();
+      expect(screen.getByText(SIGN_OUT_NOTICE)).toBeTruthy();
+      expect(screen.queryByText('Signing out…')).toBeNull();
+
+      // The notice still offers the bounded way out, so the advocate is never stuck signed in.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
       expect(auth.signOut).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('Keep editing during the wait calls the wait off and clears the signing-out state', async () => {
+    const { auth } = renderApp();
+    await openDraft();
+    const flush = vi.fn(() => new Promise<boolean>(() => undefined));
+    workspaceSpy.flush = flush;
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByText('Signing out…')).toBeTruthy();
+
+      // The next Sign out press calls the pending wait off before the unfinished-edit question opens.
+      fireEvent.click(screen.getByRole('button', { name: 'Type in paragraph 7' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByText('You have an unfinished edit.')).toBeTruthy();
+      expect(screen.queryByText('Signing out…')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+        await Promise.resolve();
+      });
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(auth.signOut).not.toHaveBeenCalled();
+      expect(screen.queryByText(SIGN_OUT_NOTICE)).toBeNull();
+      expect(screen.queryByText('Signing out…')).toBeNull();
+      expect(screen.getByRole('heading', { level: 1, name: 'Workspace d1' })).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -303,17 +420,24 @@ describe('Sign out anyway with dictated words waiting and a save that never sett
   it('Go back during the wait calls the pending finish off, so no sign-out happens at the limit', async () => {
     const { auth } = renderApp(true);
     await openDraft();
-    await leaveDictatedWordsWaiting();
 
+    // The first save is refused, so the not-saved notice stands.
+    workspaceSpy.flush = vi.fn(async () => false);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText(SIGN_OUT_NOTICE)).toBeTruthy();
+
+    // New dictation waits in the bar, and the notice's own "Sign out anyway" starts a bounded wait.
+    await leaveDictatedWordsWaiting();
+    workspaceSpy.flush = vi.fn(() => new Promise<boolean>(() => undefined));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      await askSignOutAnyway();
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
       expect(screen.getByText('Signing out…')).toBeTruthy();
-      // A fresh Sign out opens the question again; Go back is the advocate's answer to stay.
+      // A fresh Sign out calls the wait off first and opens the dictation question again; Go back stays.
       fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
       expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
       expect(screen.queryByText('Signing out…')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
       await act(async () => {
         vi.advanceTimersByTime(10_000);
         await Promise.resolve();
