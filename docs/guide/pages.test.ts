@@ -902,7 +902,7 @@ export const PAGES: readonly PageSpec[] = [
       'Remove {name}',
       'Choose {name} again',
       'Use the new reading',
-      'The file has no pages.',
+      'This file has nothing in it.',
       'This document has more pages than the limit. Nothing was sent.',
       'No part of this file has text the app can read. A scan of a paper page cannot be read here.',
       '{place}: type its text',

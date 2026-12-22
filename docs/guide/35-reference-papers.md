@@ -4,9 +4,7 @@ Reference papers are the papers you attach to a case, so that the drafting can u
 
 ## Who sees the panel
 
-The panel appears only when the administrator has switched on reference papers for your account. The admin page then says "Reference papers are on for this advocate." When it is off, the admin page says "Reference papers are off for this advocate."
-
-The app also has a build setting for this feature. If that setting is off, the panel never shows, whatever the administrator chose.
+The panel appears only when the administrator has switched on reference papers for your account. The admin page then says "Reference papers are on for this advocate" when they are on, and "Reference papers are off for this advocate" when they are off.
 
 ## Adding a paper
 
@@ -17,13 +15,13 @@ Where a line below has {name}, the app puts the file's name in its place. The wo
 3. While a file is read, its line says "Reading {name}".
 4. The paper goes to the end of the list. Use the two arrow buttons to move it. Their names are "Move {name} up" and "Move {name} down".
 
-A file with the same bytes as a paper already in the case is refused, whatever its name. The line says "{name} was not added. The same file is already in this case as {existing}."
+A file whose contents are the same as a paper already in the case is refused, whatever its name. The line says "{name} was not added. The same file is already in this case as {existing}."
 
-A file that has no pages is refused with "The file has no pages."
+An empty file is refused. The line says "{name} was not added. {reason}", and the reason says "This file has nothing in it." A PDF with no text the app can read is refused the same way. Its reason says "No part of this file has text the app can read. A scan of a paper page cannot be read here."
 
 ## The limit of 150 pages
 
-Each paper has its own limit of 150 pages. The number is fixed in the code. The page setting of the reading panel does not change it, and no other limit counts toward it.
+Each paper has its own limit of 150 pages. The reading panel's page setting does not change it, and no other limit counts toward it.
 
 The limit is for PDF files. A Word file or a text file has no page count, so this limit does not refuse it.
 
@@ -45,9 +43,9 @@ Each page that was not read has a box. Its label is "{place}: type its text", wh
 - Press the button "{place}: not needed". This button works only while the box is empty.
 - Replace the file with a better one. Press "Replace {name} with a better file".
 
-If the page already has typed text, the first press on "Save the typed text" asks "Take this back? The text you typed for {place} is deleted." A second press saves the change.
+A page that has saved typed text shows that text and no box. To change it, press "{place}: take this choice back". The first press asks "Take this back? The text you typed for {place} is deleted." A second press takes the choice back. The page then shows an empty box, where you type the new text and press "Save the typed text".
 
-A typed text that is left blank is refused with "Type the text first or mark it not needed."
+Pressing "Save the typed text" on an empty box does nothing. A box that holds only spaces is refused with "Type the text first or mark it not needed."
 
 On a page that was read, the page number is a button. Press it to leave that page out. Its label is "{place}: leave out".
 
@@ -82,13 +80,13 @@ For each earlier choice there is "{place}: use this choice again" and "{place}: 
 
 Until each earlier choice is used again or deleted, drafting waits. The block says "{name}: earlier choices to check: {count}."
 
-If the file you choose is another file, the line says "{name} is not the file that was added before. Use Replace if you want it in its place."
-
 ## Choosing a file again
 
-The text read from a file is held in memory only, while the draft is open. A reload clears it. The app keeps the paper's name, its place, and your choices.
+The text read from a file is kept only while the draft is open on this device. A reload clears it. The app keeps the paper's name, its place, and your choices.
 
 After a reload, the block says "{name}: choose the file again on this device. Its text is not stored." Press "Choose {name} again" and pick the same file. Until you do, drafting waits.
+
+If the file you choose is another file, the line says "{name} is not the file that was added before. Use Replace if you want it in its place." Nothing changes in that case.
 
 If the same file now reads its pages differently, the line says "{name} is the same file, but its pages are now read differently. Use the new reading and check your choices again." Press "Use the new reading" to accept it.
 
@@ -96,7 +94,7 @@ If the same file now reads its pages differently, the line says "{name} is the s
 
 Press the trash button with the label "Remove {name}". The app asks "Remove {name} from this case? The text you typed for it is deleted too." Press "Remove {name}" again to remove it, or "Cancel" to keep it.
 
-A stored paper that this version cannot use stays in the list as it is. It shows a line that says it is damaged or was saved by a newer version. It blocks drafting until you remove it.
+A saved paper that this copy of the app cannot use stays in the list as it is. It shows a line that says it is damaged or was saved by a newer version. It blocks drafting until you remove it.
 
 ## Drafting waits
 
@@ -128,6 +126,6 @@ Text you typed but did not save stays in the panel while it is off. The app does
 
 ## What uses the drafting allowance
 
-Nothing in the reference papers code uses the drafting allowance today. Reading a file runs in the browser. Adding, typing, choosing and removing make no call to the service. The allowance is covered on page 32.
+Nothing in this feature counts toward the drafting allowance today. Reading a file happens on your own device. Adding, typing, choosing and removing papers make no request to the service. The allowance is covered on page 32.
 
 Next: [The drafting allowance](32-your-allowance.md): what counts toward it, the safety limits and how to ask for more.
