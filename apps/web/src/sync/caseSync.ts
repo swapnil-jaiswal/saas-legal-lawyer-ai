@@ -4,6 +4,7 @@
 // downloaded in this run and only after the upload succeeded. A file is never changed in place, and sync makes no new
 // name, title or purpose value or stamp: the merge keeps the value together with its own stamp.
 import { mergeCaseRecords, sameCaseRecord } from '@arzi/core/caseMerge';
+import { isNewCaseId } from '@arzi/core/caseState';
 import { asStored } from '@arzi/core/caseStored';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import { DriveAccountError } from '../contract';
@@ -72,8 +73,11 @@ export const syncCases: SyncCases = async (store: CaseStore, drive: CaseDriveApi
   if (aborted()) return report;
 
   const remoteGroups = groupByCase(await drive.listCases());
-  const localIds = (await store.all()).map((record) => record.id);
-  const caseIds = [...new Set([...localIds, ...remoteGroups.keys()])].sort(byText);
+  // A record or Drive file written by an earlier build with an empty or whitespace id is left exactly as it is:
+  // new writes refuse such an id, so it cannot be uploaded, and counting it as failed on every run would hide
+  // real failures. It is skipped here, so the run reports no failure and its data stays on the device.
+  const localIds = (await store.all()).map((record) => record.id).filter(isNewCaseId);
+  const caseIds = [...new Set([...localIds, ...remoteGroups.keys()])].filter(isNewCaseId).sort(byText);
 
   for (const id of caseIds) {
     if (aborted()) break;

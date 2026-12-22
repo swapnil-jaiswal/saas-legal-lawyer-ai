@@ -1,5 +1,6 @@
 // C2b: the case records of one account in a database of their own. Contract: ../contractCaseRegister.ts.
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { isNewCaseId } from '@arzi/core/caseState';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import type { CaseStore, OpenCaseStore } from '../contractCaseRegister';
 
@@ -62,6 +63,12 @@ export const openCaseStore: OpenCaseStore = async (accountKey) => {
       if (next === null) {
         await tx.done;
         return current;
+      }
+      // A new write needs a real id; a record stored by an earlier build is still read and can stay as it is
+      // (change returning null writes nothing).
+      if (!isNewCaseId(id) || !isNewCaseId(next.id)) {
+        await tx.done.catch(() => undefined);
+        throw new TypeError('A case record needs an id with a non-space character');
       }
       await tx.store.put(next, id);
       await tx.done;

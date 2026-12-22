@@ -26,14 +26,22 @@ const idOf = (value: unknown): string => {
   return typeof id === 'string' ? id : ''
 }
 
+// What the stored shape holds: no key whose value is undefined and no undefined list item (it becomes null), so a
+// kept item equals its own JSON round trip whatever the order the two sides were merged in.
+const clean = <T>(value: T): T => {
+  if (value === undefined) return null as T
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
 // Every distinct item of the lists, once, sorted by id and then by its text. An item that only one side holds is kept
 // as received, damaged or not and two items with one id but different text are both kept.
 const unionOf = <T>(lists: readonly (readonly T[])[]): T[] => {
   const seen = new Map<string, T>()
   for (const list of lists) {
     for (const item of list) {
-      const text = canonicalJson(item, false)
-      if (!seen.has(text)) seen.set(text, item)
+      const kept = clean(item)
+      const text = canonicalJson(kept, false)
+      if (!seen.has(text)) seen.set(text, kept)
     }
   }
   return [...seen]
@@ -94,7 +102,7 @@ const mergePapers = (a: readonly CasePaper[], b: readonly CasePaper[]): CasePape
  *  their sorted-key JSON. Throws TypeError when the ids of the two cases differ. */
 export const mergeCaseRecords = (a: CaseRecord, b: CaseRecord): CaseRecord => {
   if (a.id !== b.id) throw new TypeError('The two copies are not of one case')
-  const name = latest([a.name, b.name])
+  const name = clean(latest([a.name, b.name]))
   // A deleted case stays deleted and holds no words; its name keeps only the later stamp, with no value.
   if (a.deleted || b.deleted) {
     return { schemaVersion: 1, id: a.id, name: { value: '', at: name.at, device: name.device }, people: [], entries: [], papers: [], deleted: true }

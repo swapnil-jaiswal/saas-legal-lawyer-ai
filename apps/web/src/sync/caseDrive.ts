@@ -1,7 +1,7 @@
 // C2c-1: case files in the hidden Drive folder. Contract: ../contractCaseRegister.ts.
 // One JSON file per case, named case-<id>.json, appProperties exactly { caseFile: <id> }.
 // A case file is only ever created (POST) or removed (DELETE): never changed in place.
-import { readCaseRecord } from '@arzi/core/caseState';
+import { isNewCaseId, readCaseRecord } from '@arzi/core/caseState';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import { DriveAccountError } from '../contract';
 import type { CreateCaseDriveApi, RemoteCaseFile } from '../contractCaseRegister';
@@ -202,6 +202,8 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
   };
 
   const uploadCase = async (record: CaseRecord): Promise<RemoteCaseFile> => {
+    // An earlier build could upload a record with an empty or whitespace id; a new file needs a real id.
+    if (!isNewCaseId(record.id)) throw new Error('A case record needs an id with a non-space character');
     const url = new URL(UPLOAD_URL);
     url.searchParams.set('uploadType', 'multipart');
     url.searchParams.set('fields', WRITE_FIELDS);
