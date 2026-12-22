@@ -61,4 +61,14 @@ export const adminWords: UiCatalogue = {
     en: 'On the smallest draft; a larger document may be stopped earlier.',
     hi: 'सबसे छोटे मसौदे के आधार पर; बड़ा दस्तावेज़ पहले भी रुक सकता है।',
   },
+  // A lost renewal was asked about under its kept id when the figures had moved on. The Hindi waits for a native
+  // speaker, as every other key in this area does.
+  'admin.renew.moved': {
+    en: 'An earlier renewal had no answer, and the allowance shown is now number {n}.',
+    hi: 'पहले के नवीनीकरण का कोई उत्तर नहीं मिला था, और अब दिखाया गया भत्ता क्रमांक {n} है।',
+  },
+  'admin.renew.moved_confirm': {
+    en: 'Renew the allowance shown (number {n})',
+    hi: 'दिखाया गया भत्ता नवीनीकृत करें (क्रमांक {n})',
+  },
 }

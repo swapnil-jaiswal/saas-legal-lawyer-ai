@@ -56,6 +56,9 @@ export interface OpenRenewal {
 export const RENEWAL_CHECK_TEXT = 'The last renewal may have gone through. The allowance shown here was just read again: '
   + 'check it, and renew only if it is still needed.';
 
+/** Shown when the relay answers "repeat": the earlier renewal was applied; this press applied nothing new. */
+export const RENEWAL_WENT_THROUGH_TEXT = 'The earlier renewal had gone through.';
+
 // ---- an unanswered renewal across sign-out and sign-in (same tab) ----------------------------------------------
 
 /** sessionStorage key: one small file of unanswered renewals, salted and keyed by a hash of the address. */

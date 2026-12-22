@@ -13,7 +13,7 @@ import type { AdminLaterClient } from '../contractAdminLater';
 import { AdvocateDrawer } from './AdvocateDrawer';
 import { AdminApp } from './AdminApp';
 import { MoreRequests } from './MoreRequests';
-import { createPendingStore } from './adminPending';
+import { createPendingStore, RENEWAL_WENT_THROUGH_TEXT } from './adminPending';
 
 const EMAIL = 'advocate@example.com';
 const OTHER = ['second', 'advocate'].join('-') + '@' + 'example.com';
@@ -310,7 +310,9 @@ describe('Escape closes an open question, not the drawer, and focus goes back to
 });
 
 describe('the renewal number: a repeat keeps the first try id and seenN', () => {
-  it('from the drawer after a Refresh that shows the next allowance: same id, same seenN, repeat shown as success', async () => {
+  // Decision (bug 58): a repeat proves the earlier renewal was applied; it is shown as that and never as a new
+  // success, so the last assertion checks that text and not the absence of an alert.
+  it('from the drawer after a Refresh that shows the next allowance: same id, same seenN, repeat says the earlier renewal went through', async () => {
     const pendingStore = createPendingStore();
     let currentN = 1;
     let calls = 0;
@@ -352,11 +354,11 @@ describe('the renewal number: a repeat keeps the first try id and seenN', () => 
     expect(second.seenN).toBe(1);
     pending.forEach((finish) => finish());
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await screen.findByText(RENEWAL_WENT_THROUGH_TEXT)).toBeInTheDocument();
     expect(screen.queryByText('Could not reach the relay. Try again.')).toBeNull();
   });
 
-  it('from the list after a Refresh that shows the next allowance: same id, same seenN, repeat closes the row', async () => {
+  it('from the list after a Refresh that shows the next allowance: same id, same seenN, repeat closes the row and says the earlier renewal went through', async () => {
     let currentN = 1;
     let open = [{ email: ASKER, askedMs: NOW - 60_000, limit: null as null, note: 'Note' }];
     let calls = 0;
@@ -406,8 +408,11 @@ describe('the renewal number: a repeat keeps the first try id and seenN', () => 
     const second = renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string; seenN: number };
     expect(second.idempotencyId).toBe(first.idempotencyId);
     expect(second.seenN).toBe(1);
-    await waitFor(() => expect(screen.queryByRole('heading', { name: /Requests for more/ })).toBeNull());
-    expect(screen.queryByRole('alert')).toBeNull();
+    // Decision (bug 58): a repeat proves the earlier renewal was applied; the list says so too and never shows it
+    // as a new renewal this press made.
+    expect(await screen.findByText(RENEWAL_WENT_THROUGH_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Requests for more (0)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `Renew for ${ASKER}` })).toBeNull();
   });
 });
 
