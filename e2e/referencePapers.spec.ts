@@ -5,7 +5,7 @@
 // field of /v1/me, which this file controls. The PDFs are built here with pdf-lib. Every name is made up.
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { EMAIL, fakeWorld, openNewDraft, reopenDraft, signIn, type World } from './fixtures/flow';
+import { EMAIL, NAME_A, addParty, fakeWorld, openNewDraft, reopenDraft, signIn, type World } from './fixtures/flow';
 
 const BUILD_ON = (process.env.VITE_REFERENCE_PAPERS ?? '').trim().toLowerCase() === 'on';
 const CLAUSE = 'The invented clause on this page applies to a made up matter.';
@@ -101,8 +101,15 @@ test.describe('reference papers in a case', () => {
     await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible();
     const text = await page.locator('body').innerText();
     expect(text).not.toMatch(/reference papers|Add papers|What will be used from each paper/i);
+    // A real request leaves the app with the switch off: an authorities search goes to the relay.
+    await addParty(page, NAME_A);
+    await page.getByRole('tab', { name: 'Authorities' }).click();
+    await page.getByLabel('Search Indian Kanoon').fill('dismissal without notice');
+    await page.getByRole('button', { name: 'Search' }).click();
+    await expect(page.getByRole('list', { name: 'Search results' })).toBeVisible();
+    expect(world.sent.length, 'the relay got a request').toBeGreaterThan(0);
     // Nothing the app sent to the relay mentions the papers, the switch or their words.
-    for (const sent of world.sent) expect(sent.body, sent.path).not.toMatch(/paper|referencePapers|reference_paper/i);
+    for (const sent of world.sent) expect(sent.body + sent.path, sent.path).not.toMatch(/paper|referencePapers|reference_paper/i);
   });
 
   test('(2) with the switch on a paper shows its pages and coverage, and a decision stays after a reload', async ({ page }) => {
@@ -123,6 +130,7 @@ test.describe('reference papers in a case', () => {
     await expect(paperHeading(page, PAPER_NAME)).toBeVisible();
     await expect(area(page).getByText('3 of 3 pages will be sent.', { exact: true })).toBeVisible();
     await expect(area(page).getByText('Typed in by you: 2.', { exact: true })).toBeVisible();
+    await expect(area(page).getByText('A made up line typed for page two.', { exact: true })).toBeVisible();
   });
 
   test('(3) a paper of more than 150 pages is refused with its message and the earlier paper stays', async ({ page }) => {
@@ -170,6 +178,7 @@ test.describe('reference papers in a case', () => {
     await reloadCase(page, title);
     await expect(paperHeading(page, PAPER_NAME)).toBeVisible();
     await expect(area(page).getByText('Typed in by you: 2.', { exact: true })).toBeVisible();
+    await expect(area(page).getByText('A made up line kept across the switch.', { exact: true })).toBeVisible();
     await expect(area(page).getByText('3 of 3 pages will be sent.', { exact: true })).toBeVisible();
   });
 });
