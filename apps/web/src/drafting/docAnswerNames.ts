@@ -10,7 +10,7 @@ import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
-import { hindiTitleNames } from './hindiTitleNames';
+import { hindiTitleNames, HINDI_FORUM_WORDS, HINDI_PLACES } from './hindiTitleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -345,20 +345,31 @@ const LOWER_TITLE_NAME = /(?<![\p{L}\p{M}])(?:judge|justice)\.?[\s,]+((?:[a-z][a
 // hidden and the forum stays in clear.
 const lowerTitleNames = (text: string): string[] => {
   const found: string[] = [];
-  const nameWord = (word: string): boolean => word.length >= 2 && !CALENDAR_WORDS.has(word)
-    && !LEGAL_WORDS.has(word) && !PAPER_WORDS.has(word) && !STATUTE_FORUM_WORDS.has(word)
-    && !ORGANISATION_WORDS.has(word) && !FORUM_DESIGNATION_WORDS.has(word) && !FORUM_HEAD_WORDS.has(word)
-    && !isCommonWord(word) && !LOWER_NAME_STOP.has(word);
+  const nameWord = (word: string, earlier: readonly string[]): boolean => {
+    if (word.length < 2 || CALENDAR_WORDS.has(word) || isCommonWord(word) || LOWER_NAME_STOP.has(word)) return false;
+    if (!LEGAL_WORDS.has(word) && !PAPER_WORDS.has(word) && !STATUTE_FORUM_WORDS.has(word)
+      && !ORGANISATION_WORDS.has(word) && !FORUM_DESIGNATION_WORDS.has(word) && !FORUM_HEAD_WORDS.has(word)) return true;
+    // Title or name evidence beats the stop list: a court-paper word right after a name word ("kelvar nazir") is
+    // part of the name, not a court post word that ends it.
+    return PAPER_WORDS.has(word) && earlier.some((previous) => nameWord(previous, []));
+  };
   for (const match of text.matchAll(LOWER_TITLE_NAME)) {
     const tokens = (match[1] ?? '').split(/[\s,]+/u).filter((token) => token !== '');
     if (tokens.length < 2) continue;
     for (let start = 1; start < tokens.length; start += 1) {
-      if (!tokens.slice(0, start).every(nameWord)) continue;
+      if (!tokens.slice(0, start).every((token, index, prefix) => nameWord(token, prefix.slice(0, index)))) continue;
       const rest = tokens.slice(start);
-      if (rest.some((_token, index) => isForumPhraseWords(rest.slice(0, index + 1)))) {
-        found.push(tokens.slice(0, start).join(' '));
+      let matched = false;
+      for (let end = 1; end <= rest.length; end += 1) {
+        if (!isForumPhraseWords(rest.slice(0, end))) continue;
+        const name = tokens.slice(0, start).join(' ');
+        found.push(name);
+        // Each word of a multi-word name is hidden on its own too, so a later bare mention ("nazir") is hidden.
+        if (start > 1) found.push(...tokens.slice(0, start));
+        matched = true;
         break;
       }
+      if (matched) break;
     }
   }
   return found;
@@ -370,9 +381,10 @@ const titleSingleNames = (text: string): string[] => {
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
     let word = match[2] ?? '';
     const rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
-    const judicial = isJudicialTitle(match[1] ?? '');
+    const title = match[1] ?? '';
+    const judicial = isJudicialTitle(title);
     // A known forum phrase right after a judicial title ("Judge Family Court Agra", "Judge Motor Accident Claims
-    // Tribunal") is the court, not a person's name. After Dr/Mr/Mrs/Smt or a private role it never is.
+    // Tribunal") is the court, not a person's name. Dr/Mr/Smt and a private role never get the forum exception.
     const allTokens = [word, ...rest];
     const allKeys = allTokens.map(normalWord).filter((key) => key !== '');
     let forumEnd = judicial && isForumPhraseWords(allKeys) ? allKeys.length : 0;
@@ -388,11 +400,13 @@ const titleSingleNames = (text: string): string[] => {
         || ORGANISATION_WORDS.has(key))) continue;
     }
     // The capitalised words after the title are the person's name, even when they equal an alias ("Nagar Nigam").
-    // A legal or office word that is no alias ("High Court") ends the name. After a judicial title a forum suffix
-    // ("Family Court" in "Judge Nagar Family Court") ends it too, so only the word before the forum is masked.
+    // A legal word that is no alias ("High Court") ends the name. After a judicial title a forum suffix ("Family
+    // Court" in "Judge Nagar Family Court") ends it too, so only the word before the forum is masked. A place word
+    // right before the forum is part of the name ("Judge Kelvar Patna Family Court" hides Kelvar Patna).
     let suffixStart = -1;
     if (judicial && forumEnd === 0) {
       for (let start = 1; start < allKeys.length; start += 1) {
+        if (PUBLIC_PLACES.has(allKeys[start] ?? '')) continue;
         if (isForumPhraseWords(allKeys.slice(start))) { suffixStart = start; break; }
       }
     }
@@ -400,7 +414,9 @@ const titleSingleNames = (text: string): string[] => {
     const parts = [word];
     for (const next of nameRest) {
       const nextKey = normalWord(next);
-      if (notPersonWord(nextKey)) break;
+      // Title or name evidence beats the stop list: a court-paper word after the name word ("Kelvar Nazir") stays
+      // inside the name. A legal word ("High Court") still ends it.
+      if (notPersonWord(nextKey) && !PAPER_WORDS.has(nextKey)) break;
       parts.push(next);
     }
     word = parts.join(' ');
@@ -547,7 +563,9 @@ const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] =>
     if (forumEnd === -1 || forumEnd >= tokens.length) continue;
     const lastForum = tokens[forumEnd - 1]!;
     const first = tokens[forumEnd]!;
-      if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
+    // A comma or colon ends the forum phrase: the name after it is read as its own phrase. A word of the forum
+    // never reaches across the punctuation (joined stops at it above).
+    if (!/^[ \t]*[,:]?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
     const span = nameSpanFrom(text, tokens, forumEnd, 4, true);
     if (span.length === 0) continue;
     names.push(text.slice(span[0]!.start, span[span.length - 1]!.end));
@@ -611,6 +629,36 @@ const extendedTrailingBlock = (text: string, run: string, runTokens: readonly st
   }
   return names;
 };
+// A Hindi run ending in a place word that stands directly before a Hindi forum word ("क़िल्वर आगरा" in
+// "... क़िल्वर आगरा जिला न्यायालय"): the place belongs to the forum and stays readable with it, so the run is cut
+// before the place. When the text pairs the run with no forum, the run is left whole.
+const stripHindiPlaceBeforeForum = (text: string, run: string): string => {
+  const tokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+  if (tokens.length === 0) return '';
+  const keys = tokens.map(compareForm);
+  // A place word followed by a Hindi forum word inside the run cuts the run there ("... आगरा पारिवारिक").
+  for (let index = 0; index + 1 < tokens.length; index += 1) {
+    if (!HINDI_PLACES.has(keys[index] ?? '') || !HINDI_FORUM_WORDS.has(keys[index + 1] ?? '')) continue;
+    let cut = index;
+    while (cut > 0 && HINDI_PLACES.has(keys[cut - 1] ?? '')) cut -= 1;
+    return tokens.slice(0, cut).join(' ');
+  }
+  const last = keys[keys.length - 1] ?? '';
+  if (!HINDI_PLACES.has(last)) return run;
+  // The suggestion may stop at the place word; in the text each occurrence must be followed by a Hindi forum word.
+  const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+');
+  const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+  if (found.length === 0) return run;
+  const forumAfter = found.every((match) => {
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    const next = /^[ \t\u00a0]+([\p{Script=Devanagari}\p{M}]+)/u.exec(after);
+    return next !== null && HINDI_FORUM_WORDS.has(compareForm(next[1] ?? ''));
+  });
+  if (!forumAfter) return run;
+  let cut = tokens.length - 1;
+  while (cut > 0 && HINDI_PLACES.has(keys[cut - 1] ?? '')) cut -= 1;
+  return tokens.slice(0, cut).join(' ');
+};
 // The runs of person names, the legal and institutional phrases left in clear. A run with a legal word stays clear
 // only when every word is known; when only the unknown words stand together at one end, just those are hidden
 // ("Justice" stays, "Ramesh Kelvar" is hidden). A following legal word clears only the run that belongs to the
@@ -625,10 +673,11 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     return false;
   };
   const tokens = tokensOf(text);
-  const titleRuns = titleSingleNames(text);
+  // Lower-case titled names are trusted keys as well, so a later bare lower-case mention ("nazir") stays hidden.
+  const titleRuns = [...titleSingleNames(text), ...lowerTitleNames(text)];
   const titleKeys = new Set(titleRuns.map(normalWord));
   const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
-    ...hindiBeforeOffice(text), ...hindiTitleNames(text), ...titleRuns, ...lowerTitleNames(text), ...forumThenNames(text, tokens),
+    ...hindiBeforeOffice(text), ...hindiTitleNames(text), ...titleRuns, ...forumThenNames(text, tokens),
     ...roleThenNames(text, tokens)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -705,7 +754,10 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
     if (found.length === 0) return run;
     const forumBefore = (start: number): boolean => {
-      const words = text.slice(0, start).trimEnd().split(/[\s,]+/u).filter((word) => word !== '');
+      const before = text.slice(0, start).trimEnd();
+      // A comma or colon ends the forum: a place after the punctuation is not read as right after the court.
+      if (/[:,]$/u.test(before)) return false;
+      const words = before.split(/\s+/u).filter((word) => word !== '');
       const last = normalWord(words[words.length - 1] ?? '');
       const previous = normalWord(words[words.length - 2] ?? '');
       // A judicial title before a place word is a person's name, not a court: only a court or forum word is a forum.
@@ -717,7 +769,9 @@ const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new 
     if (!found.every((match) => forumBefore(match.index ?? 0))) return run;
     return tokens.slice(drop).join(' ');
   };
-  for (const suggested of runs) {
+  for (const suggestedRun of runs) {
+    const suggested = stripHindiPlaceBeforeForum(text, suggestedRun);
+    if (suggested === '') continue;
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const trimmed = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
     if (trimmed === '') continue;

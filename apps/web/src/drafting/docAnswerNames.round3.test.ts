@@ -144,8 +144,7 @@ describe('case 3: Judge Kelvar Nazir Family Court and a later bare Nazir', () =>
   const text = 'Judge Kelvar Nazir Family Court heard it. Nazir signed.';
   for (const field of FIELDS) {
     // The person name Kelvar Nazir is hidden, Family Court stays readable, and the later bare surname must mask too.
-    // Fails today: the later bare Nazir stays readable after "Judge Kelvar Nazir Family Court".
-    it.fails(`masks both Kelvar Nazir and the later Nazir in the ${field.label}`, () => {
+    it(`masks both Kelvar Nazir and the later Nazir in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^Judge \[\[PARTY_\d+\]\] Family Court heard it\. \[\[PARTY_\d+\]\] signed\.$/u);
       expect(out.sent).not.toContain('Kelvar');
@@ -161,8 +160,7 @@ describe('case 3 lower-case: judge kelvar nazir family court', () => {
   const text = 'judge kelvar nazir family court';
   for (const field of FIELDS) {
     // The lower-case name Kelvar Nazir is hidden and the lower-case forum phrase stays readable.
-    // Fails today: the whole phrase stays clear; nazir is a court-paper word, so the lower-case title reader refuses the name.
-    it.fails(`masks the lower-case name in the ${field.label}`, () => {
+    it(`masks the lower-case name in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^judge \[\[PARTY_\d+\]\] family court$/u);
       expect(out.sent).not.toContain('kelvar');
@@ -365,8 +363,7 @@ describe('case 13: Patna as part of the person name Judge Kelvar Patna', () => {
   for (const field of FIELDS) {
     // Here Patna is part of the person's name in the first sentence, so the later bare Patna must be masked too
     // (the later-mention rule of the j7 round 9 tests), while Family Court stays readable.
-    // Fails today: "Patna Family Court" reads as a place-plus-forum phrase, leaving Patna readable in both sentences.
-    it.fails(`hides Patna both times in the ${field.label}`, () => {
+    it(`hides Patna both times in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^Judge \[\[PARTY_\d+\]\] Family Court heard it\. \[\[PARTY_\d+\]\] signed\.$/u);
       expect(out.sent).not.toContain('Kelvar');
@@ -382,8 +379,7 @@ describe('case 14: Hindi titled name before a Hindi forum and the place Agra', (
   const text = 'श्री रोज़ क़िल्वर आगरा जिला न्यायालय में उपस्थित थे। आगरा में आदेश जारी हुआ।';
   for (const field of FIELDS) {
     // The name after श्री is रोज़ क़िल्वर; आगरा is the place after it and must stay readable both times, with the forum.
-    // Fails today: आगरा is swallowed into the Hindi named run and masked both times.
-    it.fails(`hides the name and keeps Agra readable in the ${field.label}`, () => {
+    it(`hides the name and keeps Agra readable in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).not.toContain('रोज़');
       expect(out.sent).not.toContain('क़िल्वर');
