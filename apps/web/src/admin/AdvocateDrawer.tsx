@@ -1,7 +1,7 @@
 // Admin page v1, piece W3: the advocate drawer. Counters, "Give extra" (preview, then confirm, end shown in IST) and
 // removal after typing the email. A change is previewed before Confirm exists, sends one request however fast it is
 // clicked, and keeps one idempotency id for its whole retry life (network failure or a 503 after the write).
-import { useCallback, useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FC, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
@@ -136,6 +136,39 @@ const capsPartOf = (part: Partial<PeriodPlan>): Partial<CapsValues> => {
     if (value !== undefined) (out as Record<string, unknown>)[key] = value;
   }
   return out;
+};
+
+const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
+
+const isHiddenElement = (element: HTMLElement): boolean => {
+  if (element.hidden || element.closest('[hidden]') !== null) return true;
+  const style = window.getComputedStyle(element);
+  return style.display === 'none' || style.visibility === 'hidden';
+};
+
+/** The drawer's controls in tab order: reachable, enabled and drawn. */
+const focusableIn = (root: HTMLElement): HTMLElement[] =>
+  Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) =>
+    element.tabIndex >= 0 && !element.hasAttribute('disabled') && element.getAttribute('aria-hidden') !== 'true' &&
+    !isHiddenElement(element));
+
+const wrapTab = (event: ReactKeyboardEvent<HTMLElement>): void => {
+  const root = event.currentTarget;
+  const items = focusableIn(root);
+  if (items.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  } else if (event.shiftKey && (active === first || active === null || !items.includes(active))) {
+    event.preventDefault();
+    last.focus();
+  }
 };
 
 /** The four counters the relay lets an admin set back to zero, with the PLAN3 limit names. */
@@ -945,8 +978,15 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       <aside
         className="admin-drawer"
         role="dialog"
+        aria-modal="true"
         aria-label={`Advocate ${row.email}`}
         onKeyDown={(event) => {
+          // The drawer is an overlay at every width (the wrap is fixed over the page with a backdrop), so it is a
+          // modal dialog always: Tab and Shift+Tab wrap inside it and never reach the controls behind.
+          if (event.key === 'Tab') {
+            wrapTab(event);
+            return;
+          }
           if (event.key !== 'Escape') return;
           // An open question (confirm box) takes the Escape: only one closes, the one that has the focus (else the
           // last one opened), focus goes back to its button, and the drawer stays open with what was typed.
