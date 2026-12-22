@@ -486,19 +486,26 @@ const isRealPlacePhraseAt = (text: string, from: number, to: number, key: string
   }
   return false;
 };
+// Round 3 ruling: only a lower-case modal after a real subject is ordinary prose. ALL CAPS WILL or MAY is always
+// hidden (privacy first), and a modal is never exempt after did/does/do/saw, a conjunction, a title or in object
+// position (after a verb).
+const MODAL_BLOCKERS: ReadonlySet<string> = new Set([
+  'did', 'does', 'do', 'saw', 'seen', 'see', 'and', 'or',
+  'mr', 'mrs', 'ms', 'miss', 'dr', 'smt', 'shrimati', 'srimati', 'shri', 'shree', 'sri', 'km', 'kumari',
+  'justice', 'judge', 'adv', 'advocate', 'prof', 'late', 'master',
+]);
 const isModalWillOrMay = (text: string, from: number, to: number, key: string): boolean => {
   if (key !== 'will' && key !== 'may') return false;
-  const token = text.slice(from, to);
-  const allCaps = token === token.toUpperCase();
-  if (lowerWordAt(text, from, to) === null && !allCaps) return false;
+  if (lowerWordAt(text, from, to) === null) return false;
   if (cueWordBefore(text, from)) return false;
   const next = wordAfter(text, to);
-  if (next === null) return false;
-  const nextAllCaps = next === next.toUpperCase();
-  if (!/^\p{Ll}/u.test(next) && !(allCaps && nextAllCaps)) return false;
+  if (next === null || !/^\p{Ll}/u.test(next)) return false;
   const word = next.toLowerCase();
   if (COMMON_NAME_WORDS.has(word)) return false;
-  return word === 'be' || word === 'not' || word === 'have' || BASE_VERBS.has(word);
+  if (!(word === 'be' || word === 'not' || word === 'have' || BASE_VERBS.has(word))) return false;
+  const previous = wordBefore(text, from);
+  if (previous !== null && MODAL_BLOCKERS.has(previous)) return false;
+  return true;
 };
 const isRoseVerb = (text: string, from: number, to: number, key: string): boolean => {
   if (key !== 'rose') return false;
@@ -537,12 +544,86 @@ const isQuestionStart = (text: string, from: number, to: number, key: string): b
   const next = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(to, to + 80));
   return next !== null && QUESTION_SUBJECTS.has((next[1] as string).toLowerCase());
 };
+// Round 3 ruling: a public-looking phrase ("Senior Counsel", "Sales") is personal when it follows a personal cue
+// (Mr, Mrs, Ms, Dr, Smt, Shri, Sri, Kumari, Justice, Adv.) or was registered as a party, and then it stays hidden
+// everywhere in the text, including a later bare repeat. The cue is checked before any public-phrase exemption.
+const PERSONAL_CUE_WORDS: ReadonlySet<string> = new Set([
+  'mr', 'mrs', 'ms', 'miss', 'dr', 'smt', 'shrimati', 'srimati', 'shri', 'shree', 'sri', 'km', 'kumari',
+  'adv', 'advocate', 'justice',
+]);
+const CUE_STOP_WORDS: ReadonlySet<string> = new Set([
+  'the', 'a', 'an', 'and', 'or', 'of', 'in', 'at', 'on', 'for', 'to', 'by', 'with', 'from', 'this', 'that',
+  'its', 'their', 'his', 'her',
+]);
+// A personal cue stands right before the phrase, or before it across a capitalised name ("Dr Kelvar Sales").
+const personalCueNear = (text: string, at: number): boolean => {
+  const window = text.slice(Math.max(0, at - 60), at);
+  const tokens = [...window.matchAll(/[\p{L}\p{M}]+/gu)].map((match) => ({
+    raw: match[0], word: match[0].toLowerCase(), end: (match.index ?? 0) + match[0].length,
+  }));
+  let cursor = window.length;
+  for (let index = tokens.length - 1, seen = 0; index >= 0 && seen < 4; index -= 1, seen += 1) {
+    const token = tokens[index]!;
+    const gap = window.slice(token.end, cursor);
+    if (/[!?;:\n\r\u2028\u2029]/u.test(gap)) break;
+    if (seen > 0 && /\./u.test(gap)) break;
+    if (PERSONAL_CUE_WORDS.has(token.word)) return true;
+    if (CUE_STOP_WORDS.has(token.word)) break;
+    if (!/^\p{Lu}/u.test(token.raw)) break;
+    cursor = token.end - token.raw.length;
+  }
+  return false;
+};
+const PERSONAL_CUE_ANYWHERE = /(?<![\p{L}\p{M}])(?:mr|mrs|ms|miss|dr|smt|shrimati|srimati|shri|shree|sri|km|kumari|adv|advocate|justice)(?![\p{L}\p{M}])[.,]?\s/iu;
+// The same text is asked once for each hidden word and each match, so the answer is kept for the text at hand.
+let cueCacheText: string | null = null;
+const cueCache = new Map<string, boolean>();
+// Any occurrence of this key/phrase in the text that follows a personal cue makes the key personal throughout.
+const personalCueInText = (text: string, key: string): boolean => {
+  if (text !== cueCacheText) {
+    cueCacheText = text;
+    cueCache.clear();
+  }
+  const held = cueCache.get(key);
+  if (held !== undefined) return held;
+  const found = (() => {
+    if (!PERSONAL_CUE_ANYWHERE.test(text)) return false;
+    const words = key.split(' ').filter((word) => word !== '');
+    if (words.length === 0) return false;
+    const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${words.map(escapeRegExp).join('[\\s,-]+')}(?![\\p{L}\\p{M}])`, 'giu');
+    for (const match of text.matchAll(pattern)) {
+      if (personalCueNear(text, match.index ?? 0)) return true;
+    }
+    return false;
+  })();
+  cueCache.set(key, found);
+  return found;
+};
+const personalCueAtOrIn = (text: string, from: number, key: string): boolean =>
+  personalCueNear(text, from) || personalCueInText(text, key);
 // Exact legal designations and public phrases stay readable only as the whole phrase; a loose word beside them
 // does not clear a name ("Senior Orvek" stays hidden, "Senior counsel" stays readable).
 const PUBLIC_DESIGNATION_PHRASES: ReadonlySet<string> = new Set(['senior counsel', 'senior advocate']);
 const EXACT_PUBLIC_PHRASES: ReadonlySet<string> = new Set([
   'board resolution', 'board of directors', 'sales were', 'sales tax', 'nagar nigam',
 ]);
+// Names of law reports and statutes written with a capital letter: a hidden name word that stands inside one of
+// these titles is no person's name and stays readable.
+const REPORT_NAMES: ReadonlySet<string> = new Set(['scc', 'scc online', 'air', 'scr', 'all lj', 'cri lj', 'mplj']);
+const STATUTE_ENDS: ReadonlySet<string> = new Set(['act', 'code', 'rule', 'rules', 'sanhita', 'adhiniyam']);
+// Words that may stand in a statute's own title before Act, Code or Rules. A hidden name made of other words
+// ("Ramesh Kelvar Act") stays hidden: only a real title is readable.
+const STATUTE_TITLE_WORDS: ReadonlySet<string> = new Set(`minimum wages industrial labour disputes payment bonus
+  gratuity maternity provident fund factories establishments shops commercial rent control eviction motor vehicles
+  consumer protection negotiable instruments transfer property registration stamp stamps arbitration conciliation
+  mediation family courts guardians wards majority maintenance welfare prohibition dowry prevention corruption money
+  laundering arms narcotic drugs electricity securities banking financial insurance employment workmen compensation
+  limitation specific relief indian penal criminal procedure civil evidence contract companies partnership trusts
+  societies religious charitable endowments wakf environment forest wildlife pollution water air safety children
+  child juvenile women domestic violence trafficking scheduled castes tribes transport road highways income tax
+  customs excise service goods value added direct indirect competition disaster management right information
+  technology foreign exchange national security education compulsory free sexual harassment workplace benefit equal
+  remuneration unorganised social legal services recovery negotiable debt debts appellate`.split(/\s+/u));
 const anyPhraseSpanAround = (text: string, from: number, to: number, key: string,
   test: (span: string[]) => boolean): boolean => {
   const beforeAt = (at: number): { word: string; start: number } | null => {
@@ -583,11 +664,25 @@ const anyPhraseSpanAround = (text: string, from: number, to: number, key: string
   }
   return false;
 };
-const publicDesignationAt = (text: string, from: number, to: number, key: string): boolean =>
-  anyPhraseSpanAround(text, from, to, key, (span) =>
+// True when the occurrence is part of a law report name ("SCC OnLine", "ALL LJ") or a statute title ending in
+// Act, Code or Rules ("Minimum Wages Act").
+const isReportOrActAt = (text: string, from: number, to: number, key: string): boolean => {
+  if (/\p{N}/u.test(key)) return false;
+  return anyPhraseSpanAround(text, from, to, key, (span) => {
+    const phrase = span.join(' ');
+    if (REPORT_NAMES.has(phrase)) return true;
+    if (span.length < 2) return false;
+    const last = span[span.length - 1] ?? '';
+    if (!STATUTE_ENDS.has(last)) return false;
+    return span.slice(0, -1).every((word) => STATUTE_TITLE_WORDS.has(word) || isCommonWord(word));
+  });
+};
+const publicDesignationAt = (text: string, from: number, to: number, key: string, personal = true): boolean =>
+  !(personal && personalCueAtOrIn(text, from, key)) && anyPhraseSpanAround(text, from, to, key, (span) =>
     span.length > 1 && PUBLIC_DESIGNATION_PHRASES.has(span.join(' ')));
-const exactPublicPhraseAt = (text: string, from: number, to: number, key: string): boolean => {
-  if (publicDesignationAt(text, from, to, key)) return true;
+const exactPublicPhraseAt = (text: string, from: number, to: number, key: string, personal = true): boolean => {
+  if (personal && personalCueAtOrIn(text, from, key)) return false;
+  if (publicDesignationAt(text, from, to, key, personal)) return true;
   if (cueWordBefore(text, from)) return false;
   return anyPhraseSpanAround(text, from, to, key, (span) =>
     span.length > 1 && EXACT_PUBLIC_PHRASES.has(span.join(' ')));
@@ -595,6 +690,7 @@ const exactPublicPhraseAt = (text: string, from: number, to: number, key: string
 // A real place or public-body phrase around the occurrence, never after a title, relation or role word. The broad
 // public-body span clears only a single word or a public place phrase, never a whole personal name beside a forum.
 const publicPhraseIsClearAt = (text: string, from: number, to: number, key: string): boolean => {
+  if (personalCueAtOrIn(text, from, key)) return false;
   if (publicDesignationAt(text, from, to, key)) return true;
   if (cueWordBefore(text, from)) return false;
   const broadPlace = isPublicPhraseKey(key) || !key.includes(' ');
@@ -621,10 +717,10 @@ const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this']);
 // when "tax" follows it ("Sales Tax Tribunal"). Otherwise a bare repeated word ("Board signed", "SALES signed") is
 // hidden as the name it repeats.
 const forumWordIsClear = (text: string, from: number, to: number, key: string,
-  heads: ReadonlySet<string>, designations: ReadonlySet<string>): boolean => {
+  heads: ReadonlySet<string>, designations: ReadonlySet<string>, personal = true): boolean => {
   const before = neighborBefore(text, from);
   if (before !== null && FORUM_ARTICLES.has(before.word)) return true;
-  if (exactPublicPhraseAt(text, from, to, key)) return true;
+  if (exactPublicPhraseAt(text, from, to, key, personal)) return true;
   if (key === 'sales') {
     const after = neighborAfter(text, to);
     if (after !== null && after.word === 'tax') return true;
@@ -671,8 +767,12 @@ const forumWordIsClear = (text: string, from: number, to: number, key: string,
 const hiddenWordIsClear = (text: string, from: number, to: number, key: string,
   flags: { common: boolean; forum: boolean; place: boolean },
   heads: ReadonlySet<string>, designations: ReadonlySet<string>): boolean => {
+  // A hidden number is private: no public phrase exempts it.
+  if (/\p{N}/u.test(key)) return false;
+  if (isReportOrActAt(text, from, to, key)) return true;
+  if (COURT_VERBS.has(key) && isCourtProse(text, from, to, key)) return true;
   if (flags.common && commonWordIsClear(text, from, to, key)) return true;
-  if (flags.forum && forumWordIsClear(text, from, to, key, heads, designations)) return true;
+  if (flags.forum && forumWordIsClear(text, from, to, key, heads, designations, flags.common)) return true;
   if (flags.place && publicPlaceIsClear(text, from, to, key)) return true;
   if (exactPublicPhraseAt(text, from, to, key)) return true;
   if (flags.common || flags.forum) return false;
@@ -2197,6 +2297,13 @@ export function suggestNames(text: string): string[] {
   let run: { word: string; at: number }[] = [];
   let runEnd = 0;
 
+  // Round 3 ruling: a word written wholly in capitals is a name even when it is also an ordinary word ("MAY SIGN",
+  // "WILL THE COURT AGREE?"), so the suggestion keeps it hidden and the document path remembers its casing.
+  const allCapsCommonName = (word: string): boolean => {
+    const base = baseWord(word);
+    return word.length >= 3 && word === word.toUpperCase() && COMMON_NAME_WORDS.has(base);
+  };
+
   const flush = (): void => {
     let words = run;
     run = [];
@@ -2208,7 +2315,7 @@ export function suggestNames(text: string): string[] {
       if (!HONORIFICS.has(first) && !JOB_TITLES.has(first)) break;
       words = words.slice(1);
     }
-    if (words.length < 2) return;
+    if (words.length === 0 || (words.length < 2 && !allCapsCommonName(words[0]!.word))) return;
     const name = words.map((w) => w.word).join(' ');
     const key = name.toLowerCase();
     if (seen.has(key)) return;
@@ -2221,7 +2328,8 @@ export function suggestNames(text: string): string[] {
     const at = match.index ?? 0;
     const base = baseWord(word);
     const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word))
-      && (!NOT_A_NAME.has(base) || isNameHere(text, base, at, at + word.length, run, runEnd));
+      && (!NOT_A_NAME.has(base) || isNameHere(text, base, at, at + word.length, run, runEnd)
+        || allCapsCommonName(word));
     if (!eligible) {
       flush();
       continue;

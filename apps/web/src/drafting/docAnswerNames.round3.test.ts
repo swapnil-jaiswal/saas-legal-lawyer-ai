@@ -112,7 +112,7 @@ describe('case 1: a registered party name Will is hidden when written WILL', () 
   for (const field of FIELDS) {
     // Verb-like reading: "will sign" can be modal plus verb, but Will is a registered party name, so WILL must mask.
     // Fails today: the register mask's verb-like rule exempts WILL before "sign" and leaves the registered name clear.
-    it.fails(`masks WILL in the ${field.label}`, () => {
+    it(`masks WILL in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^Did \[\[PARTY_\d+\]\] sign the affidavit\?$/u);
       expect(out.sent).not.toContain('WILL');
@@ -127,7 +127,7 @@ describe('case 2: MAY SIGN in capitals is read as a two-word name', () => {
   for (const field of FIELDS) {
     // No input name is registered; "MAY SIGN" in capitals should mask like WILL WEST, while lower-case "may sign" is prose.
     // Fails today: the modal-verb and month rules keep MAY SIGN entirely clear, so nothing is masked.
-    it.fails(`masks MAY SIGN in the ${field.label}`, () => {
+    it(`masks MAY SIGN in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(maskToken);
       expect(out.sent).not.toMatch(/(?<![\p{L}\p{M}])MAY(?![\p{L}\p{M}])/u);
@@ -269,7 +269,7 @@ describe('case 8: Mr Senior Counsel is a person and stays hidden, the repeat too
   const text = 'Mr Senior Counsel signed the affidavit. Senior Counsel signed again.';
   for (const field of FIELDS) {
     // Fails today: the public-phrase exemption clears the person (Sol round 3, item 4).
-    it.fails(`hides Senior Counsel both times in the ${field.label}`, () => {
+    it(`hides Senior Counsel both times in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^Mr \[\[PARTY_\d+\]\] signed the affidavit\. \[\[PARTY_\d+\]\] signed again\.$/u);
       expect(out.sent).not.toContain('Senior');
@@ -295,7 +295,7 @@ describe('case 9: Dr Kelvar Sales and a later bare Sales', () => {
   for (const field of FIELDS) {
     // Sales is the person's surname after Dr Kelvar Sales, so it is hidden both times.
     // Fails today: the later Sales stays clear because "Sales were" matches the exact common phrase "sales were".
-    it.fails(`hides Sales both times in the ${field.label}`, () => {
+    it(`hides Sales both times in the ${field.label}`, () => {
       const out = field.sent(setup, text);
       expect(out.sent).toMatch(/^Dr \[\[PARTY_\d+\]\] signed\. The witness and \[\[PARTY_\d+\]\] were present\.$/u);
       expect(out.sent).not.toContain('Kelvar');

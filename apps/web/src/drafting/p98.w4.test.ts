@@ -299,14 +299,14 @@ describe('p98-w4 MEDIUM 4: exact public phrases stay readable while the name sta
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });
 
-  it('keeps ALL CAPS WILL before a base verb for a registered Will', () => {
-    const text = 'THE PARTIES WILL APPEAR.';
-    expectClear([party('Will')], text);
+  // round 3 ruling: ALL CAPS WILL/MAY is the registered name and stays hidden, never a modal exemption.
+  it('round 3 ruling: hides ALL CAPS WILL before a base verb for a registered Will', () => {
+    expectHidden([party('Will')], 'THE PARTIES WILL APPEAR.', /WILL/u);
   });
 
-  it('keeps ALL CAPS MAY before a base verb for a registered May', () => {
-    const text = 'THE PARTIES MAY COMPLY.';
-    expectClear([party('May')], text);
+  // round 3 ruling: ALL CAPS MAY is the registered name and stays hidden, never a modal exemption.
+  it('round 3 ruling: hides ALL CAPS MAY before a base verb for a registered May', () => {
+    expectHidden([party('May')], 'THE PARTIES MAY COMPLY.', /MAY/u);
   });
 });
 
