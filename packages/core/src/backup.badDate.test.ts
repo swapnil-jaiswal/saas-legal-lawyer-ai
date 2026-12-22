@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BackupPayload, DraftRecord } from './types'
 import { checkBackupPayload, decryptBackup, encryptBackup, wasRestoredWithClearedDate } from './backup'
+import { clearBadDraftDates } from './drafts'
 
 const PASSWORD = 'correct ' + 'horse 1'
 
@@ -76,5 +77,24 @@ describe('a backup that holds a bad date', () => {
   it('still refuses a bad date in a draft from current data at the export check only when the file is unusable', () => {
     const unusable = { schemaVersion: 1, exportedAt: '2026-12-21T10:00:00Z', drafts: [{ ...draft('d1', 'Invented draft', null), body: 'not an object' }] }
     expect(() => checkBackupPayload(unusable)).toThrow()
+  })
+})
+
+describe('clearBadDraftDates', () => {
+  it('returns the same record when both dates are stored dates', () => {
+    const clean = draft('d1', 'Invented clean draft', '2026-12-20', '2027-01-05')
+    expect(clearBadDraftDates(clean)).toBe(clean)
+  })
+
+  it('clears an empty string and a five-digit year, keeping every other field', () => {
+    const bad = draft('d2', 'Invented bad draft', '20266-01-05', '')
+    const cleared = clearBadDraftDates(bad)
+    expect(cleared).not.toBe(bad)
+    expect(cleared.meta.dueDate).toBeNull()
+    expect(cleared.meta.nextDate).toBeNull()
+    expect(cleared.meta.title).toBe('Invented bad draft')
+    expect(cleared.body).toEqual(bad.body)
+    expect(bad.meta.dueDate).toBe('20266-01-05')
+    expect(bad.meta.nextDate).toBe('')
   })
 })

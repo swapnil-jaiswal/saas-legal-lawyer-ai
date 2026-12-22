@@ -29,6 +29,32 @@ export const DATE_MIN = '1000-01-01'
 export const goodDate = (value: unknown): boolean =>
   typeof value === 'string' && (value === '' || (isIsoDate(value) && value >= DATE_MIN))
 
+/**
+ * A stored draft date that is present but not one this app stores: an empty string, or anything but a real
+ * four-digit-year date from 1000-01-01. The same check the form, the store, the import, the sync and the export use.
+ */
+export const badStoredDate = (value: unknown): boolean =>
+  value !== null && value !== undefined && (value === '' || !goodDate(value))
+
+/**
+ * A copy of a draft whose dueDate or nextDate is present but not a stored date, cleared to null; the same record
+ * when both are fine. The input is never changed.
+ */
+export const clearBadDraftDates = (draft: DraftRecord): DraftRecord => {
+  const meta = draft.meta as unknown as Record<string, unknown>
+  const dueBad = badStoredDate(meta.dueDate)
+  const nextBad = badStoredDate(meta.nextDate)
+  if (!dueBad && !nextBad) return draft
+  return {
+    ...draft,
+    meta: {
+      ...draft.meta,
+      ...(dueBad ? { dueDate: null } : {}),
+      ...(nextBad ? { nextDate: null } : {}),
+    },
+  } as DraftRecord
+}
+
 export const isIsoDate = (value: unknown): value is IsoDate => {
   if (typeof value !== 'string') return false
   const match = ISO_DATE.exec(value)
