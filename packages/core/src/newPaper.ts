@@ -7,7 +7,49 @@
 //
 // buildPaperFromCase: emptyMatter() plus what newPaperFields, newPaperFacts and newPaperParties give. A row ticked in
 // picks that holds nothing brings nothing. parseMatterBody reads the result back unchanged.
-import type { BuildPaperFromCaseFn, CarryOffersFn } from './newPaperTypes'
+import { hiddenWordsOf, realParties } from './hiddenWords'
+import { emptyMatter } from './matterOps'
+import { carryFacts } from './newPaperFacts'
+import { carryFields } from './newPaperFields'
+import { carryParties } from './newPaperParties'
+import { CARRY_KEYS, OFFER_KEYS } from './newPaperTypes'
+import type { BuildPaperFromCaseFn, CarryKey, CarryOffer, CarryOffersFn } from './newPaperTypes'
 
-export const carryOffers: CarryOffersFn = () => { throw new Error('not built yet') }
-export const buildPaperFromCase: BuildPaperFromCaseFn = () => { throw new Error('not built yet') }
+export const carryOffers: CarryOffersFn = (source) => {
+  // Counted from what the builders would bring with everything ticked, so a row and its body cannot disagree.
+  const { caseDetails, impugnedOrder, bareFacts } = carryFields({ source,
+    picks: { court: true, case_number: true, advocate: true, impugned_order: true, bare_facts: true } })
+  const { facts, chronology } = carryFacts({ source, picks: { facts: true, chronology: true } })
+  const one = (held: boolean): number => (held ? 1 : 0)
+  const counts: Record<CarryKey, number> = {
+    parties: realParties(source.parties).length,
+    court: one(caseDetails?.court !== undefined || caseDetails?.bench !== undefined),
+    case_number: one(caseDetails?.caseNumber !== undefined),
+    advocate: one(caseDetails?.advocateName !== undefined || caseDetails?.advocateEnrolment !== undefined),
+    facts: facts.length,
+    chronology: chronology.length,
+    impugned_order: one(impugnedOrder !== null),
+    bare_facts: one(bareFacts !== ''),
+  }
+  const row = (key: CarryKey, ticked: boolean): CarryOffer =>
+    ({ key, available: counts[key] > 0, ticked: ticked && counts[key] > 0, locked: false, count: counts[key] })
+  const hidden = hiddenWordsOf(source.parties).length
+  return [...CARRY_KEYS.map((key) => row(key, true)), ...OFFER_KEYS.map((key) => row(key, false)),
+    { key: 'hidden_words', available: hidden > 0, ticked: true, locked: true, count: hidden }]
+}
+
+export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, picks, roles }) => {
+  const fields = carryFields({ source, picks })
+  const { facts, chronology } = carryFacts({ source, picks })
+  // Every text the new paper takes from the old one, for decision 3.
+  const carriedTexts = [
+    ...Object.values(fields.caseDetails ?? {}),
+    ...Object.values(fields.impugnedOrder ?? {}),
+    fields.bareFacts,
+    ...facts.flatMap((one) => [one.text, one.quote]),
+    ...chronology.flatMap((one) => [one.date, one.dateText, one.event, one.quote]),
+    ...hiddenWordsOf(source.parties).flatMap((one) => [one.description, one.age, one.parentage, one.address]),
+  ].filter((text): text is string => typeof text === 'string' && text !== '')
+  const parties = carryParties({ parties: source.parties, ticked: picks.parties, roles, carriedTexts })
+  return { ...emptyMatter(), ...fields, facts, chronology, parties }
+}
