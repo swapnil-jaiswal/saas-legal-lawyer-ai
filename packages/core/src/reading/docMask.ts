@@ -289,7 +289,7 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
 // so the three page bodies are read as one seam: the first word is the tail, the one word of the middle page is the
 // middle and the rest is the head. The middle page must hold nothing but that word (page furniture beside it is fine),
 // so no other text is touched. Ambiguous fits are left alone, exactly as the two-page seam leaves them to the guard.
-interface TripleSplit { tail: RegExp; mid: RegExp; head: RegExp; token: string; original: string }
+interface TripleSplit { tail: RegExp; mid: RegExp; head: RegExp; token: string; original: string; midWord: string }
 
 const tripleSplits = (map: MaskMap): TripleSplit[] => {
   const splits: TripleSplit[] = []
@@ -306,19 +306,33 @@ const tripleSplits = (map: MaskMap): TripleSplit[] => {
       seen.add(once)
       splits.push({
         tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
-        mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,40}${seamWord(midWord)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,40}$`, 'iu'),
+        mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,40}${seamWord(midWord)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,12}$`, 'iu'),
         head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
-        token: entry.token, original: entry.original,
+        token: entry.token, original: entry.original, midWord,
       })
     }
   }
   return splits.sort((left, right) => nameWords(right.original).length - nameWords(left.original).length)
 }
 
+// A full stop after the first part of a name at a page end ends the sentence there: the middle page is not read as
+// the rest of that name when a different registered name can start with its word.
+const SENTENCE_STOP = /[.।॥]/u
+const stopsSentence = (tail: string): boolean =>
+  SENTENCE_STOP.test(/[^\p{L}\p{M}\p{N}]+$/u.exec(tail)?.[0] ?? '')
+
 /** Hides a name whose words end one page, fill a one-word middle page and begin the next page, all with its token. */
 const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSplit[], map: MaskMap,
   names: ReadonlySet<string>, edge: EdgeTokens): void => {
   if (triples.length === 0) return
+  const nameStarts = new Map<string, string[]>()
+  for (const entry of map.entries) {
+    if (entry.hidden === true || !TOKEN.test(entry.token)) continue
+    const first = nameWords(entry.original ?? '')[0]
+    if (first === undefined) continue
+    const key = compareForm(entry.original ?? '')
+    nameStarts.set(first, [...(nameStarts.get(first) ?? []), key])
+  }
   for (let at = 0; at < pages.length; at += 1) {
     const first = pages[at] as MaskedPage
     if (textOf(first) === '') continue
@@ -352,7 +366,12 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
         fits.push({ split, tail, mid, head })
       }
       if (fits.length === 0) return false
-      const surviving = fits.filter((fit) => !fits.some((other) => other !== fit
+      const allowed = fits.filter((fit) => {
+        if (!stopsSentence(fit.tail[0])) return true
+        const starts = nameStarts.get(fit.split.midWord) ?? []
+        return !starts.some((other) => other !== compareForm(fit.split.original))
+      })
+      const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
           || other.head[0].length > fit.head[0].length)))
       if (surviving.length !== 1) return false
