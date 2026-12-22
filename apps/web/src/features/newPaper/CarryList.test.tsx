@@ -30,10 +30,13 @@ describe('carryChoice', () => {
     expect(firstCarryChoice(OFFERS)).toEqual(START);
   });
 
-  it('is ready once the roles are confirmed, or when no party comes along', () => {
+  it('is ready once the roles are confirmed and every party has a role, or when no party comes along', () => {
     expect(carryChoiceReady(START)).toBe(false);
     expect(carryChoiceReady({ ...START, rolesConfirmed: true })).toBe(true);
     expect(carryChoiceReady({ ...START, picks: { ...START.picks, parties: false } })).toBe(true);
+    // Review M2: a ticked party left on "Role not chosen" blocks Create even after the confirmation tick.
+    expect(carryChoiceReady({ ...START, roles: { a: 'petitioner', b: null }, rolesConfirmed: true })).toBe(false);
+    expect(carryChoiceReady({ ...START, roles: { a: 'petitioner', b: 'respondent' }, rolesConfirmed: true })).toBe(true);
   });
 });
 

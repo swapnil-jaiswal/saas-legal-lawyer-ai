@@ -45,7 +45,8 @@ describe('startPaper', () => {
       ['not_saved', { flush: fail, read }],
       ['not_found', { read: async () => null }],
       ['not_found', { read: async () => record(STORED, true) }],
-      ['not_found', { read: fail }],
+      // Review L5: a read that throws is a read failure (not_readable), not a missing record.
+      ['not_readable', { read: fail }],
       ['not_readable', { read: async () => record({ kind: 'matter', version: 9 }) }],
     ];
     for (const [reason, over] of cases) {

@@ -21,5 +21,10 @@ export const firstCarryChoice: FirstCarryChoiceFn = (offers) => {
   };
 };
 
-// Create may go on when the parties stay behind, or when the advocate has confirmed their roles.
-export const carryChoiceReady: CarryChoiceReadyFn = (choice) => !choice.picks.parties || choice.rolesConfirmed;
+// Create may go on when the parties stay behind, or when the advocate has confirmed their roles and none of the
+// ticked parties is left on "Role not chosen".
+export const carryChoiceReady: CarryChoiceReadyFn = (choice) => {
+  if (!choice.picks.parties) return true;
+  if (!choice.rolesConfirmed) return false;
+  return Object.values(choice.roles).every((role) => role !== null);
+};

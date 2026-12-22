@@ -226,14 +226,24 @@ export const NewDraftForm = ({
   const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(DEFAULT_COURT_TEMPLATE_ID);
   const showCourt = docType === undefined || docType === 'petition';
   // F1: the ticks and roles of the tick list. A change of paper type starts them again and keeps the typed title.
+  // Each party starts on the role shown in its row: a stored role that was never chosen starts as "Role not chosen",
+  // so carryChoiceReady can refuse to go on while a ticked party is left there.
+  const startCarryChoice = (offers: NewDraftCarry['offers'], parties: NewDraftCarry['parties']): CarryChoice => {
+    const base = firstCarryChoice(offers);
+    const roles: Record<string, CarryChoice['roles'][string]> = { ...base.roles };
+    for (const party of parties) {
+      if (party.roleChosen === false) roles[party.id] = null;
+    }
+    return { ...base, roles };
+  };
   const [carryChoice, setCarryChoice] = useState<CarryChoice | null>(() =>
-    carry === undefined ? null : firstCarryChoice(carry.offers));
+    carry === undefined ? null : startCarryChoice(carry.offers, carry.parties));
   const [showRolesRequired, setShowRolesRequired] = useState(false);
   const applyDocType = (next: DocTypeId | undefined): void => {
     if (next === docType) return;
     setDocType(next);
     if (carry !== undefined) {
-      setCarryChoice(firstCarryChoice(carry.offers));
+      setCarryChoice(startCarryChoice(carry.offers, carry.parties));
       setShowRolesRequired(false);
     }
   };

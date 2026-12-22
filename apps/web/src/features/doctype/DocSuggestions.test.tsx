@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DocSuggestions } from './DocSuggestions';
+import { renderHindi } from '../../i18n/testing';
 
 type Parts = Pick<MatterBodyV1, 'interview' | 'questions' | 'annexures' | 'impugnedOrder'>;
 const matter = (over: Partial<Parts> = {}): Parts => ({
@@ -40,16 +41,23 @@ describe('DocSuggestions', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('hands the suggested paper type back from its button (words module is still a stub: assert the key)',
-    () => {
+  it('hands the suggested paper type back from its button, named in the real words', () => {
       const onStartPaper = vi.fn();
       render(<DocSuggestions docTypeId="first_appeal" matter={matter(late('Yes, 40 days late'))}
         onStartPaper={onStartPaper} />);
-      const button = screen.getByRole('button', { name: 'new_paper.open_for' });
+      const button = screen.getByRole('button', { name: 'Start Condonation of delay from this case' });
       fireEvent.click(button);
       expect(onStartPaper).toHaveBeenCalledTimes(1);
       expect(onStartPaper).toHaveBeenCalledWith('condonation_application');
     });
+
+  it('reads the Hindi sentence in the Hindi interface', () => {
+    const onStartPaper = vi.fn();
+    renderHindi(<DocSuggestions docTypeId="first_appeal" matter={matter(late('Yes, 40 days late'))}
+      onStartPaper={onStartPaper} />);
+    const button = screen.getByRole('button', { name: 'इस मुकदमे से विलंब की क्षमा (Condonation of delay) का मसौदा शुरू करें' });
+    expect(button).toBeInTheDocument();
+  });
 
   it('puts no button on an annexure suggestion', () => {
     const onStartPaper = vi.fn();
@@ -66,7 +74,7 @@ describe('DocSuggestions', () => {
     render(<DocSuggestions docTypeId="first_appeal" matter={matter(late('Yes, 40 days late'))}
       onStartPaper={onStartPaper} />);
     await user.tab();
-    const button = screen.getByRole('button', { name: 'new_paper.open_for' });
+    const button = screen.getByRole('button', { name: 'Start Condonation of delay from this case' });
     expect(button).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(onStartPaper).toHaveBeenCalledWith('condonation_application');

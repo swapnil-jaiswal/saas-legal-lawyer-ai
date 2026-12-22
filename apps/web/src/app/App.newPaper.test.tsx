@@ -127,16 +127,100 @@ describe('New paper from this case: wiring', () => {
     const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, body as unknown as Record<string, unknown>)]);
     await openFirstDraft();
     const before = structuredClone(rows.get('d1'));
-    store.replaceIf.mockRejectedValue(new Error('invented failure'));
-    const bare = screen.getByLabelText('Bare facts') as HTMLTextAreaElement;
-    fireEvent.change(bare, { target: { value: 'Zorvan Quillfeather typed an unsaved line.' } });
 
     const dialog = await openNewPaperForm();
     confirmRoles();
+    const bare = screen.getAllByLabelText('Bare facts')[0] as HTMLTextAreaElement;
+    fireEvent.change(bare, { target: { value: 'Zorvan Quillfeather typed an unsaved line.' } });
+    store.replaceIf.mockRejectedValue(new Error('invented failure'));
     fireEvent.click(createButton());
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/could not be saved/));
     expect(rows.size).toBe(1);
     expect(store.put).not.toHaveBeenCalled();
+    expect(rows.get('d1')).toEqual(before);
+  });
+
+  it('shows the not-saved banner and opens no form when the flush before opening fails', async () => {
+    const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const before = structuredClone(rows.get('d1'));
+    const bare = screen.getAllByLabelText('Bare facts')[0] as HTMLTextAreaElement;
+    fireEvent.change(bare, { target: { value: 'Zorvan Quillfeather typed an unsaved line.' } });
+    store.replaceIf.mockRejectedValue(new Error('invented failure'));
+
+    const more = screen.getByRole('button', { name: 'More' });
+    if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('button', { name: 'New paper from this case' }));
+    await waitFor(() => expect(screen.getAllByRole('alert').some((el) => /could not be saved/.test(el.textContent ?? ''))).toBe(true));
+    expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull();
+    expect(rows.size).toBe(1);
+    expect(store.put).not.toHaveBeenCalled();
+    expect(rows.get('d1')).toEqual(before);
+  });
+
+  it('shows a banner when the source cannot be read or is missing', async () => {
+    const { store } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const openFromMenu = async () => {
+      const more = screen.getByRole('button', { name: 'More' });
+      if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+      fireEvent.click(await screen.findByRole('button', { name: 'New paper from this case' }));
+    };
+    store.get.mockRejectedValueOnce(new Error('invented read failure'));
+    await openFromMenu();
+    await waitFor(() => expect(screen.getAllByRole('alert').some((el) => /could not be read/.test(el.textContent ?? ''))).toBe(true));
+    expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull();
+
+    store.get.mockResolvedValueOnce(null);
+    await openFromMenu();
+    await waitFor(() => expect(screen.getAllByRole('alert').some((el) => /was not found/.test(el.textContent ?? ''))).toBe(true));
+    expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull();
+  });
+
+  it('refuses Create with a clear sentence when the source party ids changed', async () => {
+    const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const dialog = await openNewPaperForm();
+    confirmRoles();
+    const rec = rows.get('d1')!;
+    const body = rec.body as unknown as MatterBodyV1;
+    rows.set('d1', {
+      ...rec,
+      body: { ...body, parties: [...body.parties, { id: 'extra', role: 'respondent', order: 4, name: 'Invented Extra', aliases: [], description: '' }] } as unknown as Record<string, unknown>,
+    });
+    fireEvent.click(createButton());
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/parties in this case changed/));
+    expect(rows.size).toBe(1);
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('links the new draft to its case and gives a third paper the first paper case id', async () => {
+    const { rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const before = structuredClone(rows.get('d1'));
+    const dialog = await openNewPaperForm();
+    const title = within(dialog).getByRole('textbox', { name: 'Case title' });
+    fireEvent.change(title, { target: { value: 'Invented second paper' } });
+    confirmRoles();
+    fireEvent.click(createButton());
+    await waitFor(() => expect(rows.size).toBe(2));
+    await settle(30);
+    const second = rows.get('new-1');
+    expect(second?.meta.caseId).toBe('d1');
+    expect(second?.meta.sourceDraftId).toBe('d1');
+    expect(rows.get('d1')).toEqual(before);
+    expect(await screen.findByRole('heading', { name: 'Invented second paper' })).toBeInTheDocument();
+
+    const thirdDialog = await openNewPaperForm();
+    const thirdTitle = within(thirdDialog).getByRole('textbox', { name: 'Case title' });
+    fireEvent.change(thirdTitle, { target: { value: 'Invented third paper' } });
+    confirmRoles();
+    fireEvent.click(createButton());
+    await waitFor(() => expect(rows.size).toBe(3));
+    await settle(30);
+    const third = rows.get('new-2');
+    expect(third?.meta.caseId).toBe('d1');
+    expect(third?.meta.sourceDraftId).toBe('new-1');
     expect(rows.get('d1')).toEqual(before);
   });
 

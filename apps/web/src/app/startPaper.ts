@@ -22,7 +22,7 @@ export const startPaper: StartPaper = async (form, choice, deps) => {
   try {
     record = await deps.read();
   } catch {
-    return { ok: false, reason: 'not_found' };
+    return { ok: false, reason: 'not_readable' };
   }
   if (record === null || record.meta.deleted) return { ok: false, reason: 'not_found' };
 

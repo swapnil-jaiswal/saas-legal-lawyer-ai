@@ -5,6 +5,7 @@ import { newPaperWords } from './new_paper'
 const KEYS: readonly (readonly [string, readonly string[]])[] = [
   ['new_paper.open', []],
   ['new_paper.open_for', ['title']],
+  ['new_paper.from_earlier', []],
   ['new_paper.heading', []],
   ['new_paper.intro', []],
   ['new_paper.carry_heading', []],
@@ -28,6 +29,8 @@ const KEYS: readonly (readonly [string, readonly string[]])[] = [
   ['new_paper.error.not_saved', []],
   ['new_paper.error.not_found', []],
   ['new_paper.error.not_readable', []],
+  // Review M2: the parties of the source changed while the form was open.
+  ['new_paper.error.parties_changed', []],
   ['new_paper.error.not_created', []],
 ]
 const valuesIn = (text: string): string[] => [...text.matchAll(/\{([a-z_]+)\}/g)].map((one) => one[1] ?? '').sort()

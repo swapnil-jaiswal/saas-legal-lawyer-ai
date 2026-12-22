@@ -186,6 +186,9 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                   row={(dictation) => (
                     <div style={buttons}>
                       {dictation}
+                      {fact.status === 'proposed' && fact.carriedFrom === 'earlier_paper' ? (
+                        <span className="muted">{t('new_paper.from_earlier')}</span>
+                      ) : null}
                       {fact.status === 'proposed' ? (
                         <button type="button" style={actionButton} onClick={() => editFact(fact.id, { status: 'confirmed' })}>
                           <Icon name="check" size={16} />
@@ -272,6 +275,9 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                   row={(dictation) => (
                     <div style={buttons}>
                       {dictation}
+                      {entry.status === 'proposed' && entry.carriedFrom === 'earlier_paper' ? (
+                        <span className="muted">{t('new_paper.from_earlier')}</span>
+                      ) : null}
                       {entry.status === 'proposed' ? (
                         <button type="button" style={actionButton} onClick={() => editEntry(entry.id, { status: 'confirmed' })}>
                           <Icon name="check" size={16} />

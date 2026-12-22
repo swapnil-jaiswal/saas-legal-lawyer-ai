@@ -4,7 +4,8 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const newPaperWords: UiCatalogue = {
   'new_paper.open': { en: 'New paper from this case', hi: 'इस मुकदमे से नया मसौदा' },
-  'new_paper.open_for': { en: 'New paper from {title}', hi: '{title} से नया मसौदा' },
+  'new_paper.open_for': { en: 'Start {title} from this case', hi: 'इस मुकदमे से {title} का मसौदा शुरू करें' },
+  'new_paper.from_earlier': { en: 'From the earlier paper', hi: 'पिछले मसौदे से' },
   'new_paper.heading': { en: 'New paper from this case', hi: 'इस मुकदमे से नया मसौदा' },
   'new_paper.intro': {
     en: 'Choose what the new paper should carry from this case. The open draft stays as it is.',
@@ -54,6 +55,10 @@ export const newPaperWords: UiCatalogue = {
   'new_paper.error.not_readable': {
     en: 'This case could not be read. Try again.',
     hi: 'यह मुकदमा पढ़ा नहीं जा सका। फिर से कोशिश करें।',
+  },
+  'new_paper.error.parties_changed': {
+    en: 'The parties in this case changed. Close this form and try again.',
+    hi: 'इस मुकदमे के पक्षकार बदल गए हैं। यह फ़ॉर्म बंद करके फिर कोशिश करें।',
   },
   'new_paper.error.not_created': {
     en: 'The new paper could not be made. Try again.',
