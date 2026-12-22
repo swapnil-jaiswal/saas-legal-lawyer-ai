@@ -1,5 +1,75 @@
-// C7: see CasePageProps in ../../contractCaseRegister.ts.
+// C7: the case page. It shows the case name, when the register was last synced and the papers of the case. A change
+// that the store or the caller refuses says so, and leaves the screen and the words typed in it as they were. A press
+// that is still waiting for its answer does nothing when pressed again.
+import { useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
+import { paperRows, setFiledMark, setPurpose } from '@arzi/core/casePapers';
+import type { PaperRow } from '@arzi/core/casePapers';
+import { paperStateOf } from '@arzi/core/caseMembership';
+import type { CasePaperState, CaseRecord, CaseStamp, FiledMark } from '@arzi/core/caseTypes';
 import type { CasePageProps } from '../../contractCaseRegister';
+import { PaperList } from './PaperList';
+import './CasePage.css';
 
-export const CasePage: FC<CasePageProps> = () => { throw new Error('not built yet'); };
+// The state of a paper that has never been in a case: in, with no item links.
+const NO_STATE: CasePaperState = { version: 1, state: 'in', links: [] };
+
+export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, onOpenPaper, onWritePaperState }) => {
+  const [refused, setRefused] = useState(false);
+  const waiting = useRef(new Set<string>());
+  const record = state.record;
+  const caseRecord: CaseRecord | null = record !== null && record !== 'missing' ? record : null;
+  const rows = useMemo<PaperRow[]>(
+    () => (caseRecord === null ? [] : paperRows(caseRecord, state.papers)),
+    [caseRecord, state.papers],
+  );
+
+  // Runs one press. A second press with the same key, while the first still waits, does nothing.
+  const press = (key: string, run: () => Promise<boolean>): void => {
+    if (waiting.current.has(key)) return;
+    waiting.current.add(key);
+    run()
+      .then((stored) => { setRefused(!stored); })
+      .catch(() => { setRefused(true); })
+      .finally(() => { waiting.current.delete(key); });
+  };
+  const stamp = (): CaseStamp => ({ at: now(), device: deviceId, newId });
+  const titleOf = (draftId: string): string => rows.find((row) => row.draftId === draftId)?.title ?? '';
+
+  const writeState = (draftId: string, next: CasePaperState['state']): void => {
+    const paper = state.papers.find((item) => item.meta.id === draftId);
+    if (paper === undefined) return;
+    const current = paperStateOf(paper.body) ?? NO_STATE;
+    press(`link:${draftId}`, () => onWritePaperState(draftId, { ...current, state: next }));
+  };
+
+  return (
+    <div className="case-page">
+      <h1 className="case-page__title">{t('case_register.open')}</h1>
+      {caseRecord !== null && !caseRecord.deleted && caseRecord.name.value !== ''
+        ? <h2 className="case-page__name">{caseRecord.name.value}</h2>
+        : null}
+      {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
+      {state.lastSyncedAt !== null
+        ? <p>{t('case_register.last_synced', { when: state.lastSyncedAt.slice(0, 10) })}</p>
+        : null}
+      {state.error !== null ? <p role="alert">{state.error}</p> : null}
+      {refused ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
+      {caseRecord === null ? null : (
+        <PaperList
+          t={t}
+          rows={rows}
+          onOpen={(draftId) => { onOpenPaper(draftId); }}
+          onPurpose={(draftId, purpose) => {
+            press(`purpose:${draftId}`, () => state.change((rec) => setPurpose(rec, draftId, titleOf(draftId), purpose, stamp())));
+          }}
+          onFiled={(draftId, mark: FiledMark) => {
+            press(`filed:${draftId}`, () => state.change((rec) => setFiledMark(rec, draftId, titleOf(draftId), mark, stamp())));
+          }}
+          onTakeOut={(draftId) => { writeState(draftId, 'taken_out'); }}
+          onUndo={(draftId) => { writeState(draftId, 'in'); }}
+        />
+      )}
+    </div>
+  );
+};
