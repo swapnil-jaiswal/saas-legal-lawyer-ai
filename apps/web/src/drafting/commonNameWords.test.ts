@@ -8,7 +8,6 @@ import * as S from '@arzi/core/sections';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { emptyMatter } from '@arzi/core/matterOps';
 import { withOutgoingHidden, withRequestHidden } from './docAnswerNames';
 import { buildOutgoing } from './outgoing';
 
@@ -118,7 +117,7 @@ describe('common name words on the document answer path', () => {
   });
 
   it.each([false, true])('does the same for a single common word registered as a party (outgoing=%s)', (outgoing) => {
-    const { answer, json, map, request, parsed } = docBody([WILL], TEXT, outgoing);
+    const { answer, map, request, parsed } = docBody([WILL], TEXT, outgoing);
     expect(answer).toMatch(expectation(EXPECTED));
     for (const clear of CLEAR) expect(answer).toContain(clear);
     expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));

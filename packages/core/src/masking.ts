@@ -406,6 +406,7 @@ const isPublicPhraseAt = (text: string, from: number, to: number, key: string): 
   if (after !== undefined && KNOWN_PUBLIC_PLACE_PHRASES.has(`${key} ${after}`)) return true;
   if (COMMON_NAME_DIRECTIONS.has(key)
     && ((before !== undefined && PUBLIC_PLACES.has(before)) || (after !== undefined && PUBLIC_PLACES.has(after)))) return true;
+  if (!COMMON_NAME_DIRECTIONS.has(key)) return false;
   const words = [...left.slice().reverse(), key, ...right];
   const centre = left.length;
   for (let start = 0; start <= centre; start += 1) {
@@ -418,7 +419,7 @@ const isPublicPhraseAt = (text: string, from: number, to: number, key: string): 
   return false;
 };
 const isQuestionStart = (text: string, from: number, to: number): boolean => {
-  const before = text.slice(0, from).replace(/[\s"'“”‘’(\[]+$/u, '');
+  const before = text.slice(0, from).replace(/[\s"'“”‘’(]+$/u, '');
   if (before !== '' && !/[.!?;:\n\r\u2028\u2029]$/u.test(before)) return false;
   const after = /[.!?\n\r\u2028\u2029]/u.exec(text.slice(to));
   return after !== null && after[0] === '?';
