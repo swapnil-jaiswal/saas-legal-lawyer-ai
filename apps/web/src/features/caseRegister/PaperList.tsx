@@ -100,7 +100,7 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
       {live ? (
         <fieldset style={{ display: 'flex', flexWrap: 'wrap', gap: 12, border: 0, padding: 0, margin: 0 }}>
           {FILED_MARKS.map((mark) => (
-            <label key={mark} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label key={mark} style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 44 }}>
               <input
                 type="radio"
                 name={`${fieldId}-filed`}
