@@ -306,7 +306,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                 <button type="button" id={buttonId} className="fold__button" aria-expanded={expanded}
                   aria-controls={`step-${pane.id}`}
                   onClick={() => setOpen((currentOpen) => ({ ...currentOpen, [pane.id]: !expanded }))}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 44, padding: '12px 16px',
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-min, 44px)', padding: '12px 16px',
                     textAlign: 'start', overflowWrap: 'anywhere' }}>
                   <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} />
                   {/* Final design check, item 6: on a phone the status sits under the step name, so the name has the

@@ -331,11 +331,14 @@
   font-size: 12px;
 }
 
-/* The citation key under the box: its own ground, inset so a long list reads apart from the notes. */
-.paragraph-editor__cites {
-  margin-top: 8px;
-  padding: 12px;
-  background: var(--paper);
+/* The citation key under the box: its own ground, inset so a long list reads apart from the notes. Screen only,
+   so a printed editor keeps the plain notes it had. */
+@media screen {
+  .paragraph-editor__cites {
+    margin-top: 8px;
+    padding: 12px;
+    background: var(--paper);
+  }
 }
 
 .paper-sheet__outline-title {
@@ -344,16 +347,21 @@
 }
 
 .paper-sheet__outline-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   font-size: var(--small-text, 13px);
   color: var(--ink-soft);
 }
 
-/* A drafted or approved row: the tick and the words carry the done state, as on the Brief rail. */
-.paper-sheet__outline-status--done {
-  color: var(--ok);
+@media screen {
+  .paper-sheet__outline-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* A drafted or approved row: the tick and the words carry the done state, as on the Brief rail. */
+  .paper-sheet__outline-status--done {
+    color: var(--ok);
+  }
 }
 
 /* The one 48 px row above the paper on a phone: the two-part "Reading | Edit" switch and the Outline button. */

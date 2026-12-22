@@ -46,7 +46,7 @@
 }
 
 /* From 640 px the Overview reads as a white card beside the white rail, on the same paper ground as the rest. */
-@media (min-width: 640px) {
+@media screen and (min-width: 640px) {
   .draft-overview {
     padding: 20px;
     background: var(--card);

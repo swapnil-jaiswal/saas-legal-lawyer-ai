@@ -153,7 +153,7 @@ describe('PaperSheet', () => {
     const groundsSection = screen.getByRole('region', { name: 'Grounds' });
     const approve = within(groundsSection).getByRole('button', { name: 'Approve Grounds' });
     expect(approve).toHaveClass('btn-primary');
-    expect(approve).toHaveStyle({ minHeight: '44px' });
+    expect((approve as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
     await userEvent.click(approve);
     expect(onApprove).toHaveBeenCalledWith('grounds');
     await userEvent.click(within(groundsSection).getByRole('button', { name: 'Change this section' }));
@@ -210,7 +210,7 @@ describe('PaperSheet', () => {
     expect(within(section).getByText('No dates to include')).toBeInTheDocument();
     expect(within(section).queryByText('The app fills this in when the file is made.')).not.toBeInTheDocument();
     const add = within(section).getByRole('button', { name: 'Add dates' });
-    expect(add).toHaveStyle({ minHeight: '44px' });
+    expect((add as HTMLElement).style.minHeight).toBe('var(--tap-min, 44px)');
     await userEvent.click(add);
     expect(onAddDates).toHaveBeenCalledTimes(1);
   });

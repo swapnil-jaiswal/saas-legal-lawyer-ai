@@ -103,21 +103,6 @@
     display: none;
   }
 
-  /* The phone back: the laptop's "‹" makes way for a mirrored 20 px chevron-right in the same 48 px box. */
-  .draft-header .draft-header__back-glyph {
-    display: none;
-  }
-
-  .draft-header .draft-header__back-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .draft-header .draft-header__back-icon .icon {
-    transform: scaleX(-1);
-  }
-
   .draft-header .draft-header__main > h1.draft-header__title {
     grid-column: 2;
     grid-row: 1;
@@ -194,8 +179,31 @@
   }
 }
 
+/* The phone's round-2 look stays on screen: a printed phone page keeps the old "‹" glyph and 44 px More target. */
+@media screen and (max-width: 639.98px) {
+  .draft-header .draft-header__back-glyph {
+    display: none;
+  }
+
+  .draft-header .draft-header__back-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .draft-header .draft-header__back-icon .icon {
+    transform: scaleX(-1);
+  }
+}
+
 @media print {
   .draft-header .draft-header__back {
     display: none;
+  }
+
+  /* A printed phone page keeps the 44 px More target it had before round 2's 48 px phone token. */
+  .draft-header .draft-header__more > button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

@@ -133,9 +133,11 @@ html[data-draft-header-tall] .entry-steps__rail {
 }
 
 /* On the laptop pane the foot bar lies on the beige page ground; inside a fold body on a phone it stays on the
-   card's own white ground. */
-.entry-steps[data-wide='true'] .entry-steps__foot {
-  background: var(--paper);
+   card's own white ground. Screen only, so a printed Brief keeps the white foot bar. */
+@media screen {
+  .entry-steps[data-wide='true'] .entry-steps__foot {
+    background: var(--paper);
+  }
 }
 
 .entry-steps__foot--narrow {

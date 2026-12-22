@@ -474,7 +474,7 @@ export function PaperSheet({
                   {dates.waiting === 1 ? t('polish_paper.dates_waiting_one') : t('polish_paper.dates_waiting', { count: dates.waiting })}
                 </p>
                 {onAddDates === undefined ? null : (
-                  <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 44 }}
+                  <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 'var(--tap-min, 44px)' }}
                     onClick={onAddDates}>
                     {t('polish_paper.check_dates')}
                   </button>
@@ -488,7 +488,7 @@ export function PaperSheet({
                   <div className="paper-sheet__empty-row" style={{ minHeight: 56 }}>
                     <p className="paper-sheet__empty">{t('polish_paper.no_dates')}</p>
                     {onAddDates === undefined ? null : (
-                      <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 44 }}
+                      <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 'var(--tap-min, 44px)' }}
                         onClick={onAddDates}>
                         {t('polish_paper.add_dates')}
                       </button>
@@ -661,7 +661,7 @@ export function PaperSheet({
                     // While an editor of this section is open, Approve is a quiet outline button and asks first.
                     <button type="button"
                       className={firstAwaiting?.id === spec.id && !sectionEditing(spec.id) ? 'btn-primary' : undefined}
-                      style={{ minHeight: 44 }} disabled={busy === spec.id} data-approve={spec.id}
+                      style={{ minHeight: 'var(--tap-min, 44px)' }} disabled={busy === spec.id} data-approve={spec.id}
                       onClick={() => {
                         if (sectionEditing(spec.id)) { setApproveAsk(spec.id); return; }
                         setApproveAsk(null);
@@ -670,7 +670,7 @@ export function PaperSheet({
                       {t('polish_paper.approve_named', { section: title })}
                     </button>
                   )}
-                  <button type="button" style={{ minHeight: 44 }} data-return={`${spec.id}:`}
+                  <button type="button" style={{ minHeight: 'var(--tap-min, 44px)' }} data-return={`${spec.id}:`}
                     onClick={() => onOpenSection(spec.id)}>
                     {t('polish_paper.change_section')}
                   </button>
@@ -679,7 +679,7 @@ export function PaperSheet({
                       <p role="alert" className="paper-sheet__approve-ask-line">
                         {t('design_m.approve_wait_editor', { section: title })}
                       </p>
-                      <button type="button" style={{ minHeight: 44 }} onClick={() => {
+                      <button type="button" style={{ minHeight: 'var(--tap-min, 44px)' }} onClick={() => {
                         const root = sheetRef.current;
                         if (root !== null) focusOnPaper(root, `${spec.id}:`, spec.id);
                       }}>
@@ -701,7 +701,7 @@ export function PaperSheet({
           closeLabel={t('stagesix_parties.close')}>
           {outline}
           {onViewCitations === undefined ? null : (
-            <button type="button" className="paper-sheet__citations" style={{ minHeight: 44 }}
+            <button type="button" className="paper-sheet__citations" style={{ minHeight: 'var(--tap-min, 44px)' }}
               onClick={() => { setOutlineOpen(false); onViewCitations(); }}>
               {t('polish_q.view_citations')}
             </button>
