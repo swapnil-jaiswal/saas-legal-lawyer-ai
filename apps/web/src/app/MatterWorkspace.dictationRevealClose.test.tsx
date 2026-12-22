@@ -20,6 +20,7 @@ vi.mock('../features/dictation/dictationClient', async () =>
 
 const hook = vi.hoisted(() => ({
   flush: vi.fn(async (): Promise<unknown> => true),
+  dropPending: vi.fn(),
   edit: vi.fn(),
   editWith: vi.fn(),
   reload: vi.fn(async () => undefined),
@@ -40,6 +41,7 @@ vi.mock('./useMatterAutosave', () => ({
     edit: hook.edit,
     editWith: hook.editWith,
     flush: hook.flush,
+    dropPending: hook.dropPending,
     reload: hook.reload,
     dismissNotice: hook.dismissNotice,
   }),
