@@ -438,6 +438,37 @@ describe('round 5 review findings', () => {
   })
 })
 
+describe('scan 6 H1: a one-letter Hindi word before a Latin full stop ends the sentence', () => {
+  // Decision: a Devanagari single-letter word is an initial only inside an initial sequence ("ए. के."), never when
+  // it stands alone before a full stop; "में. ने. से. को. के. का. तो. भी. ही. जो." end a sentence.
+  it.each(['में', 'ने', 'से', 'को', 'के', 'का', 'तो', 'भी', 'ही', 'जो'])('ends at %s.', (word) => {
+    const text = `पहला वाक्य ${word}. दूसरा वाक्य ${M}।`
+    expect(splitSentences(text)).toEqual([`पहला वाक्य ${word}.`, `दूसरा वाक्य ${M}।`])
+    expect(propOf(text)).toBe('दूसरा वाक्य।')
+    expect(selfOf(text)).toBe('दूसरा वाक्य।')
+  })
+
+  it('splits a Hindi sentence ending in में. from the next', () => {
+    expect(splitSentences('नोटिस घर में. अदालत ने माना।')).toEqual(['नोटिस घर में.', 'अदालत ने माना।'])
+  })
+})
+
+describe('scan 6 M2: add. and app. hold only as citation titles after Ld.', () => {
+  it.each([
+    ['The Court will add. The next sentence stands.', ['The Court will add.', 'The next sentence stands.']],
+    ['The Court opened the app. The order followed.', ['The Court opened the app.', 'The order followed.']],
+  ])('ends a sentence at %s', (text, expected) => {
+    expect(splitSentences(text)).toEqual(expected)
+  })
+
+  it('still keeps Ld. Add. Sessions Judge and Ld. APP. whole', () => {
+    for (const text of ['It is not the case of the Ld. Add. Sessions Judge that notice is required.',
+      'It is not the case of Ld. APP. that notice is required.']) {
+      expect(splitSentences(text)).toEqual([text])
+    }
+  })
+})
+
 describe('performance', () => {
   it('cuts a 50,000-character paragraph in under 200 ms', () => {
     const sentence = 'The Board of Quillmere Ld. Counsel held that नोटिस ज़रूरी है {{cite:abc#p1}}। '
@@ -462,5 +493,45 @@ describe('performance', () => {
     for (const at of markers) expect(propositionFor(paragraph, at)).toBe('The Board held that notice was required.')
     for (const at of markers) selfCheckProposition(paragraph, at, at + M.length)
     expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+describe('scan 6 46c H1: Hindi initials before a name and list marks do not end a sentence', () => {
+  it.each([
+    ['ए', `यह ए. क्विल का कहना है कि नोटिस ज़रूरी है ${M}।`],
+    ['व', `यह नहीं कहा गया कि व. क्विल ने नोटिस दिया ${M}।`],
+    ['के', `यह के. क्विल का कहना है कि नोटिस ज़रूरी है ${M}।`],
+  ])('keeps the initial %s before a name in one sentence', (_letter, text) => {
+    expect(splitSentences(text)).toEqual([text])
+    expect(propOf(text)).toBe(text.replace(` ${M}`, ''))
+    expect(selfOf(text)).toBe(text.replace(` ${M}`, '').replace(/।$/u, '।'))
+  })
+
+  it('keeps न. before a number in one sentence', () => {
+    const text = `यह न. 5 में दर्ज है ${M}।`
+    expect(splitSentences(text)).toEqual([text])
+  })
+
+  it('keeps the list marks क. ख. ग. inside the enumeration', () => {
+    const text = 'आधार इस प्रकार हैं: क. नोटिस नहीं दी गई. ख. आदेश अवैध है. ग. अदालत ने माना।'
+    expect(splitSentences(text)).toEqual(['आधार इस प्रकार हैं: क. नोटिस नहीं दी गई.', 'ख. आदेश अवैध है.', 'ग. अदालत ने माना।'])
+  })
+
+  it('keeps the negation in the proposition and self-check for व. क्विल', () => {
+    const text = `यह नहीं कहा गया कि व. क्विल ने नोटिस दिया ${M}।`
+    expect(propOf(text)).toBe('यह नहीं कहा गया कि व. क्विल ने नोटिस दिया।')
+    expect(selfOf(text)).toBe('यह नहीं कहा गया कि व. क्विल ने नोटिस दिया।')
+  })
+})
+
+describe('scan 6 46c M2: legal titles and appeal short forms do not end a sentence', () => {
+  it.each([
+    'The record is at App. No. 45 of the paper book and it is admitted.',
+    'The Add. Sessions Judge heard the matter and reserved orders.',
+    'The learned Add. Sessions Judge heard the matter and reserved orders.',
+    'Crl.App. No. 12/2026 is listed for hearing before the Court.',
+    'The APP. submitted that notice is required before dismissal.',
+  ])('keeps %s in one sentence', (text) => {
+    expect(splitSentences(text)).toEqual([text])
   })
 })

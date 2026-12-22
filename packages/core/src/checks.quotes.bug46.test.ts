@@ -110,6 +110,18 @@ describe('a single quote mark after s closes before a citation marker or the sen
   });
 });
 
+describe('scan 6 M1: a closing single quote after s before a lower-case word, a bracket or "and" closes', () => {
+  it.each([
+    ["The Court held 'the order binds the parties' and 'notice is required'.", "'the order binds the parties'"],
+    ["The Court held 'the order binds the parties' read with 'the schedule'.", "'the order binds the parties'"],
+    ["The Court held 'the order binds the parties' (as extracted) and 'notice is required'.", "'the order binds the parties'"],
+  ])('%s', (text, first) => {
+    const index = indexDraftQuotations(text);
+    expect(index.spans[0]?.text).toBe(first);
+    expect(index.spans[0]?.unclosed).toBe(false);
+  });
+});
+
 describe('a real unclosed quotation is still reported', () => {
   it('keeps the unclosed quotation and blocks when its words are not in the passage', () => {
     const text = `The Court held 'the order binds the tenants to pay costs ${M1}.`;
@@ -132,5 +144,22 @@ describe('a real unclosed quotation is still reported', () => {
     expect(index.spans[0]?.unclosed).toBe(true);
     expect(verdictsOf(text).map((row) => ({ quotation: row.quotation, doubt: row.doubt })))
       .toEqual([{ quotation: 'not_checked', doubt: true }]);
+  });
+});
+
+describe('scan 6 46c M1: a single quote after s closes before a continuation when no later quote follows', () => {
+  it.each([
+    [`The Court held 'the order binds the parties' are bound in every case ${M1}.`, "'the order binds the parties'"],
+    [`The Court held 'the order binds the parties' (see para 4) in every case ${M1}.`, "'the order binds the parties'"],
+    [`The Court held 'the order binds the parties' and the figures do not add ${M1}.`, "'the order binds the parties'"],
+    [`The Court held \u2018the order binds the parties\u2019 are bound in every case ${M1}.`,
+      '\u2018the order binds the parties\u2019'],
+    [`The Court held 'the order binds the parties' \u2014 in every case ${M1}.`, "'the order binds the parties'"],
+  ])('closes the span at the matching quote and is exact: %s', (text, spanText) => {
+    const index = indexDraftQuotations(text);
+    expect(index.spans).toHaveLength(1);
+    expect(index.spans[0]?.text).toBe(spanText);
+    expect(index.spans[0]?.unclosed).toBe(false);
+    expect(verdictsOf(text).map((row) => row.quotation)).toEqual(['exact']);
   });
 });

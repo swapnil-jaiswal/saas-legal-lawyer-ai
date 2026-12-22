@@ -254,14 +254,88 @@ const CITE_MARKER_AT = new RegExp('^' + CITE_MARKER_SOURCE)
 
 // A single quote mark after a word ending in s and before a space closes the quotation when a citation marker or
 // the sentence end follows it (bug 46: 'the parties' {{cite:a1#p1}} and 'required' {{cite:a2#p1}} is two quotations
-// and not one). Otherwise it is the possessive apostrophe of "the landlords' rights".
+// and not one), and when it closes an open quotation before a lower-case word, a bracket or "and" (scan 6 M1).
+// Otherwise it is the possessive apostrophe of "the landlords' rights".
 const singleQuoteClosesAfter = (text: string, i: number): boolean => {
   let at = i + 1
   while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
   if (at >= text.length) return true
   // A citation marker is short: a bounded slice keeps the look-ahead linear over a long paragraph.
   if (text.startsWith('{{', at) && CITE_MARKER_AT.test(text.slice(at, at + 200))) return true
-  return sentenceEndsAt(text, at)
+  if (sentenceEndsAt(text, at)) return true
+  return !apostropheReadsAsPossessive(text, i)
+}
+
+const isSingleQuoteMark = (char: string): boolean =>
+  char === "'" || char === '\u2018' || char === '\u2019' || char === '\u201A'
+
+// A mark that is certainly an apostrophe, not a quotation mark: inside a word, in "Ltd.'s" and before a decade
+// ("'90s"). A mark after s before a space is the ambiguous case this file is deciding.
+const certainApostropheAt = (text: string, j: number): boolean => {
+  const prev = text.charAt(j - 1)
+  const next = text.charAt(j + 1)
+  if (isWordish(prev) && isWordish(next)) return true
+  if ((prev === '.' || prev === ')' || prev === ']') && next === 's' && !isWordish(text.charAt(j + 2))) return true
+  return isDigitChar(next) && isDigitChar(text.charAt(j + 2))
+}
+
+// Scan 6 M1: a mark after s before a space is possessive when the words after it run on to a later closing mark
+// ("tenants' rights" inside a quotation), and also when no single mark follows in the same sentence (an unclosed
+// quotation, bug 28 F1). It closes its quotation when the next single mark in the sentence opens a new quotation:
+// the mark stands after a lower-case word, a bracket or "and" before that next quotation.
+const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
+  let open = 0
+  for (let j = i - 1; j >= 0 && j >= i - 4000; j -= 1) {
+    const char = text.charAt(j)
+    if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, j)) break
+    if (!isSingleQuoteMark(char) || certainApostropheAt(text, j)) continue
+    const prev = text.charAt(j - 1)
+    const wordPrev = isWordish(prev)
+    const wordNext = isWordish(text.charAt(j + 1))
+    if (wordPrev && wordNext) continue
+    if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(j + 1))) {
+      if (open > 0) open -= 1
+      continue
+    }
+    if (!wordPrev && wordNext) open += 1
+    else if (wordPrev && !wordNext && open > 0) open -= 1
+  }
+  if (open <= 0) return true
+  for (let k = i + 1; k < text.length; k += 1) {
+    const char = text.charAt(k)
+    if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) return !closesBeforeContinuation(text, i)
+    if (!isSingleQuoteMark(char) || certainApostropheAt(text, k)) continue
+    const prev = text.charAt(k - 1)
+    if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(k + 1))) continue
+    const wordPrev = isWordish(prev)
+    const wordNext = isWordish(text.charAt(k + 1))
+    if (wordPrev && wordNext) continue
+    return wordPrev && !wordNext
+  }
+  return !closesBeforeContinuation(text, i)
+}
+
+// Scan 6 46c M1: with no later single quote in the sentence, a single quote after s closes its quotation when what
+// follows is a continuation (a bracket, a dash, a new opening quote or a joining or verb word such as "are" or
+// "and"); before a noun ("tenants' rights") it stays the possessive apostrophe.
+const CONTINUATION_AFTER_QUOTE: ReadonlySet<string> = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'but', 'by', 'can', 'could', 'did', 'do', 'does', 'for',
+  'from', 'had', 'has', 'have', 'he', 'if', 'in', 'is', 'it', 'may', 'must', 'not', 'of', 'on', 'or', 'shall',
+  'she', 'should', 'that', 'the', 'they', 'this', 'to', 'was', 'we', 'were', 'which', 'who', 'will', 'with',
+  'would',
+])
+
+const closesBeforeContinuation = (text: string, i: number): boolean => {
+  let at = i + 1
+  while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
+  if (at >= text.length) return false
+  const char = text.charAt(at)
+  if (char === '(' || char === '[' || char === '\u2014' || char === '\u2013' || char === '-') return true
+  if (char === "'" || char === '"' || char === '\u2018' || char === '\u201c') return true
+  let end = at
+  while (end < text.length && /\p{L}/u.test(text.charAt(end))) end += 1
+  if (end === at) return false
+  return CONTINUATION_AFTER_QUOTE.has(text.slice(at, end).toLowerCase())
 }
 
 // An apostrophe, not a quotation mark: between two letters, after a word before a space when the word ends in s
