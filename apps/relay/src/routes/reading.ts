@@ -482,7 +482,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   try {
     claimed = await docLedger.claimDoc(signedIn.account, signedIn.month, need, signedIn.limits)
   } catch {
-    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+    // The claim may have been recorded before it failed, so the app cannot tell whether a unit was counted.
+    return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
   if (!claimed.ok) {
     // PLAN3 3b: a cap stopped the claim; the 429 carries the limit and its end and never goes through fail().
@@ -606,7 +607,12 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     // The drafting route's own rule: a refused key, account or model name needs the owner, and a busy service a wait.
     if (outcome.kind === 'http_error' && outcome.status !== null) {
       if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.notConfigured)
-      if (BUSY_STATUSES.has(outcome.status)) return fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+      if (BUSY_STATUSES.has(outcome.status)) {
+        // upstream_unavailable promises nothing was billed; a busy answer that may have billed must not say so.
+        return outcome.billing === 'none'
+          ? fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+          : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+      }
     }
     return outcome.kind === 'timeout'
       ? fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)

@@ -204,4 +204,15 @@ describe('POST /v1/reading says what stopped the service', () => {
     expect(s.docLedger.releaseDoc).toHaveBeenCalledTimes(1)
     expect(s.docLedger.settleDoc).not.toHaveBeenCalled()
   })
+
+  it.each([[429, 'unknown'], [529, 'usage']] as const)(
+    'a busy %i answer with billing %s is 502 upstream_error and never upstream_unavailable', async (status, billing) => {
+      // Decision: upstream_unavailable says nothing was billed; a busy answer that may have billed cannot say that.
+      const s = setup(billing === 'usage'
+        ? { ok: false, kind: 'http_error', status, retryable: true, billing: 'usage', usage: { inputTokens: 40, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status, retryable: true, billing: 'unknown' })
+      const r = await run(s)
+      expect(r.status).toBe(502); expect(r.json).toMatchObject({ error: { code: 'upstream_error' } })
+      expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
+    })
 })

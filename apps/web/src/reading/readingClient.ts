@@ -412,6 +412,10 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       && savedEntry.outputs.length === savedEntry.partsDone ? savedEntry : null
     if (saved !== null) outputs.push(...saved.outputs)
     const firstIndex = saved === null ? 0 : saved.partsDone
+    // A refusal after any part was answered (this run or a kept saved part) cannot claim nothing was used up: the
+    // relay already took the document's unit on that part.
+    const charged = (outcome: RunReadingOutcome): RunReadingOutcome =>
+      outcome.ok ? outcome : Object.assign({ ...outcome }, { partsCharged: true })
     for (let index = firstIndex; index < parts.length; index += 1) {
       const sent = await once({
         task: WIRE[task],
@@ -442,7 +446,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
         if (outputs.length > 0) {
           keepPending(store, { docId, task, outputs: [...outputs], partsDone: outputs.length, of: parts.length, signature })
         }
-        return sent
+        return outputs.length > 0 || saved !== null ? { ...sent, outcome: charged(sent.outcome) } : sent
       }
       if (sent.ok) {
         outputs.push(sent.output)
@@ -494,11 +498,11 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       }
       if (joined.ok) {
         dropPending(store, docId, task, signature)
-      } else {
-        // Every part finished and was paid for: keep them, so Try again sends only the join with the same docId.
-        keepPending(store, { docId, task, outputs: [...outputs], partsDone: parts.length, of: parts.length, signature })
+        return joined
       }
-      return joined
+      // Every part finished and was paid for: keep them, so Try again sends only the join with the same docId.
+      keepPending(store, { docId, task, outputs: [...outputs], partsDone: parts.length, of: parts.length, signature })
+      return { ...joined, outcome: charged(joined.outcome) }
     }
     dropPending(store, docId, task, signature)
     return { ok: true, output: outputs[0] ?? null, truncated: false }

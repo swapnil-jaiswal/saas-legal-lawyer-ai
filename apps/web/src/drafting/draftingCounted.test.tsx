@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter'
-import type { CallResult, DraftingCore, DraftingDeps, DraftingResult, OutgoingBody } from '../contract'
+import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract'
 import * as C from '@arzi/core/citations'
 import * as G from '@arzi/core/grounding'
 import * as K from '@arzi/core/masking'
@@ -44,7 +44,7 @@ const matter = (): MatterBodyV1 => ({
   confirmations: [], docTypeId: DOC,
 })
 
-const setup = (runSectionFn: () => Promise<DraftingResult>) => {
+  const setup = (runSectionFn: Parameters<typeof useDrafting>[0]['runSectionFn'], opts: Partial<Parameters<typeof useDrafting>[0]> = {}) => {
   const call = vi.fn(async (_body: OutgoingBody<'model'>): Promise<CallResult<never>> =>
     ({ ok: false, status: 0, code: 'network', message: 'unused', retryable: true }))
   const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT, newId: () => 'id-1' }
@@ -53,6 +53,7 @@ const setup = (runSectionFn: () => Promise<DraftingResult>) => {
     matterId: 'd1', matter: m, docType: DOC, template: DEFAULT_TEMPLATE, runSectionFn,
     runExtractFn: vi.fn(), core: realCore, client: { call }, deps, passageText: () => null,
     currentLine: () => 'line-1', editLine: async (_line, change) => { change(m); return 'here' },
+    ...opts,
   }))
 }
 
@@ -79,16 +80,27 @@ describe('drafting counted notice', () => {
     expect(translate('hi', fault?.keys.counted ?? '')).toContain('कोई मसौदा नहीं गया')
   })
 
-  it('says it cannot tell when the sent drafting request throws and its answer is lost, in English and Hindi', async () => {
-    const h = setup(async () => { throw new Error('connection dropped after send') })
+  it('says it cannot tell, refreshes the meter, and sets no stale error when a sent drafting request throws', async () => {
+    const refreshMe = vi.fn()
+    const h = setup(async (_i, deps) => { await deps.client.call({} as OutgoingBody<'model'>); throw new Error('dropped') }, { refreshMe })
     await sendOne(h)
     const fault = h.result.current.fault
     expect(fault).not.toBeNull()
     expect(fault?.counted).toBe('unknown')
+    expect(h.result.current.error).toBeNull()
+    expect(refreshMe).toHaveBeenCalledTimes(1)
     expect(translate('en', fault?.keys.counted ?? '')).toContain('cannot tell')
     expect(translate('en', fault?.keys.counted ?? '')).toContain('Check the usage meter.')
     expect(translate('hi', fault?.keys.counted ?? '')).toContain('नहीं बता सकता')
     expect(translate('hi', fault?.keys.counted ?? '')).toContain('उपयोग मीटर देखें')
+  })
+
+  it('keeps the plain error and calls nothing counted when a failure happens before the client is called', async () => {
+    // Decision: masking or building threw before call(), so nothing was sent and no counted notice may show.
+    const h = setup(async () => { throw new Error('maskDeep threw') })
+    await sendOne(h)
+    expect(h.result.current.fault).toBeNull()
+    expect(h.result.current.error).toMatch(/could not|failed|draft/i)
   })
 
   it('maps a dropped model connection to the cannot-tell notice, in English and Hindi', async () => {

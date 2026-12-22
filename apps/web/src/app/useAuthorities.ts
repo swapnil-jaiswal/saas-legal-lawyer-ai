@@ -1151,7 +1151,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       return { ok: false, status: 0, code: built.code, message: built.message, retryable: false };
     }
     if (stopped()) {
-      return { ok: false, status: 0, code: 'network', message: 'The search could not be made. Try again.', retryable: true };
+      return { ok: false, status: 0, code: 'unauthenticated', message: 'The search could not be made. Try again.', retryable: false };
     }
     try {
       const result = await ik.search(built.body);

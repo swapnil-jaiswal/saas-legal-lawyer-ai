@@ -45,7 +45,8 @@ const RETRYABLE: ReadonlySet<FaultCode> = new Set<FaultCode>(['network', 'upstre
 /**
  * Codes refused before any billable work: nothing was drafted, read or searched, so no allowance was used. The rest
  * (a bad answer, a timeout, an error on the app side, or a connection that dropped after the request went out) may
- * have reached the paid service, and the app says it cannot tell instead of pretending.
+ * have reached the paid service, and the app says it cannot tell instead of pretending. The relay sends
+ * upstream_unavailable only when the provider was proven unbilled (or before any claim), so it stays here.
  */
 const NEVER_COUNTED: ReadonlySet<FaultCode> = new Set<FaultCode>(['bad_request', 'unauthenticated', 'not_allowed',
   'origin_not_allowed', 'not_found', 'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached',

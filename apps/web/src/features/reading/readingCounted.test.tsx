@@ -89,4 +89,49 @@ describe('reading counted notice', () => {
     expect(translate('en', fault.keys.counted)).toContain('cannot tell')
     expect(translate('hi', fault.keys.counted)).toContain('नहीं बता सकता')
   })
+
+  it('says it cannot tell when a 200 carries an unusable output, in English and Hindi', async () => {
+    // Decision: the call was sent and charged, so a malformed 200 must not leave the advocate with no counted line.
+    const body = { task: 'reading_summary', requestId: 'r1', output: { points: 'not-a-list' }, truncated: false,
+      followUps: { used: 0, limit: 5, remaining: 5 } }
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch
+    const h = setup({ getIdToken: () => 'token-test', fetchImpl })
+    act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.fault).not.toBeNull())
+    const fault = h.result.current.reading.fault
+    expect(fault?.code).toBe('invalid_output')
+    expect(fault?.counted).toBe('unknown')
+    expect(translate('en', fault?.keys.counted ?? '')).toContain('cannot tell')
+    expect(translate('hi', fault?.keys.counted ?? '')).toContain('नहीं बता सकता')
+  })
+
+  it('says it cannot tell, not did not use up, when a later part fails after an earlier part was answered', async () => {
+    // Decision: the relay already took the document's unit on part 1, so a sign-out on part 2 cannot say nothing counted.
+    const long = 'a'.repeat(70_000)
+    const twoPages: ReadDocument = {
+      name: 'invented-long.pdf', source: 'pdf',
+      pages: [
+        { ref: { kind: 'page', n: 1 }, status: 'read', text: `${NAME} filed an invented suit. ${long}` },
+        { ref: { kind: 'page', n: 2 }, status: 'read', text: long },
+      ],
+    }
+    let calls = 0
+    const fetchImpl = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) {
+        const ok = { task: 'reading_summary', requestId: 'r1', output: { points: [] }, truncated: false,
+          followUps: { used: 0, limit: 5, remaining: 5 } }
+        return new Response(JSON.stringify(ok), { status: 200 })
+      }
+      return new Response(JSON.stringify({ error: { code: 'unauthenticated', message: 'Sign in again.' } }), { status: 401 })
+    }) as unknown as typeof fetch
+    const h = setup({ getIdToken: () => 'token-test', fetchImpl })
+    act(() => h.result.current.reading.onRun({ doc: twoPages, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.fault).not.toBeNull())
+    const fault = h.result.current.reading.fault
+    expect(fault?.counted).toBe('unknown')
+    expect(translate('en', fault?.keys.counted ?? '')).toContain('cannot tell')
+    expect(translate('en', fault?.keys.counted ?? '')).not.toContain('did not use up')
+    expect(translate('hi', fault?.keys.counted ?? '')).toContain('नहीं बता सकता')
+  })
 })

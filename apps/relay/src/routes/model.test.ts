@@ -133,9 +133,10 @@ describe('handleModel: before the call', () => {
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
-  it('a rejected claim is 503 upstream_unavailable and calls nothing', async () => {
+  it('a rejected claim is 502 upstream_error (cannot tell) and calls nothing', async () => {
+    // Decision: the claim may have been recorded before it failed, so the code must not promise nothing counted.
     const s = setup({ claim: new Error('do down') }); const r = await run(s)
-    expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_unavailable'); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
+    expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error'); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
   })
 
   it('a null ledger is 503 and calls nothing', async () => {
@@ -282,6 +283,18 @@ describe('handleModel: settlement', () => {
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed'); expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
+  it.each([[429, 'unknown'], [529, 'usage'], [429, 'usage']] as const)(
+    'a busy %i answer with billing %s is 502 upstream_error, never upstream_unavailable', async (status, billing) => {
+      // Decision: upstream_unavailable says nothing was billed; only a proven unbilled refusal may say that.
+      const outcome: AnthropicOutcome = billing === 'usage'
+        ? { ok: false, kind: 'http_error', status, retryable: true, billing: 'usage', usage: { inputTokens: 7, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status, retryable: true, billing: 'unknown' }
+      const s = setup({ outcome })
+      const r = await run(s)
+      expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error')
+      expect(s.ledger.release).not.toHaveBeenCalled()
+    })
+
   it('a cut-off answer settles at its cost with the place given back, and is 200 with truncated', async () => {
     // max_tokens truncation is billed, but no draft was drafted: the money stays, the draft's place goes back.
     const s = setup({ outcome: { ...success, truncated: true } })
@@ -358,9 +371,10 @@ describe('handleModel: settlement', () => {
     expect(s.ledger.release).toHaveBeenCalledWith((await res1(s).value).reservation); expect(s.ledger.settle).not.toHaveBeenCalled()
   })
 
-  it('an HTTP error from the adapter settles in full, never releases', async () => {
+  it('an HTTP error from the adapter settles in full, never releases, and says cannot tell', async () => {
+    // Decision: a 529 with unknown billing may have been billed, so the code is upstream_error (cannot tell), not 503.
     const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
-    expect((await run(s)).status).toBe(503)
+    expect((await run(s)).status).toBe(502)
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')
     expect(s.ledger.release).not.toHaveBeenCalled()
   })

@@ -436,7 +436,8 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     claimed = await ledger.claim(signedIn.account, signedIn.month,
       { kind: 'draft', matterId: request.matterId, maxCostMicroUsd, paper }, signedIn.limits)
   } catch {
-    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+    // The claim may have been recorded before it failed, so the app cannot tell whether a draft was counted.
+    return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
   if (!claimed.ok) {
     if (claimed.reason === 'limit_reached') {
@@ -546,7 +547,12 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     if (outcome.kind === 'timeout') return fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
     if (outcome.kind === 'http_error' && outcome.status !== null) {
       if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
-      if (BUSY_STATUSES.has(outcome.status)) return fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+      if (BUSY_STATUSES.has(outcome.status)) {
+        // upstream_unavailable promises nothing was billed; a busy answer that may have billed must not say so.
+        return outcome.billing === 'none'
+          ? fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+          : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+      }
     }
     return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }

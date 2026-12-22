@@ -125,11 +125,13 @@ describe('handleIk: refusals before any lookup', () => {
     expect(r.status).not.toBe(503); expect(s.ledger.claimIk).toHaveBeenCalledWith(ACCOUNT, MONTH, 0, off)
   })
 
-  it('a rejected claimIk or a null ledger is 503 upstream_unavailable and no upstream call', async () => {
-    const s = setup({ claim: new Error('down') }); const r = await run(s, 'meta')
-    expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_unavailable'); expect(s.ik.meta).not.toHaveBeenCalled()
+  it('a null ledger is 503 upstream_unavailable, a rejected claimIk is 502 upstream_error, and no upstream call', async () => {
     const t = setup(); t.deps.ledger = null
-    expect((await run(t, 'meta')).status).toBe(503); expect(t.ik.meta).not.toHaveBeenCalled()
+    const r1 = await run(t, 'meta')
+    expect(r1.status).toBe(503); expect(r1.json.error?.code).toBe('upstream_unavailable'); expect(t.ik.meta).not.toHaveBeenCalled()
+    // Decision: a lost claim answer may have counted the bound, so it cannot promise nothing counted.
+    const s = setup({ claim: new Error('down') }); const r2 = await run(s, 'meta')
+    expect(r2.status).toBe(502); expect(r2.json.error?.code).toBe('upstream_error'); expect(s.ik.meta).not.toHaveBeenCalled()
   })
 })
 

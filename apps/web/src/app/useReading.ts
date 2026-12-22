@@ -422,9 +422,17 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RunNotic
 
 /** N5: a run the relay refused, in the advocate's words. Null for a file this browser could not read, or a stage name. */
 const faultFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RelayFault | null => {
+  // A 200 whose answer could not be used was still sent, so the app cannot tell whether it counted.
+  if (outcome.stage === 'bad_output') return relayFault('reading', 'invalid_output')
   if (outcome.stage !== 'refused') return null
   const code = outcome.code
-  return typeof code === 'string' && isKnownFaultCode(code) ? relayFault('reading', code) : null
+  const fault = typeof code === 'string' && isKnownFaultCode(code) ? relayFault('reading', code) : null
+  if (fault === null) return null
+  // Once any part of this run (or a kept saved part) was answered, a later refusal cannot say nothing was used.
+  if ((outcome as { partsCharged?: unknown }).partsCharged === true && fault.counted === 'not_counted') {
+    return { ...fault, counted: 'unknown', keys: { ...fault.keys, counted: 'relay_fault.reading.counted.unknown' } }
+  }
+  return fault
 }
 
 /** A Word note's own file name: the document's name with a .docx ending, never a folder or a long path. */
@@ -903,7 +911,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true, retryDoc: args.doc })
-      showNotice(RUN_FAILED)
+      setFault(relayFault('reading', 'internal'))
+      showNotice(null)
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
@@ -1045,7 +1054,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true })
-      showNotice(RUN_FAILED)
+      setFault(relayFault('reading', 'internal'))
+      showNotice(null)
     }).finally(() => {
       busyRef.current = false
       setBusy(false)

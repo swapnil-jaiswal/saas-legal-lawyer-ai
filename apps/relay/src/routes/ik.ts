@@ -161,8 +161,9 @@ export const handleIk: HandleIk = async (req, env, deps, op) => {
   try {
     claimed = await ledger.claimIk(auth.account, auth.month, bound, auth.limits)
   } catch {
-    // A lost answer may still have counted the bound, so nothing is claimed again and nothing is looked up.
-    return fail(deps, 'upstream_unavailable', MESSAGES.upstream)
+    // A lost answer may still have counted the bound, so nothing is claimed again and nothing is looked up; the
+    // code must not promise that nothing counted.
+    return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
   if (!claimed.ok) {
     // The owner paused Indian Kanoon on the admin page: 503 service_paused, and nothing is looked up.
