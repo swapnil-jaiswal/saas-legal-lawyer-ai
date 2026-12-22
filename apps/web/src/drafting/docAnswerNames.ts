@@ -7,6 +7,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
@@ -706,16 +707,26 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
   return typeof suitNumber === 'string' ? suitNumber : undefined;
 };
 
+/** Main's request map without the long-number entries: the names and contacts the request's free texts hold. */
+export const withRequestHiddenNoNumbers = (map: MaskMap, definition: DocTypeDefinition | null,
+  matter: MatterBodyV1, request: unknown): MaskMap => {
+  const texts = requestFreeTexts(request);
+  return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
+};
+
 /**
  * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
  * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
- * names and phone-like numbers, plus the suit number. The same map is used to unmask the reply, so a saved draft
- * restores exactly.
+ * names and phone-like numbers, plus the suit number. The added long-number entries are added to that same map, so
+ * the map that masks the body is the map that unmasks the reply and a saved draft restores exactly.
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
-  return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
+  return withPrivateNumbersHidden(
+    hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter)),
+    texts,
+  );
 };
 
 /**
@@ -728,5 +739,8 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
     ? withRequestHidden(map, definition, matter, request)
     : (() => {
       const texts = outgoingFreeTexts(definition, matter, instruction);
-      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+      return withPrivateNumbersHidden(
+        hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter)),
+        texts,
+      );
     })();
