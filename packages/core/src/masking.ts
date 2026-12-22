@@ -278,9 +278,13 @@ const foldsApart = (text: string): boolean => {
 // letter that toLowerCase() leaves apart (the final sigma with a plain sigma, the long s with a plain s), so the
 // masked spelling is resolved the same way and is replaced instead of being left readable.
 const FOLD_ENTRIES: [string, string][] = [];
+// U+FB05 and U+FB06 are one "iu" fold class but uppercase to two letters ("ST"), so they share one marker of
+// their own instead of a plain-letter key.
+const FOLD_LIGATURE = '\ue000';
 for (const cp of REGEX_FOLD_DIFFERS) {
   const char = String.fromCodePoint(cp);
   const folded = char.toUpperCase().toLowerCase();
+  if (char === '\ufb05' || char === '\ufb06') { FOLD_ENTRIES.push([char, FOLD_LIGATURE]); continue; }
   if (Array.from(folded).length === 1 && folded !== char
     && new RegExp(`^${escapeRegExp(char)}$`, 'iu').test(folded)) FOLD_ENTRIES.push([char, folded]);
 }
@@ -548,15 +552,21 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
+  // A folded key two different entries share is left unresolved: a spelling typed in neither one's own key is
+  // not given one person's token, and the final check reads it as before.
   const byFold = new Map<string, string>();
+  const foldedClash = new Set<string>();
   for (const { key } of patterns) {
     const folded = foldedKeyOf(key);
-    if (!byFold.has(folded)) byFold.set(folded, key);
+    const held = byFold.get(folded);
+    if (held === undefined) byFold.set(folded, key);
+    else if (held !== key) foldedClash.add(folded);
   }
+  for (const folded of foldedClash) byFold.delete(folded);
   return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, byFold };
 };
 
-interface Resolution { token: string; key: string; body: string; tail: string }
+interface Resolution { token: string; key: string; body: string; tail: string; folded: boolean }
 
 // A possessive in capitals is still a possessive. If the whole match does not resolve (it cannot happen while every
 // pattern is built from a key), the longest leading part that does is masked instead, so no match is dropped.
@@ -565,23 +575,23 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   const body = tail === '' ? raw : raw.slice(0, -2);
   const whole = keyOf(body);
   const exactToken = matcher.exact.get(collapse(body));
-  if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail };
+  if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail, folded: false };
   const direct = matcher.byKey.get(whole);
-  if (direct !== undefined) return { token: direct, key: whole, body, tail };
+  if (direct !== undefined) return { token: direct, key: whole, body, tail, folded: false };
   const foldedWhole = matcher.byFold.get(foldedKeyOf(body));
   if (foldedWhole !== undefined) {
     const token = matcher.byKey.get(foldedWhole);
-    if (token !== undefined) return { token, key: foldedWhole, body, tail };
+    if (token !== undefined) return { token, key: foldedWhole, body, tail, folded: true };
   }
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
     const part = body.slice(0, cut);
     const key = keyOf(part);
     const token = matcher.byKey.get(key);
-    if (token !== undefined) return { token, key, body: part, tail: body.slice(cut) + tail };
+    if (token !== undefined) return { token, key, body: part, tail: body.slice(cut) + tail, folded: false };
     const folded = matcher.byFold.get(foldedKeyOf(part));
     if (folded === undefined) continue;
     const foldedToken = matcher.byKey.get(folded);
-    if (foldedToken !== undefined) return { token: foldedToken, key: folded, body: part, tail: body.slice(cut) + tail };
+    if (foldedToken !== undefined) return { token: foldedToken, key: folded, body: part, tail: body.slice(cut) + tail, folded: true };
   }
   return null;
 };
@@ -773,7 +783,7 @@ const replaceNames = (text: string, matcher: Matcher,
   }
   const insideKeep = (from: number, to: number): boolean =>
     keepRanges.some(([start, end]) => start < to && end > from);
-  let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
+  let matches: { from: number; to: number; token: string; folded?: boolean }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
       const at = match.index ?? 0;
@@ -786,13 +796,12 @@ const replaceNames = (text: string, matcher: Matcher,
         && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
           beside === null ? at : beside.shift + at, beside === null ? to : beside.shift + to, alternative.ownWords)
         ? alternative.token : found.token;
-      matches.push({ from: at, to, token });
+      matches.push({ from: at, to, token, folded: found.folded });
     }
   }
   if (matcher.hidden.length > 0) {
     // Which name, and which hidden word, stands at each place of the text: an overlap is read off in one look.
     const nameAt = new Int32Array(shadow.text.length);
-    matches.forEach((name, index) => nameAt.fill(index + 1, name.from, name.to));
     const taken = new Uint8Array(shadow.text.length);
     const laid: { from: number; to: number; token: string }[] = [];
     const meets = (from: number, to: number): boolean => {
@@ -813,7 +822,7 @@ const replaceNames = (text: string, matcher: Matcher,
       return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
     };
     const textWhole = needsWholeText(shadow.text);
-    for (const { source, token, needles, margin, wholeText } of matcher.hidden) {
+    const spansFor = (source: string, needles: Needle[], margin: number, wholeText: boolean): { from: number; to: number }[] => {
       const spans: { from: number; to: number }[] = [];
       if (wholeText || needles.length === 0 || textWhole) {
         for (const match of shadow.text.matchAll(new RegExp(source, 'giu'))) {
@@ -841,6 +850,19 @@ const replaceNames = (text: string, matcher: Matcher,
         }
         spans.sort((a, b) => a.from - b.from || b.to - a.to);
       }
+      return spans;
+    };
+    const hiddenSpans = matcher.hidden.map(({ source, needles, margin, wholeText }) =>
+      spansFor(source, needles, margin, wholeText));
+    // A hidden phrase keeps its place over a spelling that is resolved only through the folded key: the phrase
+    // is the advocate's own word, and where the two overlap the folded match gives way, as the exact key did.
+    const overHidden = (from: number, to: number): boolean => hiddenSpans.some((spans) =>
+      spans.some((span) => span.from < to && span.to > from));
+    matches = matches.filter((name) => name.folded !== true || !overHidden(name.from, name.to));
+    matches.forEach((name, index) => nameAt.fill(index + 1, name.from, name.to));
+    for (let index = 0; index < matcher.hidden.length; index += 1) {
+      const { token } = matcher.hidden[index] as HiddenPattern;
+      const spans = hiddenSpans[index] as { from: number; to: number }[];
       let lastEnd = 0;
       for (const { from, to } of spans) {
         if (from < lastEnd) continue;
