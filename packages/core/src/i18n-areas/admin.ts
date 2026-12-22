@@ -23,4 +23,8 @@ export const adminWords: UiCatalogue = {
     en: 'Overrides may be up to {factor}× the base limit; at most {max} accounts can hold one.',
     hi: 'ओवरराइड आधार सीमा के अधिकतम {factor}× तक हो सकते हैं; एक समय अधिकतम {max} खाते ही ओवरराइड रख सकते हैं।',
   },
+  'admin.caps.largest_call_unknown': {
+    en: "Largest call unknown, so the low-limit warning can't be checked.",
+    hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए कम सीमा वाली चेतावनी जाँची नहीं जा सकती।',
+  },
 }

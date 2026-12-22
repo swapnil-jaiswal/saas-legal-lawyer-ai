@@ -6,12 +6,15 @@ import { useCallback, useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { CapsForm, type CapsFormProps, type CapsKey, type CapsValues } from './CapsForm';
+import { UiLangProvider } from '../i18n/language';
 
 const MONEY_ERROR = 'Enter dollars with at most two decimals, for example 12.50.';
 const DRAFTS_ERROR = 'Enter a whole number of drafts.';
 const WARN_DOC_ABOVE_HOUR = 'Dollars for one document is above dollars in one hour. You can still save.';
 const WARN_HOUR_ABOVE_DAY = 'Dollars in one hour is above dollars in one day (India time). You can still save.';
 const WARN_BELOW_LARGEST_CALL = 'At this limit even one long call can be refused. You can still save.';
+const LARGEST_UNKNOWN_EN = "Largest call unknown, so the low-limit warning can't be checked.";
+const LARGEST_UNKNOWN_HI = 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए कम सीमा वाली चेतावनी जाँची नहीं जा सकती।';
 
 const LABELS = {
   perDocumentMicroUsd: 'Dollars for one document',
@@ -51,6 +54,7 @@ interface RenderOptions {
   error?: string | null;
   onSave?: CapsFormProps['onSave'];
   onBackToDefault?: CapsFormProps['onBackToDefault'];
+  lang?: 'en' | 'hi';
 }
 
 const renderForm = (options: RenderOptions = {}) => {
@@ -65,7 +69,9 @@ const renderForm = (options: RenderOptions = {}) => {
     onSave: options.onSave ?? vi.fn(),
     onBackToDefault: options.onBackToDefault ?? vi.fn(),
   };
-  const view = render(<CapsForm {...props} />);
+  const view = options.lang === 'hi'
+    ? render(<UiLangProvider value="hi"><CapsForm {...props} /></UiLangProvider>)
+    : render(<CapsForm {...props} />);
   return { ...view, props, onSave: props.onSave as ReturnType<typeof vi.fn>, onBack: props.onBackToDefault as ReturnType<typeof vi.fn> };
 };
 
@@ -438,15 +444,45 @@ describe('CapsForm', () => {
     expect(within(tickField).getByText('Not saved yet.')).toBeInTheDocument();
   });
 
-  // Decision: the relay's largest one-call reserve warns on every dollar limit above 0 and below it, in the form's
-  // existing warning style, and the form still saves. Nothing shows for 0 (no limit), an equal or larger limit,
-  // an absent or null prop, or a damaged value.
-  it('shows no largest-call warning without the prop or with null', () => {
-    const first = renderForm({ values: base });
+  // Decision: a null largest-call figure says in one plain note that the low-limit warning could not be checked,
+  // in both languages. An absent prop (older relay), a damaged value, or a real figure shows no note.
+  it('shows one plain note when the largest call is null, in English and Hindi, with no warning styling', () => {
+    const first = renderForm({ values: base, largestCallMicroUsd: null });
+    expect(screen.getAllByText(LARGEST_UNKNOWN_EN)).toHaveLength(1);
     expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    const note = screen.getByText(LARGEST_UNKNOWN_EN);
+    expect(note.tagName).toBe('P');
+    expect(note).not.toHaveAttribute('role');
+    expect(note.closest('.caps-warn')).toBeNull();
+    expect(first.container.querySelectorAll('.caps-warn')).toHaveLength(0);
+    // Still saves: the note is not an error and does not block the form.
+    expect(screen.queryByRole('alert')).toBeNull();
     first.unmount();
-    renderForm({ values: base, largestCallMicroUsd: null });
+
+    renderForm({ values: base, largestCallMicroUsd: null, lang: 'hi' });
+    expect(screen.getAllByText(LARGEST_UNKNOWN_HI)).toHaveLength(1);
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
     expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    expect(document.querySelectorAll('.caps-warn')).toHaveLength(0);
+  });
+
+  it('shows no largest-call note when a real figure is below the limit, nor when it is above it', () => {
+    const below = renderForm({ values: base, largestCallMicroUsd: 1_000_000 });
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
+    expect(screen.queryByText(LARGEST_UNKNOWN_HI)).toBeNull();
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    below.unmount();
+
+    renderForm({ values: base, largestCallMicroUsd: 100_000_000 });
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
+    expect(screen.queryByText(LARGEST_UNKNOWN_HI)).toBeNull();
+    expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(3);
+  });
+
+  it('shows no largest-call warning or note when the prop is absent from an older relay', () => {
+    renderForm({ values: base });
+    expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+    expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
   });
 
   it('warns for each dollar limit above 0 but below the largest call, and not for an equal or larger limit', () => {
@@ -552,6 +588,7 @@ describe('CapsForm', () => {
     for (const bad of bads) {
       const view = renderForm({ values: base, largestCallMicroUsd: bad as number });
       expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+      expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
       view.unmount();
     }
     renderForm({
