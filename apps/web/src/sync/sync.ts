@@ -5,6 +5,7 @@
 // files downloaded in this run are removed, so a sync can never overwrite or delete an edit made on
 // another device.
 import type { DraftRecord } from '@arzi/core/types';
+import { isIsoDateTime } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import { DriveAccountError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
 
@@ -41,6 +42,24 @@ const canonicalJson = (value: unknown): string => {
 /** Same versions and same content, which is what "a file already holds this record" means. */
 const sameRecord = (a: DraftRecord | null, b: DraftRecord | null): boolean =>
   a === b || (a !== null && b !== null && canonicalJson(a) === canonicalJson(b));
+
+/** The local-only restore marker on a record, when it is a real instant; else null. */
+const restoredAtOf = (record: DraftRecord | null): string | null => {
+  if (record === null) return null;
+  const value = record.meta.restoredAt;
+  return typeof value === 'string' && isIsoDateTime(value) ? value : null;
+};
+
+/**
+ * A copy of the record without the local-only restore marker. Records without one are returned as they are.
+ * The marker is never part of a merge, a comparison, a stored ordinary draft or an upload, so an older client
+ * reads a restored draft exactly like any other save.
+ */
+export const withoutRestoredAt = (record: DraftRecord): DraftRecord => {
+  if (!Object.prototype.hasOwnProperty.call(record.meta, 'restoredAt')) return record;
+  const { restoredAt: _dropped, ...meta } = record.meta;
+  return { ...record, meta };
+};
 
 const versionsOf = (record: DraftRecord | null): Record<string, number> | null =>
   record === null ? null : { ...record.meta.versions };
@@ -246,7 +265,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       if (aborted()) return downloaded;
       // A null answer means another device removed the file meanwhile: it holds nothing to keep.
       const record = await drive.download(file.fileId);
-      if (record !== null) downloaded.push({ file, record });
+      if (record !== null) downloaded.push({ file, record: withoutRestoredAt(record) });
     }
     return downloaded;
   };
@@ -262,17 +281,33 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     // The copies this run already stored for this draft: the retry must not store one of them again.
     const stored: DraftRecord[] = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const local = await store.get(id);
-      const expected = versionsOf(local);
+      const rawLocal = await store.get(id);
+      const expected = versionsOf(rawLocal);
+      // The restore marker is local-only: merge and comparison see the ordinary record, and a write stores it
+      // without the marker, so one sync uses it and the draft is ordinary again.
+      const restoredAt = restoredAtOf(rawLocal);
+      const local = rawLocal === null ? null : withoutRestoredAt(rawLocal);
       const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => record)];
       // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
       // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
       const behind = local !== null && deviceId !== undefined && downloaded.some(
         ({ record }) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
       );
+      // A draft brought back by a restore wins once over a deletion on Drive that was made before the restore.
+      // A deletion made after the restore still wins, as for any other draft.
+      let restoredWin = false;
+      if (local !== null && restoredAt !== null) {
+        const restoreMs = Date.parse(restoredAt);
+        const deletedAt = downloaded
+          .filter(({ record }) => record.meta.deleted)
+          .map(({ record }) => Date.parse(record.meta.updatedAt));
+        const beforeRestore = deletedAt.some((at) => Number.isFinite(at) && at <= restoreMs);
+        const afterRestore = deletedAt.some((at) => !Number.isFinite(at) || at > restoreMs);
+        restoredWin = beforeRestore && !afterRestore;
+      }
       // A Drive file with the same text is no reason to let go of it: that file may itself be behind and be removed by
       // this run (an upload whose clean-up was cut off leaves it there). foldAll looks at what survives the merge.
-      const contestedLocal = behind ? local : null;
+      const contestedLocal = behind || restoredWin ? local : null;
       const { record: merged, copies } = foldAll(records, merge, now, newId, contestedLocal);
       if (merged === null) return null; // neither side holds the draft: nothing to keep
 
@@ -294,11 +329,12 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         report.conflictCopies.push(copy.meta.id);
       }
 
-      if (sameRecord(merged, local)) return { id, merged, downloaded, copies: stored };
+      if (sameRecord(merged, rawLocal)) return { id, merged, downloaded, copies: stored };
 
       if (aborted()) return null;
       if (await store.replaceIf(id, expected, merged)) {
-        report.downloaded += 1;
+        // The only change can be dropping the local restore marker; that is not a download.
+        if (!(local !== null && sameRecord(merged, local))) report.downloaded += 1;
         return { id, merged, downloaded, copies: stored };
       }
     }
@@ -342,7 +378,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       if (triedIds.has(record.meta.id)) return;
       triedIds.add(record.meta.id);
       try {
-        await drive.upload(record);
+        await drive.upload(withoutRestoredAt(record));
         report.uploaded += 1;
       } catch (error) {
         if (error instanceof DriveAccountError) throw error;

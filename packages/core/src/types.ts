@@ -32,6 +32,10 @@ export interface DraftMeta {
   // advocate's own and are never an error, so a hand-edited backup opens and saves as before (caseDiaryTracker
   // reads the exact word 'diary' alone). This type is what this build writes; the reader takes any string.
   createdAt: IsoDateTime; updatedAt: IsoDateTime;
+  // Local only: set when a backup restore brings a draft back where this device had no record. The first sync lets
+  // the restored draft win once over a deletion made before the restore, then removes the marker. Older builds ignore
+  // the field, and sync never uploads it.
+  restoredAt?: IsoDateTime;
   versions: Record<DeviceId, number>; // version vector: device id to the number of saves made on that device
   revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only
   deleted: boolean;             // tombstone for sync
