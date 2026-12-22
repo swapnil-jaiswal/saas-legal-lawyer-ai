@@ -88,13 +88,14 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     onEntries(change)
   }
   // Null when the draft, the account or the switch changed while the file was read: the late result is dropped.
-  const readOne = async (file: File, mine: Session): Promise<PaperFileOutcome | null> => {
+  // A paper already stored is chosen again without the page limit, so a paper stored before the limit covered it still works.
+  const readOne = async (file: File, mine: Session, read: typeof limits = limits): Promise<PaperFileOutcome | null> => {
     const own = { id: newUuid(), at: now() }
     let outcome: PaperFileOutcome
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       if (!live(mine)) return null
-      outcome = await readPaperFile({ name: file.name, type: file.type, bytes }, limits, own)
+      outcome = await readPaperFile({ name: file.name, type: file.type, bytes }, read, own)
     } catch {
       outcome = { ok: false, reason: 'damaged' }
     }
@@ -164,7 +165,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     const stored = paperOf(known.current.list, key)
     if (!mine.enabled || stored === null) return
     setReading((prev) => [...prev, file.name])
-    const outcome = await readOne(file, mine)
+    const outcome = await readOne(file, mine, { ...limits, maxPages: Number.MAX_SAFE_INTEGER })
     if (outcome === null) {
       if (droppedBySwitch(mine)) note({ kind: 'switched_off', name: file.name })
       return
