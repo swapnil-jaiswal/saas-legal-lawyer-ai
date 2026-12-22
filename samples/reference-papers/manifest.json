@@ -1,0 +1,22 @@
+{
+  "provisional": true,
+  "note": "Provisional samples: invented names, text and dates only, with no real case, person or citation. Questions go to advocate@example.com.",
+  "samples": [
+    {
+      "id": "public-order",
+      "planItem": "P0",
+      "file": "public-order.provisional.txt",
+      "name": "made-up-public-order.txt",
+      "source": "text",
+      "provisional": true
+    },
+    {
+      "id": "reference-paper",
+      "planItem": "P9",
+      "file": "reference-paper.provisional.txt",
+      "name": "made-up-reference-paper.txt",
+      "source": "text",
+      "provisional": true
+    }
+  ]
+}
