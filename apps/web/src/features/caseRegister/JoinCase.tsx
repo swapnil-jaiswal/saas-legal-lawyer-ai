@@ -1,15 +1,18 @@
 // C3b-3: "Add to a case". Names both sides before the link is made. A case name typed for a new case is reported as
 // unsaved until it is saved or discarded.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
-import { useReportUnsaved } from '../../app/unsavedEdits';
+import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import type { JoinCaseProps } from '../../contractCaseRegister';
 import './addToRegister.css';
+
+const ID = 'edit:join-case-name';
 
 export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onStart, onCancel }) => {
   const [chosen, setChosen] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [refused, setRefused] = useState(false);
+  const edits = useContext(UnsavedEditsContext);
   // A join or a start that is running holds the screen: a press does nothing until its answer comes.
   const busy = useRef(false);
   const live = useRef(true);
@@ -21,9 +24,9 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
   const picked = cases.find((c) => c.id === chosen) ?? null;
 
   // Runs the save and answers whether it was started. A stored save runs `done`; a refused or failed one shows the
-  // not-saved words and keeps everything typed.
+  // not-saved words and keeps everything typed. A screen that has closed starts nothing.
   const run = (save: () => Promise<boolean>, done: () => void): boolean => {
-    if (busy.current) return false;
+    if (busy.current || !live.current) return false;
     busy.current = true;
     setRefused(false);
     let answer: Promise<boolean>;
@@ -34,9 +37,8 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
     }
     const finish = (ok: boolean) => {
       busy.current = false;
-      if (!live.current) return;
       if (ok) done();
-      else setRefused(true);
+      else if (live.current) setRefused(true);
     };
     answer.then((ok) => finish(ok === true), () => finish(false));
     return true;
@@ -47,11 +49,18 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
   const start = (): boolean => {
     const typed = name.trim();
     if (typed === '') return false;
-    return run(() => onStart(typed), () => setName((current) => (current === name ? '' : current)));
+    return run(() => onStart(typed), () => {
+      // A start stored after the screen closed leaves no typed name to keep, so its guard entry goes.
+      if (!live.current) {
+        edits?.report(ID, null);
+        return;
+      }
+      setName((current) => (current === name ? '' : current));
+    });
   };
 
   // The guard's save starts the save and answers false: the name goes once it is stored, and the next press goes through.
-  useReportUnsaved('edit:join-case-name', name.trim() === '' ? null : {
+  useReportUnsaved(ID, name.trim() === '' ? null : {
     save: () => { start(); return false; },
     discard: () => { setName(''); },
     label: t('case_register.start_case'),
