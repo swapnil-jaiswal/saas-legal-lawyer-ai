@@ -1,5 +1,5 @@
 // Common-name words: a single name word that is also an ordinary English or place word is hidden only in Title
-// Case, never inside a known place or public phrase and never as the first word of a question. Both outgoing paths
+// Case or in capitals (as cause titles write names), never inside a known place or public phrase and never as the first word of a question. Both outgoing paths
 // are checked: the document answer and the revise request, as the body really sent. Invented names only.
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
@@ -36,7 +36,9 @@ const EXPECTED = [
   'NAME appeared.',
   'Shri NAME attended.',
   'The court will consider the law.',
-  'WILL governs this deed.',
+  // Ruling 22 Dec: a word in capitals is read as a name, as cause titles write names; hiding this ordinary
+  // all-capital WILL is the safe side.
+  'NAME governs this deed.',
   'The west side is open.',
   'West Bengal and West Delhi are places.',
   'North Goa and South Mumbai are places.',
@@ -100,7 +102,6 @@ const reviseBody = (parties: typeof ZORVAN[], text: string) => {
 
 const CLEAR = [
   'The court will consider the law.',
-  'WILL governs this deed.',
   'The west side is open.',
   'West Bengal and West Delhi are places.',
   'North Goa and South Mumbai are places.',
@@ -150,9 +151,47 @@ describe('common name words on the revise path', () => {
 });
 
 describe('common name words in the core masker', () => {
-  it('leaves a lower-case, capitalised or all-capital ordinary use clear and hides the title-case name', () => {
+  it('leaves a lower-case ordinary use clear and hides the title-case and all-capital name', () => {
     const map = K.buildMaskMap(['Will', 'West']);
-    expect(K.mask('will west WILL WEST', map)).toBe('will west WILL WEST');
+    expect(K.mask('will west WILL WEST', map)).toBe('will west [[PARTY_1]] [[PARTY_2]]');
     expect(K.mask('West signed. Will appeared.', map)).toBe('[[PARTY_2]] signed. [[PARTY_1]] appeared.');
+  });
+});
+
+// An all-capital cause title names the parties in capitals: both common name words are hidden on both paths.
+describe('an all-capital cause title', () => {
+  const TITLE = 'SMT. ROSE KING versus STATE.';
+  const ROSE_KING = { id: 'pa', role: 'petitioner' as const, order: 1, name: 'Rose King', aliases: [], description: '' };
+  const ROSE = { id: 'pa', role: 'petitioner' as const, order: 1, name: 'Rose', aliases: [], description: '' };
+  const KING = { id: 'pb', role: 'petitioner' as const, order: 2, name: 'King', aliases: [], description: '' };
+  for (const parties of [[ROSE_KING], [ROSE, KING]]) {
+    const label = parties.map((party) => party.name).join(' and ');
+    it.each([false, true])(`hides ROSE and KING on the document answer path (${label}, outgoing=%s)`, (outgoing) => {
+      const { answer, json, map, request, parsed } = docBody(parties, TITLE, outgoing);
+      expect(json).not.toMatch(/ROSE|KING/u);
+      expect(answer).toMatch(/^SMT\. \[\[PARTY_\d+\]\]( \[\[PARTY_\d+\]\])? versus STATE\.$/u);
+      expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
+    });
+    it(`hides ROSE and KING on the revise path (${label})`, () => {
+      const { json, instruction, paragraph, map, request, parsed } = reviseBody(parties, TITLE);
+      expect(json).not.toMatch(/ROSE|KING/u);
+      expect(instruction).toMatch(/^SMT\. \[\[PARTY_\d+\]\]( \[\[PARTY_\d+\]\])? versus STATE\.$/u);
+      expect(paragraph).toBe(instruction);
+      expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
+    });
+  }
+
+  // A one-word party written later in capitals is hidden too. It comes back in the party's own spelling ("Rose"),
+  // as main already does for any name typed in another case, so the round trip is compared without case.
+  const LATER = 'SMT. ROSE KING versus STATE. ROSE signed. KING appeared.';
+  it.each([false, true])('hides a later all-capital ROSE and KING on the document answer path (outgoing=%s)', (outgoing) => {
+    const { json, map, request, parsed } = docBody([ROSE, KING], LATER, outgoing);
+    expect(json).not.toMatch(/ROSE|KING/u);
+    expect(JSON.stringify(K.unmaskDeep(parsed, map)).toLowerCase()).toBe(JSON.stringify(request).toLowerCase());
+  });
+  it('hides a later all-capital ROSE and KING on the revise path', () => {
+    const { json, map, request, parsed } = reviseBody([ROSE, KING], LATER);
+    expect(json).not.toMatch(/ROSE|KING/u);
+    expect(JSON.stringify(K.unmaskDeep(parsed, map)).toLowerCase()).toBe(JSON.stringify(request).toLowerCase());
   });
 });

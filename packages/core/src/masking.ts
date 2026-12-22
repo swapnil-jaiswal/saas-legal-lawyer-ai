@@ -375,6 +375,10 @@ const titleCaseOf = (key: string): string => {
   const chars = Array.from(key);
   return chars.length === 0 ? key : (chars[0] as string).toUpperCase() + chars.slice(1).join('');
 };
+// A common name word is a name in Title Case or in capitals, as cause titles write names ("SMT. ROSE versus ...");
+// in small letters it is the ordinary word ("the court will consider").
+const commonNamePattern = (key: string): string =>
+  `(?:${namePattern(titleCaseOf(key))}|${namePattern(key.toUpperCase())})`;
 const neighborBefore = (text: string, at: number): { word: string; start: number } | null => {
   const from = Math.max(0, at - 120);
   const match = /([\p{L}\p{M}]+)\s+$/u.exec(text.slice(from, at));
@@ -460,11 +464,11 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
       const common = digits === null && isCommonNameKey(key);
-      const source = common ? namePattern(titleCaseOf(key)) : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
+      const source = common ? commonNamePattern(key) : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
       hidden.push({ key, regex: new RegExp(source, common ? 'gu' : 'giu'), token: entry.token, weight, common });
     } else if (isCommonNameKey(key)) {
-      titled.push({ key, regex: new RegExp(`(?:${namePattern(titleCaseOf(key))})(?:['’]s)?`, 'gu'), weight });
+      titled.push({ key, regex: new RegExp(`${commonNamePattern(key)}(?:['’]s)?`, 'gu'), weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -884,7 +888,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     seen.add(key);
     if (isPublicPhraseKey(key)) continue;
     if (isCommonNameKey(key)) {
-      const pattern = new RegExp(namePattern(titleCaseOf(key)), 'gu');
+      const pattern = new RegExp(commonNamePattern(key), 'gu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
         return !commonWordIsClear(reading, at, at + match[0].length, key);
