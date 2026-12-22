@@ -1,7 +1,8 @@
 // The prompt output-limits cache of routes/adminLater.ts (promptOutputTokensOf, for the largest-call bound in
-// largestCall.ts): one worker isolate reuses the limits for PROMPT_OUTPUT_CACHE_MS (5 minutes), so repeated admin
-// spend reads within the window list and read no prompt record. A failed list or a null get is not cached; a damaged
-// record's JSON is a lasting state and stays complete, so that list is cached.
+// largestCall.ts): one worker isolate reuses the limits for PROMPT_OUTPUT_CACHE_MS (60 seconds, no longer than KV's
+// own eventual-consistency delay for an edited prompt record), so repeated admin spend reads within the window list
+// and read no prompt record, and a read at 60 seconds lists and reads them again. A failed list or a null get is not
+// cached; a damaged record's JSON is a lasting state and stays complete, so that list is cached.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminSpendResponse } from '@arzi/core/period'
 import type { AdminRouteDeps, AdminSessionClaim } from '../signaturesAdmin'
@@ -131,7 +132,13 @@ describe('the prompt output-limits cache of the spend read', () => {
     resetPromptOutputTokensCacheForTests()
   })
 
-  it('two spend reads within the window list and read the prompt records once', async () => {
+  it('the window is 60 seconds, no longer than KV eventual consistency for an edited record', () => {
+    // Decision: prompt records are edited outside the relay, so the cache cannot be invalidated on write; 60 seconds
+    // adds little staleness beyond KV's own delay for an edited record.
+    expect(PROMPT_OUTPUT_CACHE_MS).toBe(60_000)
+  })
+
+  it('two spend reads within the 60 s window list and read the prompt records once', async () => {
     const prompts = countingPromptKv(PROMPTS)
     const { deps, laterLedger } = depsWith()
     const first = await handleAdminLater(req(), envWithPrompts(prompts.kv), deps, 'spend', session, {})
@@ -150,7 +157,7 @@ describe('the prompt output-limits cache of the spend read', () => {
     expect(largestCallOfRead(laterLedger, 1)).toBe(440_000)
   })
 
-  it('after the window the prompts are listed and read again', async () => {
+  it('at 60 s the prompts are listed and read again', async () => {
     const prompts = countingPromptKv(PROMPTS)
     const { deps, laterLedger } = depsWith()
     await handleAdminLater(req(), envWithPrompts(prompts.kv), deps, 'spend', session, {})
@@ -213,10 +220,70 @@ describe('the prompt output-limits cache of the spend read', () => {
   })
 
   it('a missing prompts binding reads nothing and gives no output limit', async () => {
+    // Decision: a missing binding means there are no prompt limits, and the check comes before the cache. Warming
+    // the cache from a full valid configuration must not leak its list into a read with no binding: with valid
+    // prices and model config but no prompt binding, the prompt limits are empty, so the figure is unknown (null),
+    // not the cached 440_000.
+    const prompts = countingPromptKv(PROMPTS)
     const { deps, laterLedger } = depsWith()
-    const env = { LIMITS_JSON: JSON.stringify(BASE_LIMITS) } as never
+    const first = await handleAdminLater(req(), envWithPrompts(prompts.kv), deps, 'spend', session, {})
+    expect(first.status).toBe(200)
+    expect(prompts.list).toHaveBeenCalledTimes(1)
+    expect(largestCallOfRead(laterLedger, 0)).toBe(440_000)
+
+    const pricesJson = JSON.stringify({
+      models: { 'model-a': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 } },
+      ik: { searchMicroUsd: 1, docMicroUsd: 2, fragmentMicroUsd: 3, metaMicroUsd: 4 },
+    })
+    const configJson = JSON.stringify({
+      drafting: 'model-a', light: 'model-a', anthropicVersion: 'v-1', timeoutMs: 120000,
+      messagesUrl: 'https://relay.invalid/v1/messages', maxInputTokens: { 'model-a': 200_000 },
+      outputMode: 'json_schema',
+    })
+    const env = {
+      LIMITS_JSON: JSON.stringify(BASE_LIMITS), PRICES_JSON: pricesJson, MODEL_CONFIG_JSON: configJson,
+    } as never
     const res = await handleAdminLater(req(), env, deps, 'spend', session, {})
     expect(res.status).toBe(200)
+    // The missing binding skips the cache entirely: no list, no cached list reused, no output limit.
+    expect(prompts.list).toHaveBeenCalledTimes(1)
+    expect(largestCallOfRead(laterLedger, 1)).toBeNull()
+  })
+
+  it('a list that fails part way after reading a small-limit record gives no figure, not the small one', async () => {
+    // Decision: an incomplete read is unknown. A page read a record with a small limit before the next list call
+    // failed; returning the shorter list would show a lower bound that looks safe while the highest-limit record
+    // was never read.
+    const small = JSON.stringify({ version: 'v-1', text: 'invented', tier: 'light', toolDescription: 't', maxOutputTokens: 100 })
+    const store = new Map<string, string>([['prompt:small', small]])
+    let failSecond = true
+    let listCall = 0
+    const list = vi.fn(async (options?: { prefix?: string; cursor?: string }) => {
+      const call = listCall++
+      if (call === 1 && failSecond) throw new Error('kv list failed')
+      if (options?.cursor !== 'page-1') {
+        return {
+          keys: [{ name: 'prompt:small' }],
+          list_complete: false, cursor: 'page-1', cacheStatus: null,
+        }
+      }
+      return { keys: [], list_complete: true, cacheStatus: null }
+    })
+    const get = vi.fn(async (key: string) => store.get(key) ?? null)
+    const kv = { list, get, put: vi.fn(), delete: vi.fn() } as unknown as KVNamespace
+    const { deps, laterLedger } = depsWith()
+    const first = await handleAdminLater(req(), envWithPrompts(kv), deps, 'spend', session, {})
+    expect(first.status).toBe(200)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(1)
+    // Had the partial list been used, the figure would be 200_000 x 2 + 100 x 10 = 400_000 + 1_000 = 401_000.
     expect(largestCallOfRead(laterLedger, 0)).toBeNull()
+
+    // The incomplete read was not cached: the next read lists and reads the records from the start.
+    failSecond = false
+    listCall = 0
+    const next = await handleAdminLater(req(), envWithPrompts(kv), deps, 'spend', session, {})
+    expect(next.status).toBe(200)
+    expect(largestCallOfRead(laterLedger, 1)).toBe(401_000)
   })
 })

@@ -31,21 +31,44 @@ const isChoice = (value: unknown): value is ModelChoice =>
   isObject(value) && typeof value.model === 'string' && typeof value.maxInputTokens === 'number'
 
 /**
- * A usable output limit: a positive whole number, clamped to the configured output ceiling (MAX_OUTPUT_TOKENS).
- * Anything else is damaged and carries no limit: a negative value, zero, a fraction, NaN, Infinity, a non-number
- * or an unsafe integer is null, and a value above the ceiling counts as the ceiling only. A damaged prompt record
- * therefore never raises the figure past the ceiling the relay itself enforces.
+ * A usable output limit: a positive whole number. Anything else is damaged and carries no limit: a negative
+ * value, zero, a fraction, NaN, Infinity, a non-number or an unsafe integer is null.
  */
-const outputLimitOf = (value: unknown): number | null => {
+const usableOutputLimitOf = (value: unknown): number | null => {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) return null
-  return Math.min(value, MAX_OUTPUT_TOKENS)
+  return value
+}
+
+/**
+ * A usable output limit clamped to the configured output ceiling (MAX_OUTPUT_TOKENS). Only the MODELS_JSON path
+ * clamps: modelsConfig.ts refuses a limit above the ceiling there, so clamping a damaged value cannot overstate
+ * the reserve. The legacy MODEL_CONFIG_JSON routes do not enforce the ceiling, so that path keeps the prompt
+ * record's own limit unclamped.
+ */
+const clampedOutputLimitOf = (value: unknown): number | null => {
+  const usable = usableOutputLimitOf(value)
+  return usable === null ? null : Math.min(usable, MAX_OUTPUT_TOKENS)
+}
+
+/** The largest usable limit under the given rule, or null when none is usable. */
+const largestLimit = (
+  limits: readonly number[],
+  limitOf: (value: unknown) => number | null,
+): number | null => {
+  let best: number | null = null
+  for (const limit of limits) {
+    const usable = limitOf(limit)
+    if (usable !== null && (best === null || usable > best)) best = usable
+  }
+  return best
 }
 
 /** The reserve of one call: the measured-request bound capped by the input ceiling, priced by estimateMaxCost. */
 function reserveOf(price: ModelPrice | undefined, ceiling: unknown, outputLimit: unknown): number | null {
   if (!isObject(price)) return null
   if (typeof ceiling !== 'number' || !Number.isSafeInteger(ceiling) || ceiling <= 0) return null
-  const limit = outputLimitOf(outputLimit)
+  // Callers pass a limit already validated (and clamped on the MODELS_JSON path only).
+  const limit = usableOutputLimitOf(outputLimit)
   if (limit === null) return null
   try {
     // The largest measured request the routes accept (MAX_MODEL_BODY_BYTES); reserveInputTokens caps it at the
@@ -76,14 +99,10 @@ const largest = (bounds: readonly (number | null)[]): number | null => {
 export function largestCallMicroUsdOf(input: LargestCallInput): number | null {
   const { prices, config, models } = input
   if (prices === null || !isObject(prices.models)) return null
-  // Only usable prompt limits count, each clamped to the output ceiling.
-  let promptLimit: number | null = null
-  for (const limit of input.promptOutputTokens) {
-    const usable = outputLimitOf(limit)
-    if (usable !== null && (promptLimit === null || usable > promptLimit)) promptLimit = usable
-  }
 
   if (models !== null) {
+    // MODELS_JSON refuses output limits above the ceiling, so clamping there cannot understate the reserve.
+    const promptLimit = largestLimit(input.promptOutputTokens, clampedOutputLimitOf)
     // MODELS_JSON takes the place of MODEL_CONFIG_JSON, as on the model and reading routes. A damaged file or
     // tasks block refuses every use: nothing to bound.
     if (models.whole !== null || typeof models.timeoutMs !== 'number' || isBadChoice(models.tasks)) return null
@@ -94,7 +113,7 @@ export function largestCallMicroUsdOf(input: LargestCallInput): number | null {
       if (!isChoice(choice)) continue
       // The effective output limit is this use's own maxOutputTokens when the configuration gives a usable one,
       // otherwise the largest usable prompt record limit (the bound the routes apply when a use sets none).
-      const outputLimit = outputLimitOf(choice.maxOutputTokens) ?? promptLimit
+      const outputLimit = clampedOutputLimitOf(choice.maxOutputTokens) ?? promptLimit
       bounds.push(reserveOf(prices.models[choice.model], choice.maxInputTokens, outputLimit))
     }
     return largest(bounds)
@@ -102,6 +121,8 @@ export function largestCallMicroUsdOf(input: LargestCallInput): number | null {
 
   if (config === null) return null
   // The legacy path: both configured models, each with its own input ceiling and the prompt records' output limit.
+  // The legacy routes never enforce MAX_OUTPUT_TOKENS, so the limit is priced unclamped as it is sent and reserved.
+  const promptLimit = largestLimit(input.promptOutputTokens, usableOutputLimitOf)
   const ceilings = isObject(config.maxInputTokens) ? config.maxInputTokens : {}
   const bounds: (number | null)[] = []
   for (const model of [config.drafting, config.light]) {

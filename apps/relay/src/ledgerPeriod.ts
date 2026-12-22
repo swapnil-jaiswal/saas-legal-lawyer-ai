@@ -185,7 +185,7 @@ function readRecord(raw: unknown, key: string): StoredPeriodRecord {
   const endedBy = raw.endedBy
   if (endedBy !== null && (typeof endedBy !== 'string' || !ENDED_BY.has(endedBy))) throw unreadable(key)
 
-  const record: StoredPeriodRecord = {
+  return {
     v: 1,
     n: raw.n,
     startMs: raw.startMs,
@@ -207,34 +207,6 @@ function readRecord(raw: unknown, key: string): StoredPeriodRecord {
     endedBy: endedBy as PeriodEndedBy | null,
     ...(hasRenewedBy ? { renewedBy: renewedBy as PeriodRenewedBy | null } : {}),
   }
-  return upgradeRecord(record)
-}
-
-/**
- * Records written by 1.16.0 counted an over-full open-map draft at claim in `drafts` and `draftIds` but not in
- * the paper tallies, so `papers[*].drafts` holds fewer drafts than `drafts`. Newer code counts it in both. On
- * read, repair the per-paper total for those uncounted drafts once, under the overflow paper 'other' (their own
- * paper is not stored), so `drafts` and the paper totals agree again. The repair uses the existing fields only
- * (an old relay can still read it), adds no draft to `drafts` (nothing already counted is counted twice), leaves
- * every money field alone, and is idempotent: after the repair the sums agree, so a second read changes nothing.
- */
-function upgradeRecord(record: StoredPeriodRecord): StoredPeriodRecord {
-  let paperDrafts = 0
-  for (const tally of Object.values(record.papers)) paperDrafts += tally.drafts
-  const missing = record.drafts - paperDrafts
-  // Only an over-full open map (the 1.16.0 over-50 path) can have produced the undercount.
-  if (missing <= 0 || Object.keys(record.open).length < PERIOD_OPEN_MAX) return record
-  const papers: Record<PaperKey, PaperTally> = {}
-  for (const [paper, tally] of Object.entries(record.papers)) papers[paper] = { ...tally }
-  let slot: PaperKey = 'other'
-  if (!Object.hasOwn(papers, 'other') && Object.keys(papers).length >= PAPER_KEYS_MAX) {
-    const first = Object.keys(papers)[0]
-    if (first === undefined) return record
-    slot = first
-  }
-  const tally = papers[slot] ?? { calls: 0, microUsd: 0, drafts: 0 }
-  papers[slot] = { calls: tally.calls, microUsd: tally.microUsd, drafts: tally.drafts + missing }
-  return { ...record, papers }
 }
 
 /** Reads `period:<account>`; absent is null; anything that does not read back as written throws `unreadable`. */

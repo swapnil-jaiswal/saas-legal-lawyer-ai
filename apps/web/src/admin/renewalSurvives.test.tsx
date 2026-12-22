@@ -28,6 +28,9 @@ const SALT = 'ab'.repeat(32);
 const hashFor = (email: string, salt: string = SALT): string => sha256Hex(`${salt}\n${email}`);
 const fileJson = (renewals: unknown[], salt: string = SALT): string =>
   JSON.stringify({ v: 2, salt, renewals });
+const v1Json = (renewals: unknown[]): string => JSON.stringify({ v: 1, renewals });
+const v1Row = (email: string, id: string, atMs: number): Record<string, unknown> =>
+  ({ emailSha256: sha256Hex(email), id, seenN: 2, atMs });
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
 
@@ -230,6 +233,73 @@ describe('the renewal memory module', () => {
     expect(readStoredRenewals()).toHaveLength(1);
   });
 
+  it('converts a v1 entry as unknown kind under the check-first key, matched by its old unsalted hash, and drops it once answered', () => {
+    const atMs = Date.now() - 1000;
+    window.sessionStorage.setItem(RENEWAL_STORAGE_KEY, v1Json([v1Row(EMAIL, 'v1-id', atMs)]));
+    expect(readStoredRenewals()).toMatchObject([
+      { emailHash: sha256Hex(EMAIL), legacyUnsalted: true, id: 'v1-id', seenN: 2, atMs, requestKnown: false },
+    ]);
+    const restored = openRenewals(createPendingStore()).get(EMAIL);
+    expect(restored).toMatchObject({ id: 'v1-id', seenN: 2, inFlight: false });
+    // Decision: a v1 entry never recorded plan or save, so it is unknown kind and must not be re-sent by one press.
+    expect(restored?.key).toMatch(/^renew-check\|/);
+    expect(restored?.key).not.toBe(renewKey(EMAIL, null, false));
+    expect(openRenewals(createPendingStore()).get(ASKER)).toBeUndefined();
+    // The next write stores everything in v2; the converted row keeps its old unsalted hash marked until answered.
+    const open = openRenewals(createPendingStore());
+    const other = ['other', 'advocate'].join('-') + '@' + 'example.com';
+    open.set(other, { key: renewKey(other, null, false), id: 'id-2', seenN: 1, inFlight: false });
+    const parsed = JSON.parse(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY) ?? '') as {
+      v: number; salt: string; renewals: Array<Record<string, unknown>>;
+    };
+    expect(parsed.v).toBe(2);
+    expect(parsed.salt).toMatch(/^[0-9a-f]{64}$/);
+    expect(parsed.renewals).toContainEqual(expect.objectContaining({
+      emailHash: sha256Hex(EMAIL), legacyUnsalted: true, id: 'v1-id',
+    }));
+    expect(parsed.renewals.some((row) => row['legacyUnsalted'] === undefined && row['id'] === 'id-2')).toBe(true);
+    // Once answered, the converted entry is forgotten: only the other advocate's renewal remains.
+    const after = openRenewals(createPendingStore());
+    expect(after.get(EMAIL)?.id).toBe('v1-id');
+    expect(after.delete(EMAIL)).toBe(true);
+    const remaining = JSON.parse(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY) ?? '') as {
+      renewals: Array<Record<string, unknown>>;
+    };
+    expect(remaining.renewals.map((row) => row['id'])).toEqual(['id-2']);
+  });
+
+  it('drops an expired v1 entry', () => {
+    window.sessionStorage.setItem(RENEWAL_STORAGE_KEY,
+      v1Json([v1Row(EMAIL, 'old-v1', Date.now() - RENEWAL_TTL_MS)]));
+    expect(readStoredRenewals()).toEqual([]);
+    expect(openRenewals(createPendingStore()).get(EMAIL)).toBeUndefined();
+    expect(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY)).toBeNull();
+    // Just under 24 hours is still fresh.
+    window.sessionStorage.setItem(RENEWAL_STORAGE_KEY,
+      v1Json([v1Row(EMAIL, 'fresh-v1', Date.now() - RENEWAL_TTL_MS + 1000)]));
+    expect(readStoredRenewals()).toHaveLength(1);
+  });
+
+  it('drops a damaged v1 entry without throwing and keeps the valid one beside it', () => {
+    const fresh = Date.now();
+    const good = v1Row(EMAIL, 'good-v1', fresh);
+    for (const bad of [
+      JSON.stringify({ v: 1, renewals: [{ emailSha256: 'short', id: 'x', seenN: 1, atMs: fresh }] }),
+      v1Json([{ emailSha256: sha256Hex(EMAIL), id: '', seenN: 1, atMs: fresh }]),
+      v1Json([{ emailSha256: sha256Hex(EMAIL), id: 'x', seenN: -1, atMs: fresh }]),
+      v1Json([{ emailSha256: sha256Hex(EMAIL), id: 'x', seenN: 1, atMs: 'soon' }]),
+      v1Json([null]),
+      JSON.stringify({ v: 1, renewals: 'none' }),
+    ]) {
+      window.sessionStorage.setItem(RENEWAL_STORAGE_KEY, bad);
+      expect(() => readStoredRenewals()).not.toThrow();
+      expect(readStoredRenewals()).toEqual([]);
+      expect(openRenewals(createPendingStore()).get(EMAIL)).toBeUndefined();
+    }
+    window.sessionStorage.setItem(RENEWAL_STORAGE_KEY, v1Json([{ emailSha256: 'short' }, good]));
+    expect(readStoredRenewals()).toMatchObject([{ id: 'good-v1', legacyUnsalted: true }]);
+  });
+
   it('ignores damaged data and storage that throws, and never breaks the page', () => {
     for (const bad of ['{not json', 'null', '[]', fileJson([{ emailHash: 'short' }]),
       JSON.stringify({ v: 2, renewals: [] }), JSON.stringify({ v: 2, salt: 'short', renewals: [] }),
@@ -356,6 +426,34 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
       .getByRole('button', { name: 'Renew' }));
     // Decision: one press must not re-send a lost renewal that carried a plan change and save; it reads the figures
     // again and asks the admin to re-confirm instead.
+    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
+    expect(renewPeriod).not.toHaveBeenCalled();
+  });
+
+  it('a v1 entry lost before this release restores under the check-first key and shows the check text', async () => {
+    window.sessionStorage.setItem(RENEWAL_STORAGE_KEY,
+      v1Json([v1Row(EMAIL, 'v1-lost-1', Date.now() - 1000)]));
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const later: AdminLaterClient = {
+      refusals: vi.fn((req: unknown) => ok({
+        email: (req as { email: string }).email, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25,
+      })),
+      errors: vi.fn(() => ok({ days: [] } satisfies AdminErrorsResponse)),
+      setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(spendOf(EMAIL, 2))) as never,
+      renewPeriod: renewPeriod as never,
+      setAdvocatePlan: vi.fn(() => ok({ result: 'applied', before: {}, after: {} })) as never,
+      periodHistory: vi.fn(() => ok({ email: EMAIL, periods: [] })) as never,
+      resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
+    };
+    render(<AdvocateDrawer row={rowOf(EMAIL)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()}
+      laterClient={later} />);
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    // Decision: a v1 entry is of unknown kind, so one press sends nothing and the admin sees the check text.
     expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
     expect(renewPeriod).not.toHaveBeenCalled();
   });

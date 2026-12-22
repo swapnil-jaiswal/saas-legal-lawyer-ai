@@ -150,23 +150,42 @@ describe('largestCallMicroUsdOf: MODELS_JSON path', () => {
 })
 
 describe('largestCallMicroUsdOf: damaged output limits', () => {
-  it('ignores damaged prompt limits and clamps one above the output ceiling to the ceiling', () => {
-    const clamped = Math.max(
-      boundOf('model-a', 200_000, MAX_OUTPUT_TOKENS),
-      boundOf('model-b', 100_000, MAX_OUTPUT_TOKENS),
+  it('prices an old-path prompt limit above the output ceiling in full, as the legacy routes reserve it', () => {
+    // The legacy MODEL_CONFIG_JSON routes never enforce MAX_OUTPUT_TOKENS, so a prompt record's 200_000 limit is
+    // sent and reserved as 200_000. Clamping it to the ceiling would state a figure that is too low.
+    const full = Math.max(
+      boundOf('model-a', 200_000, 200_000),
+      boundOf('model-b', 100_000, 200_000),
     )
     expect(largestCallMicroUsdOf({
       prices, config, models: null,
-      promptOutputTokens: [10_000_000, 4_000, 0, -5, Number.NaN, Infinity, 1.5],
-    })).toBe(clamped)
+      promptOutputTokens: [200_000, 4_000, 0, -5, Number.NaN, Infinity, 1.5],
+    })).toBe(full)
     expect(largestCallMicroUsdOf({
-      prices, config, models: null, promptOutputTokens: [10_000_000],
-    })).toBe(boundOf('model-a', 200_000, MAX_OUTPUT_TOKENS))
+      prices, config, models: null, promptOutputTokens: [200_000],
+    })).toBe(boundOf('model-a', 200_000, 200_000))
     // Damaged prompt records alone carry no usable limit: nothing can be bounded.
     expect(largestCallMicroUsdOf({
       prices, config, models: null,
       promptOutputTokens: [Number.NaN, Infinity, 0, -1, 2.5],
     })).toBeNull()
+  })
+
+  it('clamps a MODELS_JSON prompt limit above the ceiling, where modelsConfig refuses it', () => {
+    const models = {
+      whole: null, timeoutMs: 120_000, anthropic: { version: 'v-1', outputMode: 'json_schema' },
+      uses: {
+        drafting: { provider: 'anthropic', model: 'model-a', maxInputTokens: 200_000, thinking: false },
+        light: { provider: 'anthropic', model: 'model-b', maxInputTokens: 100_000, thinking: false },
+      },
+      tasks: {},
+    } as unknown as ModelsConfig
+    // Both uses fall back to the prompt record limit, clamped to the ceiling the MODELS_JSON route enforces.
+    expect(largestCallMicroUsdOf({ prices, config: null, models, promptOutputTokens: [200_000] }))
+      .toBe(Math.max(
+        boundOf('model-a', 200_000, MAX_OUTPUT_TOKENS),
+        boundOf('model-b', 100_000, MAX_OUTPUT_TOKENS),
+      ))
   })
 
   it('clamps a MODELS_JSON use limit above the ceiling and falls back when its own limit is damaged', () => {
