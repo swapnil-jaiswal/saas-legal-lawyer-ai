@@ -1,4 +1,4 @@
-// P1-4 HOOK. Every case is it.fails until the piece is built; the piece takes each `.fails` away (docs/REFERENCE_PAPERS.md).
+// P1-4 HOOK. The hook's cases: a reading that ends late adds nothing, the switch off reads nothing, the list keeps its order.
 // Every option is made once, outside the render (worker rule 13).
 import { useCallback, useState } from 'react'
 import { act, renderHook } from '@testing-library/react'
@@ -33,7 +33,7 @@ const rawOf = (one: PaperEntry): unknown => (one.kind === 'paper' ? one.paper : 
 const names = (entries: readonly PaperEntry[]): (string | null)[] => entries.map((one) => (one.kind === 'paper' ? one.paper.name : one.name))
 
 describe('useReferencePapers', () => {
-  it.fails('adds files in the order chosen, and says which was refused and why', async () => {
+  it('adds files in the order chosen, and says which was refused and why', async () => {
     const { result } = setUp([])
     await act(() => result.current.add([file('b.pdf'), file('x.pdf'), file('a.pdf'), file('b-copy.pdf')]))
     expect(names(result.current.entries)).toEqual(['b.pdf', 'a.pdf'])
@@ -43,7 +43,7 @@ describe('useReferencePapers', () => {
     expect(result.current.reading).toEqual([])
   })
 
-  it.fails('after a reload the text is not there until the same file is chosen again, and nothing is written', async () => {
+  it('after a reload the text is not there until the same file is chosen again, and nothing is written', async () => {
     const stored = paper({ fingerprint: print('a'), unitCount: 1, unread: [], name: 'a.pdf' })
     const { result, writes } = setUp([entry(stored)])
     expect(result.current.loaded.size).toBe(0)
@@ -55,7 +55,7 @@ describe('useReferencePapers', () => {
     expect(writes).not.toHaveBeenCalled()
   })
 
-  it.fails('a reading that ends after another draft was opened adds nothing', async () => {
+  it('a reading that ends after another draft was opened adds nothing', async () => {
     let finish: (value: PaperFileOutcome) => void = () => {}
     const slow: ReadPaperFile = () => new Promise((resolve) => { finish = resolve })
     const { result, rerender, writes } = setUp([], slow)
@@ -68,7 +68,7 @@ describe('useReferencePapers', () => {
     expect(writes).not.toHaveBeenCalled()
   })
 
-  it.fails('with the switch off reads nothing and writes nothing', async () => {
+  it('with the switch off reads nothing and writes nothing', async () => {
     const reader = vi.fn(readByName)
     const { result, writes } = setUp([entry(paper())], reader, false)
     expect(result.current.entries).toEqual([])
