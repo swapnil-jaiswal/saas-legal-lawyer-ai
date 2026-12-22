@@ -228,7 +228,7 @@ New in 1.17.0: the relay works out the largest call as a ceiling for one call of
 
 The relay works the figure out from its prices, its input ceiling, the prompt output limits and the largest request it accepts. The figure is unknown when the prompt list or a prompt read fails, or when prices or model settings are missing. A single damaged prompt record is skipped. An unknown figure stops no work.
 
-The relay keeps the prompt output limits for up to one minute. After a prompt's output limit changes, the figure may take up to a minute to catch up. Press "Refresh" to read the figures again, but it reads the kept limits too. It cannot catch a changed output limit until the minute is up.
+The relay keeps the prompt output limits for up to one minute. After a prompt's output limit changes, the figure may take up to a minute to catch up. Press "Refresh" to read the figures again, but it reads the kept limits too. The kept limits are per relay instance, so Refresh may show the old figure for up to a minute after an output limit changes.
 
 In the "Safety limits" form, a dollar limit above 0 and below this figure shows a warning: "At this limit even one long call can be refused. You can still save.". When the figure can't be worked out, the form shows this note: Largest call unknown, so the low-limit warning can't be checked.
 

@@ -445,7 +445,8 @@ describe('CapsForm', () => {
   });
 
   // Decision: a null largest-call figure says in one plain note that the low-limit warning could not be checked,
-  // in both languages. An absent prop (older relay), a damaged value, or a real figure shows no note.
+  // in both languages. An absent prop means Spending is not loaded or failed, as the three-state contract says,
+  // so nothing is shown; a damaged value also shows no note, and a real figure shows a warning or no note.
   it('shows one plain note when the largest call is null, in English and Hindi, with no warning styling', () => {
     const first = renderForm({ values: base, largestCallMicroUsd: null });
     expect(screen.getAllByText(LARGEST_UNKNOWN_EN)).toHaveLength(1);
@@ -480,7 +481,7 @@ describe('CapsForm', () => {
     expect(screen.getAllByText(WARN_BELOW_LARGEST_CALL)).toHaveLength(3);
   });
 
-  it('shows no largest-call warning or note when the prop is absent from an older relay', () => {
+  it('shows no largest-call warning or note when the prop is absent because Spending is not loaded or failed', () => {
     renderForm({ values: base });
     expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
     expect(screen.queryByText(LARGEST_UNKNOWN_EN)).toBeNull();
