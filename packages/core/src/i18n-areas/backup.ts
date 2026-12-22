@@ -80,6 +80,16 @@ export const backupWords: UiCatalogue = {
     en: 'No paper size was saved for {titles}, so A4 was used. You can change the paper size on the Check and download stage.',
     hi: '{titles} के लिए पेपर का आकार सहेजा नहीं गया था, इसलिए A4 इस्तेमाल किया गया। आप पेपर का आकार जाँच और डाउनलोड चरण पर बदल सकते हैं।',
   },
+  // A live draft on this device that the backup deletes later. The sentence names each one it removed; {count} and
+  // {titles} are filled in by the panel.
+  'backup.removed_one': {
+    en: '{count} draft was removed because the backup holds a later deletion of it: {titles}.',
+    hi: '{count} मसौदा हटा दिया गया, क्योंकि बैकअप में उसका बाद का हटाया जाना दर्ज है: {titles}।',
+  },
+  'backup.removed_many': {
+    en: '{count} drafts were removed because the backup holds later deletions of them: {titles}.',
+    hi: '{count} मसौदे हटा दिए गए, क्योंकि बैकअप में उनका बाद का हटाया जाना दर्ज है: {titles}।',
+  },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',

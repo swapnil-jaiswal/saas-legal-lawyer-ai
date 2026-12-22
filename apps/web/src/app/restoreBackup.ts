@@ -23,6 +23,8 @@ export interface RestoreOutcome {
   failed: number;
   /** Titles of the drafts written with the A4 default because the file had no paperSize for them. */
   defaultPaperTitles?: string[];
+  /** Titles of the live drafts on this device that a later deletion in the backup removed. One entry per draft. */
+  removedTitles?: string[];
 }
 
 export interface RestoreDeps {
@@ -59,6 +61,8 @@ interface OneDraft {
   failed: boolean;
   /** The written record got the A4 default because neither side had a paper size. */
   defaultedPaper: boolean;
+  /** The written record deletes a draft that was live on this device when it was read. */
+  removedTitle?: string;
 }
 
 // A copy of a draft with the A4 default, used only when neither the backup nor the device has a size.
@@ -147,7 +151,11 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
     if (!d.isCurrent()) return giveUp();
     // A tombstone is written so the deletion carries over, but nothing on screen shows it: it is not counted as
     // imported and the A4 note names only drafts the advocate can see.
-    if (written) return done(record.meta.deleted ? 0 : 1, defaultedPaper);
+    // A deletion that replaces a live draft on screen is reported by its title, so the advocate knows it went away.
+    if (written) {
+      const removedTitle = record.meta.deleted && local !== null && !local.meta.deleted ? local.meta.title : undefined;
+      return { ...done(record.meta.deleted ? 0 : 1, defaultedPaper), removedTitle };
+    }
     // Another tab saved first: read the draft again and merge onto that copy.
   }
 
@@ -166,6 +174,7 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
   if (duplicated !== null) throw duplicateDraftRefusal(duplicated);
 
   const defaultPaperTitles: string[] = [];
+  const removedTitles: string[] = [];
   for (const remote of records) {
     if (!d.isCurrent()) break;
     const one = await restoreOne(remote, d);
@@ -175,8 +184,11 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
     if (one.defaultedPaper && !defaultPaperTitles.includes(remote.meta.title)) {
       defaultPaperTitles.push(remote.meta.title);
     }
+    // Two drafts with the same title are two removals, so this list is not de-duplicated.
+    if (one.removedTitle !== undefined) removedTitles.push(one.removedTitle);
   }
   if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
+  if (removedTitles.length > 0) outcome.removedTitles = removedTitles;
 
   return outcome;
 };
