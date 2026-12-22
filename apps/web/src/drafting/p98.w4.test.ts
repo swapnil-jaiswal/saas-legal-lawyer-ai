@@ -197,8 +197,9 @@ describe('p98-w4 MEDIUM 3: the masker and the guard share one context decision',
     expectHidden([ZORVAN], `${instruction} ${repeat}`, /West/iu, instruction, repeat);
   });
 
-  it('keeps "Will the court agree?" but masks "WILL THE COURT AGREE?" and matches in the guard', () => {
-    expectClear([party('Will')], 'Will the court agree?');
+  it('hides "Will the court agree?" as on main and masks "WILL THE COURT AGREE?"', () => {
+    // round 4 ruling: back to main
+    expectHidden([party('Will')], 'Will the court agree?', /Will/iu);
     const text = 'Judge Will West Family Court heard it. WILL THE COURT AGREE?';
     expectHidden([ZORVAN], text, /WILL/u);
   });
@@ -262,22 +263,25 @@ describe('p98-w4 MEDIUM 4: exact public phrases stay readable while the name sta
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });
 
-  it('keeps NAGAR NIGAM and Nagar Nigam readable for a party named Nagar', () => {
+  it('hides NAGAR NIGAM and Nagar Nigam for a party named Nagar as on main', () => {
+    // round 4 ruling: back to main - a registered Nagar is hidden in NAGAR NIGAM as in every place phrase.
     const parties = [party('Nagar')];
     const instruction = 'Nagar signed.';
     const paragraph = 'NAGAR NIGAM met. Nagar Nigam met.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody(parties, text, outgoing);
-      expect(sent.answer).toBe('[[PARTY_1]] signed. NAGAR NIGAM met. Nagar Nigam met.');
+      expect(sent.answer).toBe('[[PARTY_1]] signed. [[PARTY_1]] NIGAM met. [[PARTY_1]] Nigam met.');
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
-      expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
+      expect(JSON.stringify(K.unmaskDeep(sent.parsed, sent.map)).toLowerCase())
+        .toBe(JSON.stringify(sent.request).toLowerCase());
     }
     const rev = reviseBody(parties, instruction, paragraph);
     expect(rev.instruction).toBe('[[PARTY_1]] signed.');
-    expect(rev.paragraph).toBe('NAGAR NIGAM met. Nagar Nigam met.');
+    expect(rev.paragraph).toBe('[[PARTY_1]] NIGAM met. [[PARTY_1]] Nigam met.');
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
-    expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
+    expect(JSON.stringify(K.unmaskDeep(rev.parsed, rev.map)).toLowerCase())
+      .toBe(JSON.stringify(rev.request).toLowerCase());
   });
 
   it('keeps Rural Development Department readable while Rural stays hidden elsewhere', () => {
@@ -300,32 +304,49 @@ describe('p98-w4 MEDIUM 4: exact public phrases stay readable while the name sta
   });
 
   // round 3 ruling: ALL CAPS WILL/MAY is the registered name and stays hidden, never a modal exemption.
+  // round 4 ruling: back to main - the map restores the registered spelling ("Will"/"May"), as main does.
   it('round 3 ruling: hides ALL CAPS WILL before a base verb for a registered Will', () => {
-    expectHidden([party('Will')], 'THE PARTIES WILL APPEAR.', /WILL/u);
+    const text = 'THE PARTIES WILL APPEAR.';
+    for (const path of allPaths([party('Will')], text)) {
+      expect(path.field, path.label).not.toMatch(/WILL/u);
+      expect(path.field, path.label).toMatch(/\[\[PARTY_\d+\]\]/u);
+      expect(K.findUnmasked(path.json, path.map)).toEqual([]);
+      expect(JSON.stringify(K.unmaskDeep(path.parsed, path.map)))
+        .toBe(JSON.stringify(path.request).replace(/WILL APPEAR/gu, 'Will APPEAR'));
+    }
   });
 
   // round 3 ruling: ALL CAPS MAY is the registered name and stays hidden, never a modal exemption.
+  // round 4 ruling: back to main - the map restores the registered spelling ("May"), as main does.
   it('round 3 ruling: hides ALL CAPS MAY before a base verb for a registered May', () => {
-    expectHidden([party('May')], 'THE PARTIES MAY COMPLY.', /MAY/u);
+    const text = 'THE PARTIES MAY COMPLY.';
+    for (const path of allPaths([party('May')], text)) {
+      expect(path.field, path.label).not.toMatch(/MAY/u);
+      expect(path.field, path.label).toMatch(/\[\[PARTY_\d+\]\]/u);
+      expect(K.findUnmasked(path.json, path.map)).toEqual([]);
+      expect(JSON.stringify(K.unmaskDeep(path.parsed, path.map)))
+        .toBe(JSON.stringify(path.request).replace(/MAY COMPLY/gu, 'May COMPLY'));
+    }
   });
 });
 
-describe('p98-w4 MEDIUM 5: said and that no longer keep Board readable', () => {
-  it('hides Board in Daniel said Board was wrong and That Board signed again', () => {
+describe('p98-w4 MEDIUM 5: said and that keep Board readable as on main', () => {
+  it('keeps Board clear after said and That for an unrelated register as on main', () => {
+    // round 4 ruling: back to main - main hides Daniel Board and leaves the later bare Board readable.
     const instruction = 'Dr Daniel Board signed.';
     const paragraph = 'Daniel said Board was wrong. That Board signed again.';
     const text = `${instruction} ${paragraph}`;
     for (const outgoing of [false, true]) {
       const sent = docBody([ZORVAN], text, outgoing);
-      expect(sent.answer).toMatch(/^Dr \[\[PARTY_\d+\]\] signed\. \[\[PARTY_\d+\]\] said \[\[PARTY_\d+\]\] was wrong\. That \[\[PARTY_\d+\]\] signed again\.$/u);
-      expect(sent.json).not.toMatch(/Daniel|Board/u);
+      expect(sent.answer).toBe('Dr [[PARTY_2]] signed. [[PARTY_3]] said Board was wrong. That Board signed again.');
+      expect(sent.json).not.toMatch(/Daniel/u);
       expect(K.findUnmasked(sent.json, sent.map)).toEqual([]);
       expect(K.unmaskDeep(sent.parsed, sent.map)).toEqual(JSON.parse(JSON.stringify(sent.request)));
     }
     const rev = reviseBody([ZORVAN], instruction, paragraph);
-    expect(rev.instruction).toMatch(/^Dr \[\[PARTY_\d+\]\] signed\.$/u);
-    expect(rev.paragraph).toMatch(/^\[\[PARTY_\d+\]\] said \[\[PARTY_\d+\]\] was wrong\. That \[\[PARTY_\d+\]\] signed again\.$/u);
-    expect(rev.json).not.toMatch(/Daniel|Board/u);
+    expect(rev.instruction).toBe('Dr [[PARTY_2]] signed.');
+    expect(rev.paragraph).toBe('[[PARTY_3]] said Board was wrong. That Board signed again.');
+    expect(rev.json).not.toMatch(/Daniel/u);
     expect(K.findUnmasked(rev.json, rev.map)).toEqual([]);
     expect(K.unmaskDeep(rev.parsed, rev.map)).toEqual(JSON.parse(JSON.stringify(rev.request)));
   });

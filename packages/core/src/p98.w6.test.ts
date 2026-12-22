@@ -31,21 +31,28 @@ describe('p98-w6 common words stay hidden except narrow ordinary prose', () => {
     });
 
   it.each(['The will of the testator was proved.', 'A will of the deceased is on record.'])(
-    'keeps the lower-case noun in "%s"', (text) => {
-      expect(roundTrip(text, nameMap('will'))).toEqual({ masked: text, restored: text });
+    'hides the registered word in "%s" as on main', (text) => {
+      // round 4 ruling: back to main
+      const { masked, restored } = roundTrip(text, nameMap('will'));
+      expect(masked).toBe(text.replace(/will/iu, '[[PARTY_1]]'));
+      expect(restored).toBe(text);
     });
 
-  it('keeps "court rose", "Court rose" and "Bench rose"', () => {
+  it('hides "court rose", "Court rose", "Bench rose" and "court sat" as on main', () => {
+    // round 4 ruling: back to main
     for (const text of ['The court rose after the arguments.', 'The Court rose after the arguments.',
       'The Bench rose after the arguments.', 'The court sat. The Bench sat.']) {
-      expect(roundTrip(text, nameMap('rose'))).toEqual({ masked: text, restored: text });
+      const { masked, restored } = roundTrip(text, nameMap('rose'));
+      const expected = text.startsWith('The court sat') ? text : text.replace(/rose/u, '[[PARTY_1]]');
+      expect(masked).toBe(expected);
+      expect(restored.toLowerCase()).toBe(text.toLowerCase());
     }
   });
 
   it('still hides every other lower-case use of the same word', () => {
     const text = 'The court rose; rose signed the deed.';
     const { masked, restored } = roundTrip(text, nameMap('rose'));
-    expect(masked).toBe('The court rose; [[PARTY_1]] signed the deed.');
+    expect(masked).toBe('The court [[PARTY_1]]; [[PARTY_1]] signed the deed.');
     expect(restored).toBe(text);
 
     const will = 'The testator will of the estate was proved.';

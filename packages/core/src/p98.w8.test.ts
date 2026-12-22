@@ -40,13 +40,14 @@ describe('round 3 case 1: Will is hidden after did and in questions unless lower
     }
   });
 
-  it('keeps a lower-case modal with a real subject readable and hides ALL CAPS WILL THE COURT AGREE', () => {
+  it('keeps a lower-case modal with a real subject readable and hides Will as on main', () => {
     for (const [text, map] of [['the petitioner will file', willMap], ['The parties may comply', nameMap('May')],
       ['Will the court agree?', willMap]] as const) {
       const { masked, restored } = roundTrip(text, map);
       if (text === 'Will the court agree?') {
-        // "Will" at the head of a question about the court is the modal, so it stays readable.
-        expect(masked).toBe(text);
+        // round 4 ruling: back to main
+        expect(masked).toMatch(token);
+        expect(masked).not.toContain('Will');
       } else {
         expect(masked, text).toBe(text);
       }

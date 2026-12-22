@@ -110,6 +110,9 @@ const CLEAR = [
   'North Goa and South Mumbai are places.',
   'Will the court agree?',
 ];
+// round 4 ruling: back to main - a registered Will is hidden at the head of a question too.
+const EXPECTED_WILL = EXPECTED.replace('Will the court agree?', 'NAME the court agree?');
+const CLEAR_WILL = CLEAR.filter((text) => text !== 'Will the court agree?');
 
 describe('common name words on the document answer path', () => {
   it.each([false, true])('hides title-case names and leaves ordinary words, places and questions clear (outgoing=%s)', (outgoing) => {
@@ -122,8 +125,8 @@ describe('common name words on the document answer path', () => {
 
   it.each([false, true])('does the same for a single common word registered as a party (outgoing=%s)', (outgoing) => {
     const { answer, map, request, parsed } = docBody([WILL], TEXT, outgoing);
-    expect(answer).toMatch(expectation(EXPECTED));
-    for (const clear of CLEAR) expect(answer).toContain(clear);
+    expect(answer).toMatch(expectation(EXPECTED_WILL));
+    for (const clear of CLEAR_WILL) expect(answer).toContain(clear);
     expect(K.unmaskDeep(parsed, map)).toEqual(JSON.parse(JSON.stringify(request)));
   });
 });
@@ -143,9 +146,9 @@ describe('common name words on the revise path', () => {
 
   it('does the same for a single common word registered as a party', () => {
     const { instruction, paragraph, map, request, parsed } = reviseBody([WILL], TEXT);
-    expect(instruction).toMatch(expectation(EXPECTED));
-    expect(paragraph).toMatch(expectation(EXPECTED));
-    for (const clear of CLEAR) {
+    expect(instruction).toMatch(expectation(EXPECTED_WILL));
+    expect(paragraph).toMatch(expectation(EXPECTED_WILL));
+    for (const clear of CLEAR_WILL) {
       expect(instruction).toContain(clear);
       expect(paragraph).toContain(clear);
     }

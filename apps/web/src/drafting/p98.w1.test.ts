@@ -152,20 +152,23 @@ describe('p98-w1 lower-case common name words are hidden unless the short gramma
     expectHidden(one('Zorvan Quillfeather'), 'Dr Mira Hope signed the deed. later hope signed again.',
       /\bhope\b/iu, true);
   });
-  it('keeps a direction word in a real place phrase', () => {
-    expectKept(one('West'), 'The house is west of the road.');
-    expectKept(one('West'), 'West Bengal and West Delhi are places.');
-    expectKept(two('North', 'South'), 'North Goa and South Mumbai are places.');
+  it('hides a direction word in a place phrase as on main', () => {
+    // round 4 ruling: back to main
+    expectHidden(one('West'), 'The house is west of the road.', /\bwest\b/iu, true);
+    expectHidden(one('West'), 'West Bengal and West Delhi are places.', /\bwest\b/iu, true);
+    expectHidden(two('North', 'South'), 'North Goa and South Mumbai are places.', /\b(north|south)\b/iu, true);
   });
-  it('keeps "rose" as a verb after it, prices or water', () => {
-    expectKept(one('Rose'), 'It rose sharply. Prices rose. Water rose.');
+  it('hides "rose" after it, prices or water as on main', () => {
+    // round 4 ruling: back to main
+    expectHidden(one('Rose'), 'It rose sharply. Prices rose. Water rose.', /\brose\b/iu, true);
   });
 });
 
 describe('p98-w1 question starts exempt only Will or May before a subject word with no comma', () => {
-  it('keeps "Will the court agree?" and "May I ask?"', () => {
-    expectKept(one('Will'), 'Will the court agree?');
-    expectKept(one('May'), 'May I ask?');
+  it('hides "Will the court agree?" and "May I ask?" as on main', () => {
+    // round 4 ruling: back to main
+    expectHidden(one('Will'), 'Will the court agree?', /\bwill\b/iu);
+    expectHidden(one('May'), 'May I ask?', /\bmay\b/iu);
   });
   it('hides "West, did you sign the deed?"', () => {
     expectHidden(one('West'), 'West, did you sign the deed?', /\bwest\b/iu);

@@ -86,20 +86,28 @@ describe('H4 registered common-word party stays as main (clear on every core fun
   });
 });
 
-describe('M2 capitalised WILL and MAY do not swallow the next verb', () => {
-  it('hides at most MAY in THE PARTIES MAY COMPLY with May Kumar registered', () => {
+describe('M2 capitalised WILL and MAY stay clear as on main for an unrelated register', () => {
+  it('leaves MAY clear in THE PARTIES MAY COMPLY as on main', () => {
+    // round 4 ruling: back to main
     const text = 'THE PARTIES MAY COMPLY.';
-    expect(suggestNames(text)).toEqual(['MAY']);
-    const map = withSuggestions(text, 'May Kumar');
-    expect(mask(text, map)).toBe('THE PARTIES [[PARTY_2]] COMPLY.');
-    expect(previewMask(text, map).masked).toBe('THE PARTIES [[PARTY_2]] COMPLY.');
+    expect(suggestNames(text)).toEqual([]);
+    const map = withSuggestions(text, 'Zorvan Quillfeather');
+    expect(mask(text, map)).toBe(text);
+    expect(previewMask(text, map).masked).toBe(text);
   });
 
-  it('hides at most WILL in THE PARTIES WILL COMPLY with Will Kumar registered', () => {
+  it('leaves WILL clear in THE PARTIES WILL COMPLY as on main', () => {
+    // round 4 ruling: back to main
     const text = 'THE PARTIES WILL COMPLY.';
-    expect(suggestNames(text)).toEqual(['WILL']);
-    const map = withSuggestions(text, 'Will Kumar');
-    expect(mask(text, map)).toBe('THE PARTIES [[PARTY_2]] COMPLY.');
+    expect(suggestNames(text)).toEqual([]);
+    const map = withSuggestions(text, 'Zorvan Quillfeather');
+    expect(mask(text, map)).toBe(text);
+  });
+
+  it('still hides MAY when May itself is registered', () => {
+    const text = 'THE PARTIES MAY COMPLY.';
+    const map = register('May');
+    expect(mask(text, map)).toBe('THE PARTIES [[PARTY_1]] COMPLY.');
   });
 
   it('keeps the date 1 MAY 2026 clear with May Kumar registered', () => {

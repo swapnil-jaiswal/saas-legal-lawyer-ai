@@ -710,8 +710,10 @@ const commonWordIsClear = (text: string, from: number, to: number, key: string):
   || isRoseVerb(text, from, to, key) || isArticleNounOf(text, from, to)
   || isCourtProse(text, from, to, key) || isRealPlacePhraseAt(text, from, to, key)
   || exactPublicPhraseAt(text, from, to, key);
-// An article right before a forum word keeps the forum readable ("The Board met later", "The Commission record").
-const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this']);
+// Round 4 ruling: a forum word after an article, a demonstrative or "the said" is the ordinary word, as on main
+// ("The said Board resolved", "That Board meeting").
+const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this', 'that', 'these', 'those']);
+const FORUM_SAID: ReadonlySet<string> = new Set(['said', 'aforesaid', 'aforementioned']);
 // A hidden word that is also a forum designation or head word stays readable when an article stands before it, when
 // it is part of a recognised forum phrase ("Family Court", "Board of Revenue", "Delhi Jal Board") or, for "sales",
 // when "tax" follows it ("Sales Tax Tribunal"). Otherwise a bare repeated word ("Board signed", "SALES signed") is
@@ -720,6 +722,7 @@ const forumWordIsClear = (text: string, from: number, to: number, key: string,
   heads: ReadonlySet<string>, designations: ReadonlySet<string>, personal = true): boolean => {
   const before = neighborBefore(text, from);
   if (before !== null && FORUM_ARTICLES.has(before.word)) return true;
+  if (before !== null && FORUM_SAID.has(before.word)) return true;
   if (exactPublicPhraseAt(text, from, to, key, personal)) return true;
   if (key === 'sales') {
     const after = neighborAfter(text, to);
@@ -819,7 +822,9 @@ const buildMatcher = (map: MaskMap): Matcher => {
       hiddenKeys.set(key, entry.token);
       hidden.push({ key, regex: new RegExp(source, forum && !common ? 'gu' : 'giu'), token: entry.token, weight, common, forum, place });
     } else if (isCommonNameKey(key)) {
-      titled.push({ key, regex: new RegExp(`${commonNamePattern(key)}(?:['’]s)?`, 'giu'), weight });
+      // A registered party is hidden as on main, in every casing; only a lower-case modal before a base verb
+      // ("then will file the reply") stays clear (round 4 ruling: accepted trade).
+      titled.push({ key, regex: new RegExp(`${namePattern(original)}(?:['’]s)?`, 'giu'), weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -1077,7 +1082,7 @@ const replaceNames = (text: string, matcher: Matcher,
         if (found === null) continue;
         const to = at + found.body.length;
         if (insideToken(at, to) || insideKeep(at, to)) continue;
-        if (commonWordIsClear(shadow.text, at, to, key)) continue;
+        if (isModalWillOrMay(shadow.text, at, to, key)) continue;
         if (matches.some((name) => at < name.to && to > name.from)) continue;
         const alternative = matcher.alt.get(found.key);
         const token = alternative !== undefined
@@ -1259,11 +1264,11 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       continue;
     }
     if (isCommonEntry) {
-      const pattern = new RegExp(commonNamePattern(key), 'giu');
+      const pattern = new RegExp(namePattern(original), 'giu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
         const to = at + match[0].length;
-        return !commonWordIsClear(reading, at, to, key);
+        return !isModalWillOrMay(reading, at, to, key);
       }));
       if (found) hits.push(entry.original);
       continue;
@@ -1378,8 +1383,13 @@ interface Piece { text: string; originals: string[] | null }   // originals: wha
  */
 const brokenHidden = (text: string, map: MaskMap): string[] => {
   const byToken = new Map<string, string[]>();
-  const phrases = new Map<string, { original: string; regex: RegExp }>();
+  const phrases = new Map<string, { original: string; key: string; regex: RegExp;
+    flags: { common: boolean; forum: boolean; place: boolean } }>();
   const shared = new Set<string>();
+  // Round 4 ruling: the guard applies the same context decision as the masker, so a hidden phrase the masker keeps
+  // readable ("NAGAR NIGAM") is not reported from a neighbouring registered token.
+  const heads: ReadonlySet<string> = new Set((map.forumWords?.heads ?? []).map(keyOf));
+  const designations: ReadonlySet<string> = new Set((map.forumWords?.designations ?? []).map(keyOf));
   let reach = 0;
   for (const entry of map.entries) {
     const original = collapse(entry.original);
@@ -1387,7 +1397,10 @@ const brokenHidden = (text: string, map: MaskMap): string[] => {
     byToken.set(entry.token, [...(byToken.get(entry.token) ?? []), original]);
     const key = keyOf(original);
     if (entry.hidden !== true || !key.includes(' ') || phrases.has(key)) continue;
-    phrases.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
+    phrases.set(key, {
+      original: entry.original, key, regex: new RegExp(namePattern(original), 'giu'),
+      flags: { common: false, forum: false, place: isPublicPhraseKey(key) },
+    });
     for (const word of key.split(' ')) shared.add(word);
     reach = Math.max(reach, original.length * 2 + 40);
   }
@@ -1431,6 +1444,7 @@ const brokenHidden = (text: string, map: MaskMap): string[] => {
         for (const match of whole.matchAll(phrase.regex)) {
           const from = match.index ?? 0;
           const to = from + match[0].length;
+          if (hiddenWordIsClear(whole, from, to, phrase.key, phrase.flags, heads, designations)) continue;
           let start = 0;
           let typed = '';
           let token = false;
@@ -2362,8 +2376,10 @@ export function suggestNames(text: string): string[] {
     const word = match[0];
     const at = match.index ?? 0;
     const base = baseWord(word);
-    const capsCommon = allCapsCommonName(word) && !betweenDayAndYear(at, at + word.length);
     const capsModal = capsModalAt(word, at, at + word.length);
+    // Round 4 ruling: an ALL-CAPS modal before a base verb ("WILL FILE", "MAY COMPLY") is ordinary prose and no name,
+    // as on main; a registered party of that name still hides through the register map.
+    const capsCommon = allCapsCommonName(word) && !betweenDayAndYear(at, at + word.length) && !capsModal;
     const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word))
       && (!NOT_A_NAME.has(base) || isNameHere(text, base, at, at + word.length, run, runEnd)
         || capsCommon);
