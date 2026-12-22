@@ -818,19 +818,16 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       setPhaseSafe('finishing');
       for (const segment of failed) {
         const previousError = segment.error;
-        // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure,
-        // a timeout (OP H1), a busy answer, or a 200 whose body broke or stalled (PR 48 a) keeps the same id so
-        // the relay can answer a repeat without charging twice. Busy (piece_pending) means a live claim may
-        // exist for this very id: a new id could be charged again. service_failed (the relay's upstream_error)
-        // means the speech call failed and the relay settled the piece with no text, so it is sent as a new
-        // piece: no transcribed words exist to charge again, and the Retry button already says it uses seconds.
-        if (
-          previousError !== 'offline' &&
-          previousError !== 'timed_out' &&
-          previousError !== 'service_busy' &&
-          previousError !== 'body_unreadable' &&
-          segment.piece !== null
-        ) {
+        // The piece id is renewed ONLY when the previous failure is service_failed (the relay's upstream_error
+        // or dictation_piece_failed): the relay told us the speech call failed and settled the piece with no
+        // text, so no transcribed words exist to charge again and Retry sends a new piece (the Retry button
+        // already says it uses seconds). Every other kind keeps the same id, because a part that may already
+        // be transcribed must never be resent under a new id: a refusal before the claim stores no piece, so
+        // the same id is accepted as new; a released claim deletes its piece; a leftover reservation answers
+        // pending until the sweep; a signed_out/failed that followed a broken 200, a non-JSON 5xx, or a part
+        // relabelled by stopQueuedSends/halt/sendSegment may already hold a charge, and a service_failed part
+        // relabelled later gets dictation_piece_failed on its same-id retry and then renews.
+        if (previousError === 'service_failed' && segment.piece !== null) {
           renewPieceId(segment.piece);
         }
         segment.state = 'sending';
