@@ -21,7 +21,9 @@ import { stampFrom } from './contract';
 import type { RegisterViewProps } from './contract';
 
 /** What the entry form was opened for. Its key follows this, so the words stay when the record changes. */
-type Opened = { mode: 'new' } | { mode: 'version'; entryId: string } | { mode: 'settle'; entryId: string };
+type Form = { mode: 'new' } | { mode: 'version'; entryId: string } | { mode: 'settle'; entryId: string };
+/** An open form and the case it was opened for. */
+type Opened = Form & { caseId: string };
 interface Outcome { stored: boolean; problem: EntryProblem | null }
 
 const keyOf = (opened: Opened): string => (opened.mode === 'new' ? 'new' : `${opened.mode}:${opened.entryId}`);
@@ -53,8 +55,16 @@ export const RegisterView: FC<RegisterViewProps & {
   const [conflictEntry, setConflictEntry] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // The form is locked while its save is with the store, so no word is typed that the closing form would take away.
+  const [saving, setSaving] = useState(false);
+  const back = useRef<Element | null>(null);
+  useEffect(() => {
+    // After a refusal the cursor goes back to where it was, because the lock took it away.
+    if (!saving && back.current instanceof HTMLElement && back.current.isConnected) back.current.focus();
+    if (!saving) back.current = null;
+  }, [saving]);
   // The presses still with the store, by key: a press that comes again gets the same answer and no second write.
-  const running = useRef(new Map<string, Promise<boolean>>());
+  const running = useRef(new Map<unknown, Promise<boolean>>());
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -64,8 +74,9 @@ export const RegisterView: FC<RegisterViewProps & {
   // A form that is open stays with its words when the case is deleted on another device, or could not be read again. Its
   // save is then refused and says so.
   const lastRecord = useRef<CaseRecord | null>(null);
-  if (caseRecord !== null) lastRecord.current = caseRecord;
-  const formRecord = caseRecord ?? lastRecord.current;
+  // The form belongs to the case it was opened for: a paper that moves to another case meanwhile does not take it along.
+  if (caseRecord !== null && (opened === null || caseRecord.id === opened.caseId)) lastRecord.current = caseRecord;
+  const formRecord = lastRecord.current;
   const conflict = conflictVersions(caseRecord, conflictEntry);
 
   // The conflict closes once the record no longer holds it, unless a form is open.
@@ -81,7 +92,7 @@ export const RegisterView: FC<RegisterViewProps & {
     return () => { onForm?.(false); };
   }, [onForm, formOpen]);
 
-  const once = (key: string, run: () => Promise<boolean>): Promise<boolean> => {
+  const once = (key: unknown, run: () => Promise<boolean>): Promise<boolean> => {
     const held = running.current.get(key);
     if (held !== undefined) return held;
     const job = run().catch(() => false).finally(() => { running.current.delete(key); });
@@ -91,10 +102,12 @@ export const RegisterView: FC<RegisterViewProps & {
 
   // One change of the record by a rule. A refusal of the rule leaves the record as it is and says why; a store that
   // refuses says no reason.
-  const write = async (rule: (rec: CaseRecord) => EntryResult, names: readonly string[] = []): Promise<Outcome> => {
+  const write = async (rule: (rec: CaseRecord) => EntryResult | null, names: readonly string[] = []): Promise<Outcome> => {
     const seen: { accepted: boolean; problem: EntryProblem | null } = { accepted: false, problem: null };
     const stored = await host.state.change((rec) => {
       const result = rule(rec);
+      // null: this is another case than the one on the screen.
+      if (result === null) return rec;
       if (!result.ok) {
         seen.problem = result.problem;
         return rec;
@@ -105,24 +118,30 @@ export const RegisterView: FC<RegisterViewProps & {
     return { stored: stored && seen.accepted, problem: seen.problem };
   };
 
-  const open = (target: Opened): void => {
+  const open = (form: Form): void => {
+    if (caseRecord === null) return;
     setDeleting(false);
     setRefused(false);
     setProblem(null);
-    setOpened(target);
+    setOpened({ ...form, caseId: caseRecord.id });
   };
 
   const save = (target: Opened, input: EntryInput, reason: VersionReason | null, names: readonly string[]): Promise<boolean> =>
-    once('save', async () => {
+    // Keyed by the opened form, so another form's save is never answered by this one's.
+    once(target, async () => {
+      back.current = document.activeElement;
+      setSaving(true);
       setProblem(null);
       setRefused(false);
       const outcome = await write((rec) => {
+        if (rec.id !== target.caseId) return null;
         if (target.mode === 'new') return addEntry(rec, input, stampFrom(host));
         if (target.mode === 'version') return addVersion(rec, target.entryId, input, reason, stampFrom(host));
         // Settling a conflict needs a reason, as a version does.
         return reason === null ? { ok: false, problem: 'no_reason' } : settleEntry(rec, target.entryId, input, reason, stampFrom(host));
       }, names);
       if (alive.current) {
+        setSaving(false);
         if (outcome.stored) setOpened((now) => (now === target ? null : now));
         else setProblem(outcome.problem);
       }
@@ -203,16 +222,18 @@ export const RegisterView: FC<RegisterViewProps & {
       />
       {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}
       {opened !== null && formRecord !== null ? (
-        <EntryForm
-          key={keyOf(opened)}
-          t={host.t}
-          kind={opened.mode === 'new' ? 'new' : 'version'}
-          initial={opened.mode === 'version' ? inForce(formRecord, opened.entryId) : null}
-          problem={problem}
-          namesIn={(texts) => namesToOffer(texts, formRecord.people)}
-          onSave={(input, reason, names) => save(opened, input, reason, names)}
-          onCancel={() => guard(() => { setOpened(null); setProblem(null); })}
-        />
+        <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+          <EntryForm
+            key={keyOf(opened)}
+            t={host.t}
+            kind={opened.mode === 'new' ? 'new' : 'version'}
+            initial={opened.mode === 'version' ? inForce(formRecord, opened.entryId) : null}
+            problem={problem}
+            namesIn={(texts) => namesToOffer(texts, formRecord.people)}
+            onSave={(input, reason, names) => save(opened, input, reason, names)}
+            onCancel={() => guard(() => { setOpened(null); setProblem(null); })}
+          />
+        </fieldset>
       ) : caseRecord === null ? null : (
         <>
           {conflict !== null && conflictEntry !== null ? (
@@ -221,7 +242,7 @@ export const RegisterView: FC<RegisterViewProps & {
               versions={conflict}
               thisDeviceId={host.deviceId}
               onPick={(version) => pick(conflictEntry, version)}
-              onType={() => setOpened({ mode: 'settle', entryId: conflictEntry })}
+              onType={() => open({ mode: 'settle', entryId: conflictEntry })}
               onClose={() => setConflictEntry(null)}
             />
           ) : (

@@ -18,7 +18,9 @@ export const GiveView: FC<GiveViewProps> = ({ host, paper, guard, onClose }) => 
   // is then refused and says so.
   const lastRecord = useRef<CaseRecord | null>(null);
   const held = host.state.record;
-  if (held !== null && held !== 'missing' && !held.deleted) lastRecord.current = held;
+  // They belong to the case they were made for, so a paper that moves to another case does not take them along.
+  if (held !== null && held !== 'missing' && !held.deleted
+    && (lastRecord.current === null || lastRecord.current.id === held.id)) lastRecord.current = held;
   const record = lastRecord.current;
   if (record === null) return null;
 
@@ -34,6 +36,7 @@ export const GiveView: FC<GiveViewProps> = ({ host, paper, guard, onClose }) => 
     const out: { given: Given[] | null } = { given: null };
     // The rules can refuse: then the record is handed back as it was, and nothing is stored.
     const stored = await host.state.change((current) => {
+      if (current.id !== record.id) return current;
       const put = giveToRegister({ record: current, matter, draftId: paper.draftId, title: paper.title, items, stamp });
       if (!put.ok) return current;
       out.given = put.given;

@@ -1,5 +1,5 @@
 // Words typed in an open entry form stay on the screen when a sync or the delete button takes the case away.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { caseRecordOf, entryOf, matterOf, paperOf, versionOf } from '@arzi/core/caseFixtures';
 import { linkPaper } from '@arzi/core/caseMembership';
@@ -36,4 +36,44 @@ it('does not offer to delete the case while an entry form is open', () => {
   const w = make();
   show(w);
   expect(screen.queryByRole('button', { name: 'Delete this case' })).toBeNull();
+});
+
+const flush = () => act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+const fill = (words: string): void => {
+  fireEvent.change(screen.getByLabelText('Words'), { target: { value: words } });
+  fireEvent.change(screen.getByLabelText(/Standing/i), { target: { value: 'ours' } });
+  fireEvent.change(screen.getByLabelText(/Document/i), { target: { value: 'the invented deed' } });
+};
+const press = (): void => { fireEvent.submit(screen.getByLabelText('Words').closest('form')!); };
+
+it('never writes the words of a form into another case the paper has moved to', async () => {
+  const w = make();
+  w.rows.set('other', { ...caseRecordOf({ entries: [] }), id: 'other' });
+  const { again } = show(w);
+  fill('Words for the first case.');
+  w.caseId = 'other';
+  again();
+  press();
+  await flush();
+  expect(w.rows.get('other')?.entries).toHaveLength(0);
+  expect(screen.getByLabelText('Words')).toHaveValue('Words for the first case.');
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+});
+it('locks the form while its save is with the store, and gives it back when the store refuses', async () => {
+  const w = make();
+  let answer: (ok: boolean) => void = () => undefined;
+  const host = w.host();
+  host.state.change = () => new Promise((resolve) => { answer = resolve; });
+  render(<CasePanel host={host} paper={w.paper()} open guard={(a) => { a(); }} onOpen={() => {}} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New entry' }));
+  fill('Words with the store.');
+  screen.getByLabelText('Words').focus();
+  press();
+  await flush();
+  expect(screen.getByLabelText('Words')).toBeDisabled();
+  answer(false);
+  await flush();
+  expect(screen.getByLabelText('Words')).toBeEnabled();
+  expect(screen.getByLabelText('Words')).toHaveValue('Words with the store.');
+  expect(screen.getByLabelText('Words')).toHaveFocus();
 });
