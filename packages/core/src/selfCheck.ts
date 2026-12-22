@@ -243,6 +243,23 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 // The initials of a report or a court: 'S', 'S.C', 'S.C.C'.
 const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u
 
+const LEADING_MARKS = /^['\u2019"\u201c([]+/
+
+/** True when the word, read as written, is initials or a short form. */
+const matchesShortFormOrInitial = (candidate: string): boolean => candidate !== ''
+  && (DOTTED_INITIALS.test(candidate) || SHORT_FORMS.has(candidate.toLowerCase()))
+
+/** The initials test and the short-form test read the word, the word without leading quote or bracket marks, and
+ *  the part after its last apostrophe (likewise stripped). A mark in front of a word is an opening quotation mark,
+ *  and an apostrophe inside a name (O'B.) starts no new word. */
+const isShortFormOrInitial = (word: string): boolean => {
+  if (matchesShortFormOrInitial(word)) return true
+  const stripped = LEADING_MARKS.test(word) ? word.replace(LEADING_MARKS, '') : word
+  if (stripped !== word && matchesShortFormOrInitial(stripped)) return true
+  const at = Math.max(stripped.lastIndexOf("'"), stripped.lastIndexOf('\u2019'))
+  return at >= 0 && matchesShortFormOrInitial(stripped.slice(at + 1))
+}
+
 const endsSentenceAt = (text: string, at: number): boolean => {
   const char = text.charAt(at)
   if (!SENTENCE_STOPS.has(char)) return false
@@ -253,8 +270,7 @@ const endsSentenceAt = (text: string, at: number): boolean => {
   while (from > 0 && at - from < 12 && WORD_BEFORE_DOT.test(text.charAt(from - 1))) from -= 1
   const word = text.slice(from, at)
   if (word === '') return true
-  if (DOTTED_INITIALS.test(word)) return false
-  return !SHORT_FORMS.has(word.toLowerCase())
+  return !isShortFormOrInitial(word)
 }
 
 // The first character of the sentence holding `at`, or 0.
