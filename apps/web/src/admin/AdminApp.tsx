@@ -278,6 +278,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // The emails whose stored request the relay could not read: one line each with Not now.
   const [moreUnreadable, setMoreUnreadable] = useState<string[]>([]);
   const [moreError, setMoreError] = useState<string | null>(null);
+  // A repeat proves the earlier renewal went through: shown as a status notice, never inside the error alert or
+  // with Try again, and kept beside a failed re-read of the list.
+  const [moreNotice, setMoreNotice] = useState<string | null>(null);
   // The clock is read through a ref, so a parent that passes a new inline clock on every render does not make the
   // requests list read again (loadMore is the same function for the life of the page).
   const nowRef = useRef(now);
@@ -408,6 +411,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     };
     setMoreBusyEmail(email);
     setMoreError(null);
+    setMoreNotice(null);
     const answer = isRenew
       ? await (renew as NonNullable<typeof renew>)({ email, idempotencyId: sentId, seenN })
       : await (close as NonNullable<typeof close>)({ email, idempotencyId: sentId });
@@ -421,8 +425,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       await loadMore();
       void load();
       // A repeat proves the earlier renewal was applied; the list says so too and never shows it as a new renewal
-      // this press made (the same decision as bug 58 in the drawer).
-      if (isRenew && answer.value.result === 'repeat') setMoreError(RENEWAL_WENT_THROUGH_TEXT);
+      // this press made (the same decision as bug 58 in the drawer). It is a status notice: a failed re-read above
+      // keeps its own error and Try again beside it.
+      if (isRenew && answer.value.result === 'repeat') setMoreNotice(RENEWAL_WENT_THROUGH_TEXT);
       // The last request just went: focus moves to the status line where the section stood (never the page top).
       if ((moreRowsRef.current?.length ?? 0) === 0 && moreUnreadableRef.current.length === 0) {
         setMoreCleared(true);
@@ -659,7 +664,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // Requests for more sit directly under the alerts, and only while at least one request is open (or its read
   // failed and needs an answer on screen).
   const hasMoreRequests = moreGone === false
-    && ((moreRows !== null && moreRows.length > 0) || moreUnreadable.length > 0 || moreError !== null);
+    && ((moreRows !== null && moreRows.length > 0) || moreUnreadable.length > 0 || moreError !== null
+      || moreNotice !== null);
   useEffect(() => {
     if (moreCleared && !hasMoreRequests) moreStatusRef.current?.focus();
   }, [moreCleared, hasMoreRequests]);
@@ -688,7 +694,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); void loadMore(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { setMoreNotice(null); void load(true); void loadErrors(); void loadMore(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -718,6 +724,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   unreadable={moreUnreadable}
                   busyEmail={moreBusyEmail}
                   error={moreError}
+                  notice={moreNotice}
                   onRenew={moreRenew}
                   onDecline={moreDecline}
                   onRetry={() => { setMoreError(null); void loadMore(); }}

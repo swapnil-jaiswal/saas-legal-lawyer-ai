@@ -23,6 +23,14 @@ export interface PeriodPlan {
   days: number;
 }
 
+/** Values a parent hands the changes form to open with, after a plan was refused and the allowance read again. */
+export interface PeriodCardReopen {
+  plan: PeriodPlan;
+  keep: boolean;
+  /** Changes for each hand-over, so a second hand-over opens the form again. */
+  token: number;
+}
+
 export interface PeriodCardProps {
   email: string;
   period: PeriodInfo | null;
@@ -34,6 +42,13 @@ export interface PeriodCardProps {
   /** null = plain Renew: the relay applies the stored own values, settings and defaults without an explicit plan.
    *  Returns false when the parent answered at once without sending anything (it did not go busy). */
   onRenew(plan: PeriodPlan | null, keep: boolean): boolean | void;
+  /** While the parent has a separate confirm up, the card's Renew actions are off and this says why. */
+  disabledReason?: string | null;
+  /** True while a plan the admin typed or chose is still held by the parent, so the form stays open after an answer
+   *  with no error instead of closing as if the renewal had succeeded. */
+  holdChangesOpen?: boolean;
+  /** Opens Renew with changes with these values once per token, and sends nothing by itself. */
+  reopen?: PeriodCardReopen | null;
 }
 
 const TITLE = 'Drafting allowance';
@@ -107,7 +122,7 @@ const endedReason = (ended: PeriodEnded, days: number): string => {
 };
 
 export const PeriodCard: FC<PeriodCardProps> = ({
-  email, period, plan, busy, error, onRenew,
+  email, period, plan, busy, error, onRenew, disabledReason = null, holdChangesOpen = false, reopen = null,
 }) => {
   const baseId = useId();
   const titleId = `${baseId}-title`;
@@ -119,6 +134,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const daysErrId = `${baseId}-days-err`;
   const hintId = `${baseId}-hint`;
   const allZeroId = `${baseId}-all-zero`;
+  const lockedId = `${baseId}-locked`;
 
   const [asking, setAsking] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
@@ -135,6 +151,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const cancelFocus = useRef(false);
   // Set when the answer to a renewal arrives, so focus returns once the buttons are enabled again.
   const returnFocus = useRef(false);
+  const reopenedToken = useRef<number | null>(null);
 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const renewRef = useRef<HTMLButtonElement>(null);
@@ -151,11 +168,26 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setSending((was) => (was ? false : was));
     if (!hadSent.current) return;
     hadSent.current = false;
-    // The renewal went through: the fields close. After a failure they stay, with what was typed.
-    if (error === null) setChangesOpen(false);
+    // The renewal went through: the fields close. After a failure they stay, with what was typed. While the parent
+    // still holds a chosen plan for a moved confirm, the form stays open with the values the admin chose.
+    if (error === null && !holdChangesOpen) setChangesOpen(false);
     // Focus cannot go to a button while it is still disabled: hand it to the effect below, which waits for `locked`.
     returnFocus.current = true;
-  }, [busy, error]);
+  }, [busy, error, holdChangesOpen]);
+
+  // A parent that kept a refused plan hands it back once: the form opens with those values and sends nothing.
+  useEffect(() => {
+    if (reopen === null) return;
+    if (reopenedToken.current === reopen.token) return;
+    reopenedToken.current = reopen.token;
+    setAsking(false);
+    setDollarsText(dollarsFieldText(reopen.plan.microUsd));
+    setDraftsText(countText(reopen.plan.drafts) === DASH ? '' : countText(reopen.plan.drafts));
+    setDaysText(countText(reopen.plan.days) === DASH ? '' : countText(reopen.plan.days));
+    setKeep(reopen.keep);
+    setAttempted(false);
+    setChangesOpen(true);
+  }, [reopen]);
 
   useEffect(() => {
     if (locked || !returnFocus.current) return;
@@ -276,7 +308,8 @@ export const PeriodCard: FC<PeriodCardProps> = ({
           ref={renewRef}
           type="button"
           className="admin-btn admin-btn--primary"
-          disabled={locked || asking}
+          disabled={locked || asking || disabledReason !== null}
+          aria-describedby={disabledReason !== null ? lockedId : undefined}
           onClick={openConfirm}
         >
           Renew
@@ -285,12 +318,16 @@ export const PeriodCard: FC<PeriodCardProps> = ({
           ref={changesRef}
           type="button"
           className="admin-btn"
-          disabled={locked || asking}
+          disabled={locked || asking || disabledReason !== null}
+          aria-describedby={disabledReason !== null ? lockedId : undefined}
           onClick={openChanges}
         >
           Renew with changes
         </button>
       </div>
+      {disabledReason !== null ? (
+        <p id={lockedId} className="period-card__hint">{disabledReason}</p>
+      ) : null}
 
       {asking ? (
         <div
@@ -401,7 +438,8 @@ export const PeriodCard: FC<PeriodCardProps> = ({
             <button
               type="button"
               className="admin-btn admin-btn--primary"
-              disabled={locked}
+              disabled={locked || disabledReason !== null}
+              aria-describedby={disabledReason !== null ? lockedId : undefined}
               onClick={submitChanges}
             >
               Renew with these values

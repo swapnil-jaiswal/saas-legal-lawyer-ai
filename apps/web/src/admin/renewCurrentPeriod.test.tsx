@@ -102,6 +102,7 @@ const renewWithPlan = async (drafts: string, keep: boolean): Promise<void> => {
 };
 
 const MOVE_TEXT = 'An earlier renewal had no answer, and the allowance shown is now number 2.';
+const REPEAT_MOVE_TEXT = 'The allowance shown is now number 2.';
 const CONFIRM_NAME = 'Renew the allowance shown (number 2)';
 
 beforeEach(() => {
@@ -123,7 +124,10 @@ describe('one press of Renew never renews twice', () => {
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
     expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'kept-1', seenN: 1 });
     expect(await screen.findByText(RENEWAL_WENT_THROUGH_TEXT)).toBeInTheDocument();
-    expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
+    // Decision (review rev-forms3 L4): a repeat proves the earlier renewal went through, so the moved prompt says
+    // the allowance shown is the new one and never says the earlier one had no answer.
+    expect(await screen.findByText(REPEAT_MOVE_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(MOVE_TEXT)).toBeNull();
     // No new renewal was sent: one call only, under the kept id.
     expect(renewPeriod).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
@@ -186,7 +190,8 @@ describe('one press of Renew never renews twice', () => {
     render(drawerOf(later, pending));
     await renewPlain();
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
+    expect(await screen.findByText(REPEAT_MOVE_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(MOVE_TEXT)).toBeNull();
     const confirm = await screen.findByRole('button', { name: CONFIRM_NAME });
     await userEvent.click(confirm);
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
