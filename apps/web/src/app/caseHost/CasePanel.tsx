@@ -50,7 +50,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   }
   const joining = !writing && (free(host) || record === 'missing');
   return (
-    <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px', padding: '0 12px' }}>
+    <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px', padding: 12 }}>
       <button type="button" className="btn-quiet" style={quiet} onClick={() => guard(() => { setGiving(false); onClose(); })}>
         {t('case_register.back_to_paper')}
       </button>
