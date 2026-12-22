@@ -182,7 +182,10 @@ export const useCaseRegister = (input: {
   caseId: string | null;
   drafts: readonly DraftRecord[];
   now(): IsoDateTime;
-}): CaseRegisterState => {
+}): CaseRegisterState & {
+  /** Reads the record of the case again, after a write that did not go through change. */
+  reload(): void;
+} => {
   const { deps, accountKey, email, caseId, drafts, now } = input;
   const lang = useUiLang();
   const langRef = useRef(lang);
@@ -528,6 +531,8 @@ export const useCaseRegister = (input: {
     }
   }, [deps, accountKey, caseId, errorText, track, startRun]);
 
+  const reload = useCallback((): void => { setRefreshSeq((value) => value + 1); }, []);
+
   const off = deps === undefined || accountKey === null;
   const session = sessionRef.current;
   const sessionMatches = !off && session !== null && session.alive && session.key === accountKey;
@@ -544,5 +549,6 @@ export const useCaseRegister = (input: {
     busy: sessionMatches && (counts[session.id] ?? 0) > 0,
     error: off ? null : error,
     change,
+    reload,
   };
 };

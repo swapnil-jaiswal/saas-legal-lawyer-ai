@@ -1,0 +1,79 @@
+// The case register beside an open draft: the button of the "Draft actions" menu and the panel it opens under the
+// draft's header. Every way out of the panel goes through the unsaved-words guard.
+import { useRef, useState } from 'react';
+import type { FC } from 'react';
+import { flagsOf } from '@arzi/core/caseFlags';
+import { offersFromPaper } from '@arzi/core/caseEntries';
+import { Icon } from '../../ui/Icon';
+import type { CaseHost, HostPaper } from './contract';
+import { GiveView } from './GiveView';
+import { JoinView } from './JoinView';
+import { PaperView } from './PaperView';
+import { RegisterView } from './RegisterView';
+
+const quiet = { minHeight: 44 } as const;
+
+/** True when the paper is in no live case: standing alone, taken out, or in a case that was deleted. */
+const free = (host: CaseHost): boolean => {
+  const { record } = host.state;
+  return host.caseId === null || (record !== null && record !== 'missing' && record.deleted);
+};
+
+export const CaseMenuButton: FC<{ host: CaseHost; onOpen(): void }> = ({ host, onOpen }) => (
+  <button type="button" className="btn-quiet" onClick={onOpen}>
+    {host.t(free(host) ? 'case_register.add_to_case' : 'case_register.open')}
+  </button>
+);
+
+export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; onOpen(): void; onClose(): void;
+  guard(action: () => void): void }> = ({ host, paper, open, onOpen, onClose, guard }) => {
+  const [giving, setGiving] = useState(false);
+  const register = useRef<HTMLDivElement | null>(null);
+  const { t } = host;
+  const { record, error } = host.state;
+  const live = record !== null && record !== 'missing' && !record.deleted ? record : null;
+
+  if (!open) {
+    // A change in the register is told on the draft itself, or it would be found only at the download.
+    const waiting = live !== null && !paper.filed
+      && flagsOf(paper.matter, live, false).some((flag) => flag.reason !== 'own_words' && !flag.decided);
+    if (!waiting) return null;
+    return (
+      <p role="status" style={{ margin: '0 0 12px' }}>
+        <button type="button" className="btn-quiet" style={quiet} onClick={onOpen}>
+          <Icon name="triangle-alert" size={16} /> {t('case_register.flags_heading')}
+        </button>
+      </p>
+    );
+  }
+  const joining = free(host) || record === 'missing';
+  return (
+    <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px' }}>
+      <button type="button" className="btn-quiet" style={quiet} onClick={() => guard(() => { setGiving(false); onClose(); })}>
+        {t('case_register.back_to_paper')}
+      </button>
+      {joining && !giving ? (
+        <>
+          {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
+          {error === null ? null : <p role="alert">{error}</p>}
+          {host.caseId === null || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
+          <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
+            onJoined={() => { setGiving(true); }} onClose={onClose} />
+        </>
+      ) : giving ? (
+        <GiveView host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />
+      ) : (
+        <>
+          {live === null || offersFromPaper(paper.matter).every((offer) => offer.link !== null) ? null : (
+            <button type="button" onClick={() => guard(() => { setGiving(true); })}>{t('case_register.add_to_register')}</button>
+          )}
+          <PaperView host={host} paper={paper} guard={guard}
+            onOpenRegister={() => { register.current?.scrollIntoView?.({ block: 'start' }); register.current?.focus(); }} />
+          <div ref={register} tabIndex={-1}>
+            <RegisterView host={host} paper={paper} guard={guard} onDeleted={onClose} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+};

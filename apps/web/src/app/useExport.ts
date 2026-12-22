@@ -8,6 +8,7 @@ import type { IsoDate, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { ExportWarning, ExportWarningCode } from '@arzi/core/document';
 import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import type { DownloadGate } from '@arzi/core/citations';
+import type { RegisterBlocks } from '@arzi/core/caseFlags';
 import type * as E from '@arzi/core/export';
 import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
@@ -53,6 +54,8 @@ export interface ExportOptions {
   citationGate: DownloadGate;
   /** The citations the advocate checked himself: the core export gate never blocks on one of these. */
   selfCheckedCitations?: readonly string[];
+  /** What the case register holds back. Absent: the switch is off or the paper is in no case. */
+  registerBlocks?: RegisterBlocks;
   importPending: boolean;
   /** True when a read has finished and its text waits for Keep or Discard, so nothing is being read any more. */
   importWaiting?: boolean;
@@ -132,6 +135,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   const importWaiting = o.importWaiting === true;
   // The citations the advocate checked himself, handed to the core gate with the rest of its input. Absent for a
   // caller that has no self-checks, and then every check reads exactly as it did before.
+  const { registerBlocks } = o;
   const selfCheckedCitations = useMemo(() => o.selfCheckedCitations ?? [], [o.selfCheckedCitations]);
   // The real steps are built once; an injected set keeps its own identity.
   const injected = o.steps;
@@ -248,9 +252,9 @@ export const useExport = (o: ExportOptions): ExportState => {
 
   const gate = useMemo(
     () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
-      documentId, selfCheckedCitations }),
+      documentId, selfCheckedCitations, registerBlocks }),
     [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId,
-      selfCheckedCitations],
+      selfCheckedCitations, registerBlocks],
   );
 
   const paperOptions = useMemo(() => (printed === null
@@ -298,7 +302,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     const details = matter.caseDetails ?? {};
     const input: Parameters<RunExport>[0] = {
       gateInput: { matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
-        documentId, selfCheckedCitations },
+        documentId, selfCheckedCitations, registerBlocks },
       build: {
         matter, document: documentId, template: printed, usedFallback, unconfirmed, paperSize: printedPaper, title, labels,
         values: {
