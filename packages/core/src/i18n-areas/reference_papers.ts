@@ -123,4 +123,9 @@ export const referencePapersWords: UiCatalogue = {
     en: '{name} was not added. The paper it was meant to replace was removed meanwhile.',
     hi: '{name} नहीं जोड़ी गई। जिस काग़ज़ की जगह इसे लगाना था, वह इस बीच हटा दिया गया था।',
   },
+  // translator: check
+  'reference_papers.typed_not_saved_off': {
+    en: 'Reference papers are switched off, so your typed words were not saved. They are still on this screen.',
+    hi: 'संदर्भ काग़ज़ात बंद हैं, इसलिए आपके टाइप किए शब्द सहेजे नहीं गए। वे अब भी इसी स्क्रीन पर हैं।',
+  },
 }
