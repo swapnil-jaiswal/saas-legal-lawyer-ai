@@ -114,6 +114,28 @@ describe('exporting a backup with a bad date in the store', () => {
     expect(fake.rows.get('d-bad')?.meta.dueDate).toBe('20266-01-05');
   });
 
+  it('exports an old draft with no dueDate or nextDate key, writing both as null with a note naming it', async () => {
+    const old = record({ id: 'd-old', title: 'Invented keyless draft', createdAt: NOW, updatedAt: NOW });
+    const meta = old.meta as unknown as Record<string, unknown>;
+    delete meta.dueDate;
+    delete meta.nextDate;
+    const fake = fakeStore([old]);
+    renderApp(fake.store);
+
+    await exportBackup();
+
+    expect(exportedBlob).not.toBeNull();
+    const file = JSON.parse(await exportedBlob!.text()) as BackupFileV1;
+    const payload = await decryptBackup(file, PASSWORD);
+    const saved = payload.drafts.find((d: DraftRecord) => d.meta.id === 'd-old');
+    expect(saved?.meta.dueDate).toBeNull();
+    expect(saved?.meta.nextDate).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(saved?.meta, 'dueDate')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(saved?.meta, 'nextDate')).toBe(true);
+    expect(screen.getByText(/was left out of the backup file/)).toHaveTextContent('Invented keyless draft');
+    expect(Object.prototype.hasOwnProperty.call(fake.rows.get('d-old')?.meta, 'dueDate')).toBe(false);
+  });
+
   it('says nothing about dates when every stored date is real', async () => {
     const good = record({ id: 'd-good', title: 'Invented good draft', dueDate: '2026-12-20', createdAt: NOW, updatedAt: NOW });
     renderApp(fakeStore([good]).store);
