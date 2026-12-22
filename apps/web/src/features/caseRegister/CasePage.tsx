@@ -66,6 +66,7 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
         ? <h2 className="case-page__name">{caseRecord.name.value}</h2>
         : null}
       {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
+      {record !== null && record !== 'missing' && record.deleted ? <p role="status">{t('case_register.deleted')}</p> : null}
       {state.lastSyncedAt !== null
         ? <p>{t('case_register.last_synced', { when: state.lastSyncedAt.slice(0, 10) })}</p>
         : null}

@@ -177,4 +177,9 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.device.this': { en: 'This device', hi: 'यह डिवाइस' },
   // translator: check
   'case_register.device.other': { en: 'Another device', hi: 'दूसरा डिवाइस' },
+  // translator: check
+  'case_register.deleted': {
+    en: 'This case was deleted. Its papers are still in your drafts and you can add them to another case.',
+    hi: 'यह मुकदमा मिटाया गया है। इसके मसौदे अब भी आपके मसौदों में हैं और आप इन्हें किसी दूसरे मुकदमे में जोड़ सकते हैं।',
+  },
 }

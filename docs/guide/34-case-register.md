@@ -41,7 +41,7 @@ Press "Take out of this case" on a paper. The paper keeps its own facts. Press "
 
 ## Deleting a case
 
-Press "Delete this case". The screen names what goes: the register and the links to it. The papers stay. After you confirm, the register is removed on every device.
+Press "Delete this case". The screen names what goes: the register and the links to it. The papers stay. After you confirm, the register is removed on every device. The case page then says the case was deleted, and each paper can be added to another case.
 
 ## Two devices
 
