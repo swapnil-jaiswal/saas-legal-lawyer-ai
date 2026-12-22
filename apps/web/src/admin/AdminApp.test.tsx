@@ -44,7 +44,7 @@ describe('AdminApp', () => {
   it('loads the overview and shows the bar, meters and pause switches', async () => {
     render(<AdminApp client={client()} now={() => NOW} onSignOut={vi.fn()} />);
     expect(await screen.findByText('Arzi Admin')).toBeInTheDocument();
-    expect(screen.getByText(/refreshed 3:45 pm/)).toBeInTheDocument();
+    expect(screen.getByText('refreshed 19 Dec 2026, 3:45 pm IST')).toBeInTheDocument();
     expect(screen.getByText('$3.00 of $20.00 this month')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /pause drafting/i })).toBeInTheDocument();
   });

@@ -12,6 +12,7 @@ import { RESET_COUNTERS } from '@arzi/core/limits';
 import type { PeriodHistoryResponse, PlanChange, ResetCounter as ResetCounterKind } from '@arzi/core/limits';
 import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
+import { useT } from '../i18n/language';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
@@ -261,6 +262,8 @@ export interface AdvocateDrawerProps {
   onChanged(): void;
   /** A new idempotency id; crypto.randomUUID by default. */
   newId?: () => string;
+  /** The clock for the time kept figures were read; Date.now by default. */
+  now?: () => number;
   /** Where ids of changes whose answer was lost are kept; AdminApp's memory by default (a local store alone). */
   pending?: PendingStore;
 }
@@ -285,25 +288,33 @@ const okayAmount = (text: string): number => {
 export type AdvocateDrawerAllProps = AdvocateDrawerProps & AdvocateDrawerLaterProps;
 
 export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
-  row, client, onClose, onChanged, newId = newIdempotencyId, pending: givenPending, laterClient,
+  row, client, onClose, onChanged, newId = newIdempotencyId, now = Date.now, pending: givenPending, laterClient,
 }) => {
   const email = row?.email ?? '';
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  const t = useT();
   const pending = usePendingStore(givenPending);
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const drawerOpen = row !== null;
 
   // LATER items (15) refusals and (3) override: read when the drawer opens for an advocate, again after a save.
-  const [later, setLater] = useState<{ email: string; view: AdminRefusalsResponse } | null>(null);
+  const [later, setLater] = useState<{ email: string; view: AdminRefusalsResponse; readAtMs: number } | null>(null);
   const [laterError, setLaterError] = useState<{ email: string; text: string } | null>(null);
+  // The last refusals read for this advocate failed: the override form is built from older figures, so it is locked.
+  const [laterStale, setLaterStale] = useState<{ email: string } | null>(null);
   const laterSeq = useRef(0);
   // PLAN3 A9: this advocate's own spending line (period days, the counting window, money outside a period), read
   // when the drawer opens. A failed read stays in this block and never closes the drawer or the page. A relay
   // without the spend path answers 404: the block is simply not shown, with no alert.
   const [spend, setSpend] = useState<{
     email: string; entry: AdvocatePeriod | null; defaults: CapsValues | null; largestCall: number | null;
+    readAtMs: number;
   } | null>(null);
   const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
+  // The last spend read for this advocate failed: the caps form and the allowance card rest on older figures.
+  const [spendStale, setSpendStale] = useState<{ email: string } | null>(null);
   const [spendUnavailable, setSpendUnavailable] = useState(false);
   const [spendLoading, setSpendLoading] = useState(false);
   const spendSeq = useRef(0);
@@ -409,13 +420,15 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     const answer = await laterClient.refusals({ email: target });
     if (seq !== laterSeq.current || target !== shownEmail.current) return;
     if (answer.ok) {
-      setLater({ email: target, view: answer.value });
+      setLater({ email: target, view: answer.value, readAtMs: nowRef.current() });
+      setLaterStale(null);
       return;
     }
     if (answer.kind === 'gone') {
       setLaterError({ email: target, text: 'This page is not available.' });
       return;
     }
+    setLaterStale({ email: target });
     setLaterError({
       email: target,
       text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
@@ -427,6 +440,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       laterSeq.current += 1;
       setLater(null);
       setLaterError(null);
+      setLaterStale(null);
       return;
     }
     setLaterError(null);
@@ -450,8 +464,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (answer.ok) {
       setSpend({
         email: target, entry: advocatePeriodOf(answer.value, target), defaults: capsDefaultsOf(answer.value),
-        largestCall: largestCallOf(answer.value),
+        largestCall: largestCallOf(answer.value), readAtMs: nowRef.current(),
       });
+      setSpendStale(null);
       return true;
     }
     if (answer.kind === 'gone') {
@@ -459,6 +474,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       setSpendUnavailable(true);
       return false;
     }
+    setSpendStale({ email: target });
     setSpendError({
       email: target,
       text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
@@ -471,6 +487,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       spendSeq.current += 1;
       setSpend(null);
       setSpendError(null);
+      setSpendStale(null);
       setSpendUnavailable(false);
       setSpendLoading(false);
       return;
@@ -1083,6 +1100,8 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     days: cardBase?.days ?? PERIOD_DEFAULTS.days,
   };
   const spendReady = spend !== null && spend.email === email;
+  const spendIsStale = spendStale !== null && spendStale.email === email;
+  const laterIsStale = laterStale !== null && laterStale.email === email;
   const retryHistory = (): void => { if (email !== '') void loadHistory(email); };
   const hint = amountHint(kind);
   const refusedAfter = previewCurrent === null ? null : previewCurrent.refusedByAfter;
@@ -1138,6 +1157,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                 </button>
               </div>
             ) : null}
+            {spendIsStale && spendReady ? (
+              <p className="admin-quiet">
+                {t('admin.figures.not_refreshed', { time: formatIst(spend.readAtMs) })}
+              </p>
+            ) : null}
             {spend !== null && spend.email === email ? (
               spend.entry !== null && (spend.entry.period !== null || spend.entry.outsideMicroUsd > 0) ? (
                 <div className="admin-drawer__spend-lines">
@@ -1176,6 +1200,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               plan={cardPlan}
               autoRenew={spendEntry?.period?.plan.autoRenew ?? false}
               busy={renewBusy}
+              stale={spendIsStale}
               error={renewError}
               onRenew={renewCard}
             />
@@ -1196,6 +1221,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               own={capsOwn}
               largestCallMicroUsd={largestCall}
               busy={capsBusy}
+              stale={spendIsStale}
               error={capsFailure !== null && !capsFailure.retry ? capsFailure.text : null}
               onSave={saveCaps}
               onBackToDefault={backCaps}
@@ -1345,6 +1371,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                 </button>
               </div>
             ) : null}
+            {laterIsStale && later !== null && later.email === email ? (
+              <p className="admin-quiet">
+                {t('admin.figures.not_refreshed', { time: formatIst(later.readAtMs) })}
+              </p>
+            ) : null}
             {later !== null && later.email === email ? (
               <>
                 <RefusalHistory days={later.view.days} />
@@ -1359,6 +1390,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                     email={email}
                     current={later.view.override}
                     base={later.view.base}
+                    stale={laterIsStale}
                     onSave={(req) => laterClient.setOverride(req)}
                     onSaved={reloadLater}
                     newId={newId}

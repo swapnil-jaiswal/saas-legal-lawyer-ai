@@ -9,7 +9,7 @@ import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminL
 import type { AdminSpendResponse, PeriodView } from '@arzi/core/period';
 import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
-import { translate } from '@arzi/core/i18n';
+import { useT } from '../i18n/language';
 import { AdminReloadContext } from './AddAdvocate';
 import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
@@ -65,8 +65,6 @@ const codeMessage = (code: string, status: number): string => {
   if (status >= 500) return 'The change did not go through. Try again.';
   return 'The change did not go through.';
 };
-
-const timeIst = (atMs: number): string => formatIst(atMs).split(', ')[1] ?? '';
 
 /** The period line of each advocate that already has one: its place in the history (its number) and, only when
  *  the relay's answer carries them, how many periods came before and who renewed it. Older answers carry neither
@@ -143,6 +141,11 @@ const GONE_ACT_TEXT = 'This page is not available. Nothing was changed.';
 const FIGURES_FIRST_TEXT = 'The spending figures must be read first. Refresh and try again.';
 
 export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
+  const t = useT();
+  // The clock is read through a ref, so a parent that passes a new inline clock on every render does not make the
+  // requests list read again (loadMore is the same function for the life of the page).
+  const nowRef = useRef(now);
+  nowRef.current = now;
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [errorDays, setErrorDays] = useState<ErrorDay[] | null>(null);
   // The stored announcement the errors read carries (text and end instant), so a reload opens the editor with it.
@@ -168,6 +171,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // Refresh while it is open) and kept while the section is closed. A failed read stays inside the section.
   const [spendOpen, setSpendOpen] = useState(false);
   const [spend, setSpend] = useState<AdminSpendResponse | null>(null);
+  // The instant the kept Spending figures were read, kept on the client when the read succeeded.
+  const [spendAtMs, setSpendAtMs] = useState<number | null>(null);
   const [spendLoading, setSpendLoading] = useState(false);
   const [spendError, setSpendError] = useState<string | null>(null);
   const spendSeq = useRef(0);
@@ -255,6 +260,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     setSpendLoading(false);
     if (answer.ok) {
       setSpend(answer.value);
+      setSpendAtMs(nowRef.current());
       return;
     }
     // A failed Spending read never closes the page and never hides the rest: the failure shows in this section
@@ -279,10 +285,12 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // The emails whose stored request the relay could not read: one line each with Not now.
   const [moreUnreadable, setMoreUnreadable] = useState<string[]>([]);
   const [moreError, setMoreError] = useState<string | null>(null);
-  // The clock is read through a ref, so a parent that passes a new inline clock on every render does not make the
-  // requests list read again (loadMore is the same function for the life of the page).
-  const nowRef = useRef(now);
-  nowRef.current = now;
+  // True after a failed requests-list read while older rows are kept: Renew is off until a read succeeds.
+  const [moreStale, setMoreStale] = useState(false);
+  const moreStaleRef = useRef(false);
+  moreStaleRef.current = moreStale;
+  // The instant the kept requests list was read (rows and figures), kept on the client when the read succeeded.
+  const [moreReadAtMs, setMoreReadAtMs] = useState<number | null>(null);
   // The number n of the allowance the list showed for each advocate (0 when none): sent as seenN so one renewal
   // never happens twice even when the page sends two different ids.
   const moreSeenNRef = useRef(new Map<string, number>());
@@ -315,9 +323,16 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       }
       setMoreError(reqAnswer.kind === 'refused' ? codeMessage(reqAnswer.code, reqAnswer.status)
         : 'Could not reach the relay. Try again.');
+      if (moreRowsRef.current !== null) {
+        moreStaleRef.current = true;
+        setMoreStale(true);
+      }
       return false;
     }
     setMoreError(null);
+    moreStaleRef.current = false;
+    setMoreStale(false);
+    setMoreReadAtMs(nowRef.current());
     setMoreGone(false);
     const unreadableNow = unreadableEmailsOf(reqAnswer.value);
     moreUnreadableRef.current = unreadableNow;
@@ -351,6 +366,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   // open and the reason shows in its error prop. One id per request and act, kept only while the answer is unknown.
   const moreAct = useCallback(async (action: 'renew' | 'decline', email: string): Promise<void> => {
     const isRenew = action === 'renew';
+    if (isRenew && moreStaleRef.current) {
+      const msg = t('admin.stale_figures.reason');
+      setMoreError(msg);
+      throw new Error(msg);
+    }
     const renew = laterClient?.renewPeriod;
     const close = laterClient?.closeRequest;
     if (isRenew ? renew === undefined : close === undefined) throw new Error(MORE_UNAVAILABLE);
@@ -446,7 +466,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         : 'Could not reach the relay. Try again.';
     setMoreError(msg);
     throw new Error(msg);
-  }, [laterClient, load, loadMore, pending]);
+  }, [laterClient, load, loadMore, pending, t]);
 
   const moreRenew = useCallback((email: string): Promise<void> => moreAct('renew', email), [moreAct]);
   const moreDecline = useCallback((email: string): Promise<void> => moreAct('decline', email), [moreAct]);
@@ -684,7 +704,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       <header className="admin-bar">
         <h1 className="admin-bar__title">Arzi Admin</h1>
         <span className="admin-bar__refreshed" aria-live="polite">
-          {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
+          {overview !== null ? `refreshed ${formatIst(overview.refreshedAtMs)} IST` : `refreshed ${formatIst(now())} IST`}
         </span>
         <div className="admin-bar__actions">
           <button type="button" className="admin-btn" onClick={() => { void load(true); void loadErrors(); void loadMore(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
@@ -702,7 +722,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
             <p className="admin-failure__text">{loadError}</p>
             {overview !== null ? (
               <p className="admin-failure__text">
-                {translate('en', 'admin.refresh.failed_figures_time', { time: timeIst(overview.refreshedAtMs) })}
+                {t('admin.refresh.failed_figures_time', { time: formatIst(overview.refreshedAtMs) })}
               </p>
             ) : null}
             <button type="button" className="admin-btn" onClick={() => { void load(); }}>Try again</button>
@@ -722,10 +742,16 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   unreadable={moreUnreadable}
                   busyEmail={moreBusyEmail}
                   error={moreError}
+                  stale={moreStale}
                   onRenew={moreRenew}
                   onDecline={moreDecline}
                   onRetry={() => { setMoreError(null); void loadMore(); }}
                 />
+                {moreStale && moreReadAtMs !== null ? (
+                  <p className="admin-quiet">
+                    {t('admin.figures.not_refreshed', { time: `${formatIst(moreReadAtMs)} IST` })}
+                  </p>
+                ) : null}
               </section>
             ) : null}
             {laterClient?.moreRequests !== undefined && !hasMoreRequests && moreCleared ? (
@@ -781,6 +807,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                         <p className="admin-failure__text">{spendError}</p>
                         <button type="button" className="admin-btn" onClick={() => { void loadSpend(); }}>Try again</button>
                       </div>
+                    ) : null}
+                    {spendError !== null && spend !== null && spendAtMs !== null ? (
+                      <p className="admin-quiet">
+                        {t('admin.figures.not_refreshed', { time: `${formatIst(spendAtMs)} IST` })}
+                      </p>
                     ) : null}
                     {spendLoading && spend === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
                     {spend !== null && unreadableText(spend) !== null ? (

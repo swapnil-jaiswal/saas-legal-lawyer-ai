@@ -91,6 +91,9 @@ export interface OverrideFormProps {
   /** Called after an applied or repeat answer. */
   onSaved(): void;
   newId?(): string;
+  /** True while the figures this form was built from failed to refresh: Save and Clear all are off and the reason is
+   *  shown. What was typed is kept. */
+  stale?: boolean;
 }
 /** (12) On the admin page: one text field (maxLength ANNOUNCEMENT_MAX_CHARS), an optional date field "Show until"
  *  (type date, an IST calendar day; empty = shown until removed), Set and Clear. The text is checked with

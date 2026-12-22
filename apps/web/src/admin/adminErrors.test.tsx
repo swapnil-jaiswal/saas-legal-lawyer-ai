@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { translate } from '@arzi/core/i18n';
 import type { AdminOverviewResponse, AdvocateRow } from '@arzi/core/apiAdmin';
 import type { AdminErrorsResponse, AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
@@ -94,9 +95,20 @@ const makeLater = (o: LaterOptions = {}): AdminLaterClient => ({
   ...(o.moreRequests === undefined ? {} : { moreRequests: vi.fn(o.moreRequests) as never }),
 });
 
+const OTHER = 'second.advocate' + '@' + 'example.com';
+
+const spendWithDrafts = (draftsPerDay: number, email = EMAIL): AdminSpendResponse => {
+  const base = spendOf();
+  const entry = entryOf(email);
+  return {
+    ...base,
+    periods: [{ ...entry, period: entry.period === null ? null : { ...entry.period, plan: { ...PLAN, draftsPerDay } } }],
+  };
+};
+
 const draw = (later: AdminLaterClient, client: AdminClient = makeClient()) =>
   render(
-    <AdvocateDrawer row={ROW} client={client} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} />,
+    <AdvocateDrawer row={ROW} client={client} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} now={NOW_FN} />,
   );
 
 describe('item 51: a failed Refresh keeps the old figures and says what failed, with their IST time', () => {
@@ -200,5 +212,177 @@ describe('item 60: a stale requests error clears after a successful Refresh', ()
     await waitFor(() => expect(later.moreRequests).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(screen.queryByText('The change did not go through. Try again.')).toBeNull());
     expect(screen.getByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+  });
+});
+
+describe('review errors M1: the time line carries the date in IST', () => {
+  it('shows the date of the kept figures across a date change in the alert and the header', async () => {
+    const readAt = Date.UTC(2026, 11, 18, 10, 15); // 18 Dec 2026, 3:45 pm IST
+    const dayLater = Date.UTC(2026, 11, 19, 10, 15); // 19 Dec 2026, 3:45 pm IST
+    const overnight: AdminOverviewResponse = { ...OVERVIEW, refreshedAtMs: readAt };
+    const overview = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: overnight })
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const });
+    render(<AdminApp client={makeClient({ overview })} now={() => dayLater} onSignOut={vi.fn()} />);
+    await screen.findByText('$3.00 of $20.00 this month');
+    expect(screen.getByText('refreshed 18 Dec 2026, 3:45 pm IST')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Showing the figures from 18 Dec 2026, 3:45 pm IST.');
+    expect(screen.getByText('refreshed 18 Dec 2026, 3:45 pm IST')).toBeInTheDocument();
+  });
+});
+
+describe('review errors H: a failed re-read locks Save and Renew until a read succeeds', () => {
+  it('keeps the typed caps value, disables Save and Renew after a failed re-read, then enables them and shows the new figure', async () => {
+    let spendCalls = 0;
+    const spend = (): Promise<AdminCall<AdminSpendResponse>> => {
+      spendCalls += 1;
+      if (spendCalls === 1) return ok(spendWithDrafts(10));
+      if (spendCalls === 2) return Promise.resolve({ ok: false as const, kind: 'network' as const });
+      return ok(spendWithDrafts(9));
+    };
+    const later = makeLater({
+      spend,
+      renewPeriod: () => Promise.resolve({ ok: false, kind: 'refused', status: 409, code: 'bad_request' }),
+    });
+    draw(later);
+    const form = await (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    const drafts = within(form).getByLabelText('Drafts in one day (India time)');
+    await userEvent.clear(drafts);
+    await userEvent.type(drafts, '7');
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    expect(await within(form).findByText('The latest figures could not be read. Save and Renew are off until they are read again.'))
+      .toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(card).getByRole('button', { name: 'Renew' })).toBeDisabled();
+    expect(within(form).getByLabelText('Drafts in one day (India time)')).toHaveValue('7');
+    expect(later.setAdvocatePlan).not.toHaveBeenCalled();
+    const spending = screen.getByRole('region', { name: 'Spending' });
+    expect(await within(spending).findByText('Not refreshed. Showing the figures from 19-12-2026 15:45 IST.'))
+      .toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByText('Could not reach the relay. Try again.').closest('.admin-failure') as HTMLElement)
+      .getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(within(form).getByLabelText('Drafts in one day (India time)')).toHaveValue('7');
+    expect(within(form).getByText('Now: 9.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Renew' })).toBeEnabled();
+  });
+
+  it('keeps the typed override value across a failed refusals re-read, then enables Save and shows the new figure', async () => {
+    const withBase: AdminRefusalsResponse = { ...REFUSALS, base: { draftsPerMonth: 10 } };
+    let refusalCalls = 0;
+    let releaseSecond: (value: AdminCall<AdminRefusalsResponse>) => void = () => undefined;
+    const refusals = (): Promise<AdminCall<AdminRefusalsResponse>> => {
+      refusalCalls += 1;
+      if (refusalCalls === 1) return ok(withBase);
+      if (refusalCalls === 2) return new Promise((done) => { releaseSecond = done; });
+      return ok({ ...withBase, override: { draftsPerMonth: 9 } });
+    };
+    const setOverride = (): Promise<AdminCall<unknown>> =>
+      Promise.resolve({ ok: true, value: { result: 'applied', before: {}, after: { draftsPerMonth: 25 } } });
+    const later = makeLater({ refusals, setOverride });
+    draw(later);
+    fireEvent.change(await screen.findByLabelText('Drafts a month'), { target: { value: '25' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm override' }))
+      .getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(later.setOverride).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '30' } });
+    releaseSecond({ ok: false, kind: 'network' });
+    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Drafts a month')).toHaveValue('30');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(later.setOverride).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(within(screen.getByText('Could not reach the relay. Try again.').closest('.admin-failure') as HTMLElement)
+      .getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.getByLabelText('Drafts a month')).toHaveValue('30');
+    expect(screen.getByText('Now: 9.')).toBeInTheDocument();
+  });
+
+  it('a failed re-read for one advocate leaves another advocate\'s forms enabled', async () => {
+    let spendCalls = 0;
+    const spend = (): Promise<AdminCall<AdminSpendResponse>> => {
+      spendCalls += 1;
+      if (spendCalls === 1) return ok(spendWithDrafts(10));
+      if (spendCalls === 2) return Promise.resolve({ ok: false as const, kind: 'network' as const });
+      return ok(spendWithDrafts(10, OTHER));
+    };
+    const later = makeLater({
+      spend,
+      renewPeriod: () => Promise.resolve({ ok: false, kind: 'refused', status: 409, code: 'bad_request' }),
+    });
+    const view = render(
+      <AdvocateDrawer row={ROW} client={makeClient()} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} now={NOW_FN} />,
+    );
+    const card = await screen.findByRole('heading', { name: 'Drafting allowance' });
+    await userEvent.click(within(card.closest('section') as HTMLElement).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    expect((await screen.findAllByText('The latest figures could not be read. Save and Renew are off until they are read again.'))
+      .length).toBeGreaterThan(0);
+    view.rerender(
+      <AdvocateDrawer row={{ ...ROW, email: OTHER }} client={makeClient()} onClose={vi.fn()} onChanged={vi.fn()} laterClient={later} now={NOW_FN} />,
+    );
+    const form = await (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
+    const drafts = await within(form).findByLabelText('Drafts in one day (India time)');
+    await waitFor(() => expect(drafts).toHaveValue('10'));
+    await userEvent.clear(drafts);
+    await userEvent.type(drafts, '30');
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(within(form).queryByText(/The latest figures could not be read/)).toBeNull();
+  });
+
+  it('shows the lock reason in English and Hindi through the catalogue', () => {
+    const en = translate('en', 'admin.stale_figures.reason');
+    const hi = translate('hi', 'admin.stale_figures.reason');
+    expect(en).toBe('The latest figures could not be read. Save and Renew are off until they are read again.');
+    expect(hi).not.toBe(en);
+    expect(hi.length).toBeGreaterThan(0);
+  });
+});
+
+describe('review errors M2: retained figures elsewhere say they are not refreshed', () => {
+  it('marks the kept Spending table as not refreshed after a failed spend re-read', async () => {
+    let spendCalls = 0;
+    const spend = (): Promise<AdminCall<AdminSpendResponse>> => {
+      spendCalls += 1;
+      return spendCalls === 1 ? ok(spendWithDrafts(10)) : Promise.resolve({ ok: false as const, kind: 'network' as const });
+    };
+    const later = makeLater({ spend });
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect((await screen.findAllByText('advocate@example.com')).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    const spending = screen.getByRole('region', { name: 'Spending' });
+    expect(await within(spending).findByText('Not refreshed. Showing the figures from 19 Dec 2026, 3:45 pm IST.'))
+      .toBeInTheDocument();
+  });
+
+  it('marks the kept requests list as not refreshed and turns Renew off after a failed read', async () => {
+    const row = { email: EMAIL, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' };
+    const rows = [row];
+    let call = 0;
+    const moreRequests = (): Promise<AdminCall<{ rows: typeof rows }>> => {
+      call += 1;
+      if (call === 2) return Promise.resolve({ ok: false as const, kind: 'refused', status: 500, code: 'internal' });
+      return ok({ rows });
+    };
+    const later = makeLater({ moreRequests, spend: () => ok(spendWithDrafts(10)) });
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    expect(await screen.findByText('The change did not go through. Try again.')).toBeInTheDocument();
+    const requests = screen.getByRole('region', { name: 'Requests for more' });
+    expect(await within(requests).findByText('Not refreshed. Showing the figures from 19 Dec 2026, 3:45 pm IST.'))
+      .toBeInTheDocument();
+    expect(within(requests).getByRole('button', { name: `Renew for ${EMAIL}` })).toBeDisabled();
   });
 });

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FC } from 'react';
 import { formatIst } from './adminAct';
 import './MoreRequests.css';
 import { focusIsFree } from './focusIsFree';
+import { useT } from '../i18n/language';
 
 export interface MoreRequestRow {
   email: string;
@@ -29,6 +30,8 @@ export interface MoreRequestsProps {
   busyEmail: string | null;
   /** The parent's failed answer for the last action, or null. */
   error: string | null;
+  /** True while the figures this list was built from failed to refresh: Renew is off and the reason is shown. */
+  stale?: boolean;
   onRenew(email: string): void | Promise<void>;
   onDecline(email: string): void | Promise<void>;
   /** Reads the list again after a failed read, shown beside the rows. */
@@ -50,8 +53,9 @@ const UNREADABLE_LINE = (email: string): string => `The request of ${email} coul
 const NO_UNREADABLE: readonly string[] = [];
 
 export const MoreRequests: FC<MoreRequestsProps> = ({
-  rows, unreadable = NO_UNREADABLE, busyEmail, error, onRenew, onDecline, onRetry,
+  rows, unreadable = NO_UNREADABLE, busyEmail, error, stale = false, onRenew, onDecline, onRetry,
 }) => {
+  const t = useT();
   const [asking, setAsking] = useState<Asking | null>(null);
   // The rows whose answer is on its way: each row is locked for itself, never the others.
   const [sending, setSending] = useState<readonly string[]>([]);
@@ -115,6 +119,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
   };
 
   const open = (email: string, action: Action): void => {
+    if (action === 'renew' && stale) return;
     const active = document.activeElement;
     returnRef.current = active instanceof HTMLElement ? active : null;
     const rowIndex = rows.findIndex((row) => row.email === email);
@@ -167,7 +172,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
           ref={confirmRef}
           type="button"
           className="admin-btn admin-btn--primary"
-          disabled={busy}
+          disabled={busy || (ask.action === 'renew' && stale)}
           onClick={() => { void send(email, ask.action); }}
         >
           {ask.action === 'renew' ? 'Yes, renew' : 'Yes, not now'}
@@ -190,6 +195,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
           ) : null}
         </div>
       ) : null}
+      {stale ? <p className="admin-failure__text" role="status">{t('admin.stale_figures.reason')}</p> : null}
       <ul className="admin-more-requests__list">
         {rows.map((row) => {
           const busy = sending.includes(row.email)
@@ -214,7 +220,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
                   type="button"
                   className="admin-btn admin-btn--primary"
                   aria-label={`Renew for ${row.email}`}
-                  disabled={busy}
+                  disabled={busy || stale}
                   onClick={() => { open(row.email, 'renew'); }}
                 >
                   Renew

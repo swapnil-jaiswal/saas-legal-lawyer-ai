@@ -40,6 +40,9 @@ export interface CapsFormProps {
   largestCallMicroUsd?: number | null;
   busy: boolean;
   error: string | null;
+  /** True while the figures this form was built from failed to refresh: Save and Back to the default are off, and
+   *  the reason is shown. What was typed is kept. */
+  stale?: boolean;
   /** Returns false when the parent answered at once without sending anything (it did not go busy). */
   onSave(changed: Partial<CapsValues>): boolean | void;
   onBackToDefault(keys: CapsKey[]): boolean | void;
@@ -148,7 +151,7 @@ interface Change {
 }
 
 export const CapsForm: FC<CapsFormProps> = ({
-  who, values, defaults, own, largestCallMicroUsd, busy, error, onSave, onBackToDefault,
+  who, values, defaults, own, largestCallMicroUsd, busy, error, stale = false, onSave, onBackToDefault,
 }) => {
   const formId = useId();
   const t = useT();
@@ -265,7 +268,7 @@ export const CapsForm: FC<CapsFormProps> = ({
   const largestCall = typeof largestCallMicroUsd === 'number' && Number.isFinite(largestCallMicroUsd)
     && largestCallMicroUsd > 0 ? largestCallMicroUsd : null;
 
-  const canSave = !busy && allValid && changes.length > 0;
+  const canSave = !busy && !stale && allValid && changes.length > 0;
 
   // Focus follows the question: into the confirm button when it opens, and back to Save (or the next enabled
   // button, then the heading) once it closes and the busy save has settled.
@@ -298,7 +301,7 @@ export const CapsForm: FC<CapsFormProps> = ({
   };
 
   const confirmSave = (): void => {
-    if (sendingRef.current || busyRef.current || asking === null) return;
+    if (sendingRef.current || busyRef.current || stale || asking === null) return;
     sendingRef.current = true;
     savedRef.current = true;
     const toSend = changed;
@@ -324,7 +327,8 @@ export const CapsForm: FC<CapsFormProps> = ({
     const dirty = key === 'autoRenew'
       ? renew !== effValues.autoRenew
       : texts[key] !== shownTexts[key];
-    // What the admin typed is not stored yet: say that in place of where the shown value comes from.
+    // What the admin typed is not stored yet: say that in place of where the shown value comes from. Next to the
+    // typed value, say what is stored now, so after a fresh read the admin sees what changed.
     const sourceLine = dirty
       ? 'Not saved yet.'
       : isOwn ? `Set for this advocate. The default is ${defaultText}.` : 'This is the default.';
@@ -335,7 +339,7 @@ export const CapsForm: FC<CapsFormProps> = ({
           <button
             type="button"
             className="admin-btn caps-default-btn"
-            disabled={busy}
+            disabled={busy || stale}
             onClick={() => {
               if (busyRef.current) return;
               if (defaults !== null) {
@@ -367,6 +371,9 @@ export const CapsForm: FC<CapsFormProps> = ({
           <p className="admin-failure__text">{error}</p>
         </div>
       ) : null}
+      {stale ? (
+        <p className="admin-failure__text" role="status">{t('admin.stale_figures.reason')}</p>
+      ) : null}
       <div className="caps-fields">
         {FIELDS.map((field) => {
           const inputId = `${formId}-${field.name}`;
@@ -390,6 +397,9 @@ export const CapsForm: FC<CapsFormProps> = ({
                   <span>{field.label}</span>
                 </label>
                 {sourceBlock(field.name)}
+                {renew !== effValues.autoRenew ? (
+                  <p className="caps-now">{`Now: ${valueText(field.name, effValues.autoRenew)}.`}</p>
+                ) : null}
               </div>
             );
           }
@@ -426,6 +436,9 @@ export const CapsForm: FC<CapsFormProps> = ({
               ) : null}
               {typed[textKey] === 0 ? <p className="caps-nolimit">{NO_LIMIT}</p> : null}
               {sourceBlock(field.name)}
+              {texts[textKey] !== shownTexts[textKey] ? (
+                <p className="caps-now">{`Now: ${valueText(field.name, effValues[field.name])}.`}</p>
+              ) : null}
               {belowLargestCall ? <p className="caps-warn" role="status">{WARN_BELOW_LARGEST_CALL}</p> : null}
             </div>
           );
@@ -472,7 +485,7 @@ export const CapsForm: FC<CapsFormProps> = ({
               ref={confirmRef}
               type="button"
               className="admin-btn admin-btn--primary"
-              disabled={busy}
+              disabled={busy || stale}
               onClick={confirmSave}
             >
               Yes, save these changes

@@ -27,6 +27,15 @@ export const adminWords: UiCatalogue = {
     en: 'Showing the figures from {time} IST.',
     hi: '{time} IST के आंकड़े दिखाए जा रहे हैं।',
   },
+  // The lock reason and the not-refreshed line: the Hindi waits for a check by a native speaker.
+  'admin.stale_figures.reason': {
+    en: 'The latest figures could not be read. Save and Renew are off until they are read again.',
+    hi: 'नवीनतम आंकड़े नहीं पढ़े जा सके। दोबारा पढ़े जाने तक सेव और नवीनीकरण बंद हैं।',
+  },
+  'admin.figures.not_refreshed': {
+    en: 'Not refreshed. Showing the figures from {time}.',
+    hi: 'ताज़ा नहीं किया गया। {time} के आंकड़े दिखाए जा रहे हैं।',
+  },
   'admin.caps.largest_call_unknown': {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
     hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',
