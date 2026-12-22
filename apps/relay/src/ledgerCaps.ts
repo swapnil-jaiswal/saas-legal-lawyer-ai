@@ -286,13 +286,14 @@ export function capsOnClaim(values: ReadonlyMap<string, unknown>, account: Accou
 /**
  * Read-only: every cap that would stop a NEW draft now, from the same capCheck and the same state capsOnClaim builds
  * (period caps given, a fresh paper, the stored throttle). matterId '' is never a real matter id, so the draft-count
- * caps judge it as a new draft. maxMicroUsd is the reserve a real draft claim sends (routes/model.ts: estimateMaxCost,
- * bounded above by the relay's largest call, largestCall.ts), so a dollar cap counts as reached exactly when the
- * claim would be refused (used + reserve > limit); the caller never passes a made-up call size.
+ * caps judge it as a new draft. smallestDraftReserveMicroUsd is the smallest reserve a real draft claim sends
+ * (routes/model.ts: estimateMaxCost over the measured request and the task's output limit, least configured use,
+ * largestCall.ts), so a dollar cap counts as reached when even the smallest draft is refused (used + reserve >
+ * limit); a larger document may be refused with room left. The caller never passes a made-up call size.
  * Rule off: no stops. Damaged keys throw, as a claim does under the rule on.
  */
 export function nextDraftStops(values: ReadonlyMap<string, unknown>, account: AccountId, plan: PeriodPlan,
-  rule: 'off' | 'on', period: CapsPeriodState | null, maxMicroUsd: number, nowMs: number,
+  rule: 'off' | 'on', period: CapsPeriodState | null, smallestDraftReserveMicroUsd: number, nowMs: number,
 ): LimitStop[] {
   if (rule !== 'on') return []
   const throttle = readThrottle(values, account)
@@ -306,7 +307,7 @@ export function nextDraftStops(values: ReadonlyMap<string, unknown>, account: Ac
     slots: throttle === null ? [] : throttle.slots.map((s) => ({ ...s })),
     day,
   }
-  return capCheck(state, { maxMicroUsd, matterId: '' }, plan, nowMs).stops
+  return capCheck(state, { maxMicroUsd: smallestDraftReserveMicroUsd, matterId: '' }, plan, nowMs).stops
 }
 
 /** C2: reserved -> actual in K8, the slot of res.atMs (if still among the 12) and the day of res.atMs (if still today).

@@ -42,4 +42,10 @@ export const adminWords: UiCatalogue = {
     en: 'Could not be read',
     hi: 'पढ़ा नहीं जा सका',
   },
+  // The drafting block is judged on the smallest reserve a real draft claim can send. The Hindi text waits for a
+  // check by a native speaker.
+  'admin.refusal.smallest_draft': {
+    en: 'On the smallest draft; a larger document may be stopped earlier.',
+    hi: 'सबसे छोटे मसौदे के आधार पर; बड़ा दस्तावेज़ पहले भी रुक सकता है।',
+  },
 }

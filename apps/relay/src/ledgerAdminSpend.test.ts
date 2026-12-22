@@ -9,6 +9,7 @@ import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
 
 import { readSpend, spendReadKeys, type SpendRead } from './ledgerAdminSpend'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+import { largestCallMicroUsdOf, smallestDraftCallMicroUsdOf } from './largestCall'
 
 const NOW = Date.UTC(2030, 0, 15, 10, 0, 0)
 const MONTH = '2030-01'
@@ -417,6 +418,21 @@ describe('the spend read through ledgerAdminLater', () => {
     expect((offSet as Extract<typeof offSet, { ok: true }>).value as AdminSpendResponse).toMatchObject({ ruleOn: false })
   })
 
+  it('the read carries smallestDraftCallMicroUsd when the route computed one, and leaves it out when absent or damaged', () => {
+    const withSmallest = (smallestDraftCallMicroUsd?: number | null) => ({
+      op: 'adminLaterRead' as const, session, nowMs: NOW,
+      read: { view: 'spend' as const, month: MONTH, advocates: ADVOCATES,
+        ...(smallestDraftCallMicroUsd === undefined ? {} : { smallestDraftCallMicroUsd }) },
+    })
+    const valueOf = (res: unknown): AdminSpendResponse => (res as { ok: true; value: AdminSpendResponse }).value
+    expect(valueOf(store(seed()).run(withSmallest(42_000))).smallestDraftCallMicroUsd).toBe(42_000)
+    expect('smallestDraftCallMicroUsd' in valueOf(store(seed()).run(withSmallest()))).toBe(false)
+    expect('smallestDraftCallMicroUsd' in valueOf(store(seed()).run(withSmallest(null)))).toBe(false)
+    expect('smallestDraftCallMicroUsd' in valueOf(store(seed()).run(withSmallest(0)))).toBe(false)
+    expect('smallestDraftCallMicroUsd' in valueOf(store(seed()).run(withSmallest(-5)))).toBe(false)
+    expect('smallestDraftCallMicroUsd' in readSpend(new Map(), { month: MONTH, advocates: [], nowMs: NOW })).toBe(false)
+  })
+
   it('the read carries largestCallMicroUsd when the route computed one, and leaves it out when absent or damaged', () => {
     const withLargest = (largestCallMicroUsd?: number | null) => ({
       op: 'adminLaterRead' as const, session, nowMs: NOW,
@@ -431,5 +447,38 @@ describe('the spend read through ledgerAdminLater', () => {
     expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(0)))).toBe(false)
     expect('largestCallMicroUsd' in valueOf(store(seed()).run(withLargest(-5)))).toBe(false)
     expect('largestCallMicroUsd' in readSpend(new Map(), { month: MONTH, advocates: [], nowMs: NOW })).toBe(false)
+  })
+})
+
+describe('smallestDraftCallMicroUsdOf: the smallest reserve a real draft claim can send', () => {
+  const prices = {
+    models: {
+      'model-a': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 },
+      'model-b': { inputUsdPerMTok: 1, outputUsdPerMTok: 4 },
+    },
+    ik: { searchMicroUsd: 1, docMicroUsd: 2, fragmentMicroUsd: 3, metaMicroUsd: 4 },
+  }
+  const config = {
+    drafting: 'model-a', light: 'model-b', anthropicVersion: 'v-1', timeoutMs: 120000,
+    messagesUrl: 'https://relay.invalid/v1/messages', maxInputTokens: { 'model-a': 200_000, 'model-b': 100_000 },
+    outputMode: 'json_schema' as const,
+  }
+  it('takes the least configured use: envelope input at the smallest prompt output limit, cheapest model', () => {
+    const input = { prices, config, models: null, promptOutputTokens: [4_000, 800] }
+    // Light use: 1000 envelope tokens x 1 + 800 output tokens x 4 = 1_000 + 3_200. Largest stays the drafting use.
+    expect(smallestDraftCallMicroUsdOf(input)).toBe(4_200)
+    expect(largestCallMicroUsdOf(input)).toBe(440_000)
+  })
+  it('is null when prices, config or every usable output limit is missing, never using a made-up number', () => {
+    expect(smallestDraftCallMicroUsdOf({ prices: null, config, models: null, promptOutputTokens: [800] })).toBeNull()
+    expect(smallestDraftCallMicroUsdOf({ prices, config: null, models: null, promptOutputTokens: [800] })).toBeNull()
+    expect(smallestDraftCallMicroUsdOf({ prices, config, models: null, promptOutputTokens: [] })).toBeNull()
+    expect(smallestDraftCallMicroUsdOf({ prices, config, models: null, promptOutputTokens: [0, -1] })).toBeNull()
+  })
+  it('prices the envelope at the input ceiling when the ceiling is below it', () => {
+    const small = { ...config, maxInputTokens: { 'model-a': 500, 'model-b': 500 } }
+    // 500 input tokens x 1 + 800 output tokens x 4 = 500 + 3_200; model-b is the cheaper use.
+    expect(smallestDraftCallMicroUsdOf({ prices, config: small, models: null, promptOutputTokens: [800] }))
+      .toBe(3_700)
   })
 })

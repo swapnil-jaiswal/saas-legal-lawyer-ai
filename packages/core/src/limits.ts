@@ -487,6 +487,10 @@ export function parseAdminSpendResponse(raw: unknown): AdminSpendResponse | null
     if (!isWhole(raw.largestCallMicroUsd) || raw.largestCallMicroUsd <= 0) return null
     out.largestCallMicroUsd = raw.largestCallMicroUsd
   }
+  if (Object.hasOwn(raw, 'smallestDraftCallMicroUsd')) {
+    if (!isWhole(raw.smallestDraftCallMicroUsd) || raw.smallestDraftCallMicroUsd <= 0) return null
+    out.smallestDraftCallMicroUsd = raw.smallestDraftCallMicroUsd
+  }
   return out
 }
 

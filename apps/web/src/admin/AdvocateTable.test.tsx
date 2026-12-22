@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { AdvocateRow, RefusedBy } from '@arzi/core/apiAdmin';
 import { AdvocateTable, nearestLimit, refusalText } from './AdvocateTable';
+import { renderHindi } from '../i18n/testing';
 
 /** The text of one body cell (row index counts the header row, so the first advocate is row 1). */
 const cell = (rowIndex: number, column: number): HTMLElement => {
@@ -167,6 +168,24 @@ describe('AdvocateTable: helpers', () => {
     const plain = [row(('bob' + '@' + 'example.com'), { refusedBy: { drafting: 'drafts' } })];
     render(<AdvocateTable rows={plain} onSelect={() => undefined} />);
     expect(screen.queryByText('Drafts on matters already started can continue.')).toBeNull();
+  });
+
+  it('shows the smallest-draft line under a drafting refusal judged on the smallest draft, also in Hindi', () => {
+    const rows = [{
+      ...row(('amy' + '@' + 'example.com'), { refusedBy: { drafting: 'drafts' } }),
+      draftingSmallestDraft: true,
+    }];
+    const first = render(<AdvocateTable rows={rows} onSelect={() => undefined} />);
+    expect(cell(1, 3)).toHaveTextContent('Drafts limit');
+    expect(cell(1, 3)).toHaveTextContent('On the smallest draft; a larger document may be stopped earlier.');
+    first.unmount();
+    const hindi = renderHindi(<AdvocateTable rows={rows} onSelect={() => undefined} />);
+    expect(cell(1, 3)).toHaveTextContent('सबसे छोटे मसौदे के आधार पर; बड़ा दस्तावेज़ पहले भी रुक सकता है।');
+    hindi.unmount();
+    const plain = [row(('bob' + '@' + 'example.com'), { refusedBy: { drafting: 'drafts' } })];
+    const second = render(<AdvocateTable rows={plain} onSelect={() => undefined} />);
+    expect(screen.queryByText('On the smallest draft; a larger document may be stopped earlier.')).toBeNull();
+    second.unmount();
   });
 
   it('shows the drafting state as unreadable when the counters could not be read', () => {

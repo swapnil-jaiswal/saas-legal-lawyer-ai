@@ -20,26 +20,26 @@ export interface DraftBlock {
 const NEW_MATTER_ONLY: readonly string[] = ['period_drafts', 'day_drafts']
 
 /**
- * The allowance check for the next draft. `reserveMicroUsd` is the reserve a real draft claim sends
- * (routes/model.ts: estimateMaxCost on the measured request, bounded above by the relay's largest call,
- * largestCall.ts); it must be the same value the claim would reserve, never a made-up number. Rule off: no block.
- * A damaged counting key throws under the rule on, as a claim does.
+ * The allowance check for the next draft. `smallestDraftReserveMicroUsd` is the smallest reserve a real draft claim
+ * sends (routes/model.ts: estimateMaxCost on the measured request and the task's output limit; largestCall.ts).
+ * A dollar cap counts as reached only when even that smallest draft is refused; a larger document may be refused
+ * with room left. Rule off: no block. A damaged counting key throws under the rule on, as a claim does.
  */
 export function draftBlockNow(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits,
-  nowMs: number, reserveMicroUsd: number): DraftBlock {
+  nowMs: number, smallestDraftReserveMicroUsd: number): DraftBlock {
   const rule = limits.draftPeriod?.rule ?? 'off'
   if (rule !== 'on') return { blocked: false, newMatterOnly: false }
   const plan = planOf(limits.draftPeriod, readAdvPlan(values, account))
   const period = readPeriod(values, account)
   // The in-force mirror has no matter: a period count end is renewed by a draft claim only, which the checkPlan
   // autoRenew filter below covers, so the stored window is judged as found.
-  const endNeed: PeriodNeed = { matterId: null, paper: 'other', max: reserveMicroUsd }
+  const endNeed: PeriodNeed = { matterId: null, paper: 'other', max: smallestDraftReserveMicroUsd }
   const inForce = periodInForce(period, rule, nowMs, endNeed, plan)
   const checkPlan = inForce === null
     ? plan
     : { ...plan, microUsd: inForce.plan.microUsd, drafts: inForce.plan.drafts, days: inForce.plan.days }
   const stops = nextDraftStops(values, account, checkPlan, rule,
-    inForce === null ? null : capsOf(inForce), reserveMicroUsd, nowMs)
+    inForce === null ? null : capsOf(inForce), smallestDraftReserveMicroUsd, nowMs)
   // With autoRenew on a period window that has ended renews in the claim's own step and passes, as the banner's
   // stop list does (ledgerMoreOps allowanceViewOf).
   const standing = stops.filter((stop) => !(checkPlan.autoRenew && stop.limit.startsWith('period_')))
@@ -54,6 +54,6 @@ export function draftBlockNow(values: ReadonlyMap<string, unknown>, account: Acc
 
 /** True when the rule is on and the next draft would be stopped by the allowance check. Rule off: false. */
 export function draftBlockedNow(values: ReadonlyMap<string, unknown>, account: AccountId, limits: Limits,
-  nowMs: number, reserveMicroUsd: number): boolean {
-  return draftBlockNow(values, account, limits, nowMs, reserveMicroUsd).blocked
+  nowMs: number, smallestDraftReserveMicroUsd: number): boolean {
+  return draftBlockNow(values, account, limits, nowMs, smallestDraftReserveMicroUsd).blocked
 }

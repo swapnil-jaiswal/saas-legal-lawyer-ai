@@ -1,6 +1,6 @@
 // Admin overview when the drafting-allowance rule is on: the drafting label of "Blocked now" uses the same check a
-// real draft uses (capCheck over the period, hour and day caps), with the reserve a real draft claim sends (the
-// relay's largest call, largestCallMicroUsd). Rule off keeps the old monthly limit. Invented numbers only.
+// real draft uses (capCheck over the period, hour and day caps), with the smallest reserve a real draft claim sends
+// (smallestDraftCallMicroUsd). Rule off keeps the old monthly limit. Invented numbers only.
 import { describe, expect, it } from 'vitest';
 import type { Limits } from '@arzi/core/types';
 import type { DictationLimits } from '@arzi/core/apiDictation';
@@ -22,7 +22,7 @@ const EMAIL = 'advocate@example.com';
 const EMAIL2 = 'advocate2' + '@' + 'example.com';
 const ADMIN_EMAIL = 'admin' + '@' + 'example.com';
 const DAY_MS = 86_400_000;
-/** The reserve a real draft claim sends in these tests: the relay's largest call (largestCallMicroUsd), never 1. */
+/** The smallest reserve a real draft claim can send in these tests (smallestDraftCallMicroUsd), never 1. */
 const RESERVE = 1_000_000;
 
 const base: Omit<Limits, 'draftPeriod'> = {
@@ -94,9 +94,9 @@ function runRead(values: Map<string, unknown>, read: AdminRead): AdminResults['a
 }
 
 function overviewOf(values: Map<string, unknown>, rule: 'off' | 'on' = 'on', advocates = [advocate],
-  limits = limitsOf(rule), largestCall: number | null = RESERVE): AdminOverviewResponse {
+  limits = limitsOf(rule), smallestDraftCall: number | null = RESERVE): AdminOverviewResponse {
   const result = runRead(values, {
-    view: 'overview', advocates, month: MONTH, day: DAY, limits, dictationLimits, largestCallMicroUsd: largestCall,
+    view: 'overview', advocates, month: MONTH, day: DAY, limits, dictationLimits, smallestDraftCallMicroUsd: smallestDraftCall,
   });
   if (!result.ok) throw new Error('overview refused: ' + result.reason);
   return result.value as AdminOverviewResponse;
@@ -174,7 +174,7 @@ describe('admin overview drafting label with the allowance rule on', () => {
   });
 });
 
-describe('H1: the drafting label uses the reserve a real draft claim sends', () => {
+describe('H1: the drafting label uses the smallest reserve a real draft claim sends', () => {
   /** Both answers for one state: the admin label and a real draft claim with the same reserve. */
   function both(period: PeriodRecord, throttle: Record<string, unknown>, limits: Limits, matterId = 'matter-new') {
     const values = seeded(period, 2);
@@ -194,10 +194,13 @@ describe('H1: the drafting label uses the reserve a real draft claim sends', () 
       ['above the cap', limits, 'drafts', false, 'period_dollars', SETTING.microUsd + 1],
     ] as const;
     for (const [name, lim, label, claimOk, stop, settled] of cases) {
-      const { label: got, claim } = both(periodic({ settledMicroUsd: settled }), throttleOf(), lim);
+      const { label: got, claim, values } = both(periodic({ settledMicroUsd: settled }), throttleOf(), lim);
       expect(got, name).toBe(label);
       expect(claim.ok, name).toBe(claimOk);
       if (!claimOk) expect(claim.stop?.limit, name).toBe(stop);
+      // The admin label says the block is judged on the smallest draft only when it blocks on the allowance.
+      const row = rowOf(overviewOf(values, 'on', [advocate], lim, RESERVE));
+      expect(row.draftingSmallestDraft === true, name).toBe(label === 'drafts');
     }
   });
 
@@ -250,7 +253,7 @@ describe('H1: the drafting label uses the reserve a real draft claim sends', () 
     }
   });
 
-  it('a read with no largest call keeps the least-call check (used at the cap is blocked)', () => {
+  it('a read with no smallest draft reserve keeps the least-call check (used at the cap is blocked)', () => {
     const values = seeded(periodic({ settledMicroUsd: SETTING.microUsd }), 2);
     const answer = overviewOf(values, 'on', [advocate], limitsOf('on'), null);
     expect(rowOf(answer).refusedBy.drafting).toBe('drafts');
@@ -367,7 +370,7 @@ describe('M1: the bonus preview runs the allowance check under the rule on', () 
   const previewOp = (values: Map<string, unknown>, kind: 'drafts' | 'summaryReview' | 'ikMicroUsd' | 'dictationSeconds' = 'drafts') => {
     const read: AdminRead = {
       view: 'preview', advocate, kind, amount: 1, month: MONTH, day: DAY,
-      limits: limitsOf('on'), dictationLimits, largestCallMicroUsd: RESERVE,
+      limits: limitsOf('on'), dictationLimits, smallestDraftCallMicroUsd: RESERVE,
     };
     const op: AdminOp = { op: 'adminRead', session, nowMs: NOW, read };
     const first = new Map<string, unknown>();
@@ -384,6 +387,24 @@ describe('M1: the bonus preview runs the allowance check under the rule on', () 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect((result.value as { refusedByAfter: unknown }).refusedByAfter).toBe('drafts');
+  });
+
+  it('the preview judges the smallest draft reserve on both sides of the cap, as a real claim does', () => {
+    const cases = [
+      // One micro less than the smallest reserve left: a drafts bonus cannot lift the cap, still refused.
+      ['less than a reserve left', SETTING.microUsd - RESERVE + 1, 'drafts', false],
+      ['exactly one reserve below', SETTING.microUsd - RESERVE, null, true],
+      ['at the cap', SETTING.microUsd, 'drafts', false],
+      ['above the cap', SETTING.microUsd + 1, 'drafts', false],
+    ] as const;
+    for (const [name, settledMicroUsd, refusedByAfter, claimOk] of cases) {
+      const values = seeded(periodic({ settledMicroUsd }), 2);
+      const { result } = previewOp(values);
+      expect(result.ok, name).toBe(true);
+      if (!result.ok) continue;
+      expect((result.value as { refusedByAfter: unknown }).refusedByAfter, name).toBe(refusedByAfter);
+      expect(claimResult(values, 'matter-new', limitsOf('on'), RESERVE).ok, name).toBe(claimOk);
+    }
   });
 
   it('the preview key list carries the period, advPlan and throttle keys in its second pass', () => {

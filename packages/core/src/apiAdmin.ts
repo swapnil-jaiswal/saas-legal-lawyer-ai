@@ -86,7 +86,10 @@ export interface AdvocateRow { email: string; bound: boolean; counts: AdvocateCo
   draftingNewMatterOnly?: boolean
   /** True when the advocate's drafting counters (period, advPlan or throttle) could not be read: drafting state is
    *  unreadable, and refusedBy.drafting says nothing. Absent when all could be read. */
-  draftingUnreadable?: boolean }
+  draftingUnreadable?: boolean
+  /** True when the drafting block is judged on the smallest reserve a real draft claim can send: a larger document
+   *  may be stopped earlier. Absent when it does not apply. */
+  draftingSmallestDraft?: boolean }
 
 /** set-override and announce: the LATER items (apiAdminLater.ts); an announce row never copies the text. */
 export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' | 'set-override' | 'announce' | 'set-limit'

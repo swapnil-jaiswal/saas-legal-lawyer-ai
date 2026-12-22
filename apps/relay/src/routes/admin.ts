@@ -44,7 +44,7 @@ import type { AdminLaterLedger } from '../signaturesAdminLater'
 import { checkAdmin } from '../admin/adminAuth'
 import { issueAdminNonce } from '../admin/adminNonce'
 import { utcDayKey } from './dictate'
-import { handleAdminLater, largestCallOf } from './adminLater'
+import { handleAdminLater, smallestDraftCallOf } from './adminLater'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 export const MESSAGES = {
@@ -414,7 +414,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
     const read: AdminRead = {
-      view: 'overview', advocates, ...limits, largestCallMicroUsd: await largestCallOf(env),
+      view: 'overview', advocates, ...limits, smallestDraftCallMicroUsd: await smallestDraftCallOf(env),
     }
     try {
       const answer = await ledger.read(session, nowMs, read)
@@ -457,7 +457,7 @@ export async function handleAdminRoute(req: Request, env: Env, deps: AdminRouteD
     if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
     const read: AdminRead = {
       view: 'preview', advocate, kind: parsed.kind, amount: parsed.amount, ...limits,
-      largestCallMicroUsd: await largestCallOf(env),
+      smallestDraftCallMicroUsd: await smallestDraftCallOf(env),
     }
     try {
       const answer = await ledger.read(session, nowMs, read)

@@ -423,11 +423,13 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
   // A damaged or absent remembered value is simply false; it never fails the overview (pausedAllOf never throws).
   const pausedAll = pausedAllOf(values, paused)
   // PLAN3 3b: with the allowance rule on, the drafting label uses the same capCheck a draft claim runs. The reserve
-  // is the relay's largest call (the same largestCallMicroUsd the Spending answer carries, largestCall.ts): a claim
-  // reserves that at most, so the label is never open where a real draft claim would be refused. Absent: 1.
+  // is the smallest reserve a real draft claim can send (smallestDraftCallMicroUsd, largestCall.ts): a dollar cap
+  // counts as reached only when even the smallest draft is refused, and a larger document may be refused with room
+  // left (the label says so). Absent: 1.
   const ruleOn = limits.draftPeriod?.rule === 'on'
-  const reserve = typeof read.largestCallMicroUsd === 'number' && Number.isSafeInteger(read.largestCallMicroUsd)
-    && read.largestCallMicroUsd > 0 ? read.largestCallMicroUsd : 1
+  const smallestDraftReserve = typeof read.smallestDraftCallMicroUsd === 'number'
+    && Number.isSafeInteger(read.smallestDraftCallMicroUsd) && read.smallestDraftCallMicroUsd > 0
+    ? read.smallestDraftCallMicroUsd : 1
   const advocates = read.advocates.map((ref) => {
     const counts = countsFor(values, ref.account, month, day, limits, dictationLimits)
     // The order a claim decides in: not allowed, paused, the month's spend ceiling. When one of those already
@@ -438,7 +440,7 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
     let unreadableDrafting = false
     if (ruleOn && ref.account !== null && !decidedEarlier) {
       try {
-        allowance = draftBlockNow(values, ref.account, limits, nowMs, reserve)
+        allowance = draftBlockNow(values, ref.account, limits, nowMs, smallestDraftReserve)
       } catch {
         // A damaged counting key changes only this advocate's drafting state: it is shown as unreadable, and every
         // other advocate's row is read as usual.
@@ -452,9 +454,14 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
     // left out entirely when none is stored or the stored value is damaged.
     const note = readNote(values, ref.email)
     // Two extra labels for the drafting cell: its counters could not be read, or the block is only for a new matter.
+    // The drafting label under the rule on judges the smallest draft a claim can send, so the table notes that a
+    // larger document may still be stopped earlier.
     const draftState = unreadableDrafting
       ? { draftingUnreadable: true }
-      : allowance.newMatterOnly && refusedBy.drafting === 'drafts' ? { draftingNewMatterOnly: true } : {}
+      : {
+        ...(allowance.newMatterOnly && refusedBy.drafting === 'drafts' ? { draftingNewMatterOnly: true } : {}),
+        ...(ruleOn && allowance.blocked && refusedBy.drafting === 'drafts' ? { draftingSmallestDraft: true } : {}),
+      }
     return {
       email: ref.email, bound: ref.bound, counts, refusedBy,
       ...(note === '' ? {} : { note }),
@@ -505,10 +512,11 @@ function readPreview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRe
     || totals.modelSpendMicroUsd >= overLimits.modelSpendCeilingMicroUsd
   let allowanceBlocked = false
   if (read.kind === 'drafts' && (overLimits.draftPeriod?.rule ?? 'off') === 'on' && !decidedEarlier) {
-    const largest = typeof read.largestCallMicroUsd === 'number' && Number.isSafeInteger(read.largestCallMicroUsd)
-      && read.largestCallMicroUsd > 0 ? read.largestCallMicroUsd : 1
+    const smallestDraftReserve = typeof read.smallestDraftCallMicroUsd === 'number'
+      && Number.isSafeInteger(read.smallestDraftCallMicroUsd) && read.smallestDraftCallMicroUsd > 0
+      ? read.smallestDraftCallMicroUsd : 1
     try {
-      allowanceBlocked = draftBlockNow(values, advocate.account, overLimits, nowMs, largest).blocked
+      allowanceBlocked = draftBlockNow(values, advocate.account, overLimits, nowMs, smallestDraftReserve).blocked
     } catch {
       // A damaged counting key cannot be read; the preview keeps its other clauses and does not throw.
     }

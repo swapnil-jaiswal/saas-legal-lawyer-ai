@@ -138,6 +138,9 @@ export const AdvocateTable: FC<AdvocateTableProps> = ({
                         {row.draftingNewMatterOnly === true ? (
                           <span className="admin-advocates__note">{t('admin.refusal.drafts_new_matter')}</span>
                         ) : null}
+                        {row.draftingSmallestDraft === true ? (
+                          <span className="admin-advocates__note">{t('admin.refusal.smallest_draft')}</span>
+                        ) : null}
                       </>
                     )}
                 </td>

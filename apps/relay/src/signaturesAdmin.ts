@@ -93,10 +93,11 @@ export type FindDone = (values: ReadonlyMap<string, unknown>, idempotencyId: str
 /** account null: allowed but never signed in, so every count reads 0. */
 export interface AdvocateRef { email: string; account: AccountId | null; allowed: boolean; bound: boolean }
 export interface AdminLimits { month: MonthKey; day: string; limits: Limits; dictationLimits: DictationLimits | null
-  /** The largest reserve of one model call (largestCall.ts), the same figure the Spending answer carries. The
-   *  overview's 'Blocked now' label and the bonus preview judge the allowance with it, so a draft claim's reserve
-   *  is the same value there. Absent or null: the check uses the least call (1). */
-  largestCallMicroUsd?: number | null }
+  /** The smallest reserve a real draft claim can send (largestCall.ts), computed from the configured prices, input
+   *  ceilings, prompt output limits and the measured-request bound. The overview's 'Blocked now' label and the
+   *  bonus preview judge the allowance with it, so a dollar cap counts as reached only when even the smallest
+   *  draft is refused. Absent or null: the check uses the least call (1). */
+  smallestDraftCallMicroUsd?: number | null }
 export type AdminRead =
   | ({ view: 'overview'; advocates: AdvocateRef[] } & AdminLimits)
   | ({ view: 'preview'; advocate: AdvocateRef; kind: BonusKind; amount: number } & AdminLimits)

@@ -35,6 +35,14 @@ export const largestCallOf = (answer: AdminSpendResponse): number | null => {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 };
 
+/** The smallest reserve a real draft claim can send from a successfully read Spending answer: a number when
+ *  present, or null when the answer carries no usable figure (the relay omits it when it can't work it out, and a
+ *  damaged value is ignored). Pure. */
+export const smallestDraftCallOf = (answer: AdminSpendResponse): number | null => {
+  const value = answer.smallestDraftCallMicroUsd;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+};
+
 /** The advocate's own caps from the answer's `ownPlan` (the stored `advPlan` record), or null when the answer did
  *  not carry `ownPlan` (older relay, or a damaged `advPlan`). Pure. */
 export const capsOwnPlanOf = (entry: AdvocatePeriod | null): Partial<CapsValues> | null => {

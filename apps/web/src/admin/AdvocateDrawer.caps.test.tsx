@@ -494,6 +494,32 @@ describe('AdvocateDrawer: the card says when the allowance is used up', () => {
     expect(screen.queryByText('This allowance is used up.')).toBeNull();
   });
 
+  it('the dollar part is used up only when spent + the smallest draft reserve is above the cap, on both sides', async () => {
+    // Decision (admin-allowance-3, M2): the same rule as a draft claim, spent + smallestDraftCallMicroUsd > cap.
+    const RESERVE = 40_000;
+    const cases = [
+      // One micro less than the smallest reserve left: spent + reserve is above the cap, used up.
+      ['less than a reserve left', PLAN.microUsd - RESERVE + 1, true],
+      ['exactly one reserve below', PLAN.microUsd - RESERVE, false],
+      ['above one reserve left', PLAN.microUsd - RESERVE - 1, false],
+      ['at the cap', PLAN.microUsd, true],
+    ] as const;
+    for (const [name, spentMicroUsd, usedUp] of cases) {
+      const spent = { ...ENFORCED, spentMicroUsd };
+      // A larger largest call is present too: only the smallest draft reserve decides the used-up line.
+      const spend = () => ok({
+        ...SPEND, ...RULE_ON, largestCallMicroUsd: 5_000_000, smallestDraftCallMicroUsd: RESERVE,
+        periods: [{ ...ENTRY, period: spent }],
+      });
+      const { later } = makeLater({ spend });
+      const { unmount } = renderDrawer(later);
+      await screen.findByRole('heading', { name: 'Drafting allowance' });
+      if (usedUp) expect(screen.getByText('This allowance is used up.'), name).toBeInTheDocument();
+      else expect(screen.queryByText('This allowance is used up.'), name).toBeNull();
+      unmount();
+    }
+  });
+
   it('shows the used-up line when the period has used its draft cap', async () => {
     const spent = { ...ENFORCED, drafts: PLAN.drafts };
     const spend = () => ok({ ...SPEND, ...RULE_ON, periods: [{ ...ENTRY, period: spent }] });
