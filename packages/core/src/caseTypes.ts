@@ -32,12 +32,13 @@ export interface CaseLink { root: string; sourceDraftId: string }
 
 export type Standing = 'ours' | 'admitted' | 'other_side_says' | 'disputed'
 export type VersionReason = 'corrected' | 'later' | 'varied_by_order' | 'withdrawn'
-export type OrderState = 'in_force' | 'stayed' | 'modified' | 'set_aside'
+export type OrderState = 'in_force' | 'stayed' | 'modified' | 'set_aside' | 'not_known'
+export type OrderFinality = 'interim' | 'final' | 'not_known'
 export type EntryKind = 'fact' | 'date' | 'order'
 export interface FactContent { kind: 'fact'; text: string; asOn: IsoDate | null }
 export interface DateContent { kind: 'date'; text: string; date: IsoDate | null; dateText: string; asOn: IsoDate | null }
 export interface OrderContent { kind: 'order'; text: string; court: string; date: IsoDate | null; reference: string
-  finality: 'interim' | 'final'; state: OrderState }
+  finality: OrderFinality; state: OrderState }
 export type EntryContent = FactContent | DateContent | OrderContent
 export type EntrySource =
   | { kind: 'paper'; draftId: string; title: string }

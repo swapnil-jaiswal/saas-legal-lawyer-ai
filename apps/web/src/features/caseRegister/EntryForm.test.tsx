@@ -8,6 +8,7 @@ import { t } from './testWords';
 const setup = (names: string[] = []) => {
   const onSave = vi.fn();
   render(<EntryForm t={t} kind="new" initial={null} problem={null} namesIn={() => names} onSave={onSave} onCancel={() => {}} />);
+  // onSave answers Promise<boolean>: true saved, false not saved (not-saved words shown by the form).
   fireEvent.change(screen.getByLabelText('Words'), { target: { value: 'The shop was sealed.' } });
   fireEvent.change(screen.getByLabelText('Source document'), { target: { value: 'Counter-affidavit' } });
   return onSave;
