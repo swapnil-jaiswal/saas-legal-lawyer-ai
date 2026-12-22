@@ -13,16 +13,23 @@ const SOURCE: MatterBodyV1 = { ...emptyMatter(), facts: [fact('f1', 'confirmed')
   chronology: [row('c1'), row('c2', { status: 'proposed' }), row('c3', { date: null, quote: null, proposedBy: 'model', factIds: [] })] }
 const run = (facts: boolean, chronology: boolean) => carryFacts({ source: SOURCE, picks: { facts, chronology } })
 
+const carried = <T extends Fact | ChronologyEntry>(one: T): T =>
+  ({ ...one, status: 'proposed' as const, carriedFrom: 'earlier_paper' as const })
+
 describe('carryFacts', () => {
-  it('brings confirmed facts only, whole', () => {
-    expect(run(true, false)).toEqual({ facts: [SOURCE.facts[0], SOURCE.facts[2]], chronology: [] })
+  // Decision (owner's coordinator, safer default): carried facts and rows arrive unconfirmed, marked as from the
+  // earlier paper, so the advocate confirms them again in the new paper.
+  it('brings confirmed facts only, unconfirmed and marked from the earlier paper', () => {
+    expect(run(true, false)).toEqual({ facts: [carried(SOURCE.facts[0]!), carried(SOURCE.facts[2]!)],
+      chronology: [] })
   })
 
-  it('clears the annexure of every row, and the fact links when the facts stay behind', () => {
+  it('clears the annexure of every row, the fact links when the facts stay behind, and unconfirms the row', () => {
     const { facts, chronology } = run(false, true)
     expect(facts).toEqual([])
-    expect(chronology).toEqual([row('c1', { annexureId: null, factIds: [] }),
-      row('c3', { annexureId: null, date: null, quote: null, proposedBy: 'model', factIds: [] })])
+    expect(chronology).toEqual([
+      carried(row('c1', { annexureId: null, factIds: [] })),
+      carried(row('c3', { annexureId: null, date: null, quote: null, proposedBy: 'model', factIds: [] }))])
     expect(chronology[0]).not.toHaveProperty('proposedBy')
   })
 

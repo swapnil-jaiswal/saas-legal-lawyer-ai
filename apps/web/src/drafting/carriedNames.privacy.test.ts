@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ModelRequest } from '@arzi/core/api';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
-import { buildMaskMapFromParties } from '@arzi/core/masking';
+import { buildMaskMapFromParties, findUnmasked, mask } from '@arzi/core/masking';
 import type { Fact, MatterBodyV1, Party } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { buildPaperFromCase } from '@arzi/core/newPaper';
+import type { DraftRecord } from '@arzi/core/types';
+import { startPaper } from '../app/startPaper';
 import { buildDocRequest } from '../app/useDrafting';
 import { withRequestHidden } from './docAnswerNames';
 import { createModelClient } from './modelClient';
@@ -60,7 +62,7 @@ describe('names carried over from an old case', () => {
       const json = await sendSection(paper(id, true), id, section);
       expect(json, id).not.toMatch(NAMES);
       expect(json, id).toContain('[[PARTY_1]]');
-      expect(json, id).toContain('sealed');
+      expect(json, id).toContain('seal the shop');
     }
   });
 
@@ -68,8 +70,37 @@ describe('names carried over from an old case', () => {
     const bare = paper('early_hearing_application', false);
     const typed: Party = { id: 'n', role: 'petitioner', order: 9, name: 'Kestrin Vayalor', aliases: [], description: '' };
     const json = await sendSection({ ...bare, parties: [typed, ...bare.parties] }, 'early_hearing_application', 'application');
-    expect(json).toContain('sealed');
+    expect(json).toContain('seal the shop');
     expect(json).not.toMatch(NAMES);
     expect(json).not.toMatch(/kestrin|vayalor/i);
+  });
+
+  // Decision (a): there is no separate hidden-name confirm step in startPaper. The carry choice confirms roles only;
+  // buildPaperFromCase carries every hidden word, and the usual hiding and confirm-masked-text runs at send.
+  it('carries hidden words without a confirm step in startPaper, and masks a carried text with their register', async () => {
+    const hiddenSource: MatterBodyV1 = { ...source, parties: PARTIES,
+      bareFacts: 'Zentapur School shut its gate.', facts: [], chronology: [] };
+    const record = (body: MatterBodyV1): DraftRecord => ({ schemaVersion: 1, body, meta: { id: 'old',
+      title: 'Invented matter', status: 'in_progress', dueDate: null, urgent: false, nextDate: null, orderNote: '',
+      paperSize: 'legal', createdAt: AT, updatedAt: AT, versions: { d: 1 }, revision: 1, deleted: false } });
+    const made: MatterBodyV1[] = [];
+    const result = await startPaper(
+      { title: 'Early hearing', paperSize: 'A4', docType: 'early_hearing_application', draftLanguage: 'en' },
+      { picks: { parties: true, court: false, case_number: false, advocate: false, facts: false, chronology: false,
+        impugned_order: false, bare_facts: true }, roles: {}, rolesConfirmed: true },
+      { flush: async () => true, read: async () => record(hiddenSource),
+        create: async (_form, startBody) => { made.push(startBody); return 'made'; } });
+    expect(result).toEqual({ ok: true, id: 'made' });
+    const created = made[0];
+    expect(created).toBeDefined();
+    if (created === undefined) return;
+    // Every hidden word of the old case is in the new body's register, with no further confirmation.
+    expect(created.parties.some((one) => one.name === 'Zentapur School' && one.hidden === true)).toBe(true);
+    const map = buildMaskMapFromParties(created.parties);
+    const masked = mask(created.bareFacts, map);
+    expect(masked).not.toMatch(/zentapur/i);
+    expect(findUnmasked(masked, map)).toEqual([]);
+    const json = await sendSection(created, 'early_hearing_application', 'application');
+    expect(json).not.toMatch(NAMES);
   });
 });
