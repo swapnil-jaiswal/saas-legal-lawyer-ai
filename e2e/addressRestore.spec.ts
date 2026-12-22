@@ -129,9 +129,12 @@ const LIST_HOLD_SCRIPT = `
     for (const req of held) {
       const listeners = req.__heldSuccess || [];
       req.__heldSuccess = [];
-      // The native success event has already fired unattended, so each held listener is called with the request's
-      // own result now: the promise it settles then answers exactly as it would have answered on that event.
-      for (const [listener] of listeners) {
+      // A finished read has already fired its success event unattended, so each held listener is called with the
+      // request's own result now: the promise it settles then answers exactly as it would have on that event. A read
+      // still running hands its listeners back to the browser, whose own success event calls them once it finishes.
+      const done = req.readyState === 'done';
+      for (const [listener, options] of listeners) {
+        if (!done) { origAdd.call(req, 'success', listener, options); continue; }
         const event = new Event('success');
         if (typeof listener === 'function') listener.call(req, event);
         else if (listener && typeof listener.handleEvent === 'function') listener.handleEvent(event);
