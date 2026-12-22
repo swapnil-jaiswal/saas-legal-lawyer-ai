@@ -98,3 +98,8 @@
     gap: 0.15rem;
   }
 }
+
+.take-list__tick input[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}

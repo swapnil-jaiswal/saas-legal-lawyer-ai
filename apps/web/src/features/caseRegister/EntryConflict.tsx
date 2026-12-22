@@ -55,6 +55,8 @@ export const versionRows = (t: T, version: CaseVersion): VersionRow[] => {
 
 export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, thisDeviceId, onPick, onType, onClose }) => {
   const headingId = useId();
+  // One guard for the whole conflict: a pick of either side holds off the next pick, so picking A then B sends only A.
+  const sideKey = 'pick';
   const pressed = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const timers = pressed.current;
@@ -86,7 +88,7 @@ export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, thisDeviceI
               {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
             </p>
             <button type="button" style={buttonStyle}
-              onClick={() => press(`pick:${version.id}`, () => onPick(version))}>
+              onClick={() => press(sideKey, () => onPick(version))}>
               {t('case_register.conflict_pick')}
             </button>
           </li>

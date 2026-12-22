@@ -45,10 +45,17 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
     onChange(takenAs !== null ? rest
       : [...rest, { entryId: row.entryId, versionId: version.id, as: content.kind === 'date' ? 'date' : 'fact' }]);
   };
+  // Only one order can be the impugned one, so this takes that choice off any other entry.
   const choose = (as: 'impugned_order' | 'date'): void => {
     if (version === null) return;
-    onChange([...rest, { entryId: row.entryId, versionId: version.id, as }]);
+    const kept = as === 'impugned_order' ? rest.filter((one) => one.as !== 'impugned_order') : rest;
+    onChange([...kept, { entryId: row.entryId, versionId: version.id, as }]);
   };
+  // A press on the choice already made takes it back.
+  const pick = (as: 'impugned_order' | 'date'): { onClick(): void; onChange(): void } => ({
+    onClick: () => { if (takenAs === as) onChange(rest); },
+    onChange: () => choose(as),
+  });
 
   const details = version === null ? null : (
     <>
@@ -89,12 +96,16 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
         {heldOrder === null ? null : <p className="take-list__held">{t('case_register.take_order_held', { order: heldOrder })}</p>}
         <div role="radiogroup" aria-label={content.text} className="take-list__choices">
           <label className="take-list__choice">
-            <input type="radio" name={name} checked={takenAs === 'impugned_order'} onChange={() => choose('impugned_order')} />
+            <input type="radio" name={name} checked={takenAs === 'impugned_order'} {...pick('impugned_order')} />
             <span>{t('case_register.take_order_impugned')}</span>
           </label>
           <label className="take-list__choice">
-            <input type="radio" name={name} checked={takenAs === 'date'} onChange={() => choose('date')} />
+            <input type="radio" name={name} checked={takenAs === 'date'} {...pick('date')} />
             <span>{t('case_register.take_order_date')}</span>
+          </label>
+          <label className="take-list__choice">
+            <input type="radio" name={name} checked={takenAs === null} onChange={() => onChange(rest)} />
+            <span>{t('case_register.take_order_none')}</span>
           </label>
         </div>
         {alert}
@@ -107,7 +118,7 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
       <li className="take-list__row">
         <label className="take-list__tick">
           <input type="checkbox" checked={takenAs !== null} onChange={toggle} />
-          <span className="take-list__words">{content.kind === 'date' ? content.dateText : null}{content.text}</span>
+          <span className="take-list__words">{content.kind === 'date' ? `${content.dateText}: ` : null}{content.text}</span>
         </label>
         {details}
         {alert}
@@ -139,6 +150,11 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
     setStored((before) => new Set([...before].filter((key) => offered.has(key))));
   }, [notYet]);
 
+  // Only takes that still stand on the screen go out: the same version, and a row that may be taken.
+  const stands = (one: Take): boolean => rows.some((row) => row.entryId === one.entryId && row.version?.id === one.versionId
+    && (row.way === 'order' ? one.as !== 'fact' : row.way === 'tick' && one.as !== 'impugned_order'));
+  const send = (next: readonly Take[]): void => onChange(next.filter(stands));
+
   const add = (offer: PaperOffer): void => {
     const key = offerKey(offer);
     if (busy.current.has(key)) return;
@@ -164,7 +180,7 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
       <ul className="take-list__rows">
         {rows.map((row) => (
           <Row key={row.entryId} t={t} row={row} value={value} changed={changed.includes(row.entryId)}
-            heldOrder={heldOrder} onChange={onChange} />
+            heldOrder={heldOrder} onChange={send} />
         ))}
       </ul>
       {notYet.length === 0 ? null : (
@@ -176,8 +192,8 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
               return (
                 <li key={key} className="take-list__row">
                   <label className="take-list__tick">
-                    <input type="checkbox" checked={false} disabled={stored.has(key)} onChange={() => add(offer)} />
-                    <span className="take-list__words">{offer.content.kind === 'date' ? offer.content.dateText : null}{offer.content.text}</span>
+                    <input type="checkbox" checked={false} aria-disabled={stored.has(key)} onChange={() => add(offer)} />
+                    <span className="take-list__words">{offer.content.kind === 'date' ? `${offer.content.dateText}: ` : null}{offer.content.text}</span>
                   </label>
                 </li>
               );

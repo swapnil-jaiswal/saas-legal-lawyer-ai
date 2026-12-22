@@ -1,7 +1,7 @@
 // C5b: the rest of the take list: stale ticks, double presses, refusals and the Hindi words.
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { factOf, orderOf, versionOf } from '@arzi/core/caseFixtures';
+import { dateOf, factOf, orderOf, versionOf } from '@arzi/core/caseFixtures';
 import type { PaperOffer } from '@arzi/core/caseEntries';
 import type { Take, TakeRow } from '@arzi/core/caseTaking';
 import { translate } from '@arzi/core/i18n';
@@ -82,8 +82,30 @@ it('marks the date choice as checked when a date row was taken', () => {
   expect((screen.getByRole('radio', { name: 'Use as the impugned order of this paper' }) as HTMLInputElement).checked).toBe(false);
 });
 
-it('says the same things in Hindi through the catalogue', () => {
-  render(<TakeList {...base} t={hi} onChange={() => {}} onAddAndTake={() => Promise.resolve(true)} />);
-  expect(screen.getByRole('heading', { name: 'मुकदमे के रजिस्टर से' })).toBeVisible();
+it('says the same things in Hindi through the catalogue', async () => {
+  // Every point the English screen makes, each checked against its catalogue words in Hindi.
+  const dateRow: TakeRow = { entryId: 'd1', itemKind: 'date', version: versionOf('vd', { content: dateOf('Notice served') }),
+    way: 'tick', refusal: null, fresh: true };
+  const notSaved: PaperOffer = { itemKind: 'fact', itemId: 'p9', content: factOf('Not yet saved.'), link: null };
+  render(<TakeList {...base} t={hi} rows={[...rows, dateRow]} value={[]} lastSyncedAt="2031-02-03T00:00:00.000Z"
+    heldOrder="Earlier order." changed={['e1']} notYet={[notSaved]} onChange={() => {}}
+    onAddAndTake={() => Promise.resolve(false)} />);
+  expect(screen.getByRole('heading', { name: hi('case_register.take_heading') })).toBeVisible();
+  expect(screen.getByText(hi('case_register.take_intro'))).toBeVisible();
+  expect(screen.getByText(hi('case_register.last_synced', { when: '2031-02-03' }))).toBeVisible();
+  expect(screen.getAllByText(hi('case_register.standing.ours'))[0]).toBeVisible();
+  expect(screen.getByText(hi('case_register.take_changed'))).toBeVisible();
+  expect(screen.getByText(hi('case_register.take_order_held', { order: 'Earlier order.' }))).toBeVisible();
+  expect(screen.getByText(hi('case_register.refused.withdrawn'))).toBeVisible();
+  expect(screen.getByText(hi('case_register.conflict'))).toBeVisible();
+  expect(screen.getByText(hi('case_register.unreadable'))).toBeVisible();
   expect(screen.getByText('यह प्रविष्टि सूची से हटाई गई है।')).toBeVisible();
+  const group = screen.getByRole('radiogroup', { name: 'The shop shall stay shut.' });
+  expect(within(group).getByRole('radio', { name: hi('case_register.take_order_impugned') })).toBeVisible();
+  expect(within(group).getByRole('radio', { name: hi('case_register.take_order_date') })).toBeVisible();
+  expect(within(group).getByRole('radio', { name: hi('case_register.take_order_none') })).toBeVisible();
+  expect(screen.getByRole('heading', { name: hi('case_register.take_not_yet') })).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Not yet saved.' }));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByText(hi('case_register.error.not_saved'))).toBeVisible();
 });
