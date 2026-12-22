@@ -506,6 +506,25 @@ const isRoseVerb = (text: string, from: number, to: number, key: string): boolea
   const previous = wordBefore(text, from);
   return previous === 'it' || previous === 'prices' || previous === 'water';
 };
+// Narrow ordinary prose around a lower-case common word: an article before the noun and "of" after it ("the will
+// of", "a will of"), and a court that stood or sat ("the court rose", "the Court sat", "the Bench rose"). A title,
+// relation or role before the word still hides it, and every other use of the word stays hidden.
+const ARTICLE_WORDS: ReadonlySet<string> = new Set(['a', 'an', 'the']);
+const COURT_WORDS: ReadonlySet<string> = new Set(['court', 'bench']);
+const COURT_VERBS: ReadonlySet<string> = new Set(['rose', 'sat', 'assembled', 'adjourned', 'recessed']);
+const isArticleNounOf = (text: string, from: number, to: number): boolean => {
+  if (lowerWordAt(text, from, to) === null || cueWordBefore(text, from)) return false;
+  const before = neighborBefore(text, from);
+  if (before === null || !ARTICLE_WORDS.has(before.word)) return false;
+  const after = neighborAfter(text, to);
+  return after !== null && after.word === 'of';
+};
+const isCourtProse = (text: string, from: number, to: number, key: string): boolean => {
+  if (!COURT_VERBS.has(key)) return false;
+  if (lowerWordAt(text, from, to) === null || cueWordBefore(text, from)) return false;
+  const before = neighborBefore(text, from);
+  return before !== null && COURT_WORDS.has(before.word);
+};
 const QUESTION_SUBJECTS: ReadonlySet<string> = new Set(['the', 'he', 'she', 'it', 'they', 'you', 'we', 'i', 'this']);
 const isQuestionStart = (text: string, from: number, to: number, key: string): boolean => {
   if (key !== 'will' && key !== 'may') return false;
@@ -592,7 +611,8 @@ const publicPlaceIsClear = (text: string, from: number, to: number, key: string)
   !cueWordBefore(text, from) && publicPhraseIsClearAt(text, from, to, key);
 const commonWordIsClear = (text: string, from: number, to: number, key: string): boolean =>
   isQuestionStart(text, from, to, key) || isModalWillOrMay(text, from, to, key)
-  || isRoseVerb(text, from, to, key) || isRealPlacePhraseAt(text, from, to, key)
+  || isRoseVerb(text, from, to, key) || isArticleNounOf(text, from, to)
+  || isCourtProse(text, from, to, key) || isRealPlacePhraseAt(text, from, to, key)
   || exactPublicPhraseAt(text, from, to, key);
 // An article right before a forum word keeps the forum readable ("The Board met later", "The Commission record").
 const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this']);
@@ -1699,7 +1719,10 @@ export function findPrintedTokens(text: string): string[] {
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
-const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}(?: {1,3}|[./\n,-])?\d{4}(?: {1,3}|[./\n,-])?\d{4}(?!\d)/u;
+// A run of four-digit groups separated by one repeated separator (a comma, a space, a dash, a dot, a slash or a
+// line end) is one number however many groups it has, so a 16-digit group is hidden whole; unbroken twelve digits
+// stay the other reading. A dash after a hyphen or inside a code-like id does not start a long group run.
+const AADHAAR_LIKE = /(?<![\p{L}\d+])(?:(?<!-)\d{4}( {1,3}|[./\n,-])\d{4}(?:\1\d{4})+(?!\p{Nd})|\d{4}(?: {1,3}|[./\n,-])?\d{4}(?: {1,3}|[./\n,-])?\d{4}(?!\d))/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
   `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4})(?!\\d)`,  // a mobile number, however it is grouped
@@ -1812,6 +1835,10 @@ const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?
 const AFTER_AMOUNT_CUE = /^(?:\s*(?:rupees?|rs\.?|inr|only)\b|\.\p{Nd}{2}(?!\p{Nd}))/iu;
 const AFTER_TIME_CUE = /^\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])/iu;
 const AFTER_CASE_YEAR = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u;
+// A number followed by a year ("123456789/2026") is a case reference only behind a case cue. Behind an account,
+// card, identity, contact or policy cue the same shape is private and is hidden.
+const CASE_NUMBER_CUE = /(?:^|[^\p{L}\p{M}])(?:(?:no|nos|case|cases|petition|petitions|appeal|appeals|suit|suits|writ)\.?|(?:c\s*\.\s*m\s*\.\s*a|f\s*\.\s*a\s*\.\s*f\s*\.\s*o|w\s*\.\s*p)\.?)\s*(?:(?:nos?|no)\.?\s*)?(?:\([^)]{0,12}\)\s*)?[[(]?\s*$/iu;
+const PRIVATE_NUMBER_CUE = /\b(?:accounts?|acct|a\/c|aadhaar|aadhar|uidai|pan|mobile|mobiles|phones?|tel|telephone|whatsapp|contact|call|dial|ph|ifsc|polic(?:y|ies)|folio|folios|passbooks?|cards?|banks?|loans?|upi|vpa|micr|customers?|consumer|meter|bills?|invoices?|receipts?)\.?\s*(?:(?:codes?|numbers?|nos?|no|ids?)\b\.?)?\s*(?:[:#=.-]\s*)?$/iu;
 const SPACE_DATE_TIME = /^\p{Nd}{1,2}[ .-]\p{Nd}{1,2}[ .-](?:19|20|21)\p{Nd}{2}(?:[ .-]\p{Nd}{1,4})*$/u;
 // A reporter citation writes a long page number after the report's short name and a year: the word before the
 // number is a capitalised report name and a year stands before it.
@@ -1826,8 +1853,10 @@ const citationNumberAt = (before: string): boolean => {
 const DATE_TEXT = /(?<![\d./-])(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\b(?![./-]\d)/u;
 const legalNumberAt = (text: string, at: number, match: string, after: string = ''): boolean => {
   const before = text.slice(Math.max(0, at - 40), at);
+  if (PRIVATE_NUMBER_CUE.test(before)) return false;
   if (LEGAL_NUMBER_CUE.test(before)) return true;
-  if (AFTER_CASE_YEAR.test(after)) return true;
+  const caseYear = AFTER_CASE_YEAR.test(after) || /\/\s*\p{Nd}{2,4}$/u.test(match);
+  if (caseYear && CASE_NUMBER_CUE.test(before)) return true;
   if (PHONE_CUE.test(before)) return false;
   if (AMOUNT_CUE.test(before)) return true;
   if (citationNumberAt(before)) return true;
@@ -1907,16 +1936,20 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     add(match[0] ?? '', at);
   }
   for (const match of source.matchAll(LONG_NUMBER_RUN)) {
-    const raw = match[0] ?? '';
+    const rawMatch = match[0] ?? '';
     const at = match.index ?? 0;
-    if (raw === '' || !isLongNumber(raw)) continue;
+    if (rawMatch === '' || !isLongNumber(rawMatch)) continue;
+    const before = plainNumbers(source.slice(0, at));
+    // A number followed by a year stays one run: behind a case cue it is a reference, otherwise the whole
+    // "number/year" is private and is hidden whole rather than leaving the year in clear.
+    const yearTail = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u.exec(source.slice(at + rawMatch.length, at + rawMatch.length + 20));
+    const raw = yearTail === null ? rawMatch : rawMatch + yearTail[0];
     const end = at + raw.length;
     if (found.some((run) => at < run.start + run.raw.length && run.start < end)) continue;
-    const before = plainNumbers(source.slice(0, at));
-    const ascii = asciiDigitsText(raw);
-    const after = plainNumbers(source.slice(at + raw.length, at + raw.length + 40));
-    if (legalNumberAt(before + ascii, before.length, ascii, after)) continue;
-    const digits = ascii.replace(/\D/gu, '');
+    const numeric = asciiDigitsText(raw);
+    const after = plainNumbers(source.slice(end, end + 40));
+    if (legalNumberAt(before + numeric, before.length, numeric, after)) continue;
+    const digits = numeric.replace(/\D/gu, '');
     if (digits.length < LONG_NUMBER_DIGITS || found.some((run) => run.raw === raw && run.start === at)) continue;
     found.push({ raw, digits, start: at });
   }
