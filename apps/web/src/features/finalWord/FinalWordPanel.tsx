@@ -1,4 +1,12 @@
+// The panel of the final Word file check. It reads the file the advocate edited and sets it beside the open draft.
+// All of it runs in this browser: nothing is sent, logged or kept.
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
+import { checkFinalWord } from '@arzi/core/finalWord';
+import type { FinalWordFinding, FinalWordReport } from '@arzi/core/finalWordTypes';
+import { useT } from '../../i18n/language';
+import type { T } from '../../contractNext';
+import './finalWord.css';
 
 export interface FinalWordPanelProps {
   /** The text of the edited file, one paragraph a line, or null when it can't be read. */
@@ -8,4 +16,147 @@ export interface FinalWordPanelProps {
   onClose(): void;
 }
 
-export const FinalWordPanel: FC<FinalWordPanelProps> = () => null;
+/** A paragraph longer than this is cut around the finding's words, so the place can still be found. */
+const LONGEST_LINE = 400;
+
+const excerpt = (line: string, words: string): string => {
+  if (line.length <= LONGEST_LINE) return line;
+  const found = line.indexOf(words);
+  const centre = found < 0 ? 0 : found + Math.floor(words.length / 2);
+  const start = Math.min(Math.max(0, centre - LONGEST_LINE / 2), line.length - LONGEST_LINE);
+  const end = start + LONGEST_LINE;
+  return `${start > 0 ? '…' : ''}${line.slice(start, end)}${end < line.length ? '…' : ''}`;
+};
+
+/** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
+const sentenceKey = (finding: FinalWordFinding): string => {
+  if (finding.kind === 'blank' || finding.kind === 'reference') return `final_word.${finding.kind}`;
+  if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
+  return `final_word.${finding.kind}_${finding.change}`;
+};
+
+/** A gone value is in the draft, every other finding is in the edited file. */
+const placeKey = (finding: FinalWordFinding): string =>
+  'change' in finding && finding.change === 'gone' ? 'final_word.in_draft' : 'final_word.in_file';
+
+interface ResultProps {
+  report: FinalWordReport;
+  t: T;
+}
+
+const ResultView: FC<ResultProps> = ({ report, t }) => (
+  <>
+    {report.unlike && <p role="alert" className="callout callout--danger">{t('final_word.unlike')}</p>}
+    {report.findings.length === 0 && !report.unlike && (
+      <p role="status" className="muted">{t('final_word.none')}</p>
+    )}
+    {report.findings.length > 0 && (
+      <>
+        <h3 className="section-title">{t('final_word.found', { count: report.findings.length })}</h3>
+        <ul className="final-word__list">
+          {report.findings.map((finding, index) => (
+            <li key={index} className="final-word__item">
+              <p>
+                <strong>{t(sentenceKey(finding), { words: finding.words })}</strong>{' '}
+                <span className="muted">{t(placeKey(finding))}</span>
+              </p>
+              <blockquote>{excerpt(finding.line, finding.words)}</blockquote>
+            </li>
+          ))}
+        </ul>
+      </>
+    )}
+    {!report.referencesChecked && <p className="muted">{t('final_word.references_unchecked')}</p>}
+  </>
+);
+
+export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, onClose }) => {
+  const t = useT();
+  const id = useId();
+  const [reading, setReading] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [report, setReport] = useState<FinalWordReport | null>(null);
+  /** Counts the files chosen, so only the answer of the file chosen last may show. */
+  const chosen = useRef(0);
+  /** False once the panel is gone, so no answer sets state after unmount. */
+  const alive = useRef(false);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const compare = async (file: File, turn: number): Promise<void> => {
+    const fresh = (): boolean => alive.current && chosen.current === turn;
+    const fail = (key: string): void => {
+      setReading(false);
+      setFailure(key);
+    };
+    let edited: string | null;
+    try {
+      edited = await readFile(file);
+    } catch {
+      edited = null;
+    }
+    if (!fresh()) return;
+    if (edited === null) return fail('final_word.not_read');
+    let draft: string | null;
+    try {
+      draft = await readDraft();
+    } catch {
+      draft = null;
+    }
+    if (!fresh()) return;
+    if (draft === null) return fail('final_word.no_draft');
+    let next: FinalWordReport;
+    try {
+      next = checkFinalWord(draft, edited);
+    } catch {
+      return fail('final_word.not_read');
+    }
+    if (!fresh()) return;
+    setReading(false);
+    setReport(next);
+  };
+
+  const onChoose = (input: HTMLInputElement): void => {
+    const file = input.files?.[0];
+    // Cleared, so the same file can be chosen again.
+    input.value = '';
+    if (!file) return;
+    const turn = ++chosen.current;
+    setReading(false);
+    setReport(null);
+    setFailure(null);
+    if (!/\.docx$/i.test(file.name)) {
+      setFailure('final_word.not_docx');
+      return;
+    }
+    setReading(true);
+    void compare(file, turn);
+  };
+
+  return (
+    <section className="card final-word" aria-labelledby={`${id}-heading`}>
+      <h2 id={`${id}-heading`} className="section-title">{t('final_word.open')}</h2>
+      <p className="muted">{t('final_word.intro')}</p>
+      <p className="muted">{t('final_word.limits')}</p>
+      <label htmlFor={`${id}-file`} className="final-word__label">{t('final_word.file')}</label>
+      <input
+        id={`${id}-file`}
+        type="file"
+        accept=".docx"
+        className="final-word__file"
+        onChange={(event) => onChoose(event.currentTarget)}
+      />
+      {reading && <p role="status" className="muted">{t('final_word.reading')}</p>}
+      {failure !== null && <p role="alert" className="callout callout--danger">{t(failure)}</p>}
+      {report !== null && <ResultView report={report} t={t} />}
+      <button type="button" className="final-word__close" onClick={() => onClose()}>
+        {t('final_word.close')}
+      </button>
+    </section>
+  );
+};
