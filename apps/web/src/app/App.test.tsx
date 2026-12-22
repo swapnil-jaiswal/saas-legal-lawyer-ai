@@ -25,7 +25,7 @@
 // editor loaded; on false App reads the record again and applies the same change to it.
 // Deleting is store.remove with the versions the advocate saw; false shows the newer state and asks to delete again.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import type { DraftRecord } from '@arzi/core/types';
@@ -581,6 +581,60 @@ describe('App', () => {
       await vi.waitFor(() => expect(openStore).toHaveBeenCalledWith('sub-0001'));
       expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     });
+
+    it('keeps the open draft and its typed words when Try again is pressed on the usage notice', async () => {
+      const { auth } = fakeAuth(sessionA);
+      const typed = 'Invented facts typed before the notice.';
+      let reachable = true;
+      const me = vi.fn<RelayClient['me']>(async () =>
+        reachable
+          ? { ok: true, data: meOk }
+          : { ok: false, status: 503, code: 'network', message: 'Try again shortly' },
+      );
+      const { store } = fakeStore([record({})]);
+      const { openStore } = renderApp({ auth, store, relay: { health, me } });
+      await screen.findByRole('navigation', { name: 'Main' });
+      await goTo('Drafts');
+      await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
+      const facts = await screen.findByLabelText('Bare facts');
+      fireEvent.change(facts, { target: { value: typed } });
+      await vi.waitFor(() => expect(me).toHaveBeenCalledTimes(1));
+      expect(openStore).toHaveBeenCalledTimes(1);
+
+      // Away for more than five minutes, then back with no connection: /v1/me fails and shows the usage notice.
+      reachable = false;
+      const realNow = Date.now();
+      const clock = vi.spyOn(Date, 'now');
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        visibility.mockReturnValue('hidden');
+        clock.mockReturnValue(realNow);
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        visibility.mockReturnValue('visible');
+        clock.mockReturnValue(realNow + 6 * 60_000);
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      } finally {
+        clock.mockRestore();
+        visibility.mockRestore();
+      }
+
+      expect(await screen.findByText(/cannot check your usage/)).toBeInTheDocument();
+      await vi.waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+
+      reachable = true;
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+      // The relay is asked again, the draft stays mounted with its words, and the open store is not reopened.
+      await vi.waitFor(() => expect(me).toHaveBeenCalledTimes(3));
+      expect(screen.getByLabelText('Bare facts')).toBe(facts);
+      expect((facts as HTMLTextAreaElement).value).toBe(typed);
+      expect(openStore).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/cannot check your usage/)).toBeNull();
+    }, 20000);
   });
 
   // Third round: defects found by reading the code. Each test states the behaviour the advocate should get.
