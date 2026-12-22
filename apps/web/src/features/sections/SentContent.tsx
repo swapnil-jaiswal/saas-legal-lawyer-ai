@@ -123,9 +123,15 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   // The document type is a value the body sends: it stays on the screen as a readable line under its label, and a
   // type this build does not know keeps its raw id rather than being hidden.
   const bodyNamesType = typeof parsed.docType === 'string' && docType !== '';
-  // A body that names no type (a petition or a stay) still shows the workspace's type, as a label only.
-  const docTypeShown = bodyNamesType || workspaceDocType !== '';
-  const typeShown = bodyNamesType ? docType : workspaceDocType;
+  // A body that names no type (a petition or a stay) still shows a type, as a label only: the document the previewed
+  // section belongs to. A stay section drafted inside a writ petition belongs to the stay, not to the petition.
+  const previewedSection = textIn(parsed.sectionId);
+  const holdsSection = (id: string): boolean =>
+    definitionFor(id as DocumentId)?.sections.some((one) => one.key === previewedSection) ?? false;
+  const fallbackType = workspaceDocType !== '' && previewedSection !== '' && !holdsSection(workspaceDocType)
+    && holdsSection('stay') ? 'stay' : workspaceDocType;
+  const docTypeShown = bodyNamesType || fallbackType !== '';
+  const typeShown = bodyNamesType ? docType : fallbackType;
   if (typeof parsed.docType === 'string') shown.add('/docType');
   const definition = docType === '' ? null : definitionFor(docType as DocumentId);
   const sectionId = textIn(parsed.sectionId);

@@ -21,7 +21,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
-import { causeSideLabelsFor, mainCaseNamesAppeal } from './causeLabels';
+import { causeSideLabelsFor } from './causeLabels';
 import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -351,9 +351,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
   };
-  // The main case an application is filed in is known only from the advocate's main_case answer (see causeLabels.ts):
-  // the draft stores the application's own type and no link to another draft.
-  const causeLabels = causeSideLabelsFor(definition, mainCaseNamesAppeal(docAnswerOf(m.docAnswers, 'main_case')));
+  // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
+  const causeLabels = causeSideLabelsFor(definition);
   const followsMainPetition = definition.family === 'application'
     && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only

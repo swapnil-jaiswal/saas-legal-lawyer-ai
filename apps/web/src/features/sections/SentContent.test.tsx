@@ -509,6 +509,22 @@ describe('SentContent', () => {
     expect(screen.getByText(`${hiT('doctype.label')}: future_invented_type`)).toBeInTheDocument();
   });
 
+  it('names the stay for a stay section drafted inside a writ petition, as shown here only and not sent', () => {
+    for (const sectionId of ['stay_application', 'stay_affidavit']) {
+      const json = JSON.stringify({ task: 'draft_section', matterId: 'mat-1', requestId: 'req-1', sectionId, matter: {} });
+      const english = render(<SentContent json={json} docType="petition" />);
+      const notSent = english.container.querySelector('.sent-content__not-sent')?.textContent ?? '';
+      expect(notSent, sectionId).toContain(`Document type: ${docTypeName('stay', (key) => translate('en', key))}`);
+      expect(notSent, sectionId).not.toContain(docTypeName('petition', (key) => translate('en', key)));
+      expect(notSent, sectionId).toContain('shown here only, not sent');
+      english.unmount();
+    }
+    // A petition's own section keeps the petition's name.
+    const facts = render(<SentContent json={JSON.stringify({ task: 'draft_section', sectionId: 'facts', matter: {} })} docType="petition" />);
+    expect(facts.container.querySelector('.sent-content__not-sent')?.textContent ?? '')
+      .toContain(`Document type: ${docTypeName('petition', (key) => translate('en', key))}`);
+  });
+
   it('builds the byte-identical body for every document type and reads it the same in both languages', () => {
     const hiT = (key: string): string => translate('hi', key);
     for (const definition of ALL_DEFINITIONS) {

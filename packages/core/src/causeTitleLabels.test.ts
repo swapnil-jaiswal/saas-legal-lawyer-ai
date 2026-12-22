@@ -1,6 +1,6 @@
-// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; an application follows the
-// labels of the main case it is filed in (an appeal's Appellant and Respondent, a petition's Petitioner and
-// Respondent); the injunction, replication and evidence affidavit keep the labels they print today. The existing
+// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; an application keeps the
+// template's Petitioner and Respondent (its main case is not chosen explicitly yet); the injunction, replication and
+// evidence affidavit keep the labels they print today. The existing
 // partyLabelsByCount choice keeps working for the new labels.
 import { describe, expect, it } from 'vitest';
 import { buildCaseDocument } from './buildDocument';
@@ -71,26 +71,12 @@ describe('cause-title side labels', () => {
     }
   });
 
-  // Built the way the workspace builds an application draft: docTypeId is the application's own id and the main case
-  // is known only from the advocate's main_case answer.
-  it('follows the appeal labels when the main-case answer names an appeal, in English and Hindi', () => {
-    for (const app of APPLICATION_IDS) {
-      for (const mainCase of ['First Appeal No. 12 of 2091', 'SECOND APPEAL 4/2091', 'F.A.F.O. No. 3 of 2091']) {
-        const en = causeTexts(build(matter(app, 'en', { docAnswers: { main_case: mainCase } }), app));
-        expect(en, `${app} ${mainCase}`).toContain('…Appellant(s)');
-        expect(en, `${app} ${mainCase}`).toContain('…Respondent(s)');
-        expect(en, `${app} ${mainCase}`).not.toContain('…Petitioner(s)');
-      }
-      const hi = causeTexts(build(matter(app, 'hi', { docAnswers: { main_case: 'द्वितीय अपील संख्या ४ वर्ष २०९१' } }), app));
-      expect(hi, app).toContain('…अपीलार्थी(गण)');
-      expect(hi, app).toContain('…प्रतिवादी(गण)');
-    }
-  });
-
-  it('keeps Petitioner and Respondent when the main-case answer is empty, missing or names no appeal', () => {
+  // Built the way the workspace builds an application draft: docTypeId is the application's own id. No answer, not
+  // even one that names an appeal, changes the pair: the main case is not chosen explicitly yet.
+  it('keeps Petitioner and Respondent for every application, whatever its main-case answer says', () => {
     for (const app of APPLICATION_IDS) {
       for (const over of [{}, { docAnswers: { main_case: '' } }, { docAnswers: { main_case: 'Writ Petition No. 7 of 2091' } },
-        { docAnswers: { main_case: 'Appealing facts were noted' } }]) {
+        { docAnswers: { main_case: 'Appealing facts were noted' } }, { docAnswers: { main_case: 'First Appeal No. 12 of 2091' } }]) {
         const en = causeTexts(build(matter(app, 'en', over), app));
         expect(en, app).toContain('…Petitioner(s)');
         expect(en, app).not.toContain('…Appellant(s)');

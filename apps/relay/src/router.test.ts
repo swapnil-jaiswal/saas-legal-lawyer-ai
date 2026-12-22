@@ -502,8 +502,17 @@ describe('health reports the version and nothing else', () => {
   it('the version the relay is given is the relay package version, the same in both wrangler blocks', () => {
     const pkg = JSON.parse(readFileSync(join(relayDir, 'package.json'), 'utf8')) as { version: string }
     const toml = readFileSync(join(relayDir, 'wrangler.toml'), 'utf8')
-    const versions = [...toml.matchAll(/^RELEASE_VERSION = "([^"]*)"$/gmu)].map((match) => match[1])
-    expect(versions.length).toBeGreaterThanOrEqual(2)
-    for (const version of versions) expect(version).toBe(pkg.version)
+    // Each block is read on its own, so a version missing from one of them cannot hide behind the other.
+    const blockOf = (header: string): string => {
+      const start = toml.indexOf(`\n${header}\n`)
+      expect(start, header).toBeGreaterThanOrEqual(0)
+      const rest = toml.slice(start + header.length + 2)
+      const next = rest.search(/^\[/mu)
+      return next === -1 ? rest : rest.slice(0, next)
+    }
+    for (const header of ['[vars]', '[env.production.vars]']) {
+      const found = [...blockOf(header).matchAll(/^RELEASE_VERSION = "([^"]*)"$/gmu)].map((match) => match[1])
+      expect(found, header).toEqual([pkg.version])
+    }
   })
 })
