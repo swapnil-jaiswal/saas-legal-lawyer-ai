@@ -470,3 +470,30 @@ describe('AdvocateDrawer: allowance wiring', () => {
     expect(within(form).queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
   });
 });
+
+describe('AdvocateDrawer: the card says when the allowance is used up', () => {
+  it('shows the used-up line when the period has spent its dollar cap', async () => {
+    const spent = { ...PERIOD, spentMicroUsd: PLAN.microUsd };
+    const spend = () => ok({ ...SPEND, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+
+  it('shows no used-up line one micro-dollar before the cap', async () => {
+    const spent = { ...PERIOD, spentMicroUsd: PLAN.microUsd - 1 };
+    const spend = () => ok({ ...SPEND, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    await screen.findByRole('heading', { name: 'Drafting allowance' });
+    expect(screen.queryByText('This allowance is used up.')).toBeNull();
+  });
+
+  it('shows the used-up line when the period has used its draft cap', async () => {
+    const spent = { ...PERIOD, drafts: PLAN.drafts };
+    const spend = () => ok({ ...SPEND, periods: [{ ...ENTRY, period: spent }] });
+    const { later } = makeLater({ spend });
+    renderDrawer(later);
+    expect(await screen.findByText('This allowance is used up.')).toBeInTheDocument();
+  });
+});

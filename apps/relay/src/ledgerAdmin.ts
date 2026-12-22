@@ -47,7 +47,10 @@ import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits 
 import { PAUSE_BEFORE_KEY, pausedAllOf } from './ledgerAdminPauseAll'
 import { noteKey, readNote } from './ledgerAdminNote'
 import { periodKey, readPeriod } from './ledgerPeriod'
+import { advPlanKey } from './ledgerAdvPlan'
+import { throttleKey } from './ledgerCaps'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
+import { draftBlockedNow } from './admin/allowanceNow'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
 } from './signaturesAdmin'
@@ -387,7 +390,7 @@ function stampPinned<R extends { result: { ok: boolean } }>(
 }
 
 function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminRead, { view: 'overview' }>,
-  month: MonthKey, day: string) {
+  month: MonthKey, day: string, nowMs: number) {
   const totals = totalsFor(values, month, day)
   const paused = pausedFlags(values)
   // A damaged stored limit refuses the read, as a damaged pause does. The meters show the effective ceiling (the
@@ -418,10 +421,15 @@ function readOverview(values: ReadonlyMap<string, unknown>, read: Extract<AdminR
   // pausedAll (T2): "Pause all AI" is on when a remembered value is readable AND all three switches are paused.
   // A damaged or absent remembered value is simply false; it never fails the overview (pausedAllOf never throws).
   const pausedAll = pausedAllOf(values, paused)
+  // PLAN3 3b: with the allowance rule on, the drafting label uses the same capCheck a draft claim runs.
+  const ruleOn = limits.draftPeriod?.rule === 'on'
   const advocates = read.advocates.map((ref) => {
     const counts = countsFor(values, ref.account, month, day, limits, dictationLimits)
+    const allowanceBlocked = ruleOn && ref.account !== null
+      ? draftBlockedNow(values, ref.account, limits, nowMs)
+      : false
     const refusedBy: Readonly<Record<AdminService, RefusedBy>> = wouldRefuse({
-      allowed: ref.allowed, paused, counts, totals, limits, dictationLimits,
+      allowed: ref.allowed, paused, counts, totals, limits, dictationLimits, allowanceBlocked,
     })
     // The admin's own note about this advocate (adminNote.ts): a label only, shown to the admin page only, and
     // left out entirely when none is stored or the stored value is damaged.
@@ -861,7 +869,7 @@ function apply(values: ReadonlyMap<string, unknown>, op: AdminOp): { result: unk
     const read = op.read
     if (read.view === 'overview') {
       return stampPinned(
-        { result: { ok: true, value: readOverview(values, read, month, day) }, writes: gate.writes },
+        { result: { ok: true, value: readOverview(values, read, month, day, op.nowMs) }, writes: gate.writes },
         gate.writes, op.session.email,
       )
     }
@@ -919,7 +927,11 @@ export const adminKeys: AdminKeys = (op, first) => {
       keys.push(...totalsKeys(month, day), AUDIT_SEQ, PAUSE_BEFORE_KEY)
       for (const advocate of read.advocates) {
         keys.push(noteKey(advocate.email))
-        if (advocate.account !== null) keys.push(...advocateKeys(advocate.account, month, day))
+        if (advocate.account !== null) {
+          keys.push(...advocateKeys(advocate.account, month, day))
+          // The drafting-allowance check of the overview (rule on): the period, the advocate's plan and the throttle.
+          keys.push(periodKey(advocate.account), advPlanKey(advocate.account), throttleKey(advocate.account))
+        }
       }
       // A second pass, once auditSeq is known: the last rows may sit in any of the kept months.
       if (first !== undefined) keys.push(...auditCandidateKeys(op.nowMs, readAuditSeq(first), OVERVIEW_AUDIT_ROWS))

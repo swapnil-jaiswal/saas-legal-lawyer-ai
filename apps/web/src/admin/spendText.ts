@@ -54,10 +54,27 @@ export const daysText = (since: number, used: number): string => {
 /** The days line of one advocate's current allowance. */
 export const periodDaysText = daysText;
 
-/** While allowances are only counted: when the current one began and what would end it. */
-export const windowText = (startMs: number, endsMs: number, microUsd: number, drafts: number): string =>
-  `Counting since ${indiaDate(startMs)}. This allowance would end on ${indiaDate(endsMs)}, `
-  + `at ${moneyText(microUsd)} or at ${drafts} drafts, whichever comes first.`;
+/** While allowances are only counted: when the current one began and what would end it. A cap of 0 is "No limit",
+ *  and a period with no days limit (endsMs not after startMs) has no end date. */
+export const windowText = (startMs: number, endsMs: number, microUsd: number, drafts: number): string => {
+  const start = indiaDate(startMs);
+  const hasEnd = real(endsMs) && real(startMs) && endsMs > startMs;
+  const noMoney = microUsd === 0;
+  const noDrafts = drafts === 0;
+  if (noMoney && noDrafts) {
+    return hasEnd
+      ? `Counting since ${start}. This allowance would end on ${indiaDate(endsMs)}. No limit on dollars or drafts.`
+      : `Counting since ${start}. No limit and no end date.`;
+  }
+  const caps = noMoney
+    ? `No limit on dollars, or at ${drafts} drafts`
+    : noDrafts
+      ? `No limit on drafts, or at ${moneyText(microUsd)}`
+      : `At ${moneyText(microUsd)} or at ${drafts} drafts`;
+  return hasEnd
+    ? `Counting since ${start}. This allowance would end on ${indiaDate(endsMs)}, ${caps}, whichever comes first.`
+    : `Counting since ${start}. No end date. ${caps}.`;
+};
 
 /** Money of this month that no current allowance holds. */
 export const outsideText = (microUsd: number): string => `Outside the current allowance: ${moneyText(microUsd)}.`;

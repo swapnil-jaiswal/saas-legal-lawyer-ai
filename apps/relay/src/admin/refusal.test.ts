@@ -162,3 +162,41 @@ describe('wouldRefuseKind, the preview refusal of the one kind being given', () 
     expect(wouldRefuseKind(input({ dictationLimits: null }), 'dictationSeconds')).toBeNull()
   })
 })
+
+describe('wouldRefuse when the draftPeriod rule is on: drafting follows the allowance check', () => {
+  const ruleOn: Limits = { ...limits, draftPeriod: { rule: 'on' } }
+
+  it('ignores the old monthly drafts limit and uses the allowance check, on both sides of it', () => {
+    // Monthly drafts at the old limit, but the allowance has room: a real draft passes now.
+    const monthlyAtLimit = counts({ drafts: { used: 10, limit: 10, bonus: 0 } })
+    expect(wouldRefuse(input({ limits: ruleOn, allowanceBlocked: false, counts: monthlyAtLimit })).drafting).toBeNull()
+    // Monthly drafts below the old limit, but the allowance is used up: a real draft is refused.
+    const monthlyBelow = counts({ drafts: { used: 2, limit: 10, bonus: 0 } })
+    expect(wouldRefuse(input({ limits: ruleOn, allowanceBlocked: true, counts: monthlyBelow })).drafting).toBe('drafts')
+  })
+
+  it('the model ceiling still comes before the allowance stop, as in a draft claim', () => {
+    const result = wouldRefuse(input({
+      limits: ruleOn,
+      allowanceBlocked: true,
+      totals: { modelSpendMicroUsd: 600_000, ikSpendMicroUsd: 0, dictationSeconds: 0 },
+    }))
+    expect(result.drafting).toBe('modelSpend')
+  })
+
+  it('rule off: the old monthly drafts limit decides, as before', () => {
+    expect(wouldRefuse(input({ allowanceBlocked: true, counts: counts({ drafts: { used: 10, limit: 10, bonus: 0 } }) })).drafting)
+      .toBe('drafts')
+    expect(wouldRefuse(input({ allowanceBlocked: true, counts: counts({ drafts: { used: 9, limit: 10, bonus: 0 } }) })).drafting)
+      .toBeNull()
+  })
+
+  it('the preview of a drafts bonus uses the allowance check too', () => {
+    expect(wouldRefuseKind(input({
+      limits: ruleOn, allowanceBlocked: true, counts: counts({ drafts: { used: 2, limit: 10, bonus: 0 } }),
+    }), 'drafts')).toBe('drafts')
+    expect(wouldRefuseKind(input({
+      limits: ruleOn, allowanceBlocked: false, counts: counts({ drafts: { used: 10, limit: 10, bonus: 0 } }),
+    }), 'drafts')).toBeNull()
+  })
+})

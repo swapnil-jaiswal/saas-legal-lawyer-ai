@@ -27,4 +27,9 @@ export const adminWords: UiCatalogue = {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
     hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',
   },
+  // The allowance card when the current allowance has reached one of its caps.
+  'admin.allowance.used_up': {
+    en: 'This allowance is used up.',
+    hi: 'यह सीमा पूरी हो गई है।',
+  },
 }

@@ -83,20 +83,26 @@ const capsValuesOf = (plan: PeriodPlan | null): CapsValues => ({
   autoRenew: plan?.autoRenew ?? PERIOD_CAPS_DEFAULTS.autoRenew,
 });
 
-/** The card's period from the spend answer's PeriodView; only a cap ending (dollars, drafts, days) is shown. */
+/** The card's period from the spend answer's PeriodView; only a cap ending (dollars, drafts, days) is shown. A
+ *  running period that has reached a cap is marked used up, the same caps a draft check refuses on. */
 const periodInfoOf = (entry: AdvocatePeriod | null): PeriodInfo | null => {
   const period = entry?.period;
   if (period === null || period === undefined) return null;
   const ended: PeriodEnded | null =
     period.endedBy === 'dollars' || period.endedBy === 'drafts' || period.endedBy === 'days' ? period.endedBy : null;
+  const day = entry?.daysSince ?? 0;
+  const usedUp = (period.plan.microUsd > 0 && period.spentMicroUsd >= period.plan.microUsd)
+    || (period.plan.drafts > 0 && period.drafts >= period.plan.drafts)
+    || (period.plan.days > 0 && day >= period.plan.days);
   return {
     startMs: period.startMs,
     spentMicroUsd: period.spentMicroUsd,
     drafts: period.drafts,
-    day: entry?.daysSince ?? 0,
+    day,
     activeDays: period.usedDays,
     ended,
     endedMs: period.endedMs,
+    usedUp,
   };
 };
 

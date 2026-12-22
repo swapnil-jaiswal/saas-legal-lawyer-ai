@@ -283,6 +283,30 @@ export function capsOnClaim(values: ReadonlyMap<string, unknown>, account: Accou
   return { stop: null, writes }
 }
 
+/**
+ * Read-only: every cap that would stop a NEW draft now, from the same capCheck and the same state capsOnClaim builds
+ * (period caps given, a fresh paper, the stored throttle). matterId '' is never a real matter id, so the draft-count
+ * caps judge it as a new draft. The least call (maxMicroUsd 1) makes a cap count as reached at used >= limit.
+ * Rule off: no stops. Damaged keys throw, as a claim does under the rule on.
+ */
+export function nextDraftStops(values: ReadonlyMap<string, unknown>, account: AccountId, plan: PeriodPlan,
+  rule: 'off' | 'on', period: CapsPeriodState | null, maxMicroUsd: number, nowMs: number,
+): LimitStop[] {
+  if (rule !== 'on') return []
+  const throttle = readThrottle(values, account)
+  const today = indiaDay(nowMs)
+  const day = throttle !== null && throttle.day === today
+    ? { day: throttle.day, microUsd: throttle.dayMicroUsd, draftIds: countedDraftIds(throttle) }
+    : null
+  const state: CapState = {
+    period,
+    paper: { reservedMicroUsd: 0, settledMicroUsd: 0 },
+    slots: throttle === null ? [] : throttle.slots.map((s) => ({ ...s })),
+    day,
+  }
+  return capCheck(state, { maxMicroUsd, matterId: '' }, plan, nowMs).stops
+}
+
 /** C2: reserved -> actual in K8, the slot of res.atMs (if still among the 12) and the day of res.atMs (if still today).
  *  A failed call keeps the money but frees its day-draft place. */
 export function capsOnSettle(values: ReadonlyMap<string, unknown>, res: CapsResRef, actualMicroUsd: number,

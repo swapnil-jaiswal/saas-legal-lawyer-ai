@@ -8,12 +8,17 @@ import type { RefusalInput, WouldRefuse, WouldRefuseKind } from '../signaturesAd
  *  is not refused by a limit: its counters read 0 and its ceiling is shown as 0 in the overview. */
 export const wouldRefuse: WouldRefuse = (input: RefusalInput): AdvocateRefusals => {
   const { allowed, paused, counts, totals, limits, dictationLimits } = input
-
+  // PLAN3 3b: while the allowance rule is on a draft claim skips the monthly drafts limit, checks the month ceiling
+  // first and then the capCheck stops of the period (allowanceBlocked). Rule off keeps the monthly chain as before.
+  const ruleOn = limits.draftPeriod?.rule === 'on'
   const drafting: RefusedBy = !allowed ? 'not_allowed'
     : paused.drafting ? 'paused'
-      : counts.drafts.used >= counts.drafts.limit ? 'drafts'
-        : counts.summaryReview.used >= counts.summaryReview.limit ? 'summaryReview'
-          : totals.modelSpendMicroUsd >= limits.modelSpendCeilingMicroUsd ? 'modelSpend' : null
+      : ruleOn
+        ? totals.modelSpendMicroUsd >= limits.modelSpendCeilingMicroUsd ? 'modelSpend'
+          : input.allowanceBlocked === true ? 'drafts' : null
+        : counts.drafts.used >= counts.drafts.limit ? 'drafts'
+          : counts.summaryReview.used >= counts.summaryReview.limit ? 'summaryReview'
+            : totals.modelSpendMicroUsd >= limits.modelSpendCeilingMicroUsd ? 'modelSpend' : null
 
   const ik: RefusedBy = !allowed ? 'not_allowed'
     : paused.ik ? 'paused'
@@ -39,6 +44,11 @@ export const wouldRefuseKind: WouldRefuseKind = (input: RefusalInput, kind: Bonu
   const { allowed, paused, counts, totals, limits, dictationLimits } = input
   if (!allowed) return 'not_allowed'
   if (kind === 'drafts') {
+    if (limits.draftPeriod?.rule === 'on') {
+      return paused.drafting ? 'paused'
+        : totals.modelSpendMicroUsd >= limits.modelSpendCeilingMicroUsd ? 'modelSpend'
+          : input.allowanceBlocked === true ? 'drafts' : null
+    }
     return paused.drafting ? 'paused'
       : counts.drafts.used >= counts.drafts.limit ? 'drafts'
         : totals.modelSpendMicroUsd >= limits.modelSpendCeilingMicroUsd ? 'modelSpend' : null

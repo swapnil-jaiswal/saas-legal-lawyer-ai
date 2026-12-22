@@ -161,6 +161,10 @@ export interface RefusalInput {
   allowed: boolean; paused: PauseFlags; counts: AdvocateCounts
   totals: { modelSpendMicroUsd: number; ikSpendMicroUsd: number; dictationSeconds: number }
   limits: Limits; dictationLimits: DictationLimits | null
+  /** True when the drafting-allowance rule is on and the same capCheck a new draft claim runs would stop a draft
+   *  now (ledgerAdmin's overview computes it from the advocate's period, plan and throttle). Ignored while the rule
+   *  is off. */
+  allowanceBlocked?: boolean
 }
 export type WouldRefuse = (input: RefusalInput) => AdvocateRefusals
 /** The refusal of the next call of ONE bonus kind only (fix round AF2, Fable M5): drafts: not_allowed, paused, drafts,
