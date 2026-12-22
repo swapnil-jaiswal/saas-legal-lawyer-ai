@@ -8,7 +8,8 @@ import { PNG_DPI, openRenderer } from './png'
 
 // The pictures: the first three pages of a PDF drawn by the Chromium Playwright installed, at 100 dpi, and a contact
 // sheet of them. The PDF is made here, so the test needs no Word. It is a check of a release tool and not of the app,
-// so a machine whose unit tests run before any browser is installed leaves it out.
+// so a laptop whose unit tests run before any browser is installed leaves it out. CI never leaves it out: there a missing
+// browser fails the test.
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
@@ -31,7 +32,7 @@ const sizeOf = (png: Uint8Array): { width: number; height: number } => {
   return { width: view.getUint32(16), height: view.getUint32(20) }
 }
 
-describe.skipIf(!existsSync(chromium.executablePath()))('pages-to-png', () => {
+describe.skipIf(!process.env.CI && !existsSync(chromium.executablePath()))('pages-to-png', () => {
   it('draws the first three pages at 100 dpi, and one contact sheet of them', async () => {
     const file = await threePages()
     const renderer = await openRenderer()
