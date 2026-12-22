@@ -1,0 +1,121 @@
+// Names after a Hindi title: one to four Devanagari words that follow श्री, श्रीमती, सुश्री, कुमारी, डॉ., श्रीमान, स्व.,
+// अधिवक्ता and the like are added to the mask map when the existing passes do not hold them. This pass only adds
+// entries: the existing finder and masking code are left as they are, and the result is the union of both.
+import { compareForm } from '@arzi/core/masking';
+import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords';
+
+const TITLES: readonly string[] = [
+  'श्रीमती', 'श्रीमान्', 'श्रीमान', 'सुश्री', 'कुमारी', 'डॉक्टर', 'डॉ', 'डा', 'प्रोफेसर', 'प्रो', 'स्वर्गीय', 'स्व',
+  'अधिवक्ता', 'अधि', 'न्यायमूर्ति', 'न्यायाधीश', 'जज', 'श्री',
+];
+
+// Words that end a name run after a title: the function words of a Hindi sentence, the honorifics and the court words.
+const STOP_WORDS: ReadonlySet<string> = new Set([
+  'और', 'या', 'एवं', 'तथा', 'अथवा', 'ने', 'को', 'का', 'की', 'के', 'से', 'में', 'पर', 'तक', 'द्वारा', 'प्रति', 'विरुद्ध',
+  'बनाम', 'उर्फ', 'आदि', 'जी', 'साहब', 'पुत्र', 'पुत्री', 'पत्नी', 'पति', 'पिता', 'माता', 'भाई', 'बहन', 'निवासी',
+  'निवासिनी', 'रहने', 'रहनेवाले', 'रहनेवाली', 'स्थित', 'सहित', 'मूल', 'वर्तमान', 'उपरोक्त', 'समक्ष', 'माननीय', 'विद्वान',
+  'सरकार', 'न्यायालय', 'अदालत', 'धारा', 'अधिनियम', 'नियम', 'अंतर्गत', 'अधीन', 'प्रार्थी', 'प्रतिवादी', 'याचिकाकर्ता',
+  'उत्तरदाता', 'साक्षी', 'गवाह', 'अधिवक्ता', 'वकील', 'जज', 'न्यायाधीश', 'न्यायमूर्ति', 'श्री', 'श्रीमती', 'श्रीमान',
+  'सुश्री', 'कुमारी', 'डॉ', 'डॉक्टर', 'प्रो', 'प्रोफेसर', 'स्व', 'स्वर्गीय', 'है', 'हैं', 'था', 'थी', 'थे', 'कि', 'यह',
+  'वह', 'ये', 'वे', 'इस', 'उस', 'इसके', 'उसके', 'एक', 'दो', 'तीन', 'नहीं', 'हो', 'होकर', 'कर', 'करते', 'करती', 'हुए',
+  'हुआ', 'हुई', 'गया', 'गई', 'गए', 'दिया', 'दी', 'लिया', 'ली', 'रहा', 'रही', 'रहे', 'वाले', 'वाली', 'वाला', 'बताया',
+  'कहा', 'आदेश', 'आवेदन', 'याचिका', 'प्रार्थना', 'निवेदन', 'सूचना', 'अनुसार', 'क्रम', 'संख्या', 'दिनांक', 'जिला',
+].map(compareForm));
+
+const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm));
+
+// Devanagari letters and their marks; the danda, the double danda, the abbreviation sign and the digits are outside it,
+// so a run ends at Devanagari punctuation and at a number.
+const DEV_WORD = /^[\u0900-\u0963\u0971-\u097F\u200c\u200d]+$/u;
+const DEV_WORD_AT = /^[\u0900-\u0963\u0971-\u097F\u200c\u200d]+/u;
+const DEV_MARK = /^[\u0900-\u097F]$/u;
+
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const TITLE = [...TITLES].sort((a, b) => b.length - a.length).map(escape).join('|');
+// A title at a word start, an optional full stop or Devanagari abbreviation sign, then horizontal space only: a line
+// break ends the run.
+const TITLE_BEFORE_NAME = new RegExp(`(?<![\u0900-\u0963\u0971-\u097F])(${TITLE})(?:[.\u0970])?[ \t\u00A0]+`, 'gu');
+const SPACE_AT = /^[ \t\u00A0]+/u;
+const LONGEST_RUN = 4;
+
+const isNameWord = (word: string): boolean => {
+  if (!DEV_WORD.test(word)) return false;
+  const letters = [...word];
+  // A single letter or mark names nobody.
+  if (letters.length <= 1 || letters.every((part) => DEV_MARK.test(part) && !/\p{L}/u.test(part))) return false;
+  if (!/\p{L}/u.test(word)) return false;
+  const key = compareForm(word);
+  if (COMMON.has(key) || STOP_WORDS.has(key)) return false;
+  return isOrdinaryHindiWord(word) === false || isOrdinaryWordAndName(word);
+};
+
+/** The Devanagari name runs that follow a Hindi title in one text, in the order they stand. */
+export const hindiTitleNames = (text: string): string[] => {
+  if (typeof text !== 'string' || text === '') return [];
+  const found: string[] = [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(TITLE_BEFORE_NAME)) {
+    let at = (match.index ?? 0) + match[0].length;
+    const words: string[] = [];
+    while (words.length < LONGEST_RUN) {
+      const wordMatch = DEV_WORD_AT.exec(text.slice(at));
+      if (wordMatch === null) break;
+      const word = wordMatch[0];
+      if (!isNameWord(word)) break;
+      words.push(word);
+      at += word.length;
+      if (words.length === LONGEST_RUN) break;
+      const space = SPACE_AT.exec(text.slice(at));
+      if (space === null) break;
+      at += space[0].length;
+    }
+    if (words.length === 0) continue;
+    const name = words.join(' ');
+    const key = compareForm(name);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
+    found.push(name);
+  }
+  return found;
+};
+
+const devanagariWords = (text: string): string[] =>
+  (text.match(/[\u0900-\u0963\u0971-\u097F\u200c\u200d]+/gu) ?? []).map(compareForm).filter((word) => word !== '');
+
+/** The register map with the names after Hindi titles added as hidden entries; existing entries and tokens stay. */
+export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): MaskMap => {
+  const held = new Set(map.entries.map((entry) => compareForm(entry.original.trim())));
+  const baseWords = map.entries.map((entry) => new Set(devanagariWords(entry.original))).filter((set) => set.size > 0);
+  const accepted: Set<string>[] = [];
+  const add: string[] = [];
+  const fits = (sets: readonly Set<string>[], candidate: Set<string>): boolean => sets.every((set) => {
+    const shared = [...set].some((word) => candidate.has(word));
+    if (!shared) return true;
+    // A set that shares a word must sit wholly inside the candidate: then the longer candidate covers it and
+    // replaces no hidden span with a shorter one. Any other overlap is left to the entry already in the map.
+    return [...set].every((word) => candidate.has(word));
+  });
+  for (const text of texts) {
+    for (const name of hindiTitleNames(text)) {
+      const key = compareForm(name);
+      if (key === '' || held.has(key)) continue;
+      const candidate = new Set(devanagariWords(name));
+      if (candidate.size === 0 || !fits(baseWords, candidate) || !fits(accepted, candidate)) continue;
+      held.add(key);
+      accepted.push(candidate);
+      add.push(name);
+    }
+  }
+  if (add.length === 0) return map;
+  let next = 0;
+  for (const entry of map.entries) {
+    const match = /^\[\[PARTY_(\d+)\]\]$/.exec(entry.token);
+    if (match !== null) next = Math.max(next, Number(match[1]));
+  }
+  const extra: MaskEntry[] = add.map((original) => {
+    next += 1;
+    return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
+  });
+  return { ...map, entries: [...map.entries, ...extra] };
+};

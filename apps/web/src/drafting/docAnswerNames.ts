@@ -10,6 +10,7 @@ import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { withHindiTitleHidden } from './hindiTitleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -685,12 +686,20 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
  * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
  * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
  * names and phone-like numbers, plus the suit number. The same map is used to unmask the reply, so a saved draft
- * restores exactly.
+ * restores exactly. This is the map before the Devanagari names after Hindi titles are added.
  */
-export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
+};
+
+/** The map of the request with the Devanagari names after Hindi titles added beside the entries the passes above hold. */
+export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  request: unknown): MaskMap => {
+  const texts = requestFreeTexts(request);
+  const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
+  return withHindiTitleHidden(base, texts);
 };
 
 /**
@@ -703,5 +712,6 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
     ? withRequestHidden(map, definition, matter, request)
     : (() => {
       const texts = outgoingFreeTexts(definition, matter, instruction);
-      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+      const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+      return withHindiTitleHidden(base, texts);
     })();
