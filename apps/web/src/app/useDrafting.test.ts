@@ -1097,6 +1097,17 @@ describe('useDrafting: a section cut at the output limit', () => {
     expect(t.runSectionFn).toHaveBeenCalledTimes(1);
   });
 
+  it('facts read cut at the output limit show the cut-off fault, not a general bad answer', async () => {
+    const t = setup();
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => {
+      t.extractCall.resolve({ ok: false, code: 'invalid_output', retryable: false,
+        message: 'The answer stopped before its end, so no facts or dates were read. Try again, or paste a shorter order.' });
+    });
+    expect(t.result.current.fault?.code).toBe('truncated');
+    expect(t.result.current.fault?.faultClass).toBe('cut_off');
+  });
+
   it('an unreadable answer that is not cut keeps the general bad-answer fault', async () => {
     const t = setup();
     act(() => t.result.current.generate('facts'));
