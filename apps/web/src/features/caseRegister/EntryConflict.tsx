@@ -15,6 +15,10 @@ const rowStyle: CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(
   margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' };
 const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '8px 14px', marginTop: 10, maxWidth: '100%' };
 
+/** Whether a version was written on this device or another, as words; never the device id itself. */
+export const deviceOf = (t: T, version: CaseVersion, thisDeviceId: string): string =>
+  t(version.device === thisDeviceId ? 'case_register.device.this' : 'case_register.device.other');
+
 /** How long a press holds off a second press of the same control, so a double press does the thing once. */
 export const PRESS_GAP_MS = 1000;
 
@@ -49,7 +53,7 @@ export const versionRows = (t: T, version: CaseVersion): VersionRow[] => {
   return rows.filter((row) => row.value !== '');
 };
 
-export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, onPick, onType, onClose }) => {
+export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, thisDeviceId, onPick, onType, onClose }) => {
   const headingId = useId();
   const pressed = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
@@ -77,7 +81,8 @@ export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, onPick, onT
                 </div>
               ))}
             </dl>
-            <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>
+            <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>{deviceOf(t, version, thisDeviceId)}</p>
+            <p style={{ margin: 0, fontSize: 'var(--small-text, 13px)' }}>
               {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
             </p>
             <button type="button" style={buttonStyle}

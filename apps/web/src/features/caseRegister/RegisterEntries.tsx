@@ -7,7 +7,7 @@ import { entryState, readVersion } from '@arzi/core/caseState';
 import type { CaseEntry, CaseVersion } from '@arzi/core/caseTypes';
 import type { RegisterEntriesProps } from '../../contractCaseRegister';
 import type { T } from '../../contractNext';
-import { PRESS_GAP_MS, versionRows } from './EntryConflict';
+import { PRESS_GAP_MS, deviceOf, versionRows } from './EntryConflict';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 12, maxWidth: '100%' };
 const cardStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borderRadius: 6, padding: 12, minWidth: 0,
@@ -19,10 +19,10 @@ const noteStyle: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--small-tex
 
 type Press = (key: string, run: () => void) => void;
 
-interface CardProps { t: T; entry: CaseEntry; lookAlike: boolean; press: Press
+interface CardProps { t: T; entry: CaseEntry; lookAlike: boolean; thisDeviceId: string; press: Press
   onVersion(entryId: string): void; onWithdraw(entryId: string): void; onSettle(entryId: string): void }
 
-const EntryCard: FC<CardProps> = ({ t, entry, lookAlike, press, onVersion, onWithdraw, onSettle }) => {
+const EntryCard: FC<CardProps> = ({ t, entry, lookAlike, thisDeviceId, press, onVersion, onWithdraw, onSettle }) => {
   const state = entryState(entry);
   return (
     <li style={cardStyle}>
@@ -34,7 +34,7 @@ const EntryCard: FC<CardProps> = ({ t, entry, lookAlike, press, onVersion, onWit
         </button>
       )}
       {(state.kind === 'usable' || state.kind === 'withdrawn') && (
-        <Words t={t} entry={entry} version={state.version} />
+        <Words t={t} entry={entry} version={state.version} thisDeviceId={thisDeviceId} />
       )}
       {(state.kind === 'usable' || state.kind === 'withdrawn') && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -52,7 +52,7 @@ const EntryCard: FC<CardProps> = ({ t, entry, lookAlike, press, onVersion, onWit
   );
 };
 
-const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion }> = ({ t, entry, version }) => {
+const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion; thisDeviceId: string }> = ({ t, entry, version, thisDeviceId }) => {
   const earlier = (entry.versions.map(readVersion).filter((v) => v !== null && v.id !== version.id)) as CaseVersion[];
   return (
     <>
@@ -66,7 +66,8 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion }> = ({ t, entry,
           </div>
         ))}
       </dl>
-      <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>
+      <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>{deviceOf(t, version, thisDeviceId)}</p>
+      <p style={{ margin: 0, fontSize: 'var(--small-text, 13px)' }}>
         {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
       </p>
       {earlier.length > 0 && (
@@ -76,6 +77,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion }> = ({ t, entry,
             {earlier.map((old) => (
               <li key={old.id}>
                 <p style={{ margin: 0 }}>{old.content.text}</p>
+                <p style={{ margin: 0, color: 'var(--ink-soft)' }}>{deviceOf(t, old, thisDeviceId)}</p>
                 <p style={{ margin: 0, color: 'var(--ink-soft)' }}>
                   {t('case_register.approved_on', { date: old.approvedAt.slice(0, 10) })}
                 </p>
@@ -88,7 +90,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion }> = ({ t, entry,
   );
 };
 
-export const RegisterEntries: FC<RegisterEntriesProps> = ({ t, entries, lookAlikes, onNew, onVersion, onWithdraw, onSettle }) => {
+export const RegisterEntries: FC<RegisterEntriesProps> = ({ t, entries, lookAlikes, thisDeviceId, onNew, onVersion, onWithdraw, onSettle }) => {
   const pressed = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const timers = pressed.current;
@@ -107,7 +109,7 @@ export const RegisterEntries: FC<RegisterEntriesProps> = ({ t, entries, lookAlik
       <button type="button" style={buttonStyle} onClick={() => press('new', onNew)}>{t('case_register.new_entry')}</button>
       <ul style={{ ...listStyle, marginTop: 12 }}>
         {entries.map((entry) => (
-          <EntryCard key={entry.id} t={t} entry={entry} lookAlike={alike.has(entry.id)} press={press}
+          <EntryCard key={entry.id} t={t} entry={entry} lookAlike={alike.has(entry.id)} thisDeviceId={thisDeviceId} press={press}
             onVersion={onVersion} onWithdraw={onWithdraw} onSettle={onSettle} />
         ))}
       </ul>

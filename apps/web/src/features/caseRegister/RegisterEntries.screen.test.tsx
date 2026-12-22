@@ -13,7 +13,7 @@ const v3 = versionOf('v3', { content: factOf('Sealed in June.'), reason: 'correc
 
 it('takes off an entry once when the button is pressed twice', () => {
   const onWithdraw = vi.fn();
-  render(<RegisterEntries t={t} entries={[entryOf('e1', versionOf('v1'))]} lookAlikes={[]} onNew={() => {}} onVersion={() => {}}
+  render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', versionOf('v1'))]} lookAlikes={[]} onNew={() => {}} onVersion={() => {}}
     onWithdraw={onWithdraw} onSettle={() => {}} />);
   const button = screen.getByRole('button', { name: 'Take off the list' });
   fireEvent.click(button);
@@ -25,7 +25,7 @@ it('takes off an entry once when the button is pressed twice', () => {
 it('takes a later press again once the short gap has passed', () => {
   vi.useFakeTimers();
   const onWithdraw = vi.fn();
-  render(<RegisterEntries t={t} entries={[entryOf('e1', versionOf('v1'))]} lookAlikes={[]} onNew={() => {}} onVersion={() => {}}
+  render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', versionOf('v1'))]} lookAlikes={[]} onNew={() => {}} onVersion={() => {}}
     onWithdraw={onWithdraw} onSettle={() => {}} />);
   const button = screen.getByRole('button', { name: 'Take off the list' });
   fireEvent.click(button);
@@ -36,7 +36,7 @@ it('takes a later press again once the short gap has passed', () => {
 
 it('offers no take-off or change on an entry that cannot be read in full', () => {
   const onVersion = vi.fn();
-  render(<RegisterEntries t={t} entries={[entryOf('e2', { odd: 1 })]} lookAlikes={[]} onNew={() => {}} onVersion={onVersion}
+  render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e2', { odd: 1 })]} lookAlikes={[]} onNew={() => {}} onVersion={onVersion}
     onWithdraw={() => {}} onSettle={() => {}} />);
   expect(screen.getByText('Cannot be read in full')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Take off the list' })).toBeNull();
@@ -46,7 +46,7 @@ it('offers no take-off or change on an entry that cannot be read in full', () =>
 it('lets a withdrawn entry be changed but not taken off again', () => {
   const onVersion = vi.fn();
   const withdrawn = versionOf('v2', { content: factOf('Sealed in May.'), reason: 'withdrawn', after: ['v1'] });
-  render(<RegisterEntries t={t} entries={[entryOf('e1', versionOf('v1'), withdrawn)]} lookAlikes={[]} onNew={() => {}}
+  render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', versionOf('v1'), withdrawn)]} lookAlikes={[]} onNew={() => {}}
     onVersion={onVersion} onWithdraw={() => {}} onSettle={() => {}} />);
   expect(screen.getByText('Taken off the list')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Take off the list' })).toBeNull();
@@ -56,7 +56,7 @@ it('lets a withdrawn entry be changed but not taken off again', () => {
 
 it('starts a new entry from the top of the list, and says an entry looks like one already there', () => {
   const onNew = vi.fn();
-  const { container } = render(<RegisterEntries t={t} entries={[entryOf('e1', versionOf('v1'))]}
+  const { container } = render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', versionOf('v1'))]}
     lookAlikes={[['e1', 'e9']]} onNew={onNew} onVersion={() => {}} onWithdraw={() => {}} onSettle={() => {}} />);
   expect(container.textContent).toMatch(/looks like an entry already in the register/);
   fireEvent.click(screen.getByRole('button', { name: 'New entry' }));
@@ -65,7 +65,7 @@ it('starts a new entry from the top of the list, and says an entry looks like on
 
 it('sends a conflict to be settled once, however often it is pressed', () => {
   const onSettle = vi.fn();
-  render(<RegisterEntries t={t} entries={[entryOf('e1', versionOf('v1'), v2, v3)]} lookAlikes={[]} onNew={() => {}}
+  render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', versionOf('v1'), v2, v3)]} lookAlikes={[]} onNew={() => {}}
     onVersion={() => {}} onWithdraw={() => {}} onSettle={onSettle} />);
   const button = screen.getByRole('button', { name: /Settle it first/ });
   fireEvent.click(button);
@@ -75,7 +75,7 @@ it('sends a conflict to be settled once, however often it is pressed', () => {
 });
 
 it('shows the history of an entry, the earlier words included, and never "verified"', () => {
-  const { container } = render(<RegisterEntries t={t} entries={[entryOf('e1', versionOf('v1', { content: factOf('Sealed in April.') }), v2)]}
+  const { container } = render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', versionOf('v1', { content: factOf('Sealed in April.') }), v2)]}
     lookAlikes={[]} onNew={() => {}} onVersion={() => {}} onWithdraw={() => {}} onSettle={() => {}} />);
   expect(container.textContent).toMatch(/Sealed in April\./);
   expect(container.textContent).toMatch(/The earlier words were wrong/);
@@ -86,7 +86,7 @@ it('a conflict view picks each side once and never picks by itself', () => {
   const onPick = vi.fn();
   const onType = vi.fn();
   const onClose = vi.fn();
-  render(<EntryConflict t={t} versions={[v2, v3]} onPick={onPick} onType={onType} onClose={onClose} />);
+  render(<EntryConflict t={t} thisDeviceId="dev-a" versions={[v2, v3]} onPick={onPick} onType={onType} onClose={onClose} />);
   expect(onPick).not.toHaveBeenCalled();
   const first = screen.getAllByRole('button', { name: 'Use these words' })[0]!;
   fireEvent.click(first);
@@ -100,7 +100,7 @@ it('a conflict view picks each side once and never picks by itself', () => {
 });
 
 it('a conflict view shows the day of each side and no raw device id', () => {
-  const { container } = render(<EntryConflict t={t} versions={[v2, v3]} onPick={() => {}} onType={() => {}} onClose={() => {}} />);
+  const { container } = render(<EntryConflict t={t} thisDeviceId="dev-a" versions={[v2, v3]} onPick={() => {}} onType={() => {}} onClose={() => {}} />);
   expect(container.textContent).not.toMatch(/dev-a/);
   expect(container.textContent).not.toMatch(/dev-b/);
   expect(container.textContent).toMatch(/Approved by you on 2031-03-01/);
