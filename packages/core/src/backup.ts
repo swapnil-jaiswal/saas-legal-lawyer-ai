@@ -2,9 +2,12 @@ import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftRe
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
 import { isIsoTimestamp, validateMeta } from './drafts'
 import { isValidDefectSettings } from './defectSettings'
+import { BACKUP_VERSION_WITH_CASES } from './caseTypes'
+import { readCaseRecord } from './caseState'
 
 const FORMAT = 'arzi-backup'
 const VERSION = 1
+// A file that holds cases is written as version 2 (decision 5) so an older build refuses it with its own clear message.
 const DEFAULT_ITERATIONS = 600_000
 // A file that asks for more work than this is treated as hostile, not as a backup.
 const MAX_ITERATIONS = 10_000_000
@@ -179,6 +182,17 @@ function checkPayload(payload: unknown): BackupPayload {
   // Settings travel with the file, optional so older backups open as before. The report order is cleaned when it is
   // restored. Like the defect checks, a damaged optional settings block (not an object) or report order (not a list
   // of text) is dropped on its own: the drafts and every other field are still worth restoring.
+  // Cases are optional so a file made without a register opens as before. A damaged cases field refuses the whole
+  // file rather than being dropped: unlike the optional settings, dropping it would lose the advocate's register
+  // without telling them. Each record has its outer shape checked and keeps its versions exactly as received
+  // (decision 3 of caseTypes.ts). An empty list means no cases, so the file stays version 1 and holds no key.
+  if (clean.cases !== undefined) {
+    if (!Array.isArray(clean.cases)) fail('bad_format', unreadable)
+    const cases = clean.cases.map((one) => readCaseRecord(one))
+    if (cases.some((one) => one === null)) fail('bad_format', unreadable)
+    if (cases.length === 0) delete clean.cases
+    else clean.cases = cases
+  }
   const settings = clean.settings
   if (settings !== undefined) {
     if (!isPlainObject(settings)) {
@@ -197,13 +211,18 @@ function checkPayload(payload: unknown): BackupPayload {
 
 // Parses an untrusted file into a shape safe to hand to the cipher.
 function readFile(file: unknown): {
+  version: number
   iterations: number
   salt: Uint8Array<ArrayBuffer>
   iv: Uint8Array<ArrayBuffer>
   data: Uint8Array<ArrayBuffer>
 } {
   if (!isRecord(file) || file.format !== FORMAT) fail('bad_format', 'not an Arzi backup file')
-  if (file.version !== VERSION) fail('unsupported_version', 'backup version is not supported')
+  // This build writes version 1, and version 2 when the payload holds cases. A version 2 file that turns out to hold
+  // no cases is refused after decryption, so every other version is refused here as before.
+  if (file.version !== VERSION && file.version !== BACKUP_VERSION_WITH_CASES) {
+    fail('unsupported_version', 'backup version is not supported')
+  }
 
   const kdf = file.kdf
   if (!isRecord(kdf) || kdf.name !== 'PBKDF2' || kdf.hash !== 'SHA-256') fail('bad_format', 'unsupported key derivation')
@@ -220,7 +239,7 @@ function readFile(file: unknown): {
   const iv = fromBase64(cipher.iv as string)
   if (salt.length < SALT_BYTES || iv.length !== IV_BYTES) fail('bad_format', 'invalid salt or iv')
 
-  return { iterations: kdf.iterations, salt, iv, data: fromBase64(file.data as string) }
+  return { version: file.version as number, iterations: kdf.iterations, salt, iv, data: fromBase64(file.data as string) }
 }
 
 async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
@@ -245,12 +264,21 @@ export const encryptBackup: EncryptBackupFn = async (payload, password, opts) =>
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(SALT_BYTES))
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES))
   const key = await deriveKey(password, salt, iterations)
-  const plaintext = new TextEncoder().encode(JSON.stringify(payload))
+  // A file that holds cases is version 2 (decision 5). Without cases it stays version 1 and equal to before, byte for
+  // byte: an empty cases list is not written, so the plaintext is the same as a payload that never had the key.
+  const holdsCases = Array.isArray(payload.cases) && payload.cases.length > 0
+  const version = holdsCases ? BACKUP_VERSION_WITH_CASES : VERSION
+  let written: unknown = payload
+  if (Array.isArray(payload.cases) && payload.cases.length === 0) {
+    const { cases: _empty, ...rest } = payload
+    written = rest
+  }
+  const plaintext = new TextEncoder().encode(JSON.stringify(written))
   const ciphertext = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
 
   const file: BackupFileV1 = {
     format: FORMAT,
-    version: VERSION,
+    version,
     kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations, salt: toBase64(salt) },
     cipher: { name: 'AES-GCM', iv: toBase64(iv) },
     data: toBase64(new Uint8Array(ciphertext)),
@@ -282,5 +310,11 @@ export const decryptBackup: DecryptBackupFn = async (file, password) => {
   } catch {
     fail('bad_format', 'backup contents are not readable')
   }
-  return checkPayload(payload)
+  const checked = checkPayload(payload)
+  // Version 2 is written for one reason only, the cases it holds. A version 2 file holding no cases is not a file this
+  // build wrote, so it is refused with the same unsupported_version an older build gives.
+  if (parsed.version === BACKUP_VERSION_WITH_CASES && checked.cases === undefined) {
+    fail('unsupported_version', 'backup version is not supported')
+  }
+  return checked
 }
