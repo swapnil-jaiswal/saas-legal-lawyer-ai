@@ -9,6 +9,7 @@
 import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn } from '@arzi/core/pdfJoinFormat'
 import { FILING_LIMITS, MAIN_PART_KEY, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat'
 import type { PDFDocument, PDFFont, PDFImage, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
+import { jpegOrientationOf, turnOfOrientation } from './jpegOrientation'
 
 type PdfLib = typeof import('pdf-lib')
 
@@ -228,6 +229,12 @@ const placePart = async (pdfLib: PdfLib, target: PDFDocument, entry: FiledPart):
   const height = image.height * PICTURE_PT_PER_PX
   const page = target.addPage([width, height])
   page.drawImage(image, { x: 0, y: 0, width, height })
+  // A phone stores a sideways photo in sideways bytes and records the turn in the JPEG's own orientation mark.
+  // Turning the page with that mark makes the joined paper stand upright without touching the picture's pixels.
+  if (entry.shape === 'jpeg') {
+    const turn = turnOfOrientation(jpegOrientationOf(entry.part.bytes))
+    if (turn !== 0) page.setRotation(pdfLib.degrees(turn))
+  }
   return [page]
 }
 
