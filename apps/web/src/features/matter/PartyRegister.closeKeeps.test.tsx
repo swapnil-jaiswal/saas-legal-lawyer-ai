@@ -1,5 +1,5 @@
 // Closing the sheet of a party Add just made drops its row only while every field is blank. A row with any one typed
-// field stays: the name, the description, the age, the parentage, a spelling or a chosen role. Spaces alone count as
+// field stays: the name, the description, the age, the address, the parentage, a spelling or a chosen role. Spaces alone count as
 // blank. The role starts unchosen (roleChosen false), so it counts as blank until the advocate picks one.
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -95,15 +95,26 @@ describe('PartyRegister: closing a new party keeps a row with any typed field', 
     expect(lastSaved(saved)[1]).toMatchObject({ name: '', age: '42' });
   });
 
+  it('keeps the row when only the address is typed', async () => {
+    const saved = setup();
+    const sheet = await addParty();
+    await openAddress(sheet);
+    await userEvent.type(within(sheet).getByRole('textbox', { name: /^Address/ }), '4 Invented Lane');
+    await closeSheet(sheet);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(items()).toHaveLength(2);
+    expect(lastSaved(saved)[1]).toMatchObject({ name: '', address: '4 Invented Lane' });
+  });
+
   it('keeps the row when only the parentage is typed', async () => {
     const saved = setup();
     const sheet = await addParty();
     await openAddress(sheet);
-    await userEvent.type(within(sheet).getByRole('textbox', { name: 'Parentage (for example son of ...)' }), 'son of Ramesh');
+    await userEvent.type(within(sheet).getByRole('textbox', { name: 'Parentage (for example son of ...)' }), 'son of Zorvan');
     await closeSheet(sheet);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(items()).toHaveLength(2);
-    expect(lastSaved(saved)[1]).toMatchObject({ name: '', parentage: 'son of Ramesh' });
+    expect(lastSaved(saved)[1]).toMatchObject({ name: '', parentage: 'son of Zorvan' });
   });
 
   it('keeps the row when only a spelling is typed', async () => {
