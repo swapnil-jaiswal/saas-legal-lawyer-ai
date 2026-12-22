@@ -95,6 +95,8 @@ const makeHarness = (
     emptyChunk?: boolean;
     /** The delivered chunk's arrayBuffer() never resolves. */
     stallRead?: boolean;
+    /** The second MediaRecorder's start() throws or returns a rejected promise (the browser refuses the cut). */
+    refuseStart?: 'throw' | 'reject';
   } = {},
 ) => {
   const clock = new Clock();
@@ -128,6 +130,10 @@ const makeHarness = (
 
     start(): void {
       log.push(`start:${this.id}`);
+      if (this.id === 2 && opts.refuseStart === 'throw') throw new Error('InvalidStateError');
+      if (this.id === 2 && opts.refuseStart === 'reject') {
+        return Promise.reject(new Error('NotSupportedError')) as unknown as void;
+      }
     }
 
     stop(): void {
@@ -288,6 +294,24 @@ describe('recorder', () => {
     expect(onError).toHaveBeenCalledWith('failed');
     expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
     expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a refused start of the next piece as the recorder error and lets the microphone go', async () => {
+    // HR B41: when the browser refuses to start a later piece, the recorder reports it the way it reports its own
+    // error, so the bar leaves Listening, and the piece already open is still handed over.
+    for (const refuseStart of ['throw', 'reject'] as const) {
+      const h = makeHarness({ levelByte: LOUD, refuseStart });
+      const pieces: AudioPiece[] = [];
+      const onError = vi.fn();
+      const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError });
+      await recorder.start();
+      await h.clock.advance(12_000);
+      await flush();
+      expect(onError, refuseStart).toHaveBeenCalledWith('failed');
+      expect(h.tracks[0]?.stop, refuseStart).toHaveBeenCalledTimes(1);
+      expect(h.close, refuseStart).toHaveBeenCalledTimes(1);
+      expect(pieces.map((piece) => piece.durationMs), refuseStart).toContain(12_000);
+    }
   });
 
   it('refuses to start when no type is supported and asks for no microphone', async () => {
