@@ -133,6 +133,42 @@ describe('sync clears a bad draft date on the way in', () => {
     expect(files.every((x) => !hasBadDate(x.record))).toBe(true);
   });
 
+  it('repairs an old draft stored on this device with no dueDate or nextDate key and uploads both as null', async () => {
+    const keyless = rec({ nextDate: '2027-01-05' });
+    const meta = keyless.meta as unknown as Record<string, unknown>;
+    delete meta.dueDate;
+    delete meta.nextDate;
+    const fake = fakeStore([keyless]);
+    const { drive } = fakeDrive([]);
+
+    const report = await run(fake.store, drive);
+
+    const stored = fake.rows.get('d1');
+    expect(stored?.meta.dueDate).toBeNull();
+    expect(stored?.meta.nextDate).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(stored?.meta, 'nextDate')).toBe(true);
+    expect(drive.upload).toHaveBeenCalledTimes(1);
+    expect(hasBadDate(drive.upload.mock.calls[0]![0])).toBe(false);
+    expect(report.uploaded).toBe(1);
+  });
+
+  it('downloads an old Drive draft with no date keys, stores both as null and replaces that Drive file', async () => {
+    const remote = rec();
+    const meta = remote.meta as unknown as Record<string, unknown>;
+    delete meta.dueDate;
+    delete meta.nextDate;
+    const fake = fakeStore([]);
+    const { drive } = fakeDrive([{ file: remoteOf(remote, 'f1'), record: remote }]);
+
+    const report = await run(fake.store, drive);
+
+    expect(fake.rows.get('d1')?.meta.dueDate).toBeNull();
+    expect(fake.rows.get('d1')?.meta.nextDate).toBeNull();
+    expect(drive.remove).toHaveBeenCalledWith('f1');
+    expect(hasBadDate(drive.upload.mock.calls[0]![0])).toBe(false);
+    expect(report.downloaded).toBe(1);
+  });
+
   it('never copies a bad date into the conflict copy when the device holding it loses the merge', async () => {
     const local = rec({
       versions: { devA: 1 }, updatedAt: '2026-12-10T10:00:00.000Z', dueDate: '20266-01-05' as never,

@@ -39,6 +39,24 @@ describe('restoreBackup with a bad date in the file', () => {
   });
 });
 
+describe('restoreBackup with an old draft that has no date keys', () => {
+  it('fills both missing dates as null, restores the draft and names it', async () => {
+    const old = record({ id: 'd9', title: 'Invented keyless draft' }, { note: 'invented old' });
+    const meta = old.meta as unknown as Record<string, unknown>;
+    delete meta.dueDate;
+    delete meta.nextDate;
+    const { store, rows } = fakeStore([]);
+    const outcome = await restore(store, [old]);
+
+    expect(outcome.imported).toBe(1);
+    expect(outcome.failed).toBe(0);
+    expect(outcome.clearedDateTitles).toEqual(['Invented keyless draft']);
+    expect(rows.get('d9')?.meta.dueDate).toBeNull();
+    expect(rows.get('d9')?.meta.nextDate).toBeNull();
+    expect(rows.get('d9')?.body.note).toBe('invented old');
+  });
+});
+
 describe('restoreBackup with a bad date already on this device', () => {
   it('clears the bad date of the newer draft on this device and names that draft', async () => {
     const local = record(
