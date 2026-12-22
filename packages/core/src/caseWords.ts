@@ -9,6 +9,7 @@ import { HIDDEN_WORD_DESCRIPTION } from './hiddenWords'
 import { buildMaskMapFromParties, compareForm, findUnmasked, mask, visibleNameParts } from './masking'
 import { hiddenPeople } from './casePeople'
 import { paperStateOf, withPaperState } from './caseMembership'
+import { HINDI_COMMON_WORDS } from './hindiOrdinaryWords'
 
 export interface WordsToPut {
   entryId: string; version: CaseVersion
@@ -68,6 +69,42 @@ const partyKeys = (parties: readonly Party[]): Set<string> => {
   return keys
 }
 
+// A hidden person's own words are hidden on their own too, even short ones ("Rao", a surname of three letters) that
+// visibleNameParts leaves out: a later "Rao appeared" must hide. Two letters at least, and never a stop word or a title,
+// so a common word of the drafts is not hidden for nothing.
+const NAME_STOP_WORDS: ReadonlySet<string> = new Set([
+  'of', 'and', 'the', 'for', 'at', 'in', 'on', 'to', 'by', 'from', 'with', 'as', 'is', 'was', 'are', 'were', 'be',
+  'been', 'being', 'has', 'have', 'had', 'it', 'its', 'this', 'that', 'these', 'those', 'he', 'she', 'they', 'his',
+  'her', 'their', 'him', 'them', 'we', 'you', 'i', 'a', 'an', 'or', 'not', 'no', 'but', 'so', 'than', 'then', 'when',
+  'where', 'which', 'who', 'whom', 'whose', 'will', 'shall', 'may', 'must', 'can', 'could', 'would', 'should', 'do',
+  'does', 'did', 'done', 'if', 'me', 'my', 'us', 'our', 'your', 'up', 'out', 'per', 'via', 'vs', 'mr', 'mrs', 'ms',
+  'dr', 'shri', 'shree', 'sri', 'smt', 'prof', 'adv', 'advocate', 'justice', 'late', 'kumari', 'sr', 'jr', 'son',
+  'daughter', 'wife', 'husband', 'widow', 'through', ...HINDI_COMMON_WORDS,
+].map(compareForm))
+const WORD_IN_NAME = /\p{L}[\p{L}\p{M}]*/gu
+const letterCount = (word: string): number => Array.from(word).filter((char) => /\p{L}/u.test(char)).length
+const personNameWords = (person: CasePerson): string[] => {
+  const words: string[] = []
+  const seen = new Set<string>()
+  for (const raw of [person.name, ...aliasesOf(person)]) {
+    if (typeof raw !== 'string') continue
+    for (const match of raw.matchAll(WORD_IN_NAME)) {
+      const word = match[0]
+      const key = compareForm(word)
+      if (key === '' || letterCount(word) < 2 || NAME_STOP_WORDS.has(key) || seen.has(key)) continue
+      seen.add(key)
+      words.push(word)
+    }
+  }
+  return words
+}
+const holdsWord = (text: string, word: string): boolean => {
+  const key = compareForm(word)
+  if (key === '') return false
+  const hay = ` ${compareForm(text).replace(/'s\b/gu, '')} `
+  return hay.includes(` ${key} `)
+}
+
 /** The aliases a hidden word for this person carries when the person is named in the texts, else null. Every known
  *  spelling comes along: the person's own aliases, the names the mask map reads out of their fields, the spellings the
  *  guard reads that mask() missed, the single words left visible in the text (surname-only, first-name-only), and the
@@ -76,6 +113,7 @@ const partyKeys = (parties: readonly Party[]): Set<string> => {
 const hiddenAliasesFor = (person: CasePerson, texts: readonly string[]): string[] | null => {
   const shape = partyShapeOf(person)
   const map = buildMaskMapFromParties([shape])
+  const words = personNameWords(person)
   let named = false
   const extra: string[] = []
   for (const text of texts) {
@@ -83,6 +121,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[]): string[
     const found = findUnmasked(text, map)
     const masked = mask(text, map)
     if (found.length > 0 || masked !== text) named = true
+    if (words.some((word) => holdsWord(text, word))) named = true
     for (const original of found) extra.push(...missedSpellings(text, masked, original))
     for (const part of visibleNameParts(masked, [shape])) { extra.push(part.word); named = true }
   }
@@ -102,6 +141,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[]): string[
   for (const entry of map.entries) keep(entry.original)
   for (const raw of extra) keep(raw)
   for (const part of visibleNameParts([person.name, ...aliasesOf(person)].join(' '), [shape])) keep(part.word)
+  for (const word of words) keep(word)
   return aliases
 }
 
@@ -128,7 +168,10 @@ export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[
   for (const one of items) {
     const { entryId, version, as, replaces } = one
     const content = version.content
-    const itemKind: EntryKind = content.kind
+    // The paper slot the words go into, never the kind of the register content: an order placed as a date row is a
+    // date row on the paper, and 'order' names only the impugned-order slot.
+    const itemKind: EntryKind = content.kind === 'fact' ? 'fact' : content.kind === 'date' ? 'date'
+      : (as === 'impugned_order' ? 'order' : 'date')
     let itemId: string
     if (content.kind === 'fact') {
       texts.push(...textsOfContent(content))
@@ -206,7 +249,7 @@ export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[
 /** The guard before a request: the case's names that stand in the outgoing texts and are not on the paper's list are
  *  added as hidden words. The same matter object back, and added empty, when the paper holds no caseRegister. */
 export const withCaseNames = (matter: CaseMatter, texts: readonly string[], people: readonly CasePerson[],
-  newId: () => string): { matter: CaseMatter; added: string[] } => {
+  newId: () => string, extraHidden: readonly string[] = []): { matter: CaseMatter; added: string[] } => {
   const base = matter as MatterBodyV1
   if (paperStateOf(base as Record<string, unknown>) === null) return { matter, added: [] }
   const parties: Party[] = Array.isArray(base.parties) ? [...base.parties] : []
@@ -223,6 +266,19 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
     nextOrder += 1
     added.push(person.name)
     for (const key of own) covered.add(key)
+  }
+  // Words the caller's detector found that no person of the list spells (a Devanagari run for a Latin name): hidden
+  // whole as a word on the paper. A word already on the paper's list is left as it is.
+  for (const raw of extraHidden) {
+    if (typeof raw !== 'string') continue
+    const phrase = fold(raw)
+    const key = compareForm(phrase)
+    if (key === '' || covered.has(key)) continue
+    covered.add(key)
+    parties.push({ id: newId(), role: 'other_person', order: nextOrder, name: phrase, aliases: [],
+      description: HIDDEN_WORD_DESCRIPTION, hidden: true })
+    nextOrder += 1
+    added.push(phrase)
   }
   if (added.length === 0) return { matter, added: [] }
   return { matter: { ...(base as Record<string, unknown>), parties } as unknown as CaseMatter, added }

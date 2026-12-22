@@ -26,6 +26,24 @@ describe('putRegisterWords', () => {
     expect(sent).not.toMatch(NAMES)
     expect(findUnmasked(sent, map)).toEqual([])
   })
+  // Finding 1: a hidden person's single word shorter than four letters ("Rao") was never attached or seen.
+  it('hides a short surname left in the words, alone', () => {
+    const short = [personOf('p1', 'Suresh Rao')]
+    const { matter, hiddenAdded } = putRegisterWords(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Rao paid the fee.') }), as: 'fact', replaces: null }], short, stampOf())
+    expect(hiddenAdded).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(matter.parties)
+    expect(findUnmasked(mask(matter.facts[0]?.text ?? '', map), map)).toEqual([])
+    expect(mask("Rao's fee was paid.", map)).not.toMatch(/Rao/)
+  })
+  // Finding 4: link.itemKind records the slot of the paper item, never the kind of the register content.
+  it('records the slot of an order placed as a date row', () => {
+    const order = versionOf('o1', { content: orderOf('The shop shall stay shut.') })
+    const { matter, items } = putRegisterWords(matterOf(), [{ entryId: 'o', version: order, as: 'date', replaces: null }], [], stampOf())
+    expect(items[0]?.itemId).not.toBe('order')
+    expect(matter.chronology.map((row) => row.id)).toEqual([items[0]?.itemId])
+    expect(matter).toMatchObject({ caseRegister: { links: [{ itemKind: 'date', itemId: items[0]?.itemId }] } })
+  })
   it('replaces the words of one item in place and leaves the rest', () => {
     const matter = matterOf({ facts: [paperFact('f1', 'Old words.'), paperFact('f2', 'Other.')], caseRegister: { version: 1, state: 'in', links: [] } })
     const before = structuredClone(matter)
@@ -48,6 +66,13 @@ describe('withCaseNames', () => {
     const guarded = withCaseNames(matter, ['Mirel Tandakar was served.'], people, stampOf().newId)
     expect(guarded.added).toEqual(['Mirel Tandakar'])
     expect(guarded.matter.parties).toMatchObject([{ name: 'Mirel Tandakar', hidden: true }])
+  })
+  it('adds a hidden person whose short surname stands in the text', () => {
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })
+    const guarded = withCaseNames(matter, ['Rao appeared today.'], [personOf('p1', 'Suresh Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(findUnmasked(mask('Rao appeared today.', map), map)).toEqual([])
   })
   it('gives a paper without a register back untouched', () => {
     const matter = matterOf()

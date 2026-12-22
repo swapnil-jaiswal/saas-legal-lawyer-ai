@@ -1,6 +1,6 @@
 // C6a: flags, choices and the redraft mark.
 import { describe, expect, it } from 'vitest'
-import { caseRecordOf, dateOf, entryOf, factOf, linkOf, matterOf, paperDate, paperFact, sectionOf, stampOf, versionOf } from './caseFixtures'
+import { caseRecordOf, dateOf, entryOf, factOf, linkOf, matterOf, orderOf, paperDate, paperFact, sectionOf, stampOf, versionOf } from './caseFixtures'
 import { decideFlag, declineOwnWords, flagsOf, markRestingOn, registerBlocks } from './caseFlags'
 import { CASE_STALE_REASON, type CaseVersion } from './caseTypes'
 
@@ -10,6 +10,18 @@ const paper = (text = 'Old words.') => matterOf({ facts: [paperFact('f1', text),
   caseRegister: { version: 1, state: 'in', links: [linkOf('f1', 'e1', v1)] } })
 const next = (over: Partial<CaseVersion>) => caseRecordOf({ entries: [entryOf('e1', v1, versionOf('v2', { content: factOf('New words.'), reason: 'corrected', after: ['v1'], ...over }))] })
 const only = (record = next({}), matter = paper(), filed = false) => flagsOf(matter, record, filed)[0]!
+
+// Finding 5: an order placed as a date row is linked to a chronology row, never to the impugned-order slot.
+const orderV1 = versionOf('ov1', { content: orderOf('The shop shall stay shut.') })
+const orderRow = { ...paperDate('c1', 'The shop shall stay shut.'), date: '2031-01-05', dateText: '' }
+const orderLink = (itemKind: 'date' | 'order' = 'date') =>
+  ({ ...linkOf('c1', 'oe', orderV1), itemKind }) as ReturnType<typeof linkOf>
+const orderPaper = (row = orderRow, itemKind: 'date' | 'order' = 'date') => matterOf({
+  chronology: [row],
+  impugnedOrder: { text: 'Real order.', date: '2031-01-01', authority: 'Invented Tribunal', reference: 'R-2' },
+  caseRegister: { version: 1, state: 'in', links: [orderLink(itemKind)] } })
+const orderRecord = (withdraw = false) => caseRecordOf({ entries: [entryOf('oe', orderV1,
+  ...(withdraw ? [versionOf('ov2', { content: orderOf('The shop shall stay shut.'), reason: 'withdrawn' as const, after: ['ov1'] })] : []))] })
 
 describe('flagsOf', () => {
   it('is quiet while nothing changed and for a paper taken out', () => {
@@ -29,6 +41,16 @@ describe('flagsOf', () => {
   it('gives a filed paper no choice and the correction line only for a correction', () => {
     expect(only(next({}), paper(), true)).toMatchObject({ choices: [], considerCorrection: true })
     expect(only(next({ reason: 'later' }), paper(), true)).toMatchObject({ choices: [], considerCorrection: false })
+  })
+  it.each(['date', 'order'] as const)('is quiet for an order placed as a date row linked as %s', (itemKind) => {
+    expect(flagsOf(orderPaper(orderRow, itemKind), orderRecord(), false)).toEqual([])
+  })
+  it('raises own_words when the date row an order rests on is edited, and varied_by_order with the row words', () => {
+    const edited = flagsOf(orderPaper({ ...orderRow, event: 'Edited row.' }), orderRecord(), false)[0]!
+    expect(edited).toMatchObject({ reason: 'own_words', paperWords: { kind: 'date', text: 'Edited row.' } })
+    const varied = flagsOf(orderPaper(), caseRecordOf({ entries: [entryOf('oe', orderV1,
+      versionOf('ov2', { content: orderOf('New order.'), reason: 'varied_by_order', after: ['ov1'] }))] }), false)[0]!
+    expect(varied).toMatchObject({ reason: 'varied_by_order', paperWords: { kind: 'date', text: 'The shop shall stay shut.' } })
   })
   it('asks about the paper’s own edit until "No" is said for those words', () => {
     const same = caseRecordOf({ entries: [entryOf('e1', v1)] })
@@ -63,6 +85,15 @@ describe('decideFlag', () => {
     expect(choose('take_out', next({ reason: 'withdrawn' })).facts.map((one) => one.id)).toEqual(['f2'])
     const matter = paper()
     expect(choose('use_new', next({ reason: 'withdrawn' }), matter)).toBe(matter)
+  })
+  it('takes out the linked date row and never nulls a real impugned order', () => {
+    const record = orderRecord(true)
+    const matter = orderPaper()
+    const flag = flagsOf(matter, record, false)[0]!
+    expect(flag.reason).toBe('withdrawn')
+    const out = decideFlag({ matter, record, flag, choice: 'take_out', stamp: stampOf() })
+    expect(out.chronology).toEqual([])
+    expect(out.impugnedOrder).toMatchObject({ text: 'Real order.' })
   })
   it('marks every drafted section for a date row and for the order', () => {
     const matter = { ...paper(), chronology: [paperDate('c1', dateOf('Sealed').text)] }

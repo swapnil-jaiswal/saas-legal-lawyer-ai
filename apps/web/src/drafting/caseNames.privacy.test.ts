@@ -4,15 +4,15 @@ import { factOf, matterOf, personOf, stampOf, versionOf } from '@arzi/core/caseF
 import { putRegisterWords } from '@arzi/core/caseWords';
 import type { ModelRequest } from '@arzi/core/api';
 import { definitionFor } from '@arzi/core/buildDocument';
-import { buildMaskMapFromParties } from '@arzi/core/masking';
+import { buildMaskMapFromParties, findUnmasked } from '@arzi/core/masking';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { buildDocRequest } from '../app/useDrafting';
 import { guardRequest } from './caseNameGuard';
 import { withRequestHidden } from './docAnswerNames';
 import { buildOutgoing } from './outgoing';
 
-const NAMES = /orsolin|vantrepp|mirel|tandakar/i;
-const people = [personOf('p1', 'Orsolin Vantrepp', ['Orso Bhai']), personOf('p2', 'Mirel Tandakar')];
+const NAMES = /orsolin|vantrepp|mirel|tandakar|rao|मिरेल|टंडाकर/i;
+const people = [personOf('p1', 'Orsolin Vantrepp', ['Orso Bhai']), personOf('p2', 'Mirel Tandakar'), personOf('p3', 'Suresh Rao')];
 const build = (matter: MatterBodyV1) => buildDocRequest({ matter, matterId: 'm1', docType: 'early_hearing_application', sectionId: 'application',
   instruction: null, requestId: 'r1', passageText: () => null });
 const sent = (matter: MatterBodyV1, request: ReturnType<typeof build>): string => {
@@ -38,6 +38,34 @@ describe('names of a case', () => {
     const guarded = guardRequest({ matter, people, build, newId: stampOf('g').newId });
     expect(guarded.added).toEqual(['Mirel Tandakar']);
     expect(sent(guarded.matter, guarded.request)).not.toMatch(NAMES);
+  });
+  // Finding 3: every string of the built request is read, including the support-check passage and authorities.
+  const support = (passage: string) => () => ({ task: 'support_check', matterId: 'm1', requestId: 'r1',
+    proposition: 'The deed was signed.', passage });
+  const sentJson = (matter: MatterBodyV1, request: ReturnType<typeof build>): { json: string; map: ReturnType<typeof buildMaskMapFromParties> } => {
+    const map = withRequestHidden(buildMaskMapFromParties(matter.parties), definitionFor('early_hearing_application'), matter, request);
+    const out = buildOutgoing('model', request as unknown as ModelRequest, map);
+    if (!out.ok) throw new Error(out.message);
+    return { json: out.body.json, map };
+  };
+  it.each(['Mirel Tandakar signed the deed.', 'MIREL TANDAKAR signed the deed.', 'मिरेल टंडाकर signed the deed.', 'Rao signed the deed.'])(
+    'hides a hidden case name in a support-check passage: %s', (passage) => {
+      const guarded = guardRequest({ matter: empty(), people, build: support(passage), newId: stampOf('g').newId });
+      expect(guarded.added.length).toBeGreaterThan(0);
+      const { json, map } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+      expect(json).not.toMatch(NAMES);
+      expect(findUnmasked(json, map)).toEqual([]);
+    });
+  it('hides a Devanagari spelling of a hidden person in an authority title', () => {
+    const authority = { authority: { id: 'au1', title: 'मिरेल टंडाकर v State', citation: 'Invented 2031' }, passages: [{ id: 'p1' }] };
+    const matter = { ...empty(), authorities: [authority] } as unknown as MatterBodyV1;
+    const built = (m: MatterBodyV1) => buildDocRequest({ matter: m, matterId: 'm1', docType: 'early_hearing_application', sectionId: 'application',
+      instruction: null, requestId: 'r1', passageText: () => 'Held so.' });
+    const guarded = guardRequest({ matter, people, build: built, newId: stampOf('g').newId });
+    expect(guarded.added.length).toBeGreaterThan(0);
+    const { json, map } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+    expect(json).not.toMatch(NAMES);
+    expect(findUnmasked(json, map)).toEqual([]);
   });
   it('change nothing in a request of a paper outside a case', () => {
     const matter = matterOf({ docTypeId: 'early_hearing_application', reliefSought: 'Open the shop.' });

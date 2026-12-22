@@ -18,6 +18,11 @@ describe('takeRows', () => {
     expect(rows).toEqual({ ours: ['tick', null], admitted: ['tick', null], says: ['none', 'other_side_says'], disputed: ['none', 'disputed'],
       gone: ['none', 'withdrawn'], split: ['none', 'conflict'], broken: ['none', 'unreadable'], order: ['order', null] })
   })
+  // Finding 6: a 'given' link for the same entry and version is already held, never fresh again.
+  it('counts a given link for the same entry and version as held', () => {
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [{ ...linkOf('f1', 'ours', v('a')), direction: 'given' }] } })
+    expect(takeRows(record, matter).find((row) => row.entryId === 'ours')?.fresh).toBe(false)
+  })
   it('puts what is new since the last taking first', () => {
     const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [linkOf('f1', 'ours', v('a'))] } })
     const rows = takeRows(record, matter)
