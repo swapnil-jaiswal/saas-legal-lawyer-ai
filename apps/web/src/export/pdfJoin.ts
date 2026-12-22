@@ -6,7 +6,7 @@
 //
 // Every refusal is a plain Error with words about the filing only: never a page, a label or a name of the advocate's
 // file. Nothing is written until the whole filing has been built in memory, so a refusal never leaves a half file.
-import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn } from '@arzi/core/pdfJoinFormat'
+import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn, JoinWarning } from '@arzi/core/pdfJoinFormat'
 import { FILING_LIMITS, MAIN_PART_KEY, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat'
 import type { PDFDocument, PDFFont, PDFImage, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
 import { jpegOrientationOf, uprightPlacementOf } from './jpegOrientation'
@@ -22,6 +22,8 @@ const LABEL_SIZE_PT = 10
 const LINE_LEADING_PT = 14
 /** The baseline of a number in the bottom margin, in points from the foot of the page as it is seen. */
 const BOTTOM_BASELINE_PT = 22
+/** The smallest size at which margin text is still readable. Below it the text is left off the page and reported. */
+const MIN_TEXT_PT = 4
 
 const refuse = (why: string): never => {
   throw new Error(`joinPdfs: ${why}`)
@@ -140,25 +142,47 @@ const canShow = (font: PDFFont, text: string): boolean => {
 const isTopPlace = (settings: FilingSettings): boolean =>
   settings.numberPlace === 'top_centre' || settings.numberPlace === 'top_right'
 
-/** Where one number sits, in the page as it is seen: its left end and its baseline. */
+/** One line of margin text placed in the page as it is seen: its left end, its baseline and its size. */
+type TextSpot = { u: number; v: number; size: number }
+
+/**
+ * How much the margins and the text must shrink to fit the visible box: at most 1, and never so far that the text
+ * falls below MIN_TEXT_PT. Null when even the smallest readable size will not fit, so the text is left off.
+ */
+const fitOf = (nominal: number, limits: readonly number[]): number | null => {
+  const scale = Math.min(1, ...limits)
+  if (!(scale > 0) || !Number.isFinite(scale)) return null
+  return nominal * scale >= MIN_TEXT_PT ? scale : null
+}
+
+/** Where the annexure label sits in the page as it is seen, or null when it cannot fit readably. */
+const labelPlace = (font: PDFFont, text: string, settings: FilingSettings,
+  seen: { width: number; height: number }): TextSpot | null => {
+  const textWidth = font.widthOfTextAtSize(text, LABEL_SIZE_PT)
+  const topGap = isTopPlace(settings) && settings.pageNumbers ? MARGIN_PT + LINE_LEADING_PT : MARGIN_PT
+  const scale = fitOf(LABEL_SIZE_PT, [seen.width / (MARGIN_PT + textWidth), seen.height / topGap])
+  if (scale === null) return null
+  return { u: MARGIN_PT * scale, v: seen.height - topGap * scale, size: LABEL_SIZE_PT * scale }
+}
+
+/** Where one number sits in the page as it is seen, or null when it cannot fit readably. */
 const numberPlace = (font: PDFFont, text: string, settings: FilingSettings,
-  seen: { width: number; height: number }): { u: number; v: number } => {
+  seen: { width: number; height: number }): TextSpot | null => {
   const textWidth = font.widthOfTextAtSize(text, NUMBER_SIZE_PT)
-  // Never below the left edge: a part smaller than the margin keeps its number on the page, not outside it.
-  const right = Math.max(0, seen.width - MARGIN_PT - textWidth)
-  const middle = Math.max(0, (seen.width - textWidth) / 2)
-  switch (settings.numberPlace) {
-    case 'bottom_left':
-      return { u: MARGIN_PT, v: BOTTOM_BASELINE_PT }
-    case 'bottom_right':
-      return { u: right, v: BOTTOM_BASELINE_PT }
-    case 'top_centre':
-      return { u: middle, v: seen.height - MARGIN_PT }
-    case 'top_right':
-      return { u: right, v: seen.height - MARGIN_PT }
-    default:
-      return { u: middle, v: BOTTOM_BASELINE_PT }
-  }
+  const top = isTopPlace(settings)
+  const side = settings.numberPlace === 'bottom_left' ? 'left'
+    : settings.numberPlace === 'bottom_right' || settings.numberPlace === 'top_right' ? 'right' : 'centre'
+  const sideLimit = side === 'centre' ? seen.width / textWidth : seen.width / (MARGIN_PT + textWidth)
+  const heightLimit = top ? seen.height / MARGIN_PT : seen.height / (BOTTOM_BASELINE_PT + NUMBER_SIZE_PT)
+  const scale = fitOf(NUMBER_SIZE_PT, [sideLimit, heightLimit])
+  if (scale === null) return null
+  const size = NUMBER_SIZE_PT * scale
+  let u: number
+  if (side === 'left') u = MARGIN_PT * scale
+  else if (side === 'right') u = seen.width - (MARGIN_PT + textWidth) * scale
+  else u = (seen.width - textWidth * scale) / 2
+  const v = top ? seen.height - MARGIN_PT * scale : BOTTOM_BASELINE_PT * scale
+  return { u, v, size }
 }
 
 /**
@@ -276,10 +300,11 @@ const applicationOfPart = (part: JoinPart): string => {
 }
 
 const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: FilingSettings,
-  mainTitle: string): Promise<Uint8Array> => {
+  mainTitle: string): Promise<{ bytes: Uint8Array; warnings: readonly JoinWarning[] }> => {
   const target = await pdfLib.PDFDocument.create()
   const font = await target.embedFont(pdfLib.StandardFonts.Helvetica)
   const marks: { title: string; page: PDFPage }[] = []
+  const leftOff = new Set<number>()
 
   for (const entry of filed) {
     const added = await placePart(pdfLib, target, entry)
@@ -290,26 +315,32 @@ const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: 
 
     added.forEach((page, index) => {
       const seen = seenSize(page)
+      const printed = settings.numberStart + entry.firstPage - 1 + index
+      const pageNo = entry.firstPage + index
       if (settings.labelAnnexures && entry.part.kind === 'annexure' && index === 0) {
         const label = oneLine(entry.part.label ?? '')
         if (label.length > 0 && canShow(font, label)) {
-          const baseline = isTopPlace(settings) && settings.pageNumbers
-            ? seen.height - MARGIN_PT - LINE_LEADING_PT
-            : seen.height - MARGIN_PT
-          drawLine(pdfLib, page, font, label, LABEL_SIZE_PT, MARGIN_PT, baseline)
+          const spot = labelPlace(font, label, settings, seen)
+          if (spot === null) leftOff.add(pageNo)
+          else drawLine(pdfLib, page, font, label, spot.size, spot.u, spot.v)
         }
       }
       if (settings.pageNumbers) {
-        const text = String(settings.numberStart + entry.firstPage - 1 + index)
+        const text = String(printed)
         const spot = numberPlace(font, text, settings, seen)
-        drawLine(pdfLib, page, font, text, NUMBER_SIZE_PT, spot.u, spot.v)
+        if (spot === null) leftOff.add(pageNo)
+        else drawLine(pdfLib, page, font, text, spot.size, spot.u, spot.v)
       }
     })
   }
 
   if (settings.bookmarks) addBookmarks(pdfLib, target, marks)
   // Objects are kept outside object streams so a bookmark's own title stays readable in the file by any reader.
-  return target.save({ useObjectStreams: false })
+  const bytes = await target.save({ useObjectStreams: false })
+  const warnings: readonly JoinWarning[] = leftOff.size > 0
+    ? [{ id: 'marks_left_off', pages: [...leftOff].sort((a, b) => a - b) }]
+    : []
+  return { bytes, warnings }
 }
 
 const loadPart = async (pdfLib: PdfLib, part: JoinPart): Promise<LoadedPart> => {
@@ -378,13 +409,21 @@ export const joinPdfs: JoinPdfsFn = async (input) => {
         localPage += entry.part.pages
         return placed
       })
-      const bytes = await buildFile(pdfLib, local, settings, mainTitle)
-      out.push({ fileName: `${stem}-${out.length + 1}.pdf`, bytes })
+      const built = await buildFile(pdfLib, local, settings, mainTitle)
+      out.push({
+        fileName: `${stem}-${out.length + 1}.pdf`,
+        bytes: built.bytes,
+        ...(built.warnings.length > 0 ? { warnings: built.warnings } : {}),
+      })
     }
     return out
   }
   // Every non-split filing is one joined PDF. The old both-off state (oneFile false, onePerApplication false)
   // is read as this same single joined filing, never as an unlabelled file-per-input third mode.
-  const bytes = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
-  return [{ fileName: `${stem}-filing.pdf`, bytes }]
+  const built = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
+  return [{
+    fileName: `${stem}-filing.pdf`,
+    bytes: built.bytes,
+    ...(built.warnings.length > 0 ? { warnings: built.warnings } : {}),
+  }]
 }
