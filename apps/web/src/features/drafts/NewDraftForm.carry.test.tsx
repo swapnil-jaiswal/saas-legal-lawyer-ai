@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { newPaperWords } from '@arzi/core/i18n-areas/new_paper';
 import type { CarryOffer } from '@arzi/core/newPaperTypes';
 import type { DocTypeChoice } from '../../contractNext';
 import type { CarryChoice, CarryListProps, NewDraftCarry } from '../../contractNewPaper';
@@ -95,6 +96,9 @@ vi.mock('../newPaper/carryChoice', () => ({
   carryChoiceReady: (choice: CarryChoice): boolean => !choice.picks.parties || choice.rolesConfirmed,
 }));
 
+// F1-8 registered the new_paper area, so the form reads the catalogue's English words: look them up by key.
+const w = (key: string): string => newPaperWords[key]?.en ?? key;
+
 afterEach(cleanup);
 
 const offer = (key: CarryOffer['key'], over: Partial<CarryOffer> = {}): CarryOffer =>
@@ -140,21 +144,21 @@ const makeCarry = (over: Partial<NewDraftCarry> = {}): { carry: NewDraftCarry; o
   return { carry, onCreate };
 };
 
-const roleConfirm = (): HTMLInputElement => screen.getByLabelText('new_paper.roles_confirm') as HTMLInputElement;
+const roleConfirm = (): HTMLInputElement => screen.getByLabelText(w('new_paper.roles_confirm')) as HTMLInputElement;
 
 describe('NewDraftForm with carry', () => {
   it('starts with the source title and keeps the allowance note in sight', () => {
     const { carry } = makeCarry();
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
     expect(screen.getByRole('textbox', { name: 'Case title' })).toHaveValue('Invented source case title');
-    expect(screen.getByText('new_paper.allowance_note')).toBeVisible();
+    expect(screen.getByText(w('new_paper.allowance_note'))).toBeVisible();
   });
 
   it('keeps the form exactly as today without the prop', () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} />);
     expect(screen.getByRole('textbox', { name: 'Case title' })).toHaveValue('');
-    expect(screen.queryByText('new_paper.allowance_note')).toBeNull();
+    expect(screen.queryByText(w('new_paper.allowance_note'))).toBeNull();
     expect(screen.queryByTestId('carry-list')).toBeNull();
   });
 
@@ -164,8 +168,8 @@ describe('NewDraftForm with carry', () => {
     const title = screen.getByRole('textbox', { name: 'Case title' });
     await userEvent.clear(title);
     await userEvent.type(title, 'Typed new title');
-    await userEvent.click(screen.getByLabelText('new_paper.carry.facts'));
-    expect((screen.getByLabelText('new_paper.carry.facts') as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(screen.getByLabelText(w('new_paper.carry.facts')));
+    expect((screen.getByLabelText(w('new_paper.carry.facts')) as HTMLInputElement).checked).toBe(true);
     await userEvent.selectOptions(screen.getByLabelText('Zorvan Quillfeather'), 'respondent');
     await userEvent.click(roleConfirm());
     expect(roleConfirm().checked).toBe(true);
@@ -173,7 +177,7 @@ describe('NewDraftForm with carry', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Stay application only' }));
 
     expect(screen.getByRole('textbox', { name: 'Case title' })).toHaveValue('Typed new title');
-    expect((screen.getByLabelText('new_paper.carry.facts') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText(w('new_paper.carry.facts')) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText('Zorvan Quillfeather') as HTMLSelectElement).value).toBe('petitioner');
     expect(roleConfirm().checked).toBe(false);
     expect(screen.getByTestId('role-options').textContent).toBe('proforma_respondent,respondent,other_person');
@@ -184,7 +188,7 @@ describe('NewDraftForm with carry', () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('new_paper.roles_required');
+    expect(screen.getByRole('alert')).toHaveTextContent(w('new_paper.roles_required'));
 
     await userEvent.click(roleConfirm());
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
@@ -195,7 +199,7 @@ describe('NewDraftForm with carry', () => {
   it('lets Create go on without the confirmation when the parties stay behind', async () => {
     const { carry, onCreate } = makeCarry();
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
-    await userEvent.click(screen.getByLabelText('new_paper.carry.parties'));
+    await userEvent.click(screen.getByLabelText(w('new_paper.carry.parties')));
     await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
     expect(onCreate).toHaveBeenCalledTimes(1);
     expect(onCreate.mock.calls[0]?.[1].picks.parties).toBe(false);
@@ -204,7 +208,7 @@ describe('NewDraftForm with carry', () => {
   it('hands over the picks, the roles and the new type court template choice', async () => {
     const { carry, onCreate } = makeCarry();
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
-    await userEvent.click(screen.getByLabelText('new_paper.carry.facts'));
+    await userEvent.click(screen.getByLabelText(w('new_paper.carry.facts')));
     await userEvent.selectOptions(screen.getByLabelText('Zorvan Quillfeather'), 'respondent');
     await userEvent.click(roleConfirm());
     await userEvent.click(screen.getByRole('radio', { name: 'Delhi High Court' }));
