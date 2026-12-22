@@ -109,7 +109,9 @@ interface Problems {
 const problemsOf = async (page: Page, root: string | null = null): Promise<Problems> => {
   const raw = await page.evaluate<string>(`(() => {
     const root = ${root === null ? 'null' : `document.querySelector(${JSON.stringify(root)})`};
-    if (root === undefined) return JSON.stringify({ missing: true, sideways: [], clipped: [], overlap: [], small: [] });
+    // querySelector gives null for a selector that finds nothing: a part asked for and not found is reported,
+    // never measured as the whole page.
+    if (${root === null ? 'false' : 'root === null'}) return JSON.stringify({ missing: true, sideways: [], clipped: [], overlap: [], small: [] });
     const scope = root || document.body;
     const out = { sideways: [], clipped: [], overlap: [], small: [] };
     const shown = (el) => {
@@ -248,6 +250,12 @@ const idToken = (): string => {
 };
 
 const openAdmin = async (page: Page): Promise<void> => {
+  // No request leaves the machine: the routes added below are tried first, and anything else not local is refused.
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return route.fallback();
+    return route.abort('blockedbyclient');
+  });
   await page.route(/\/v1\/admin\//, async (route: Route) => {
     const req = route.request();
     const headers = cors(new URL(page.url()).origin);
@@ -461,8 +469,20 @@ test.describe('width 360 x 740', () => {
     expect(bad.overlap.join('\n'), 'the overlapping words are caught').toContain('Probe words one');
     expect(bad.small.join('\n'), 'the 30 px button is caught').toContain('Small probe');
 
+    // Scoped to the probe's own box, the three checks that look inside a part catch the same faults.
+    const scoped = await problemsOf(page, '#l2-width-probe');
+    expect(scoped.missing, 'the probe box is found').toBeUndefined();
+    expect(scoped.clipped.join('\n'), 'scoped: the cut word is caught').toContain('probe-clip');
+    expect(scoped.overlap.join('\n'), 'scoped: the overlapping words are caught').toContain('Probe words one');
+    expect(scoped.small.join('\n'), 'scoped: the 30 px button is caught').toContain('Small probe');
+
+    // A part that is not on the page is reported as missing, not measured as the whole page.
+    const nowhere = await problemsOf(page, '#l2-no-such-part');
+    expect(nowhere.missing, 'a selector that finds nothing is reported').toBe(true);
+
     await removeProbe(page);
     await expectClean(page, 'admin page after the probe is removed');
+    expect((await problemsOf(page, '#l2-width-probe')).missing, 'the removed probe box is reported missing').toBe(true);
   });
 
   test('admin page: requests for more and the advocates table', async ({ page }) => {
