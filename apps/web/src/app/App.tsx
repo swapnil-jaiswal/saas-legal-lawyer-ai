@@ -925,6 +925,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setNewPaperBusy(false);
     setNewPaperFlow(null);
     setNewPaperError(null);
+    setNewPaperNotice(null);
   }, [sessionSub, drafts.account?.generation]);
   const moreSeq = useRef(0);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
@@ -956,9 +957,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         : { ...current, stops: [] }));
     });
   }, [sessionSub]);
-  // Another draft opened (or the open one closed) ends the visit the refused section belonged to.
+  // Another draft opened (or the open one closed) ends the visit the refused section belonged to, and drops any
+  // new-paper sentence that belonged to the draft just left.
   useEffect(() => {
+    newPaperSeq.current += 1;
     setLastStop(null);
+    setNewPaperNotice(null);
   }, [openVisitDraftId]);
   const bannerStop = lastStop ?? allowance?.stops[0] ?? null;
   const bannerStopKey = bannerStop === null ? null : `${bannerStop.limit}:${bannerStop.untilMs ?? 'null'}`;
@@ -1716,6 +1720,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // the advocate works from next.
   const closeDraft = useCallback((): void => {
     switchSeq.current += 1;
+    newPaperSeq.current += 1;
     setDeleteAsking(false);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -1724,6 +1729,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     void reload();
     setView(backToRef.current);
     setBackTo('drafts');
+    setNewPaperNotice(null);
     returnFocusToOpener.current = true;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -2031,13 +2037,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (current === null || sourceId === null || sessionSub === null) return;
     const seq = ++newPaperSeq.current;
     setNewPaperNotice(null);
+    // The open draft must stay the source through every await: switching or closing it drops this open request.
+    const stillOnSource = (): boolean => seq === newPaperSeq.current && openVisitDraftRef.current === sourceId;
     let saved: boolean;
     try {
       saved = await flushOpenDraft();
     } catch {
       saved = false;
     }
-    if (seq !== newPaperSeq.current) return;
+    if (!stillOnSource()) return;
     const liveAfterFlush = liveOwnerRef.current;
     if (liveAfterFlush.store !== current.store || liveAfterFlush.generation !== current.generation
       || liveAfterFlush.sub !== sessionSub) return;
@@ -2049,11 +2057,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     try {
       rec = await current.store.get(sourceId);
     } catch {
-      if (seq !== newPaperSeq.current) return;
+      if (!stillOnSource()) return;
       setNewPaperNotice(t('new_paper.error.not_readable'));
       return;
     }
-    if (seq !== newPaperSeq.current) return;
+    if (!stillOnSource()) return;
     const live = liveOwnerRef.current;
     if (live.store !== current.store || live.generation !== current.generation || live.sub !== sessionSub) return;
     if (rec === null || rec.meta.deleted) {
@@ -2073,6 +2081,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setNewPaperNotice(t('new_paper.error.not_readable'));
       return;
     }
+    if (!stillOnSource()) return;
     newPaperBusyRef.current = false;
     setNewPaperBusy(false);
     setNewPaperError(null);
@@ -2117,18 +2126,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         && newPaperFlowRef.current?.token === flow.token
         && now.store === flow.store && now.generation === flow.generation && now.sub === flow.accountKey;
     };
-    // At Create the form must carry the parties it showed: if the source's party ids changed since the form
-    // opened, the read marks it and create refuses with the parties_changed sentence.
+    // At Create the form must carry the parties it showed, and only while Parties is ticked: if the source's party
+    // ids, names, roles or roleChosen changed since the form opened, the read marks it and create refuses with the
+    // parties_changed sentence. When Parties is unticked a party change does not refuse Create.
     let partyChanged = false;
+    const partySig = (list: NewPaperFlow['parties']): string =>
+      list.map((party) => [party.id, party.name, party.role,
+        party.roleChosen === false ? '0' : '-'].join('\u0000'))
+        .sort().join('\u0001');
     const deps = {
       flush: (): Promise<boolean> => flushOpenDraft(),
       read: async (): Promise<DraftRecord | null> => {
         const record = await flow.store.get(flow.sourceId);
         if (record !== null && !record.meta.deleted) {
           const parsed = parseMatterBody(record.body);
-          if (parsed.ok) {
-            const shown = flow.parties.map((party) => party.id).sort().join('\u0000');
-            const now = realParties(parsed.matter.parties).map((party) => party.id).sort().join('\u0000');
+          if (parsed.ok && choice.picks.parties) {
+            const shown = partySig(flow.parties);
+            const now = partySig(realParties(parsed.matter.parties));
             partyChanged = shown !== now;
           }
         }
@@ -2995,7 +3009,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         documentOpen={draftShown} />
       {signInAgainBar}
       {stillOpenBar}
-      {newPaperNotice === null ? null : <p className="app-banner" role="alert">{newPaperNotice}</p>}
+      {newPaperNotice === null ? null : (
+        <div className="app-banner" role="alert">
+          <span>{newPaperNotice}</span>{' '}
+          <button type="button" className="btn-quiet" onClick={() => setNewPaperNotice(null)}>
+            {t('interview.dismiss')}
+          </button>
+        </div>
+      )}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
       {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
       {pendingOpenId === null ? null : (

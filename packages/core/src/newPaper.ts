@@ -40,7 +40,7 @@ export const carryOffers: CarryOffersFn = (source) => {
     { key: 'hidden_words', available: hidden > 0, ticked: true, locked: true, count: hidden }]
 }
 
-export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, picks, roles, sourceTitle }) => {
+export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, sourceId, picks, roles, sourceTitle }) => {
   const fields = carryFields({ source, picks })
   const { facts, chronology } = carryFacts({ source, picks })
   // Every text the new paper takes from the old one, for decision 3. The source title counts because the app copies
@@ -55,10 +55,10 @@ export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, picks, roles,
     ...hiddenWordsOf(source.parties).flatMap((one) => [one.description, one.age, one.parentage, one.address]),
   ].filter((text): text is string => typeof text === 'string' && text !== '')
   const parties = carryParties({ parties: source.parties, ticked: picks.parties, roles, carriedTexts })
-  // The case link is set explicitly: it is not on the carry lists, and a new paper keeps the root of the source's
-  // link. With no link on the source, startPaper supplies both ids from the source meta id.
+  // The case link is set explicitly in this one place: it is not on the carry lists, and a new paper keeps the root
+  // of the source's link, else the source draft's own id, and always names the direct source as sourceDraftId.
   const link = readCaseLink((source as unknown as Record<string, unknown>).caseLink)
-  const body = { ...emptyMatter(), ...fields, facts, chronology, parties,
-    ...(link === null ? {} : { caseLink: { root: link.root, sourceDraftId: link.sourceDraftId } }) }
+  const caseLink = { root: link?.root ?? sourceId, sourceDraftId: sourceId }
+  const body = { ...emptyMatter(), ...fields, facts, chronology, parties, caseLink }
   return body as MatterBodyV1
 }

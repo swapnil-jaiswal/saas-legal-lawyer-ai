@@ -177,10 +177,16 @@ describe('caseLink in the draft body', () => {
     expect(caseOf(absent)).toBe(SOURCE_ID);
   });
 
-  it('buildPaperFromCase keeps caseLink when given a body that has one', () => {
+  it('buildPaperFromCase builds the final caseLink from the source id and the source link root', () => {
     const body = { ...structuredClone(SOURCE_BODY), caseLink: { ...LINK } } as unknown as MatterBodyV1;
-    const made = buildPaperFromCase({ source: body, picks: CHOICE.picks, roles: CHOICE.roles });
-    expect((made as unknown as Record<string, unknown>).caseLink).toEqual(LINK);
+    const made = buildPaperFromCase({ source: body, sourceId: SOURCE_ID, picks: CHOICE.picks, roles: CHOICE.roles });
+    expect((made as unknown as Record<string, unknown>).caseLink).toEqual({ root: ROOT, sourceDraftId: SOURCE_ID });
+  });
+
+  it('buildPaperFromCase uses the source id as root when the source has no link', () => {
+    const body = structuredClone(SOURCE_BODY) as unknown as MatterBodyV1;
+    const made = buildPaperFromCase({ source: body, sourceId: SOURCE_ID, picks: CHOICE.picks, roles: CHOICE.roles });
+    expect((made as unknown as Record<string, unknown>).caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: SOURCE_ID });
   });
 
   it('parseMatterBody keeps caseLink on a body that has one', () => {

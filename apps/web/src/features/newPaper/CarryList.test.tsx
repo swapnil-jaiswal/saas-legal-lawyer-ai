@@ -50,6 +50,8 @@ describe('CarryList', () => {
     }
     expect(tick('carry\\.hidden_words')).toMatchObject({ checked: true, disabled: true });
     expect(screen.getByText('new_paper.hidden_always')).toBeTruthy();
+    expect(screen.getByText('new_paper.roles_heading')).toBeTruthy();
+    expect(screen.getByText('new_paper.roles_intro')).toBeTruthy();
   });
 
   it('changes one tick and nothing else', () => {

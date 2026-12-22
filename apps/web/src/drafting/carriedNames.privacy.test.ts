@@ -55,7 +55,7 @@ describe('names carried over from an old case', () => {
   const all = { parties: true, court: true, case_number: true, advocate: true, facts: true, chronology: true,
     impugned_order: true, bare_facts: true };
   const paper = (id: DocTypeId, parties: boolean): MatterBodyV1 =>
-    ({ ...buildPaperFromCase({ source, picks: { ...all, parties }, roles: {} }), docTypeId: id });
+    ({ ...buildPaperFromCase({ source, sourceId: 'case-source-1', picks: { ...all, parties }, roles: {} }), docTypeId: id });
 
   it('never reach the relay in clear from the new paper', async () => {
     for (const [id, section] of [['early_hearing_application', 'application'], ['counter_affidavit', 'preliminary_submissions']] as const) {

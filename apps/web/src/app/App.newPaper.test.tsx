@@ -96,12 +96,25 @@ const openFirstDraft = async (title = 'Invented source case') => {
   await settle(20);
 };
 
-const openNewPaperForm = async (label = 'New paper from this case') => {
+const clickNewPaper = async (label = 'New paper from this case') => {
   const more = screen.getByRole('button', { name: 'More' });
   if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
   fireEvent.click(await screen.findByRole('button', { name: label }));
+};
+
+const openNewPaperForm = async (label = 'New paper from this case') => {
+  await clickNewPaper(label);
   return screen.findByRole('dialog', { name: 'New draft' });
 };
+
+const closeOpenDraft = async () => {
+  const more = screen.getByRole('button', { name: 'More' });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+  fireEvent.click(await screen.findByRole('button', { name: 'Back to drafts' }));
+};
+
+const hasAlertMatching = (pattern: RegExp): boolean =>
+  screen.queryAllByRole('alert').some((el) => pattern.test(el.textContent ?? ''));
 
 const confirmRoles = () => {
   const box = screen.getByLabelText('These roles are correct') as HTMLInputElement;
@@ -380,5 +393,120 @@ describe('New paper from this case: wiring', () => {
     const sent = fetch.calls.filter((call) => call.url.endsWith('/v1/model'));
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).not.toMatch(NAMES);
+  });
+
+  it('gives the new-paper notice a Dismiss button that clears it', async () => {
+    const { store } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    store.get.mockRejectedValueOnce(new Error('invented read failure'));
+    await clickNewPaper();
+    await waitFor(() => expect(hasAlertMatching(/could not be read/)).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(hasAlertMatching(/could not be read/)).toBe(false));
+  });
+
+  it('clears the new-paper notice when the draft closes', async () => {
+    const { store } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    store.get.mockRejectedValueOnce(new Error('invented read failure'));
+    await clickNewPaper();
+    await waitFor(() => expect(hasAlertMatching(/could not be read/)).toBe(true));
+    await closeOpenDraft();
+    await waitFor(() => expect(hasAlertMatching(/could not be read/)).toBe(false));
+  });
+
+  it('clears the new-paper notice when another account signs in', async () => {
+    const storeA = fakeStore([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    const storeB = fakeStore([]);
+    const auth = fakeAuth(sessionA);
+    const fetch = fakeFetch();
+    render(
+      <App
+        auth={auth.auth}
+        relay={fakeRelay({ ok: true, data: meOk })}
+        openStore={async (key: string) => (key === sessionB.sub ? storeB.store : storeA.store)}
+        deviceIdFor={() => DEVICE}
+        startSync={fakeStartSync().startSync}
+        clientId="test-client-id"
+        today={() => '2026-12-12'}
+        now={() => NOW}
+        newId={() => 'new-1'}
+        approval={approvals()}
+        workspace={{ templates: [DEFAULT_TEMPLATE], relayBaseUrl: 'https://relay.example.com', getIdToken: () => sessionA.idToken, fetchImpl: fetch.impl }}
+      />,
+    );
+    await openFirstDraft();
+    storeA.store.get.mockRejectedValueOnce(new Error('invented read failure'));
+    await clickNewPaper();
+    await waitFor(() => expect(hasAlertMatching(/could not be read/)).toBe(true));
+    auth.emit(sessionB);
+    await settle(30);
+    await waitFor(() => expect(hasAlertMatching(/could not be read/)).toBe(false));
+  });
+
+  it('opens no form for a draft just left when the source read answers after the draft closes', async () => {
+    const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const originalGet = store.get.getMockImplementation();
+    if (originalGet === undefined) throw new Error('no get mock');
+    let release: () => void = () => undefined;
+    const late = new Promise<DraftRecord | null>((resolve) => {
+      release = () => resolve(rows.get('d1') ?? null);
+    });
+    let armed = true;
+    store.get.mockImplementation(async (id: string) => {
+      if (armed && id === 'd1') {
+        armed = false;
+        return late;
+      }
+      return originalGet(id);
+    });
+
+    await clickNewPaper();
+    await waitFor(() => expect(armed).toBe(false));
+    await closeOpenDraft();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More' })).toBeNull());
+    release();
+    await settle(60);
+    expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull();
+    expect(rows.size).toBe(1);
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('refuses Create when a party name or role changes while Parties is ticked', async () => {
+    const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const dialog = await openNewPaperForm();
+    confirmRoles();
+    const rec = rows.get('d1')!;
+    const body = rec.body as unknown as MatterBodyV1;
+    rows.set('d1', {
+      ...rec,
+      body: { ...body, parties: body.parties.map((party) => (party.id === 'a'
+        ? { ...party, role: 'respondent' as const }
+        : party)) } as unknown as Record<string, unknown>,
+    });
+    fireEvent.click(createButton());
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/parties in this case changed/));
+    expect(rows.size).toBe(1);
+    expect(store.put).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse Create when a party changes and Parties is unticked', async () => {
+    const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const dialog = await openNewPaperForm();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Parties \(/ }));
+    const rec = rows.get('d1')!;
+    const body = rec.body as unknown as MatterBodyV1;
+    rows.set('d1', {
+      ...rec,
+      body: { ...body, parties: [...body.parties, { id: 'extra', role: 'respondent', order: 4, name: 'Invented Extra', aliases: [], description: '' }] } as unknown as Record<string, unknown>,
+    });
+    fireEvent.click(createButton());
+    await waitFor(() => expect(rows.size).toBe(2));
+    await settle(30);
+    expect(rows.get('new-1')).toBeDefined();
+    expect(store.put).toHaveBeenCalledTimes(1);
   });
 });

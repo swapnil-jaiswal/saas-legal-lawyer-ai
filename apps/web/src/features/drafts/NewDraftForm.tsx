@@ -139,6 +139,11 @@ export const NewDraftForm = ({
   const modalOpen = modal && open;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // While Create is writing a stored draft, Cancel and Escape are ignored so the draft it makes is always opened
+  // and announced instead of being left behind by a close.
+  const carryBusy = carry?.busy === true;
+  const carryBusyRef = useRef(carryBusy);
+  carryBusyRef.current = carryBusy;
   // The list tools stand aside while this panel is in front (the list itself stays, under the dim).
   useEffect(() => {
     setDraftPanelOpen(modalOpen);
@@ -175,7 +180,7 @@ export const NewDraftForm = ({
       const sheet = sheetRef.current;
       if (sheet === null) return;
       if (event.key === 'Escape') {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (event.isComposing || event.keyCode === 229 || carryBusyRef.current) return;
         event.preventDefault();
         onCloseRef.current?.();
         return;
@@ -348,6 +353,14 @@ export const NewDraftForm = ({
     >
     <div className="new-draft-sheet__panel" style={modal ? panelStyle : undefined}>
     <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
+      {carry === undefined ? null : (
+        <div style={{ ...fieldStyle, marginBottom: 16 }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: 20, lineHeight: '28px' }}>{t('new_paper.heading')}</h2>
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+            {t('new_paper.intro')}
+          </p>
+        </div>
+      )}
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-title`}>
           {t('polish_due_drafts.form.case_title')}
@@ -417,18 +430,25 @@ export const NewDraftForm = ({
 
       {carry !== undefined && carryChoice !== null ? (
         <>
-          <CarryList
-            t={t}
-            offers={carry.offers}
-            parties={carry.parties}
-            roleOptions={carry.rolesFor(docType)}
-            value={carryChoice}
-            onChange={(next) => {
-              setCarryChoice(next);
-              if (carryChoiceReady(next)) setShowRolesRequired(false);
-            }}
-            showRolesRequired={showRolesRequired}
-          />
+          <h3 style={{ margin: '0 0 8px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.carry_heading')}</h3>
+          {carry.offers.some((offer) => offer.available) ? (
+            <CarryList
+              t={t}
+              offers={carry.offers}
+              parties={carry.parties}
+              roleOptions={carry.rolesFor(docType)}
+              value={carryChoice}
+              onChange={(next) => {
+                setCarryChoice(next);
+                if (carryChoiceReady(next)) setShowRolesRequired(false);
+              }}
+              showRolesRequired={showRolesRequired}
+            />
+          ) : (
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+              {t('new_paper.nothing_to_carry')}
+            </p>
+          )}
           <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
             {t('new_paper.allowance_note')}
           </p>
@@ -515,7 +535,12 @@ export const NewDraftForm = ({
           {t('stagesix_home.form.create')}
         </button>
         {modal ? (
-          <button type="button" style={cancelStyle} onClick={() => onCloseRef.current?.()}>
+          <button
+            type="button"
+            style={cancelStyle}
+            disabled={carryBusy}
+            onClick={() => { if (!carryBusyRef.current) onCloseRef.current?.(); }}
+          >
             {t('polish_due_drafts.form.cancel')}
           </button>
         ) : null}

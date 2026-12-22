@@ -205,7 +205,8 @@ describe('an extra body key (caseLink) through backup, sync and an older build\'
     const source: DraftRecord = draftRecord(SOURCE_ID, 'Invented source case', linkedBody());
     const before = JSON.stringify(source);
 
-    const made = buildPaperFromCase({ source: structuredClone(BODY), picks: CHOICE.picks, roles: CHOICE.roles });
+    const made = buildPaperFromCase({ source: structuredClone(BODY), sourceId: SOURCE_ID, picks: CHOICE.picks,
+      roles: CHOICE.roles });
     expect(JSON.stringify(source)).toBe(before);
     expect(JSON.stringify(made)).not.toBe(before);
 

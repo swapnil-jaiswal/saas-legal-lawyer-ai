@@ -46,6 +46,7 @@ describe('DocSuggestions', () => {
       render(<DocSuggestions docTypeId="first_appeal" matter={matter(late('Yes, 40 days late'))}
         onStartPaper={onStartPaper} />);
       const button = screen.getByRole('button', { name: 'Start Condonation of delay from this case' });
+      expect(button.textContent).not.toContain('new_paper.');
       fireEvent.click(button);
       expect(onStartPaper).toHaveBeenCalledTimes(1);
       expect(onStartPaper).toHaveBeenCalledWith('condonation_application');

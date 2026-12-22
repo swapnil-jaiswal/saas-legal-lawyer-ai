@@ -8,7 +8,6 @@ import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { parseMatterBody } from '@arzi/core/matterOps';
 import { buildPaperFromCase } from '@arzi/core/newPaper';
-import { readCaseLink } from '@arzi/core/newPaperCase';
 import type { StartPaper } from '../contractNewPaper';
 
 export const startPaper: StartPaper = async (form, choice, deps) => {
@@ -31,15 +30,13 @@ export const startPaper: StartPaper = async (form, choice, deps) => {
   const parsed = parseMatterBody(record.body);
   if (!parsed.ok) return { ok: false, reason: 'not_readable' };
 
-  // The new paper's body carries the case link: the root of the source's link, else the source's own id, and the
-  // id of the draft it came from. The source is only read, never written, and its title counts as carried text.
-  const sourceLink = readCaseLink((parsed.matter as unknown as Record<string, unknown>).caseLink);
-  const caseLink = { root: sourceLink?.root ?? record.meta.id, sourceDraftId: record.meta.id };
+  // The builder sets the new paper's case link in one place from the source id: the root of the source's link,
+  // else the source's own id, and the id of the draft it came from. The source is only read, never written, and its
+  // title counts as carried text.
   let startBody: MatterBodyV1;
   try {
-    const built = buildPaperFromCase({ source: parsed.matter, picks: choice.picks, roles: choice.roles,
-      sourceTitle: record.meta.title });
-    startBody = { ...built, caseLink };
+    startBody = buildPaperFromCase({ source: parsed.matter, sourceId: record.meta.id, picks: choice.picks,
+      roles: choice.roles, sourceTitle: record.meta.title });
   } catch {
     return { ok: false, reason: 'not_created' };
   }

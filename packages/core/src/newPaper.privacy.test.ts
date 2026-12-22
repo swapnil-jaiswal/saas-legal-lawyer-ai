@@ -14,7 +14,7 @@ const picks = (over: Partial<CarryPicks> = {}): CarryPicks =>
   ({ ...(Object.fromEntries(KEYS.map((key) => [key, false])) as unknown as CarryPicks), ...over })
 const matter = (over: Partial<MatterBodyV1>): MatterBodyV1 => ({ ...emptyMatter(), ...over })
 const build = (source: MatterBodyV1, over: Partial<CarryPicks> = {}): MatterBodyV1 =>
-  buildPaperFromCase({ source, picks: picks(over), roles: {} })
+  buildPaperFromCase({ source, sourceId: 'case-source-1', picks: picks(over), roles: {} })
 const party = (over: Partial<Party> & Pick<Party, 'id' | 'name' | 'order'>): Party =>
   ({ role: 'petitioner', aliases: [], description: '', ...over })
 const fact = (text: string): Fact => ({ id: 'f1', text, source: 'advocate', status: 'confirmed', quote: null, createdAt: AT })

@@ -40,6 +40,8 @@ export interface CarryOffer {
 export interface PaperFromCaseInput {
   /** The stored matter of the open draft. Never changed, and the result shares no object or array with it. */
   source: MatterBodyV1
+  /** The source draft's meta.id: the new paper's caseLink points at it, and it is the root when the source has none. */
+  sourceId: string
   picks: CarryPicks
   roles: ConfirmedRoles
   /** The source draft's title, which the app copies into the new draft's title. Counted as carried text for decision 3. */

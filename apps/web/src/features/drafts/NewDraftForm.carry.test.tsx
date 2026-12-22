@@ -2,7 +2,7 @@
 // piece and are still stubs in the contracts commit, so this file mocks them the way the contract declares them.
 // Names and titles are invented.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { newPaperWords } from '@arzi/core/i18n-areas/new_paper';
 import type { CarryOffer } from '@arzi/core/newPaperTypes';
@@ -257,6 +257,35 @@ describe('NewDraftForm with carry', () => {
     const { carry } = makeCarry({ busy: true });
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
     expect(screen.getByRole('button', { name: 'Create and open draft' })).toBeDisabled();
+  });
+
+  it('ignores Cancel and Escape while Create is writing, so the stored draft is always opened', () => {
+    const { carry } = makeCarry({ busy: true });
+    const onClose = vi.fn();
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} onClose={onClose} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes with Escape when Create is not writing', () => {
+    const { carry } = makeCarry();
+    const onClose = vi.fn();
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} onClose={onClose} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the new-paper heading, intro and carry heading, and the nothing-to-carry sentence', () => {
+    const { carry } = makeCarry();
+    const { rerender } = render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
+    expect(screen.getByRole('heading', { name: w('new_paper.heading') })).toBeVisible();
+    expect(screen.getByText(w('new_paper.intro'))).toBeVisible();
+    expect(screen.getByRole('heading', { name: w('new_paper.carry_heading') })).toBeVisible();
+    rerender(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES}
+      carry={{ ...carry, offers: OFFERS.map((one) => ({ ...one, available: false, ticked: false })) }} />);
+    expect(screen.getByText(w('new_paper.nothing_to_carry'))).toBeVisible();
+    expect(screen.queryByTestId('carry-list')).toBeNull();
   });
 
   it('keeps the typed text after a failure and shows the failure sentence', async () => {

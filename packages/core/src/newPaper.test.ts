@@ -68,7 +68,9 @@ const NEVER_DETAILS: Record<string, string> = { counselFor: 'NEVER', deponent: '
 const CLEAN = { ...emptyMatter(), ...structuredClone(CARRIED), facts: [{ ...SOURCE_FACT }], chronology: [structuredClone(ROW)],
   caseDetails: { ...DETAILS } } as unknown as MatterBodyV1
 const SOURCE = { ...CLEAN, ...NEVER, caseDetails: { ...DETAILS, ...NEVER_DETAILS } } as unknown as MatterBodyV1
-const build = (source: MatterBodyV1, some: CarryPicks): MatterBodyV1 => buildPaperFromCase({ source, picks: some, roles: {} })
+const SOURCE_ID = 'case-source-1'
+const build = (source: MatterBodyV1, some: CarryPicks): MatterBodyV1 =>
+  buildPaperFromCase({ source, sourceId: SOURCE_ID, picks: some, roles: {} })
 
 describe('carryOffers', () => {
   it('lists every row in order: the CARRY rows ticked, the OFFER rows not, the hidden words locked', () => {
@@ -103,7 +105,7 @@ describe('carryOffers', () => {
 describe('buildPaperFromCase', () => {
   it('brings every field of both lists and nothing else when everything is ticked', () => {
     expect(build(SOURCE, picks(true))).toEqual({ ...emptyMatter(), ...CARRIED, caseDetails: DETAILS,
-      chronology: [CARRIED_ROW] })
+      chronology: [CARRIED_ROW], caseLink: { root: SOURCE_ID, sourceDraftId: SOURCE_ID } })
   })
 
   it.each(Object.keys(NEVER))('never copies %s', (key) => {
@@ -130,11 +132,13 @@ describe('buildPaperFromCase', () => {
   })
 
   it('brings only the hidden words when nothing is ticked', () => {
-    expect(build(SOURCE, picks(false))).toEqual({ ...emptyMatter(), parties: [CARRIED.parties[2]] })
+    expect(build(SOURCE, picks(false))).toEqual({ ...emptyMatter(), parties: [CARRIED.parties[2]],
+      caseLink: { root: SOURCE_ID, sourceDraftId: SOURCE_ID } })
   })
 
   it('puts the confirmed roles into the register', () => {
-    const body = buildPaperFromCase({ source: CLEAN, picks: picks(true), roles: { a: 'respondent', b: 'petitioner' } })
+    const body = buildPaperFromCase({ source: CLEAN, sourceId: SOURCE_ID, picks: picks(true),
+      roles: { a: 'respondent', b: 'petitioner' } })
     expect(body.parties.map((one) => [one.id, one.role, one.roleChosen])).toEqual([
       ['a', 'respondent', undefined], ['b', 'petitioner', undefined], ['h', 'other_person', undefined]])
   })
@@ -174,7 +178,7 @@ describe('buildPaperFromCase', () => {
   })
 
   it('hides a party named only in the source title when the parties are not ticked', () => {
-    const body = buildPaperFromCase({ source: CLEAN, picks: picks(false), roles: {},
+    const body = buildPaperFromCase({ source: CLEAN, sourceId: SOURCE_ID, picks: picks(false), roles: {},
       sourceTitle: 'Mirel Tandakar v Invented Board' })
     expect(body.parties.find((one) => one.id === 'b')).toMatchObject({ role: 'other_person', name: 'Mirel Tandakar',
       hidden: true })

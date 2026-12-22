@@ -33,10 +33,10 @@ describe('startPaper', () => {
     const { deps, steps, create } = setup();
     expect(await startPaper(FORM, CHOICE, deps)).toEqual({ ok: true, id: 'made' });
     expect(steps).toEqual(['flush', 'read', 'create']);
-    expect(build).toHaveBeenCalledExactlyOnceWith({ source: STORED, picks: CHOICE.picks, roles: CHOICE.roles,
-      sourceTitle: 'Invented matter' });
-    // Decision (F1 join): the case link is a body key, root from the source's link else the source id.
-    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, { ...BUILT, caseLink: { root: 'old', sourceDraftId: 'old' } });
+    expect(build).toHaveBeenCalledExactlyOnceWith({ source: STORED, sourceId: 'old', picks: CHOICE.picks,
+      roles: CHOICE.roles, sourceTitle: 'Invented matter' });
+    // Decision (F1 join): the builder sets body.caseLink from the source id; startPaper writes its result unchanged.
+    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, BUILT);
   });
 
   it('stops with its reason, reads nothing after a failed save and creates nothing', async () => {
@@ -69,11 +69,15 @@ describe('startPaper', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('keeps the root of the source caseLink and names the direct source as sourceDraftId', async () => {
+  it('passes the source id and its stored body to the builder instead of writing the link itself', async () => {
     const linked = record({ ...STORED, caseLink: { root: 'case-root', sourceDraftId: 'earlier' } });
     const { deps, create } = setup({ read: async () => linked });
     expect(await startPaper(FORM, CHOICE, deps)).toEqual({ ok: true, id: 'made' });
-    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, { ...BUILT, caseLink: { root: 'case-root', sourceDraftId: 'old' } });
+    expect(build).toHaveBeenCalledExactlyOnceWith({
+      source: expect.objectContaining({ caseLink: { root: 'case-root', sourceDraftId: 'earlier' } }),
+      sourceId: 'old', picks: CHOICE.picks, roles: CHOICE.roles, sourceTitle: 'Invented matter',
+    });
+    expect(create).toHaveBeenCalledExactlyOnceWith(FORM, BUILT);
   });
 
   it('passes the source title to the builder, so a party named only there becomes a hidden word', async () => {
