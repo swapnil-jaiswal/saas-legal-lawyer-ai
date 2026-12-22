@@ -1,5 +1,5 @@
 import type { Party } from './matter';
-import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
+import { allPublicBodyWords, isReadablePhrase, KNOWN_PUBLIC_PLACE_PHRASES, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES, PUBLIC_PLACES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
@@ -224,11 +224,11 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { regex: RegExp; token: string }
+interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
-  regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
+  regex: RegExp | null; titled: { key: string; regex: RegExp }[]; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
@@ -351,6 +351,82 @@ export const numberSpellings = (text: string, word: string): string[] => {
   return [...new Set([...text.matchAll(new RegExp(numericPattern(digits, collapsed), 'giu'))].map((match) => match[0]))];
 };
 
+// A single name word that is also an ordinary English or Indian place word. Such a word is hidden only when
+// written in Title Case, and never inside a known place or public phrase or as the first word of a question.
+export const COMMON_NAME_WORDS: ReadonlySet<string> = new Set([
+  'will', 'west', 'east', 'north', 'south', 'hope', 'grace', 'rose', 'joy', 'banks', 'small', 'sales', 'nagar',
+  'may', 'mark', 'bill', 'gold', 'king', 'park', 'page', 'rich', 'young', 'long', 'white', 'black', 'brown',
+  'green', 'love', 'faith', 'glory', 'summer', 'winter', 'dawn', 'sunny', 'lucky',
+]);
+const COMMON_NAME_DIRECTIONS: ReadonlySet<string> = new Set(['west', 'east', 'north', 'south']);
+const isCommonNameKey = (key: string): boolean => !key.includes(' ') && COMMON_NAME_WORDS.has(key);
+// A phrase that names a known public place, such as a direction and a State or city, is never a person's name.
+// A whole registered body (a public body's own name or a company behind a role) is still hidden as it is today.
+const isPublicPhraseKey = (key: string): boolean => {
+  if (key === '') return false;
+  if (KNOWN_PUBLIC_PLACE_PHRASES.has(key)) return true;
+  const words = key.split(' ');
+  if (words.length !== 2) return false;
+  return (COMMON_NAME_DIRECTIONS.has(words[0] as string) && PUBLIC_PLACES.has(words[1] as string))
+    || (COMMON_NAME_DIRECTIONS.has(words[1] as string) && PUBLIC_PLACES.has(words[0] as string));
+};
+const titleCaseOf = (key: string): string => {
+  const chars = Array.from(key);
+  return chars.length === 0 ? key : (chars[0] as string).toUpperCase() + chars.slice(1).join('');
+};
+const neighborBefore = (text: string, at: number): { word: string; start: number } | null => {
+  const from = Math.max(0, at - 120);
+  const match = /([\p{L}\p{M}]+)\s+$/u.exec(text.slice(from, at));
+  return match === null ? null : { word: (match[1] as string).toLowerCase(), start: from + (match.index ?? 0) };
+};
+const neighborAfter = (text: string, at: number): { word: string; end: number } | null => {
+  const match = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(at, at + 120));
+  return match === null ? null : { word: (match[1] as string).toLowerCase(), end: at + match[0].length };
+};
+const isPublicPhraseAt = (text: string, from: number, to: number, key: string): boolean => {
+  const left: string[] = [];
+  let at = from;
+  while (left.length < 4) {
+    const found = neighborBefore(text, at);
+    if (found === null) break;
+    left.push(found.word);
+    at = found.start;
+  }
+  const right: string[] = [];
+  let end = to;
+  while (right.length < 4) {
+    const found = neighborAfter(text, end);
+    if (found === null) break;
+    right.push(found.word);
+    end = found.end;
+  }
+  const before = left[0];
+  const after = right[0];
+  if (before !== undefined && KNOWN_PUBLIC_PLACE_PHRASES.has(`${before} ${key}`)) return true;
+  if (after !== undefined && KNOWN_PUBLIC_PLACE_PHRASES.has(`${key} ${after}`)) return true;
+  if (COMMON_NAME_DIRECTIONS.has(key)
+    && ((before !== undefined && PUBLIC_PLACES.has(before)) || (after !== undefined && PUBLIC_PLACES.has(after)))) return true;
+  if (!COMMON_NAME_DIRECTIONS.has(key)) return false;
+  const words = [...left.slice().reverse(), key, ...right];
+  const centre = left.length;
+  for (let start = 0; start <= centre; start += 1) {
+    for (let finish = centre; finish < words.length; finish += 1) {
+      if (finish === start) continue;
+      const span = words.slice(start, finish + 1);
+      if (allPublicBodyWords(span) && publicBodyAnchor(span)) return true;
+    }
+  }
+  return false;
+};
+const isQuestionStart = (text: string, from: number, to: number): boolean => {
+  const before = text.slice(0, from).replace(/[\s"'“”‘’(]+$/u, '');
+  if (before !== '' && !/[.!?;:\n\r\u2028\u2029]$/u.test(before)) return false;
+  const after = /[.!?\n\r\u2028\u2029]/u.exec(text.slice(to));
+  return after !== null && after[0] === '?';
+};
+const commonWordIsClear = (text: string, from: number, to: number, key: string): boolean =>
+  isQuestionStart(text, from, to) || isPublicPhraseAt(text, from, to, key);
+
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
 // A second entry for one name (same original, another token) is an alias's own token: it stands for the alias where
@@ -359,7 +435,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const byKey = new Map<string, string>();
   const seen = new Set<string>();
   const patterns: { key: string; pattern: string; weight: number }[] = [];
-  const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
+  const titled: { key: string; regex: RegExp; weight: number }[] = [];
+  const hidden: (HiddenPattern & { weight: number })[] = [];
   const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
   const exact = new Map<string, string>();
@@ -368,6 +445,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
     if (key === '') continue;
+    if (isPublicPhraseKey(key)) continue;
     if (!exact.has(original)) exact.set(original, entry.token);
     if (seen.has(key)) {
       if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
@@ -380,9 +458,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
-      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
+      const common = digits === null && isCommonNameKey(key);
+      const source = common ? namePattern(titleCaseOf(key)) : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
-      hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
+      hidden.push({ key, regex: new RegExp(source, common ? 'gu' : 'giu'), token: entry.token, weight, common });
+    } else if (isCommonNameKey(key)) {
+      titled.push({ key, regex: new RegExp(`(?:${namePattern(titleCaseOf(key))})(?:['’]s)?`, 'gu'), weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -401,11 +482,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const longestFirst = (x: { key: string; weight: number }, y: { key: string; weight: number }): number =>
     y.weight - x.weight || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
   patterns.sort(longestFirst);
+  titled.sort((x, y) => y.weight - x.weight);
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
+  return { keep, regex, titled, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -586,7 +668,7 @@ const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWor
 // token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
 const replaceNames = (text: string, matcher: Matcher,
   around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[] } => {
-  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
+  if ((matcher.regex === null && matcher.titled.length === 0 && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
   const shadow = shadowOf(text);
   // A page seam is one line break to the alias rule: the word on the page before or after says who the alias stands
   // beside, while the matches themselves stay inside this text.
@@ -631,6 +713,26 @@ const replaceNames = (text: string, matcher: Matcher,
       matches.push({ from: at, to, token });
     }
   }
+  if (matcher.titled.length > 0) {
+    for (const { key, regex } of matcher.titled) {
+      for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
+        const at = match.index ?? 0;
+        const found = resolveMatch(match[0], matcher);
+        if (found === null) continue;
+        const to = at + found.body.length;
+        if (insideToken(at, to) || insideKeep(at, to)) continue;
+        if (commonWordIsClear(shadow.text, at, to, key)) continue;
+        if (matches.some((name) => at < name.to && to > name.from)) continue;
+        const alternative = matcher.alt.get(found.key);
+        const token = alternative !== undefined
+          && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
+            beside === null ? at : beside.shift + at, beside === null ? to : beside.shift + to, alternative.ownWords)
+          ? alternative.token : found.token;
+        matches.push({ from: at, to, token });
+      }
+    }
+    matches.sort((a, b) => a.from - b.from);
+  }
   if (matcher.hidden.length > 0) {
     // Which name, and which hidden word, stands at each place of the text: an overlap is read off in one look.
     const nameAt = new Int32Array(shadow.text.length);
@@ -645,11 +747,12 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token } of matcher.hidden) {
+    for (const { regex, token, key, common } of matcher.hidden) {
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
+        if (common && commonWordIsClear(shadow.text, from, to, key)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -778,6 +881,16 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
+    if (isPublicPhraseKey(key)) continue;
+    if (isCommonNameKey(key)) {
+      const pattern = new RegExp(namePattern(titleCaseOf(key)), 'gu');
+      const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
+        const at = match.index ?? 0;
+        return !commonWordIsClear(reading, at, at + match[0].length, key);
+      }));
+      if (found) hits.push(entry.original);
+      continue;
+    }
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
     const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
@@ -1206,7 +1319,7 @@ const walkStrings = (value: unknown, onString: (text: string) => string): unknow
 export function maskDeep<T>(value: T, map: MaskMap): T;
 export function maskDeep<T>(value: T, map: MaskMap): T {
   const matcher = buildMatcher(map);
-  if (matcher.regex === null && matcher.hidden.length === 0) return value;
+  if (matcher.regex === null && matcher.titled.length === 0 && matcher.hidden.length === 0) return value;
   return walkStrings(value, (text) => replaceNames(text, matcher).masked) as T;
 }
 
