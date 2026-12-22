@@ -209,7 +209,7 @@ export const useCaseRegister = (input: {
 
   const sessionRef = useRef<Session | null>(null);
   const sessionSeq = useRef(0);
-  const sessionWaiters = useRef<Array<{ key: string; resolve: (session: Session | null) => void }>>([]);
+  const sessionWaiters = useRef<Array<{ key: string; expectedId: number; resolve: (session: Session | null) => void }>>([]);
   const mountedRef = useRef(true);
   const caseVersions = useRef(new Map<string, number>());
   const [view, setView] = useState<ViewState | null>(null);
@@ -238,13 +238,16 @@ export const useCaseRegister = (input: {
     };
   }, []);
 
-  // Wakes a callback that asked for the session of an account before its effect created one.
+  // Wakes a callback that asked for the session of an account before its effect created one. Only the session
+  // the callback's own visit is about to create answers it; any other answer is null.
   const settleWaiters = useCallback((created: Session | null): void => {
     const waiters = sessionWaiters.current;
     if (waiters.length === 0) return;
     sessionWaiters.current = [];
     for (const waiter of waiters) {
-      waiter.resolve(created !== null && created.key === waiter.key ? created : null);
+      waiter.resolve(
+        created !== null && created.key === waiter.key && created.id === waiter.expectedId ? created : null,
+      );
     }
   }, []);
 
@@ -252,8 +255,9 @@ export const useCaseRegister = (input: {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      settleWaiters(null);
     };
-  }, []);
+  }, [settleWaiters]);
 
   // Opens the store once for the account, and closes it on unmount or an account change. The session flag makes
   // every pending step of an old account unable to touch the state or the store of the new one.
@@ -299,7 +303,15 @@ export const useCaseRegister = (input: {
       alive = false;
       session.alive = false;
       settle(null);
-      settleWaiters(null);
+      // A waiter for the session the next effect of this commit is about to create is kept for it; every other
+      // waiter, including one from an earlier visit, is answered null.
+      const nextId = session.id + 1;
+      const kept: typeof sessionWaiters.current = [];
+      for (const waiter of sessionWaiters.current) {
+        if (waiter.expectedId === nextId) kept.push(waiter);
+        else waiter.resolve(null);
+      }
+      sessionWaiters.current = kept;
       if (session.store !== null) {
         session.store.close();
         session.store = null;
@@ -525,8 +537,10 @@ export const useCaseRegister = (input: {
         session = live;
       } else {
         if (!mountedRef.current || accountKeyRef.current !== accountKey || depsRef.current === undefined) return false;
+        // A newer session already exists: the visit that kept this callback is over, so it must not wait.
+        if (sessionSeq.current !== renderedSeq) return false;
         const created = await new Promise<Session | null>((resolve) => {
-          sessionWaiters.current.push({ key: accountKey, resolve });
+          sessionWaiters.current.push({ key: accountKey, expectedId: renderedSeq + 1, resolve });
         });
         if (created === null || !created.alive || created.key !== accountKey) return false;
         if (created.id !== renderedSeq + 1) return false;
@@ -546,6 +560,8 @@ export const useCaseRegister = (input: {
       if (store === null) {
         const opened = await session.open;
         if (opened === null || !current()) return false;
+        // The case that was open when the change began must still be the open case after the store opened.
+        if (caseIdRef.current !== id || accountKeyRef.current !== session.key) return false;
         store = opened;
       }
       let wrote = false;
