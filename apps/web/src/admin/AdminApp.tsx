@@ -9,6 +9,7 @@ import type { AdminSetLimitRequest, SharedLimitName } from '@arzi/core/apiAdminL
 import type { AdminSpendResponse, PeriodView } from '@arzi/core/period';
 import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater';
 import type { AdminAppProps } from '../contractAdmin';
+import { translate } from '@arzi/core/i18n';
 import { AdminReloadContext } from './AddAdvocate';
 import { AlertBanner } from './AlertBanner';
 import { AnnouncementForm } from './AnnouncementForm';
@@ -316,6 +317,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         : 'Could not reach the relay. Try again.');
       return false;
     }
+    setMoreError(null);
     setMoreGone(false);
     const unreadableNow = unreadableEmailsOf(reqAnswer.value);
     moreUnreadableRef.current = unreadableNow;
@@ -695,9 +697,14 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         {gone ? null : loading && overview === null ? (
           <p className="admin-quiet" role="status">Loading…</p>
         ) : null}
-        {loadError !== null && overview === null ? (
+        {loadError !== null ? (
           <div className="admin-failure" role="alert">
             <p className="admin-failure__text">{loadError}</p>
+            {overview !== null ? (
+              <p className="admin-failure__text">
+                {translate('en', 'admin.refresh.failed_figures_time', { time: timeIst(overview.refreshedAtMs) })}
+              </p>
+            ) : null}
             <button type="button" className="admin-btn" onClick={() => { void load(); }}>Try again</button>
           </div>
         ) : null}

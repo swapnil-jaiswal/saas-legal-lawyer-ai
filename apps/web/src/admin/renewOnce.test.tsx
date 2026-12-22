@@ -190,7 +190,9 @@ describe('one renewal, asked for in two places', () => {
     spend.mockImplementationOnce(() => Promise.resolve({ ok: false as const, kind: 'network' as const }));
     await userEvent.click(within(card).getByRole('button', { name: 'Renew with changes' }));
     await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Drafting allowance' })).toBeNull());
+    // Decision (item 55): a failed re-read keeps the card and shows the error beside the old figures.
+    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Drafting allowance' })).toBeInTheDocument();
     expect(renewPeriod).toHaveBeenCalledTimes(1);
     const drawer = (email: string) => <AdvocateDrawer row={rowOf(email)} client={v1Client()} onClose={vi.fn()}
       onChanged={vi.fn()} laterClient={later} pending={pending} />;
@@ -214,7 +216,9 @@ describe('one renewal, asked for in two places', () => {
     const card = await cardOf();
     await userEvent.click(within(card).getByRole('button', { name: 'Renew with changes' }));
     await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
-    expect(await within(card).findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    // Decision (item 55): the failed re-read keeps the card and shows the error while the lost renewal stands.
+    expect(await screen.findByRole('heading', { name: 'Drafting allowance' })).toBeInTheDocument();
+    expect((await screen.findAllByText('Could not reach the relay. Try again.')).length).toBeGreaterThan(0);
     // The list's Renew finds the open renewal under another key: nothing is sent; the list and the figures are
     // read again and the page says to check the period.
     await userEvent.click(await screen.findByRole('button', { name: `Renew for ${A}` }));
