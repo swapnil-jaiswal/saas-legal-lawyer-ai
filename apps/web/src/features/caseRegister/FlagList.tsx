@@ -20,20 +20,26 @@ const reasonWords: Partial<Record<FlagReason, string>> = {
   withdrawn: 'case_register.reason.withdrawn',
 };
 
+// How long a press holds off a second press of the same button. The same gap as the other case register screens.
+const PRESS_GAP_MS = 1000;
+
 const row = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 const column = { flex: '1 1 240px' } as const;
 
 export const FlagList: FC<FlagListProps> = ({ t, flags, filed, onChoose, onOpenRegister, onOwnWords }) => {
   // The flag whose "Take this fact out" is waiting for a second press.
   const [asking, setAsking] = useState<string | null>(null);
-  // A press is taken once until the flags change, so a double press does not do the thing twice.
-  const taken = useRef(new Set<string>());
-  useEffect(() => { taken.current = new Set(); }, [flags]);
+  // A press is held off for a short gap, so a double press does the thing once and a refused answer does not leave the button dead.
+  const taken = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = taken.current;
+    return () => { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); };
+  }, []);
 
   const fire = (key: string, e: MouseEvent<HTMLButtonElement>, act: () => void) => {
     // A detail above 1 is the second click of a double press.
     if (e.detail > 1 || taken.current.has(key)) return;
-    taken.current.add(key);
+    taken.current.set(key, setTimeout(() => taken.current.delete(key), PRESS_GAP_MS));
     act();
   };
 
