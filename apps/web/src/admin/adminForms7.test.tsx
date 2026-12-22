@@ -346,7 +346,7 @@ describe('admin-forms-7 M1: a kept plan+save survives any later press that is no
     expect(renewPeriod).toHaveBeenCalledTimes(3);
   });
 
-  it('(c) a plain Renew that fails on the network says the plan change was not applied and Renew with changes still offers 55 and keep', async () => {
+  it('(c) a plain Renew with no answer says the renewal may have gone through and Renew with changes still offers 55 and keep', async () => {
     const { renewPeriod, card } = await reachReopenedForm(network);
     await userEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
     expect(within(card).queryByLabelText('Drafts')).toBeNull();
@@ -354,7 +354,8 @@ describe('admin-forms-7 M1: a kept plan+save survives any later press that is no
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(3));
-    expect(await screen.findByText(PLAN_NOT_APPLIED_FAILED_TEXT)).toBeInTheDocument();
+    expect(await screen.findByText('No answer came, so the renewal may have gone through and the plan change may have been applied. '
+      + 'Retry is safe; it is not applied twice. The values you chose are in Renew with changes.')).toBeInTheDocument();
     const after = await cardOf();
     await userEvent.click(within(after).getByRole('button', { name: 'Renew with changes' }));
     expect(within(after).getByLabelText('Drafts')).toHaveValue('55');

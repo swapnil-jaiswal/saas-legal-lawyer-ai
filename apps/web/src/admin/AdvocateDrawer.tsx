@@ -33,8 +33,9 @@ import { outsideText, periodDaysText, windowText } from './spendText';
 
 type SpendRead = NonNullable<AdminLaterClient['spend']>;
 
-/** The message for a renewal press that was not applied while a refused plan+save is still held: it says plainly
- *  that the plan change was not applied, with the conflict wording only when the allowance really moved on. */
+/** The message for a renewal press that was not applied after a definite refusal while a refused plan+save is still
+ *  held: it says plainly that the plan change was not applied, with the conflict wording only when the allowance
+ *  really moved on. An answer that never came is not a refusal (see renewalFailureText). */
 const notAppliedText = (conflict: boolean): string => (conflict
   ? translate('en', 'admin.renew.plan_not_applied')
   : translate('en', 'admin.renew.plan_not_applied_failed'));
@@ -66,6 +67,25 @@ const keepsId = (res: Exclude<AdminCall<unknown>, { ok: true }>): boolean =>
 /** One change's failure text as the drawer words it. */
 const capsFailureText = (answer: AdminCall<unknown>): string =>
   (!answer.ok && answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
+
+/** True when the renewal's outcome is unknown: no answer came at all, or the relay answered 503 or 429. */
+const uncertainAnswer = (answer: AdminCall<unknown>): boolean => !answer.ok
+  && (answer.kind === 'network' || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429)));
+
+/** The message for a renewal press that was not applied. A definite refusal (409, another refused code) with a kept
+ *  plan says the plan change was not applied; an unanswered press says the renewal may have gone through and retry
+ *  is safe, and only that the values are still in Renew with changes. */
+const renewalFailureText = (answer: AdminCall<unknown>, held: boolean): string => {
+  if (uncertainAnswer(answer)) {
+    return held ? translate('en', 'admin.renew.plan_change_unknown') : capsFailureText(answer);
+  }
+  const conflict = !answer.ok && answer.kind === 'refused' && answer.status === 409;
+  if (!held) {
+    return conflict ? 'This allowance has changed since the page was read. Refresh and look again.'
+      : capsFailureText(answer);
+  }
+  return conflict ? notAppliedText(true) : notAppliedText(false);
+};
 
 /** The relay answered 404 to a change: the page has no such path, and the change was not sent. */
 const GONE_ACT_TEXT = 'This page is not available. Nothing was changed.';
@@ -716,7 +736,13 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         if (keepId) {
           if (open.get(target)?.id === kept.id) open.set(target, { ...kept, inFlight: false });
           if (current) {
-            setRenewError(renewReopenRef.current === null ? capsFailureText(answer) : notAppliedText(false));
+            const held = renewReopenRef.current !== null;
+            // A plan chosen in the reopened form is the latest one: it replaces the older held plan.
+            if (held && plan !== null) {
+              reopenToken.current += 1;
+              setRenewReopen({ plan, keep, token: reopenToken.current });
+            }
+            setRenewError(renewalFailureText(answer, held));
           }
           return;
         }
@@ -730,9 +756,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           setMovedRepeated(false);
           void loadSpend(target);
           const conflict = answer.kind === 'refused' && answer.status === 409;
+          const held = renewReopenRef.current !== null;
+          if (held && plan !== null) {
+            reopenToken.current += 1;
+            setRenewReopen({ plan, keep, token: reopenToken.current });
+          }
           if (!conflict) {
-            setRenewError(renewReopenRef.current === null ? capsFailureText(answer) : notAppliedText(false));
-          } else if (renewReopenRef.current !== null) {
+            setRenewError(held ? notAppliedText(false) : capsFailureText(answer));
+          } else if (held) {
             setRenewError(notAppliedText(true));
           }
         }
@@ -810,9 +841,13 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const conflict = answer.kind === 'refused' && answer.status === 409;
       if (current) {
         const held = renewReopenRef.current !== null;
-        setRenewError(conflict
-          ? (held ? notAppliedText(true) : 'This allowance has changed since the page was read. Refresh and look again.')
-          : (held ? notAppliedText(false) : capsFailureText(answer)));
+        // A plan chosen in the reopened form is the latest one: it replaces the older held plan, so the older plan
+        // is never offered again or sent by a later press.
+        if (held && plan !== null) {
+          reopenToken.current += 1;
+          setRenewReopen({ plan, keep, token: reopenToken.current });
+        }
+        setRenewError(renewalFailureText(answer, held));
         if (conflict) void loadSpend(target);
       }
     })();
@@ -924,10 +959,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             setRenewReopen({ plan: carriedPlan, keep: carry?.keep ?? false, token: reopenToken.current });
           })();
         } else {
-          const held = renewReopenRef.current !== null;
-          setRenewError(conflict
-            ? (held ? notAppliedText(true) : 'This allowance has changed since the page was read. Refresh and look again.')
-            : (held ? notAppliedText(false) : capsFailureText(answer)));
+          setRenewError(renewalFailureText(answer, renewReopenRef.current !== null));
           if (conflict) void loadSpend(target);
         }
       }

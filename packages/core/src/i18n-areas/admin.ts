@@ -62,7 +62,16 @@ export const adminWords: UiCatalogue = {
     hi: 'पढ़े जाने के बाद से भत्ता बदल चुका है, इसलिए योजना का बदलाव लागू नहीं हुआ। '
       + 'आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
   },
-  // A later renewal press that was not applied (a network failure or another refusal): the kept plan and save were
+  // A renewal press with no answer (a network failure, 503 or 429): the renewal may have gone through, with its
+  // plan change, so nothing says "not applied"; the chosen values stay in Renew with changes. The Hindi waits for a
+  // native speaker, as every other key in this area does.
+  'admin.renew.plan_change_unknown': {
+    en: 'No answer came, so the renewal may have gone through and the plan change may have been applied. '
+      + 'Retry is safe; it is not applied twice. The values you chose are in Renew with changes.',
+    hi: 'कोई उत्तर नहीं आया, इसलिए नवीनीकरण हो चुका हो सकता है और योजना का बदलाव भी लागू हो सकता है। '
+      + 'फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता। आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
+  },
+  // A later renewal press that was not applied after a definite refusal: the kept plan and save were
   // not applied either, and they are still in Renew with changes. The Hindi waits for a native speaker.
   'admin.renew.plan_not_applied_failed': {
     en: 'The renewal did not go through, so the plan change was not applied. '
