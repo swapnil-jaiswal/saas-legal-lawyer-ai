@@ -72,11 +72,11 @@ export const annexuresWords: UiCatalogue = {
   // words say "no readable text" and never "scan". One page and several pages have their own wording.
   'annexures.import.no_text.one': {
     en: 'Page {pages} had no readable text. Type or paste it.',
-    hi: 'पृष्ठ {pages} में पढ़ने योग्य पाठ नहीं मिला। इसे टाइप या पेस्ट करें।',
+    hi: 'पृष्ठ {pages} में पढ़ने योग्य पाठ नहीं मिला। इसे टाइप करें या चिपकाएँ।',
   },
   'annexures.import.no_text.many': {
     en: 'Pages {pages} had no readable text. Type or paste them.',
-    hi: 'पृष्ठ {pages} में पढ़ने योग्य पाठ नहीं मिला। इन्हें टाइप या पेस्ट करें।',
+    hi: 'पृष्ठ {pages} में पढ़ने योग्य पाठ नहीं मिला। इन्हें टाइप करें या चिपकाएँ।',
   },
   // The word between the last two page numbers of a list: "3 and 5", "1, 3 and 5".
   'annexures.import.no_text.and': { en: ' and ', hi: ' और ' },

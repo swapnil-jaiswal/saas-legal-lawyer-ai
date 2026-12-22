@@ -24,8 +24,8 @@ const props = (over: Partial<ImportPanelProps> = {}): ImportPanelProps => ({ acc
 const ONE_EN = 'Page 3 had no readable text. Type or paste it.'
 const TWO_EN = 'Pages 3 and 5 had no readable text. Type or paste them.'
 const MANY_EN = 'Pages 1, 3, 5 and 7 had no readable text. Type or paste them.'
-const TWO_HI = 'पृष्ठ 3 और 5 में पढ़ने योग्य पाठ नहीं मिला। इन्हें टाइप या पेस्ट करें।'
-const ONE_HI = 'पृष्ठ 3 में पढ़ने योग्य पाठ नहीं मिला। इसे टाइप या पेस्ट करें।'
+const TWO_HI = 'पृष्ठ 3 और 5 में पढ़ने योग्य पाठ नहीं मिला। इन्हें टाइप करें या चिपकाएँ।'
+const ONE_HI = 'पृष्ठ 3 में पढ़ने योग्य पाठ नहीं मिला। इसे टाइप करें या चिपकाएँ।'
 
 describe('the pages with no readable text in the import panel', () => {
   it('says nothing for typed text, a Word file or a PDF whose every page gave text', () => {
