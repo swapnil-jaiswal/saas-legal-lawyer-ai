@@ -229,6 +229,11 @@ const highestOrder = (parties: readonly Party[]): number =>
 const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
   [...real, ...hidden.map((party, index) => ({ ...party, order: highestOrder(real) + index + 1 }))];
 
+/** The draft's id and the versions a record of it was stored with, as this workspace last stored them. */
+export interface OwnSavedVersions { id: string; versions: Record<string, number> }
+const sameVersions = (a: Record<string, number>, b: Record<string, number>): boolean =>
+  Object.keys({ ...a, ...b }).every((key) => a[key] !== undefined && a[key] === b[key]);
+
 export interface MatterWorkspaceProps {
   draftId: string;
   store: DraftStore;
@@ -297,7 +302,7 @@ export interface MatterWorkspaceProps {
    * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
    */
-  registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  registerFlush?: (flush: (() => Promise<boolean>) | null, saved?: () => OwnSavedVersions | null) => void;
   /**
    * The app's own ref for this draft's dictation guard: the provider fills it and the app asks it before
    * replacing the open draft, as this screen's Close does. Absent: the workspace keeps its own ref.
@@ -960,6 +965,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const { onStored } = p;
   const onStoredRef = useRef(onStored);
   useEffect(() => { onStoredRef.current = onStored; }, [onStored]);
+  // The versions of the last record this workspace stored for this draft, body or meta. Read by the drafts list before a
+  // delete, so this tab's own save is not taken for another change.
+  const ownSaved = useRef<OwnSavedVersions | null>(null);
   // The entries of the list a stored body holds, read by the module that owns their shape. Any body, of any build, is
   // safe here: a damaged field reads as no diary, and nothing is written for one that holds none.
   const diaryOf = (body: Record<string, unknown>): readonly DiaryEntry[] => readDiary(body.diary);
@@ -1001,8 +1009,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             patch.nextDateFrom = diary.nextDateFrom;
           }
           if (Object.keys(patch).length === 0) return;
-          const stored = await store.replaceIf(targetId, { ...fresh.meta.versions },
-            { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
+          const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) };
+          const held = ownSaved.current;
+          const stored = await store.replaceIf(targetId, { ...fresh.meta.versions }, next);
+          // Only a write over the versions this tab last stored is its own. A record another tab saved meanwhile is
+          // not vouched for here, so the next delete is checked against the older versions and refused.
+          if (stored && held !== null && held.id === targetId && sameVersions(held.versions, fresh.meta.versions)) {
+            ownSaved.current = { id: targetId, versions: { ...next.meta.versions } };
+          }
           // A refused write means the record moved on under us: the next round reads it again and patches that one.
           // Otherwise a round follows only when a change landed while this write ran.
           if (stored && !metaAgain.current) return;
@@ -1019,10 +1033,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The time of the last stored change, shown by the save badge on the clock in India. The record's own stamp
   // covers a draft opened after an earlier save; every write this workspace makes moves it through onSaved.
   const [storedAt, setStoredAt] = useState<string | null>(initial.meta.updatedAt ?? null);
+  const initialId = initial.meta.id;
   const noteSaved = useCallback((written: DraftRecord): void => {
     setStoredAt(written.meta.updatedAt ?? null);
+    if (written.meta.id === initialId) ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
-  }, [patchMeta]);
+  }, [patchMeta, initialId]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
   const matter = autosave.matter;
 
@@ -1031,7 +1047,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const flushAutosave = autosave.flush;
   useEffect(() => {
     if (registerFlush === undefined) return undefined;
-    registerFlush(() => flushAutosave());
+    registerFlush(() => flushAutosave(), () => ownSaved.current);
     return () => registerFlush(null);
   }, [registerFlush, flushAutosave]);
 
