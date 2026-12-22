@@ -303,7 +303,7 @@ const openAdmin = async (page: Page): Promise<Fake> => {
   };
 };
 
-/** Opens the one invented advocate's drawer with the keyboard: Tab to the row, Enter, Tab into the drawer. */
+/** Opens the one invented advocate's drawer with the keyboard: Tab to the row, Enter. Its Close button is focused. */
 const openDrawerByKeyboard = async (page: Page): Promise<{ drawer: Locator; row: Locator }> => {
   const row = page.getByRole('button', { name: ADVOCATE, exact: true });
   await tabUntil(page, row, 'Advocate row button');
@@ -311,8 +311,10 @@ const openDrawerByKeyboard = async (page: Page): Promise<{ drawer: Locator; row:
   const drawer = page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` });
   await expect(drawer).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Drafting allowance' })).toBeVisible();
-  // The first Tab after the drawer opens is inside the drawer and stays there.
-  await tabUntil(page, drawer.getByRole('button', { name: 'Close' }), 'Drawer close button', { within: '.admin-drawer' });
+  // Opening the drawer moves focus to its Close button at once.
+  const close = drawer.getByRole('button', { name: 'Close' });
+  await expect(close).toBeFocused();
+  await expectFocusOk(page, 'Drawer close button, focused on open', '.admin-drawer');
   return { drawer, row };
 };
 

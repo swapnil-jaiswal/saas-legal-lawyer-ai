@@ -304,6 +304,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
             <button
               type="button"
               className="admin-btn"
+              data-role="cancel"
               disabled={locked}
               onClick={() => { cancelFocus.current = true; setAsking(false); }}
             >

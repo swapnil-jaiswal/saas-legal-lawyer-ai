@@ -181,11 +181,16 @@ describe('dictation client', () => {
     expect(await make(badRequest).send(piece([1]))).toEqual({ ok: false, error: 'part_too_long' });
     expect(badRequest).toHaveBeenCalledTimes(1);
 
-    // A failed speech call after the relay started it may already be charged: the same words as an unreadable
-    // answer, with Try again offered and its cost named.
+    // A failed speech call (upstream_error) is its own retryable kind: the relay settled the piece with no text,
+    // so Retry sends it as a new piece, never as a second charge of transcribed words.
     const upstream = vi.fn(async () => refusal(502, 'upstream_error'));
-    expect(await make(upstream).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
+    expect(await make(upstream).send(piece([1]))).toEqual({ ok: false, error: 'service_failed' });
     expect(upstream).toHaveBeenCalledTimes(1);
+
+    // A repeat of a failed piece meets the same kind, so Retry then sends it as a new part.
+    const pieceFailed = vi.fn(async () => refusal(409, 'dictation_piece_failed'));
+    expect(await make(pieceFailed).send(piece([1]))).toEqual({ ok: false, error: 'service_failed' });
+    expect(pieceFailed).toHaveBeenCalledTimes(1);
 
     // A refusal says how many seconds are left, and a piece longer than what is left is not a spent day.
     const tooLong = vi.fn(async () => ({

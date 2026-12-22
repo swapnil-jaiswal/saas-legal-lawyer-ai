@@ -680,6 +680,27 @@ describe('handleDictate: sign-in order, dispatch, settlement and piece ids', () 
     expect(repeat.settleDictation).not.toHaveBeenCalled()
   })
 
+  it('answers a repeat of a failed piece as 409 dictation_piece_failed, retryable, with the seconds unchanged', async () => {
+    // Decision (dictation retry): a settled piece with no text means the speech call failed and made nothing;
+    // the repeat is refused as retryable so the client sends it again as a new piece, and no seconds move.
+    const failed = setup({
+      claim: { ok: false, secondsLeft: 40, refused: 'piece_failed', pieceState: 'settled' } as unknown as DictationClaim,
+    })
+    const r = await run(failed, bodyOf({ pieceId: 'piece_Abc-123' }))
+    expect(r.status).toBe(409)
+    expect(r.json).toEqual({
+      error: {
+        code: 'dictation_piece_failed',
+        message: 'The speech service failed on this piece and no text was made. Try again to send it as a new piece.',
+        retryable: true,
+      },
+      secondsLeftToday: 40,
+    })
+    expect(failed.callSpeech).not.toHaveBeenCalled()
+    expect(failed.dispatchDictation).not.toHaveBeenCalled()
+    expect(failed.settleDictation).not.toHaveBeenCalled()
+  })
+
   it('answers a live piece reservation as in progress, retryable, without a call or a second charge', async () => {
     const pending = setup({
       claim: { ok: false, secondsLeft: 40, refused: 'piece_pending', pieceState: 'reserved' } as unknown as DictationClaim,

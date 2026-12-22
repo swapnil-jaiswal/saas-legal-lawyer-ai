@@ -36,11 +36,13 @@ export const DICTATION_CLAIM_GRACE_MS = 120_000
 /**
  * A claim refusal caused by a repeated piece id, not by the daily allowance, carries `refused`. A live
  * reservation (not expired, not dispatched) is `piece_pending`: no charge has landed yet, so a retry may come
- * back later; only a dispatched or settled piece is `piece_charged`. A refusal caused by the owner's pause
- * (admin page v1) carries `reason: 'service_paused'` and writes nothing.
+ * back later; a settled piece with no text (`textLength === null`: the speech call failed and nothing was made)
+ * is `piece_failed`, so Retry may send it as a new piece; a dispatched piece or a settled piece with a text
+ * length is `piece_charged`. A refusal caused by the owner's pause (admin page v1) carries
+ * `reason: 'service_paused'` and writes nothing.
  */
 export type DictationClaimResult = Extract<DictationClaim, { ok: true }> | (Extract<DictationClaim, { ok: false }> & {
-  refused?: 'piece_charged' | 'piece_pending'
+  refused?: 'piece_charged' | 'piece_pending' | 'piece_failed'
   pieceState?: 'reserved' | 'dispatched' | 'settled'
   reason?: 'service_paused'
 })
@@ -555,12 +557,17 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
 
   // A repeat of the same account and piece id on the same day, or on the day after its charge (a retry that
   // crosses midnight UTC): answer from the stored piece state only. A live reservation has not charged the
-  // advocate yet, so it is reported as pending (retryable) rather than as already charged.
+  // advocate yet, so it is reported as pending (retryable) rather than as already charged. A settled piece with
+  // no text is failed (retryable as a new piece): no words exist to charge again.
   if (pieceId !== undefined) {
     const piece = readPiece(view, dictationPieceKey(day, account, pieceId))
       ?? readPiece(view, dictationPieceKey(dayBefore(day), account, pieceId))
     if (piece !== null) {
-      const refused = piece.state === 'reserved' ? 'piece_pending' : 'piece_charged'
+      const refused = piece.state === 'reserved'
+        ? 'piece_pending'
+        : piece.state === 'settled' && piece.textLength === null
+          ? 'piece_failed'
+          : 'piece_charged'
       return { result: { ok: false, secondsLeft, refused, pieceState: piece.state }, writes: sweepWrites }
     }
   }

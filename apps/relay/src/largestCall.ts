@@ -3,7 +3,7 @@
 // micro-USD or null out. The sum is the reserve's own: reserveInputTokens caps the measured request at the input
 // ceiling, and estimateMaxCost prices that input with the output limit. Never a second copy of the formula.
 // A setting that is missing or damaged leaves nothing this call can use; when no use can be bounded the answer is
-// null and the field is left out of the answer (no warning on the form).
+// null and the field is left out of the answer, so the form shows the "Largest call unknown" note instead of the warning.
 import { MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import { estimateMaxCost } from '@arzi/core/prices'
 import { reserveInputTokens } from '@arzi/core/reserve'

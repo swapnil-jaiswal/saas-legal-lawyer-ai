@@ -209,7 +209,7 @@ export const ResetCounter: FC<ResetCounterProps> = ({ email, counters, busy, err
             {`Set ${question.name} of ${email} back to zero? Money already spent stays counted.`}
           </p>
           <div className="admin-confirm__actions">
-            <button type="button" className="admin-btn" disabled={busy} onClick={cancel}>
+            <button type="button" className="admin-btn" data-role="cancel" disabled={busy} onClick={cancel}>
               Cancel
             </button>
             <button

@@ -2,7 +2,7 @@
 // It reads the build settings, turns a return from Google into a token in memory, creates the client and mounts the
 // admin app (AdminApp.tsx, piece W2), wiring the advocates section (W3's table, drawer and add form) through the
 // renderAdvocates slot. Any 404 from the relay shows "This page is not available." and clears the token.
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
@@ -11,6 +11,7 @@ import type { AdminAppLaterProps, AdminLaterClient } from '../contractAdminLater
 import { createAdminClient } from './adminClient';
 import { createAdminLaterClient } from './adminLaterClient';
 import { finishAdminSignIn, startAdminSignIn } from './adminSignIn';
+import { focusIsFree } from './focusIsFree';
 import { AddAdvocate } from './AddAdvocate';
 import { AdvocateDrawer } from './AdvocateDrawer';
 import { AdvocateTable } from './AdvocateTable';
@@ -221,19 +222,44 @@ export const AdminAdvocates = ({ client, laterClient, rows, reload }: AdminAdvoc
   // When the row that opened the drawer is gone (Blocked now is on and the advocate was unblocked, say), closing the
   // drawer sends the focus to the filter instead of leaving it on the page body.
   const filterRef = useRef<HTMLInputElement>(null);
+  // True while the drawer is on screen, so a drawer that vanishes because its row left the list is told apart from
+  // one that was never opened or was closed with close().
+  const drawerShown = useRef(false);
   const selected = selectedEmail === null ? null : rows.find((row) => row.email === selectedEmail) ?? null;
+  const drawerOpen = selected !== null;
   const select = (email: string): void => {
     const active = document.activeElement;
     openerRef.current = active instanceof HTMLElement ? active : null;
     setSelectedEmail(email);
   };
-  const close = (): void => {
+  // One way back for focus when the drawer goes: its opener row when that row is still there, else the filter.
+  const returnFocus = useCallback((): void => {
     const opener = openerRef.current;
     openerRef.current = null;
-    setSelectedEmail(null);
     if (opener !== null && opener.isConnected) opener.focus();
     else filterRef.current?.focus();
+  }, []);
+  const close = (): void => {
+    drawerShown.current = false;
+    setSelectedEmail(null);
+    returnFocus();
   };
+  // Decision (review LOW): the reload after Remove Access drops the advocate from the rows, so the drawer unmounts
+  // without close() being called and focus is left on the body. Clear the selection too, so a later reload that
+  // brings the same advocate back does not reopen the drawer unasked. Return focus the same way close() does, but
+  // only when the drawer held it (the unmounted element leaves focus on the body): an admin who moved focus
+  // elsewhere keeps it.
+  useEffect(() => {
+    if (drawerOpen) {
+      drawerShown.current = true;
+      return;
+    }
+    if (!drawerShown.current) return;
+    drawerShown.current = false;
+    setSelectedEmail(null);
+    if (focusIsFree(null)) returnFocus();
+    else openerRef.current = null;
+  }, [drawerOpen, returnFocus]);
   return (
     <div className="admin-advocates-panel">
       <div className="admin-advocates__tools">

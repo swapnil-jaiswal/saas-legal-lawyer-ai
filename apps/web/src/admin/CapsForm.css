@@ -78,7 +78,8 @@
   margin: 0 0 6px;
 }
 
-.caps-nolimit {
+.caps-nolimit,
+.caps-unknown {
   margin: 4px 0 0;
   font-size: 0.875rem;
   color: var(--ink-soft, #4a5160);

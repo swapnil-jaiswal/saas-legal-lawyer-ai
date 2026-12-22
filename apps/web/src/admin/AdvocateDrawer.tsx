@@ -15,7 +15,8 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
-  giveKey, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
+  giveKey, holdOpenRenewals, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey,
+  RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix,
@@ -138,6 +139,117 @@ const capsPartOf = (part: Partial<PeriodPlan>): Partial<CapsValues> => {
   return out;
 };
 
+const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, summary, audio[controls], video[controls], '
+  + '[tabindex], [contenteditable="true"]';
+
+/** The drawer's controls in tab order: reachable, enabled and drawn. */
+const focusableIn = (root: HTMLElement): HTMLElement[] => {
+  // jsdom has no layout (every box is empty), so only a real browser is asked whether the element is drawn.
+  const layoutExists = document.documentElement.getClientRects().length > 0;
+  const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) => {
+    // summary, audio[controls] and video[controls] are tabbable by nature even where tabIndex reads -1.
+    const intrinsic = element.matches('summary, audio[controls], video[controls]');
+    const reachable = element.tabIndex >= 0 || (intrinsic && element.getAttribute('tabindex') === null);
+    return reachable &&
+      !element.matches(':disabled') &&
+      element.closest('[aria-hidden="true"], [inert]') === null &&
+      (!layoutExists || element.getClientRects().length > 0);
+  });
+  // A radio group takes one Tab stop: the checked radio, or the first when none is checked. A radio with an
+  // explicit tabindex="0" is a tab stop too. Groups are keyed by name inside their closest form/fieldset, so two
+  // forms that reuse a name never share a stop.
+  const groups = new Map<HTMLElement, Map<string, HTMLInputElement[]>>();
+  for (const element of items) {
+    if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || element.name === '') continue;
+    const scope = element.closest<HTMLElement>('form, fieldset') ?? root;
+    let byName = groups.get(scope);
+    if (byName === undefined) {
+      byName = new Map<string, HTMLInputElement[]>();
+      groups.set(scope, byName);
+    }
+    const group = byName.get(element.name);
+    if (group === undefined) byName.set(element.name, [element]);
+    else group.push(element);
+  }
+  const skip = new Set<HTMLElement>();
+  for (const byName of groups.values()) {
+    for (const group of byName.values()) {
+      const stops = new Set<HTMLInputElement>();
+      const checked = group.find((radio) => radio.checked);
+      if (checked !== undefined) stops.add(checked);
+      for (const radio of group) {
+        if (radio.getAttribute('tabindex') === '0') stops.add(radio);
+      }
+      if (stops.size === 0) stops.add(group[0]!);
+      for (const radio of group) if (!stops.has(radio)) skip.add(radio);
+    }
+  }
+  return items.filter((element) => !skip.has(element));
+};
+
+/** The topmost open nested confirm question inside the drawer, or undefined when none is open. */
+const openQuestionIn = (root: HTMLElement): HTMLElement | undefined => {
+  const questions = Array.from(root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'));
+  if (questions.length === 0) return undefined;
+  const focused = questions.find((question) => question.contains(document.activeElement));
+  return focused ?? questions[questions.length - 1];
+};
+
+const wrapTab = (root: HTMLElement, event: KeyboardEvent): void => {
+  const items = focusableIn(root);
+  if (items.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (active === null || !root.contains(active)) {
+    // Focus outside the root (the page body or behind the drawer): Tab goes to the first control, Shift+Tab to the last.
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return;
+  }
+  if (active instanceof HTMLInputElement && active.type === 'radio' && active.name !== '') {
+    // Focus on any radio leaves the whole group: Tab goes to the next control after it, Shift+Tab to the one before,
+    // so a later unchecked radio never sends Shift+Tab back to the checked radio of its own group.
+    const scope = active.closest<HTMLElement>('form, fieldset') ?? root;
+    const group = new Set<HTMLElement>(
+      Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
+        .filter((radio) => radio.name === active.name),
+    );
+    const outside = items.filter((item) => !group.has(item));
+    event.preventDefault();
+    if (outside.length === 0) return;
+    const next = event.shiftKey
+      ? [...outside].reverse().find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)
+      : outside.find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    (next ?? (event.shiftKey ? outside[outside.length - 1]! : outside[0]!)).focus();
+    return;
+  }
+  if (!items.includes(active)) {
+    // Focus inside the root but not on a listed control (the panel itself, or a tabIndex -1 heading): move to the
+    // next (Shift+Tab: previous) listed control in DOM order after the active element.
+    const following = event.shiftKey
+      ? [...items].reverse().find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)
+      : items.find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    event.preventDefault();
+    (following ?? (event.shiftKey ? last : first)).focus();
+    return;
+  }
+  if (!event.shiftKey) {
+    // Tab from the last control goes to the first.
+    if (active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  } else if (active === first) {
+    // Shift+Tab from the first control goes to the last.
+    event.preventDefault();
+    last.focus();
+  }
+};
+
 /** The four counters the relay lets an admin set back to zero, with the PLAN3 limit names. */
 
 export interface AdvocateDrawerProps {
@@ -177,6 +289,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 }) => {
   const email = row?.email ?? '';
   const pending = usePendingStore(givenPending);
+  const asideRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const drawerOpen = row !== null;
 
   // LATER items (15) refusals and (3) override: read when the drawer opens for an advocate, again after a save.
   const [later, setLater] = useState<{ email: string; view: AdminRefusalsResponse } | null>(null);
@@ -217,6 +332,44 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const pendingRemoveRef = useRef<{ email: string; id: string } | null>(null);
   const [removeFailure, setRemoveFailure] = useState<DrawerFailure | null>(null);
   const [removeResult, setRemoveResult] = useState<string | null>(null);
+
+  // Opening the drawer, or showing another advocate, moves focus into it: onto its Close button. The opener row is
+  // recorded by main.tsx before opening, so closing still returns focus there.
+  useEffect(() => {
+    if (email === '') return;
+    closeRef.current?.focus();
+  }, [email]);
+
+  // Tab and Escape are handled at the document while the drawer is open, so a key pressed with focus on the body or
+  // behind the drawer is pulled into it (Tab to its first or last control, Escape closes the drawer or its question).
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const aside = asideRef.current;
+      if (aside === null) return;
+      if (event.key === 'Tab') {
+        // A nested confirm question, when open, is the modal root: Tab wraps inside that question alone.
+        wrapTab(openQuestionIn(aside) ?? aside, event);
+        return;
+      }
+      if (event.key !== 'Escape') return;
+      // An open question (confirm box) takes the Escape: only one closes, the one that has the focus (else the
+      // last one opened), focus goes back to its button, and the drawer stays open with what was typed.
+      // Escape with no question open closes the drawer.
+      const question = openQuestionIn(aside);
+      if (question !== undefined) {
+        event.stopPropagation();
+        const cancel = question.querySelector<HTMLButtonElement>('[data-role="cancel"]')
+          ?? Array.from(question.querySelectorAll('button'))
+            .find((button) => button.textContent?.trim() === 'Cancel');
+        if (cancel !== null && cancel !== undefined) cancel.click();
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.removeEventListener('keydown', onKeyDown); };
+  }, [drawerOpen, onClose]);
 
   // Another advocate (or a closed drawer) starts clean: no local pending id, preview, failure or typed email carries
   // over. An id whose answer was lost stays in the pending store (AdminApp's memory), so reopening the drawer for the
@@ -359,6 +512,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const resetCounterRef = useRef<ResetCounterKind>('hour_dollars');
   const [resetDone, setResetDone] = useState<string | null>(null);
   const resetBusyRef = useRef(false);
+
+  // Sign-out unmounts the drawer with the app: a renewal answer that settles after that is not remembered.
+  useEffect(() => holdOpenRenewals(pending), [pending]);
 
   useEffect(() => {
     setPeriodGone(renewGoneAfterRef.current);
@@ -895,7 +1051,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
 
   const spendEntry = spend !== null && spend.email === email ? spend.entry : null;
   const capsDefaults = spend !== null && spend.email === email ? spend.defaults : null;
-  const largestCall = spend !== null && spend.email === email ? spend.largestCall : null;
+  // Three-state for the form: undefined while the Spending answer is not loaded or failed (nothing is shown; the
+  // Spending section shows its own load error), otherwise the loaded answer's figure or null when it carries none.
+  const largestCall = spend !== null && spend.email === email ? spend.largestCall : undefined;
   const ownForEmail: Partial<PeriodPlan> = ownCaps !== null && ownCaps.email === email ? ownCaps.values : {};
   // The cap in force for a new call: the advocate's own value (`advPlan`, or the `after` of the last save) over the
   // relay's defaults (settings over built-in). The running period's snapshot is only the fallback for an older relay.
@@ -943,34 +1101,16 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     <div className="admin-drawer-wrap">
       <div className="admin-drawer__backdrop" aria-hidden="true" onClick={onClose} />
       <aside
+        ref={asideRef}
         className="admin-drawer"
         role="dialog"
+        aria-modal="true"
         aria-label={`Advocate ${row.email}`}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return;
-          // An open question (confirm box) takes the Escape: only one closes, the one that has the focus (else the
-          // last one opened), focus goes back to its button, and the drawer stays open with what was typed.
-          // Escape with no question open closes the drawer.
-          const questions = Array.from(
-            event.currentTarget.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
-          );
-          if (questions.length > 0) {
-            event.stopPropagation();
-            const focused = questions.find((q) => q.contains(document.activeElement));
-            const question = focused ?? questions[questions.length - 1];
-            if (question !== undefined) {
-              const cancel = Array.from(question.querySelectorAll('button'))
-                .find((button) => button.textContent?.trim() === 'Cancel');
-              if (cancel instanceof HTMLButtonElement) cancel.click();
-            }
-            return;
-          }
-          onClose();
-        }}
+        tabIndex={-1}
       >
         <header className="admin-drawer__head">
           <h2>{row.email}</h2>
-          <button type="button" className="admin-drawer__close" aria-label="Close" onClick={onClose}>×</button>
+          <button ref={closeRef} type="button" className="admin-drawer__close" aria-label="Close" onClick={onClose}>×</button>
         </header>
 
         <section aria-labelledby="admin-drawer-counters" className="admin-drawer__monthly">

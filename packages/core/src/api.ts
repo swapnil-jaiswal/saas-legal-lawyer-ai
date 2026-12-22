@@ -4,7 +4,7 @@ export const API_PREFIX = '/v1' as const;
 export type ErrorCode = 'bad_request' | 'unauthenticated' | 'not_allowed' | 'origin_not_allowed' | 'not_found'
   | 'method_not_allowed' | 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached' | 'upstream_unavailable' | 'internal'
   | 'payload_too_large' | 'not_configured' | 'upstream_error' | 'upstream_timeout' | 'document_used_up'
-  | 'dictation_paused' | 'dictation_service_busy' | 'service_paused' | 'rate_limited' | 'bonus_cap_reached'
+  | 'dictation_paused' | 'dictation_service_busy' | 'dictation_piece_failed' | 'service_paused' | 'rate_limited' | 'bonus_cap_reached'
   | 'limit_reached'
 // limit_reached (PLAN3 3b): one of the advocate's caps stopped this call; the body is LimitReachedBody (limits.ts):
 // ErrorBody plus `limit` and `untilMs` (null: only the administrator can lift it). Nothing answers it while
@@ -18,7 +18,7 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = { bad_request: 
   not_allowed: 403, origin_not_allowed: 403, not_found: 404, method_not_allowed: 405, quota_exceeded: 429,
   spend_ceiling_reached: 429, ik_cap_reached: 429, upstream_unavailable: 503, internal: 500,
   payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504, document_used_up: 429,
-  dictation_paused: 429, dictation_service_busy: 503, service_paused: 503, rate_limited: 429, bonus_cap_reached: 409,
+  dictation_paused: 429, dictation_service_busy: 503, dictation_piece_failed: 409, service_paused: 503, rate_limited: 429, bonus_cap_reached: 409,
   limit_reached: 429 };
 export interface ErrorBody { error: { code: ErrorCode; message: string; retryable?: boolean } }
 export interface HealthResponse { ok: true; version: string }
