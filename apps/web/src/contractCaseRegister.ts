@@ -45,26 +45,37 @@ export interface CaseRestoreOutcome { restored: number; failed: number }
 export type RestoreCases = (cases: readonly unknown[], store: CaseStore, isCurrent: () => boolean) => Promise<CaseRestoreOutcome>;
 
 // features/caseRegister: every component is controlled; none reads a store, a clock or the network.
-/** EntryForm.tsx: a typed entry or a new version. `names` are offered for the people list before the save. */
+/** EntryForm.tsx: a typed entry or a new version. `names` are offered for the people list before the save.
+ *  onSave: true: saved; false: not saved, the form shows the existing not-saved words. */
 export interface EntryFormProps { t: T; kind: 'new' | 'version'; initial: EntryInput | null; problem: EntryProblem | null
   namesIn(texts: readonly string[]): string[];
-  onSave(input: EntryInput, reason: VersionReason | null, names: readonly string[]): void; onCancel(): void }
-/** RegisterEntries.tsx: the entries with standing, source, history and withdraw. */
+  onSave(input: EntryInput, reason: VersionReason | null, names: readonly string[]): Promise<boolean>; onCancel(): void }
+/** RegisterEntries.tsx: the entries with standing, source, history and withdraw. thisDeviceId: the id of this device,
+ *  so a version is shown as "This device" or "Another device". */
 export interface RegisterEntriesProps { t: T; entries: readonly CaseEntry[]; lookAlikes: readonly (readonly [string, string])[]
+  /** The id of this device, given by the caller. */
+  thisDeviceId: string
   onNew(): void; onVersion(entryId: string): void; onWithdraw(entryId: string): void; onSettle(entryId: string): void }
-/** EntryConflict.tsx: the versions in force side by side with device and time. */
-export interface EntryConflictProps { t: T; versions: readonly CaseVersion[]; onPick(version: CaseVersion): void; onType(): void; onClose(): void }
-/** DeleteCase.tsx: one confirmation that names the case and counts what goes. */
-export interface DeleteCaseProps { t: T; name: string; entries: number; papers: number; onDelete(): void; onCancel(): void }
-/** AddToRegister.tsx: the offers of a paper, none ticked, the standing visible beside each and 'ours' at the start. */
+/** EntryConflict.tsx: the versions in force side by side with device and time. thisDeviceId: the id of this device,
+ *  so a version is shown as "This device" or "Another device". */
+export interface EntryConflictProps { t: T; versions: readonly CaseVersion[]
+  /** The id of this device, given by the caller. */
+  thisDeviceId: string
+  onPick(version: CaseVersion): void; onType(): void; onClose(): void }
+/** DeleteCase.tsx: one confirmation that names the case and counts what goes.
+ *  onDelete: true: deleted; false: not deleted, the screen shows the existing not-saved words. */
+export interface DeleteCaseProps { t: T; name: string; entries: number; papers: number; onDelete(): Promise<boolean>; onCancel(): void }
+/** AddToRegister.tsx: the offers of a paper, none ticked, the standing visible beside each and 'ours' at the start.
+ *  onAdd: true: saved; false: not saved, the screen shows the existing not-saved words. */
 export interface AddToRegisterProps { t: T; offers: readonly PaperOffer[]; lookAlikesOf(offer: PaperOffer): readonly CaseEntry[]
-  onAdd(items: readonly AddItem[]): void; onCancel(): void }
+  onAdd(items: readonly AddItem[]): Promise<boolean>; onCancel(): void }
 export interface AddItem { offer: PaperOffer; standing: EntryInput['standing']; by: EntryInput['by']
   /** new: a different item. same and version name the entry that is already there. */
   as: { kind: 'new' } | { kind: 'same' | 'version'; entryId: string } }
-/** JoinCase.tsx: "Add to a case". Names both sides before the link is made. */
+/** JoinCase.tsx: "Add to a case". Names both sides before the link is made.
+ *  onJoin and onStart: true: done; false: not done, the screen shows the existing not-saved words. */
 export interface JoinCaseProps { t: T; paperTitle: string; cases: readonly { id: string; name: string; papers: number }[]
-  onJoin(caseId: string): void; onStart(name: string): void; onCancel(): void }
+  onJoin(caseId: string): Promise<boolean>; onStart(name: string): Promise<boolean>; onCancel(): void }
 /** TakeList.tsx: "From the case register", used by the start screen and by an open paper. */
 export interface TakeListProps { t: T; rows: readonly TakeRow[]; value: readonly Take[]; lastSyncedAt: IsoDateTime | null
   /** The order the paper already holds, shown beside the new one. */
