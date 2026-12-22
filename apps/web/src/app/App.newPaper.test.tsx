@@ -277,6 +277,12 @@ describe('New paper from this case: wiring', () => {
     await waitFor(() => expect(rows.size).toBe(2));
     await settle(50);
 
+    // F1-11: the carried fact arrives proposed, marked from the earlier paper; the advocate confirms it again here.
+    const carried = (rows.get('new-1')?.body as MatterBodyV1).facts[0];
+    expect(carried).toMatchObject({ id: 'f1', status: 'proposed', carriedFrom: 'earlier_paper' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await settle(50);
+
     // The new draft opens; go to its Draft tab and draft its first section through the real preview and send.
     fireEvent.click(await screen.findByRole('tab', { name: 'Draft' }));
     await settle(20);
