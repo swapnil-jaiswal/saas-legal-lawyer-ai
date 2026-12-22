@@ -153,6 +153,8 @@ import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
+import { DraftToolButtons, DraftToolPanel, readDraftTools } from './DraftTools';
+import type { DraftTool } from './DraftTools';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -293,6 +295,8 @@ export interface MatterWorkspaceProps {
   openNonce?: number;
   /** Controls drawn in the "Draft actions" menu of the draft header. */
   headerActions?: ReactNode;
+  /** The small tools of the open draft that are switched on. Absent: read from the build's switches, all off by default. */
+  draftTools?: readonly DraftTool[];
   /** F1: starts a new paper from this case, opening the form on the suggestion's type. Absent: plain suggestions. */
   onStartPaper?(id: DocTypeId): void;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
@@ -508,7 +512,11 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
               // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
               // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
               // outside and a press on the menu button close it, and the owner hears of every close.
-              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}>
+              // A button that opens something on the page itself is marked, and closes the menu that would cover it.
+              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}
+                onClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest('[data-closes-menu]') !== null) closeMenu();
+                }}>
                 {actions}
               </div>
             ) : null}
@@ -1039,6 +1047,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
   const { caseHost, onCasePaper } = p;
   const [caseOpen, setCaseOpen] = useState(false);
+  // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
+  const draftTools = useMemo(() => p.draftTools ?? readDraftTools(), [p.draftTools]);
+  const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
   const caseFiled = caseHost?.filed ?? false;
   const caseOn = caseHost !== undefined;
   const { editWith: editCasePaper, flush: flushCasePaper } = autosave;
@@ -2907,9 +2918,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     >
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
-        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={caseHost === undefined ? p.headerActions : (
+        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={(
           <>
-            <CaseMenuButton host={caseHost} onOpen={() => { setCaseOpen(true); }} />
+            {caseHost === undefined ? null : <CaseMenuButton host={caseHost} onOpen={() => { setCaseOpen(true); }} />}
+            <DraftToolButtons t={t} tools={draftTools} onOpen={setDraftTool} />
             {p.headerActions}
           </>
         )} onClose={() => guard(close)}
@@ -2931,6 +2943,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       {caseHost === undefined || casePaper === null ? null : (
         <CasePanel host={caseHost} paper={casePaper} open={caseOpen} guard={(action) => { guard(action); }}
           onOpen={() => { setCaseOpen(true); }} onClose={() => { setCaseOpen(false); }} />
+      )}
+
+      {draftTool === null || !draftTools.includes(draftTool) ? null : (
+        <DraftToolPanel key={draftTool} t={t} tool={draftTool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
+          nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onClose={() => { setDraftTool(null); }} />
       )}
 
       {/* A-33: the quiet way back to the checks, at the top of the stage a repair link from Check opened. */}

@@ -29,7 +29,7 @@ export const readDraftTools = (
 export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => (
   <>
     {tools.map((tool) => (
-      <button key={tool} type="button" className="btn-quiet" onClick={() => onOpen(tool)}>{t(`${tool}.open`)}</button>
+      <button key={tool} type="button" className="btn-quiet" data-closes-menu="" onClick={() => onOpen(tool)}>{t(`${tool}.open`)}</button>
     ))}
   </>
 );
