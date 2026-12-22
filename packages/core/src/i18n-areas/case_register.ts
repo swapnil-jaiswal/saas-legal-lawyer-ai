@@ -165,6 +165,13 @@ export const caseRegisterWords: UiCatalogue = {
   // translator: check
   'case_register.field.source_date': { en: 'Date of the paper', hi: 'मसौदे की तारीख' },
   // translator: check
+  'case_register.flag.standing': {
+    en: 'In the register this is now disputed or something the other side says.',
+    hi: 'रजिस्टर में अब यह विवादित है या दूसरा पक्ष ऐसा कहता है।',
+  },
+  // translator: check
+  'case_register.take_order_none': { en: 'Do not use in this paper', hi: 'इस मसौदे में उपयोग न करें' },
+  // translator: check
   'case_register.settle_first': { en: 'Settle it first', hi: 'पहले इसे तय करें' },
   // translator: check
   'case_register.device.this': { en: 'This device', hi: 'यह डिवाइस' },
