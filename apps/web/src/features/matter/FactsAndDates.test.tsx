@@ -147,4 +147,23 @@ describe('FactsAndDates', () => {
     expect(confirms.length).toBeGreaterThan(1);
     for (const button of confirms) expect(button).not.toHaveClass('btn-primary');
   });
+
+  it('warns beside the row when the date as written and the date chosen are different days', () => {
+    setup({ chronology: [{ ...c1, date: '2025-04-12' }, c2] });
+    expect(within(dateRows()[0]!).getByText('The date as written and the date chosen are different days.'))
+      .toBeInTheDocument();
+    expect(within(dateRows()[1]!).queryByText('The date as written and the date chosen are different days.'))
+      .not.toBeInTheDocument();
+  });
+
+  it('shows no warning when the two name the same day, or when only one is filled, or the words name no whole date', () => {
+    setup({ chronology: [c1, c2] });
+    expect(screen.queryByText('The date as written and the date chosen are different days.')).not.toBeInTheDocument();
+    cleanup();
+    setup({ chronology: [{ ...c1, date: '2025-04-10', dateText: '10.04.2025' }, { ...c2, date: '2024-06-01' }] });
+    expect(screen.queryByText('The date as written and the date chosen are different days.')).not.toBeInTheDocument();
+    cleanup();
+    setup({ chronology: [{ ...c1, date: '2024-06-01', dateText: 'late 2024' }] });
+    expect(screen.queryByText('The date as written and the date chosen are different days.')).not.toBeInTheDocument();
+  });
 });

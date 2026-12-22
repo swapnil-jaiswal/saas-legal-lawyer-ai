@@ -8,6 +8,7 @@ import type { CSSProperties, FC, ReactNode } from 'react';
 import type { FactsAndDatesProps as FactsAndDatesBaseProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
 import { contradictionIn } from '../../i18n/contradictions';
+import { readWrittenDate } from '@arzi/core/notesBeforeDownload';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -49,6 +50,16 @@ const count: CSSProperties = { margin: '0 0 0.5rem' };
 const fieldLabel: CSSProperties = { fontWeight: 600 };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
+
+// The warning beside a date row whose written words name another day than the calendar date chosen for it. Both boxes
+// must be filled, and the words must name a whole date the reader knows: "late 2024" is not called wrong.
+const dateDiffers = (entry: ChronologyEntry): boolean => {
+  const date = entry.date;
+  if (date === null || entry.dateText.trim() === '') return false;
+  const written = readWrittenDate(entry.dateText);
+  return written !== null && written !== date;
+};
+const warning: CSSProperties = { margin: 0, overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--warn)' };
 
 const DictatedTextarea = ({ id, rows, value, onChange, label, boxKey, below, row }: {
   id: string;
@@ -254,6 +265,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     <DateWords id={dateId} value={entry.date ?? ''} />
                   </div>
                 </div>
+                {dateDiffers(entry) ? <p role="status" style={warning}>{t('facts.date_differs')}</p> : null}
                 <label style={fieldLabel} htmlFor={eventId}>{t('facts.event_label')}</label>
                 <DictatedTextarea id={eventId} rows={2} value={entry.event}
                   label={`${t('facts.event_label')} ${index + 1}`}
