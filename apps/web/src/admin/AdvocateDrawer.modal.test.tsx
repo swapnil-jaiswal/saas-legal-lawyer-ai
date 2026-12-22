@@ -210,7 +210,7 @@ describe('AdvocateDrawer: modal dialog', () => {
     videoFocus.mockRestore();
   });
 
-  it('Escape on a nested question accepts a cancel button marked data-role="cancel"', async () => {
+  it('Escape on a nested question presses its real Cancel button marked data-role="cancel"', async () => {
     render(
       <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED}
         laterClient={laterWithOverride()} />,
@@ -220,11 +220,62 @@ describe('AdvocateDrawer: modal dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const question = screen.getByRole('dialog', { name: 'Confirm override' });
     const cancel = within(question).getByRole('button', { name: 'Cancel' });
-    cancel.setAttribute('data-role', 'cancel');
-    cancel.textContent = 'Go back';
+    expect(cancel).toHaveAttribute('data-role', 'cancel');
+    const click = vi.spyOn(cancel, 'click');
     fireEvent.keyDown(cancel, { key: 'Escape' });
+    expect(click).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog', { name: 'Confirm override' })).toBeNull();
     expect(ON_CLOSE).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('Tab leaves a radio group: Shift+Tab from a later unchecked radio goes before the group', async () => {
+    render(
+      <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED}
+        laterClient={laterWithReset()} />,
+    );
+    await screen.findByRole('heading', { name: 'Reset a counter' });
+    const radios = screen.getAllByRole('radio');
+    fireEvent.click(radios[0]!);
+    const later = radios[radios.length - 1]!;
+    later.focus();
+    expect(later).toHaveFocus();
+    fireEvent.keyDown(later, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    later.focus();
+    fireEvent.keyDown(later, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Reset counter' })).toHaveFocus();
+  });
+
+  it('keys radio groups per fieldset and respects tabindex="0" on an unchecked radio', () => {
+    const dialog = setup();
+    const first = document.createElement('fieldset');
+    const second = document.createElement('fieldset');
+    const radio = (value: string): HTMLInputElement => {
+      const element = document.createElement('input');
+      element.type = 'radio';
+      element.name = 'shared';
+      element.value = value;
+      return element;
+    };
+    const a = radio('a');
+    const b = radio('b');
+    b.setAttribute('tabindex', '0');
+    const c = radio('c');
+    c.checked = true;
+    const before = document.createElement('h4');
+    before.tabIndex = -1;
+    first.append(a, b);
+    second.append(c);
+    dialog.append(before, first, second);
+    before.focus();
+    fireEvent.keyDown(before, { key: 'Tab' });
+    expect(b).toHaveFocus();
+    fireEvent.keyDown(b, { key: 'Tab' });
+    expect(c).toHaveFocus();
+    b.focus();
+    fireEvent.keyDown(b, { key: 'Tab', shiftKey: true });
+    expect(screen.getByLabelText('Type the email to remove')).toHaveFocus();
   });
 
   it('after the drawer closes or unmounts, Escape and Tab on the page body do nothing', () => {

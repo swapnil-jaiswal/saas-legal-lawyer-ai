@@ -1,7 +1,9 @@
 // OverrideForm focus: the confirm box takes focus when it opens and returns it to Save when it closes, matching
 // CapsForm, ResetCounter and PeriodCard. Names are invented.
+import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { LimitOverride } from '@arzi/core/apiAdminLater';
 import { OverrideForm } from './OverrideForm';
 
 const EMAIL = 'advocate@example.com';
@@ -59,5 +61,27 @@ describe('OverrideForm: focus', () => {
     expect(screen.getByRole('button', { name: 'Confirm' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(clear).toHaveFocus();
+  });
+
+  it('after a successful Clear all, focus goes to Save (not the body) when Clear all turns off on reload', async () => {
+    const onSave = vi.fn(async () => ({
+      ok: true as const, value: { result: 'applied' as const, before: { draftsPerMonth: 20 }, after: {} },
+    }));
+    const Host = (): ReactElement => {
+      const [current, setCurrent] = useState<LimitOverride>({ draftsPerMonth: 20 });
+      return (
+        <OverrideForm email={EMAIL} current={current} base={BASE} onSave={onSave}
+          onSaved={() => { setCurrent({}); }} newId={() => ID} />
+      );
+    };
+    render(<Host />);
+    const clear = screen.getByRole('button', { name: 'Clear all' });
+    clear.focus();
+    fireEvent.click(clear);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(clear).toBeDisabled());
+    await waitFor(() => expect(save).toHaveFocus());
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

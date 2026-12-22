@@ -59,6 +59,7 @@ interface Failure {
   text: string;
   request: LimitOverride;
   retry: boolean;
+  clear: boolean;
 }
 
 const failureText = (
@@ -91,6 +92,9 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   const openerRef = useRef<'save' | 'clear'>('save');
   // Set when Retry is pressed: the Retry button goes away while the request runs, so focus returns afterwards.
   const returnFocusRef = useRef(false);
+  // Set by a successful Clear all: the button turns off when the override reloads, so focus goes to Save even if the
+  // reload and the answer land in the same render (the reset effect below clears hadConfirmRef first).
+  const focusSaveRef = useRef(false);
   const currentRef = useRef(current);
   currentRef.current = current;
 
@@ -119,8 +123,10 @@ export const OverrideForm: FC<OverrideFormProps> = ({
       confirmRef.current?.focus();
       return;
     }
-    if (!hadConfirmRef.current || busy) return;
+    if (!hadConfirmRef.current && !focusSaveRef.current) return;
+    if (busy) return;
     hadConfirmRef.current = false;
+    focusSaveRef.current = false;
     // The admin may have moved on while the save ran: never take the keyboard back from them.
     if (!focusIsFree(formRef.current)) return;
     const opener = openerRef.current === 'clear' ? clearRef.current : saveRef.current;
@@ -219,7 +225,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     setConfirm({ override: {}, lines, clear: true });
   };
 
-  const send = async (override: LimitOverride): Promise<void> => {
+  const send = async (override: LimitOverride, clear = false): Promise<void> => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -240,7 +246,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         busyRef.current = false;
         setBusy(false);
         setFailure({ text: 'This browser cannot generate a safe request id. Use a current browser and try again.',
-          request: override, retry: false });
+          request: override, retry: false, clear });
         return;
       }
       pendingRef.current = { key, id };
@@ -250,6 +256,11 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     setBusy(false);
     if (answer.ok) {
       pendingRef.current = null;
+      // After a successful Clear all the button turns off once the override reloads, so focus goes to Save instead.
+      if (clear) {
+        openerRef.current = 'save';
+        focusSaveRef.current = true;
+      }
       setValues(valuesFrom(answer.value.after));
       setResult(answer.value.result === 'repeat' ? 'Already saved.' : 'Saved.');
       onSaved();
@@ -257,11 +268,11 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     }
     if (answer.kind === 'gone') {
       pendingRef.current = null;
-      setFailure({ text: 'This page is not available.', request: override, retry: false });
+      setFailure({ text: 'This page is not available.', request: override, retry: false, clear });
       return;
     }
     // A refused or network answer keeps the id: Retry repeats the same change, and a new change mints a new id.
-    setFailure({ text: failureText(answer), request: override, retry: true });
+    setFailure({ text: failureText(answer), request: override, retry: true, clear });
   };
 
   return (
@@ -310,6 +321,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
             <button
               type="button"
               className="admin-btn"
+              data-role="cancel"
               onClick={() => { setConfirm(null); }}
               disabled={busy}
             >
@@ -319,7 +331,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               ref={confirmRef}
               type="button"
               className="admin-btn admin-btn--primary"
-              onClick={() => { void send(confirm.override); }}
+              onClick={() => { void send(confirm.override, confirm.clear); }}
               disabled={busy}
             >
               Confirm
@@ -335,7 +347,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
             <button
               type="button"
               className="admin-btn"
-              onClick={() => { returnFocusRef.current = true; void send(failure.request); }}
+              onClick={() => { returnFocusRef.current = true; void send(failure.request, failure.clear); }}
               disabled={busy}
             >
               Retry

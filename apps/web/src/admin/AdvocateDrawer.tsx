@@ -155,18 +155,34 @@ const focusableIn = (root: HTMLElement): HTMLElement[] => {
       element.closest('[aria-hidden="true"], [inert]') === null &&
       (!layoutExists || element.getClientRects().length > 0);
   });
-  // A radio group takes one Tab stop: the checked radio, or the first when none is checked.
-  const groups = new Map<string, HTMLInputElement[]>();
+  // A radio group takes one Tab stop: the checked radio, or the first when none is checked. A radio with an
+  // explicit tabindex="0" is a tab stop too. Groups are keyed by name inside their closest form/fieldset, so two
+  // forms that reuse a name never share a stop.
+  const groups = new Map<HTMLElement, Map<string, HTMLInputElement[]>>();
   for (const element of items) {
     if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || element.name === '') continue;
-    const group = groups.get(element.name);
-    if (group === undefined) groups.set(element.name, [element]);
+    const scope = element.closest<HTMLElement>('form, fieldset') ?? root;
+    let byName = groups.get(scope);
+    if (byName === undefined) {
+      byName = new Map<string, HTMLInputElement[]>();
+      groups.set(scope, byName);
+    }
+    const group = byName.get(element.name);
+    if (group === undefined) byName.set(element.name, [element]);
     else group.push(element);
   }
   const skip = new Set<HTMLElement>();
-  for (const group of groups.values()) {
-    const checked = group.find((radio) => radio.checked) ?? group[0]!;
-    for (const radio of group) if (radio !== checked) skip.add(radio);
+  for (const byName of groups.values()) {
+    for (const group of byName.values()) {
+      const stops = new Set<HTMLInputElement>();
+      const checked = group.find((radio) => radio.checked);
+      if (checked !== undefined) stops.add(checked);
+      for (const radio of group) {
+        if (radio.getAttribute('tabindex') === '0') stops.add(radio);
+      }
+      if (stops.size === 0) stops.add(group[0]!);
+      for (const radio of group) if (!stops.has(radio)) skip.add(radio);
+    }
   }
   return items.filter((element) => !skip.has(element));
 };
@@ -192,6 +208,23 @@ const wrapTab = (root: HTMLElement, event: KeyboardEvent): void => {
     // Focus outside the root (the page body or behind the drawer): Tab goes to the first control, Shift+Tab to the last.
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
+    return;
+  }
+  if (active instanceof HTMLInputElement && active.type === 'radio' && active.name !== '') {
+    // Focus on any radio leaves the whole group: Tab goes to the next control after it, Shift+Tab to the one before,
+    // so a later unchecked radio never sends Shift+Tab back to the checked radio of its own group.
+    const scope = active.closest<HTMLElement>('form, fieldset') ?? root;
+    const group = new Set<HTMLElement>(
+      Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
+        .filter((radio) => radio.name === active.name),
+    );
+    const outside = items.filter((item) => !group.has(item));
+    event.preventDefault();
+    if (outside.length === 0) return;
+    const next = event.shiftKey
+      ? [...outside].reverse().find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)
+      : outside.find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    (next ?? (event.shiftKey ? outside[outside.length - 1]! : outside[0]!)).focus();
     return;
   }
   if (!items.includes(active)) {

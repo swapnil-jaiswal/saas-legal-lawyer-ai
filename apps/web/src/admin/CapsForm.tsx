@@ -462,6 +462,7 @@ export const CapsForm: FC<CapsFormProps> = ({
             <button
               type="button"
               className="admin-btn"
+              data-role="cancel"
               disabled={busy}
               onClick={() => { setAsking(null); }}
             >
