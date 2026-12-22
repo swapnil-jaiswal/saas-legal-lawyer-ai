@@ -11,7 +11,7 @@ import { FileButton } from '../../ui/FileButton'
 import { Icon } from '../../ui/Icon'
 import './papersPanel.css'
 
-const ACCEPT = '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain'
+const ACCEPT = '.pdf,.docx,.txt'
 const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
 
 /** One plain sentence for a file the reader refused. An unknown reason reads as a damaged file. */
