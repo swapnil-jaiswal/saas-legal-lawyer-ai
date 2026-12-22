@@ -1072,3 +1072,14 @@ describe('the old tab names', () => {
     }
   });
 });
+
+describe('the held-file line', () => {
+  it('quotes the line the app prints, and says its clock is India time as the app writes it', () => {
+    const source = readFileSync(join(ROOT, 'apps/web/src/features/export/heldFileTime.ts'), 'utf8');
+    const text = read('28-one-pdf-per-application.md');
+    expect(text).toContain('"File held: {name}, last changed {time}"');
+    expect(source).toContain('Asia/Kolkata');
+    expect(source).toContain('IST`');
+    expect(text).toContain('Indian clock (IST)');
+  });
+});

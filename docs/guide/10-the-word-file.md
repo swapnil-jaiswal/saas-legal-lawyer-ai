@@ -54,7 +54,7 @@ The stay application has a title of its own, with its number and the number of t
 
 ## "One PDF for e-filing"
 
-Under the download is a button for "One PDF for e-filing". Press it to open a panel that joins the papers into a PDF. Choose the finished Word file saved as PDF and the file for each annexure. The panel names every paper and keeps them in order.
+Under the download is a button for "One PDF for e-filing". Press it to open a panel that joins the papers into a PDF. Choose the finished Word file saved as PDF and the file for each annexure. The panel names every paper and keeps them in order. Under each box that holds a file, the panel shows "File held: {name}, last changed {time}", so you can see the right version is held before you make the PDF.
 
 The panel has a setting for one file for the whole filing and a setting for one PDF per application. With one PDF per application, every paper is filed with the main petition or with an application. Choose that in the application list beside the paper, here or in the annexure list. The app then makes one PDF for the petition and one for each application, in the order their first paper appears. Each PDF is numbered from the first number you chose.
 

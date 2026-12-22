@@ -60,6 +60,8 @@ Each paper has its own file box. The box for the main petition is labelled "The 
 
 Choose a PDF, a JPEG or a PNG for each box. If the file is another kind, the panel says "That file is not a PDF, a JPEG or a PNG. Save it in one of those kinds and add it again.".
 
+Once the app accepts a file for a box, the line "File held: {name}, last changed {time}" appears under that box. The name is the file's name. The time is the last change the browser gives for the file, on the Indian clock (IST), for example 22 Dec 2026, 11:45 PM IST. The line is not shown when no file is held for that box. A file the app refuses for its kind or its size does not replace the one held, so the line keeps that file's name and time. A file that cannot be read removes the line. Use the line to check that the right version of each file is held before you press "Make the PDF".
+
 Read the lines under "Checks before the file is made". Each line ends with "Pass", "Check this" or "Cannot file". While a line says "Cannot file", the button "Make the PDF" is off. The panel says "Fix what is listed before making the file.".
 
 ## Making the files
