@@ -78,3 +78,82 @@ it('shows every look-alike, each option named apart, and adds the one the advoca
   fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
   expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({ as: { kind: 'same', entryId: 'e2' } })]);
 });
+
+function deferredAnswer<T>(): { promise: Promise<T>; resolve(value: T): void } {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+it('shows the not-saved words when the register refuses, and keeps the ticks and words', async () => {
+  const onAdd = vi.fn(() => Promise.resolve(false));
+  render(<AddToRegister t={t} offers={offers} lookAlikesOf={lookAlikesOf} onAdd={onAdd} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The register could not be saved. Try again.');
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Add to case register' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect(onAdd).toHaveBeenCalledTimes(2);
+});
+
+it('sends a slow save once, and lets the ticks go only when it is stored', async () => {
+  const answer = deferredAnswer<boolean>();
+  const onAdd = vi.fn(() => answer.promise);
+  render(<AddToRegister t={t} offers={offers} lookAlikesOf={lookAlikesOf} onAdd={onAdd} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  const add = screen.getByRole('button', { name: 'Add to case register' });
+  fireEvent.click(add);
+  fireEvent.click(add);
+  expect(onAdd).toHaveBeenCalledTimes(1);
+  await act(async () => { answer.resolve(true); });
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('sets no state when the answer comes after the screen has closed', async () => {
+  const answer = deferredAnswer<boolean>();
+  const onAdd = vi.fn(() => answer.promise);
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { unmount } = render(<AddToRegister t={t} offers={offers} lookAlikesOf={lookAlikesOf} onAdd={onAdd} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  unmount();
+  await act(async () => { answer.resolve(false); });
+  expect(error).not.toHaveBeenCalled();
+  error.mockRestore();
+});
+
+it('answers the guard false while the save runs, and lets the words go once it is stored', async () => {
+  const answer = deferredAnswer<boolean>();
+  const report = vi.fn();
+  const edits: UnsavedEdits = { report, pending: () => [] };
+  const onAdd = vi.fn(() => answer.promise);
+  render(
+    <UnsavedEditsContext.Provider value={edits}>
+      <AddToRegister t={t} offers={offers} lookAlikesOf={lookAlikesOf} onAdd={onAdd} onCancel={() => {}} />
+    </UnsavedEditsContext.Provider>,
+  );
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.change(screen.getByLabelText('Standing'), { target: { value: 'admitted' } });
+  fireEvent.change(screen.getByLabelText('By whom'), { target: { value: 'Invented Counsel' } });
+  fireEvent.change(screen.getByLabelText('Where'), { target: { value: 'Invented court' } });
+  const held = report.mock.calls.at(-1)?.[1] as UnsavedEntry;
+  act(() => { expect(held.save()).toBe(false); });
+  act(() => { held.save(); });
+  expect(onAdd).toHaveBeenCalledTimes(1);
+  await act(async () => { answer.resolve(true); });
+  expect(report).toHaveBeenLastCalledWith('edit:add-to-register', null);
+});
+
+it('links the words, source and date of one look-alike to both options', () => {
+  const one = [entryOf('e1', versionOf('v1'))];
+  render(<AddToRegister t={t} offers={offers} lookAlikesOf={() => one} onAdd={() => Promise.resolve(true)} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  const same = screen.getByRole('radio', { name: 'Same item' });
+  const version = screen.getByRole('radio', { name: 'New version of it' });
+  const described = same.getAttribute('aria-describedby');
+  expect(described).not.toBeNull();
+  expect(version.getAttribute('aria-describedby')).toBe(described);
+  expect(document.getElementById(described!)).toHaveTextContent('The shop was sealed. (From the paper Invented petition. Approved by you on 2031-03-01)');
+});

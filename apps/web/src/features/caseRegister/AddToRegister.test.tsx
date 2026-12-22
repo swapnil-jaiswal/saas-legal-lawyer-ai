@@ -24,7 +24,7 @@ it('asks what a look-alike is before it adds', () => {
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
   expect(onAdd).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('radio', { name: 'New version of it: The shop was sealed. (From the paper Invented petition. Approved by you on 2031-03-01)' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'New version of it' }));
   fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
   expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({ as: { kind: 'version', entryId: 'e1' } })]);
 });

@@ -1,7 +1,7 @@
 // C3b-3: giving a paper's items to the register. Nothing is ticked at the start, and each item shows its standing, with
 // 'ours' first. A look-alike is answered before anything is added. Typed "by whom" and "where" words are reported as
 // unsaved until they are saved or discarded, so closing the screen asks first.
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { CaseEntry, Standing } from '@arzi/core/caseTypes';
 import { entryState } from '@arzi/core/caseState';
@@ -12,7 +12,7 @@ import './addToRegister.css';
 const STANDINGS: readonly Standing[] = ['ours', 'admitted', 'other_side_says', 'disputed'];
 // The look-alike choice is one key: 'new', or 'same:<entry id>' or 'version:<entry id>' for each look-alike shown.
 interface Choice { ticked: boolean; standing: Standing; who: string; where: string; as: string | null }
-type Problem = 'look_alike' | 'no_by_whom' | null;
+type Problem = 'look_alike' | 'no_by_whom' | 'not_saved' | null;
 
 const blankChoice: Choice = { ticked: false, standing: 'ours', who: '', where: '', as: null };
 const choiceOf = (all: Record<string, Choice>, id: string): Choice => all[id] ?? blankChoice;
@@ -40,12 +40,16 @@ const asOf = (key: string | null, looks: readonly CaseEntry[]): AddItem['as'] | 
 export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf, onAdd, onCancel }) => {
   const [picks, setPicks] = useState<Record<string, Choice>>({});
   const [problem, setProblem] = useState<Problem>(null);
-  // A press after the first one, with no change of a choice in between, does nothing.
-  const sent = useRef(false);
+  // A save that is running holds the form: a press does nothing until its answer comes.
+  const busy = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   const base = useId();
 
   const change = (id: string, next: Partial<Choice>) => {
-    sent.current = false;
     setProblem(null);
     setPicks((all) => ({ ...all, [id]: { ...choiceOf(all, id), ...next } }));
   };
@@ -56,8 +60,10 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     return c.who !== '' || c.where !== '';
   });
 
-  const submit = (): boolean => {
-    if (sent.current || tickedCount === 0) return false;
+  // Starts the save and answers whether it was started. The answer comes later: a stored save lets the ticked words go,
+  // a refused or failed one shows the not-saved words and keeps everything typed.
+  const send = (): boolean => {
+    if (busy.current || tickedCount === 0) return false;
     const items: AddItem[] = [];
     let blocked: Problem = null;
     for (const offer of offers) {
@@ -83,17 +89,43 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
       setProblem(blocked);
       return false;
     }
-    sent.current = true;
-    onAdd(items);
+    busy.current = true;
+    setProblem(null);
+    const held = picks;
+    const saved = offers.filter((o) => choiceOf(picks, o.itemId).ticked).map((o) => o.itemId);
+    let answer: Promise<boolean>;
+    try {
+      answer = Promise.resolve(onAdd(items));
+    } catch {
+      answer = Promise.resolve(false);
+    }
+    const finish = (ok: boolean) => {
+      busy.current = false;
+      if (!live.current) return;
+      if (!ok) {
+        setProblem('not_saved');
+        return;
+      }
+      setPicks((all) => {
+        const next = { ...all };
+        for (const id of saved) if (all[id] === held[id]) delete next[id];
+        return next;
+      });
+    };
+    answer.then((ok) => finish(ok === true), () => finish(false));
     return true;
   };
 
   const discard = () => {
-    sent.current = false;
     setPicks((all) => Object.fromEntries(Object.entries(all).map(([id, c]) => [id, { ...c, who: '', where: '' }])));
   };
 
-  useReportUnsaved('edit:add-to-register', typed ? { save: submit, discard, label: t('case_register.add_to_register') } : null);
+  // The guard's save starts the save and answers false: the words go once it is stored, and the next press goes through.
+  useReportUnsaved('edit:add-to-register', typed ? {
+    save: () => { send(); return false; },
+    discard,
+    label: t('case_register.add_to_register'),
+  } : null);
 
   return (
     <section className="case-register-form">
@@ -131,11 +163,16 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
               {!c.ticked || looks.length === 0 ? null : (
                 <fieldset>
                   <legend>{t('case_register.look_alike')}</legend>
+                  {looks.length !== 1 ? null : <span id={`${ids}-words`} className="muted">{detailOf(looks[0]!, t)}</span>}
+                  {/* One look-alike: its words, source and date are read with each option. Two or more: each option names its entry. */}
                   {looks.flatMap((entry) => (['same', 'version'] as const).map((k) => (
                     <label key={`${k}-${entry.id}`}>
                       <input type="radio" name={`${ids}-look`} checked={c.as === `${k}:${entry.id}`}
+                        aria-describedby={looks.length === 1 ? `${ids}-words` : undefined}
                         onChange={() => change(offer.itemId, { as: `${k}:${entry.id}` })} />
-                      {`${t(`case_register.look_alike.${k}`)}: ${detailOf(entry, t)}`}
+                      {looks.length === 1
+                        ? t(`case_register.look_alike.${k}`)
+                        : `${t(`case_register.look_alike.${k}`)}: ${detailOf(entry, t)}`}
                     </label>
                   )))}
                   <label>
@@ -150,10 +187,11 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
         })}
       </ul>
       {problem === null ? null : (
-        <p role="alert">{t(problem === 'look_alike' ? 'case_register.look_alike' : 'case_register.error.no_by_whom')}</p>
+        <p role="alert">{t(problem === 'look_alike' ? 'case_register.look_alike'
+          : problem === 'not_saved' ? 'case_register.error.not_saved' : 'case_register.error.no_by_whom')}</p>
       )}
       <div className="case-register-actions">
-        <button type="button" disabled={tickedCount === 0} onClick={() => { submit(); }}>
+        <button type="button" disabled={tickedCount === 0} onClick={() => { send(); }}>
           {t('case_register.add_to_register')}
         </button>
         <button type="button" onClick={onCancel}>{t('case_register.cancel')}</button>

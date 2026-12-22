@@ -1,6 +1,6 @@
 // C3b-3: "Add to a case". Names both sides before the link is made. A case name typed for a new case is reported as
 // unsaved until it is saved or discarded.
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { useReportUnsaved } from '../../app/unsavedEdits';
 import type { JoinCaseProps } from '../../contractCaseRegister';
@@ -9,27 +9,51 @@ import './addToRegister.css';
 export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onStart, onCancel }) => {
   const [chosen, setChosen] = useState<string | null>(null);
   const [name, setName] = useState('');
-  // A press after the first one does nothing until the choice or the name changes.
-  const sent = useRef(false);
+  const [refused, setRefused] = useState(false);
+  // A join or a start that is running holds the screen: a press does nothing until its answer comes.
+  const busy = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   const base = useId();
   const picked = cases.find((c) => c.id === chosen) ?? null;
 
-  const join = (caseId: string) => {
-    if (sent.current) return;
-    sent.current = true;
-    onJoin(caseId);
-  };
-  const start = (): boolean => {
-    const trimmed = name.trim();
-    if (sent.current || trimmed === '') return false;
-    sent.current = true;
-    onStart(trimmed);
+  // Runs the save and answers whether it was started. A stored save runs `done`; a refused or failed one shows the
+  // not-saved words and keeps everything typed.
+  const run = (save: () => Promise<boolean>, done: () => void): boolean => {
+    if (busy.current) return false;
+    busy.current = true;
+    setRefused(false);
+    let answer: Promise<boolean>;
+    try {
+      answer = Promise.resolve(save());
+    } catch {
+      answer = Promise.resolve(false);
+    }
+    const finish = (ok: boolean) => {
+      busy.current = false;
+      if (!live.current) return;
+      if (ok) done();
+      else setRefused(true);
+    };
+    answer.then((ok) => finish(ok === true), () => finish(false));
     return true;
   };
+  const join = (caseId: string) => {
+    run(() => onJoin(caseId), () => {});
+  };
+  const start = (): boolean => {
+    const typed = name.trim();
+    if (typed === '') return false;
+    return run(() => onStart(typed), () => setName((current) => (current === name ? '' : current)));
+  };
 
+  // The guard's save starts the save and answers false: the name goes once it is stored, and the next press goes through.
   useReportUnsaved('edit:join-case-name', name.trim() === '' ? null : {
-    save: start,
-    discard: () => { sent.current = false; setName(''); },
+    save: () => { start(); return false; },
+    discard: () => { setName(''); },
     label: t('case_register.start_case'),
   });
 
@@ -41,7 +65,7 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
           <div key={c.id} className="case-register-choice">
             <label>
               <input type="radio" name={`${base}-case`} value={c.id} checked={chosen === c.id}
-                onChange={() => { sent.current = false; setChosen(c.id); }} />
+                onChange={() => setChosen(c.id)} />
               <span>{c.name}</span>
             </label>
             <span className="muted">{c.papers}</span>
@@ -58,7 +82,7 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
       <fieldset>
         <legend>{t('case_register.start_case')}</legend>
         <label htmlFor={`${base}-name`}>{t('case_register.case_name')}</label>
-        <input id={`${base}-name`} type="text" value={name} onChange={(e) => { sent.current = false; setName(e.target.value); }} />
+        <input id={`${base}-name`} type="text" value={name} onChange={(e) => setName(e.target.value)} />
         <div className="case-register-actions">
           <button type="button" disabled={name.trim() === ''} onClick={() => { start(); }}>
             {t('case_register.start_case')}
@@ -68,6 +92,7 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
       <div className="case-register-actions">
         <button type="button" onClick={onCancel}>{t('case_register.cancel')}</button>
       </div>
+      {refused ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
     </section>
   );
 };
