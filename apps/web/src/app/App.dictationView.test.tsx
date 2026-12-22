@@ -1,6 +1,6 @@
 // Dictation lifecycle: when the draft view is no longer the one in front (another view chosen or Back), the
-// recording stops as the Stop button does and the words already in the bar stay. The shortcut works only while the
-// draft view is in front.
+// recording stops as the Stop button does and the words already in the bar stay, and the first-use notice closes.
+// The shortcut works only while the draft view is in front, and no recorder starts while it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
@@ -157,5 +157,57 @@ describe('dictation stops when the draft is not in front', () => {
 
     expect(speech.startCount).toBe(0)
     expect(screen.queryByRole('button', { name: 'Stop', hidden: true })).toBeNull()
+  })
+
+  it('closes the first-use notice and starts nothing when Back folds the draft before Continue', async () => {
+    window.history.replaceState(null, '', '/')
+    // A device that has not seen the first-use notice yet.
+    window.localStorage.removeItem('arzi.dictation.notice')
+    renderApp()
+    await openDraft()
+    const facts = screen.getByLabelText('Bare facts') as HTMLTextAreaElement
+    await waitFor(() => {
+      fireEvent.focus(facts)
+      expect(screen.getByText('Dictate into Bare facts')).toBeTruthy()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+      await flush()
+    })
+    expect(screen.getByRole('dialog', { name: 'Before you start' })).toBeTruthy()
+    expect(speech.startCount).toBe(0)
+    const continueButton = screen.getByRole('button', { name: 'Continue' })
+
+    await act(async () => {
+      window.history.back()
+    })
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'))
+
+    // The notice is gone once the draft is folded, and a press on the Continue that was there starts nothing
+    // and does not remember the notice.
+    await waitFor(() => expect(document.querySelector('.dictation-notice')).toBeNull())
+    await act(async () => {
+      fireEvent.click(continueButton)
+      await flush()
+    })
+    expect(speech.startCount).toBe(0)
+    expect(window.localStorage.getItem('arzi.dictation.notice')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Stop', hidden: true })).toBeNull()
+  })
+
+  it('stops the recorder once and keeps the bar text when the workspace unmounts', async () => {
+    window.history.replaceState(null, '', '/')
+    const view = renderApp()
+    await openDraft()
+    await startDictationWithWords()
+    expect(speech.stopCount).toBe(0)
+    expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
+
+    await act(async () => {
+      view.unmount()
+      await flush()
+    })
+
+    expect(speech.stopCount).toBe(1)
   })
 })
