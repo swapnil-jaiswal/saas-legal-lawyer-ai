@@ -36,6 +36,26 @@ describe('putRegisterWords', () => {
     expect(findUnmasked(mask(matter.facts[0]?.text ?? '', map), map)).toEqual([])
     expect(mask("Rao's fee was paid.", map)).not.toMatch(/Rao/)
   })
+  // Finding D1: a single Devanagari word of a hidden person's name is hidden too, not only a 2-4 word run.
+  it.each([['Suresh Rao', 'राव'], ['Mirel Tandakar', 'टंडाकर']])('hides one Devanagari word of %s', (name, word) => {
+    const guarded = withCaseNames(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      [`${word} ने आज कहा।`], [personOf('p1', name)], stampOf().newId)
+    expect(guarded.added).toEqual([name])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask(`x ${word} y`, map)).not.toContain(word)
+    expect(findUnmasked(mask(`x ${word} y`, map), map)).toEqual([])
+  })
+  // Finding D2: ordinary legal and English words inside a hidden party name are not standalone aliases everywhere.
+  it('does not promote ordinary words of a hidden party name', () => {
+    const people = [personOf('p1', 'State Bank of India')]
+    const guarded = withCaseNames(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      ['State Bank of India filed a reply. The State shall file a reply; the Bank is a party in India.'], people, stampOf().newId)
+    expect(guarded.added).toEqual(['State Bank of India'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('The State shall file a reply; the Bank is a party in India.', map))
+      .toBe('The State shall file a reply; the Bank is a party in India.')
+    expect(mask('State Bank of India filed.', map)).not.toContain('State Bank of India')
+  })
   // Finding 4: link.itemKind records the slot of the paper item, never the kind of the register content.
   it('records the slot of an order placed as a date row', () => {
     const order = versionOf('o1', { content: orderOf('The shop shall stay shut.') })
