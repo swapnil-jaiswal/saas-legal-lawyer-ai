@@ -21,7 +21,6 @@ const KEEP = [
   'pages 112 113 114',
   '12 03 2026 9 am',
   'PIN 226001 123',
-  '123456789/2026',
   'C.M.A. No. 123456789/2026',
   'F.A.F.O. No. 123456789/2026',
   'AIR 2091 SC 123456789',
@@ -31,6 +30,8 @@ const KEEP = [
   '123456789.00',
   'File No. 123456789',
 ];
+// Round 3 ruling: a long number with a year is readable only after a case cue; with no cue it is hidden in typed text.
+const HIDE_IN_TEXT = ['123456789/2026'];
 const HIDE = [
   '1234.5678.9012',
   '1234/5678/9012',
@@ -123,7 +124,7 @@ describe('readable long-number references on the document answer path', () => {
 });
 
 describe('grouped 12 digit account numbers on the document answer path', () => {
-  for (const typed of HIDE) {
+  for (const typed of [...HIDE, ...HIDE_IN_TEXT]) {
     it.each([false, true])('hides "%j" (outgoing=%s) and restores every field exactly', (outgoing) => {
       const text = `The record notes ${typed} in the application.`;
       const sent = docBody(text, outgoing);
@@ -150,7 +151,7 @@ describe('readable long-number references in the revise instruction and paragrap
 });
 
 describe('grouped 12 digit account numbers in the revise instruction and paragraph', () => {
-  for (const typed of HIDE) {
+  for (const typed of [...HIDE, ...HIDE_IN_TEXT]) {
     it(`hides "%j" and restores both fields exactly`, () => {
       const text = `The record notes ${typed} in the application.`;
       const sent = reviseBody(text);
