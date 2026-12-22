@@ -162,10 +162,12 @@ const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) |
 const daysInMonth = (month: number, year: number | null): number =>
   month === 2 && (year === null || isLeap(year)) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0)
 
-// A two-digit year is read the way a drafting year reads: 70-99 as the last century, anything else as this one.
+// A two-digit year is read the way a drafting year reads: 70-99 as the last century, anything else as this one. An
+// apostrophe before a short year ("'12") marks it as a year and is not a digit.
 const fullYear = (raw: string): number => {
-  const value = Number(raw)
-  if (raw.length > 2) return value
+  const digits = raw.replace(/^['’]/, '')
+  const value = Number(digits)
+  if (digits.length > 2) return value
   return value >= 70 ? 1900 + value : 2000 + value
 }
 
@@ -238,13 +240,15 @@ const HINDI_GAP = '(?:\\s*,)?\\s*'
 const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,:](?!\\s*\\d)|(?:को|का|की)(?![\\p{L}\\p{M}\\p{N}]))))`
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
-// A two-digit number after a date is a year only where no word follows it, by the same rule as the Hindi date:
-// '15 March, 12 workers' is a day, a month and a count, while '15 March, 12.' is the year 2012.
-const SHORT_YEAR_NOT_BEFORE_WORD = '(?!\\s*\\p{L})'
+// A year right after a month is a four-digit year or a two-digit year marked with an apostrophe: '15 March 2012',
+// "15 March '12". A bare two-digit number after a month is a count ('15 March, 12% of the work', '15 March
+// 12-worker shifts', '15 March, 12/15 of the site', '15 March, 12, 15 workers') and the date carries no year.
+const SHORT_YEAR = `['’]\\d{2}`
+const YEAR_AFTER_MONTH = `(\\d{4}|${SHORT_YEAR})`
 
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
 // '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year.
-const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}${SHORT_YEAR_NOT_BEFORE_WORD}))?`
+const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)${YEAR_AFTER_MONTH})?`
 
 const DATE_SOURCES: readonly DateSource[] = [
   // 2031-07-01, with or without a time and zone after it, and 2031-7-1: a month or a day written with one digit is the
@@ -283,16 +287,12 @@ const DATE_SOURCES: readonly DateSource[] = [
       return CALENDAR(Number(m[2]), MONTH_NUMBER[name.toLowerCase()] ?? 0,
         m[3] === undefined ? null : fullYear(m[3]))
     } },
-  // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
-  // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose.
-  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2}${SHORT_YEAR_NOT_BEFORE_WORD})\\b`, 'giu'),
+  // March, 2031 / March of 2031 / March 2031 / Sept. 2099 / March '12. A bare two-digit number is a count, so
+  // 'March 15' is read by the reader above and 'a march 31 count' stays prose.
+  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)${YEAR_AFTER_MONTH}\\b`, 'giu'),
     read: (m) => {
       const name = m[1] ?? ''
-      const separator = m[2] ?? ''
-      const year = m[3] ?? ''
-      const joined = separator.includes(',') || /of/i.test(separator)
-      if (year.length === 2 && !joined) return undefined
-      return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(year))
+      return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(m[3] ?? ''))
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
@@ -313,8 +313,48 @@ const UNREADABLE_DATE = new RegExp(`\\b${MONTH}\\.?(?:\\s+(?:of|the))?[^0-9A-Za-
 
 // A date whose text carries straight on into a four-digit year across punctuation and no space was not read whole:
 // '15 March,2099' must never pass as a year-less 15 March. Only punctuation is allowed in the gap, so a date followed
-// by an ordinary number with a space between keeps its own reading.
+// by an ordinary number with a space between keeps its own reading. The guard is for a date read without its year: a
+// complete date followed by a year range ('01.01.2023-2024') keeps its year and the range stays with it.
 const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
+const YEAR_RANGE_AFTER = /^-(\d{4})(?!\d)(?![./-]\d)/
+
+const isDigit = (char: string | undefined): boolean => char !== undefined && char >= '0' && char <= '9'
+const isSeparator = (char: string | undefined): boolean => char === '/' || char === '.' || char === '-'
+
+// Widens a matched date to the whole number it belongs to. A four-part letter number ('1/28/36/2020',
+// '123/28/36/2020') is one number and no date; a complete date with a year range keeps the range with it.
+const widenDate = (text: string, start: number, end: number, date: ParsedDate | null):
+  { start: number; end: number; date: ParsedDate | null } => {
+  const matched = text.slice(start, end)
+  const year = date?.year ?? null
+  let complete = false
+  if (year !== null && year >= 1000 && new RegExp(`(?:^|[^0-9])${year}(?![0-9])`).test(matched)) {
+    complete = true
+    const range = YEAR_RANGE_AFTER.exec(text.slice(end, end + 8))
+    if (range !== null && Number(range[1]) >= year) end += range[0].length
+  }
+  if (/\p{L}/u.test(matched)) return { start, end, date }
+  let left = start
+  while (left >= 2 && isSeparator(text[left - 1]) && isDigit(text[left - 2])) {
+    let run = left - 1
+    while (run > 0 && isDigit(text[run - 1])) run--
+    // A hyphen before a date may join two dates ('15/03/2031-16/03/2032'); it continues one number only when what
+    // stands before it is a bare number ('123-28-36-2020').
+    if (text[left - 1] === '-' && run > 0 && isSeparator(text[run - 1])) break
+    left = run
+  }
+  let right = end
+  while (right + 1 < text.length && isSeparator(text[right]) && isDigit(text[right + 1])) {
+    let run = right + 1
+    while (run < text.length && isDigit(text[run])) run++
+    // A hyphen after a complete date is its year range when four digits follow; otherwise it continues a number
+    // only when the match had no four-digit year of its own yet ('1-28-36-2020').
+    if (text[right] === '-' && (complete || run - (right + 1) !== 4)) break
+    right = run
+  }
+  if (left === start && right === end) return { start, end, date }
+  return { start: left, end: right, date: null }
+}
 
 // A stated date with the words it is written in, so a check can quote the fact back to the advocate as it reads
 // (factDetails.ts). `datesIn` is this reading with the writing dropped, kept for grounding and consistency.ts.
@@ -338,10 +378,13 @@ export const statedDates = (raw: string): StatedDate[] => {
     const date = span.read(span.match, text)
     if (date === undefined) continue
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
-    covered.fill(1, span.start, span.end)
-    // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
-    const written = collapse(text.slice(span.start, span.end))
-    stated.push({ date: date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date, written })
+    const widened = widenDate(text, span.start, span.end, date)
+    covered.fill(1, widened.start, widened.end)
+    // A date read without its year that runs into a further four-digit year was read in half, so nothing about its
+    // year is known.
+    const halfRead = widened.date !== null && widened.date.year === null
+      && HALF_READ_DATE.test(text.slice(widened.end, widened.end + 7))
+    stated.push({ date: halfRead ? null : widened.date, written: collapse(text.slice(widened.start, widened.end)) })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
