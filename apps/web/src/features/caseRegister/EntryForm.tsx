@@ -19,12 +19,14 @@ const PROBLEM_KEY: Partial<Record<EntryProblem, string>> = {
   no_standing: 'case_register.error.no_standing',
   no_source: 'case_register.error.no_source',
   no_by_whom: 'case_register.error.no_by_whom',
+  in_conflict: 'case_register.conflict',
+  unreadable: 'case_register.unreadable',
 };
 
 interface Fields {
   kind: Kind; text: string; asOn: string; date: string; court: string; reference: string
   standing: Standing | ''; who: string; where: string; reason: VersionReason | ''
-  document: string; paragraph: string; page: string
+  document: string; paragraph: string; page: string; sourceDate: string
 }
 
 // What the form starts with. A paper's source is kept as it is; only a typed source is shown for editing.
@@ -45,6 +47,7 @@ const fieldsOf = (initial: EntryInput | null): Fields => {
     document: typed?.document ?? '',
     paragraph: typed?.paragraph ?? '',
     page: typed?.page ?? '',
+    sourceDate: typed?.date ?? '',
   };
 };
 
@@ -74,7 +77,6 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
   };
 
   const orderBase = initial?.content.kind === 'order' ? initial.content : null;
-  const typedSource = initial?.source?.kind === 'typed' ? initial.source : null;
 
   const build = (): EntryInput => {
     const content: EntryContent = f.kind === 'fact'
@@ -86,7 +88,7 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
             finality: orderBase?.finality ?? 'final', state: orderBase?.state ?? 'in_force' };
     const source: EntrySource | null = f.document.trim() !== ''
       ? { kind: 'typed', document: f.document, paragraph: f.paragraph, page: f.page,
-          date: typedSource && typedSource.document === f.document ? typedSource.date : null }
+          date: f.sourceDate || null }
       : initial?.source?.kind === 'paper' ? initial.source : null;
     const by = f.standing === 'admitted' || f.standing === 'other_side_says' ? { who: f.who, where: f.where } : null;
     return { content, standing: f.standing || null, by, source };
@@ -181,6 +183,10 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
       </Row>
       <Row id={`${base}-page`} label={t('case_register.field.page')}>
         <input id={`${base}-page`} type="text" value={f.page} onChange={e => set({ page: e.target.value })} />
+      </Row>
+      <Row id={`${base}-source-date`} label={t('case_register.field.source_date')}>
+        <input id={`${base}-source-date`} type="date" value={f.sourceDate}
+          onChange={e => set({ sourceDate: e.target.value })} />
       </Row>
       {kind === 'version' && (
         <Row id={`${base}-reason`} label={t('case_register.field.reason')}>
