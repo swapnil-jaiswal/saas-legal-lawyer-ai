@@ -665,7 +665,9 @@ test('the tracker and the week request nothing from the relay', async ({ page })
   await expect(page.getByRole('button', { name: 'Dates' }).first()).toBeVisible();
   // The list sorts itself as each due date is stored, so find each row by its title and open its own Dates fold.
   for (const [title, date] of [['Invented quiet writ', '2026-12-09'], ['Invented quiet appeal', '2027-02-02']] as const) {
-    const row = page.locator('li').filter({ hasText: title });
+    // Only a row of the drafts list: an outer list item or a row elsewhere that also shows the title is not it.
+    const row = page.locator('li.draft-row').filter({ hasText: title });
+    await expect(row).toHaveCount(1);
     const dates = row.getByRole('button', { name: 'Dates' });
     if ((await dates.getAttribute('aria-expanded')) !== 'true') await dates.click();
     await row.getByLabel('Due date').fill(date);
