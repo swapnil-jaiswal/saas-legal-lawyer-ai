@@ -383,4 +383,39 @@ describe('DraftDatesFields: a delayed parent and a failed save', () => {
     expect(due).toHaveValue('2027-03-03');
     expect(log).toEqual([{ dueDate: '2027-02-02' }, { dueDate: null }]);
   });
+
+  it('keeps the newly picked date when a save resolves true before the parent re-renders and the re-read fails', async () => {
+    // Decision of NB3 (item NB3): succeed() no longer copies the stored values into the box; the values effect
+    // shows the saved date once the parent re-renders with it, so a failed re-read cannot restore the old date.
+    for (const label of [/Due date/, /Next date/] as const) {
+      const pending: PendingSave[] = [];
+      const log: DraftDatesPatch[] = [];
+      const base = { status: 'in_progress' as DraftStatus, urgent: false, orderNote: '' };
+      const t = (key: string) => translate('en', key);
+      const view = render(
+        <DraftDatesFields fieldId="f" values={{ ...base, dueDate: '2026-12-20', nextDate: '2027-01-05' }}
+          statuses={STATUSES}
+          onChange={(patch) => {
+            log.push(patch);
+            return new Promise<boolean>((resolve) => { pending.push({ patch, settle: (ok) => resolve(ok) }); });
+          }}
+          t={t} />,
+      );
+      const box = screen.getByLabelText(label);
+      const picked = label.source?.includes('Due') ? '2027-12-12' : '2028-02-02';
+      fireEvent.change(box, { target: { value: picked } });
+      expect(pending).toHaveLength(1);
+      expect(box).toHaveValue(picked);
+      // The parent's values never change: the save resolves true but the list re-read failed.
+      await act(async () => {
+        pending[0]!.settle(true);
+        await Promise.resolve();
+      });
+      expect(log).toEqual(label.source?.includes('Due')
+        ? [{ dueDate: '2027-12-12' }]
+        : [{ nextDate: '2028-02-02', nextDateFrom: 'advocate' }]);
+      expect(box).toHaveValue(picked);
+      view.unmount();
+    }
+  });
 });

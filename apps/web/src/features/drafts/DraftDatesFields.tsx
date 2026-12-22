@@ -172,7 +172,9 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
     };
     // The latest save stored its value and nothing is pending or typed since: the box is no longer holding an edit
     // of its own. Without this a pick-then-clear with the pick failed leaves the box dirty for good, so a date
-    // later brought in by sync stays hidden and a tab through the empty box erases it.
+    // later brought in by sync stays hidden and a tab through the empty box erases it. The box keeps the date it
+    // shows here: the values effect shows the saved date once the parent re-renders with it, so a save that
+    // settles before that re-render, or a re-read that fails, never puts the old stored date back in the box.
     const succeed = (): void => {
       if (!mountedRef.current) return;
       if (field === 'due') {
@@ -181,16 +183,12 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
         dueBadInput.current = false;
         dueTypedSince.current = false;
         dueDirty.current = false;
-        setDueText(valuesRef.current.dueDate ?? '');
-        setDueError(false);
       } else {
         if (seq !== nextSeq.current || pending.current > 0 || nextTypedSince.current) return;
         nextLastSent.current = undefined;
         nextBadInput.current = false;
         nextTypedSince.current = false;
         nextDirty.current = false;
-        setNextText(valuesRef.current.nextDate ?? '');
-        setNextError(false);
       }
     };
     if (result !== null && typeof result === 'object'
