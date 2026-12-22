@@ -87,6 +87,7 @@ export const paperRows = (record: CaseRecord, all: readonly PaperRecord[]): Pape
 
 /** Sets the purpose line of a paper. The title is the given one, kept when it reads the same. Never fills the purpose by code. */
 export const setPurpose = (record: CaseRecord, draftId: string, title: string, purpose: string, stamp: CaseStamp): CaseRecord => {
+  if (record.deleted) return record
   const paper = record.papers.find((one) => one.draftId === draftId)
   return withPaper(record, {
     draftId,
@@ -107,6 +108,7 @@ export const filedMarkOf = (record: CaseRecord, draftId: string): FiledMark => {
 
 /** Sets the mark of a paper as a change that follows every change in force, so the new mark stands alone. */
 export const setFiledMark = (record: CaseRecord, draftId: string, title: string, mark: FiledMark, stamp: CaseStamp): CaseRecord => {
+  if (record.deleted) return record
   const paper = record.papers.find((one) => one.draftId === draftId)
   const held = paper?.filed ?? []
   const newest = held.reduce<string | undefined>((most, change) => (most === undefined || change.at > most ? change.at : most), undefined)

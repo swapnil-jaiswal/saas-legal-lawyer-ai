@@ -5,7 +5,7 @@ import { entryState, readVersion } from './caseState'
 import { paperStateOf } from './caseMembership'
 
 export type EntryProblem = 'empty' | 'no_standing' | 'no_source' | 'no_by_whom' | 'no_reason' | 'entry_limit'
-  | 'version_limit' | 'unknown_entry' | 'unreadable' | 'in_conflict' | 'other_kind'
+  | 'version_limit' | 'unknown_entry' | 'unreadable' | 'in_conflict' | 'other_kind' | 'deleted'
 export type EntryResult = { ok: true; record: CaseRecord; entryId: string; versionId: string } | { ok: false; problem: EntryProblem }
 /** What the form holds; standing null until the advocate chooses. */
 export interface EntryInput { content: EntryContent; standing: Standing | null; by: { who: string; where: string } | null
@@ -58,7 +58,9 @@ const appendVersion = (record: CaseRecord, entry: CaseEntry, fields: Fields, rea
 export const emptyCase = (id: string, name: string, stamp: CaseStamp): CaseRecord => ({ schemaVersion: 1, id,
   name: { value: name, at: stamp.at, device: stamp.device }, people: [], entries: [], papers: [], deleted: false })
 
+// A deleted case takes no write: every writer below refuses it with 'deleted'.
 export const addEntry = (record: CaseRecord, input: EntryInput, stamp: CaseStamp): EntryResult => {
+  if (record.deleted) return { ok: false, problem: 'deleted' }
   const checked = checkInput(input)
   if ('problem' in checked) return { ok: false, problem: checked.problem }
   if (record.entries.length >= CASE_ENTRIES_MAX) return { ok: false, problem: 'entry_limit' }
@@ -72,6 +74,7 @@ export const addEntry = (record: CaseRecord, input: EntryInput, stamp: CaseStamp
 /** A new version after the one in force. A conflict is refused here ('in_conflict'): settleEntry is its only way. */
 export const addVersion = (record: CaseRecord, entryId: string, input: EntryInput, reason: VersionReason | null,
   stamp: CaseStamp): EntryResult => {
+  if (record.deleted) return { ok: false, problem: 'deleted' }
   const entry = record.entries.find((held) => held.id === entryId)
   if (entry === undefined) return { ok: false, problem: 'unknown_entry' }
   // Withdrawal has its own road, withdrawEntry.
@@ -88,6 +91,7 @@ export const addVersion = (record: CaseRecord, entryId: string, input: EntryInpu
 
 /** The version in force again, with reason 'withdrawn'. */
 export const withdrawEntry = (record: CaseRecord, entryId: string, stamp: CaseStamp): EntryResult => {
+  if (record.deleted) return { ok: false, problem: 'deleted' }
   const entry = record.entries.find((held) => held.id === entryId)
   if (entry === undefined) return { ok: false, problem: 'unknown_entry' }
   const state = entryState(entry)
@@ -103,6 +107,7 @@ export const withdrawEntry = (record: CaseRecord, entryId: string, stamp: CaseSt
 /** One version that follows every version in force. Allowed past every limit; refused only for an unreadable entry. */
 export const settleEntry = (record: CaseRecord, entryId: string, chosen: CaseVersion | EntryInput, reason: VersionReason,
   stamp: CaseStamp): EntryResult => {
+  if (record.deleted) return { ok: false, problem: 'deleted' }
   const entry = record.entries.find((held) => held.id === entryId)
   if (entry === undefined) return { ok: false, problem: 'unknown_entry' }
   if (reason === 'withdrawn') return { ok: false, problem: 'no_reason' }
@@ -112,7 +117,9 @@ export const settleEntry = (record: CaseRecord, entryId: string, chosen: CaseVer
   const checked = checkInput(input)
   if ('problem' in checked) return { ok: false, problem: checked.problem }
   if (checked.fields.content.kind !== kindOf(entry)) return { ok: false, problem: 'other_kind' }
-  return appendVersion(record, entry, checked.fields, reason, inForceIds(entry), stamp)
+  // Choosing the withdrawn side keeps the entry withdrawn, whatever reason was given.
+  const settledReason: VersionReason = 'id' in chosen && chosen.reason === 'withdrawn' ? 'withdrawn' : reason
+  return appendVersion(record, entry, checked.fields, settledReason, inForceIds(entry), stamp)
 }
 
 export interface PaperOffer { itemKind: EntryKind; itemId: string; content: EntryContent; link: CaseItemLink | null }
@@ -134,10 +141,10 @@ export const offersFromPaper = (matter: CaseMatter): PaperOffer[] => {
   }
   const order = matter.impugnedOrder
   if (order !== null && order.text.trim() !== '') {
-    // The impugned order has no finality of its own yet, so it is offered as an interim order in force.
+    // The paper does not say whether the order is final or in force, so neither is guessed.
     offers.push({ itemKind: 'order', itemId: 'order', link: linkOn('order', 'order'),
       content: { kind: 'order', text: order.text, court: order.authority, date: order.date, reference: order.reference,
-        finality: 'interim', state: 'in_force' } })
+        finality: 'not_known', state: 'not_known' } })
   }
   return offers
 }
