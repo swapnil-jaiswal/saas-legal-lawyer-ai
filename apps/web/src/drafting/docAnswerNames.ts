@@ -11,6 +11,8 @@ import { withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { withHindiTitleHidden } from './hindiTitleNames';
+import { withRoleNamesHidden } from './roleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -707,24 +709,30 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
   return typeof suitNumber === 'string' ? suitNumber : undefined;
 };
 
-/** Main's request map without the long-number entries: the names and contacts the request's free texts hold. */
-export const withRequestHiddenNoNumbers = (map: MaskMap, definition: DocTypeDefinition | null,
-  matter: MatterBodyV1, request: unknown): MaskMap => {
+/**
+ * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
+ * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
+ * names and phone-like numbers, plus the suit number. This is the map before the added entries below.
+ */
+export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
+/** The request map before the added entries: the map withRequestHiddenBase builds. */
+export const withRequestHiddenNoNumbers = withRequestHiddenBase;
+
 /**
- * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
- * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
- * names and phone-like numbers, plus the suit number. The added long-number entries are added to that same map, so
- * the map that masks the body is the map that unmasks the reply and a saved draft restores exactly.
+ * The request map with the added entries beside the entries of withRequestHiddenBase: Devanagari names after Hindi
+ * titles, names after a court, authority or role word, and long numbers. Each pass returns a new map; the same map
+ * masks the body and unmasks the reply, so a saved draft restores exactly.
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
   return withPrivateNumbersHidden(
-    hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter)),
+    withRoleNamesHidden(withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), texts), texts),
     texts,
   );
 };
@@ -739,8 +747,6 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
     ? withRequestHidden(map, definition, matter, request)
     : (() => {
       const texts = outgoingFreeTexts(definition, matter, instruction);
-      return withPrivateNumbersHidden(
-        hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter)),
-        texts,
-      );
+      const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+      return withPrivateNumbersHidden(withRoleNamesHidden(withHindiTitleHidden(base, texts), texts), texts);
     })();
