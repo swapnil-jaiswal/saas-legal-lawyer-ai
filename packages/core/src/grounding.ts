@@ -364,6 +364,13 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
 const factDates = (texts: readonly string[]): ParsedDate[] =>
   texts.flatMap((text) => datesIn(text)).filter((date): date is ParsedDate => date !== null)
 
+// A reference number written as a numeric triple: '28/36/2020', '12/34/56'. It is no date when a cited fact holds
+// the same number whole. Only a whole number counts, so '28/36/2020' never matches a longer '1/28/36/2020'.
+const REFERENCE_TRIPLE = /^\d+(?:[./-]\d+){2,}$/
+const isReferenceTriple = (written: string): boolean => REFERENCE_TRIPLE.test(written)
+const referenceNumbers = (raw: string): string[] =>
+  collapse(plainForReading(raw)).match(/\d+(?:[./-]\d+){2,}/g) ?? []
+
 // ---- amounts -------------------------------------------------------------------------------------------------------
 // Only a sum written in DIGITS with a money mark at it can be class A, and only class A drops a paragraph. A sum
 // written in words never drops anything: the words are read by value, for the question the advocate is asked and for
@@ -960,9 +967,15 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
     const badToken = reason === null && hasBadToken(para.text, ctx.knownTokens)
     if (reason === null && !badToken) {
       // Every date the paragraph states must be held by a fact it cites, whether or not the section needs facts.
-      // A written date no calendar holds, or one no fact holds, is unsupported.
+      // A date no fact holds is unsupported, and so is a written date no calendar holds. A reference number that
+      // only looks like a triple ('Letter No. 28/36/2020', 'Khasra Nos. 12/34/56') is no date when a cited fact
+      // holds the same characters: the paragraph is grounded as written and stays.
       const held = factDates(factTexts)
-      if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
+      const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
+      const unheld = statedDates(para.text).some(({ date, written }) => date === null
+        ? !(isReferenceTriple(written) && factRefs.has(written))
+        : !holdsDate(held, date))
+      if (unheld) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
     // A class A figure that no text holds drops the paragraph, the way an unsupported date does. A class B figure never
