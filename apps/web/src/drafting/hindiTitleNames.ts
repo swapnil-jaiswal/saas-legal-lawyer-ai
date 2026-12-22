@@ -44,11 +44,13 @@ const SPACE_AT = /^[ \t\u00A0]+/u;
 const LONGEST_RUN = 4;
 const TITLE_BEFORE = new RegExp(`(?:^|[^\\u0900-\\u0963\\u0971-\\u097F])(${TITLE})(?:[.\\u0970])?[ \\t\\u00A0]+$`, 'u');
 
-// True when the name stands whole somewhere in the texts outside a title: at that place it is not after its title.
-const standsWithoutTitle = (name: string, texts: readonly string[]): boolean => {
+// True when the name stands whole somewhere in the given texts outside a title: at that place it is not after its
+// title. The caller passes only the texts that hold the words of the name.
+const standsWithoutTitleIn = (name: string, texts: readonly string[], indices: readonly number[]): boolean => {
   const phrase = name.split(' ').map(escape).join('[ \\t\\u00A0]+');
   const pattern = new RegExp(`(?<![\\u0900-\\u0963\\u0971-\\u097F])${phrase}(?![\\u0900-\\u0963\\u0971-\\u097F])`, 'gu');
-  for (const text of texts) {
+  for (const index of indices) {
+    const text = texts[index];
     if (typeof text !== 'string' || text === '') continue;
     for (const match of text.matchAll(pattern)) {
       if (!TITLE_BEFORE.test(text.slice(0, match.index ?? 0))) return true;
@@ -125,20 +127,89 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
       original, token: `[[PARTY_${String(next + order + 1)}]]`, hidden: true as const,
     }))],
   });
-  const readings = (originals: readonly string[]): string[] => {
-    const trial = withAdded(originals);
-    const found: string[] = [];
-    for (const text of texts) {
-      if (typeof text !== 'string' || text === '') continue;
-      for (const hit of findUnmasked(mask(text, trial), trial)) if (!found.includes(hit)) found.push(hit);
+  // Read every text once: its words, and which texts hold each word, so a name is looked up in the texts that hold
+  // its words rather than in all of them.
+  const wordSets: Set<string>[] = [];
+  const wordIndex = new Map<string, number[]>();
+  texts.forEach((text, index) => {
+    const words = new Set(typeof text === 'string' && text !== '' ? devanagariWords(text) : []);
+    wordSets.push(words);
+    for (const word of words) {
+      const list = wordIndex.get(word);
+      if (list === undefined) wordIndex.set(word, [index]);
+      else list.push(index);
     }
-    return found;
+  });
+  // The texts that hold every word of the name.
+  const textsWithAllWords = (words: readonly string[]): number[] => {
+    const keys = words.map(compareForm).filter((key) => key !== '');
+    if (keys.length === 0) return [];
+    const lists: number[][] = [];
+    for (const key of keys) {
+      const list = wordIndex.get(key);
+      if (list === undefined) return [];
+      lists.push(list);
+    }
+    lists.sort((a, b) => a.length - b.length);
+    const shortest = lists[0] as number[];
+    return shortest.filter((index) => keys.every((key) => (wordSets[index] as Set<string>).has(key)));
   };
-  // True when the entry makes a name readable in the texts that the map without it does not.
+  // The texts that hold any word of the name: the only texts whose reading the name's entry can change.
+  const textsWithAnyWord = (words: readonly string[]): Set<number> => {
+    const out = new Set<number>();
+    for (const key of words.map(compareForm)) {
+      if (key === '') continue;
+      for (const index of wordIndex.get(key) ?? []) out.add(index);
+    }
+    return out;
+  };
+  // For each text, the names the guard finds readable after masking with the entries added so far.
+  let hitsByText: Set<string>[] | null = null;
+  let hitsAtAddCount = -1;
+  const readTexts = (originals: readonly string[], which: readonly number[]): Set<string>[] => {
+    const trial = withAdded(originals);
+    const out: Set<string>[] = [];
+    for (const index of which) {
+      const text = texts[index];
+      if (typeof text !== 'string' || text === '') {
+        out.push(new Set<string>());
+        continue;
+      }
+      out.push(new Set(findUnmasked(mask(text, trial), trial)));
+    }
+    return out;
+  };
+  const hitsNow = (): Set<string>[] => {
+    if (hitsByText === null || hitsAtAddCount !== add.length) {
+      hitsByText = readTexts(add, texts.map((_text, index) => index));
+      hitsAtAddCount = add.length;
+    }
+    return hitsByText;
+  };
+  // True when the entry makes a name readable in the texts that the map without it does not. Only the texts that
+  // hold a word of the entry are read again; the other texts keep the reading they had.
   const introducesReading = (chosen: string): boolean => {
-    const before = readings(add);
-    const after = readings([...add, chosen]);
-    return after.some((hit) => !before.includes(hit));
+    const beforeByText = hitsNow();
+    const before = new Set<string>();
+    for (const set of beforeByText) for (const hit of set) before.add(hit);
+    const affected = textsWithAnyWord(devanagariWords(chosen));
+    if (affected.size === 0) return false;
+    const which = [...affected];
+    const changed = readTexts([...add, chosen], which);
+    const after = new Set<string>();
+    beforeByText.forEach((set, index) => { if (!affected.has(index)) for (const hit of set) after.add(hit); });
+    for (const set of changed) for (const hit of set) after.add(hit);
+    const introduces = [...after].some((hit) => !before.has(hit));
+    if (!introduces) {
+      // The entry will be added: the readings just taken are the readings of the new state.
+      which.forEach((index, order) => {
+        const target = beforeByText[index] as Set<string>;
+        target.clear();
+        for (const hit of changed[order] as Set<string>) target.add(hit);
+      });
+      hitsAtAddCount = add.length + 1;
+    }
+    return introduces;
   };
   for (const text of texts) {
     for (const run of titleRuns(text)) {
@@ -149,7 +220,7 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
       // A one-word name is not added: a map entry hides the name everywhere the whole word stands, and this pass
       // holds no place for a one-word entry beside the title alone.
       if (nameSet.size < 2) continue;
-      const elsewhere = standsWithoutTitle(run.name, texts);
+      const elsewhere = standsWithoutTitleIn(run.name, texts, textsWithAllWords(run.name.split(' ')));
       let chosen = run.name;
       let candidate = nameSet;
       let fits = true;

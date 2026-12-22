@@ -771,11 +771,13 @@ const placesIn = (text: string, stretches: readonly (readonly [number, number])[
   return places;
 };
 
-/** By text, the stretches the base map hides in which the given map leaves a place readable. */
-const placesLeftReadable = (texts: readonly string[], base: MaskMap, map: MaskMap): Map<number, (readonly [number, number])[]> => {
+/** By text, the stretches the base map hides in which the given map leaves a place readable. The base stretches are
+ *  read once by the caller and passed in. */
+const placesLeftReadable = (texts: readonly string[], base: MaskMap, map: MaskMap,
+  baseStretches?: readonly (readonly [number, number])[][]): Map<number, (readonly [number, number])[]> => {
   const out = new Map<number, (readonly [number, number])[]>();
   texts.forEach((text, index) => {
-    const before = hiddenStretches(text, base);
+    const before = baseStretches === undefined ? hiddenStretches(text, base) : baseStretches[index] ?? [];
     if (before.length === 0) return;
     const after = placesIn(text, hiddenStretches(text, map));
     const open = before.filter((stretch) => [...placesIn(text, [stretch])].some((place) => !after.has(place)));
@@ -818,23 +820,46 @@ export const withAddedEntriesKept = (base: MaskMap, full: MaskMap, texts: readon
   const mapOf = (keys: ReadonlySet<string>): MaskMap =>
     ({ ...full, entries: full.entries.filter((entry) => baseKeys.has(entryKey(entry)) || keys.has(entryKey(entry))) });
 
+  // The stretches the base map hides are read once; the checks that follow reuse them. A check that was made for
+  // one set of entries is kept for the same set, so a set is checked once.
+  const baseStretches = texts.map((text) => hiddenStretches(text, base));
+  const keySignature = (keys: ReadonlySet<string>): string => [...keys].sort().join('\u0001');
+  const leftSizes = new Map<string, number>();
+  const placesLeft = (keys: ReadonlySet<string>): Map<number, (readonly [number, number])[]> => {
+    const signature = keySignature(keys);
+    const known = leftSizes.get(signature);
+    if (known === 0) return new Map();
+    const left = placesLeftReadable(texts, base, mapOf(keys), baseStretches);
+    leftSizes.set(signature, left.size);
+    return left;
+  };
+  const refusals = new Map<string, boolean>();
+  const refuses = (keys: ReadonlySet<string>): boolean => {
+    const signature = keySignature(keys);
+    const known = refusals.get(signature);
+    if (known !== undefined) return known;
+    const refused = checkRefuses(subject, mapOf(keys));
+    refusals.set(signature, refused);
+    return refused;
+  };
+
   let keys = new Set(added.map(entryKey));
   for (let round = 0; round < 4 && keys.size > 0; round += 1) {
-    const left = placesLeftReadable(texts, base, mapOf(keys));
+    const left = placesLeft(keys);
     if (left.size === 0) break;
     const over = entriesOver(added.filter((entry) => keys.has(entryKey(entry))), texts, left);
     keys = over.size === 0 || round === 3 ? new Set() : new Set([...keys].filter((key) => !over.has(key)));
   }
-  if (keys.size > 0 && placesLeftReadable(texts, base, mapOf(keys)).size > 0) keys = new Set();
+  if (keys.size > 0 && placesLeft(keys).size > 0) keys = new Set();
 
   const candidates = added.filter((entry) => keys.has(entryKey(entry)));
   if (candidates.length === 0) return mapOf(new Set());
-  if (!checkRefuses(subject, mapOf(keys)) || checkRefuses(subject, base)) return mapOf(keys);
+  if (!refuses(keys) || refuses(baseKeys)) return mapOf(keys);
   const kept = new Set<string>();
   const tryGroup = (group: readonly MaskEntry[]): void => {
     if (group.length === 0) return;
     const trial = new Set([...kept, ...group.map(entryKey)]);
-    if (!checkRefuses(subject, mapOf(trial)) && placesLeftReadable(texts, base, mapOf(trial)).size === 0) {
+    if (!refuses(trial) && placesLeft(trial).size === 0) {
       for (const entry of group) kept.add(entryKey(entry));
       return;
     }
