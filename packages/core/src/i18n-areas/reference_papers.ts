@@ -123,4 +123,9 @@ export const referencePapersWords: UiCatalogue = {
     en: '{name} was not added. The paper it was meant to replace was removed meanwhile.',
     hi: '{name} नहीं जोड़ी गई। जिस काग़ज़ की जगह इसे लगाना था, वह इस बीच हटा दिया गया था।',
   },
+  // translator: check
+  'reference_papers.too_many_pages': {
+    en: 'This paper has {n} pages; the limit is {limit}.',
+    hi: 'इस काग़ज़ में {n} पृष्ठ हैं; सीमा {limit} पृष्ठ है।',
+  },
 }

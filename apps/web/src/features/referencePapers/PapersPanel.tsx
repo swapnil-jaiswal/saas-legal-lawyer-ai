@@ -7,6 +7,7 @@ import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import type { ReadFailure } from '@arzi/core/reading/contract'
 import type { PaperEntry } from '@arzi/core/referencePapers/contract'
 import type { PaperNotice, PapersPanelProps, ReferencePapersView, TranslateFn2 } from '../../contractReferencePapers'
+import { REFERENCE_PAPERS_MAX_PAGES } from '../../referencePapers/paperFile'
 import { FileButton } from '../../ui/FileButton'
 import { Icon } from '../../ui/Icon'
 import './papersPanel.css'
@@ -15,7 +16,7 @@ const ACCEPT = '.pdf,.docx,.txt'
 const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
 
 /** One plain sentence for a file the reader refused. An unknown reason reads as a damaged file. */
-const refusalWords = (t: TranslateFn2, reason: ReadFailure | 'no_pages'): string => {
+const refusalWords = (t: TranslateFn2, reason: ReadFailure | 'no_pages', pageCount?: number): string => {
   if (reason === 'no_pages') return t('reference_papers.no_pages')
   switch (reason) {
     case 'password':
@@ -25,7 +26,9 @@ const refusalWords = (t: TranslateFn2, reason: ReadFailure | 'no_pages'): string
     case 'too_large':
       return t('reading.error.too_large', { size: MAX_MB })
     case 'too_many_pages':
-      return t('reading.error.too_many_pages_no_count')
+      return pageCount === undefined
+        ? t('reading.error.too_many_pages_no_count')
+        : t('reference_papers.too_many_pages', { n: pageCount, limit: REFERENCE_PAPERS_MAX_PAGES })
     case 'unsupported':
       return t('reading.error.unsupported')
     case 'empty':
@@ -41,7 +44,7 @@ const refusalWords = (t: TranslateFn2, reason: ReadFailure | 'no_pages'): string
 const noticeWords = (t: TranslateFn2, notice: PaperNotice): string => {
   switch (notice.kind) {
     case 'refused':
-      return t('reference_papers.not_added', { name: notice.name, reason: refusalWords(t, notice.reason) })
+      return t('reference_papers.not_added', { name: notice.name, reason: refusalWords(t, notice.reason, notice.pageCount) })
     case 'same_file':
       return t('reference_papers.same_file', { name: notice.name, existing: notice.existing })
     case 'other_file':

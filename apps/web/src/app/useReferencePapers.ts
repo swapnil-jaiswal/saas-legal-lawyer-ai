@@ -65,6 +65,9 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     if (scope.draftId !== draftId) {
       setTexts(new Map())
       setNotices([])
+    } else if (enabled) {
+      // Switched back on: the alert for a file dropped by the switch is over. Other alerts stay.
+      setNotices((prev) => prev.filter((one) => one.kind !== 'switched_off'))
     }
   }
 
