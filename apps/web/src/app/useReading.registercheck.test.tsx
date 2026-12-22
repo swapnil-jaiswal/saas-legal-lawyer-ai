@@ -70,7 +70,7 @@ describe('the reading last check before every post', () => {
     expect(check.mock.calls[0]?.[0].size).toBe(1)
 
     current = false
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('workspace.msg.register_moved'))
     expect(relay.readingPosts()).toHaveLength(1)
     expect(h.result.current.reading.fault).toBeNull()
