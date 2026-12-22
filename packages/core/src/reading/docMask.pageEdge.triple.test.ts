@@ -1,5 +1,6 @@
 // A name run over three pages joins only over a short middle page and not across a sentence full stop that
-// starts a different registered name. Invented names only.
+// starts a different registered name. A name that stays readable across three pages is refused, never sent, and a
+// lone long registered name is still hidden with its own token. Invented names only.
 import { describe, expect, it } from 'vitest';
 import { buildMaskMapFromParties, findUnmasked, unmask } from '../masking';
 import { maskDocument } from './docMask';
@@ -50,13 +51,32 @@ describe('a name across three pages with a long middle page', () => {
 });
 
 describe('a sentence full stop before a different registered name across three pages', () => {
-  it('keeps the pages as they stand when another registered name starts after the full stop', () => {
+  it('refuses the pages as they stand when another registered name starts after the full stop', () => {
     const map = mapOf(['Dev Quist', 'Asrin Dev Polkar']);
     const pages = ['The clerk met Asrin.', 'Dev', 'Polkar said no.'];
     const out = maskDocument(docOf(pages) as never, map, []);
-    expect(out.unmaskedHits).toEqual([]);
+    expect(out.unmaskedHits).not.toEqual([]);
+    expect(out.unmaskedHits).toContain('Asrin Dev Polkar');
     expect(out.pages.map((page) => page.text)).toEqual(pages);
     for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+  });
+
+  it('refuses the same split after a Hindi danda when another registered name starts with the middle word', () => {
+    const map = mapOf(['मिरेल शर्मा', 'असरीन मिरेल टंडाकर']);
+    const pages = ['क्लर्क असरीन।', 'मिरेल', 'टंडाकर ने इनकार किया।'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).not.toEqual([]);
+    expect(out.unmaskedHits).toContain('असरीन मिरेल टंडाकर');
+    expect(out.pages.map((page) => page.text)).toEqual(pages);
+  });
+
+  it('refuses the same split when the middle page holds a page number', () => {
+    const map = mapOf(['Dev Quist', 'Asrin Dev Polkar']);
+    const pages = ['The clerk met Asrin.', 'Dev\nPage 2', 'Polkar said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).not.toEqual([]);
+    expect(out.unmaskedHits).toContain('Asrin Dev Polkar');
+    expect(out.pages.map((page) => page.text)).toEqual(pages);
   });
 
   it('still joins the three parts when no sentence ends after the first word', () => {
@@ -70,5 +90,63 @@ describe('a sentence full stop before a different registered name across three p
     ]);
     for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
     expect(unmask(out.pages[0]?.text ?? '', out.map)).toBe('The clerk met Asrin Dev Polkar');
+  });
+});
+
+describe('a lone registered name across three pages', () => {
+  it('hides a name with twelve dots on the middle page', () => {
+    const map = mapOf(['Asrin Dev Polkar']);
+    const pages = ['The clerk met Asrin', 'Dev ............', 'Polkar said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]] ............',
+      '[[PARTY_1]] said no.',
+    ]);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+    expect(unmask(out.pages[0]?.text ?? '', out.map)).toBe('The clerk met Asrin Dev Polkar');
+  });
+
+  it('hides a name with thirteen dots on the middle page', () => {
+    const map = mapOf(['Asrin Dev Polkar']);
+    const pages = ['The clerk met Asrin', 'Dev .............', 'Polkar said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]] .............',
+      '[[PARTY_1]] said no.',
+    ]);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+    expect(unmask(out.pages[2]?.text ?? '', out.map)).toBe('Asrin Dev Polkar said no.');
+  });
+
+  it('hides a name after a full stop when the middle page also holds a page number', () => {
+    const map = mapOf(['Asrin Dev Polkar']);
+    const pages = ['The clerk met Asrin.', 'Dev\nPage 2', 'Polkar said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]].',
+      '[[PARTY_1]]\nPage 2',
+      '[[PARTY_1]] said no.',
+    ]);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+    expect(unmask(out.pages[1]?.text ?? '', out.map)).toBe('Asrin Dev Polkar\nPage 2');
+  });
+
+  it('hides a name split after a Hindi danda', () => {
+    const map = mapOf(['असरीन मिरेल टंडाकर']);
+    const pages = ['क्लर्क असरीन।', 'मिरेल', 'टंडाकर ने इनकार किया।'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'क्लर्क [[PARTY_1]]।',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] ने इनकार किया।',
+    ]);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+    expect(unmask(out.pages[0]?.text ?? '', out.map)).toBe('क्लर्क असरीन मिरेल टंडाकर।');
   });
 });
