@@ -12,7 +12,8 @@
 //    as a line, written back exactly as it was stored, and removed only when the advocate removes it.
 // 4. A replaced file may number its pages differently, so no decision carries over. Each goes to `setAside` and blocks
 //    drafting until the advocate uses it again or deletes it.
-// 5. Everything is behind one switch, off by default. With it off nothing here reads, changes or shows the field.
+// 5. Everything is behind two switches, both off by default: the build's and the one the admin sets for each advocate.
+//    Unless both are on, nothing here reads, changes or shows the field.
 import type { IsoDateTime } from '../types'
 import type { DocumentSource, PageStatus, PlaceRef, ReadDocument } from '../reading/contract'
 import type { UiLang } from '../signaturesNext'

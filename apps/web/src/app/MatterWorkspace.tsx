@@ -262,6 +262,9 @@ export interface MatterWorkspaceProps {
   ikConnected?: boolean;
   /** /v1/me's dictation block. Absent (an older relay) means off. */
   dictation?: DictationStatus;
+  /** The admin's reference papers switch for this account. Absent means off. The build switch must be on too
+   *  (docs/REFERENCE_PAPERS.md); piece P1-6 joins the two. */
+  referencePapers?: boolean;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
