@@ -1,6 +1,6 @@
 // Hardening for the reading-estimate parsers (readingEstimateApi.ts): a damaged number or a missing field is
-// refused with null, never thrown and never passed on. Unknown keys are refused too: the contract is closed, as
-// the parsers say ("onlyKeys"), so a field this build does not know never reaches the screen or the ledger.
+// refused with null, never thrown and never passed on. An unknown key in the answer is ignored (main 1.16.5: a later
+// relay may add a field) and never passed on; the request this build sends stays closed and refuses one.
 import { describe, expect, it } from 'vitest'
 import { parseReadingEstimateRequest, parseReadingEstimateResponse } from './readingEstimateApi'
 
@@ -28,8 +28,10 @@ describe('parseReadingEstimateResponse', () => {
     expect(parseReadingEstimateResponse({})).toBeNull()
   })
 
-  it('refuses an unknown key and anything that is not a plain object', () => {
-    expect(parseReadingEstimateResponse({ aboutMicroUsd: 10, leftMicroUsd: null, extra: 1 })).toBeNull()
+  it('ignores an unknown key without passing it on, and refuses anything that is not a plain object', () => {
+    expect(parseReadingEstimateResponse({ aboutMicroUsd: 10, leftMicroUsd: null, extra: 1, accountId: 'zz-1' }))
+      .toEqual({ aboutMicroUsd: 10, leftMicroUsd: null })
+    expect(parseReadingEstimateResponse({ aboutMicroUsd: Number.NaN, leftMicroUsd: null, extra: 1 })).toBeNull()
     for (const raw of [null, undefined, 'x', 12, [], [{ aboutMicroUsd: 1, leftMicroUsd: null }]]) {
       expect(parseReadingEstimateResponse(raw)).toBeNull()
     }
