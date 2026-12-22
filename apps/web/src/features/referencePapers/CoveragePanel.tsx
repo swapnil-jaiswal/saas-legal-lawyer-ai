@@ -2,30 +2,136 @@
 // One card for each paper in the list: what will be sent from it, a box for each page that was not read, the pages the
 // advocate can leave out, the choices made so far and the choices of an earlier file to check. Held papers are shown
 // by the list panel, not here.
-import { useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { DecisionRefusal, PaperEntry } from '@arzi/core/referencePapers/contract'
+import type { DecisionRefusal, PaperEntry, ReferencePaper } from '@arzi/core/referencePapers/contract'
 import { coverageLines } from '@arzi/core/referencePapers/coverageText'
 import { coverageOf } from '@arzi/core/referencePapers/paperCoverage'
 import type { CoveragePanelProps, TranslateFn2 } from '../../contractReferencePapers'
-import { useReportUnsaved } from '../../app/unsavedEdits'
+import { UnsavedEditsContext } from '../../app/unsavedEdits'
+import type { UnsavedEntry } from '../../app/unsavedEdits'
 import './coveragePanel.css'
 
 type PaperListEntry = Extract<PaperEntry, { kind: 'paper' }>
 type Lang = CoveragePanelProps['lang']
+type Unit = ReferencePaper['unitKind']
+
+// The words typed for a page that was not read. They are held here, not in the page's box, so they outlast the box:
+// a choice made on the page, a replaced file, and the list going empty and back. A draft belongs to one file (the
+// paper's id and fingerprint), so words typed for an earlier file never reach the file that replaced it.
+interface Draft {
+  key: string
+  paperId: string
+  fingerprint: string
+  n: number
+  unit: Unit
+  text: string
+  refusal: DecisionRefusal | null
+  // Typed over a typed choice replaces its words, so the first press on Save only asks.
+  asking: boolean
+}
+
+interface WordsActions {
+  type(paper: ReferencePaper, n: number, text: string): void
+  save(key: string): boolean
+  discard(key: string): void
+}
+
+const wordsKey = (paperId: string, fingerprint: string, n: number): string => `${paperId}|${fingerprint}|${n}`
+const placeIn = (t: TranslateFn2, unit: Unit, n: number): string => t(`reading.place.${unit}_one`, { n })
+
+// The id the guard knows the words by. Words of the file now in the list keep the id they always had; words of an
+// earlier file add its fingerprint, so they never share an id with the box of the new file.
+const reportIdOf = (draft: Draft, current: boolean): string => (current
+  ? `reference_paper:${draft.paperId}:${draft.n}`
+  : `reference_paper:${draft.paperId}:${draft.fingerprint}:${draft.n}`)
 
 export const CoveragePanel = (props: CoveragePanelProps): ReactElement | null => {
   const { lang, t, entries, onDecide, onUndecide, onUseSetAside, onDeleteSetAside, now } = props
   const headingId = useId()
+  const edits = useContext(UnsavedEditsContext)
+  const words = useRef(new Map<string, Draft>())
+  const reported = useRef(new Set<string>())
+  const latest = useRef(props)
+  latest.current = props
+  const [, setRevision] = useState(0)
+  const bump = (): void => { setRevision((count) => count + 1) }
+  const paperNow = (id: string): ReferencePaper | undefined => {
+    for (const entry of latest.current.entries) {
+      if (entry.kind === 'paper' && entry.paper.id === id) return entry.paper
+    }
+    return undefined
+  }
+  // The actions read the latest props and the store only, so the guard can call them after a box has gone.
+  const type = (paper: ReferencePaper, n: number, text: string): void => {
+    const key = wordsKey(paper.id, paper.fingerprint, n)
+    if (text === '') words.current.delete(key)
+    else {
+      words.current.set(key, {
+        key, paperId: paper.id, fingerprint: paper.fingerprint, n, unit: paper.unitKind, text,
+        refusal: words.current.get(key)?.refusal ?? null, asking: false,
+      })
+    }
+    bump()
+  }
+  // Blank words are sent too, so the paper's own rule refuses them and they stay in the box.
+  const save = (key: string): boolean => {
+    const draft = words.current.get(key)
+    if (draft === undefined) return true
+    const paper = paperNow(draft.paperId)
+    // Words of an earlier file stay until they are discarded: they never reach the file that replaced it.
+    if (paper === undefined || paper.fingerprint !== draft.fingerprint) return false
+    const prior = paper.decisions.find((decision) => decision.n === draft.n)
+    if (prior?.kind === 'typed' && !draft.asking) {
+      words.current.set(key, { ...draft, asking: true })
+      bump()
+      return false
+    }
+    const outcome = latest.current.onDecide(paper.id, { kind: 'typed', n: draft.n, text: draft.text, at: latest.current.now() })
+    if (outcome !== null && outcome.ok) {
+      words.current.delete(key)
+      bump()
+      return true
+    }
+    words.current.set(key, { ...draft, refusal: outcome === null ? null : outcome.reason })
+    bump()
+    return false
+  }
+  const discard = (key: string): void => {
+    words.current.delete(key)
+    bump()
+  }
+  const actions: WordsActions = { type, save, discard }
+  // The guard hears of every held text, also while the list is empty or the words belong to an earlier file.
+  useEffect(() => {
+    if (edits === null) return
+    const wanted = new Map<string, UnsavedEntry>()
+    for (const draft of words.current.values()) {
+      const paper = paperNow(draft.paperId)
+      const current = paper !== undefined && paper.fingerprint === draft.fingerprint
+      wanted.set(reportIdOf(draft, current), {
+        save: () => save(draft.key),
+        discard: () => { discard(draft.key) },
+        label: placeIn(latest.current.t, draft.unit, draft.n),
+      })
+    }
+    for (const id of reported.current) {
+      if (!wanted.has(id)) edits.report(id, null)
+    }
+    for (const [id, held] of wanted) edits.report(id, held)
+    reported.current = new Set(wanted.keys())
+  })
   const papers = entries.filter((entry): entry is PaperListEntry => entry.kind === 'paper')
   if (papers.length === 0) return null
+  const held = [...words.current.values()]
   return (
     <section aria-labelledby={headingId} className="coverage-panel" lang={lang}>
       <h2 id={headingId} className="coverage-panel__heading">{t('reference_papers.coverage_heading')}</h2>
       <p className="coverage-panel__intro">{t('reference_papers.intro')}</p>
       {papers.map((entry) => (
         <PaperCard key={entry.key} entry={entry} lang={lang} t={t} onDecide={onDecide} onUndecide={onUndecide}
-          onUseSetAside={onUseSetAside} onDeleteSetAside={onDeleteSetAside} now={now} />
+          onUseSetAside={onUseSetAside} onDeleteSetAside={onDeleteSetAside} now={now}
+          held={held.filter((draft) => draft.paperId === entry.paper.id)} words={actions} />
       ))}
     </section>
   )
@@ -40,21 +146,28 @@ interface PaperCardProps {
   onUseSetAside: CoveragePanelProps['onUseSetAside']
   onDeleteSetAside: CoveragePanelProps['onDeleteSetAside']
   now: CoveragePanelProps['now']
+  held: readonly Draft[]
+  words: WordsActions
 }
 
-const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDeleteSetAside, now }: PaperCardProps):
+const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDeleteSetAside, now, held, words }: PaperCardProps):
   ReactElement => {
   const titleId = useId()
   const { key, paper } = entry
   const found = coverageOf(paper)
-  const placeOf = (n: number): string => t(`reading.place.${paper.unitKind}_one`, { n })
+  const placeOf = (n: number): string => placeIn(t, paper.unitKind, n)
+  // Words typed for this file, and words of an earlier file that wait to be discarded.
+  const current = held.filter((draft) => draft.fingerprint === paper.fingerprint)
+  const earlier = held.filter((draft) => draft.fingerprint !== paper.fingerprint)
+  // A box stays open while it holds words, also once its page has a choice, so the words are not lost.
+  const boxes = [...new Set([...found.notRead, ...current.map((draft) => draft.n)])].sort((a, b) => a - b)
   return (
     <article aria-labelledby={titleId} className="coverage-paper">
       <h3 id={titleId} className="coverage-paper__name">{paper.name}</h3>
       {coverageLines(lang, found, 'before').map((line) => (
         <p key={line} className="coverage-paper__line">{line}</p>
       ))}
-      {found.setAside > 0 ? (
+      {found.setAside > 0 || earlier.length > 0 ? (
         <div className="coverage-paper__set-aside">
           <p className="coverage-paper__line">{t('reference_papers.set_aside')}</p>
           {paper.setAside.map((decision, index) => (
@@ -66,18 +179,33 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
                   onClick={() => { onUseSetAside(key, index) }}>
                   {t('reference_papers.use_again', { place: placeOf(decision.n) })}
                 </button>
-                <button type="button" className="btn-quiet coverage-unit__action"
-                  onClick={() => { onDeleteSetAside(key, index) }}>
-                  {t('reference_papers.delete_choice', { place: placeOf(decision.n) })}
-                </button>
+                <DeleteChoice typed={decision.kind === 'typed'} place={placeOf(decision.n)} t={t}
+                  onDelete={() => { onDeleteSetAside(key, index) }} />
+              </div>
+            </div>
+          ))}
+          {earlier.map((draft) => (
+            <div key={draft.key} className="coverage-unit">
+              <p className="coverage-unit__place">{placeIn(t, draft.unit, draft.n)}</p>
+              <p className="coverage-unit__text">{draft.text}</p>
+              <div className="coverage-unit__actions">
+                <DeleteChoice typed place={placeIn(t, draft.unit, draft.n)} t={t}
+                  onDelete={() => { words.discard(draft.key) }} />
               </div>
             </div>
           ))}
         </div>
       ) : null}
-      {found.notRead.map((n) => (
-        <TypeUnit key={n} paperKey={key} n={n} place={placeOf(n)} t={t} onDecide={onDecide} now={now} />
-      ))}
+      {boxes.map((n) => {
+        const draft = current.find((one) => one.n === n)
+        return (
+          <TypeUnit key={n} place={placeOf(n)} text={draft?.text ?? ''} refusal={draft?.refusal ?? null}
+            asking={draft?.asking ?? false} t={t}
+            onType={(value) => { words.type(paper, n, value) }}
+            onSave={() => { words.save(wordsKey(paper.id, paper.fingerprint, n)) }}
+            onNotNeeded={() => { onDecide(key, { kind: 'not_needed', n, at: now() }) }} />
+        )
+      })}
       {paper.decisions.map((decision) => (
         <DecisionRow key={decision.n} paperKey={key} n={decision.n} kind={decision.kind}
           text={decision.kind === 'typed' ? decision.text : null} place={placeOf(decision.n)} t={t}
@@ -100,60 +228,36 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
 }
 
 interface TypeUnitProps {
-  paperKey: string
-  n: number
   place: string
+  text: string
+  refusal: DecisionRefusal | null
+  asking: boolean
   t: TranslateFn2
-  onDecide: CoveragePanelProps['onDecide']
-  now: CoveragePanelProps['now']
+  onType(value: string): void
+  onSave(): void
+  onNotNeeded(): void
 }
 
-// A page that was not read: a box for its text, and a button for not needed. The words stay in this component while
-// the advocate types, when a save is refused, and while the page's other pages change. The guard asks about them when
-// the advocate leaves, as it does for other unsaved words.
-const TypeUnit = ({ paperKey, n, place, t, onDecide, now }: TypeUnitProps): ReactElement => {
+// A page that was not read, or that holds words: a box for its text, a button for saving them and a button for not
+// needed. The words are held by CoveragePanel, so the box can close and open again without losing them.
+const TypeUnit = ({ place, text, refusal, asking, t, onType, onSave, onNotNeeded }: TypeUnitProps): ReactElement => {
   const fieldId = useId()
-  const [text, setText] = useState('')
-  const [refusal, setRefusal] = useState<DecisionRefusal | null>(null)
-  // The guard may call save() or discard() after this unit has gone, so they read the words from here.
-  const textRef = useRef('')
-  const write = (value: string): void => {
-    textRef.current = value
-    setText(value)
-  }
-  // Blank words are sent too, so the paper's own rule refuses them and they stay in the box.
-  const save = (): boolean => {
-    const value = textRef.current
-    if (value === '') return true
-    const outcome = onDecide(paperKey, { kind: 'typed', n, text: value, at: now() })
-    if (outcome !== null && outcome.ok) {
-      write('')
-      setRefusal(null)
-      return true
-    }
-    setRefusal(outcome === null ? null : outcome.reason)
-    return false
-  }
-  const discard = (): void => {
-    write('')
-    setRefusal(null)
-  }
-  useReportUnsaved(`reference_paper:${paperKey}:${n}`, text === '' ? null : { save, discard, label: place })
   return (
     <div className="coverage-unit">
       <label className="coverage-unit__label" htmlFor={fieldId}>{t('reference_papers.type_in', { place })}</label>
       <textarea id={fieldId} className="coverage-unit__box" rows={3} value={text}
-        onChange={(event) => { write(event.target.value) }} />
+        onChange={(event) => { onType(event.target.value) }} />
       <div className="coverage-unit__actions">
-        <button type="button" className="coverage-unit__action" onClick={() => { save() }}>
+        <button type="button" className="coverage-unit__action" onClick={() => { onSave() }}>
           {t('reference_papers.typed_save')}
         </button>
         {/* With words in the box this button would drop them, so it waits until the box is saved or emptied. */}
         <button type="button" className="btn-quiet coverage-unit__action" disabled={text !== ''}
-          onClick={() => { onDecide(paperKey, { kind: 'not_needed', n, at: now() }) }}>
+          onClick={() => { onNotNeeded() }}>
           {t('reference_papers.mark_not_needed', { place })}
         </button>
       </div>
+      {asking ? <p className="coverage-unit__ask" role="alert">{t('reference_papers.take_back_typed', { place })}</p> : null}
       {refusal === 'empty_text' ? (
         <p className="coverage-unit__error" role="alert">{t('reference_papers.typed_empty')}</p>
       ) : null}
@@ -192,5 +296,32 @@ const DecisionRow = ({ paperKey, n, kind, text, place, t, onUndecide }: Decision
         </button>
       </div>
     </div>
+  )
+}
+
+interface DeleteChoiceProps {
+  typed: boolean
+  place: string
+  t: TranslateFn2
+  onDelete(): void
+}
+
+// Deleting a choice with typed words asks first, as taking it back does. A choice without typed words goes at once.
+const DeleteChoice = ({ typed, place, t, onDelete }: DeleteChoiceProps): ReactElement => {
+  const [asking, setAsking] = useState(false)
+  const remove = (): void => {
+    if (typed && !asking) {
+      setAsking(true)
+      return
+    }
+    onDelete()
+  }
+  return (
+    <>
+      {asking ? <p className="coverage-unit__ask" role="alert">{t('reference_papers.take_back_typed', { place })}</p> : null}
+      <button type="button" className="btn-quiet coverage-unit__action" onClick={remove}>
+        {t('reference_papers.delete_choice', { place })}
+      </button>
+    </>
   )
 }
