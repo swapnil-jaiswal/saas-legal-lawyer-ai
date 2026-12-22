@@ -303,7 +303,7 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
   if (open <= 0) return true
   for (let k = i + 1; k < text.length; k += 1) {
     const char = text.charAt(k)
-    if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) return true
+    if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) return !closesBeforeContinuation(text, i)
     if (!isSingleQuoteMark(char) || certainApostropheAt(text, k)) continue
     const prev = text.charAt(k - 1)
     if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(k + 1))) continue
@@ -312,7 +312,30 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
     if (wordPrev && wordNext) continue
     return wordPrev && !wordNext
   }
-  return true
+  return !closesBeforeContinuation(text, i)
+}
+
+// Scan 6 46c M1: with no later single quote in the sentence, a single quote after s closes its quotation when what
+// follows is a continuation (a bracket, a dash, a new opening quote or a joining or verb word such as "are" or
+// "and"); before a noun ("tenants' rights") it stays the possessive apostrophe.
+const CONTINUATION_AFTER_QUOTE: ReadonlySet<string> = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'but', 'by', 'can', 'could', 'did', 'do', 'does', 'for',
+  'from', 'had', 'has', 'have', 'he', 'if', 'in', 'is', 'it', 'may', 'must', 'not', 'of', 'on', 'or', 'shall',
+  'she', 'should', 'that', 'the', 'they', 'this', 'to', 'was', 'we', 'were', 'which', 'who', 'will', 'with',
+  'would',
+])
+
+const closesBeforeContinuation = (text: string, i: number): boolean => {
+  let at = i + 1
+  while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
+  if (at >= text.length) return false
+  const char = text.charAt(at)
+  if (char === '(' || char === '[' || char === '\u2014' || char === '\u2013' || char === '-') return true
+  if (char === "'" || char === '"' || char === '\u2018' || char === '\u201c') return true
+  let end = at
+  while (end < text.length && /\p{L}/u.test(text.charAt(end))) end += 1
+  if (end === at) return false
+  return CONTINUATION_AFTER_QUOTE.has(text.slice(at, end).toLowerCase())
 }
 
 // An apostrophe, not a quotation mark: between two letters, after a word before a space when the word ends in s

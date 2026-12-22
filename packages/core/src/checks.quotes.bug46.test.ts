@@ -146,3 +146,20 @@ describe('a real unclosed quotation is still reported', () => {
       .toEqual([{ quotation: 'not_checked', doubt: true }]);
   });
 });
+
+describe('scan 6 46c M1: a single quote after s closes before a continuation when no later quote follows', () => {
+  it.each([
+    [`The Court held 'the order binds the parties' are bound in every case ${M1}.`, "'the order binds the parties'"],
+    [`The Court held 'the order binds the parties' (see para 4) in every case ${M1}.`, "'the order binds the parties'"],
+    [`The Court held 'the order binds the parties' and the figures do not add ${M1}.`, "'the order binds the parties'"],
+    [`The Court held \u2018the order binds the parties\u2019 are bound in every case ${M1}.`,
+      '\u2018the order binds the parties\u2019'],
+    [`The Court held 'the order binds the parties' \u2014 in every case ${M1}.`, "'the order binds the parties'"],
+  ])('closes the span at the matching quote and is exact: %s', (text, spanText) => {
+    const index = indexDraftQuotations(text);
+    expect(index.spans).toHaveLength(1);
+    expect(index.spans[0]?.text).toBe(spanText);
+    expect(index.spans[0]?.unclosed).toBe(false);
+    expect(verdictsOf(text).map((row) => row.quotation)).toEqual(['exact']);
+  });
+});

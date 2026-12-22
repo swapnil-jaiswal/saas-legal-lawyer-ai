@@ -1,3 +1,5 @@
+import { isOrdinaryHindiWord } from './hindiOrdinaryWords'
+
 // ONE sentence-end rule for the core: the proposition shown for a citation, the quotation check and the self-check
 // all cut sentences here with the same stop scan and the same marker attribution, so they can never disagree about
 // where a sentence ends.
@@ -45,8 +47,8 @@ const CAPITALISED_SHORT_FORMS: ReadonlySet<string> = new Set(['dist', 'id', 'sub
 // "(" or a code like A-1, but the ordinary word ("at p. The claim stands") ends its sentence.
 const REFERENCE_LETTERS: ReadonlySet<string> = new Set(['s', 'p', 'o', 'r'])
 // Common one-cluster Hindi words that are never initials: "नोटिस नहीं दी. अदालत ने माना." ends at दी. as main did.
-// Scan 6 H1: the one-letter postpositions and particles end a sentence too; "के." is not listed because it is also
-// an initial in "ए. के. क्विल", where the initial-sequence test below holds it.
+// Scan 6 H1: the one-letter postpositions and particles end a sentence too. "के." is not listed because it is also
+// an initial before a name ("के. क्विल") or a number; the initial test below decides it.
 const DEVANAGARI_NON_INITIALS: ReadonlySet<string> = new Set([
   'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं', 'दी', 'ली', 'की', 'दे',
   'में', 'ने', 'से', 'को', 'का', 'तो', 'भी', 'ही', 'जो',
@@ -108,9 +110,10 @@ const previousWordIs = (text: string, at: number, word: string): boolean => {
   return raw.toLowerCase() === word
 }
 
-// Scan 6 H1: a Devanagari single-cluster word before a full stop is an initial only inside an initial sequence
-// ("ए. के. क्विल", "एस. के. क्विल", "म. प्र. सरकार"): the word after it, or the one before it, is itself an
-// initial written with a stop (a one-cluster letter or a listed Hindi title or abbreviation such as एस or प्र).
+// Scan 6 H1: a Devanagari single-cluster word before a full stop holds as an initial or a list mark except for the
+// listed particles and postpositions. For the ambiguous "के." the word after it, or the one before it, is itself an
+// initial written with a stop (a one-cluster letter or a listed Hindi title or abbreviation such as एस or प्र), or
+// the next word is a name or a number ("के. क्विल", "के. 5").
 const isDevanagariInitialForm = (word: string): boolean =>
   DEVANAGARI_INITIAL.test(word) || SENTENCE_SHORT_FORMS.has(word.toLowerCase())
 
@@ -129,6 +132,21 @@ const previousWordIsDevanagariInitial = (text: string, wordStart: number): boole
   let j = i
   while (j > 0 && /[\p{L}\p{M}]/u.test(text.charAt(j - 1))) j -= 1
   return j < i && (j === 0 || !/[\p{L}\p{M}]/u.test(text.charAt(j - 1))) && isDevanagariInitialForm(text.slice(j, i))
+}
+
+// Scan 6 46c H1: the next word is a number or a Devanagari word that is not an ordinary Hindi word, so a name.
+const nextWordIsNameOrNumber = (text: string, at: number): boolean => {
+  let i = at + 1
+  while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
+  if (i >= text.length) return false
+  if (/[\p{N}]/u.test(text.charAt(i))) return true
+  let j = i
+  while (j < text.length && /[\p{L}\p{M}]/u.test(text.charAt(j))) j += 1
+  if (j === i) return false
+  const next = text.slice(i, j)
+  const firstCode = next.charCodeAt(0)
+  if (firstCode < 0x0900 || firstCode > 0x097F) return false
+  return !isOrdinaryHindiWord(next)
 }
 
 const reporterHasContext = (text: string, at: number, wordLower: string): boolean => {
@@ -176,13 +194,21 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
     if (segment === '') return false
     if (DOTTED_INITIALS.test(segment)) return true
     const firstCode = segment.charCodeAt(0)
-    if (firstCode >= 0x0900 && firstCode <= 0x097F && !DEVANAGARI_NON_INITIALS.has(segment)
-      && DEVANAGARI_INITIAL.test(segment)
-      && (nextWordIsDevanagariInitial(text, at)
-        || previousWordIsDevanagariInitial(text, at - segment.length))) return true
+    if (firstCode >= 0x0900 && firstCode <= 0x097F && DEVANAGARI_INITIAL.test(segment)) {
+      if (DEVANAGARI_NON_INITIALS.has(segment)) return false
+      if (segment === 'के') {
+        return nextWordIsDevanagariInitial(text, at)
+          || previousWordIsDevanagariInitial(text, at - segment.length)
+          || nextWordIsNameOrNumber(text, at)
+      }
+      return true
+    }
     const lower = segment.toLowerCase()
     if (SENTENCE_SHORT_FORMS.has(lower)) return true
-    if (CITATION_TITLE_SHORT_FORMS.has(lower)) return previousWordIs(text, at - segment.length, 'ld')
+    if (CITATION_TITLE_SHORT_FORMS.has(lower)) {
+      return isCapitalOrCaps(segment) || previousWordIs(text, at - segment.length, 'ld')
+        || previousWordIs(text, at - segment.length, 'learned')
+    }
     if (REFERENCE_LETTERS.has(lower)) return reporterHasContext(text, at, lower)
     if (lower === 'dist') return nextWordIs(text, at, 'judge') || nextWordIs(text, at, 'court') || isCapitalised(segment)
     if (CAPITALISED_SHORT_FORMS.has(lower)) return isCapitalised(segment)
@@ -196,7 +222,8 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
     const parts = segment.split('.')
     // Dotted single-letter initials are held only in capitals ("A. K.", "S.C.C."); a lower-case pair ("p.m.") ends
     // the sentence as main did (bug 28 review LOW 5).
-    if (parts.length > 1 && parts.every((part) => (/^\p{Lu}$/u.test(part) || SENTENCE_SHORT_FORMS.has(part.toLowerCase())))) {
+    if (parts.length > 1 && parts.every((part) => (/^\p{Lu}$/u.test(part) || SENTENCE_SHORT_FORMS.has(part.toLowerCase())
+      || (CITATION_TITLE_SHORT_FORMS.has(part.toLowerCase()) && isCapitalOrCaps(part))))) {
       return true
     }
     return false
