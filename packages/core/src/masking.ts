@@ -1821,8 +1821,10 @@ export interface MaskPreview { masked: string; spans: { start: number; end: numb
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
 // A run of four-digit groups separated by one repeated separator (a comma, a space, a dash, a dot, a slash or a
 // line end) is one number however many groups it has, so a 16-digit group is hidden whole; unbroken twelve digits
-// stay the other reading. A dash after a hyphen or inside a code-like id does not start a long group run.
-const AADHAAR_LIKE = /(?<![\p{L}\d+])(?:(?<!-)\d{4}( {1,3}|[./\n,-])\d{4}(?:\1\d{4})+(?!\p{Nd})|\d{4}(?: {1,3}|[./\n,-])?\d{4}(?: {1,3}|[./\n,-])?\d{4}(?!\d))/u;
+// stay the other reading. A dash after a hyphen or inside a code-like id does not start a long group run. The run is
+// capped at eleven groups (44 digits) so a long list of "1234," never builds a regex the size of the text; the next
+// match starts on the next group and every digit stays hidden.
+const AADHAAR_LIKE = /(?<![\p{L}\d+])(?:(?<!-)\d{4}( {1,3}|[./\n,-])\d{4}(?:\1\d{4}){1,9}(?!\p{Nd})|\d{4}(?: {1,3}|[./\n,-])?\d{4}(?: {1,3}|[./\n,-])?\d{4}(?!\d))/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
   `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4})(?!\\d)`,  // a mobile number, however it is grouped
@@ -1929,6 +1931,8 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 // a section list, case number, amount in rupees, paise sum or date-plus-diary-number stay in clear.
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
 const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|pages?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|file|files|pin|pincode|pins?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
+const CASE_LEGAL_CUE = /\b(?:cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
+const REAL_CASE_WORD = /(?:^|[^\p{L}\p{M}])(?:(?:case|cases|suit|suits|petition|petitions|appeal|appeals|writ|application|applications|complaint|complaints|diary)\.?|(?:o\s*\.\s*s|c\s*\.\s*a|c\s*\.\s*r\s*\.\s*l|c\s*\.\s*m\s*\.\s*a|f\s*\.\s*a\s*\.\s*f\s*\.\s*o|w\s*\.\s*p)\.?)\s*(?:(?:nos?|no)\.?\s*)?(?:\([^)]{0,12}\)\s*)?[[(]?\s*$/iu;
 const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|payable|drawn|cheque|check)\b\.?\s*(?:of\s+|for\s+|is\s+)?)$/iu;
 // A cue after the number: "paid 123456789 rupees", a paise sum ("123456789.00"), a time ("12 03 2026 9 am") or a
 // case number with a year ("123456789/2026").
@@ -1937,16 +1941,21 @@ const AFTER_TIME_CUE = /^\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])/iu;
 const AFTER_CASE_YEAR = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u;
 // A number followed by a year ("123456789/2026") is a case reference only behind a case cue. Behind an account,
 // card, identity, contact or policy cue the same shape is private and is hidden.
-const CASE_NUMBER_CUE = /(?:^|[^\p{L}\p{M}])(?:(?:no|nos|case|cases|petition|petitions|appeal|appeals|suit|suits|writ)\.?|(?:c\s*\.\s*m\s*\.\s*a|f\s*\.\s*a\s*\.\s*f\s*\.\s*o|w\s*\.\s*p)\.?)\s*(?:(?:nos?|no)\.?\s*)?(?:\([^)]{0,12}\)\s*)?[[(]?\s*$/iu;
+const CASE_NUMBER_CUE = /(?:^|[^\p{L}\p{M}])(?:(?:no|nos|case|cases|petition|petitions|appeal|appeals|suit|suits|writ|application|applications|complaint|complaints)\.?|(?:o\s*\.\s*s|c\s*\.\s*a|c\s*\.\s*r\s*\.\s*l|c\s*\.\s*m\s*\.\s*a|f\s*\.\s*a\s*\.\s*f\s*\.\s*o|w\s*\.\s*p)\.?)\s*(?:(?:nos?|no)\.?\s*)?(?:\([^)]{0,12}\)\s*)?[[(]?\s*$/iu;
 const PRIVATE_NUMBER_CUE = /\b(?:accounts?|acct|a\/c|aadhaar|aadhar|uidai|pan|mobile|mobiles|phones?|tel|telephone|whatsapp|contact|call|dial|ph|ifsc|polic(?:y|ies)|folio|folios|passbooks?|cards?|banks?|loans?|upi|vpa|micr|customers?|consumer|meter|bills?|invoices?|receipts?)\.?\s*(?:(?:codes?|numbers?|nos?|no|ids?)\b\.?)?\s*(?:[:#=.-]\s*)?$/iu;
 const SPACE_DATE_TIME = /^\p{Nd}{1,2}[ .-]\p{Nd}{1,2}[ .-](?:19|20|21)\p{Nd}{2}(?:[ .-]\p{Nd}{1,4})*$/u;
-// A reporter citation writes a long page number after the report's short name and a year: the word before the
-// number is a capitalised report name and a year stands before it.
-const citationNumberAt = (before: string): boolean => {
-  const reporter = /\b([A-Z][A-Z.]{1,9})\s*$/u.exec(before);
-  if (reporter === null) return false;
-  const prior = before.slice(0, reporter.index);
-  return /\b(?:19|20|21)\d{2}\b/u.test(prior) || /\b(?:AIR|SCC|INSC|SCR|HC|LJ|OnLine)\b/u.test(prior);
+// Round 4 ruling: only a listed report name makes a long page number a citation. A random capitalised word with an
+// earlier year ("SIM 2026 ...", "HDFC 2025 ...") is not a report.
+const REPORT_CITATION = /\b(?:SCC(?:\s+OnLine)?|AIR|SCR|All\s+LJ|Cri\s+LJ|MPLJ|INSC)\b/iu;
+const citationNumberAt = (before: string): boolean => REPORT_CITATION.test(before);
+// A phone-shaped or Aadhaar-shaped run is private against every new reference cue: only a real case word directly
+// before it (or a listed report citation or an amount cue main already allowed) keeps it readable.
+const isPersonalNumberShape = (match: string): boolean => {
+  const base = match.replace(/\/\s*\p{Nd}{2,4}$/u, '');
+  const text = plainSeparators(base);
+  const digits = asciiDigitsText(text).replace(/\D/gu, '');
+  if (phoneShapeOf(text, digits) !== null) return true;
+  return digits.length === 12;
 };
 // A date stands on its own: a dotted mobile's inner groups ("76.54.32") are no date, and a date written before a
 // dotted group ("98.76.54.32") is part of a longer dotted number.
@@ -1954,17 +1963,24 @@ const DATE_TEXT = /(?<![\d./-])(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1
 const legalNumberAt = (text: string, at: number, match: string, after: string = ''): boolean => {
   const before = text.slice(Math.max(0, at - 40), at);
   if (PRIVATE_NUMBER_CUE.test(before)) return false;
-  if (LEGAL_NUMBER_CUE.test(before)) return true;
-  const caseYear = AFTER_CASE_YEAR.test(after) || /\/\s*\p{Nd}{2,4}$/u.test(match);
-  if (caseYear && CASE_NUMBER_CUE.test(before)) return true;
-  if (PHONE_CUE.test(before)) return false;
-  if (AMOUNT_CUE.test(before)) return true;
-  if (citationNumberAt(before)) return true;
-  const amountAfter = AFTER_AMOUNT_CUE.test(after)
-    && phoneShapeOf(match, asciiDigitsText(match).replace(/\D/gu, '')) === null;
-  if (amountAfter || AFTER_TIME_CUE.test(after)) return true;
-  if (SPACE_DATE_TIME.test(match)) return true;
-  if (DATE_TEXT.test(match)) return true;
+  const personalShape = isPersonalNumberShape(match);
+  if (personalShape) {
+    if (CASE_LEGAL_CUE.test(before) || REAL_CASE_WORD.test(before)) return true;
+    if (PHONE_CUE.test(before)) return false;
+    if (AMOUNT_CUE.test(before)) return true;
+    if (citationNumberAt(before)) return true;
+    if (DATE_TEXT.test(match)) return true;
+  } else {
+    if (LEGAL_NUMBER_CUE.test(before)) return true;
+    const caseYear = AFTER_CASE_YEAR.test(after) || /\/\s*\p{Nd}{2,4}$/u.test(match);
+    if (caseYear && CASE_NUMBER_CUE.test(before)) return true;
+    if (PHONE_CUE.test(before)) return false;
+    if (AMOUNT_CUE.test(before)) return true;
+    if (citationNumberAt(before)) return true;
+    if (AFTER_AMOUNT_CUE.test(after) || AFTER_TIME_CUE.test(after)) return true;
+    if (SPACE_DATE_TIME.test(match)) return true;
+    if (DATE_TEXT.test(match)) return true;
+  }
   // A sum written with paise: "60000000.00" is ten digits across one decimal point, never a telephone. A dotted
   // mobile ("98.76.54.32.10") has more than one dot and is no such sum.
   if (/^\d+\.\d{2}$/u.test(match)) return true;
@@ -2299,9 +2315,28 @@ export function suggestNames(text: string): string[] {
 
   // Round 3 ruling: a word written wholly in capitals is a name even when it is also an ordinary word ("MAY SIGN",
   // "WILL THE COURT AGREE?"), so the suggestion keeps it hidden and the document path remembers its casing.
+  // Round 4 ruling: an all-capital common word is offered alone, never with the following verb ("MAY COMPLY" hid
+  // COMPLY), and a month between a day number and a year ("1 MAY 2026") is a date, not a name.
   const allCapsCommonName = (word: string): boolean => {
     const base = baseWord(word);
     return word.length >= 3 && word === word.toUpperCase() && COMMON_NAME_WORDS.has(base);
+  };
+  const betweenDayAndYear = (at: number, end: number): boolean =>
+    /\b\d{1,2}\s*$/u.test(text.slice(Math.max(0, at - 12), at))
+    && /^\s*(?:19|20|21)\d{2}\b/u.test(text.slice(end, end + 12));
+  // A capitalised MAY or WILL after a real subject and before a base verb is the modal, so only that word is
+  // offered and the verb after it stays readable. After a blocker ("saw") or another word it is part of a name.
+  const capsModalAt = (word: string, at: number, end: number): boolean => {
+    const base = baseWord(word);
+    if (base !== 'may' && base !== 'will') return false;
+    if (!allCapsCommonName(word) || betweenDayAndYear(at, end)) return false;
+    const before = /([\p{L}\p{M}]+)\s*$/u.exec(text.slice(Math.max(0, at - 80), at));
+    const previous = before?.[1]?.toLowerCase();
+    if (previous === undefined || MODAL_BLOCKERS.has(previous)) return false;
+    const after = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(end, end + 80));
+    if (after === null) return false;
+    const next = baseWord(after[1] as string);
+    return next === 'be' || next === 'not' || next === 'have' || BASE_VERBS.has(next);
   };
 
   const flush = (): void => {
@@ -2327,10 +2362,19 @@ export function suggestNames(text: string): string[] {
     const word = match[0];
     const at = match.index ?? 0;
     const base = baseWord(word);
+    const capsCommon = allCapsCommonName(word) && !betweenDayAndYear(at, at + word.length);
+    const capsModal = capsModalAt(word, at, at + word.length);
     const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word))
       && (!NOT_A_NAME.has(base) || isNameHere(text, base, at, at + word.length, run, runEnd)
-        || allCapsCommonName(word));
+        || capsCommon);
     if (!eligible) {
+      flush();
+      continue;
+    }
+    if (capsModal) {
+      flush();
+      run = [{ word, at }];
+      runEnd = at + word.length;
       flush();
       continue;
     }
