@@ -23,6 +23,8 @@ const factContent = (text: string): EntryContent => ({ kind: 'fact', text, asOn:
 const dateContent = (row: ChronologyEntry): EntryContent =>
   ({ kind: 'date', text: row.event, date: row.date, dateText: row.dateText, asOn: null })
 
+// The paper item a link points at, resolved by slot and id: itemKind 'order' with id 'order' is the impugned-order
+// slot; any other 'order' id is a date row an order was placed in, and so is a 'date' link to a chronology row.
 const paperWordsOf = (matter: CaseMatter, itemKind: EntryKind, itemId: string): EntryContent | null => {
   const base = matter as MatterBodyV1
   if (itemKind === 'fact') {
@@ -33,10 +35,14 @@ const paperWordsOf = (matter: CaseMatter, itemKind: EntryKind, itemId: string): 
     const found = (Array.isArray(base.chronology) ? base.chronology : []).find((row) => row.id === itemId)
     return found === undefined ? null : dateContent(found)
   }
-  if (itemId !== 'order' || base.impugnedOrder === null || base.impugnedOrder === undefined) return null
-  const order = base.impugnedOrder
-  return { kind: 'order', text: order.text, court: order.authority, date: order.date, reference: order.reference,
-    finality: 'interim', state: 'in_force' }
+  if (itemId === 'order') {
+    if (base.impugnedOrder === null || base.impugnedOrder === undefined) return null
+    const order = base.impugnedOrder
+    return { kind: 'order', text: order.text, court: order.authority, date: order.date, reference: order.reference,
+      finality: 'interim', state: 'in_force' }
+  }
+  const found = (Array.isArray(base.chronology) ? base.chronology : []).find((row) => row.id === itemId)
+  return found === undefined ? null : dateContent(found)
 }
 
 // Whether the paper's own words still match the words taken or given. The paper holds no asOn, finality or state of a
@@ -53,6 +59,16 @@ const wordsDiffer = (a: EntryContent, b: EntryContent): boolean => {
   } catch {
     return true
   }
+}
+
+// An order placed as a date row rests on that row's event and date: the row has no place for the court or reference,
+// so only what the row can hold decides whether the paper still matches the words taken.
+const sameWords = (paperWords: EntryContent, takenWords: EntryContent): boolean => {
+  if (paperWords.kind === takenWords.kind) return !wordsDiffer(paperWords, takenWords)
+  if (takenWords.kind === 'order' && paperWords.kind === 'date') {
+    return takenWords.text === paperWords.text && takenWords.date === paperWords.date
+  }
+  return false
 }
 
 const choicesFor = (reason: FlagReason): readonly FlagChoice[] => {
@@ -102,8 +118,8 @@ export const flagsOf = (matter: CaseMatter, record: CaseRecord, filed: boolean):
       continue
     }
     // The register holds the same version the paper took: only the paper's own edit can raise a flag.
-    if (paperWords === null || !wordsDiffer(paperWords, link.words)) continue
-    if (link.declined !== null && !wordsDiffer(paperWords, link.declined)) continue
+    if (paperWords === null || sameWords(paperWords, link.words)) continue
+    if (link.declined !== null && sameWords(paperWords, link.declined)) continue
     flags.push({ link, reason: 'own_words', paperWords, registerWords: version.content, versionId: version.id,
       choices: [], decided: false, considerCorrection: false })
   }
@@ -130,22 +146,24 @@ export const decideFlag = (i: { matter: CaseMatter; record: CaseRecord; flag: Ca
   const version = entryStateNow.version
   const decision = { versionId: version.id, choice, at: stamp.at }
   const content = version.content
-  const itemKind: EntryKind = content.kind
 
   if (choice === 'use_new' || choice === 'add_new') {
     const replaces = choice === 'use_new' ? flag.link.itemId : null
     const as = content.kind === 'fact' ? 'fact'
       : content.kind === 'date' ? 'date'
         : (replaces !== null && flag.link.itemId === 'order' ? 'impugned_order' : 'date')
+    // The slot the words land in, the same rule putRegisterWords writes into the new link.
+    const slotKind: EntryKind = content.kind === 'fact' ? 'fact' : content.kind === 'date' ? 'date'
+      : (as === 'impugned_order' ? 'order' : 'date')
     const put = putRegisterWords(matter, [{ entryId: flag.link.entryId, version, as, replaces }], record.people, stamp)
     let next = put.matter
     if (choice === 'use_new') {
       const placed = put.items[0]
-      if (placed !== undefined) next = markRestingOn(next, itemKind, placed.itemId)
+      if (placed !== undefined) next = markRestingOn(next, slotKind, placed.itemId)
       const state = paperStateOf(next as Record<string, unknown>)
       if (state !== null && placed !== undefined) {
         const links = state.links.map((held) =>
-          held.itemKind === itemKind && held.itemId === placed.itemId ? { ...held, decision } : held)
+          held.itemKind === slotKind && held.itemId === placed.itemId ? { ...held, decision } : held)
         next = withPaperState(next, { ...state, links })
       }
     } else {
@@ -156,18 +174,19 @@ export const decideFlag = (i: { matter: CaseMatter; record: CaseRecord; flag: Ca
 
   if (choice === 'keep') return withLinkDecision(matter, flag.link, decision)
 
-  // take_out: the item leaves the paper, the link and its recorded choice stay so the decision is remembered.
+  // take_out: the item leaves the paper, the link and its recorded choice stay so the decision is remembered. The
+  // slot is the link's own: itemKind 'order' with id 'order' is the impugned order, never a chronology row.
   const base = matter as MatterBodyV1
   let next: CaseMatter
-  if (itemKind === 'fact') {
+  if (flag.link.itemKind === 'fact') {
     const facts = (Array.isArray(base.facts) ? base.facts : []).filter((fact: Fact) => fact.id !== flag.link.itemId)
     next = { ...(base as Record<string, unknown>), facts } as unknown as CaseMatter
-  } else if (itemKind === 'date') {
+  } else if (flag.link.itemKind === 'order' && flag.link.itemId === 'order') {
+    next = { ...(base as Record<string, unknown>), impugnedOrder: null } as unknown as CaseMatter
+  } else {
     const chronology = (Array.isArray(base.chronology) ? base.chronology : [])
       .filter((row: ChronologyEntry) => row.id !== flag.link.itemId)
     next = { ...(base as Record<string, unknown>), chronology } as unknown as CaseMatter
-  } else {
-    next = { ...(base as Record<string, unknown>), impugnedOrder: null } as unknown as CaseMatter
   }
   return withLinkDecision(next, flag.link, decision)
 }

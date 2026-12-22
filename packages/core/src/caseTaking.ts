@@ -50,7 +50,7 @@ export const takeRows = (record: CaseRecord, matter: CaseMatter | null): TakeRow
     let fresh = false
     if (links !== null) {
       const taken = version !== null
-        && links.some((link) => link.direction === 'taken' && link.entryId === entry.id
+        && links.some((link) => (link.direction === 'taken' || link.direction === 'given') && link.entryId === entry.id
           && link.versionId === version.id)
       fresh = !taken
     }
