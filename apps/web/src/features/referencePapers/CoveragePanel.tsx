@@ -117,15 +117,11 @@ export const CoveragePanel = (props: CoveragePanelProps & { off?: boolean }): Re
     bump()
   }
   const actions: WordsActions = { type, save, discard }
-  // The guard hears of every held text, also while the list is empty or the words belong to an earlier file.
-  // While the switch is off nothing can be saved, so the panel reports no unsaved words and no question opens for them.
+  // The guard hears of every held text, also while the list is empty, the words belong to an earlier file or the
+  // switch is off. While the switch is off a save cannot be written: the entry says why, so the question offers no
+  // Save and still asks before the words are dropped or the browser is closed.
   useEffect(() => {
     if (edits === null) return
-    if (off) {
-      for (const id of reported.current) edits.report(id, null)
-      reported.current = new Set()
-      return
-    }
     const wanted = new Map<string, UnsavedEntry>()
     for (const draft of words.current.values()) {
       const paper = paperNow(draft.paperId)
@@ -134,6 +130,7 @@ export const CoveragePanel = (props: CoveragePanelProps & { off?: boolean }): Re
         save: () => save(draft.key),
         discard: () => { discard(draft.key) },
         label: placeIn(latest.current.t, draft.unit, draft.n),
+        ...(off ? { blocked: latest.current.t('reference_papers.refusal_switched_off') } : {}),
       })
     }
     for (const id of reported.current) {
@@ -189,6 +186,16 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
   const earlier = held.filter((draft) => draft.fingerprint !== paper.fingerprint)
   // A box stays open while it holds words, also once its page has a choice, so the words are not lost.
   const boxes = [...new Set([...found.notRead, ...current.map((draft) => draft.n)])].sort((a, b) => a - b)
+  // A key for each set-aside choice that is unique even when two choices share kind, page and time: the count of
+  // earlier choices with the same three makes it unique, so deleting one never passes its asking state to another.
+  const asideKeys = paper.setAside.map((choice, at) => {
+    let same = 0
+    for (let earlier = 0; earlier < at; earlier++) {
+      const one = paper.setAside[earlier]
+      if (one !== undefined && one.kind === choice.kind && one.n === choice.n && one.at === choice.at) same++
+    }
+    return `${choice.kind}|${choice.n}|${choice.at}|${same}`
+  })
   return (
     <article aria-labelledby={titleId} className="coverage-paper">
       <h3 id={titleId} className="coverage-paper__name">{paper.name}</h3>
@@ -205,7 +212,7 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
             const canUse = applySetAside(paper, index)
             const reasonId = `${titleId}-use-${index}`
             return (
-            <div key={`${decision.kind}-${decision.n}`} className="coverage-unit">
+            <div key={asideKeys[index] ?? `${decision.kind}-${decision.n}-${index}`} className="coverage-unit">
               <p className="coverage-unit__place">{placeOf(decision.n)}</p>
               {decision.kind === 'typed' ? <p className="coverage-unit__text">{decision.text}</p> : null}
               <div className="coverage-unit__actions">
@@ -215,7 +222,7 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
                   {t('reference_papers.use_again', { place: placeOf(decision.n) })}
                 </button>
                 <DeleteChoice typed={decision.kind === 'typed'} place={placeOf(decision.n)} t={t}
-                  onDelete={() => { onDeleteSetAside(key, index) }} />
+                  resetKey={paper.setAside} onDelete={() => { onDeleteSetAside(key, index) }} />
               </div>
               {/* A reason for a disabled control is static text, described by the button; no role=alert before a click. */}
               {canUse.ok ? null : (
@@ -230,7 +237,7 @@ const PaperCard = ({ entry, lang, t, onDecide, onUndecide, onUseSetAside, onDele
               <p className="coverage-unit__text">{draft.text}</p>
               <div className="coverage-unit__actions">
                 <DeleteChoice typed place={placeIn(t, draft.unit, draft.n)} t={t}
-                  onDelete={() => { words.discard(draft.key) }} />
+                  resetKey={draft.key} onDelete={() => { words.discard(draft.key) }} />
               </div>
             </div>
           ))}
@@ -359,12 +366,17 @@ interface DeleteChoiceProps {
   typed: boolean
   place: string
   t: TranslateFn2
+  /** Changes whenever the list of choices changes, so an asking press is never carried to another row. */
+  resetKey: unknown
   onDelete(): void
 }
 
 // Deleting a choice with typed words asks first, as taking it back does. A choice without typed words goes at once.
-const DeleteChoice = ({ typed, place, t, onDelete }: DeleteChoiceProps): ReactElement => {
+const DeleteChoice = ({ typed, place, t, resetKey, onDelete }: DeleteChoiceProps): ReactElement => {
   const [asking, setAsking] = useState(false)
+  // A key repair for choices that share kind, page and time: when the choices change, a press that was waiting
+  // for a second press belongs to a choice now gone, so the question closes instead of passing to another row.
+  useEffect(() => { setAsking(false) }, [resetKey])
   const remove = (): void => {
     if (typed && !asking) {
       setAsking(true)

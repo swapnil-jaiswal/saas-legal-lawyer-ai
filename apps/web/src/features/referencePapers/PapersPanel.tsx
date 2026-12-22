@@ -48,6 +48,10 @@ const noticeWords = (t: TranslateFn2, notice: PaperNotice): string => {
       return t('reference_papers.other_file', { name: notice.name })
     case 'read_differently':
       return t('reference_papers.read_differently', { name: notice.name })
+    case 'switched_off':
+      return t('reference_papers.switched_off_not_added', { name: notice.name })
+    case 'paper_removed':
+      return t('reference_papers.paper_removed_not_added', { name: notice.name })
   }
 }
 

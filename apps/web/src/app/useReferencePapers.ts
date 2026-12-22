@@ -69,6 +69,9 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   }
 
   const live = (mine: Session): boolean => mounted.current && session.current === mine
+  // The switch flipped while this read ran, in the same draft: the file is dropped, and the advocate is told.
+  const droppedBySwitch = (mine: Session): boolean =>
+    mounted.current && session.current !== mine && session.current.draftId === mine.draftId
   const note = (one: PaperNotice): void => setNotices((prev) => [...prev, one])
   const keepTexts = (key: string, fingerprint: string, found: UnitTexts): void =>
     setTexts((prev) => new Map(prev).set(key, { fingerprint, found }))
@@ -102,9 +105,14 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     const mine = session.current
     if (!mine.enabled) return
     setReading((prev) => [...prev, ...files.map((file) => file.name)])
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
       const outcome = await readOne(file, mine)
-      if (outcome === null) return
+      if (outcome === null) {
+        if (droppedBySwitch(mine)) {
+          for (const rest of files.slice(index)) note({ kind: 'switched_off', name: rest.name })
+        }
+        return
+      }
       setReading(removeOne(file.name))
       if (!outcome.ok) {
         note(refusal(file.name, outcome))
@@ -128,7 +136,10 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     if (!mine.enabled) return
     setReading((prev) => [...prev, file.name])
     const outcome = await readOne(file, mine)
-    if (outcome === null) return
+    if (outcome === null) {
+      if (droppedBySwitch(mine)) note({ kind: 'switched_off', name: file.name })
+      return
+    }
     setReading(removeOne(file.name))
     if (!outcome.ok) {
       note(refusal(file.name, outcome))
@@ -137,6 +148,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     const found = replacePaper(known.current.list, key, outcome.paper)
     if (!found.ok) {
       if (found.reason === 'same_file') note({ kind: 'same_file', name: file.name, existing: nameOf(known.current.list, found.key) })
+      else note({ kind: 'paper_removed', name: file.name })
       return
     }
     mine.pending.delete(key)
@@ -153,7 +165,10 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     if (!mine.enabled || stored === null) return
     setReading((prev) => [...prev, file.name])
     const outcome = await readOne(file, mine)
-    if (outcome === null) return
+    if (outcome === null) {
+      if (droppedBySwitch(mine)) note({ kind: 'switched_off', name: file.name })
+      return
+    }
     setReading(removeOne(file.name))
     // The paper may have been replaced or removed while the file was read. Its late result is dropped.
     const current = paperOf(known.current.list, key)

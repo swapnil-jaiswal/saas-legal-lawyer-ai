@@ -226,15 +226,20 @@ describe('CoveragePanel', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  // MEDIUM: while the switch is off nothing can be saved, so the panel reports no unsaved words.
-  it('reports no unsaved words while the switch is off', () => {
+  // M1 repair: while the switch is off the words are still reported, so the question asks before they are dropped;
+  // the entry says save is blocked, so the question offers no Save and shows the switched-off reason.
+  it('still reports typed words while the switch is off, with the switched-off reason', () => {
     const edits = { report: vi.fn(), pending: (): string[] => [] }
     const own = props()
     const ui = <UnsavedEditsContext.Provider value={edits}><CoveragePanel {...own} off /></UnsavedEditsContext.Provider>
     const { rerender } = render(ui)
     fireEvent.change(screen.getByLabelText('Page 12: type its text'), { target: { value: 'Words' } })
     rerender(<UnsavedEditsContext.Provider value={edits}><CoveragePanel {...own} off /></UnsavedEditsContext.Provider>)
-    expect(edits.report.mock.calls.filter(([, held]) => held !== null)).toHaveLength(0)
+    expect(edits.report).toHaveBeenLastCalledWith(`reference_paper:${one.id}:12`, expect.objectContaining({
+      label: 'Page 12',
+      blocked: translate('en', 'reference_papers.refusal_switched_off'),
+    }))
+    expect(edits.report.mock.calls.filter(([, held]) => held === null)).toHaveLength(0)
   })
 
   // MEDIUM: a save with no outcome is never silent: it shows why and keeps the words.
@@ -245,6 +250,25 @@ describe('CoveragePanel', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
     expect(box).toHaveValue('Held words')
     expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'reference_papers.refusal_switched_off'))
+  })
+
+  // M2 repair (opus): two typed set-aside choices for one page share kind, n and at. After one is deleted the other
+  // is a fresh row, so one press only asks instead of deleting the second text at once.
+  it('gives two typed set-aside choices for one page separate rows, so deleting one leaves the other asking once', () => {
+    const first = { kind: 'typed' as const, n: 12, text: 'First words', at: AT }
+    const second = { kind: 'typed' as const, n: 12, text: 'Second words', at: AT }
+    const own = props({ entries: [entry(paper({ setAside: [first, second] }))], onDeleteSetAside: vi.fn() })
+    const { rerender } = render(<CoveragePanel {...own} />)
+    const deleteButtons = () => screen.getAllByRole('button', { name: 'Page 12: delete this choice' })
+    fireEvent.click(deleteButtons()[0]!)
+    expect(own.onDeleteSetAside).not.toHaveBeenCalled()
+    fireEvent.click(deleteButtons()[0]!)
+    expect(own.onDeleteSetAside).toHaveBeenCalledWith(one.id, 0)
+    rerender(<CoveragePanel {...own} entries={[entry(paper({ setAside: [second] }))]} />)
+    expect(screen.getByText('Second words')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Page 12: delete this choice' }))
+    expect(own.onDeleteSetAside).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Take this back? The text you typed for Page 12 is deleted.')).toBeInTheDocument()
   })
 
   it('shows the refusal words in Hindi', () => {

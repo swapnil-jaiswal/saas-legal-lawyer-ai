@@ -14,10 +14,12 @@ import { UnsavedChoice } from '../ui/UnsavedChoice';
 
 /**
  * save() answers whether the words were stored; false (refused) keeps the edit open and the guarded action unrun.
+ * `blocked` says why a save cannot be offered now (the reference-papers switch is off): the question shows the reason,
+ * offers no Save, and still asks before the words are discarded or the page is closed.
  * `label` names the edit in the choice (the paragraph, question or section label); without one the kind of edit is
  * named from its id. `reveal` brings the stage or step holding the edit in front before the choice asks about it.
  */
-export interface UnsavedEntry { save(): boolean | void; discard(): void; label?: string; reveal?(): void }
+export interface UnsavedEntry { save(): boolean | void; discard(): void; label?: string; reveal?(): void; blocked?: string }
 
 /** The word the choice names an edit by when its registration gave no label: from the kind its id starts with. */
 export type UnsavedKind = 'paragraph' | 'question' | 'instruction' | 'edit';
@@ -209,7 +211,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     if (ask === null) return;
     for (const [id, entry] of asked(ask.only)) {
       if (kind === 'save') {
-        if (entry.save() === false) {
+        if (entry.blocked !== undefined || entry.save() === false) {
           entry.reveal?.();
           askingRef.current = null;
           setAsking(null);
@@ -234,7 +236,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     if (first !== undefined) {
       const [id, entry] = first;
       if (kind === 'save') {
-        if (entry.save() === false) {
+        if (entry.blocked !== undefined || entry.save() === false) {
           entry.reveal?.();
           askingRef.current = null;
           setAsking(null);
@@ -262,12 +264,14 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
 
   const askedNow = asking === null ? [] : asked(asking.only);
   const firstPending = askedNow[0];
+  const blocked = firstPending?.[1].blocked;
   const choice = asking === null ? null : (
     <>
       <UnsavedChoice
         key={asking.turn}
         kind={firstPending === undefined ? 'edit' : kindOfUnsaved(firstPending[0])}
         label={firstPending?.[1].label}
+        {...(blocked === undefined ? {} : { blocked })}
         count={askedNow.length}
         onSaveAll={() => finishAll('save')}
         onDiscardAll={() => finishAll('discard')}

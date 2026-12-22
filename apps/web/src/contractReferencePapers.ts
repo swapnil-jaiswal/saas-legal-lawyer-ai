@@ -43,6 +43,10 @@ export type PaperNotice =
   | { kind: 'same_file'; name: string; existing: string }
   | { kind: 'other_file'; name: string }
   | { kind: 'read_differently'; name: string; key: string }
+  // A file chosen while the switch was on, dropped because the switch flipped off (or back on) while it was read.
+  | { kind: 'switched_off'; name: string }
+  // A Replace whose paper was removed while the new file was read.
+  | { kind: 'paper_removed'; name: string }
 export interface UseReferencePapersArgs {
   /** Off: the hook reads nothing, calls nothing and returns an empty view. Turned off during a visit: a file still being
    *  read is dropped, and texts already read stay in memory in case it comes back on, until the draft or account changes. */

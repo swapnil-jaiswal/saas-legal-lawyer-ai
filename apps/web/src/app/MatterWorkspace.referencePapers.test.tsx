@@ -272,18 +272,34 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     expect(box()!.value).toBe('Half typed page.')
   })
 
-  // Switch off: the panel reports no unsaved words, so the question does not open for them. The draft's
-  // referencePapers field is never written and the words stay in memory in case the switch comes back on.
-  it('switch off: typed words do not open the unsaved question; the field stays untouched', async () => {
+  // Switch off: the panel keeps reporting the held words, so the question still opens before they are dropped; the
+  // save cannot be written, so the question offers only Keep editing and Discard and shows the switched-off reason.
+  it('switch off: typed words still open the unsaved question, which offers only Keep editing and Discard', async () => {
     const { flip, rows } = mountCase([unread], true); await pause()
     const before = JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)
     fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
     await flip(false)
     await tab('Draft')
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument()
+    expect(screen.getByText(/Reference papers are switched off/)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).not.toBe('true')
     expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
     expect((document.querySelector('#reference-papers textarea') as HTMLTextAreaElement).value).toBe('Half typed page.')
-    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
+    await press(btn('Keep editing'))
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull()
+    expect((document.querySelector('#reference-papers textarea') as HTMLTextAreaElement).value).toBe('Half typed page.')
+  })
+
+  // Switch off: the browser's close-tab warning still fires while the words are held.
+  it('switch off: the browser close-tab warning still fires for typed words', async () => {
+    const { flip } = mountCase([unread], true); await pause()
+    fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
+    await flip(false)
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
   })
 
   // Every other way the hidden panels can ask for a change while the switch is off: none writes the draft's field.
@@ -333,22 +349,34 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     expect(JSON.stringify(((rows.get('d1') as { body: Record<string, unknown> }).body).referencePapers)).toBe(before)
   })
 
-  it('switch off: a stage change goes without asking and leaves the stored words as they were', async () => {
+  it('switch off: a stage change asks first, and Discard changes leaves the stored words as they were', async () => {
     const { flip, rows } = mountCase([unread], true); await pause()
     fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
     await flip(false)
     await tab('Draft')
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).not.toBe('true')
+    await press(btn('Discard changes'))
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
     expect(storedPapers(rows)[0]?.decisions).toEqual([])
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
   })
 
-  it('switch off: Back to drafts goes without the unsaved-words question', async () => {
+  it('switch off: Back to drafts asks first, and Keep editing keeps the words', async () => {
     const { flip } = mountCase([unread], true); await pause()
     fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
     await flip(false)
     await press(btn('Back to drafts'))
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument()
+    expect(screen.getByText(/Reference papers are switched off/)).toBeInTheDocument()
+    await press(btn('Keep editing'))
+    expect(screen.getByRole('tab', { name: 'Draft' })).toBeInTheDocument()
+    expect((document.querySelector('#reference-papers textarea') as HTMLTextAreaElement).value).toBe('Half typed page.')
+    await press(btn('Back to drafts'))
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument()
+    await press(btn('Discard changes'))
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull()
   })
 
   // Removing a paper (confirmed) takes its unsaved page words with it. Words of another paper keep their question.

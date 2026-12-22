@@ -21,13 +21,13 @@ const setUp = (start: PaperEntry[], readPaperFile: ReadPaperFile = readByName, e
   let next = 100
   const newUuid = (): string => uuid(next++)
   const writes = vi.fn()
-  return { writes, ...renderHook(({ draftId }: { draftId: string }) => {
+  return { writes, ...renderHook(({ draftId, enabled: on }: { draftId: string; enabled: boolean }) => {
     const [entries, setEntries] = useState(start)
     const onEntries = useCallback((change: (entries: PaperEntry[]) => PaperEntry[]) => { writes(); setEntries(change) }, [])
     const [stored, setStored] = useState<{ entries: PaperEntry[]; raw: unknown[] }>({ entries: start, raw: start.map(rawOf) })
     if (stored.entries !== entries) setStored({ entries, raw: entries.map(rawOf) })
-    return useReferencePapers({ enabled, draftId, stored: stored.raw, onEntries, limits, readPaperFile, now, newUuid })
-  }, { initialProps: { draftId: 'one' }, wrapper: strict ? StrictMode : undefined }) }
+    return useReferencePapers({ enabled: on, draftId, stored: stored.raw, onEntries, limits, readPaperFile, now, newUuid })
+  }, { initialProps: { draftId: 'one', enabled }, wrapper: strict ? StrictMode : undefined }) }
 }
 const rawOf = (one: PaperEntry): unknown => (one.kind === 'paper' ? one.paper : one.raw)
 const names = (entries: readonly PaperEntry[]): (string | null)[] => entries.map((one) => (one.kind === 'paper' ? one.paper.name : one.name))
@@ -73,7 +73,7 @@ describe('useReferencePapers', () => {
     let adding: Promise<void> = Promise.resolve()
     await act(async () => { adding = result.current.add([file('a.pdf')]); await Promise.resolve() })
     expect(result.current.reading).toEqual(['a.pdf'])
-    rerender({ draftId: 'two' })
+    rerender({ draftId: 'two', enabled: true })
     await vi.waitFor(() => expect(result.current.reading).toEqual([]))
     await act(async () => { finish(outcome('a', uuid(5), 'a.pdf')); await adding })
     expect(writes).not.toHaveBeenCalled()
@@ -179,6 +179,67 @@ describe('useReferencePapers', () => {
     expect(writes).toHaveBeenCalledTimes(1)
   })
 
+  // M2 repair (fable): a file being read when only the switch flips is not dropped without a word: every chosen
+  // file not added is named in a notice, which stays until the switch is back on.
+  it('names every chosen file dropped when the switch flips off during the read, and keeps the notices', async () => {
+    const { reader, ready, send } = held()
+    const { result, rerender, writes } = setUp([], reader)
+    let adding: Promise<void> = Promise.resolve()
+    act(() => { adding = result.current.add([file('a.pdf'), file('b.pdf'), file('c.pdf')]) })
+    await ready('a.pdf')
+    rerender({ draftId: 'one', enabled: false })
+    expect(result.current.reading).toEqual([])
+    await act(async () => { send('a.pdf'); await adding })
+    expect(writes).not.toHaveBeenCalled()
+    rerender({ draftId: 'one', enabled: true })
+    expect(result.current.notices).toEqual([
+      { kind: 'switched_off', name: 'a.pdf' },
+      { kind: 'switched_off', name: 'b.pdf' },
+      { kind: 'switched_off', name: 'c.pdf' },
+    ])
+  })
+
+  it('names a replacement or a choice again dropped when the switch flips off during the read', async () => {
+    const { reader, ready, send } = held()
+    const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
+    const { result, rerender, writes } = setUp([entry(a)], reader)
+    let replacing: Promise<void> = Promise.resolve()
+    act(() => { replacing = result.current.replace(a.id, file('b.pdf')) })
+    await ready('b.pdf')
+    rerender({ draftId: 'one', enabled: false })
+    await act(async () => { send('b.pdf'); await replacing })
+    rerender({ draftId: 'one', enabled: true })
+    expect(result.current.notices).toEqual([{ kind: 'switched_off', name: 'b.pdf' }])
+    rerender({ draftId: 'one', enabled: false })
+    rerender({ draftId: 'one', enabled: true })
+    let choosing: Promise<void> = Promise.resolve()
+    act(() => { choosing = result.current.chooseAgain(a.id, file('a.pdf')) })
+    await ready('a.pdf')
+    rerender({ draftId: 'one', enabled: false })
+    await act(async () => { send('a.pdf'); await choosing })
+    rerender({ draftId: 'one', enabled: true })
+    expect(result.current.notices).toEqual([
+      { kind: 'switched_off', name: 'b.pdf' },
+      { kind: 'switched_off', name: 'a.pdf' },
+    ])
+    expect(writes).not.toHaveBeenCalled()
+  })
+
+  // L4: a Replace whose paper was removed while the file was read says so instead of ending silently.
+  it('names a replacement whose paper was removed meanwhile', async () => {
+    const { reader, ready, send } = held()
+    const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
+    const { result, writes } = setUp([entry(a)], reader)
+    let replacing: Promise<void> = Promise.resolve()
+    act(() => { replacing = result.current.replace(a.id, file('b.pdf')) })
+    await ready('b.pdf')
+    act(() => result.current.remove(a.id))
+    await act(async () => { send('b.pdf'); await replacing })
+    expect(result.current.notices).toEqual([{ kind: 'paper_removed', name: 'b.pdf' }])
+    expect(result.current.entries).toEqual([])
+    expect(writes).toHaveBeenCalledTimes(1)
+  })
+
   it('an entry removed while its replacement is read is left alone, and the reading leaves the list', async () => {
     const { reader, ready, send } = held()
     const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
@@ -190,7 +251,8 @@ describe('useReferencePapers', () => {
     await act(async () => { send('b.pdf'); await replacing })
     expect(result.current.entries).toEqual([])
     expect(result.current.reading).toEqual([])
-    expect(result.current.notices).toEqual([])
+    // L4 repair: the removed paper is named instead of the chosen file being dropped in silence.
+    expect(result.current.notices).toEqual([{ kind: 'paper_removed', name: 'b.pdf' }])
     expect(writes).toHaveBeenCalledTimes(1)
   })
 })

@@ -113,4 +113,14 @@ export const referencePapersWords: UiCatalogue = {
     en: 'Reference papers are switched off. Turn them back on to save these words.',
     hi: 'संदर्भ काग़ज़ात बंद हैं। ये शब्द सहेजने के लिए इन्हें फिर से चालू करें।',
   },
+  // translator: check
+  'reference_papers.switched_off_not_added': {
+    en: '{name} was not added. Reference papers were switched off while it was being read. Choose it again.',
+    hi: '{name} नहीं जोड़ी गई। इसे पढ़े जाते समय संदर्भ काग़ज़ात बंद कर दिए गए थे। इसे फिर से चुनें।',
+  },
+  // translator: check
+  'reference_papers.paper_removed_not_added': {
+    en: '{name} was not added. The paper it was meant to replace was removed meanwhile.',
+    hi: '{name} नहीं जोड़ी गई। जिस काग़ज़ की जगह इसे लगाना था, वह इस बीच हटा दिया गया था।',
+  },
 }

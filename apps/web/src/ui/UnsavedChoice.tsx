@@ -21,31 +21,36 @@ export interface UnsavedChoiceProps {
   kind?: UnsavedChoiceKind;
   /** How many edits are pending in all; above one, the count and the all-at-once actions show. */
   count?: number;
+  /** Why Save is not offered now (the reference-papers switch is off). Shown in place of Save; Keep and Discard stay. */
+  blocked?: string;
   onSaveAll?(): void;
   onDiscardAll?(): void;
 }
 
-export function UnsavedChoice({ onSave, onKeep, onDiscard, label, kind, count = 1, onSaveAll, onDiscardAll }:
+export function UnsavedChoice({ onSave, onKeep, onDiscard, label, kind, count = 1, blocked, onSaveAll, onDiscardAll }:
   UnsavedChoiceProps) {
   const t = useT();
   const sentenceId = useId();
   const aboutId = useId();
+  const blockedId = useId();
   const keepRef = useRef<HTMLButtonElement | null>(null);
   const sentence = t('stagesix_unsaved.unfinished');
   const named = label !== undefined && label.trim() !== '';
   const about = named || kind !== undefined
     ? (named ? t('stagesix_unsaved.about_label', { label: label.trim() }) : t(`stagesix_unsaved.kind.${kind ?? 'edit'}`))
     : null;
+  const blockedWords = blocked !== undefined && blocked.trim() !== '' ? blocked.trim() : null;
   const several = count > 1;
   const countWords = several ? t('stagesix_unsaved.count', { count: String(count) }) : null;
-  const spoken = [sentence, about, countWords].filter((part) => part !== null).join(' ');
+  const spoken = [sentence, about, blockedWords, countWords].filter((part) => part !== null).join(' ');
   // On first show: read the sentence aloud and put focus on Keep editing, the answer that loses nothing.
   useEffect(() => {
     announce(spoken);
     keepRef.current?.focus();
   }, [spoken]);
   return (
-    <div role="group" aria-labelledby={sentenceId} aria-describedby={about === null ? undefined : aboutId}
+    <div role="group" aria-labelledby={sentenceId}
+      aria-describedby={[about === null ? null : aboutId, blockedWords === null ? null : blockedId].filter((id) => id !== null).join(' ') || undefined}
       className="callout callout--warn unsaved-choice">
       <p id={sentenceId} className="unsaved-choice__text">{sentence}</p>
       {about === null ? null : (
@@ -54,15 +59,20 @@ export function UnsavedChoice({ onSave, onKeep, onDiscard, label, kind, count = 
         </p>
       )}
       <div className="unsaved-choice__buttons">
-        <button type="button" onClick={onSave}>{t('stagesix_unsaved.save')}</button>
+        {blockedWords === null ? (
+          <button type="button" onClick={onSave}>{t('stagesix_unsaved.save')}</button>
+        ) : null}
         <button type="button" ref={keepRef} onClick={onKeep}>{t('stagesix_unsaved.keep')}</button>
         <button type="button" className="unsaved-choice__discard" onClick={onDiscard}>
           {t('stagesix_unsaved.discard')}
         </button>
       </div>
+      {blockedWords === null ? null : (
+        <p id={blockedId} className="unsaved-choice__about">{blockedWords}</p>
+      )}
       {several && (onSaveAll !== undefined || onDiscardAll !== undefined) ? (
         <div className="unsaved-choice__buttons unsaved-choice__all">
-          {onSaveAll === undefined ? null : (
+          {onSaveAll === undefined || blockedWords !== null ? null : (
             <button type="button" onClick={onSaveAll}>{t('stagesix_unsaved.save_all', { count: String(count) })}</button>
           )}
           {onDiscardAll === undefined ? null : (
