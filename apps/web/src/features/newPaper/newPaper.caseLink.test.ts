@@ -1,16 +1,32 @@
-// F1 join: a paper made by "New paper from this case" records where it came from in its meta: caseId is the
-// source's own caseId when it has one and its id otherwise, sourceDraftId is the source's meta.id. caseOf reads that
-// link back. These tests need L1's fields and are expected to fail until they land. Invented data only.
-import { describe, expect, it } from 'vitest';
-import type { DraftMeta, DraftRecord } from '@arzi/core/types';
-import { emptyMatter } from '@arzi/core/matterOps';
+// F1 join: a paper made by "New paper from this case" records where it came from in its BODY under caseLink:
+// { root, sourceDraftId }. root is the source's body.caseLink.root when the source has one and the source's meta.id
+// otherwise; sourceDraftId is the source's meta.id. Only the new draft carries the key and the source is never
+// written. caseOf(record) reads body.caseLink.root, else meta.id. Invented data only.
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceId, DraftMeta, DraftRecord } from '@arzi/core/types';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { emptyMatter, parseMatterBody } from '@arzi/core/matterOps';
+import { mergeDrafts } from '@arzi/core/drafts';
+import { decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { buildPaperFromCase } from '@arzi/core/newPaper';
 import type { CarryChoice, PaperForm } from '../../contractNewPaper';
+import type { DraftStore, DriveApi, RemoteDraftFile } from '../../contract';
 import { startPaper } from '../../app/startPaper';
-import { DEVICE, fakeStore } from '../../app/appFakes';
+import { restoreBackup } from '../../app/restoreBackup';
+import { bodyOf, readMatter } from '../../app/matterBody';
+import { useMatterAutosave } from '../../app/useMatterAutosave';
+import { DEVICE, NOW, fakeStore } from '../../app/appFakes';
+import { syncDrafts } from '../../sync/sync';
 
 const AT = '2031-03-01T10:00:00.000Z';
+// Passwords are assembled at runtime (fixture rule).
+const PASSWORD = 'correct ' + 'horse 1';
 const SOURCE_ID = 'case-src-1';
 const NEW_ID = 'paper-new-1';
+const DEVICE_B = 'device-test-2' as DeviceId;
+const ROOT = 'case-root-1';
+const LINK = { root: ROOT, sourceDraftId: 'draft-a' };
 
 const SOURCE_BODY = {
   ...emptyMatter(),
@@ -41,60 +57,226 @@ const sourceRecord = (meta?: Partial<DraftMeta>): DraftRecord => ({
   body: structuredClone(SOURCE_BODY) as Record<string, unknown>,
 });
 
-/** Runs startPaper with a create that keeps whatever meta fields startPaper hands it beside the base meta. */
-const makeNewPaper = async (source: DraftRecord): Promise<DraftRecord> => {
+const linkedSourceRecord = (): DraftRecord => ({
+  schemaVersion: 1,
+  meta: baseMeta(SOURCE_ID, 'Invented source case'),
+  body: { ...structuredClone(SOURCE_BODY), caseLink: { root: ROOT, sourceDraftId: ROOT } } as unknown as Record<string, unknown>,
+});
+
+/** Runs startPaper against a store holding `source` and returns the new draft as it was stored. */
+const makeNewPaper = async (
+  source: DraftRecord,
+  newId = NEW_ID,
+): Promise<{ made: DraftRecord; rows: Map<string, DraftRecord> }> => {
   const { store, rows } = fakeStore([source]);
   const result = await startPaper(FORM, CHOICE, {
     flush: async () => true,
     read: async () => store.get(source.meta.id),
-    // Extra arguments are read so a create that receives the link fields writes them into the new draft's meta.
-    create: async (form, startBody, ...rest: unknown[]) => {
-      const passed: Record<string, unknown> = {};
-      for (const one of rest) {
-        if (typeof one === 'object' && one !== null && !Array.isArray(one)) Object.assign(passed, one);
-      }
-      const meta = { ...baseMeta(NEW_ID, form.title), ...passed } as DraftMeta;
-      await store.put({ schemaVersion: 1, meta, body: startBody as unknown as Record<string, unknown> });
-      return NEW_ID;
+    create: async (form, startBody) => {
+      await store.put({
+        schemaVersion: 1,
+        meta: baseMeta(newId, form.title),
+        body: startBody as unknown as Record<string, unknown>,
+      });
+      return newId;
     },
   });
-  expect(result).toEqual({ ok: true, id: NEW_ID });
-  const made = rows.get(NEW_ID);
+  expect(result).toEqual({ ok: true, id: newId });
+  const made = rows.get(newId);
   if (made === undefined) throw new Error('the new paper was not stored');
-  return made;
-};
-
-const linkOf = (record: DraftRecord): { caseId?: string; sourceDraftId?: string } => {
-  const m = record.meta as unknown as Record<string, unknown>;
-  return { caseId: m.caseId as string | undefined, sourceDraftId: m.sourceDraftId as string | undefined };
+  return { made, rows };
 };
 
 // Loaded by a dynamic import so typecheck and lint pass before packages/core/src/newPaperCase exists.
 const caseOfModule = '../../../../../packages/core/src/newPaperCase';
-const loadCaseOf = async (): Promise<(m: { id: string; caseId?: string }) => string> => {
-  const mod = await import(/* @vite-ignore */ caseOfModule) as { caseOf: (m: { id: string; caseId?: string }) => string };
+type CaseOfInput = { meta: { id: string }; body: Record<string, unknown> };
+const loadCaseOf = async (): Promise<(record: CaseOfInput) => string> => {
+  const mod = await import(/* @vite-ignore */ caseOfModule) as { caseOf: (record: CaseOfInput) => string };
   return mod.caseOf;
 };
 
-describe('case link fields (until L1 lands)', () => {
-  // until L1 adds meta.caseId and meta.sourceDraftId (F1 join)
-  it.fails('records sourceDraftId and the source id as caseId when the source has no caseId', async () => {
-    const made = await makeNewPaper(sourceRecord());
-    expect(linkOf(made)).toEqual({ caseId: SOURCE_ID, sourceDraftId: SOURCE_ID });
+const backupPayload = async (store: DraftStore): Promise<DraftRecord[]> => {
+  const payload = { schemaVersion: 1 as const, exportedAt: NOW, drafts: await store.all() };
+  const file = await encryptBackup(payload, PASSWORD, { iterations: 1000 });
+  const opened = await decryptBackup(file, PASSWORD);
+  return opened.drafts;
+};
+
+const restoreInto = async (drafts: DraftRecord[], store: DraftStore) =>
+  restoreBackup(drafts, {
+    store, merge: mergeDrafts, now: () => NOW, newId: () => 'copy-1', isCurrent: () => true, deviceId: DEVICE,
   });
 
-  // until L1 adds meta.caseId and meta.sourceDraftId (F1 join)
-  it.fails('passes on the source caseId when the source itself has one', async () => {
-    const source = sourceRecord({ caseId: 'c-9' } as Partial<DraftMeta>);
-    const made = await makeNewPaper(source);
-    expect(linkOf(made)).toEqual({ caseId: 'c-9', sourceDraftId: SOURCE_ID });
+const remoteOf = (r: DraftRecord, fileId: string): RemoteDraftFile => ({
+  fileId, draftId: r.meta.id, revision: r.meta.revision, updatedAt: r.meta.updatedAt,
+});
+
+// Files never change: upload creates a new one with its own id, remove deletes one, as in sync.test.ts.
+const fakeDrive = (initial: { file: RemoteDraftFile; record: DraftRecord }[]) => {
+  const files = initial;
+  let nextFile = 0;
+  const drive = {
+    listRemote: vi.fn(async () => files.map((x) => x.file)),
+    download: vi.fn(async (fileId: string): Promise<DraftRecord | null> => {
+      const hit = files.find((x) => x.file.fileId === fileId);
+      if (!hit) throw new Error('no such file');
+      return hit.record;
+    }),
+    upload: vi.fn(async (r: DraftRecord) => {
+      nextFile += 1;
+      const file = remoteOf(r, `f-up-${nextFile}`);
+      files.push({ file, record: r });
+      return file;
+    }),
+    remove: vi.fn(async (fileId: string) => {
+      const index = files.findIndex((x) => x.file.fileId === fileId);
+      if (index >= 0) files.splice(index, 1);
+    }),
+    accountEmail: vi.fn(async () => 'advocate@example.com'),
+  } satisfies DriveApi;
+  return { drive, files };
+};
+
+afterEach(cleanup);
+
+describe('caseLink in the draft body', () => {
+  // until L1 adds body.caseLink (F1 join)
+  it.fails('a new paper made from a first paper gets caseLink root and sourceDraftId from the source meta id', async () => {
+    const { made } = await makeNewPaper(sourceRecord());
+    expect(made.body.caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: SOURCE_ID });
   });
 
-  // until L1 adds meta.caseId and meta.sourceDraftId (F1 join)
-  it.fails('caseOf returns caseId when present and id otherwise', async () => {
+  // until L1 adds body.caseLink (F1 join)
+  it.fails('a chain A -> B -> C keeps the first root and names the direct source', async () => {
+    const { made: b } = await makeNewPaper(sourceRecord(), 'paper-b');
+    expect(b.body.caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: SOURCE_ID });
+    const { made: c } = await makeNewPaper(b, 'paper-c');
+    expect(c.body.caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: 'paper-b' });
+  });
+
+  it('the first paper and the source after startPaper have no caseLink key and the source is byte-identical', async () => {
+    const source = sourceRecord();
+    expect('caseLink' in source.body).toBe(false);
+    const before = JSON.stringify(source);
+    const { made, rows } = await makeNewPaper(source);
+    expect(made.meta.id).toBe(NEW_ID);
+    expect('caseLink' in source.body).toBe(false);
+    expect(JSON.stringify(source)).toBe(before);
+    expect(JSON.stringify(rows.get(SOURCE_ID))).toBe(before);
+  });
+
+  // until L1 adds body.caseLink (F1 join)
+  it.fails('caseOf returns body.caseLink.root when present and meta.id otherwise', async () => {
     const caseOf = await loadCaseOf();
-    expect(caseOf({ id: 'd-1', caseId: 'c-9' })).toBe('c-9');
-    expect(caseOf({ id: 'd-1' })).toBe('d-1');
-    expect(caseOf({ id: 'd-2', caseId: undefined })).toBe('d-2');
+    const linked: DraftRecord = {
+      schemaVersion: 1,
+      meta: baseMeta('d-1', 'Invented linked paper'),
+      body: { ...emptyMatter(), caseLink: { root: 'c-9', sourceDraftId: 'd-0' } } as unknown as Record<string, unknown>,
+    };
+    expect(caseOf(linked)).toBe('c-9');
+    const plain = sourceRecord();
+    expect(caseOf(plain)).toBe(SOURCE_ID);
+    const absent = { ...plain, body: structuredClone(SOURCE_BODY) as Record<string, unknown> };
+    expect(caseOf(absent)).toBe(SOURCE_ID);
+  });
+
+  // until L1 adds body.caseLink (F1 join)
+  it.fails('buildPaperFromCase keeps caseLink when given a body that has one', () => {
+    const body = { ...structuredClone(SOURCE_BODY), caseLink: { ...LINK } } as unknown as MatterBodyV1;
+    const made = buildPaperFromCase({ source: body, picks: CHOICE.picks, roles: CHOICE.roles });
+    expect((made as unknown as Record<string, unknown>).caseLink).toEqual(LINK);
+  });
+
+  it('parseMatterBody keeps caseLink on a body that has one', () => {
+    const body = { ...structuredClone(SOURCE_BODY), caseLink: { ...LINK } } as unknown as Record<string, unknown>;
+    const parsed = parseMatterBody(body);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error('the body did not parse');
+    expect((parsed.matter as unknown as Record<string, unknown>).caseLink).toEqual(LINK);
+  });
+
+  // until L1 adds body.caseLink (F1 join)
+  it.fails('the new paper keeps its caseLink through backup, restore, two-device sync and an older build save', async () => {
+    const expected = { root: ROOT, sourceDraftId: SOURCE_ID };
+    const { made } = await makeNewPaper(linkedSourceRecord());
+    expect(made.body.caseLink).toEqual(expected);
+
+    // Backup export, import and restore.
+    const { store } = fakeStore([made]);
+    const exported = await backupPayload(store);
+    const opened = exported.find((r) => r.meta.id === NEW_ID);
+    if (opened === undefined) throw new Error('the draft was not in the backup');
+    expect(opened.body.caseLink).toEqual(expected);
+    expect(opened.body).toEqual(made.body);
+
+    const restored = fakeStore([]);
+    const outcome = await restoreInto(exported, restored.store);
+    expect(outcome).toMatchObject({ imported: 1, failed: 0 });
+    const back = restored.rows.get(NEW_ID);
+    if (back === undefined) throw new Error('the draft was not restored');
+    expect(back.body.caseLink).toEqual(expected);
+    expect(back.body).toEqual(made.body);
+
+    // Device A pushes and device B pulls.
+    const { store: storeA } = fakeStore([made]);
+    const { drive, files } = fakeDrive([]);
+    const push = await syncDrafts(storeA, drive, mergeDrafts, () => NOW, () => 'copy-2');
+    expect(push.uploaded).toBe(1);
+    expect(push.downloaded).toBe(0);
+    const deviceB = fakeStore([]);
+    const pull = await syncDrafts(deviceB.store, drive, mergeDrafts, () => NOW, () => 'copy-3');
+    expect(pull.uploaded).toBe(0);
+    expect(pull.downloaded).toBe(1);
+    const pulled = deviceB.rows.get(NEW_ID);
+    if (pulled === undefined) throw new Error('the draft was not pulled to the second device');
+    expect(pulled.body.caseLink).toEqual(expected);
+
+    // An older build on B opens the draft, edits bareFacts and saves.
+    const openedB = await deviceB.store.get(NEW_ID);
+    if (openedB === null) throw new Error('the draft did not open on B');
+    const read = readMatter(openedB.body);
+    expect(read.ok).toBe(true);
+    if (!read.ok) throw new Error('the draft body did not parse on B');
+    expect((bodyOf(read.matter) as unknown as Record<string, unknown>).caseLink).toEqual(expected);
+
+    const editedFacts = 'Edited on B: the shop of Zorvan Quillfeather stands beside the invented market.';
+    const options = {
+      store: deviceB.store,
+      deviceId: DEVICE_B,
+      draftId: NEW_ID,
+      initial: openedB,
+      now: () => NOW,
+      newId: () => 'copy-b',
+    };
+    const hook = renderHook(() => useMatterAutosave(options));
+    expect(hook.result.current.unreadable).toBe(false);
+    act(() => {
+      hook.result.current.editWith((current) => ({ ...current, bareFacts: editedFacts }));
+    });
+    await act(async () => {
+      expect(await hook.result.current.flush()).toBe(true);
+    });
+    hook.unmount();
+
+    const savedB = deviceB.rows.get(NEW_ID);
+    if (savedB === undefined) throw new Error('the draft is gone on B after saving');
+    expect(savedB.body.caseLink).toEqual(expected);
+    expect(savedB.body.bareFacts).toBe(editedFacts);
+
+    // B syncs its save back and A pulls it.
+    const backUp = await syncDrafts(deviceB.store, drive, mergeDrafts, () => NOW, () => 'copy-4', { deviceId: DEVICE_B });
+    expect(backUp.uploaded).toBe(1);
+    const pullToA = await syncDrafts(storeA, drive, mergeDrafts, () => NOW, () => 'copy-5', { deviceId: DEVICE });
+    expect(pullToA.downloaded).toBe(1);
+
+    for (const [label, one] of [['A', storeA], ['B', deviceB.store]] as const) {
+      const row = await one.get(NEW_ID);
+      if (row === null) throw new Error(`the draft is missing on ${label}`);
+      expect(row.body.caseLink, label).toEqual(expected);
+      expect(row.body.bareFacts, label).toBe(editedFacts);
+    }
+    const uploaded = files.find((x) => x.file.draftId === NEW_ID)?.record;
+    if (uploaded === undefined) throw new Error('the draft was not uploaded');
+    expect(uploaded.body.caseLink).toEqual(expected);
   });
 });
