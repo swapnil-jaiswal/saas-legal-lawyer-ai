@@ -64,8 +64,8 @@ describe('readPeriodHist on a damaged history record', () => {
 
   it('paper totals above drafts are returned unchanged: the repair runs only when it is safe', () => {
     // readRecord checks every paper tally field is a non-negative safe integer. The repair guard runs only when
-    // it is safe: papers fall short of record.drafts, the sums are safe, record.drafts equals the draft ids count
-    // and settledMicroUsd is not above the paper tallies. A record whose papers exceed drafts fails that guard
+    // it is safe: papers fall short of record.drafts, the sums are safe, record.drafts equals the distinct draft
+    // id count and settledMicroUsd equals the paper tallies. A record whose papers exceed drafts fails that guard
     // and is returned unchanged as stored, so the reader echoes the stored figures and never invents or
     // recomputes counts from the papers.
     const record = rec(1, {

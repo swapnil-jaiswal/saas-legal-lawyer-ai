@@ -899,6 +899,26 @@ describe('1.16.0 overflow upgrade in readRecord', () => {
     expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
   })
 
+  // Decision: settledMicroUsd equals the sum of papers[].microUsd in every record periodOnSettle writes (it adds
+  // the actual to both in the same step), so money below the paper tallies is a damaged record, not an overflow.
+  it('a record whose settled money is below the paper tallies is left unchanged, not unreadable', () => {
+    const old = overflowRecord({
+      drafts: 2, draftIds: [M(1), M(2)], settledMicroUsd: 1,
+      papers: { petition: { calls: 1, microUsd: 2, drafts: 1 } },
+    })
+    expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
+  })
+
+  // Decision: reserveIn's overflow branch and periodOnSettle only push an id absent from draftIds, so a repeated id
+  // is not a 1.16.0 overflow record; leave it exactly as stored rather than inventing an 'other' tally.
+  it('a duplicate-id record is left unchanged, not unreadable', () => {
+    const old = overflowRecord({
+      drafts: 2, draftIds: [M(1), M(1)], settledMicroUsd: 1,
+      papers: { petition: { calls: 1, microUsd: 1, drafts: 1 } },
+    })
+    expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
+  })
+
   it('adds other while the paper-key limit allows it, and leaves the record unrepaired when it does not', () => {
     const tallies = (count: number): Record<string, { calls: number; microUsd: number; drafts: number }> => {
       const out: Record<string, { calls: number; microUsd: number; drafts: number }> = {}
