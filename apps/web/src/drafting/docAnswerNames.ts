@@ -328,11 +328,38 @@ const isForumPhraseWords = (words: readonly string[]): boolean => {
 // "the late January rains", "Late Monday": a month or a day after "late" is no name.
 const CALENDAR_WORDS: ReadonlySet<string> = new Set(`january february march april may june july august september october
   november december monday tuesday wednesday thursday friday saturday sunday`.trim().split(/\s+/u));
+// Words that are verbs or ordinary prose after a lower-case judicial title, never a name before the forum.
+const LOWER_NAME_STOP: ReadonlySet<string> = new Set(`heard met signed said stated submitted filed appeared passed
+  made gave took went came held saw told asked sent served noted found considered allowed dismissed rejected directed
+  ordered observed recorded decided fixed posted listed put read sat had has have been being adjourned reserved
+  dismissed transferred returned remanded`.trim().split(/\s+/u));
+const LOWER_TITLE_NAME = /(?<![\p{L}\p{M}])(?:judge|justice)\.?[\s,]+((?:[a-z][a-z'-]*)(?:[\s,]+[a-z][a-z'-]*){0,5})/gu;
+// A lower-case judicial title and lower-case name before a forum phrase ("judge orvek family court"): the name is
+// hidden and the forum stays in clear.
+const lowerTitleNames = (text: string): string[] => {
+  const found: string[] = [];
+  const nameWord = (word: string): boolean => word.length >= 2 && !CALENDAR_WORDS.has(word)
+    && !LEGAL_WORDS.has(word) && !PAPER_WORDS.has(word) && !STATUTE_FORUM_WORDS.has(word)
+    && !ORGANISATION_WORDS.has(word) && !FORUM_DESIGNATION_WORDS.has(word) && !FORUM_HEAD_WORDS.has(word)
+    && !isCommonWord(word) && !LOWER_NAME_STOP.has(word);
+  for (const match of text.matchAll(LOWER_TITLE_NAME)) {
+    const tokens = (match[1] ?? '').split(/[\s,]+/u).filter((token) => token !== '');
+    if (tokens.length < 2) continue;
+    for (let start = 1; start < tokens.length; start += 1) {
+      if (!tokens.slice(0, start).every(nameWord)) continue;
+      const rest = tokens.slice(start);
+      if (rest.some((_token, index) => isForumPhraseWords(rest.slice(0, index + 1)))) {
+        found.push(tokens.slice(0, start).join(' '));
+        break;
+      }
+    }
+  }
+  return found;
+};
 const titleSingleNames = (text: string): string[] => {
   const found: string[] = [];
   const notPersonWord = (key: string): boolean => CALENDAR_WORDS.has(key)
-    || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
-    || (ORGANISATION_WORDS.has(key) && !ALSO_NAMES.has(key));
+    || LEGAL_WORDS.has(key) || PAPER_WORDS.has(key);
   for (const match of text.matchAll(SINGLE_AFTER_TITLE)) {
     let word = match[2] ?? '';
     const rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
@@ -383,15 +410,19 @@ const titleSingleNames = (text: string): string[] => {
     // Trimming a recognised forum suffix ("Family Court" in "Justice Will West Family Court") only shortens the
     // masked span: the words before the suffix are always a name candidate and stay hidden, even when they are
     // listed words ("Will West"). A whole forum phrase after the title was already cleared above.
-    if (suffixStart <= 0 && !aliasWord && !allNew) continue;
+    // A name after a title that has no trailing forum stays a name even when a word of it is a listed body word
+    // ("Justice Will West heard it", "Judge Senior Orvek heard it", "Dr Daniel Board signed it").
+    const mixedKnownName = parts.length > 1
+      && partsKeys.some((partKey, index) => !knownRunWordAt(partsKeys, index));
+    if (suffixStart <= 0 && !aliasWord && !allNew && !mixedKnownName) continue;
     found.push(word);
-    // Each word of a multi-word name is hidden on its own too, so a later standalone mention ("Kelvar" after
-    // "Judge Kelvar Sales Tribunal") is hidden as well. A forum designation or forum head word ("Sales" in "Sales
-    // Tax Tribunal") is not a name word and is not registered alone, so real forum phrases stay readable.
+    // Each word of a multi-word name is hidden on its own too, so a later standalone mention ("Kelvar", "Sales"
+    // or "Board" after "Judge Kelvar Sales Tribunal" / "Dr Daniel Board") is hidden as well. A place word is not
+    // registered alone: a later "Judge Family Court Agra" keeps its place name readable.
     if (parts.length > 1) {
       for (let index = 0; index < parts.length; index += 1) {
         const partKey = partsKeys[index] ?? '';
-        if (partKey === '' || FORUM_DESIGNATION_WORDS.has(partKey) || FORUM_HEAD_WORDS.has(partKey)) continue;
+        if (partKey === '' || PUBLIC_PLACES.has(partKey)) continue;
         found.push(parts[index] ?? '');
       }
     }
@@ -561,8 +592,10 @@ const extendedTrailingBlock = (text: string, run: string, runTokens: readonly st
 // same phrase, on the same line, written with a capital letter, and only when every word of the run is known.
 const personNameRuns = (text: string): string[] => {
   const tokens = tokensOf(text);
+  const titleRuns = titleSingleNames(text);
+  const titleKeys = new Set(titleRuns.map(normalWord));
   const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
-    ...hindiBeforeOffice(text), ...titleSingleNames(text), ...forumThenNames(text, tokens),
+    ...hindiBeforeOffice(text), ...titleRuns, ...lowerTitleNames(text), ...forumThenNames(text, tokens),
     ...roleThenNames(text, tokens)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -622,6 +655,9 @@ const personNameRuns = (text: string): string[] => {
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
     const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
     if (run === '') continue;
+    // A word found as part of a name after a title stays a name even when it is also a forum or body word
+    // ("Sales" after "Judge Kelvar Sales Tribunal", "Board" after "Dr Daniel Board").
+    if (titleKeys.has(normalWord(run))) { outcomes.push(run); continue; }
     // Title or role evidence wins over any alias, except when the words after a judicial title are a known forum
     // phrase: then the forum stays readable (and a name before the forum, as in "Justice Puri High Court", is still
     // hidden). Dr/Mr/Smt and private roles (widow of, son of) never get the forum exception.
