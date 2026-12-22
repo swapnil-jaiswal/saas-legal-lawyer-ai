@@ -79,17 +79,95 @@ describe('createDriveApi request limit', () => {
     await expect(drive.listRemote()).resolves.toEqual([]);
   });
 
-  it('turns a token check that never answers into a failed account check', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => undefined));
+  it('fails a token wait that never answers after the limit, leaves nothing behind, and the next sync works', async () => {
+    const controller = new AbortController();
+    const added = vi.spyOn(controller.signal, 'addEventListener');
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    let tokenCalls = 0;
+    const drive = createDriveApi({
+      getAccessToken: () => {
+        tokenCalls += 1;
+        return tokenCalls === 1 ? new Promise<string>(() => undefined) : Promise.resolve('drive-tok');
+      },
+      expectedEmail: EXPECTED,
+      fetchImpl: fetchWith(() => json({ files: [fileResource('f1')] })),
+      requestTimeoutMs: LIMIT,
+      signal: controller.signal,
+    });
+
+    const first = drive.listRemote();
+    const failed = expect(first).rejects.toThrow(`Drive request timed out after ${LIMIT} ms`);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await failed;
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(removed).toHaveBeenCalledTimes(added.mock.calls.length);
+    for (const [type, listener] of added.mock.calls) expect(removed).toHaveBeenCalledWith(type, listener);
+
+    await expect(drive.listRemote()).resolves.toEqual([
+      { fileId: 'f1', draftId: 'd1', revision: 3, updatedAt: '2026-12-02T10:00:00.000Z' },
+    ]);
+  });
+
+  it('stops a token wait with AbortError when the session signal aborts, not as a timeout', async () => {
+    const controller = new AbortController();
+    const drive = createDriveApi({
+      getAccessToken: () => new Promise<string>(() => undefined),
+      expectedEmail: EXPECTED,
+      fetchImpl: fetchWith(() => json({ files: [] })),
+      requestTimeoutMs: LIMIT,
+      signal: controller.signal,
+    });
+
+    const pending = drive.listRemote().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    const error = await pending;
+
+    expect(error).toMatchObject({ name: 'AbortError' });
+    expect((error as Error).message).not.toMatch(/timed out/);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not limit the interactive accountEmail token wait', async () => {
+    let resolveToken: ((token: string) => void) | undefined;
+    const drive = createDriveApi({
+      getAccessToken: () => new Promise<string>((resolve) => { resolveToken = resolve; }),
+      expectedEmail: EXPECTED,
+      fetchImpl: fetchWith(() => json({ files: [] })),
+      requestTimeoutMs: LIMIT,
+    });
+
+    let settled = false;
+    const pending = drive.accountEmail();
+    void pending.then(() => { settled = true; }, () => { settled = true; });
+    await vi.advanceTimersByTimeAsync(LIMIT * 2);
+    expect(settled).toBe(false);
+
+    resolveToken?.('drive-tok');
+    await expect(pending).resolves.toBe(EXPECTED);
+  });
+
+  it('keeps the Drive connection when the account check times out', async () => {
+    let aboutCalls = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isAbout(urlOf(input))) {
+        aboutCalls += 1;
+        return aboutCalls === 1 ? new Promise<Response>(() => undefined) : json({ user: { emailAddress: EXPECTED } });
+      }
+      return json({ files: [fileResource('f1')] });
+    });
     const drive = withLimit(fetchImpl);
 
     const failed = drive.listRemote().catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(LIMIT);
     const error = await failed;
 
-    expect(error).toBeInstanceOf(DriveAccountError);
-    expect((error as DriveAccountError).reason).toBe('check_failed');
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(error).not.toBeInstanceOf(DriveAccountError);
+    expect((error as Error).message).toBe(`Drive request timed out after ${LIMIT} ms`);
+    await expect(drive.listRemote()).resolves.toEqual([
+      { fileId: 'f1', draftId: 'd1', revision: 3, updatedAt: '2026-12-02T10:00:00.000Z' },
+    ]);
   });
 
   it('stops a request in flight when the session signal aborts, as a stop and not as a timeout', async () => {

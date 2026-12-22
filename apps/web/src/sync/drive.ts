@@ -99,12 +99,24 @@ export const createDriveApi: CreateDriveApi = (d) => {
   let checkedToken: string | null = null;
   const runningChecks = new Map<string, Promise<void>>();
 
+  // Its own class so the account check can tell the request limit's expiry from any other failure.
+  class DriveTimeoutError extends Error {
+    constructor() {
+      super(`Drive request timed out after ${requestTimeoutMs} ms`);
+      this.name = 'DriveTimeoutError';
+    }
+  }
+
+  const abortError = (): Error => {
+    const error = new Error('Drive request stopped: the sync session ended');
+    error.name = 'AbortError';
+    return error;
+  };
+
   // The session that owns this client has ended (sign-out or another account): nothing more is sent.
   const checkStopped = (): void => {
     if (signal?.aborted !== true) return;
-    const error = new Error('Drive request stopped: the sync session ended');
-    error.name = 'AbortError';
-    throw error;
+    throw abortError();
   };
 
   // Runs one request, its response and its body read under the limit. The session's signal still aborts the request
@@ -117,8 +129,9 @@ export const createDriveApi: CreateDriveApi = (d) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
+        // Settle as a timeout before aborting, so aborted work does not win the race with an AbortError.
+        reject(new DriveTimeoutError());
         controller.abort();
-        reject(new Error(`Drive request timed out after ${requestTimeoutMs} ms`));
       }, requestTimeoutMs);
     });
     try {
@@ -149,7 +162,9 @@ export const createDriveApi: CreateDriveApi = (d) => {
     let email: string;
     try {
       email = await readAccountEmail(token);
-    } catch {
+    } catch (error) {
+      // A timeout is an ordinary failed sync, not a wrong account: the connection stays and the next sync tries again.
+      if (error instanceof DriveTimeoutError) throw error;
       // No answer, a non-2xx answer and an answer without an email all mean "not checked".
       throw new DriveAccountError('check_failed');
     }
@@ -172,6 +187,30 @@ export const createDriveApi: CreateDriveApi = (d) => {
     }
   };
 
+  // The token wait runs under the same limit and session signal as the request, so a hung silent refresh fails the
+  // sync at the limit instead of freezing it; the next sync asks again. The token source takes no signal, so the
+  // wait is raced against the request signal here. accountEmail() is left unlimited: connect() calls it from the
+  // advocate's click, where the first sign-in may open the consent window.
+  const tokenWithin = (requestSignal: AbortSignal): Promise<string> => {
+    if (requestSignal.aborted) return Promise.reject(abortError());
+    const pending = d.getAccessToken();
+    return new Promise<string>((resolve, reject) => {
+      const onAbort = (): void => reject(abortError());
+      requestSignal.addEventListener('abort', onAbort, { once: true });
+      const settle = (): void => requestSignal.removeEventListener('abort', onAbort);
+      pending.then(
+        (token) => {
+          settle();
+          resolve(token);
+        },
+        (error: unknown) => {
+          settle();
+          reject(error);
+        },
+      );
+    });
+  };
+
   /**
    * One request: after every wait for the token and for the account check, and right before it is sent, the
    * session's signal is checked, and the signal goes with the request so a sign-out stops it in flight.
@@ -183,7 +222,7 @@ export const createDriveApi: CreateDriveApi = (d) => {
     handle: (response: Response) => Promise<T>,
   ): Promise<T> => {
     checkStopped();
-    const token = await d.getAccessToken();
+    const token = await within((requestSignal) => tokenWithin(requestSignal));
     checkStopped();
     await ensureAccount(token);
     checkStopped();
