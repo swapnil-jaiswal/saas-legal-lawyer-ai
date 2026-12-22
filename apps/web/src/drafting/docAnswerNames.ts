@@ -273,6 +273,7 @@ const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Pro
 // A private role ("its proprietor", "the partner") stands before a single surname as a title does ("its proprietor
 // Dravell, Board"): the role word alone is not a title, so it is named here and never read as a judicial title.
 const PRIVATE_ROLE_WORD = '(?:its[ \\t]+|the[ \\t]+)?(?:proprietor|partner|director|secretary|karta|guardian|manager)';
+const PRIVATE_ROLE_ONLY = new RegExp(`^${PRIVATE_ROLE_WORD}$`, 'u');
 const SINGLE_AFTER_TITLE = new RegExp(
   `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|${PRIVATE_ROLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,4})`, 'gu');
 // Only a judicial title (Judge, Justice, Principal Judge, Chief Justice...) lets a following forum phrase stay in
@@ -385,6 +386,9 @@ const titleSingleNames = (text: string): string[] => {
     let word = match[2] ?? '';
     const rest = (match[3] ?? '').trim().split(/\s+/u).filter((part) => part !== '');
     const title = match[1] ?? '';
+    // Round 5 ruling: a role word takes no abbreviation stop. "a manager. Her services" ends a sentence after the
+    // role; the capitalised word after the stop is no name it governs.
+    if (PRIVATE_ROLE_ONLY.test(title) && text[(match.index ?? 0) + title.length] === '.') continue;
     const judicial = isJudicialTitle(title);
     // A known forum phrase right after a judicial title ("Judge Family Court Agra", "Judge Motor Accident Claims
     // Tribunal") is the court, not a person's name. Dr/Mr/Smt and a private role never get the forum exception.
@@ -600,6 +604,11 @@ const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] =>
     // A comma or colon ends the forum phrase: the name after it is read as its own phrase. A word of the forum
     // never reaches across the punctuation (joined stops at it above).
     if (!/^[ \t]*[,:]?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
+    // Round 5 ruling: after a forum written with capitals, a lower-case Latin word is ordinary prose ("The Kerala
+    // State Electricity Board disconnected supply"), as on main. A forum typed all in small letters ("high court
+    // dravin qorrel") gives no such contrast, and the words after it are still read as a name.
+    const forumHasCapital = tokens.slice(start, forumEnd).some((token) => /\p{Lu}/u.test(token.text));
+    if (forumHasCapital && /^[a-z]/u.test(first.text)) continue;
     const span = nameSpanFrom(text, tokens, forumEnd, 4, true);
     if (span.length === 0) continue;
     names.push(text.slice(span[0]!.start, span[span.length - 1]!.end));
@@ -1030,8 +1039,8 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     const key = entry.original.trim().toLowerCase();
     if (key !== '' && !existingByLower.has(key)) existingByLower.set(key, entry);
   }
-  // Round 4 ruling: a casing of a name already in the map keeps that entry's token in the sent text (main's
-  // output), while the entry of the registered spelling moves to a fresh token so unmask restores both exactly.
+  // A casing of a name already in the map other than the registered spelling (collected here) gets its own fresh
+  // token below, so unmask restores both spellings exactly.
   const collision: { spelling: string; same: MaskEntry }[] = [];
   const add: string[] = [];
   const remember = (text: string): void => {
@@ -1091,31 +1100,21 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     }
     return entry;
   });
+  // Round 5 ruling: the registered spelling and its aliases keep the register's token; every other casing of the name
+  // found in the text (an ALL-CAPS "WILL" beside the party Will) takes a fresh token of its own, so unmask restores
+  // each spelling exactly and never turns an alias into the capitals spelling.
   const front: MaskEntry[] = [];
   const freshToken = new Map<string, string>();
-  const reassigned = new Map<string, string>();
   for (const item of collision) {
-    const baseKey = `${item.same.token}\u0000${item.same.original}`;
-    const oldToken = item.same.token;
-    // The first spelling in this casing takes the registered entry's token; the register entry takes a new one.
-    if (!reassigned.has(baseKey)) {
+    let token = freshToken.get(item.spelling);
+    if (token === undefined) {
       next += 1;
-      reassigned.set(baseKey, `[[PARTY_${String(next)}]]`);
-      front.push({ original: item.spelling, token: oldToken, hidden: true });
-    } else {
-      let token = freshToken.get(item.spelling);
-      if (token === undefined) {
-        next += 1;
-        token = `[[PARTY_${String(next)}]]`;
-        freshToken.set(item.spelling, token);
-      }
+      token = `[[PARTY_${String(next)}]]`;
+      freshToken.set(item.spelling, token);
       front.push({ original: item.spelling, token, hidden: true });
     }
   }
-  const entries = map.entries.map((entry) => {
-    const replaced = reassigned.get(`${entry.token}\u0000${entry.original}`);
-    return replaced === undefined ? entry : { ...entry, token: replaced };
-  });
+  const entries = map.entries;
   const forumWords = { heads: [...FORUM_HEAD_WORDS], designations: [...FORUM_DESIGNATION_WORDS] };
   return { entries: [...front, ...entries, ...extra], forumWords, ...(keep.length === 0 ? {} : { keepIds: keep }) };
 };

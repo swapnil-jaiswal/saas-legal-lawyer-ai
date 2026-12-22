@@ -1960,7 +1960,6 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
 const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|pages?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|file|files|pin|pincode|pins?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
 const CASE_LEGAL_CUE = /\b(?:cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
-const REAL_CASE_WORD = /(?:^|[^\p{L}\p{M}])(?:(?:case|cases|suit|suits|petition|petitions|appeal|appeals|writ|application|applications|complaint|complaints|diary)\.?|(?:o\s*\.\s*s|c\s*\.\s*a|c\s*\.\s*r\s*\.\s*l|c\s*\.\s*m\s*\.\s*a|f\s*\.\s*a\s*\.\s*f\s*\.\s*o|w\s*\.\s*p)\.?)\s*(?:(?:nos?|no)\.?\s*)?(?:\([^)]{0,12}\)\s*)?[[(]?\s*$/iu;
 const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|payable|drawn|cheque|check)\b\.?\s*(?:of\s+|for\s+|is\s+)?)$/iu;
 // A cue after the number: "paid 123456789 rupees", a paise sum ("123456789.00"), a time ("12 03 2026 9 am") or a
 // case number with a year ("123456789/2026").
@@ -1993,7 +1992,9 @@ const legalNumberAt = (text: string, at: number, match: string, after: string = 
   if (PRIVATE_NUMBER_CUE.test(before)) return false;
   const personalShape = isPersonalNumberShape(match);
   if (personalShape) {
-    if (CASE_LEGAL_CUE.test(before) || REAL_CASE_WORD.test(before)) return true;
+    // Round 5 ruling: only main's own case words keep a phone- or Aadhaar-shaped run readable; a newer reference word
+    // (writ, application, O.S., C.A., Crl.) does not.
+    if (CASE_LEGAL_CUE.test(before)) return true;
     if (PHONE_CUE.test(before)) return false;
     if (AMOUNT_CUE.test(before)) return true;
     if (citationNumberAt(before)) return true;
