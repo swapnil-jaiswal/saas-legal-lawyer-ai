@@ -10,6 +10,7 @@ import type { Annexure } from '@arzi/core/matter'
 import type { FilingSettings, JoinInput, SourceFacts } from '@arzi/core/pdfJoinFormat'
 import type { UiCatalogue } from '@arzi/core/signaturesNext'
 import { englishLeft } from '../../i18n/testing'
+import { UiLangProvider } from '../../i18n/language'
 import type { PdfJoinPanelProps } from '../../contractS3B'
 import type { T } from '../../contractNext'
 import { PdfJoinPanel } from './PdfJoinPanel'
@@ -70,7 +71,10 @@ function setup(options: {
     join,
     device: options.device ?? 'laptop',
   }
-  const view = render(<PdfJoinPanel {...props} />)
+  // The row's time is written in the interface language the provider holds, as everywhere else in the app.
+  const view = render(options.lang === 'hi'
+    ? <UiLangProvider value="hi"><PdfJoinPanel {...props} /></UiLangProvider>
+    : <PdfJoinPanel {...props} />)
   return { ...view, props, onChange, read, join, save }
 }
 
@@ -197,7 +201,9 @@ describe('PdfJoinPanel, the number boxes', () => {
 })
 
 describe('PdfJoinPanel, a join that fails', () => {
-  it('says so in plain words, saves nothing and keeps the file name off the screen', async () => {
+  // Decision: each held file is named on its row with the time it last changed, so the advocate can see which
+  // version was joined. The failure itself still saves nothing and says only the plain line.
+  it('says so in plain words, saves nothing and keeps the held files named on their rows', async () => {
     const { save, join } = setup({ joinFails: true })
     await openPanel()
     await userEvent.upload(screen.getByLabelText(mainBox), file('client-name.pdf'))
@@ -207,7 +213,8 @@ describe('PdfJoinPanel, a join that fails', () => {
     expect(await screen.findByText('The file could not be made. Add the files again and try once more.')).toBeTruthy()
     expect(join).toHaveBeenCalledTimes(1)
     expect(save).not.toHaveBeenCalled()
-    expect(document.body.textContent).not.toContain('client-name')
+    expect(document.body.textContent).toContain('client-name.pdf')
+    expect(document.body.textContent).toContain('client-name-a1.pdf')
     cleanup()
   })
 })
@@ -223,9 +230,11 @@ describe('PdfJoinPanel, in Hindi', () => {
     await waitFor(() => expect(makeIt.disabled).toBe(false))
     fireEvent.click(makeIt)
     await waitFor(() => expect(screen.getByText(pdfJoinWords['pdf_join.saved']!.hi.replace('{count}', '1'))).toBeTruthy())
-    // The draft title, the labels and the descriptions are the advocate's own data; nothing else may be English.
+    // The draft title, the labels, the descriptions and the held file names are the advocate's own data; nothing
+    // else may be English.
     expect(englishLeft(container, ['Petition, Zorvan', 'Annexure a1', 'Annexure a2',
-      'Notice to Zorvan Quillfeather a1', 'Notice to Zorvan Quillfeather a2'])).toEqual([])
+      'Notice to Zorvan Quillfeather a1', 'Notice to Zorvan Quillfeather a2',
+      'matter.pdf', 'a1.pdf', 'a2.pdf'])).toEqual([])
     cleanup()
   })
 })

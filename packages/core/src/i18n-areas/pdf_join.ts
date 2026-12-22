@@ -28,6 +28,12 @@ export const pdfJoinWords: UiCatalogue = {
     hi: '{refused} फ़ाइल स्वीकार नहीं हुई क्योंकि वह पीडीएफ, जेपीईजी या पीएनजी नहीं है। {kept} ही अब भी उपयोग में है। इसी फ़ाइल के साथ आगे बढ़ने के लिए यही फ़ाइल रखने का बटन दबाएँ, या दूसरी फ़ाइल चुनें।',
   },
   'pdf_join.keep_old': { en: 'Keep this file', hi: 'यही फ़ाइल रखें' },
+  // The file held for a part: its name and when it last changed, both as the browser gives them. The Hindi waits
+  // for a check by a native speaker.
+  'pdf_join.held_file': {
+    en: 'File held: {name}, last changed {time}',
+    hi: 'रखी गई फ़ाइल: {name}, अंतिम बदलाव {time}',
+  },
   'pdf_join.device_refused': {
     en: 'The chosen files would be more than {mb} MB in all, so this device cannot hold them in memory. That file was not read.',
     hi: 'चुनी गई फ़ाइलें मिलकर {mb} एमबी से अधिक हो जातीं, इसलिए यह डिवाइस उन्हें स्मृति में नहीं रख सकता। वह फ़ाइल पढ़ी नहीं गई।',

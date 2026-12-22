@@ -2,7 +2,8 @@
 // existing browser test moves. Every word comes through the `t` prop (catalogue area pdf_join, one file per language,
 // owner: this piece); a label, a description and a page are the advocate's own data and are never translated.
 // The decisions it follows are written in @arzi/core/pdfJoinFormat.ts. The files stay in this component's memory: a
-// chosen file is read once, the name is kept only for the read and the join, and nothing is stored, uploaded or logged.
+// chosen file is read once, its name and last change are shown on its row only, and nothing is stored, uploaded or
+// logged.
 //
 // The work is split where the contract puts it: the order, the page each part starts on and the settings are the pure
 // @arzi/core functions, the checks are @arzi/core/pdfJoinChecks, and reading and joining are props with a real default,
@@ -18,8 +19,10 @@ import { applicationOfPlanRow, defaultFilingSettings, moveFilingPart, parseFilin
 import { impugnedAnnexuresOf, orderedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import { checkFiling, finishedOverLimit, impugnedElsewhereOf, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
+import { useUiLang } from '../../i18n/language';
 import { readSource } from '../../export/pdfRead';
 import { joinPdfs } from '../../export/pdfJoin';
+import { heldFileTimeText } from './heldFileTime';
 import { Icon } from '../../ui/Icon';
 import { FileButton } from '../../ui/FileButton';
 import {
@@ -290,6 +293,10 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   const bytesOf = useRef<Record<string, Uint8Array>>({});
   const sizesOf = useRef<Record<string, number>>({});
   const namesOf = useRef<Record<string, string>>({});
+  // The name and the browser's lastModified of the file held in each place, only to show on the screen: nothing
+  // here is stored or sent.
+  const [heldFiles, setHeldFiles] = useState<Readonly<Record<string, { name: string; lastModified: number }>>>({});
+  const uiLang = useUiLang();
   // Reads still running after a newer choice replaced them, and the reads of the current choice, by place.
   const activeOf = useRef<Record<string, ActiveRead>>({});
   const drainingOf = useRef<Map<number, { key: string; size: number; settled: Promise<void> }>>(new Map());
@@ -661,6 +668,11 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       delete sizesOf.current[key];
       delete namesOf.current[key];
     }
+    setHeldFiles((held) => {
+      const next = { ...held };
+      for (const key of Object.keys(next)) if (dead(key)) delete next[key];
+      return next;
+    });
     setChosen((held) => {
       const next = { ...held };
       for (const key of heldFacts) delete next[key];
@@ -712,6 +724,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       delete bytesOf.current[key];
       delete sizesOf.current[key];
       delete namesOf.current[key];
+      setHeldFiles((held) => {
+        if (held[key] === undefined) return held;
+        const next = { ...held };
+        delete next[key];
+        return next;
+      });
       setWaiting((held) => {
         if (held[key] === undefined) return held;
         const next = { ...held };
@@ -774,6 +792,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     activeOf.current[key] = active;
     sizesOf.current = { ...sizesOf.current, [key]: picked.size };
     namesOf.current[key] = picked.name;
+    setHeldFiles((held) => ({ ...held, [key]: { name: picked.name, lastModified: picked.lastModified } }));
     setDeviceRefused(false);
     setRejected(false);
     setError(false);
@@ -820,6 +839,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
           delete sizesOf.current[key];
           delete namesOf.current[key];
           delete bytesOf.current[key];
+          setHeldFiles((held) => {
+            if (held[key] === undefined) return held;
+            const next = { ...held };
+            delete next[key];
+            return next;
+          });
           setChosen((held) => {
             const next = { ...held };
             delete next[key];
@@ -857,6 +882,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
       delete bytesOf.current[key];
       delete sizesOf.current[key];
       delete namesOf.current[key];
+      setHeldFiles((held) => {
+        if (held[key] === undefined) return held;
+        const next = { ...held };
+        delete next[key];
+        return next;
+      });
       setChosen((held) => {
         const next = { ...held };
         delete next[key];
@@ -1024,6 +1055,14 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
             void choose(key, picked);
           }}
         />
+        {heldFiles[key] === undefined ? null : (
+          <p style={lineStyle}>
+            {t('pdf_join.held_file', {
+              name: heldFiles[key].name,
+              time: heldFileTimeText(heldFiles[key].lastModified, uiLang) ?? '',
+            })}
+          </p>
+        )}
         {refusal === undefined ? null : (
           <div role="alert">
             <p style={lineStyle}>
