@@ -191,9 +191,9 @@ describe('AdminApp Refresh races', () => {
     expect(screen.getByText('$3.00 of $20.00 this month')).toBeInTheDocument();
   });
 
-  // Review B1: a newer failed reload must not count as applied, so an older good Refresh still lands and clears
-  // the failure notice.
-  it('a newer failed reload does not discard an older good Refresh answer', async () => {
+  // Review B1 / scan5-31: a newer failed reload must not count as applied, so an older good Refresh still lands;
+  // but the failure notice stays, because the applied answer is older than the newest failed read.
+  it('a newer failed reload does not discard an older good Refresh answer, and its notice stays', async () => {
     const { client, overview } = makeClient();
     const refresh = deferred<AdminCall<AdminOverviewResponse>>();
     overview
@@ -213,13 +213,84 @@ describe('AdminApp Refresh races', () => {
     expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
     expect(screen.getByText('$3.00 of $20.00 this month')).toBeInTheDocument();
 
-    // The older Refresh then answers $4.00: nothing newer was applied, so it is applied and the notice clears.
+    // The older Refresh then answers $4.00: nothing newer was applied, so it is applied; the notice stays because
+    // that answer is older than the failed read.
     await act(async () => {
       refresh.resolve({ ok: true as const, value: overviewWith(4_000_000) });
       await refresh.promise;
     });
     expect(await screen.findByText('$4.00 of $20.00 this month')).toBeInTheDocument();
-    expect(screen.queryByText('Could not reach the relay. Try again.')).toBeNull();
+    expect(screen.getByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+  });
+
+  // Bug 31 (scan5-31): Refresh in flight; Pause drafting succeeds; its reload fails and shows the notice; the old
+  // Refresh answers afterwards. The stale answer must not hide the notice (nor offer Pause drafting as if the
+  // change had not happened).
+  it('an older Refresh answered after a newer failed reload keeps the failure notice', async () => {
+    const { client, overview, pause } = makeClient();
+    const refresh = deferred<AdminCall<AdminOverviewResponse>>();
+    overview
+      .mockReturnValueOnce(ok(OVERVIEW))
+      .mockReturnValueOnce(refresh.promise)
+      .mockReturnValueOnce(Promise.resolve({ ok: false as const, kind: 'network' as const }));
+    pause.mockReturnValueOnce(ok({ result: 'applied', before: false, after: true }));
+    render(<AdminApp client={client} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater()} />);
+    expect(await screen.findByText('$3.00 of $20.00 this month')).toBeInTheDocument();
+
+    clickRefresh();
+    await waitFor(() => expect(overview).toHaveBeenCalledTimes(2));
+    await confirmPauseDrafting();
+    await waitFor(() => expect(pause).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+
+    // The Refresh sent before the pause answers with stale numbers: it must not clear the failure notice.
+    await act(async () => {
+      refresh.resolve({ ok: true as const, value: overviewWith(5_000_000) });
+      await refresh.promise;
+    });
+    expect(screen.getByText('$5.00 of $20.00 this month')).toBeInTheDocument();
+    expect(screen.getByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+  });
+
+  // Bug 31 (scan5-31): an older failed answer arriving while a newer read is still in flight must not clear the
+  // loading state or show its error; the newer read alone decides both.
+  it('an older failed answer ignored while a newer read is in flight', async () => {
+    const { client, overview } = makeClient();
+    const refresh = deferred<AdminCall<AdminOverviewResponse>>();
+    const reload = deferred<AdminCall<AdminOverviewResponse>>();
+    overview
+      .mockReturnValueOnce(ok(OVERVIEW))
+      .mockReturnValueOnce(refresh.promise)
+      .mockReturnValueOnce(reload.promise);
+    render(
+      <AdminApp client={client} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater()}
+        renderAdvocates={({ reload: reloadAdvocates }) => (
+          <button type="button" onClick={reloadAdvocates}>reload others</button>
+        )} />,
+    );
+    expect(await screen.findByText('$3.00 of $20.00 this month')).toBeInTheDocument();
+
+    clickRefresh();
+    await waitFor(() => expect(overview).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button', { name: 'reload others' }));
+    await waitFor(() => expect(overview).toHaveBeenCalledTimes(3));
+
+    // The older Refresh fails while the newer reload is in flight: no notice and still loading.
+    await act(async () => {
+      refresh.resolve({ ok: false as const, kind: 'network' as const });
+      await refresh.promise;
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+
+    // The newer reload answers: its good answer lands with no notice and loading ends.
+    await act(async () => {
+      reload.resolve({ ok: true as const, value: overviewWith(4_000_000) });
+      await reload.promise;
+    });
+    expect(await screen.findByText('$4.00 of $20.00 this month')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
   });
 
   // Review B2: a Retry sent while a Refresh is on its way re-stamps its kept id, so the Refresh's answer does not

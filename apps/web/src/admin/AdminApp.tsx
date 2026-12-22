@@ -190,9 +190,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
 
   // Each overview read has a sequence number; an answer older than the newest applied one is ignored, so two
   // Refreshes answered out of order always leave the newer answer on screen. A failed answer does not count as
-  // applied: an older good answer may still arrive if nothing newer was applied.
+  // applied: an older good answer may still arrive if nothing newer was applied. The newest failed seq is kept so
+  // an older good answer (sent before a change whose reload failed) never hides that failure notice.
   const loadSeq = useRef(0);
   const loadAppliedSeq = useRef(0);
+  const loadFailedSeq = useRef(0);
   const overviewRef = useRef<AdminOverviewResponse | null>(null);
   // The newest Refresh whose duty to clear older kept ids is still owed. A later-sent read that succeeds settles it
   // even if the Refresh itself was overtaken and ignored.
@@ -227,10 +229,17 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         setReloadSeq((n) => n + 1);
       }
       setOverview(answer.value);
-      setLoadError(null);
+      // Decision (scan5-31 review): an answer older than the newest failed read must not clear that read's failure
+      // notice. A Refresh sent before a change can answer after the change's own reload failed; the error stays so
+      // the stale figures are not shown as if the change had never happened.
+      if (seq > loadFailedSeq.current) setLoadError(null);
       setLoading(false);
       return answer.value;
     }
+    // Decision (scan5-31 review): an older failed answer must not set loading false or show its error while a newer
+    // read is still in flight; the newer read alone decides both.
+    if (seq < loadSeq.current) return overviewRef.current;
+    loadFailedSeq.current = Math.max(loadFailedSeq.current, seq);
     setLoading(false);
     setLoadError(answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
       : 'Could not reach the relay. Try again.');
