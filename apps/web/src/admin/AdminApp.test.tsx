@@ -44,7 +44,7 @@ describe('AdminApp', () => {
   it('loads the overview and shows the bar, meters and pause switches', async () => {
     render(<AdminApp client={client()} now={() => NOW} onSignOut={vi.fn()} />);
     expect(await screen.findByText('Arzi Admin')).toBeInTheDocument();
-    expect(screen.getByText(/refreshed 3:45 pm/)).toBeInTheDocument();
+    expect(screen.getByText('refreshed 19 Dec 2026, 3:45 pm IST')).toBeInTheDocument();
     expect(screen.getByText('$3.00 of $20.00 this month')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /pause drafting/i })).toBeInTheDocument();
   });
@@ -178,7 +178,9 @@ describe('AdminApp', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /^refresh$/i })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: /pause drafting/i }));
     await userEvent.click(screen.getByRole('button', { name: /yes, pause drafting/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(PENDING_CHANGE_TEXT);
+    // Decision (item 51): a failed Refresh keeps its own failure notice above the old overview, so the pause
+    // message is found by its text beside that notice.
+    expect(await screen.findByText(PENDING_CHANGE_TEXT)).toBeInTheDocument();
     expect(pause).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));

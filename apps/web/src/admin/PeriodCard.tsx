@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { toIndiaTime } from '@arzi/core/indiaTime';
 import { useT } from '../i18n/language';
 import './PeriodCard.css';
+import { useT } from '../i18n/language';
 
 export type PeriodEnded = 'dollars' | 'drafts' | 'days';
 
@@ -34,6 +35,8 @@ export interface PeriodCardProps {
   autoRenew: boolean;
   busy: boolean;
   error: string | null;
+  /** True while the figures this card was built from failed to refresh: Renew is off and the reason is shown. */
+  stale?: boolean;
   /** null = plain Renew: the relay applies the stored own values, settings and defaults without an explicit plan.
    *  Returns false when the parent answered at once without sending anything (it did not go busy). */
   onRenew(plan: PeriodPlan | null, keep: boolean): boolean | void;
@@ -110,7 +113,7 @@ const endedReason = (ended: PeriodEnded, days: number): string => {
 };
 
 export const PeriodCard: FC<PeriodCardProps> = ({
-  email, period, plan, busy, error, onRenew,
+  email, period, plan, busy, error, stale = false, onRenew,
 }) => {
   const t = useT();
   const baseId = useId();
@@ -146,7 +149,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dollarsRef = useRef<HTMLInputElement>(null);
 
-  const locked = busy || sending;
+  const locked = busy || sending || stale;
 
   // The parent owns the call: once its busy flag is clear (or it reports an answer), the card may send again.
   useEffect(() => {
@@ -184,7 +187,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   }, [changesOpen]);
 
   const send = (next: PeriodPlan | null, keepValues: boolean): void => {
-    if (busy || sendingRef.current) return;
+    if (busy || sendingRef.current || stale) return;
     sendingRef.current = true;
     hadSent.current = true;
     setSending(true);
@@ -278,6 +281,9 @@ export const PeriodCard: FC<PeriodCardProps> = ({
         </>
       )}
 
+      {stale ? (
+        <p className="admin-failure__text" role="status">{t('admin.stale_figures.reason')}</p>
+      ) : null}
       <div className="period-card__actions">
         <button
           ref={renewRef}

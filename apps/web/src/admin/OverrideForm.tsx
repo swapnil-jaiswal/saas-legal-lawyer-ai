@@ -7,6 +7,7 @@ import type { AdminCall } from '../contractAdmin';
 import type { OverrideFormProps } from '../contractAdminLater';
 import { newIdempotencyId } from './adminAct';
 import { focusIsFree } from './focusIsFree';
+import { useT } from '../i18n/language';
 
 interface FieldSpec {
   name: OverrideField;
@@ -74,8 +75,9 @@ const failureText = (
 };
 
 export const OverrideForm: FC<OverrideFormProps> = ({
-  email, current, base, onSave, onSaved, newId = newIdempotencyId,
+  email, current, base, onSave, onSaved, newId = newIdempotencyId, stale = false,
 }) => {
+  const t = useT();
   const [values, setValues] = useState<Record<OverrideField, string>>(() => valuesFrom(current));
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -97,23 +99,40 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   const focusSaveRef = useRef(false);
   const currentRef = useRef(current);
   currentRef.current = current;
+  // Fields the admin has typed into for this advocate: a fresh read fills only the others, so typed text is kept.
+  const editedRef = useRef<Set<OverrideField>>(new Set());
+  const emailRef = useRef(email);
 
-  // Another advocate, or a stored override that changed after a save, starts from the stored values again. The
-  // key is a plain string, so a parent making a new object with the same values never resets the form.
+  // Another advocate, or a stored override that changed after a save, starts from the stored values again. For the
+  // same advocate what the admin typed is kept, and the fresh stored value shows next to it. The key is a plain
+  // string, so a parent making a new object with the same values never resets the form.
   const syncKey = `${email}\n${JSON.stringify(current)}\n${JSON.stringify(base)}`;
   // The first values come from useState. A reset on mount runs late and could undo what was typed in the meantime.
   const syncedKey = useRef(syncKey);
   useEffect(() => {
     if (syncedKey.current === syncKey) return;
     syncedKey.current = syncKey;
-    setValues(valuesFrom(currentRef.current));
+    if (emailRef.current === email) {
+      const fresh = valuesFrom(currentRef.current);
+      setValues((prev) => {
+        const next = { ...prev };
+        for (const field of FIELDS) {
+          if (!editedRef.current.has(field.name)) next[field.name] = fresh[field.name];
+        }
+        return next;
+      });
+    } else {
+      emailRef.current = email;
+      editedRef.current.clear();
+      setValues(valuesFrom(currentRef.current));
+    }
     setConfirm(null);
     setFailure(null);
     setFieldError(null);
     setResult(null);
     pendingRef.current = null;
     hadConfirmRef.current = false;
-  }, [syncKey]);
+  }, [syncKey, email]);
 
   // Focus follows the confirm box: into Confirm when it opens, and back to the button that opened it (Save or
   // Clear all, else the next enabled button) once it closes and the busy save has settled, as CapsForm does.
@@ -194,6 +213,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const openSave = (): void => {
+    if (stale) return;
     openerRef.current = 'save';
     setFailure(null);
     setResult(null);
@@ -213,6 +233,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const openClear = (): void => {
+    if (stale) return;
     openerRef.current = 'clear';
     setFailure(null);
     setResult(null);
@@ -226,7 +247,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const send = async (override: LimitOverride, clear = false): Promise<void> => {
-    if (busyRef.current) return;
+    if (busyRef.current || stale) return;
     busyRef.current = true;
     setBusy(true);
     setFailure(null);
@@ -261,6 +282,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         openerRef.current = 'save';
         focusSaveRef.current = true;
       }
+      editedRef.current.clear();
       setValues(valuesFrom(answer.value.after));
       setResult(answer.value.result === 'repeat' ? 'Already saved.' : 'Saved.');
       onSaved();
@@ -278,33 +300,42 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   return (
     <div className="admin-override" ref={formRef}>
       <div className="admin-override__fields">
-        {visible.map((field) => (
-          <div key={field.name} className="admin-override__field">
-            <label htmlFor={fieldId(field.name)}>{field.label}</label>
-            <input
-              id={fieldId(field.name)}
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder={base[field.name] !== undefined ? String(base[field.name]) : ''}
-              value={values[field.name]}
-              onChange={(event) => {
-                const next = event.target.value;
-                hadConfirmRef.current = false;
-                setValues((prev) => ({ ...prev, [field.name]: next }));
-                setConfirm(null);
-                setFailure(null);
-                setResult(null);
-                setFieldError(null);
-              }}
-            />
-          </div>
-        ))}
+        {visible.map((field) => {
+          const parsedNow = parseField(values[field.name]);
+          const storedNow = current[field.name] ?? base[field.name];
+          const typedNow = parsedNow === undefined ? base[field.name] : parsedNow;
+          const showNow = editedRef.current.has(field.name) && parsedNow !== null && typedNow !== storedNow;
+          return (
+            <div key={field.name} className="admin-override__field">
+              <label htmlFor={fieldId(field.name)}>{field.label}</label>
+              <input
+                id={fieldId(field.name)}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={base[field.name] !== undefined ? String(base[field.name]) : ''}
+                value={values[field.name]}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  hadConfirmRef.current = false;
+                  editedRef.current.add(field.name);
+                  setValues((prev) => ({ ...prev, [field.name]: next }));
+                  setConfirm(null);
+                  setFailure(null);
+                  setResult(null);
+                  setFieldError(null);
+                }}
+              />
+              {showNow ? <p className="admin-override__now">{`Now: ${showValue(storedNow)}.`}</p> : null}
+            </div>
+          );
+        })}
       </div>
       <div className="admin-drawer__actions">
-        <button ref={saveRef} type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
-        <button ref={clearRef} type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
+        <button ref={saveRef} type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy || stale}>Save</button>
+        <button ref={clearRef} type="button" className="admin-btn" onClick={openClear} disabled={busy || stale || !hasOverride}>Clear all</button>
       </div>
+      {stale ? <p className="admin-failure__text" role="status">{t('admin.stale_figures.reason')}</p> : null}
       {confirm !== null ? (
         <div className="admin-confirm" role="dialog" aria-modal="true" aria-label="Confirm override">
           <p className="admin-confirm__text">
@@ -332,7 +363,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               type="button"
               className="admin-btn admin-btn--primary"
               onClick={() => { void send(confirm.override, confirm.clear); }}
-              disabled={busy}
+              disabled={busy || stale}
             >
               Confirm
             </button>
@@ -348,7 +379,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               type="button"
               className="admin-btn"
               onClick={() => { returnFocusRef.current = true; void send(failure.request, failure.clear); }}
-              disabled={busy}
+              disabled={busy || stale}
             >
               Retry
             </button>
