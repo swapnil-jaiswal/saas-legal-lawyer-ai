@@ -164,7 +164,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const [importPassword, setImportPassword] = useState('');
   const [importError, setImportError] = useState<Words | null>(null);
   const [importNotice, setImportNotice] = useState<{
-    imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+    imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[];
   } | null>(null);
   const [importing, setImporting] = useState(false);
   // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
@@ -357,12 +357,18 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           </p>
         ) : null}
         {importNotice ? (
-          <p role="status" className="callout callout--ok">
+          <p role="status" className={importNotice.failed ? 'callout callout--warn' : 'callout callout--ok'}>
             {describeImport(importNotice, t)}
             {(() => {
               const note = defaultPaperNote(importNotice, t);
               return note === null ? null : ` ${note}`;
             })()}
+          </p>
+        ) : null}
+        {importNotice?.failed ? (
+          // Shown here as well as on the page, so it stays with the import result and a page notice cannot hide it.
+          <p role="alert" className="callout callout--danger">
+            {t('workspace.app.part_of_backup_lost')}
           </p>
         ) : null}
       </section>
