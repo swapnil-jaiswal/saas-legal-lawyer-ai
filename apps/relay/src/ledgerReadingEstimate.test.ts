@@ -72,4 +72,56 @@ describe('readingEstimateRooms', () => {
       { limit: 3_000_000, used: 0 },
     ])
   })
+
+  it('rule on gives no allowance room entry with no period either: the same as a removed period', () => {
+    expect(readingEstimateRooms(new Map(), ACC, limitsOf('on'), NOW)).toEqual([
+      { limit: 4_000_000, used: 0 },
+      { limit: 3_000_000, used: 0 },
+    ])
+  })
+
+  it('rule on, autoRenew on: an ended enforced window is renewed, so the room is the in-force plan full allowance', () => {
+    const autoPlan = new Map<string, unknown>([['advPlan:' + ACC, { v: 1, autoRenew: true }]])
+    const ended = new Map(autoPlan)
+    ended.set('period:' + ACC, period({
+      enforced: true, startMs: NOW - 40 * DAY_MS, settledMicroUsd: 10_000_000,
+    }))
+    expect(readingEstimateRooms(ended, ACC, limitsOf('on'), NOW)).toEqual([
+      { limit: 10_000_000, used: 0 },
+      { limit: 4_000_000, used: 0 },
+      { limit: 3_000_000, used: 0 },
+    ])
+    // A window still running with autoRenew on still counts its spend.
+    const running = new Map(autoPlan)
+    running.set('period:' + ACC, period({ enforced: true, settledMicroUsd: 1_000_000 }))
+    expect(readingEstimateRooms(running, ACC, limitsOf('on'), NOW)).toEqual([
+      { limit: 10_000_000, used: 1_000_000 },
+      { limit: 4_000_000, used: 0 },
+      { limit: 3_000_000, used: 0 },
+    ])
+  })
+
+  it('rule on, autoRenew off: an ended enforced window keeps its spend as the allowance room used', () => {
+    const ended = new Map<string, unknown>([
+      ['period:' + ACC, period({ enforced: true, startMs: NOW - 40 * DAY_MS, settledMicroUsd: 9_000_000 })],
+    ])
+    expect(readingEstimateRooms(ended, ACC, limitsOf('on'), NOW)).toEqual([
+      { limit: 10_000_000, used: 9_000_000 },
+      { limit: 4_000_000, used: 0 },
+      { limit: 3_000_000, used: 0 },
+    ])
+  })
+
+  it('rule off: nothing changes with no period, a removed period or an autoRenew-ended window', () => {
+    expect(readingEstimateRooms(new Map(), ACC, limitsOf('off'), NOW)).toBeNull()
+    const removed = new Map<string, unknown>([
+      ['period:' + ACC, period({ enforced: true, endedMs: NOW - DAY_MS, endedBy: 'removed' })],
+    ])
+    expect(readingEstimateRooms(removed, ACC, limitsOf('off'), NOW)).toBeNull()
+    const auto = new Map<string, unknown>([
+      ['advPlan:' + ACC, { v: 1, autoRenew: true }],
+      ['period:' + ACC, period({ enforced: true, startMs: NOW - 40 * DAY_MS })],
+    ])
+    expect(readingEstimateRooms(auto, ACC, limitsOf('off'), NOW)).toBeNull()
+  })
 })

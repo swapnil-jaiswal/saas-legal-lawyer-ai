@@ -263,13 +263,20 @@ export function readPeriod(values: ReadonlyMap<string, unknown>, account: Accoun
 
 /**
  * The record whose limits are in force now, or null when the stored record is not in force. Mirrors claimRuleOn's
- * conditions: under the rule on a record that is unenforced (a window counted under the rule off) or has ended
- * (removed, or closed) is not running, so the next draft claim closes it and starts a fresh period (and a document
- * call after a removal stays outside every period). Under the rule off nothing is enforced, so the record stands.
+ * three fresh-period cases under the rule on: (1) an unenforced window (counted under the rule off) is closed by
+ * the next claim and replaced by a fresh enforced period; (2) an ended record (endedMs set: removed, or closed)
+ * is not running, so the next draft claim moves it to history and starts n + 1 (and a document call after a
+ * removal stays outside every period); (3) an enforced window whose windowEnd gives a reason while the plan in
+ * force has autoRenew is renewed by the next claim into a fresh period with the in-force plan, so the record is
+ * not in force now (the view shows the fresh plan's full room, as the next claim would). An ended window with
+ * autoRenew off stays in force, so its stop is shown. Under the rule off nothing is enforced, so the record stands.
  */
-export function periodInForce(record: StoredPeriodRecord | null, rule: 'on' | 'off'): StoredPeriodRecord | null {
+export function periodInForce(record: StoredPeriodRecord | null, rule: 'on' | 'off', nowMs: number,
+  need: PeriodNeed, inForce: PeriodPlan): StoredPeriodRecord | null {
   if (record === null) return null
-  if (rule === 'on' && (record.endedMs !== null || !record.enforced)) return null
+  if (rule !== 'on') return record
+  if (record.endedMs !== null || !record.enforced) return null
+  if (inForce.autoRenew && windowEnd(record, need, nowMs) !== null) return null
   return record
 }
 

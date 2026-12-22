@@ -18,7 +18,7 @@ import type { AccountId } from './signatures'
 import { advPlanKey, readAdvPlan } from './ledgerAdvPlan'
 import { readThrottle, throttleKey, type Throttle } from './ledgerCaps'
 import { moreReqKey, askForMore } from './ledgerMoreReq'
-import { capsOf, periodInForce, periodKey, periodViewOf, readPeriod, type StoredPeriodRecord } from './ledgerPeriod'
+import { capsOf, periodInForce, periodKey, periodViewOf, readPeriod, type PeriodNeed, type StoredPeriodRecord } from './ledgerPeriod'
 
 /** At most this many requests a day (India day) for one advocate. */
 export const MORE_REQ_DAY_MAX = 5
@@ -136,9 +136,16 @@ function allowanceViewOf(values: ReadonlyMap<string, unknown>, account: AccountI
   } catch (error) {
     if (rule === 'on') throw error
   }
-  // An old record not in force (unenforced, or ended by removal) is ignored for every limit figure below: the
-  // next claim closes it and starts a fresh period, as claimRuleOn does.
-  const inForcePeriod = periodInForce(period, rule)
+  // The read has no matter: for the stops capCheck runs with a 1-micro call and a draft id no matter ever has
+  // ('' is never a UUID), so every kind of limit can stop it. For the in-force mirror the need has matterId null:
+  // the read has no matter, so a draft-count end does not hide the stored period (claimRuleOn only renews a
+  // draft-count end on a new matter's draft claim; a dollar or days end is the same for every claim).
+  const checkNeed: PeriodNeed = { matterId: '', paper: 'other', max: 1 }
+  const endNeed: PeriodNeed = { matterId: null, paper: 'other', max: 1 }
+  // A record not in force (unenforced, ended by removal, or an enforced window that has ended while the plan in
+  // force has autoRenew: the next claim renews and starts a fresh period) is ignored for every limit figure below,
+  // as claimRuleOn does.
+  const inForcePeriod = periodInForce(period, rule, nowMs, endNeed, inForce)
   // The plan capCheck uses: the running period's own ends over the plan in force (same as ledgerPeriod.ts).
   const checkPlan: PeriodPlan = inForcePeriod === null
     ? inForce
@@ -156,7 +163,7 @@ function allowanceViewOf(values: ReadonlyMap<string, unknown>, account: AccountI
   // The read has no matter: the draft-count stops are left out (a draft already counted can go on, the claim still
   // refuses a new one), and the period_* stops are left out while autoRenew is on (the next claim renews and passes).
   // The one that ends last comes first (untilMs null lasts longest of all).
-  const { stops: rawStops } = capCheck(state, { maxMicroUsd: 1, matterId: '' }, checkPlan, nowMs)
+  const { stops: rawStops } = capCheck(state, { maxMicroUsd: checkNeed.max, matterId: checkNeed.matterId }, checkPlan, nowMs)
   const stops = rawStops
     .filter((stop) => stop.limit !== 'period_drafts' && stop.limit !== 'day_drafts')
     .filter((stop) => !(checkPlan.autoRenew && stop.limit.startsWith('period_')))
@@ -199,7 +206,8 @@ function allowanceViewOf(values: ReadonlyMap<string, unknown>, account: AccountI
   if (checkPlan.perDayMicroUsd > 0) rooms.push(checkPlan.perDayMicroUsd - dayUsed)
   const leftMicroUsd = rooms.length === 0 ? null : Math.max(0, Math.min(...rooms))
 
-  return { period: period === null ? null : periodViewOfForAdvocate(period), leftMicroUsd, stops, pct }
+  // A stored record not in force is shown as no period, as the screens already handle a null period.
+  return { period: inForcePeriod === null ? null : periodViewOfForAdvocate(inForcePeriod), leftMicroUsd, stops, pct }
 }
 
 /**
