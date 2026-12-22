@@ -37,7 +37,7 @@ describe('ReadingResultView', () => {
     expect(screen.getByRole('status').textContent).toContain('reading_result.few_left')
     await userEvent.type(screen.getByLabelText('reading_result.question'), 'Was rent paid?')
     await userEvent.click(screen.getByRole('button', { name: 'reading_result.ask' }))
-    expect(onAsk).toHaveBeenCalledWith('Was rent paid?')
+    expect(onAsk).toHaveBeenCalledWith('Was rent paid?', record(12).id)
     rerender(<ReadingResultView {...props({ onAsk, record: record(15) })} />)
     expect((screen.getByRole('button', { name: 'reading_result.ask' }) as HTMLButtonElement).disabled).toBe(true)
   })
