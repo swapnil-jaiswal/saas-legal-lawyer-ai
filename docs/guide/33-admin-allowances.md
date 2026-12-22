@@ -20,11 +20,11 @@ A bad value is named beside its field and nothing is sent. The lines are "Enter 
 
 ## A renewal waiting after sign-out
 
-New in 1.17.0: if you sign out before the answer to a renewal arrives, the page keeps that renewal for the same advocate in the same tab. It is dropped after 24 hours, or once an answer arrives.
+New in 1.17.0: if the answer to a renewal was lost before you signed out, the page keeps that renewal for the same advocate in the same tab. An answer is lost on a network error, a busy answer or a 503. A renewal still waiting when you sign out is not kept. A kept renewal is dropped after 24 hours, or once an answer arrives.
 
-Sign in again and open the same tab. A plain renewal is one that keeps the advocate's saved values, with no change to the plan and no tick to keep the values. Press "Renew" and the page sends it once more under the same request. The relay applies it at most once.
+Sign in again and open the same tab. A plain renewal is one sent by pressing "Renew", with no change to the plan and no tick to keep the values. Press "Renew" and the page sends it once more under the same request. The relay applies it at most once.
 
-If the waiting renewal changed the plan or asked to keep the values, one press does not send it again. Press "Renew" or "Renew with changes". The page reads the figures again and shows "The last renewal may have gone through.". It asks you to "check it, and renew only if it is still needed.". Check the allowance shown here. Press "Renew" again only if it is still needed.
+If the lost renewal changed the plan or asked to keep the values, one press does not send it again. Press "Renew" or "Renew with changes". A press on "Renew with changes" asks for the figures check even when you leave every value as it was. The page reads the figures again and shows "The last renewal may have gone through.". It asks you to "check it, and renew only if it is still needed.". Check the allowance shown here. Press "Renew" again only if it is still needed. If the figures cannot be read again, the page says "The last change may have gone through. Refresh before trying again.".
 
 ## Automatic renewal
 
@@ -40,7 +40,7 @@ The form shows where each value comes from. For a default value it says "This is
 
 New in 1.17.0: a limit you have typed stays as typed if the saved figures arrive late. A late answer fills only fields you have not changed. When you open another advocate, the form starts again from that advocate's saved values. Your typed value still says "Not saved yet." until you save it.
 
-A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A dollar limit so low that even one long call could be refused shows "At this limit even one long call can be refused. You can still save.". A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
+A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A dollar limit so low that even one long call could be refused shows "At this limit even one long call can be refused. You can still save.". When the largest call can't be worked out, the form shows this note: Largest call unknown, so the low-limit warning can't be checked. A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
 
 ## Reset a counter
 
