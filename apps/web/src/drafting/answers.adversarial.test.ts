@@ -584,6 +584,15 @@ describe('an answer that belongs elsewhere', () => {
     expect(r.matter.questions.at(-1)?.text).toMatch(/stopped before its end/)
   })
 
+  it('a cut-off extraction with no readable output is told as cut off, not as an answer it cannot read', async () => {
+    const { deps } = setup({ output: null, truncated: true })
+    const r = await runExtract(extractOf(matter()), deps)
+    expect(r).toMatchObject({ ok: false, code: 'invalid_output' })
+    if (r.ok) throw new Error('expected a failure')
+    expect(r.message).toMatch(/stopped before its end/)
+    expect(r.message).not.toBe('The model answer is not an extraction this app can read')
+  })
+
   it('a cut-off answer is not applied as a whole section', async () => {
     // The relay says truncated: true (modelClient.ts:59 keeps the flag, contract.ts:219 promises the answer is a
     // whole one). Neither runner reads it, so a half-written answer becomes a full revision with no notice.
@@ -591,6 +600,9 @@ describe('an answer that belongs elsewhere', () => {
     const { deps } = setup({ output, truncated: true })
     const r = await runSection(sectionOf(matter()), deps)
     expect(r).toMatchObject({ ok: false, code: 'invalid_output' })
+    if (r.ok) throw new Error('expected a failure')
+    // The cut-off explanation the drafting screen already uses for a truncated section.
+    expect(r.message).toMatch(/stopped before its end/)
   })
 
   it('an answer of another task is never read as this one', async () => {

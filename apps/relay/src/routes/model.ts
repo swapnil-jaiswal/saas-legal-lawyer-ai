@@ -502,7 +502,9 @@ export const handleModel: HandleModel = async (req, env, deps) => {
       return { outcome, costMicroUsd }
     }
     if (outcome.billing === 'usage') {
-      await settle(costOf(outcome.usage), 'failed')
+      const costMicroUsd = costOf(outcome.usage)
+      await settle(costMicroUsd, 'failed')
+      return { outcome, costMicroUsd }
     } else if (outcome.billing === 'none') {
       await release()
     } else {
@@ -514,7 +516,10 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   deps.waitUntil(paid.catch(() => undefined))
   const { outcome, costMicroUsd } = await paid
 
-  if (!outcome.ok) {
+  // A cut-off answer whose JSON could not be read still reaches the browser as cut off: it carries no parseable
+  // output of its own and is marked truncated, so the drafting steps tell the advocate it was cut off.
+  const cutoff = !outcome.ok && outcome.cutoff === true
+  if (!outcome.ok && !cutoff) {
     // The kind and the status only, so a fault can be found: never the request, the reply, the key or the account. On
     // the MODELS_JSON path the provider is added after the model, so a fault can be told apart between the services;
     // on the old path the line stays exactly as it has always been.
@@ -533,9 +538,14 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
 
-  const usage: ModelUsage = { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
-    outputTokens: outcome.usage.outputTokens, costMicroUsd }
-  const body: ModelResponse = { task: request.task, requestId: request.requestId, output: outcome.toolInput,
-    truncated: outcome.truncated, usage, drafts: usageSnapshot(claimed.record, signedIn.limits).drafts }
+  const usage: ModelUsage = outcome.ok
+    ? { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
+      outputTokens: outcome.usage.outputTokens, costMicroUsd }
+    : { model, promptVersion: task.version,
+      inputTokens: outcome.billing === 'usage' ? outcome.usage.inputTokens : 0,
+      outputTokens: outcome.billing === 'usage' ? outcome.usage.outputTokens : 0, costMicroUsd }
+  const body: ModelResponse = { task: request.task, requestId: request.requestId,
+    output: outcome.ok ? outcome.toolInput : null, truncated: outcome.ok ? outcome.truncated : true,
+    usage, drafts: usageSnapshot(claimed.record, signedIn.limits).drafts }
   return deps.respond(200, body)
 }

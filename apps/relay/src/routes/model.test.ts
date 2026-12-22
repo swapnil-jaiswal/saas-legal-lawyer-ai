@@ -279,6 +279,19 @@ describe('handleModel: settlement', () => {
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
+  it('a cut-off answer whose JSON could not be read is 200 with null output and truncated, billed at its real cost', async () => {
+    // The adapter marks a max_tokens cut with cutoff: true. The route passes the mark on like the reading route does:
+    // the real tokens are settled as failed, so the draft place goes back, and the answer is 200 truncated.
+    const s = setup({ outcome: { ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'usage',
+      usage: { inputTokens: 7, outputTokens: 800 }, cutoff: true } })
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json).toMatchObject({ task: 'draft_section', requestId: 'r1', output: null, truncated: true,
+      usage: { model: 'model-d', promptVersion: 'pv-GROUNDS', inputTokens: 7, outputTokens: 800, costMicroUsd: 1234 } })
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.ledger.release).not.toHaveBeenCalled()
+  })
+
   it('a timeout with unknown billing settles the full reservation and is 504', async () => {
     const s = setup({ outcome: { ok: false, kind: 'timeout', status: null, retryable: true, billing: 'unknown' } })
     const r = await run(s)

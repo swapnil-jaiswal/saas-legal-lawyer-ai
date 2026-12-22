@@ -837,8 +837,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         setStatusTab('entry');
       }
     } else {
-      // N5: a refused extraction is told from its code, in the advocate's words.
-      if (!stopped()) setFault(relayFault('model', result.code));
+      // N5: a refused extraction is told from its code, in the advocate's words. A cut-off answer is told in the
+      // cut-off words, not as a general bad answer.
+      if (!stopped()) setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus]);
 
