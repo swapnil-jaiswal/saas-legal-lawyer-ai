@@ -3,7 +3,7 @@ import type { CaseFlag } from '@arzi/core/caseFlags';
 import type { EntryInput, EntryProblem, PaperOffer } from '@arzi/core/caseEntries';
 import type { PaperRow } from '@arzi/core/casePapers';
 import type { Take, TakeRow } from '@arzi/core/caseTaking';
-import type { CaseEntry, CaseRecord, CaseVersion, FiledMark, FlagChoice, VersionReason } from '@arzi/core/caseTypes';
+import type { CaseEntry, CasePaperState, CaseRecord, CaseVersion, FiledMark, FlagChoice, VersionReason } from '@arzi/core/caseTypes';
 import type { DraftRecord, IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from './contractNext';
 
@@ -80,7 +80,17 @@ export interface FlagListProps { t: T; flags: readonly CaseFlag[]; filed: boolea
 export interface PaperListProps { t: T; rows: readonly PaperRow[]; onOpen(draftId: string): void; onPurpose(draftId: string, purpose: string): void
   onFiled(draftId: string, mark: FiledMark): void; onTakeOut(draftId: string): void; onUndo(draftId: string): void }
 /** CasePage.tsx: puts the parts above on one page. missing: the case record is not on this device. */
-export interface CasePageProps { t: T; today: IsoDate; state: CaseRegisterState }
+export interface CasePageProps { t: T; today: IsoDate; state: CaseRegisterState
+  /** The ISO time to stamp a change; the caller gives it, the page never reads a clock. */
+  now(): string
+  /** The id of this device, given by the caller. */
+  deviceId: string
+  /** A fresh id for a new entry, version or person; the page never makes one itself. */
+  newId(): string
+  /** Opens the paper with this draft id. */
+  onOpenPaper(draftId: string): void
+  /** Writes a paper's caseRegister state. true: stored; false: not stored, the page shows its not-saved words. */
+  onWritePaperState(draftId: string, next: CasePaperState): Promise<boolean> }
 
 // app/useCaseRegister.ts: the one hook that owns the store, the sync and every write. App.tsx calls it once.
 export interface CaseRegisterDeps { openStore: OpenCaseStore; openDrive?(email: string): { drive: CaseDriveApi; revoke(): void } }

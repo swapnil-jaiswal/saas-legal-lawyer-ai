@@ -145,4 +145,20 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.error.no_source': { en: 'Say where this comes from.', hi: 'बताएँ कि यह कहाँ से है।' },
   'case_register.error.no_by_whom': { en: 'Say by whom and where.', hi: 'बताएँ कि किसने और कहाँ।' },
   'case_register.restored': { en: '{count} case registers restored', hi: '{count} मुकदमों के रजिस्टर वापस लाए गए' },
+  // translator: check
+  'case_register.order_finality.final': { en: 'Final', hi: 'अंतिम' },
+  // translator: check
+  'case_register.order_finality.interim': { en: 'Interim', hi: 'अंतरिम' },
+  // translator: check
+  'case_register.order_finality.not_known': { en: 'Not known', hi: 'ज्ञात नहीं' },
+  // translator: check
+  'case_register.order_state.not_known': { en: 'Not known', hi: 'ज्ञात नहीं' },
+  // translator: check
+  'case_register.field.source_date': { en: 'Date of the paper', hi: 'मसौदे की तारीख' },
+  // translator: check
+  'case_register.settle_first': { en: 'Settle it first', hi: 'पहले इसे तय करें' },
+  // translator: check
+  'case_register.device.this': { en: 'This device', hi: 'यह डिवाइस' },
+  // translator: check
+  'case_register.device.other': { en: 'Another device', hi: 'दूसरा डिवाइस' },
 }

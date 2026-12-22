@@ -11,4 +11,19 @@ describe('caseRegisterWords', () => {
       expect(words.en).not.toMatch(/verif/i)
     }
   })
+
+  it('holds the order finality, order state, source date, settle and device words in both languages', () => {
+    // The case page needs these words without reaching into another area; each Hindi entry waits for the translator.
+    for (const key of [
+      'case_register.order_finality.final', 'case_register.order_finality.interim',
+      'case_register.order_finality.not_known', 'case_register.order_state.not_known',
+      'case_register.field.source_date', 'case_register.settle_first',
+      'case_register.device.this', 'case_register.device.other',
+    ]) {
+      const words = caseRegisterWords[key]
+      expect(words, key).toBeDefined()
+      expect(words!.en.trim(), key).not.toBe('')
+      expect(words!.hi, key).toMatch(/[\u0900-\u097F]/)
+    }
+  })
 })
