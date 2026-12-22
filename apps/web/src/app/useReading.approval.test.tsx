@@ -77,7 +77,7 @@ describe('a follow-up after the register changed', () => {
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
     act(() => h.result.current.setParties(['Harbans Tolwalker']))
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(relay.readingPosts()).toHaveLength(1)
     const pending = askFlow.get().pending as { masked: string; pages?: { text: string }[] } | null
     expect(pending).not.toBeNull()
@@ -93,7 +93,7 @@ describe('a follow-up after the register changed', () => {
     const h = setup(relay)
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(relay.readingPosts()).toHaveLength(2))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
 
@@ -114,7 +114,7 @@ describe('a pending follow-up when a name is added to the register', () => {
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
     const question = `Did Zorvan Quillfeather call ${PHONE}?`
-    act(() => h.result.current.reading.onAsk(question))
+    act(() => h.result.current.reading.onAsk(question, h.result.current.readings[0]?.id ?? ''))
     expect(relay.readingPosts()).toHaveLength(1)
     const first = askFlow.get()
     expect(first.pendingFor).toBe(UUID_A)
@@ -144,7 +144,7 @@ describe('a new surname warning on unchanged pages', () => {
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
     act(() => h.result.current.setParties(['Balmir Qoshelle']))
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(relay.readingPosts()).toHaveLength(1)
     const pending = askFlow.get().pending as { pages?: { text: string }[] } | null
     expect(pending).not.toBeNull()
@@ -161,13 +161,13 @@ describe('a new surname warning on unchanged pages', () => {
     act(() => h.result.current.reading.onRun({ doc: surnameDoc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     act(() => h.result.current.setParties(['Balmir Qoshelle']))
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(askFlow.get().pending).not.toBeNull()
     act(() => askFlow.choose('send'))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
     expect(relay.readingPosts()).toHaveLength(2)
 
-    act(() => h.result.current.reading.onAsk('Who received it?'))
+    act(() => h.result.current.reading.onAsk('Who received it?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(3))
     expect(askFlow.get().pending).toBeNull()
     expect(relay.readingPosts()).toHaveLength(3)

@@ -101,7 +101,7 @@ describe('a spent month', () => {
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     await waitFor(() => expect(readingShared.get().summaryReview?.used).toBe(15))
 
-    act(() => h.result.current.reading.onAsk('What did the court order?'))
+    act(() => h.result.current.reading.onAsk('What did the court order?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
     expect(relay.readingPosts()).toHaveLength(2)
   })
@@ -120,7 +120,7 @@ describe('the earlier result after a failed run', () => {
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('What did the court order?'))
+    act(() => h.result.current.reading.onAsk('What did the court order?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(readingShared.get().failed).toBe(true))
     const record = h.result.current.readings[0]
     if (record === undefined) throw new Error('no record')
@@ -175,7 +175,7 @@ describe('the text of a follow-up question as it was sent', () => {
     await waitFor(() => expect(readingShared.get().summaryReview?.used).toBe(0))
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
-    act(() => h.result.current.reading.onAsk(`What did ${NAME} say?`))
+    act(() => h.result.current.reading.onAsk(`What did ${NAME} say?`, h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
 
     const sent = readingShared.get().sentQuestions[`${UUID_A}:1`] ?? ''
@@ -209,7 +209,7 @@ describe('a question with no hidden word', () => {
     await waitFor(() => expect(readingShared.get().summaryReview?.used).toBe(0))
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
-    act(() => h.result.current.reading.onAsk('What did the court order?'))
+    act(() => h.result.current.reading.onAsk('What did the court order?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
     expect(readingShared.get().sentQuestions[`${UUID_A}:1`]).toBe('What did the court order?')
     const record = h.result.current.readings[0]

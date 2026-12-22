@@ -115,7 +115,7 @@ describe('useReading, one document', () => {
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('  what did the court order?  '))
+    act(() => h.result.current.reading.onAsk('  what did the court order?  ', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
 
     const posts = relay.readingPosts()
@@ -181,7 +181,7 @@ describe('useReading, one document', () => {
   it('never asks a question about a document whose text is no longer in memory', () => {
     const relay = fakeRelay([])
     const h = setup(relay, [UUID_A])
-    act(() => h.result.current.reading.onAsk('what did the court order?'))
+    act(() => h.result.current.reading.onAsk('what did the court order?', h.result.current.readings[0]?.id ?? ''))
     expect(h.result.current.reading.noticeKey).toBe('reading.run_no_document')
     expect(relay.readingPosts()).toEqual([])
   })

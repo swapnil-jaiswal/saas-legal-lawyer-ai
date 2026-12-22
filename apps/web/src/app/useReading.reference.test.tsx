@@ -165,7 +165,7 @@ describe('useReading: the optional second paper of a review', () => {
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'review', refDoc }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('what did the court order?'))
+    act(() => h.result.current.reading.onAsk('what did the court order?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
 
     const posts = relay.readingPosts()

@@ -115,6 +115,6 @@ describe('a follow-up on a counted document while the month is used up', () => {
     const ask = screen.getByRole('button', { name: 'reading_result.ask' }) as HTMLButtonElement
     expect(ask.disabled).toBe(false)
     await userEvent.click(ask)
-    expect(p.onAsk).toHaveBeenCalledWith('What did the court order?')
+    expect(p.onAsk).toHaveBeenCalledWith('What did the court order?', record.id)
   })
 })
