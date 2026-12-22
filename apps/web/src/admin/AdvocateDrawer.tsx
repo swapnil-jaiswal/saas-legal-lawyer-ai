@@ -15,7 +15,8 @@ import { translate } from '@arzi/core/i18n';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
-  giveKey, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey, RETRY_GONE_TEXT, usePendingStore, type PendingStore,
+  giveKey, holdOpenRenewals, openRenewals, PENDING_CHANGE_TEXT, removeKey, RENEWAL_CHECK_TEXT, renewKey,
+  RETRY_GONE_TEXT, usePendingStore, type PendingStore,
 } from './adminPending';
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix,
@@ -392,6 +393,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   const resetCounterRef = useRef<ResetCounterKind>('hour_dollars');
   const [resetDone, setResetDone] = useState<string | null>(null);
   const resetBusyRef = useRef(false);
+
+  // Sign-out unmounts the drawer with the app: a renewal answer that settles after that is not remembered.
+  useEffect(() => holdOpenRenewals(pending), [pending]);
 
   useEffect(() => {
     setPeriodGone(renewGoneAfterRef.current);

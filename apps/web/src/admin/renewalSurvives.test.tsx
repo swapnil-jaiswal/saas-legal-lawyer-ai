@@ -34,6 +34,14 @@ const v1Row = (email: string, id: string, atMs: number): Record<string, unknown>
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
 
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+
 const rowOf = (email: string): AdvocateRow => ({
   email, bound: true,
   counts: {
@@ -571,5 +579,95 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     await confirmRenew(ASKER);
     await waitFor(() => expect(relay.applied).toHaveLength(1));
     await waitFor(() => expect(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY)).toBeNull());
+  });
+
+  it('a renewal answer that arrives as a 503 after the drawer unmounts for sign-out is not remembered', async () => {
+    const answer = deferred<AdminCall<unknown>>();
+    const renewPeriod = vi.fn((_req: unknown) => answer.promise);
+    const later: AdminLaterClient = {
+      refusals: vi.fn((req: unknown) => ok({
+        email: (req as { email: string }).email, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25,
+      })),
+      errors: vi.fn(() => ok({ days: [] } satisfies AdminErrorsResponse)),
+      setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(spendOf(EMAIL, 2))) as never,
+      renewPeriod: renewPeriod as never,
+      setAdvocatePlan: vi.fn(() => ok({ result: 'applied', before: {}, after: {} })) as never,
+      periodHistory: vi.fn(() => ok({ email: EMAIL, periods: [] })) as never,
+      resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
+    };
+    const view = render(<AdvocateDrawer row={rowOf(EMAIL)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()}
+      laterClient={later} />);
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    // Decision: a renewal still waiting when the admin signs out is not kept, so a late answer is not stored.
+    view.unmount();
+    answer.resolve({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY)).toBeNull();
+    expect(openRenewals(createPendingStore()).get(EMAIL)).toBeUndefined();
+  });
+
+  it('a renewal answer that arrives as a 503 after the app unmounts for sign-out is not remembered', async () => {
+    const answer = deferred<AdminCall<unknown>>();
+    const renewPeriod = vi.fn((_req: unknown) => answer.promise);
+    const later: AdminLaterClient = {
+      refusals: vi.fn((req: unknown) => ok({
+        email: (req as { email: string }).email, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25,
+      })),
+      errors: vi.fn(() => ok({ days: [] } satisfies AdminErrorsResponse)),
+      setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(spendOf(ASKER, 1))) as never,
+      moreRequests: vi.fn(() => ok({ rows: [{ ...ROW }] })) as never,
+      renewPeriod: renewPeriod as never,
+      setAdvocatePlan: vi.fn(() => ok({ result: 'applied', before: {}, after: {} })) as never,
+      periodHistory: vi.fn(() => ok({ email: ASKER, periods: [] })) as never,
+      resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
+    };
+    const view = render(<AdminApp client={v1Client()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+    await confirmRenew(ASKER);
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    // Decision: a renewal still waiting when the admin signs out is not kept, so a late answer is not stored.
+    view.unmount();
+    answer.resolve({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY)).toBeNull();
+    expect(openRenewals(createPendingStore()).get(ASKER)).toBeUndefined();
+  });
+
+  it('a renewal that fails with a 503 before sign-out is still kept and restored', async () => {
+    const answer = deferred<AdminCall<unknown>>();
+    const renewPeriod = vi.fn((_req: unknown) => answer.promise);
+    const later: AdminLaterClient = {
+      refusals: vi.fn((req: unknown) => ok({
+        email: (req as { email: string }).email, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25,
+      })),
+      errors: vi.fn(() => ok({ days: [] } satisfies AdminErrorsResponse)),
+      setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(spendOf(EMAIL, 2))) as never,
+      renewPeriod: renewPeriod as never,
+      setAdvocatePlan: vi.fn(() => ok({ result: 'applied', before: {}, after: {} })) as never,
+      periodHistory: vi.fn(() => ok({ email: EMAIL, periods: [] })) as never,
+      resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
+    };
+    const view = render(<AdvocateDrawer row={rowOf(EMAIL)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()}
+      laterClient={later} />);
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    const id = (renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string }).idempotencyId;
+    answer.resolve({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' });
+    await waitFor(() => expect(readStoredRenewals()).toMatchObject([{ id, seenN: 2 }]));
+    view.unmount();
+    expect(openRenewals(createPendingStore()).get(EMAIL)).toMatchObject({ id, seenN: 2, inFlight: false });
   });
 });

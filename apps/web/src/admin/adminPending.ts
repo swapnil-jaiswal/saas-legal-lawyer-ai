@@ -395,6 +395,24 @@ const RECHECK_PREFIX = 'renew-check|';
  *  and the relay applies it at most once. One that carried a plan change or asked to save is never re-sent by one
  *  press: its key differs from every renewal the page can ask for, so the check text asks the admin to confirm. */
 class RememberedRenewals extends Map<string, OpenRenewal> {
+  private closed = false;
+  private holders = 0;
+
+  /** A mounted admin surface that can hold a renewal; the returned function releases it. */
+  hold(): () => void {
+    if (this.closed) return () => undefined;
+    this.holders += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holders -= 1;
+      // The last holder unmounted (sign-out unmounts the app and the drawer): answers that settle later must not
+      // be remembered for the next sign-in.
+      if (this.holders === 0) this.closed = true;
+    };
+  }
+
   override get(email: string): OpenRenewal | undefined {
     const current = super.get(email);
     if (current !== undefined) return current;
@@ -414,8 +432,9 @@ class RememberedRenewals extends Map<string, OpenRenewal> {
   override set(email: string, renewal: OpenRenewal): this {
     super.set(email, renewal);
     // Only a renewal whose answer was lost (no longer on its way) is remembered in storage; one still in flight is
-    // not yet an unanswered change and never outlives a reload on its own.
-    if (!renewal.inFlight) rememberRenewal(email, renewal, Date.now());
+    // not yet an unanswered change and never outlives a reload on its own. After sign-out (every holder unmounted)
+    // a late answer is not remembered, so a renewal still waiting at sign-out is not kept.
+    if (!this.closed && !renewal.inFlight) rememberRenewal(email, renewal, Date.now());
     return this;
   }
 
@@ -428,6 +447,13 @@ class RememberedRenewals extends Map<string, OpenRenewal> {
 }
 
 const openRenewalMaps = new WeakMap<PendingStore, Map<string, OpenRenewal>>();
+
+/** Keeps the renewal memory open while a mounted admin surface (the app or the drawer) is on screen; once the last
+ *  one unmounts, as on sign-out, a late renewal answer is not stored for the next sign-in. */
+export const holdOpenRenewals = (store: PendingStore): (() => void) => {
+  const found = openRenewals(store);
+  return found instanceof RememberedRenewals ? found.hold() : () => undefined;
+};
 
 /** The unanswered renewals by advocate, one at most for each. The requests list and the drawer share them, and unlike
  *  the store's ids they outlive a Refresh, so one renewal never goes out under two ids. */
