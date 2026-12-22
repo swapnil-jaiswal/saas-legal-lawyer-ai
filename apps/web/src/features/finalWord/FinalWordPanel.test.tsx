@@ -1,0 +1,114 @@
+// The panel of the final Word file check. The rules are tested in core. Invented words only.
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FinalWordPanel } from './FinalWordPanel';
+import { readFinalWordSetting } from './finalWordSetting';
+
+const DRAFT = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
+const EDITED = '1. The shop was sealed on 21.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal ____ stands.';
+const docx = (name = 'edited.docx') => new File(['x'], name);
+const show = (over: { file?: string | null; draft?: string | null } = {}) => {
+  const props = {
+    readFile: vi.fn(async (_file: File) => (over.file === undefined ? EDITED : over.file)),
+    readDraft: vi.fn(async () => (over.draft === undefined ? DRAFT : over.draft)),
+    onClose: vi.fn(),
+  };
+  return { ...props, ...render(<FinalWordPanel {...props} />) };
+};
+const choose = (file: File) => { fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } }); };
+
+afterEach(cleanup);
+
+describe('FinalWordPanel', () => {
+  it('says before any file what is read and that finding nothing is no proof', () => {
+    show();
+    expect(screen.getByRole('heading', { name: 'Check my final Word file' })).toBeInTheDocument();
+    expect(screen.getByText(/It is not sent anywhere and not kept/)).toBeInTheDocument();
+    expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+  it('lists each finding with its paragraph and says which text holds it', async () => {
+    show();
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByText('Date no longer in the file: 12.03.2030')).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent('In the draft');
+    expect(rows[0]).toHaveTextContent('1. The shop was sealed on 12.03.2030.');
+    expect(rows[1]).toHaveTextContent('Date not in the draft: 21.03.2030');
+    expect(rows[1]).toHaveTextContent('In the file');
+    expect(rows[2]).toHaveTextContent('Blank left to fill: ____');
+  });
+  it('says "more often" when the draft holds the value too', async () => {
+    show({ file: `${DRAFT}\n4. Again on 12.03.2030.` });
+    choose(docx());
+    expect(await screen.findByText('Stands more often than in the draft: 12.03.2030')).toBeInTheDocument();
+  });
+  it('keeps the sentence about proof beside an empty result', async () => {
+    show({ file: DRAFT });
+    choose(docx());
+    expect(await screen.findByText('No changed citation, date or amount and no blank was found.')).toBeInTheDocument();
+    expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
+  });
+  it('warns when the file does not look like the draft, and when references were not checked', async () => {
+    show({ file: 'An invented lease.\nThe rent is due.' });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This file does not look like this draft.');
+    expect(screen.getByText(/References to paragraph numbers were not checked/)).toBeInTheDocument();
+  });
+  it('refuses a file of another kind without reading it', async () => {
+    const { readFile } = show();
+    choose(docx('edited.pdf'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a file that ends in .docx.');
+    expect(readFile).not.toHaveBeenCalled();
+  });
+  it('says which of the two could not be read, also when the reader throws', async () => {
+    const first = show({ file: null });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This file could not be read.');
+    first.unmount();
+    const second = show({ draft: null });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('The draft could not be prepared');
+    second.unmount();
+    const third = show();
+    third.readFile.mockRejectedValue(new Error('broken'));
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This file could not be read.');
+  });
+  it('shows only the answer of the file chosen last', async () => {
+    const { readFile } = show();
+    let slow: (text: string) => void = () => undefined;
+    readFile.mockImplementationOnce(() => new Promise((resolve) => { slow = resolve; }));
+    choose(docx('first.docx'));
+    expect(screen.getByRole('status')).toHaveTextContent('Reading the file');
+    readFile.mockResolvedValueOnce(DRAFT);
+    choose(docx('second.docx'));
+    expect(await screen.findByText(/No changed citation/)).toBeInTheDocument();
+    slow(EDITED);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(screen.getByText(/No changed citation/)).toBeInTheDocument();
+  });
+  it('reads the draft again for each file, and the same file can be chosen twice', async () => {
+    const { readDraft } = show();
+    choose(docx());
+    await screen.findAllByRole('listitem');
+    expect(screen.getByLabelText<HTMLInputElement>('Word file (.docx)').value).toBe('');
+    choose(docx());
+    await waitFor(() => expect(readDraft).toHaveBeenCalledTimes(2));
+  });
+  it('closes by its button', () => {
+    const { onClose } = show();
+    fireEvent.click(screen.getByRole('button', { name: 'Close the check' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('readFinalWordSetting', () => {
+  it('is off unless the switch says on', () => {
+    expect(readFinalWordSetting({})).toEqual({ enabled: false });
+    expect(readFinalWordSetting({ VITE_FINAL_WORD_CHECK: 'yes' })).toEqual({ enabled: false });
+    expect(readFinalWordSetting({ VITE_FINAL_WORD_CHECK: ' ON ' })).toEqual({ enabled: true });
+  });
+});
