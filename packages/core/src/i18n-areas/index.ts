@@ -23,6 +23,7 @@ import { annexureRulesWords } from './annexure_rules'
 import { s2CiteWords } from './s2cite'
 import { readingWords } from './reading'
 import { readingResultWords } from './reading_result'
+import { referencePapersWords } from './reference_papers'
 import { notesBeforeDownloadWords } from './notes_before_download'
 import { factDetailsWords } from './fact_details'
 import { paragraphEditWords } from './paragraph_edit'
@@ -150,4 +151,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   stay_title: stayTitleWords,
   defect_checks: defectChecksWords,
   allowance: allowanceWords,
+  reference_papers: referencePapersWords,
 }
