@@ -1,4 +1,4 @@
-// P1-1 STORE. Every case is it.fails until the piece is built; the piece takes each `.fails` away (docs/REFERENCE_PAPERS.md).
+// P1-1 STORE. The `.fails` marks are taken away; the cases at the end hold today (docs/REFERENCE_PAPERS.md).
 import { describe, expect, it } from 'vitest'
 import { mergeDrafts } from '../drafts'
 import { emptyMatter, parseMatterBody } from '../matterOps'
@@ -10,7 +10,7 @@ const good = paper()
 const second = paper({ id: uuid(2), fingerprint: print('b'), name: 'second.txt', source: 'text', unitKind: 'para', unitCount: 3, unread: [] })
 
 describe('paperEntriesOf', () => {
-  it.fails('an old backup without papers holds none and gets no key', () => {
+  it('an old backup without papers holds none and gets no key', () => {
     expect(paperEntriesOf({})).toEqual([])
     expect(paperEntriesOf({ referencePapers: undefined })).toEqual([])
     expect(paperEntriesOf({ referencePapers: null })).toEqual([])
@@ -18,11 +18,11 @@ describe('paperEntriesOf', () => {
     expect('referencePapers' in withPaperEntries({ referencePapers: [good] }, [])).toBe(false)
   })
 
-  it.fails('gives the papers back in the order they were stored', () => {
+  it('gives the papers back in the order they were stored', () => {
     expect(paperEntriesOf({ referencePapers: [second, good] })).toEqual([entry(second), entry(good)])
   })
 
-  it.fails('holds a damaged entry in its place and still opens the others', () => {
+  it('holds a damaged entry in its place and still opens the others', () => {
     const raw = { v: 1, id: 7, name: 'broken.pdf' }
     expect(paperEntriesOf({ referencePapers: [good, raw, null] })).toEqual([
       entry(good),
@@ -31,14 +31,14 @@ describe('paperEntriesOf', () => {
     ])
   })
 
-  it.fails('holds an entry of a newer version whole and writes it back unchanged', () => {
+  it('holds an entry of a newer version whole and writes it back unchanged', () => {
     const raw = { v: 2, id: uuid(9), name: 'later.pdf', somethingNew: { deep: [1, 2] } }
     const entries = paperEntriesOf({ referencePapers: [raw, good] })
     expect(entries[0]).toEqual({ kind: 'held', key: 'held-0', reason: 'newer', name: 'later.pdf', raw })
     expect(withPaperEntries({}, entries)).toEqual({ referencePapers: [raw, good] })
   })
 
-  it.fails('never throws on a value that is not a list, and keeps it', () => {
+  it('never throws on a value that is not a list, and keeps it', () => {
     for (const raw of ['words', 4, true, { a: 1 }]) {
       const entries = paperEntriesOf({ referencePapers: raw })
       expect(entries).toEqual([{ kind: 'held', key: 'held-0', reason: 'damaged', name: null, raw }])
@@ -46,7 +46,7 @@ describe('paperEntriesOf', () => {
     }
   })
 
-  it.fails.each([
+  it.each([
     ['a repeated id', [good, { ...second, id: good.id }]],
     ['no pages', [good, { ...second, unitCount: 0 }]],
     ['an unread page past the end', [good, { ...second, unread: [{ n: 4, status: 'scanned' }] }]],
@@ -59,11 +59,40 @@ describe('paperEntriesOf', () => {
     expect(paperEntriesOf({ referencePapers: stored }).map((one) => one.kind)).toEqual(['paper', 'held'])
   })
 
-  it.fails('keeps typed text exactly, long or short, through a save and a load', () => {
+  it('keeps typed text exactly, long or short, through a save and a load', () => {
     const text = `  Typed\n${'अ'.repeat(30_000)} \u{1F4C4}`
     const typed = paper({ decisions: [{ kind: 'typed', n: 12, text, at: AT }] })
     const saved = JSON.parse(JSON.stringify(withPaperEntries({}, [entry(typed)]))) as { referencePapers: unknown }
     expect(paperEntriesOf(saved)).toEqual([entry(typed)])
+  })
+
+  it('opens a paper whose set-aside decisions are out of order or name a page the new file read', () => {
+    const aside = paper({ unread: [], setAside: [
+      { kind: 'typed', n: 12, text: 'Typed words.', at: AT }, { kind: 'left_out', n: 3, at: AT }, { kind: 'not_needed', n: 1, at: AT },
+    ] })
+    expect(paperEntriesOf({ referencePapers: [aside] })).toEqual([entry(aside)])
+  })
+
+  it('holds a field that throws and never lets the throw out', () => {
+    const throwing = new Proxy({}, { get: () => { throw new Error('invented field') } })
+    const odd = Object.defineProperty({ v: 1, name: 'odd.pdf' }, 'id', { get: () => { throw new Error('invented id') } })
+    const entries = paperEntriesOf({ referencePapers: [throwing, odd] })
+    expect(entries.map((one) => (one.kind === 'held' ? [one.kind, one.key, one.reason, one.name] : one.kind)))
+      .toEqual([['held', 'held-0', 'damaged', null], ['held', 'held-1', 'damaged', 'odd.pdf']])
+    expect(entries[0]?.kind === 'held' && entries[0].raw).toBe(throwing)
+    expect(entries[1]?.kind === 'held' && entries[1].raw).toBe(odd)
+  })
+
+  it('writes a damaged entry back unchanged and never changes the body it was given', () => {
+    const raw = { v: 1, id: 7, name: 'broken.pdf', extra: { kept: true } }
+    const stored = [raw]
+    const body = { kind: 'matter', referencePapers: stored }
+    const entries = paperEntriesOf(body)
+    const next = withPaperEntries(body, entries)
+    expect(next).toEqual({ kind: 'matter', referencePapers: [raw] })
+    expect(next).not.toBe(body)
+    expect(body.referencePapers).toBe(stored)
+    expect(next.referencePapers).not.toBe(stored)
   })
 })
 
