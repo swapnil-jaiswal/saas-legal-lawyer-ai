@@ -17,21 +17,15 @@ const AT = '2026-12-22T10:00:00.000Z';
 const def = definitionFor('substitution_application' as const);
 if (def === null) throw new Error('substitution_application definition is missing');
 
+// round 5 ruling: back to main. Only main's own legal-number test keeps a long number readable; the newer readable
+// references (page lists, times, report citations, record cues, sums after the number) are hidden.
 const KEEP = [
-  'pages 112 113 114',
-  '12 03 2026 9 am',
-  'PIN 226001 123',
-  'C.M.A. No. 123456789/2026',
-  'F.A.F.O. No. 123456789/2026',
-  'AIR 2091 SC 123456789',
-  '2091 INSC 123456789',
-  'paid 123456789 rupees',
   'Rs. 123456789.00',
-  '123456789.00',
-  'File No. 123456789',
 ];
 // Round 3 ruling: a long number with a year is readable only after a case cue; with no cue it is hidden in typed text.
-const HIDE_IN_TEXT = ['123456789/2026'];
+const HIDE_IN_TEXT = ['123456789/2026', 'pages 112 113 114', '12 03 2026 9 am', 'PIN 226001 123',
+  'C.M.A. No. 123456789/2026', 'F.A.F.O. No. 123456789/2026', 'AIR 2091 SC 123456789', '2091 INSC 123456789',
+  'paid 123456789 rupees', '123456789.00', 'File No. 123456789'];
 const HIDE = [
   '1234.5678.9012',
   '1234/5678/9012',

@@ -105,18 +105,27 @@ describe('p98-w6 a number with a year is a case reference only after a case cue'
   it.each([
     'Writ Petition No. 1234/2026 was listed.',
     'Writ Petition No. 123456789/2026 was listed.',
-    'No. 123456789/2026 was listed.',
     'Case No. 123456789/2026 was listed.',
     'Petition No. 123456789/2026 was listed.',
     'Appeal No. 123456789/2026 was listed.',
     'Suit No. 123456789/2026 was listed.',
+  ])('keeps the case number in "%s"', (text) => {
+    const { masked, restored } = roundTrip(text, hiddenContacts(text));
+    expect(masked).toBe(text);
+    expect(restored).toBe(text);
+  });
+  // round 5 ruling: back to main. A reference word main does not know (No., C.M.A., F.A.F.O., W.P.) keeps nothing
+  // readable: the number is hidden and restored exactly.
+  it.each([
+    'No. 123456789/2026 was listed.',
     'C.M.A. No. 123456789/2026 was listed.',
     'F.A.F.O. No. 123456789/2026 was listed.',
     'W.P. No. 123456789/2026 was listed.',
     'W.P.(C) 123456789/2026 was listed.',
-  ])('keeps the case number in "%s"', (text) => {
+  ])('hides the number after a reference word main does not know in "%s"', (text) => {
     const { masked, restored } = roundTrip(text, hiddenContacts(text));
-    expect(masked).toBe(text);
+    expect(masked).not.toContain('123456789');
+    expect(masked).toMatch(/\[\[PARTY_\d+\]\]/u);
     expect(restored).toBe(text);
   });
 });

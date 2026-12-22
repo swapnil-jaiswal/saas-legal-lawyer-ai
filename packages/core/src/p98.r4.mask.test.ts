@@ -59,9 +59,10 @@ describe('H3 private numbers behind new legal-number cues stay hidden as on main
     expect(unmask(expected, map)).toBe(text);
   });
 
-  it('accepts only a listed report name as a citation', () => {
+  // round 5 ruling: back to main. No report name makes a long number a citation: main has no such rule.
+  it('accepts no report name as a citation', () => {
     const listed = `AIR 2091 SC ${TEN_REF}`;
-    expect(personalNumberRuns(listed)).toEqual([]);
+    expect(personalNumberRuns(listed)).toEqual([TEN_REF]);
     const notReport = `SIM 2091 SC ${TEN_REF}`;
     expect(personalNumberRuns(notReport)).toEqual([TEN_REF]);
   });

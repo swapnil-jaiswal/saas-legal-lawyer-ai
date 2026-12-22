@@ -1958,58 +1958,17 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 // before a bare phone cue, while an explicit phone cue ("phone", "call", "mobile") still hides a number after it, so
 // a section list, case number, amount in rupees, paise sum or date-plus-diary-number stay in clear.
 const PHONE_CUE = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|call|dial|number|no\.?|ph\.?)\s*[:#=.-]?\s*(?:at\s+|on\s+|is\s+)?$/iu;
-const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|pages?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|file|files|pin|pincode|pins?|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
-const CASE_LEGAL_CUE = /\b(?:cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
+const LEGAL_NUMBER_CUE = /\b(?:sections?|secs?\.?|u\/s|rules?|articles?|orders?|paras?|paragraphs?|clauses?|annexures?|chapters?|parts?|regulations?|subsections?|exhibits?|items?|cases?|diary|diaries|suits?|petitions?|appeals?|complaints?|fir|serial|sr\.?\s*no\.?)\b\.?\s*(?:nos?\.?\s*)?[[(]?\s*$/iu;
 const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?:\s+of)?|fee(?:\s+of)?|price|cost|value|valuation|compensation|damages|awarded|payable|drawn|cheque|check)\b\.?\s*(?:of\s+|for\s+|is\s+)?)$/iu;
-// A cue after the number: "paid 123456789 rupees", a paise sum ("123456789.00"), a time ("12 03 2026 9 am") or a
-// case number with a year ("123456789/2026").
-const AFTER_AMOUNT_CUE = /^(?:\s*(?:rupees?|rs\.?|inr|only)\b|\.\p{Nd}{2}(?!\p{Nd}))/iu;
-const AFTER_TIME_CUE = /^\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])/iu;
-const AFTER_CASE_YEAR = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u;
-// A number followed by a year ("123456789/2026") is a case reference only behind a case cue. Behind an account,
-// card, identity, contact or policy cue the same shape is private and is hidden.
-const CASE_NUMBER_CUE = /(?:^|[^\p{L}\p{M}])(?:(?:no|nos|case|cases|petition|petitions|appeal|appeals|suit|suits|writ|application|applications|complaint|complaints)\.?|(?:o\s*\.\s*s|c\s*\.\s*a|c\s*\.\s*r\s*\.\s*l|c\s*\.\s*m\s*\.\s*a|f\s*\.\s*a\s*\.\s*f\s*\.\s*o|w\s*\.\s*p)\.?)\s*(?:(?:nos?|no)\.?\s*)?(?:\([^)]{0,12}\)\s*)?[[(]?\s*$/iu;
-const PRIVATE_NUMBER_CUE = /\b(?:accounts?|acct|a\/c|aadhaar|aadhar|uidai|pan|mobile|mobiles|phones?|tel|telephone|whatsapp|contact|call|dial|ph|ifsc|polic(?:y|ies)|folio|folios|passbooks?|cards?|banks?|loans?|upi|vpa|micr|customers?|consumer|meter|bills?|invoices?|receipts?)\.?\s*(?:(?:codes?|numbers?|nos?|no|ids?)\b\.?)?\s*(?:[:#=.-]\s*)?$/iu;
-const SPACE_DATE_TIME = /^\p{Nd}{1,2}[ .-]\p{Nd}{1,2}[ .-](?:19|20|21)\p{Nd}{2}(?:[ .-]\p{Nd}{1,4})*$/u;
-// Round 4 ruling: only a listed report name makes a long page number a citation. A random capitalised word with an
-// earlier year ("SIM 2026 ...", "HDFC 2025 ...") is not a report.
-const REPORT_CITATION = /\b(?:SCC(?:\s+OnLine)?|AIR|SCR|All\s+LJ|Cri\s+LJ|MPLJ|INSC)\b/iu;
-const citationNumberAt = (before: string): boolean => REPORT_CITATION.test(before);
-// A phone-shaped or Aadhaar-shaped run is private against every new reference cue: only a real case word directly
-// before it (or a listed report citation or an amount cue main already allowed) keeps it readable.
-const isPersonalNumberShape = (match: string): boolean => {
-  const base = match.replace(/\/\s*\p{Nd}{2,4}$/u, '');
-  const text = plainSeparators(base);
-  const digits = asciiDigitsText(text).replace(/\D/gu, '');
-  if (phoneShapeOf(text, digits) !== null) return true;
-  return digits.length === 12;
-};
 // A date stands on its own: a dotted mobile's inner groups ("76.54.32") are no date, and a date written before a
 // dotted group ("98.76.54.32") is part of a longer dotted number.
 const DATE_TEXT = /(?<![\d./-])(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})\b(?![./-]\d)/u;
-const legalNumberAt = (text: string, at: number, match: string, after: string = ''): boolean => {
+const legalNumberAt = (text: string, at: number, match: string): boolean => {
   const before = text.slice(Math.max(0, at - 40), at);
-  if (PRIVATE_NUMBER_CUE.test(before)) return false;
-  const personalShape = isPersonalNumberShape(match);
-  if (personalShape) {
-    // Round 5 ruling: only main's own case words keep a phone- or Aadhaar-shaped run readable; a newer reference word
-    // (writ, application, O.S., C.A., Crl.) does not.
-    if (CASE_LEGAL_CUE.test(before)) return true;
-    if (PHONE_CUE.test(before)) return false;
-    if (AMOUNT_CUE.test(before)) return true;
-    if (citationNumberAt(before)) return true;
-    if (DATE_TEXT.test(match)) return true;
-  } else {
-    if (LEGAL_NUMBER_CUE.test(before)) return true;
-    const caseYear = AFTER_CASE_YEAR.test(after) || /\/\s*\p{Nd}{2,4}$/u.test(match);
-    if (caseYear && CASE_NUMBER_CUE.test(before)) return true;
-    if (PHONE_CUE.test(before)) return false;
-    if (AMOUNT_CUE.test(before)) return true;
-    if (citationNumberAt(before)) return true;
-    if (AFTER_AMOUNT_CUE.test(after) || AFTER_TIME_CUE.test(after)) return true;
-    if (SPACE_DATE_TIME.test(match)) return true;
-    if (DATE_TEXT.test(match)) return true;
-  }
+  if (LEGAL_NUMBER_CUE.test(before)) return true;
+  if (PHONE_CUE.test(before)) return false;
+  if (AMOUNT_CUE.test(before)) return true;
+  if (DATE_TEXT.test(match)) return true;
   // A sum written with paise: "60000000.00" is ten digits across one decimal point, never a telephone. A dotted
   // mobile ("98.76.54.32.10") has more than one dot and is no such sum.
   if (/^\d+\.\d{2}$/u.test(match)) return true;
@@ -2045,6 +2004,8 @@ const personalRunsOf = (source: string): PersonalRun[] => {
   const plain = plainNumbers(source);
   const spans: { start: number; end: number }[] = [];
   const found: PersonalRun[] = [];
+  // Every run main's own shapes judged, hidden or kept readable: the long-number pass below never judges one again.
+  const mainSpans: { start: number; end: number }[] = [];
   // The advocate's own spelling is cut from the text when the normalised copy has the same length, so a Devanagari
   // digit or a special dash is hidden and restored exactly as typed.
   const typedAt = (at: number, length: number, fallback: string): string =>
@@ -2055,8 +2016,8 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     const digits = asciiDigitsText(text).replace(/\D/gu, '');
     if (typed === '' || digits.length < LONG_NUMBER_DIGITS
       || found.some((run) => run.raw === typed && run.start === at)) return;
-    const after = plain.slice(at + raw.length, at + raw.length + 40);
-    if (legal && legalNumberAt(plain, at, text, after)) return;
+    mainSpans.push({ start: at, end: at + raw.length });
+    if (legal && legalNumberAt(plain, at, text)) return;
     found.push({ raw: typed, digits, start: at });
   };
   for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
@@ -2091,10 +2052,13 @@ const personalRunsOf = (source: string): PersonalRun[] => {
     const raw = yearTail === null ? rawMatch : rawMatch + yearTail[0];
     const end = at + raw.length;
     if (found.some((run) => at < run.start + run.raw.length && run.start < end)) continue;
+    if (mainSpans.some((span) => at < span.end && span.start < end)) continue;
     const numeric = asciiDigitsText(raw);
-    const after = plainNumbers(source.slice(end, end + 40));
-    if (legalNumberAt(before + numeric, before.length, numeric, after)) continue;
     const digits = numeric.replace(/\D/gu, '');
+    // Round 5 ruling (add-only): main's own legal-number test, unchanged. A run of ten digits or more holds a phone- or
+    // Aadhaar-shaped part and stays private whatever stands before it; only a nine-digit run may stay readable, and
+    // only where main's test would keep it readable.
+    if (rawMatch.replace(/\D/gu, '').length < 10 && legalNumberAt(before + numeric, before.length, numeric)) continue;
     if (digits.length < LONG_NUMBER_DIGITS || found.some((run) => run.raw === raw && run.start === at)) continue;
     found.push({ raw, digits, start: at });
   }

@@ -142,10 +142,12 @@ describe('round 3 number cues: an explicit private cue wins over every shape exc
     expect(restored).toBe(text);
   });
 
-  it('keeps File No. 123456789 readable: File No. is a case or record cue', () => {
+  // round 5 ruling: back to main. "File" is no cue main knows, so the number after it is hidden.
+  it('hides File No. 123456789: File is no legal-number cue on main', () => {
     const text = 'The record notes File No. 123456789 in the application.';
     const map = hiddenContacts(text);
-    expect(mask(text, map)).toBe(text);
+    expect(mask(text, map)).not.toContain('123456789');
+    expect((unmaskDeep({ text: mask(text, map) }, map) as { text: string }).text).toBe(text);
   });
 });
 
