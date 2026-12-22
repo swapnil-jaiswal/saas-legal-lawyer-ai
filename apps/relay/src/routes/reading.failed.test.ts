@@ -155,6 +155,27 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
 })
 
 describe('POST /v1/reading says what stopped the service', () => {
+  it('L7: a cut-off reading call writes one fixed content-free model_call_cut_off line in both cut-off shapes', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      for (const outcome of [success(true),
+        { ok: false as const, kind: 'bad_response' as const, status: 200, retryable: false,
+          billing: 'usage' as const, usage: { inputTokens: 100, outputTokens: 20 }, cutoff: true as const }]) {
+        const s = setup(outcome)
+        const r = await run(s)
+        expect(r.status).toBe(200)
+        const lines = log.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('model_call_cut_off'))
+        expect(lines).toHaveLength(1)
+        expect(JSON.parse(lines[0] ?? '{}')).toEqual({ event: 'model_call_cut_off', task: 'reading_summary', model: 'model-d' })
+        expect(lines[0]).not.toContain(INPUT)
+        expect(lines[0]).not.toContain(KEY)
+        log.mockClear()
+      }
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it('writes the single model_call_failed log line with task, model, kind and status, never the request text', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {

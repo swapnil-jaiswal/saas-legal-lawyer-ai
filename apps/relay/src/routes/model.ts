@@ -47,6 +47,7 @@ const MESSAGES = {
   notConfigured: 'The relay is not configured for model calls.',
   quotaExceeded: 'The monthly draft allowance is used up.',
   spendCeilingReached: 'The monthly model spend ceiling is reached.',
+  servicePaused: 'This service is paused for now by the person who runs the app. Try again later.',
   upstreamUnavailable: 'A service the relay needs could not be reached.',
   upstreamError: 'The model could not answer this request.',
   upstreamTimeout: 'The model did not answer in time.',
@@ -443,13 +444,17 @@ export const handleModel: HandleModel = async (req, env, deps) => {
         untilMs: claimed.stop.untilMs } satisfies LimitReachedBody
       return deps.respond(429, body)
     }
+    // The owner paused drafting on the admin page: 503 service_paused with its own fixed words, and no model call.
+    if (claimed.reason === 'service_paused') return fail(deps, 'service_paused', MESSAGES.servicePaused)
     const message = claimed.reason === 'quota_exceeded' ? MESSAGES.quotaExceeded : MESSAGES.spendCeilingReached
     return fail(deps, claimed.reason, message)
   }
   const reservation = claimed.reservation
 
   // A call that failed carries the one word that gives its draft's place back; a call that answered carries nothing.
+  let settledFailed = false
   const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
+    if (failed !== undefined) settledFailed = true
     // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
     // billing above its limits. Fixed word, kind of call, reserved and actual amounts only: no email, account,
     // matter or text. No answer changes.
@@ -499,19 +504,35 @@ export const handleModel: HandleModel = async (req, env, deps) => {
       return { outcome, costMicroUsd }
     }
     if (outcome.billing === 'usage') {
-      await settle(costOf(outcome.usage), 'failed')
+      const costMicroUsd = costOf(outcome.usage)
+      await settle(costMicroUsd, 'failed')
+      return { outcome, costMicroUsd }
     } else if (outcome.billing === 'none') {
       await release()
     } else {
-      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
+      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged. The
+      // answered cut-off reports that settled amount as its cost, so the body never shows a paid call as free.
       await settle(reservation.microUsd, 'failed')
+      return { outcome, costMicroUsd: reservation.microUsd }
     }
     return { outcome, costMicroUsd: 0 }
   })()
   deps.waitUntil(paid.catch(() => undefined))
   const { outcome, costMicroUsd } = await paid
 
-  if (!outcome.ok) {
+  // A cut-off answer whose JSON could not be read still reaches the browser as cut off: it carries no parseable
+  // output of its own and is marked truncated, so the drafting steps tell the advocate it was cut off.
+  const cutoff = !outcome.ok && outcome.cutoff === true
+  // L7: one fixed line for a cut-off call, so the owner can see an output limit set too low. Task, model and (on the
+  // MODELS_JSON path) provider only: never the request, the prompt or any reply text.
+  if ((outcome.ok && outcome.truncated) || cutoff) {
+    const logged = provider === undefined
+      ? { event: 'model_call_cut_off', task: request.task, model }
+      : { event: 'model_call_cut_off', task: request.task, model, provider }
+    // eslint-disable-next-line no-console -- the one line the owner can read when a model answer is cut off
+    console.error(JSON.stringify(logged))
+  }
+  if (!outcome.ok && !cutoff) {
     // The kind and the status only, so a fault can be found: never the request, the reply, the key or the account. On
     // the MODELS_JSON path the provider is added after the model, so a fault can be told apart between the services;
     // on the old path the line stays exactly as it has always been.
@@ -530,9 +551,25 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
 
-  const usage: ModelUsage = { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
-    outputTokens: outcome.usage.outputTokens, costMicroUsd }
-  const body: ModelResponse = { task: request.task, requestId: request.requestId, output: outcome.toolInput,
-    truncated: outcome.truncated, usage, drafts: usageSnapshot(claimed.record, signedIn.limits).drafts }
+  const usage: ModelUsage = outcome.ok
+    ? { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
+      outputTokens: outcome.usage.outputTokens, costMicroUsd }
+    : { model, promptVersion: task.version,
+      inputTokens: outcome.billing === 'usage' ? outcome.usage.inputTokens : 0,
+      outputTokens: outcome.billing === 'usage' ? outcome.usage.outputTokens : 0, costMicroUsd }
+  // The monitor is what the month holds after the settling, not what it held at the claim: after a failed settle
+  // gave the draft's place back, the usage is read again so the count shows it. A successful call keeps the claim's
+  // record, because its draft counts only once the answer settles, which the screen re-reads from /v1/me.
+  let monthRecord = claimed.record
+  if (settledFailed) {
+    try {
+      monthRecord = await ledger.getUsage(signedIn.account, signedIn.month)
+    } catch {
+      // A ledger that cannot be read leaves the claim's record in place; the answer is never withheld for it.
+    }
+  }
+  const body: ModelResponse = { task: request.task, requestId: request.requestId,
+    output: outcome.ok ? outcome.toolInput : null, truncated: outcome.ok ? outcome.truncated : true,
+    usage, drafts: usageSnapshot(monthRecord, signedIn.limits).drafts }
   return deps.respond(200, body)
 }

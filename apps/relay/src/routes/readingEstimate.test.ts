@@ -362,3 +362,70 @@ describe('POST /v1/reading/estimate: T1 measured reserve on both configuration p
     expect(r.json?.aboutMicroUsd as number).toBeLessThan(expectedAbout(51, 100_000) as number)
   })
 })
+
+describe('POST /v1/reading/estimate: M3 planned parts and total bytes', () => {
+  const expectedPlanned = (count: number, totalBytes: number, ceiling: number): number => {
+    const base = Math.floor(totalBytes / count)
+    const extra = totalBytes % count
+    const parts = Array.from({ length: count }, (_, i) => ({
+      chars: base + (i < extra ? 1 : 0), bytes: base + (i < extra ? 1 : 0),
+    }))
+    const system = ['COMMON', 'SUMMARY'].join('\n\n')
+    const tool = readingTool('reading_summary', 'placeholder tool', { reference: false, ratio: false })
+    return estimateReading({ parts, referenceBytes: 0 },
+      { systemBytes: utf8Bytes(system), toolBytes: utf8Bytes(JSON.stringify(tool)), ceilingTokens: ceiling,
+        maxOutputTokens: 800 },
+      { inPerMillion: 2, outPerMillion: 10 }).aboutMicroUsd
+  }
+
+  it('a Hindi 150-page estimate uses the planned part count and total bytes', async () => {
+    const s = setup()
+    s.seedPeriod(0, 0)
+    const old = await s.call({ pages: 150, purpose: 'summary' })
+    const planned = await s.call({ pages: 150, purpose: 'summary', plannedParts: 7, totalBytes: 1_028_000 })
+    expect(old.status).toBe(200)
+    expect(planned.status).toBe(200)
+    expect(old.json?.aboutMicroUsd).toBe(expectedAbout(150, 100_000))
+    expect(planned.json?.aboutMicroUsd).toBe(expectedPlanned(7, 1_028_000, 100_000))
+    // Seven byte-sized parts at Devanagari cost about 2.5 times the four English-like parts of the old rule.
+    expect(planned.json?.aboutMicroUsd as number).toBeGreaterThan((old.json?.aboutMicroUsd as number) * 2)
+  })
+
+  it('an old request without the optional fields is unchanged', async () => {
+    const s = setup()
+    s.seedPeriod(0, 0)
+    const r = await s.call(BODY)
+    expect(r.status).toBe(200)
+    expect(r.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
+  })
+
+  it.each([
+    { plannedParts: -1, totalBytes: 100 },
+    { plannedParts: 9, totalBytes: 100 },
+    { plannedParts: 1, totalBytes: -5 },
+    { plannedParts: 1, totalBytes: 2_000_000 },
+    { plannedParts: 2, totalBytes: 300_001 },
+    { plannedParts: 3, totalBytes: 450_001 },
+    { plannedParts: 1.5, totalBytes: 100 },
+    { plannedParts: 2, totalBytes: 100.5 },
+    { plannedParts: '2', totalBytes: 100 },
+    { plannedParts: 2, totalBytes: '100' },
+  ])('ignores a bogus planned field %j and falls back to the pages rule', async (bogus) => {
+    const s = setup()
+    s.seedPeriod(0, 0)
+    const r = await s.call({ pages: 51, purpose: 'summary', ...bogus })
+    expect(r.status).toBe(200)
+    expect(r.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
+  })
+
+  it('ignores planned fields whose per-part bytes exceed READING_PART_MAX_BYTES, and accepts exactly the cap', async () => {
+    const s = setup()
+    s.seedPeriod(0, 0)
+    const over = await s.call({ pages: 51, purpose: 'summary', plannedParts: 2, totalBytes: 300_001 })
+    expect(over.status).toBe(200)
+    expect(over.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
+    const onCap = await s.call({ pages: 51, purpose: 'summary', plannedParts: 2, totalBytes: 300_000 })
+    expect(onCap.status).toBe(200)
+    expect(onCap.json?.aboutMicroUsd).toBe(expectedPlanned(2, 300_000, 100_000))
+  })
+})

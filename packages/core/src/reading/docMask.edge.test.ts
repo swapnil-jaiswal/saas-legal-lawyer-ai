@@ -131,17 +131,17 @@ describe('planParts: edges', () => {
 
   it('fits a page of exactly the limit and refuses one character more', () => {
     expect(planParts([page(1, 'abcd')], 4)).toEqual({ ok: true, parts: [[page(1, 'abcd')]] })
-    expect(planParts([page(1, 'abcde')], 4)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0 })
+    expect(planParts([page(1, 'abcde')], 4)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0, longPage: 1 })
   })
 
   it('says how many leading pages fit before a page that is too long', () => {
     expect(planParts([page(1, 'ab'), page(2, 'cd'), page(3, 'x'.repeat(30))], 10))
-      .toEqual({ ok: false, reason: 'page_too_long', fitsPages: 2 })
+      .toEqual({ ok: false, reason: 'page_too_long', fitsPages: 2, longPage: 3 })
   })
 
   it('refuses a page too long even when the parts are spent, and names it rather than the part count', () => {
     const pages = [...Array.from({ length: 8 }, (_, i) => page(i + 1, 'aaaa')), page(9, 'y'.repeat(9))]
-    expect(planParts(pages, 4)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 8 })
+    expect(planParts(pages, 4)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 8, longPage: 9 })
   })
 
   it('counts the leading pages that fit in eight parts when the pages are of different sizes', () => {
@@ -153,7 +153,7 @@ describe('planParts: edges', () => {
   })
 
   it('refuses everything when the limit is no usable number', () => {
-    expect(planParts([page(1, 'a')], Number.NaN)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0 })
+    expect(planParts([page(1, 'a')], Number.NaN)).toEqual({ ok: false, reason: 'page_too_long', fitsPages: 0, longPage: 1 })
   })
 })
 

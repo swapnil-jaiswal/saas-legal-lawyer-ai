@@ -25,4 +25,24 @@ describe('relay fault words', () => {
     expect(UI_CATALOGUE['notes_before_download.impugned_order']?.hi)
       .toBe('जिस आदेश को चुनौती दी गई है')
   })
+
+  it('shows the facts cut-off its own words in English and Hindi, with no section advice, and a section its section words', () => {
+    // M4: facts reading has no section; the cut-off says what to do with the order itself.
+    const facts = relayFault('model', 'extract_cut_off')
+    expect(translate('en', facts.keys.happened))
+      .toBe('The answer was cut off before it finished, so no facts or dates were read.')
+    expect(translate('en', facts.keys.now)).toBe('Press Try again, or paste a shorter order.')
+    expect(translate('hi', facts.keys.happened))
+      .toBe('जवाब पूरा होने से पहले काट दिया गया, इसलिए कोई तथ्य या तारीखें नहीं पढ़ी गईं।')
+    expect(translate('hi', facts.keys.now)).toBe('"फिर कोशिश करें" दबाएँ, या छोटा आदेश चिपकाएँ।')
+    for (const key of [facts.keys.happened, facts.keys.now]) {
+      expect(translate('en', key)).not.toMatch(/section/i)
+      expect(translate('hi', key)).not.toContain('भाग')
+    }
+    // A section cut-off still gives the section advice in both languages.
+    const section = relayFault('model', 'truncated')
+    expect(translate('en', section.keys.now)).toBe('Press Try again and send a shorter section.')
+    expect(translate('hi', section.keys.happened)).toContain('छोटा भाग माँगें')
+    expect(translate('hi', section.keys.now)).toBe('"फिर कोशिश करें" दबाएँ और छोटा भाग भेजें।')
+  })
 })

@@ -177,11 +177,25 @@ export const readingWords: UiCatalogue = {
     en: 'The description of your case is too long after names are hidden. Shorten it before sending.',
     hi: 'नाम छिपाने के बाद आपका मामला बताने वाला विवरण बहुत लंबा हो गया है। भेजने से पहले इसे छोटा करें।',
   },
+  // M2: the document cannot be sent in parts at all, so trying again cannot work. The number of pages that fit is
+  // named (measured when the parts were planned); no Try again is offered for these two codes.
+  'reading.error.too_many_parts': {
+    en: 'This document cannot be sent: it needs more parts than one reading allows. Only {pages} pages fit in one reading, so nothing was sent.',
+    hi: 'यह दस्तावेज़ भेजा नहीं जा सकता: इसमें एक बार में पढ़े जा सकने वाले भागों से अधिक भाग चाहिए। एक बार में केवल {pages} पृष्ठ पढ़े जा सकते हैं, इसलिए कुछ नहीं भेजा गया।',
+  },
+  'reading.error.too_many_parts_one': {
+    en: 'This document cannot be sent: it needs more parts than one reading allows. Only {pages} page fits in one reading, so nothing was sent.',
+    hi: 'यह दस्तावेज़ भेजा नहीं जा सकता: इसमें एक बार में पढ़े जा सकने वाले भागों से अधिक भाग चाहिए। एक बार में केवल {pages} पृष्ठ पढ़ा जा सकता है, इसलिए कुछ नहीं भेजा गया।',
+  },
+  'reading.error.page_too_long': {
+    en: 'Page {page} has more text than one part can carry. Shorten that page or leave it out, then try again with the rest.',
+    hi: 'पृष्ठ {page} में एक भाग से अधिक पाठ है। उस पृष्ठ को छोटा करें या छोड़ दें, फिर बाकी पृष्ठों के साथ दोबारा भेजें।',
+  },
 
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.
   'reading.run_failed': {
-    en: 'The reading could not be made this time. Nothing was kept. Try again, or have a look at your usage.',
-    hi: 'इस बार दस्तावेज़ पढ़ा नहीं जा सका। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें, या अपना उपयोग देख लें।',
+    en: 'The reading could not be made this time. Any part already read is kept; if you try again without changes, it will not be sent again. Try again, or have a look at your usage.',
+    hi: 'इस बार दस्तावेज़ पढ़ा नहीं जा सका। पहले पढ़ा जा चुका हर भाग सहेजा गया है; बिना कुछ बदले फिर से कोशिश करने पर वह दोबारा नहीं भेजा जाएगा। फिर से कोशिश करें, या अपना उपयोग देख लें।',
   },
   'reading.run_unmasked': {
     en: 'A word that must stay hidden is still in the text, so nothing was sent. Hide it for this document, then try again.',

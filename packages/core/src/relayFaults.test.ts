@@ -61,7 +61,7 @@ describe('relayFault', () => {
     // Refused before any billable work: no allowance was used, and the words say so.
     for (const code of ['quota_exceeded', 'spend_ceiling_reached', 'not_configured', 'unauthenticated', 'not_allowed',
       'network', 'bad_request', 'payload_too_large', 'upstream_unavailable', 'unmasked_name', 'ik_cap_reached',
-      'not_found', 'method_not_allowed', 'origin_not_allowed']) {
+      'not_found', 'method_not_allowed', 'origin_not_allowed', 'service_paused']) {
       expect(counted(code), code).toBe('not_counted')
     }
     // These may have reached the paid service, so the app does not pretend.
@@ -107,14 +107,36 @@ describe('relayFault', () => {
     expect(unknown.retryable).toBe(true)
   })
 
+  it('reads a paused service in the pause words on every route, in English and Hindi, and never as a fault', () => {
+    for (const route of RELAY_ROUTES) {
+      const fault = relayFault(route, 'service_paused')
+      expect(fault.code, route).toBe('service_paused')
+      expect(fault.faultClass, route).toBe('paused')
+      // A paused service is a planned stop: pressing again cannot help, and nothing was counted.
+      expect(fault.retryable, route).toBe(false)
+      expect(fault.counted, route).toBe('not_counted')
+      expect(translate('en', fault.keys.happened), route).toContain('paused for now by the person who runs the app')
+      expect(translate('hi', fault.keys.happened), route).toContain('ऐप चलाने वाले ने यह सेवा अभी रोकी हुई है')
+      expect(translate('en', fault.keys.now), route).toBe('Try again later, once it is running again.')
+      expect(translate('hi', fault.keys.now), route).toContain('बाद में दोबारा कोशिश करें')
+      // Not the app-side failure words, which used to be shown for a paused service.
+      expect(fault.faultClass, route).not.toBe('service')
+      expect(translate('en', fault.keys.happened), route).not.toContain('Something went wrong on the app side')
+    }
+  })
+
   it('declares the class of every route-specific word it uses', () => {
     for (const route of RELAY_ROUTES) {
       for (const code of FAULT_CODES) {
         const fault = relayFault(route, code)
         const shared = fault.keys.happened.startsWith('relay_fault.shared.')
         if (!shared) {
-          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(fault.faultClass)
-          expect(fault.keys.happened, `${route} ${code}`).toContain(`relay_fault.${route}.${fault.faultClass}.`)
+          // A code may read in its own declared word class (the facts cut-off keeps the cut_off class for its
+          // button, with words of its own because no section is involved); the key names that class.
+          const wordClass = fault.keys.happened.split('.')[2] ?? '';
+          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(fault.faultClass);
+          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(wordClass);
+          expect(fault.keys.happened, `${route} ${code}`).toContain(`relay_fault.${route}.${wordClass}.`);
         }
       }
     }

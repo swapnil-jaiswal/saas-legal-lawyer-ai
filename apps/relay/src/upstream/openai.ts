@@ -110,6 +110,10 @@ const carriesRefusal = (items: unknown[]): boolean =>
 const incompleteReason = (reply: Record<string, unknown>): unknown =>
   isRecord(reply.incomplete_details) ? reply.incomplete_details.reason : undefined
 
+/** A cut-off answer that cannot be read: billed on its usage when known, with the cutoff reason kept beside it. */
+const failureCutoff = (usage: TokenUsage | null): Failure =>
+  ({ ...failureWithUsage('bad_response', 200, false, usage), cutoff: true as const })
+
 /**
  * Reads a 200 reply. Only status 'completed', and 'incomplete' cut off by max_output_tokens, can carry an answer:
  * the first untruncated, the second truncated. A cut-off answer whose JSON is incomplete is billed, never accepted.
@@ -127,7 +131,8 @@ const mapReply = (reply: unknown): ProviderOutcome => {
   }
   const parsed = parseJson(readOutputText(items))
   if (status === 'incomplete' && reason === 'max_output_tokens') {
-    if (!parsed.parsed) return failureWithUsage('bad_response', 200, false, usage)
+    // A cut-off answer keeps its cutoff mark whatever it left behind, so earlier parts are kept by the reading route.
+    if (!parsed.parsed) return failureCutoff(usage)
     if (usage === null) return failureOfUnknownBilling('bad_response', 200, false)
     return { ok: true, toolInput: parsed.value, truncated: true, usage }
   }
