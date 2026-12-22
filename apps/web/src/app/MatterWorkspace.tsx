@@ -2313,8 +2313,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
   // copy. Otherwise it gives the time of the last stored change, on the clock in India.
-  const saveState: SaveState = autosave.notice !== null || autosave.conflictCopyId !== null || unreadable ? 'not_saved'
-    : autosave.saving || autosave.pending ? 'saving' : 'saved';
+  const saveState: SaveState = autosave.notice !== null || unreadable ? 'not_saved'
+    : autosave.saving || autosave.pending ? 'saving' : autosave.copyUnsaved ? 'not_saved' : 'saved';
   const savedAt = indianTime(storedAt, uiLang);
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const conflictNoteRef = useRef<HTMLParagraphElement | null>(null);
