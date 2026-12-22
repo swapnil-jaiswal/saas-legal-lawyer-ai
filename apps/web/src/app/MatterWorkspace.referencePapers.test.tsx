@@ -24,12 +24,13 @@ const nothing = (): void => undefined
 let idn = 0
 const newId = (): string => `id-${++idn}`
 
-const open = async (papers?: unknown[]) => {
+/** `lawyer` is the admin's switch as App hands it on; absent stands for off, an error or an older relay. */
+const open = async (papers?: unknown[], lawyer?: boolean) => {
   const body = { ...emptyMatter(), parties: [party], facts: [fact], ...(papers === undefined ? {} : { referencePapers: papers }) }
   const fake = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)])
   render(<MatterWorkspace draftId="d1" store={fake.store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
     relayBaseUrl="https://relay.example.com" getIdToken={token} accountKey="sub-0001" fetchImpl={noFetch} now={now} newId={newId}
-    onRelayCall={nothing} onClose={nothing} />)
+    onRelayCall={nothing} onClose={nothing} {...(lawyer === undefined ? {} : { referencePapers: lawyer })} />)
   await waitFor(() => expect(screen.getByRole('tab', { name: 'Brief' })).toBeInTheDocument())
   return fake
 }
@@ -49,9 +50,20 @@ describe('P1-6: the papers in the workspace', () => {
     expect((rows.get('d1')?.body as Record<string, unknown>).referencePapers).toEqual([unread, 'broken'])
   })
 
-  it.fails('with the switch on shows the list, and a damaged entry does not stop the draft opening', async () => {
+  it('one switch alone shows nothing and keeps the stored papers', async () => {
+    const lawyerOnly = await open([unread], true)
+    expect(screen.queryByText(HEADING)).toBeNull()
+    expect((lawyerOnly.rows.get('d1')?.body as Record<string, unknown>).referencePapers).toEqual([unread])
+    cleanup()
     switchOn()
-    await open([unread, 'broken'])
+    const buildOnly = await open([unread])
+    expect(screen.queryByText(HEADING)).toBeNull()
+    expect((buildOnly.rows.get('d1')?.body as Record<string, unknown>).referencePapers).toEqual([unread])
+  })
+
+  it.fails('with both switches on shows the list, and a damaged entry does not stop the draft opening', async () => {
+    switchOn()
+    await open([unread, 'broken'], true)
     expect(screen.getByRole('heading', { name: HEADING })).toBeInTheDocument()
     expect(screen.getByText(/One stored paper is damaged/)).toBeInTheDocument()
   })
@@ -65,16 +77,23 @@ describe('P2-6: the block at the draft button', () => {
     expect(screen.queryByText(WAITS)).toBeNull()
   })
 
-  it('with the switch on a case without papers drafts as today', async () => {
+  it('one switch alone never makes drafting wait', async () => {
     switchOn()
-    await open()
+    await open([unread])
+    await pressDraft()
+    expect(await screen.findByRole('region', { name: 'What will be sent' })).toBeInTheDocument()
+  })
+
+  it('with both switches on a case without papers drafts as today', async () => {
+    switchOn()
+    await open(undefined, true)
     await pressDraft()
     expect(await screen.findByRole('region', { name: 'What will be sent' })).toBeInTheDocument()
   })
 
   it.fails('a page that was not read stops the preview and says why', async () => {
     switchOn()
-    await open([unread])
+    await open([unread], true)
     await pressDraft()
     expect(await screen.findByText(WAITS)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'What will be sent' })).toBeNull()
@@ -82,7 +101,7 @@ describe('P2-6: the block at the draft button', () => {
 
   it('once every page is resolved the preview opens', async () => {
     switchOn()
-    await open([typed])
+    await open([typed], true)
     await pressDraft()
     expect(await screen.findByRole('region', { name: 'What will be sent' })).toBeInTheDocument()
   })

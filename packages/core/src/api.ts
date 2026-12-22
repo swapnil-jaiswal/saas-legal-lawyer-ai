@@ -33,7 +33,10 @@ export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapsh
   /** The admin's announcement line (apiAdminLater.ts). Present only when the admin is on and a text is set. */
   announcement?: { id: string; text: string }
   /** PLAN3 3b: the advocate's drafting allowance and limits (limits.ts). Absent while periods are not counted. */
-  allowance?: import('./limits').AllowanceView }
+  allowance?: import('./limits').AllowanceView
+  /** The admin's reference papers switch for this account. Sent only while it is on; absent, or anything but true, is
+   *  off (docs/REFERENCE_PAPERS.md, part S). */
+  referencePapers?: true }
 
 // POST /v1/model and /v1/ik/{search,meta,doc,fragment}. GET → 405. Generic errors; never echo input.
 export const MAX_MODEL_BODY_BYTES = 400000 as const;

@@ -309,6 +309,9 @@ export function parseLaterBody(path: AdminLaterPath | AdminCapsPath, body: unkno
     // PLAN3 3a: the Spending read. An empty body, like errors.
     case 'spend':
       return Object.keys(body).length === 0 ? { path: 'spend' } : null
+    // docs/REFERENCE_PAPERS.md, piece S-3. Not in LATER_PATHS yet, so the path is still 404 and never gets here.
+    case 'set-reference-papers':
+      return null
   }
 }
 

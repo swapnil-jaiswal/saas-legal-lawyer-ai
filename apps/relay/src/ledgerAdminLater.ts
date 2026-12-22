@@ -117,10 +117,10 @@ function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: strin
 /** The acts whose done records carry `op`, so a record of the other family (v1) or of another later act is
  *  never read as this act's first answer (fix round AF-3, Opus L3 / DeepSeek LOW 2). */
 type LaterActName = 'setOverride' | 'announce' | 'setSharedLimit' | 'pauseAll' | 'setNote'
-  | 'renewPeriod' | 'setAdvocatePlan' | 'closeRequest' | 'resetCounter'
+  | 'renewPeriod' | 'setAdvocatePlan' | 'closeRequest' | 'resetCounter' | 'setPapers'
 const LATER_ACT_NAMES: readonly LaterActName[] = [
   'setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
-  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter',
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter', 'setPapers',
 ]
 /** What `adminDone:<idempotencyId>` holds for these acts: same fields as v1's done record, plus the act name; the
  *  before/after are the stored override (object), the text (string), the shared limit state ({value, stored}) or the

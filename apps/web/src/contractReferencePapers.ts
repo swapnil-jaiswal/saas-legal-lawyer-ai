@@ -3,7 +3,23 @@
 import type { ReadFailure } from '@arzi/core/reading/contract'
 import type { DecisionOutcome, DraftBlock, PaperEntry, ReferencePaper, UnitDecision } from '@arzi/core/referencePapers/contract'
 import type { UiLang, TranslateFn } from '@arzi/core/signaturesNext'
+import type { MeResponse } from '@arzi/core/api'
+import type { RelayResult } from './contract'
 import type { PdfDeps, ReadFileLimits } from './contractReading'
+
+// ---- S-7 THE ADVOCATE'S SWITCH (app/papersSwitch.ts) ----
+/** What the last finished /v1/me answer said, and for which account. */
+export interface KnownPapersSwitch { sub: string; on: boolean }
+/** On only for an ok answer whose referencePapers is exactly true. A failed read of any kind is off. */
+export type PapersSwitchFromMe = (sub: string, result: RelayResult<MeResponse>) => KnownPapersSwitch
+/** False while nothing is known, while signed out, and for any account but the one the answer was for. */
+export type PapersSwitchOn = (known: KnownPapersSwitch | null, sub: string | null) => boolean
+// S-8 (App.tsx) keeps the KnownPapersSwitch, sets it from every finished /v1/me answer, a failed or rejected one too, and
+// hands MatterWorkspace `referencePapers` only while PapersSwitchOn says so. While a new answer is on its way the last one
+// of the same account stands, or the panel would blink after every drafting call.
+// P1-6 (MatterWorkspace.tsx) is the one place that joins the two switches:
+//   enabled = readReferencePapersSetting().enabled && referencePapers === true
+// and passes that `enabled` to the hook, the panels and the gate. Nothing else reads either switch.
 
 // ---- P1-3 SWITCH (app/referencePapersSetting.ts) ----
 /** VITE_REFERENCE_PAPERS at build time. On only for the exact value 'on' (any case, spaces trimmed); missing, empty or
@@ -28,7 +44,8 @@ export type PaperNotice =
   | { kind: 'other_file'; name: string }
   | { kind: 'read_differently'; name: string; key: string }
 export interface UseReferencePapersArgs {
-  /** Off: the hook reads nothing, calls nothing and returns an empty view. */
+  /** Off: the hook reads nothing, calls nothing and returns an empty view. Turned off during a visit: a file still being
+   *  read is dropped, and texts already read stay in memory in case it comes back on, until the draft or account changes. */
   enabled: boolean
   /** A change of draft or account drops every text in memory and every reading still running. */
   draftId: string

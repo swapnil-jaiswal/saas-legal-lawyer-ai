@@ -87,6 +87,8 @@ export type AuditAction = 'give-bonus' | 'pause' | 'allow-add' | 'allow-remove' 
   | 'pause-all' | 'set-note'
   // PLAN3 3b/3c (limits.ts): only email is set; a renew row's amount is the new period's n.
   | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter'
+  // The reference papers switch of one advocate (docs/REFERENCE_PAPERS.md, part S): only email is set.
+  | 'papers-on' | 'papers-off'
 /** applied: one step that changed the DO. started / ok / kv_failed: the three rows of an allow-list change. */
 export type AuditOutcome = 'applied' | 'started' | 'ok' | 'kv_failed'
 /** One audit row. id is `<month>:<seq>`. by is the admin's email. Only the fields of its action are non-null.
