@@ -102,9 +102,12 @@ export interface AdminCapsResponses {
 }
 
 // ---- parsers: null on anything damaged, never throw ------------------------------------------------------------
+// Decision (docs/RELEASES.md, Answer parsers): answer parsers ignore unknown keys, so the relay can add fields
+// before the page reads them. Known keys are still required and typed. Request-body parsers stay strict.
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** Request-body parsers only: reject any key the relay does not accept. */
 const onlyKeys = (o: Obj, allowed: readonly string[]): boolean => Object.keys(o).every((k) => allowed.includes(k))
 const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 /** A real array with no holes and no extra keys (a sparse array must not pass). */
@@ -124,7 +127,7 @@ const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v)
 export const isLimitKind = (v: unknown): v is LimitKind => typeof v === 'string' && (LIMIT_KINDS as readonly string[]).includes(v)
 
 export function parseLimitStop(raw: unknown): LimitStop | null {
-  if (!isObj(raw) || !onlyKeys(raw, ['limit', 'untilMs']) || !isLimitKind(raw.limit)) return null
+  if (!isObj(raw) || !isLimitKind(raw.limit)) return null
   if (raw.untilMs !== null && !isWhole(raw.untilMs)) return null
   return { limit: raw.limit, untilMs: raw.untilMs }
 }
@@ -136,7 +139,7 @@ export function parseLimitReached(raw: unknown): LimitStop | null {
 }
 
 export function parseReadingStopped(raw: unknown): ReadingStopped | null {
-  if (!isObj(raw) || !onlyKeys(raw, ['limit', 'untilMs', 'partsDone', 'of'])) return null
+  if (!isObj(raw)) return null
   const stop = parseLimitStop({ limit: raw.limit, untilMs: raw.untilMs })
   // partsDone equal to of is kept: every part was read and the joining step was refused. More than of is refused.
   if (stop === null || !isWhole(raw.partsDone) || !isWhole(raw.of) || raw.of < 1 || raw.partsDone > raw.of) return null
@@ -155,11 +158,24 @@ function planValueOk(field: string, value: unknown): boolean {
 
 const isPlanField = (k: string): k is keyof PeriodPlan => k === 'autoRenew' || (PLAN_FIELDS as string[]).includes(k)
 
+/** Request-body plan part: unknown fields are refused. */
 export function parsePlanPart(raw: unknown): Partial<PeriodPlan> | null {
   if (!isObj(raw)) return null
   const out: Partial<PeriodPlan> = {}
   for (const [k, v] of Object.entries(raw)) {
     if (!isPlanField(k) || !planValueOk(k, v)) return null
+    ;(out as Record<string, unknown>)[k] = v
+  }
+  return out
+}
+
+/** Answer plan part: unknown fields are ignored; only known fields are copied. */
+export function parsePlanPartAnswer(raw: unknown): Partial<PeriodPlan> | null {
+  if (!isObj(raw)) return null
+  const out: Partial<PeriodPlan> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isPlanField(k)) continue
+    if (!planValueOk(k, v)) return null
     ;(out as Record<string, unknown>)[k] = v
   }
   return out
@@ -257,20 +273,16 @@ export function parseMoreRequestsResponse(raw: unknown): MoreRequestsResponse | 
 
 const ENDED_BY = ['dollars', 'drafts', 'days', 'document', 'hour', 'day', 'dayDrafts', 'renewed', 'removed', 'switch']
 function parsePlan(raw: unknown): PeriodPlan | null {
-  const part = parsePlanPart(raw)
+  const part = parsePlanPartAnswer(raw)
   if (part === null || typeof part.autoRenew !== 'boolean') return null
   return PLAN_FIELDS.every((f) => isWhole(part[f])) ? (part as PeriodPlan) : null
 }
-const PERIOD_VIEW_KEYS = [
-  'n', 'startMs', 'endsMs', 'enforced', 'plan', 'spentMicroUsd', 'settledMicroUsd', 'calls', 'drafts', 'usedDays',
-  'endedMs', 'endedBy', 'renewedBy', 'own',
-]
 const PLAN_ALL_FIELDS: readonly string[] = ['microUsd', 'drafts', 'days', 'perDocumentMicroUsd', 'perHourMicroUsd',
   'perDayMicroUsd', 'draftsPerDay', 'autoRenew']
 const isPlanFieldName = (v: unknown): v is PlanField => typeof v === 'string' && PLAN_ALL_FIELDS.includes(v)
 const RENEWED_BY = ['admin', 'auto']
 export function parsePeriodView(raw: unknown): PeriodView | null {
-  if (!isObj(raw) || !onlyKeys(raw, PERIOD_VIEW_KEYS)) return null
+  if (!isObj(raw)) return null
   const plan = parsePlan(raw.plan)
   const whole = ['n', 'startMs', 'endsMs', 'spentMicroUsd', 'settledMicroUsd', 'calls', 'drafts', 'usedDays']
   if (plan === null || !whole.every((k) => isWhole(raw[k])) || typeof raw.enforced !== 'boolean') return null
@@ -328,32 +340,31 @@ export function parseAllowanceView(raw: unknown): AllowanceView | null {
   return { period, leftMicroUsd: raw.leftMicroUsd, stops, pct: raw.pct }
 }
 
-/** An admin act answer whose before/after each pass `inner`. */
-export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => v is T): AdminActResponse<T> | null {
+/** An admin act answer whose before/after each pass `inner`. `inner` returns undefined for a damaged value; a null
+ *  return is a valid inner value where T allows it. The parsed values replace raw.before/raw.after, so unknown keys
+ *  (and an own __proto__ key) never reach page state. */
+export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => T | undefined): AdminActResponse<T> | null {
   if (!isObj(raw) || (raw.result !== 'applied' && raw.result !== 'repeat')) return null
-  if (!inner(raw.before) || !inner(raw.after)) return null
-  return { result: raw.result, before: raw.before, after: raw.after }
+  const before = inner(raw.before)
+  const after = inner(raw.after)
+  if (before === undefined || after === undefined) return null
+  return { result: raw.result, before, after }
 }
 export const isPeriodViewOrNull = (v: unknown): v is PeriodView | null => v === null || parsePeriodView(v) !== null
-export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPart(v) !== null
+export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPartAnswer(v) !== null
 export const isRequestState = (v: unknown): v is 'open' | 'done' | null => v === null || v === 'open' || v === 'done'
 
 // ---- the admin Spending answer parser (PLAN3 3b: defaults and ownPlan are optional) ------------------------------
-const SPEND_KEYS = [
-  'month', 'fromMs', 'byAdvocate', 'byPaper', 'notSplitMicroUsd', 'days', 'periods', 'limitHits', 'ruleOn',
-  'unreadable', 'defaults', 'largestCallMicroUsd',
-]
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const parseDraftsPer = (raw: unknown): AdvocatePeriod['draftsPer25'] | null => {
   if (!isObj(raw) || typeof raw.tooEarly !== 'boolean' || !isWhole(raw.drafts)) return null
-  if (raw.tooEarly) return onlyKeys(raw, ['tooEarly', 'drafts']) ? { tooEarly: true, drafts: raw.drafts } : null
-  if (!onlyKeys(raw, ['tooEarly', 'drafts', 'value']) || !isFiniteNumber(raw.value)) return null
+  if (Object.hasOwn(raw, 'value') && !isFiniteNumber(raw.value)) return null
+  if (raw.tooEarly) return { tooEarly: true, drafts: raw.drafts }
+  if (!isFiniteNumber(raw.value)) return null
   return { tooEarly: false, drafts: raw.drafts, value: raw.value }
 }
 const parsePeriodEntry = (raw: unknown): AdvocatePeriod | null => {
-  const keys = ['email', 'period', 'outsideMicroUsd', 'averagePerDraftMicroUsd', 'draftsPer25', 'daysSince', 'papers',
-    'ownPlan']
-  if (!isObj(raw) || !onlyKeys(raw, keys) || !isEmail(raw.email) || !isWhole(raw.outsideMicroUsd)
+  if (!isObj(raw) || !isEmail(raw.email) || !isWhole(raw.outsideMicroUsd)
     || !isWhole(raw.daysSince) || !isDenseArray(raw.papers)) return null
   const period = raw.period === null ? null : parsePeriodView(raw.period)
   if (raw.period !== null && period === null) return null
@@ -363,7 +374,7 @@ const parsePeriodEntry = (raw: unknown): AdvocatePeriod | null => {
   const papers: AdvocatePeriod['papers'] = []
   for (let i = 0; i < raw.papers.length; i += 1) {
     const p = raw.papers[i]
-    if (!isObj(p) || !onlyKeys(p, ['paper', 'calls', 'microUsd', 'drafts']) || typeof p.paper !== 'string'
+    if (!isObj(p) || typeof p.paper !== 'string'
       || !isWhole(p.calls) || !isWhole(p.microUsd) || !isWhole(p.drafts)) return null
     papers.push({ paper: p.paper, calls: p.calls, microUsd: p.microUsd, drafts: p.drafts })
   }
@@ -373,43 +384,44 @@ const parsePeriodEntry = (raw: unknown): AdvocatePeriod | null => {
     papers,
   }
   if (Object.hasOwn(raw, 'ownPlan')) {
-    const ownPlan = parsePlanPart(raw.ownPlan)
+    const ownPlan = parsePlanPartAnswer(raw.ownPlan)
     if (ownPlan === null) return null
     entry.ownPlan = ownPlan
   }
   return entry
 }
 const parseLimitHit = (raw: unknown): AdvocateLimitHit | null => {
-  if (!isObj(raw) || !onlyKeys(raw, ['email', 'limit', 'count', 'lastMs', 'dry'])) return null
+  if (!isObj(raw)) return null
   if (!isEmail(raw.email) || !isLimitKind(raw.limit) || !isWhole(raw.count) || !isWhole(raw.lastMs)
     || typeof raw.dry !== 'boolean') return null
   return { email: raw.email, limit: raw.limit, count: raw.count, lastMs: raw.lastMs, dry: raw.dry }
 }
 /** Parses `POST /v1/admin/spend` answers: with or without the optional 3b fields `defaults` (a whole plan) and each
- *  advocate's `ownPlan` (a plan part). Anything damaged is null, never a throw. */
+ *  advocate's `ownPlan` (a plan part). Unknown extra keys are ignored (docs/RELEASES.md, Answer parsers).
+ *  Anything damaged is null, never a throw. */
 export function parseAdminSpendResponse(raw: unknown): AdminSpendResponse | null {
-  if (!isObj(raw) || !onlyKeys(raw, SPEND_KEYS) || typeof raw.month !== 'string') return null
+  if (!isObj(raw) || typeof raw.month !== 'string') return null
   if (raw.fromMs !== null && !isWhole(raw.fromMs)) return null
   if (!isWhole(raw.notSplitMicroUsd) || !isDenseArray(raw.byAdvocate) || !isDenseArray(raw.byPaper)
     || !isDenseArray(raw.days) || !isDenseArray(raw.periods)) return null
   const byAdvocate: AdminSpendResponse['byAdvocate'] = []
   for (let i = 0; i < raw.byAdvocate.length; i += 1) {
     const row = raw.byAdvocate[i]
-    if (!isObj(row) || !onlyKeys(row, ['email', 'calls', 'microUsd', 'ikMicroUsd']) || !isEmail(row.email)
+    if (!isObj(row) || !isEmail(row.email)
       || !isWhole(row.calls) || !isWhole(row.microUsd) || !isWhole(row.ikMicroUsd)) return null
     byAdvocate.push({ email: row.email, calls: row.calls, microUsd: row.microUsd, ikMicroUsd: row.ikMicroUsd })
   }
   const byPaper: AdminSpendResponse['byPaper'] = []
   for (let i = 0; i < raw.byPaper.length; i += 1) {
     const row = raw.byPaper[i]
-    if (!isObj(row) || !onlyKeys(row, ['paper', 'calls', 'microUsd']) || typeof row.paper !== 'string'
+    if (!isObj(row) || typeof row.paper !== 'string'
       || !isWhole(row.calls) || !isWhole(row.microUsd)) return null
     byPaper.push({ paper: row.paper, calls: row.calls, microUsd: row.microUsd })
   }
   const days: AdminSpendResponse['days'] = []
   for (let i = 0; i < raw.days.length; i += 1) {
     const row = raw.days[i]
-    if (!isObj(row) || !onlyKeys(row, ['day', 'microUsd']) || typeof row.day !== 'string'
+    if (!isObj(row) || typeof row.day !== 'string'
       || !isWhole(row.microUsd)) return null
     days.push({ day: row.day as AdminSpendResponse['days'][number]['day'], microUsd: row.microUsd })
   }
@@ -420,7 +432,7 @@ export function parseAdminSpendResponse(raw: unknown): AdminSpendResponse | null
     periods.push(entry)
   }
   const unreadable = raw.unreadable
-  if (!isObj(unreadable) || !onlyKeys(unreadable, ['emails', 'split']) || !isDenseArray(unreadable.emails)
+  if (!isObj(unreadable) || !isDenseArray(unreadable.emails)
     || typeof unreadable.split !== 'boolean') return null
   const emails: string[] = []
   for (let i = 0; i < unreadable.emails.length; i += 1) {

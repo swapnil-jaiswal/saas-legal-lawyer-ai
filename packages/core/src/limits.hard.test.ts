@@ -6,7 +6,7 @@ import {
   isLimitKind, isPeriodViewOrNull, isPlanPart, isRequestState, parseActResponse, parseAllowanceView,
   parseCloseRequest, parseEmailRequest, parseLimitReached, parseLimitStop, parseMoreRequest,
   parseMoreRequestResponse, parseMoreRequestsResponse, parsePeriodHistoryRequest, parsePeriodHistoryResponse,
-  parsePeriodView, parsePlanChange, parsePlanPart, parseReadingStopped, parseRenewRequest,
+  parsePeriodView, parsePlanChange, parsePlanPart, parsePlanPartAnswer, parseReadingStopped, parseRenewRequest,
   parseResetCounterRequest, parseSetPlanRequest,
 } from './limits'
 
@@ -25,6 +25,9 @@ const VIEW: Raw = {
   settledMicroUsd: 1_000_000, calls: 4, drafts: 2, usedDays: 1, endedMs: null, endedBy: null,
 }
 const ROW: Raw = { email: EMAIL, askedMs: AT, limit: 'day_dollars', note: 'More this week, please.' }
+const parseViewOrNull = (v: unknown) => (v === null ? null : parsePeriodView(v) ?? undefined)
+const parsePlanPartAnswerForAct = (v: unknown) => parsePlanPartAnswer(v) ?? undefined
+const parseStateOrUndefined = (v: unknown) => (v === null || v === 'open' || v === 'done' ? v : undefined)
 
 const BAD_NUMS: unknown[] = [
   Number.NaN, Infinity, -Infinity, -1, -0.5, 0.1, 1.5, 2 ** 53, -(2 ** 53), Number.MAX_VALUE,
@@ -125,17 +128,21 @@ describe('parseLimitStop and parseLimitReached', () => {
     expect(parseLimitStop({ limit: 'period_days', untilMs: Number.MAX_SAFE_INTEGER }))
       .toEqual({ limit: 'period_days', untilMs: Number.MAX_SAFE_INTEGER })
     expect(parseLimitStop({ limit: 'hour_dollars', untilMs: null })).toEqual({ limit: 'hour_dollars', untilMs: null })
+    // Decision (docs/RELEASES.md, Answer parsers): an answer ignores an unknown extra key.
+    expect(parseLimitStop({ limit: 'day_drafts', untilMs: AT, extra: 1 }))
+      .toEqual({ limit: 'day_drafts', untilMs: AT })
+    expect(parseLimitStop({ limit: 'day_drafts', untilMs: AT, extra: Number.NaN }))
+      .toEqual({ limit: 'day_drafts', untilMs: AT })
   })
 
   it('refuses damaged stops', () => {
     const base: Raw = { limit: 'day_drafts', untilMs: AT }
     refuse('parseLimitStop', parseLimitStop, [
-      ...NON_OBJECTS, withProtoKey(base), { limit: 'day_drafts' }, { untilMs: null },
+      ...NON_OBJECTS, { limit: 'day_drafts' }, { untilMs: null },
       ...BAD_VALUES.map((v) => withField(base, 'limit', v)),
       ...BAD_VALUES.filter((v) => v !== null).map((v) => withField(base, 'untilMs', v)),
       ...BAD_NUMS.map((v) => withField(base, 'untilMs', v)),
       ...BAD_NUMS.map((v) => withField(base, 'limit', v)),
-      { ...base, extra: 1 }, { ...base, extra: Number.NaN },
       { limit: ` ${'day_drafts'} `.slice(1, -1) + ' ', untilMs: null },
     ])
   })
@@ -164,8 +171,11 @@ describe('parseReadingStopped', () => {
     expect(parseReadingStopped({ ...base, of: Number.MAX_SAFE_INTEGER })).not.toBeNull()
     // M1: every part read, the joining step refused: partsDone equal to of is kept.
     expect(parseReadingStopped({ ...base, partsDone: 5, of: 5 })).toEqual({ ...base, partsDone: 5, of: 5 })
+    // Decision (docs/RELEASES.md, Answer parsers): an answer ignores an unknown extra key.
+    expect(parseReadingStopped({ ...base, extra: 1 })).toEqual(base)
+    expect(parseReadingStopped({ ...base, extra: Number.NaN })).toEqual(base)
     refuse('parseReadingStopped', parseReadingStopped, [
-      ...NON_OBJECTS, withProtoKey(base), { ...base, extra: 1 }, { ...base, extra: Number.NaN },
+      ...NON_OBJECTS,
       ...['limit', 'untilMs', 'partsDone', 'of'].map((k) => without(base, k)),
       ...BAD_VALUES.map((v) => withField(base, 'partsDone', v)),
       ...BAD_VALUES.map((v) => withField(base, 'of', v)),
@@ -404,6 +414,11 @@ describe('period view and history parsers', () => {
     expect(parsePeriodView({ ...VIEW, n: 0, spentMicroUsd: 0, usedDays: 0, endedBy: 'dayDrafts' })).not.toBeNull()
     expect(parsePeriodView({ ...VIEW, plan: { ...PLAN, drafts: 0, days: 0 } })).not.toBeNull()
     expect(parsePeriodView(withField(VIEW, 'plan', { ...PLAN, microUsd: Number.MAX_SAFE_INTEGER }))).not.toBeNull()
+    // Decision (docs/RELEASES.md, Answer parsers): an extra key on a view or its plan is ignored and dropped.
+    expect(parsePeriodView({ ...VIEW, zqExtra: 1 })).toEqual(VIEW)
+    expect(parsePeriodView(withField(VIEW, 'plan', { ...PLAN, extra: 1 }))).toEqual(VIEW)
+    expect(parsePeriodView(withField(VIEW, 'plan', { ...PLAN, extra: null }))).toEqual(VIEW)
+    expect(parsePeriodView(withField(VIEW, 'plan', withProtoKey(PLAN)))).toEqual(VIEW)
   })
 
   it('period view refuses every damaged field and nested plan damage', () => {
@@ -422,7 +437,7 @@ describe('period view and history parsers', () => {
       ...BAD_VALUES.filter((v) => v !== null).map((v) => withField(VIEW, 'endedBy', v)),
       ...BAD_NUMS.map((v) => withField(VIEW, 'endedBy', v)),
       ...['bored', 'DAYDRAFTS', 'renewed ', 'toString', ''].map((v) => withField(VIEW, 'endedBy', v)),
-      withField(VIEW, 'plan', null), withField(VIEW, 'plan', []), withField(VIEW, 'plan', withProtoKey(PLAN)),
+      withField(VIEW, 'plan', null), withField(VIEW, 'plan', []),
       ...['microUsd', 'drafts', 'days', 'perDocumentMicroUsd', 'perHourMicroUsd', 'perDayMicroUsd', 'draftsPerDay']
         .flatMap((k) => [
           withField(VIEW, 'plan', without(PLAN, k)),
@@ -431,10 +446,8 @@ describe('period view and history parsers', () => {
         ]),
       ...BAD_VALUES.filter((v) => typeof v !== 'boolean').map((v) => withField(VIEW, 'plan', withField(PLAN, 'autoRenew', v))),
       ...BAD_NUMS.map((v) => withField(VIEW, 'plan', withField(PLAN, 'autoRenew', v))),
-      withField(VIEW, 'plan', { ...PLAN, extra: 1 }),
       withField(VIEW, 'plan', { ...PLAN, drafts: 1001 }),
       withField(VIEW, 'plan', { ...PLAN, drafts: -1 }),
-      { ...VIEW, plan: { ...PLAN, extra: null } },
     ])
   })
 
@@ -468,6 +481,9 @@ describe('allowance and act response parsers', () => {
     expect(parseAllowanceView({ ...ALLOWANCE, pct: 100, leftMicroUsd: 0 })).not.toBeNull()
     expect(parseAllowanceView({ ...ALLOWANCE, leftMicroUsd: Number.MAX_SAFE_INTEGER })).not.toBeNull()
     expect(parseAllowanceView({ ...ALLOWANCE, extra: Number.NaN })).toEqual(ALLOWANCE)
+    // Decision (docs/RELEASES.md, Answer parsers): an extra key on a stop is ignored and dropped.
+    expect(parseAllowanceView(withField(ALLOWANCE, 'stops', [withField({ limit: 'day_dollars', untilMs: null }, 'extra', 1)])))
+      .toEqual({ ...ALLOWANCE, stops: [{ limit: 'day_dollars', untilMs: null }] })
   })
 
   it('allowance refuses damaged fields, stops and nested period', () => {
@@ -480,7 +496,6 @@ describe('allowance and act response parsers', () => {
       withField(ALLOWANCE, 'stops', 'x'), withField(ALLOWANCE, 'stops', [null]),
       withField(ALLOWANCE, 'stops', [{ limit: 'x', untilMs: null }]),
       withField(ALLOWANCE, 'stops', [withField({ limit: 'day_dollars', untilMs: null }, 'untilMs', Number.NaN)]),
-      withField(ALLOWANCE, 'stops', [withField({ limit: 'day_dollars', untilMs: null }, 'extra', 1)]),
       ...BAD_VALUES.map((v) => withField(ALLOWANCE, 'pct', v)),
       ...BAD_NUMS.map((v) => withField(ALLOWANCE, 'pct', v)),
       ...BAD_VALUES.filter((v) => v !== null).map((v) => withField(ALLOWANCE, 'leftMicroUsd', v)),
@@ -491,16 +506,16 @@ describe('allowance and act response parsers', () => {
   })
 
   it('act response reads valid envelopes and refuses damage', () => {
-    expect(parseActResponse({ result: 'applied', before: null, after: VIEW }, isPeriodViewOrNull))
+    expect(parseActResponse({ result: 'applied', before: null, after: VIEW }, parseViewOrNull))
       .toEqual({ result: 'applied', before: null, after: VIEW })
-    expect(parseActResponse({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } }, isPlanPart))
+    expect(parseActResponse({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } }, parsePlanPartAnswerForAct))
       .toEqual({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } })
-    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done' }, isRequestState))
+    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done' }, parseStateOrUndefined))
       .toEqual({ result: 'applied', before: 'open', after: 'done' })
-    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done', extra: Number.NaN }, isRequestState))
+    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done', extra: Number.NaN }, parseStateOrUndefined))
       .toEqual({ result: 'applied', before: 'open', after: 'done' })
     const base: Raw = { result: 'applied', before: null, after: VIEW }
-    refuse('parseActResponse', (v) => parseActResponse(v, isPeriodViewOrNull), [
+    refuse('parseActResponse', (v) => parseActResponse(v, parseViewOrNull), [
       ...NON_OBJECTS, {}, { result: 'applied' }, { result: 'applied', before: null },
       { result: 'applied', after: VIEW }, without(base, 'result'), without(base, 'before'), without(base, 'after'),
       withField(base, 'result', 'later'), withField(base, 'result', 'repeat '), withField(base, 'result', null),
@@ -511,13 +526,18 @@ describe('allowance and act response parsers', () => {
       withField(base, 'after', withField(VIEW, 'spentMicroUsd', Number.NaN)),
       withField(base, 'after', withField(VIEW, 'plan', withField(PLAN, 'drafts', -1))),
     ])
-    refuse('parseActResponse(isPlanPart)', (v) => parseActResponse(v, isPlanPart), [
+    // Decision (docs/RELEASES.md, Answer parsers): an extra key on an inner answer is ignored by its parser, and
+    // parseActResponse returns the rebuilt parsed inner value so unknown keys are dropped.
+    expect(parseActResponse({ result: 'applied', before: null, after: { ...VIEW, extra: 1 } }, parseViewOrNull))
+      .toEqual({ result: 'applied', before: null, after: VIEW })
+    expect(parseActResponse({ result: 'applied', before: { unknown: null }, after: {} }, parsePlanPartAnswerForAct))
+      .toEqual({ result: 'applied', before: {}, after: {} })
+    refuse('parseActResponse(isPlanPart)', (v) => parseActResponse(v, parsePlanPartAnswerForAct), [
       { result: 'applied', before: null, after: {} },
       { result: 'applied', before: {}, after: { drafts: Number.NaN } },
-      { result: 'applied', before: { unknown: null }, after: {} },
       { result: 'applied', before: [], after: {} },
     ])
-    refuse('parseActResponse(isRequestState)', (v) => parseActResponse(v, isRequestState), [
+    refuse('parseActResponse(isRequestState)', (v) => parseActResponse(v, parseStateOrUndefined), [
       { result: 'applied', before: 'open', after: 'gone' },
       { result: 'applied', before: 1, after: 'done' },
       { result: 'applied', before: null, after: undefined },
@@ -528,8 +548,6 @@ describe('allowance and act response parsers', () => {
 describe('prototype keys never leak or pollute', () => {
   it('a __proto__ key on a strict parser input gives null and pollutes nothing', () => {
     const payloads: [string, unknown][] = [
-      ['stop', withProtoKey({ limit: 'day_drafts', untilMs: null })],
-      ['stopped', withProtoKey({ limit: 'day_drafts', untilMs: null, partsDone: 0, of: 2 })],
       ['plan part', withProtoKey(PLAN)],
       ['plan change', withProtoKey({ drafts: null })],
       ['renew', withProtoKey({ idempotencyId: ID, email: EMAIL, seenN: 0 })],
@@ -540,7 +558,7 @@ describe('prototype keys never leak or pollute', () => {
       ['more', withProtoKey({ limit: null, note: 'Zq' })],
     ]
     const parsers: Record<string, (v: unknown) => unknown> = {
-      stop: parseLimitStop, stopped: parseReadingStopped, 'plan part': parsePlanPart, 'plan change': parsePlanChange,
+      'plan part': parsePlanPart, 'plan change': parsePlanChange,
       renew: parseRenewRequest, 'set plan': parseSetPlanRequest, email: parseEmailRequest, close: parseCloseRequest,
       reset: parseResetCounterRequest, more: parseMoreRequest,
     }
@@ -553,6 +571,15 @@ describe('prototype keys never leak or pollute', () => {
   })
 
   it('tolerant response parsers drop an extra __proto__ key and return a clean object', () => {
+    const stop = parseLimitStop(withProtoKey({ limit: 'day_drafts', untilMs: null }))
+    expect(stop).toEqual({ limit: 'day_drafts', untilMs: null })
+    expect(Object.hasOwn(stop as object, '__proto__')).toBe(false)
+    const stopped = parseReadingStopped(withProtoKey({ limit: 'day_drafts', untilMs: null, partsDone: 0, of: 2 }))
+    expect(stopped).toEqual({ limit: 'day_drafts', untilMs: null, partsDone: 0, of: 2 })
+    expect(Object.hasOwn(stopped as object, '__proto__')).toBe(false)
+    const view = parsePeriodView(withProtoKey(VIEW))
+    expect(view).toEqual(VIEW)
+    expect(Object.hasOwn(view as object, '__proto__')).toBe(false)
     const more = parseMoreRequestResponse(withProtoKey({ state: 'open', askedMs: AT }))
     expect(more).toEqual({ state: 'open', askedMs: AT })
     expect(Object.hasOwn(more as object, '__proto__')).toBe(false)
@@ -570,7 +597,7 @@ describe('prototype keys never leak or pollute', () => {
     expect(allowance).toEqual({ period: null, leftMicroUsd: null, stops: [], pct: 0 })
     expect(Object.hasOwn(allowance as object, '__proto__')).toBe(false)
     const act = parseActResponse(
-      withProtoKey({ result: 'applied', before: null, after: VIEW }), isPeriodViewOrNull,
+      withProtoKey({ result: 'applied', before: null, after: VIEW }), parseViewOrNull,
     )
     expect(act).toEqual({ result: 'applied', before: null, after: VIEW })
     expect(Object.hasOwn(act as object, '__proto__')).toBe(false)
@@ -639,7 +666,7 @@ describe('500 generated damaged cases with a fixed seed', () => {
       base: { period: VIEW, leftMicroUsd: 500_000, stops: [{ limit: 'day_dollars', untilMs: AT }], pct: 80 },
     },
     {
-      name: 'actAnswer', parse: (v) => parseActResponse(v, isPeriodViewOrNull),
+      name: 'actAnswer', parse: (v) => parseActResponse(v, parseViewOrNull),
       base: { result: 'applied', before: null, after: VIEW },
     },
   ]
@@ -712,26 +739,28 @@ describe('500 generated damaged cases with a fixed seed', () => {
 
 // ---- damaged inputs that limits.ts once let through: now normal passing tests ----
 
-describe('damaged inputs refused by the strict parsers', () => {
-  it('parsePeriodView refuses an unknown extra key', () => {
-    expect(parsePeriodView({ ...VIEW, zqExtra: 1 })).toBeNull()
+describe('damaged inputs refused by the parsers', () => {
+  it('parsePeriodView accepts an unknown extra key and drops it', () => {
+    // Decision (docs/RELEASES.md, Answer parsers): a newer relay may add a field before the page reads it.
+    expect(parsePeriodView({ ...VIEW, zqExtra: 1 })).toEqual(VIEW)
   })
 
   it('parsePeriodView never returns a damaged number in an extra key', () => {
     const out = parsePeriodView({ ...VIEW, zqExtra: Number.NaN })
-    expect(out).toBeNull()
+    expect(out).toEqual(VIEW)
     expect(numbersSafe(out)).toBe(true)
   })
 
   it('parsePeriodView returns no own __proto__ key from the wire', () => {
     const out = parsePeriodView(withProtoKey(VIEW))
-    expect(out).toBeNull()
+    expect(out).toEqual(VIEW)
     expect(Object.hasOwn((out ?? {}) as object, '__proto__')).toBe(false)
   })
 
-  it('parseActResponse with isPeriodViewOrNull refuses a damaged extra key on a view', () => {
+  it('parseActResponse with a period view parser accepts a damaged value in an unknown extra key and drops it', () => {
     const before = { ...VIEW, zqExtra: Number.NaN }
-    expect(parseActResponse({ result: 'applied', before, after: VIEW }, isPeriodViewOrNull)).toBeNull()
+    expect(parseActResponse({ result: 'applied', before, after: VIEW }, parseViewOrNull))
+      .toEqual({ result: 'applied', before: VIEW, after: VIEW })
   })
 
   it('parseMoreRequestsResponse refuses a sparse rows array', () => {

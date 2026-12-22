@@ -33,6 +33,13 @@ describe('parseReadingEstimateResponse', () => {
     { aboutMicroUsd: Number.MAX_SAFE_INTEGER + 1, leftMicroUsd: 10 }, { aboutMicroUsd: '1', leftMicroUsd: 10 },
     { aboutMicroUsd: 10, leftMicroUsd: -1 }, { aboutMicroUsd: 10, leftMicroUsd: 1.5 },
     { aboutMicroUsd: 10, leftMicroUsd: Number.NaN }, { aboutMicroUsd: 10, leftMicroUsd: '10' },
-    { aboutMicroUsd: 10, leftMicroUsd: undefined }, { aboutMicroUsd: 10, leftMicroUsd: 20, extra: 1 },
+    { aboutMicroUsd: 10, leftMicroUsd: undefined },
   ])('refuses %j', (raw) => expect(parseReadingEstimateResponse(raw)).toBeNull())
+  it('ignores an unknown extra key on the answer', () => {
+    // Decision (docs/RELEASES.md, Answer parsers): a newer relay may add a field before the page reads it.
+    expect(parseReadingEstimateResponse({ aboutMicroUsd: 1_250_000, leftMicroUsd: 9_500_000, extra: 1 }))
+      .toEqual({ aboutMicroUsd: 1_250_000, leftMicroUsd: 9_500_000 })
+    expect(parseReadingEstimateResponse({ aboutMicroUsd: 0, leftMicroUsd: null, extra: Number.NaN }))
+      .toEqual({ aboutMicroUsd: 0, leftMicroUsd: null })
+  })
 })

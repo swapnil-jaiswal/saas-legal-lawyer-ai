@@ -564,22 +564,27 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   if (result.task === 'followup' && result.question !== null) lines.push(`Question: ${oneLine(result.question)}`)
   if (result.unread.length > 0) lines.push(`Not read: ${noteRefs(result.unread)}`)
   if (result.lookedAt !== null && result.lookedAt.length > 0) lines.push(`Looked at: ${noteRefs(result.lookedAt)}`)
-  // A cut-off result carries its warning into the note exactly as the screen shows it. A review stopped by a limit
-  // carries one line naming the parts read and saying the headings without a point were not assessed; an old saved
-  // reading that has both flags shows the same line, never the cut-off line, as the screen does.
+  // A cut-off result carries its warning into the note in the note's language. A review stopped by a limit
+  // carries one line naming the parts read and saying the headings without a point were not assessed; a summary
+  // or a follow-up stopped by a limit carries one line saying it stopped at a limit and how many parts were read; a
+  // result cut off without a stop carries the cut-off warning. A stopped result takes precedence over the cut-off
+  // flag, as on the screen.
   const stopped = result.stopped
   if (result.task === 'review' && stopped !== undefined) {
     lines.push(translate(language, 'reading_result.stopped_review',
       { done: stopped.partsDone, of: stopped.of }))
   } else if (stopped !== undefined) {
-    // A summary or a follow-up stopped by a limit names the parts read, so the note never reads as complete.
+    // A summary or a follow-up stopped by a limit says in one line that it stopped at a limit and how many parts
+    // were read, so the note never reads as complete.
     lines.push(translate(language, 'reading_result.stopped_parts', { done: stopped.partsDone, of: stopped.of }))
   } else if (isIncomplete(result)) {
     lines.push(translate(language, 'reading_result.incomplete'))
   }
   const sections = noteSections(language, result)
   if (sections.length === 0) {
-    if (!isIncomplete(result) && stopped === undefined) lines.push('', 'Nothing was found in the document.')
+    if (!isIncomplete(result) && stopped === undefined) {
+      lines.push('', translate(language, 'reading_result.nothing_found'))
+    }
   } else {
     lines.push(...sections)
   }
