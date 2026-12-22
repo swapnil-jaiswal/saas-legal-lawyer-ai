@@ -31,6 +31,13 @@
   gap: 4px;
 }
 
+.case-entry-kind label,
+.case-entry-name label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 @media (max-width: 360px) {
   .case-entry-actions button {
     flex: 1 1 100%;

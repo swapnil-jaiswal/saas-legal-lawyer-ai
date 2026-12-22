@@ -20,6 +20,11 @@
   justify-content: space-between;
   gap: 0.5rem;
 }
+.case-register-choice > label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .case-register-actions {
   display: flex;
   flex-wrap: wrap;
