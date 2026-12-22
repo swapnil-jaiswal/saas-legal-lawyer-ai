@@ -83,4 +83,13 @@ describe('FileButton', () => {
     expect(screen.getByLabelText('Upload an annexure')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Upload an annexure' })).toBeDisabled();
   });
+
+  it('describes the visible button with the given line id, and nothing when no id is given', () => {
+    const view = render(<FileButton label="Upload an annexure" describedBy="held-line" onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Upload an annexure' })).toHaveAttribute('aria-describedby', 'held-line');
+    expect(screen.getByLabelText('Upload an annexure')).not.toHaveAttribute('aria-describedby');
+    view.unmount();
+    render(<FileButton label="Upload an annexure" onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Upload an annexure' })).not.toHaveAttribute('aria-describedby');
+  });
 });

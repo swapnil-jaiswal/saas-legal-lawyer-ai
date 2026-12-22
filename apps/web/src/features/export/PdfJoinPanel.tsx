@@ -1036,13 +1036,17 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   };
 
   const fileId = (key: string) => `${id}-file-${elementKey(key)}`;
+  const heldLineId = (key: string) => `${id}-held-${elementKey(key)}`;
 
   const fileBox = (key: string, words: string) => {
     const refusal = refused[key];
+    const held = heldFiles[key];
+    const heldTime = held === undefined ? null : heldFileTimeText(held.lastModified, uiLang);
     return (
       <div style={fieldStyle}>
         <FileButton
           id={fileId(key)}
+          describedBy={held === undefined ? undefined : heldLineId(key)}
           label={words}
           accept={ACCEPT}
           disabled={busy}
@@ -1055,12 +1059,11 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
             void choose(key, picked);
           }}
         />
-        {heldFiles[key] === undefined ? null : (
-          <p style={lineStyle}>
-            {t('pdf_join.held_file', {
-              name: heldFiles[key].name,
-              time: heldFileTimeText(heldFiles[key].lastModified, uiLang) ?? '',
-            })}
+        {held === undefined ? null : (
+          <p id={heldLineId(key)} style={lineStyle}>
+            {heldTime === null
+              ? t('pdf_join.held_file_no_time', { name: held.name })
+              : t('pdf_join.held_file', { name: held.name, time: heldTime })}
           </p>
         )}
         {refusal === undefined ? null : (

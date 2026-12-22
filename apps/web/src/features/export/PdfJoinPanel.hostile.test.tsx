@@ -41,7 +41,11 @@ const facts = (key: string, pages: number, bytes = 1000, over: Partial<SourceFac
   textPages: Array.from({ length: pages }, (_, at) => at + 1), textChecked: true, ...over,
 })
 
-const file = (name: string) => new File([new Uint8Array([37, 80, 68, 70])], name, { type: 'application/pdf' })
+const file = (name: string, lastModified?: number) => new File([new Uint8Array([37, 80, 68, 70])], name,
+  lastModified === undefined ? { type: 'application/pdf' } : { type: 'application/pdf', lastModified })
+
+/** 22 December 2026, 11:45 PM on the Indian clock (18:15 UTC). */
+const LATE = Date.UTC(2026, 11, 22, 18, 15)
 
 const mainBox = 'The finished Word file, saved as PDF'
 const boxOf = (id: string) => screen.getByLabelText(`The file of Annexure ${id}`)
@@ -201,20 +205,28 @@ describe('PdfJoinPanel, the number boxes', () => {
 })
 
 describe('PdfJoinPanel, a join that fails', () => {
-  // Decision: each held file is named on its row with the time it last changed, so the advocate can see which
+  // Decision: each held file is named on its own row with the time it last changed, so the advocate can see which
   // version was joined. The failure itself still saves nothing and says only the plain line.
-  it('says so in plain words, saves nothing and keeps the held files named on their rows', async () => {
+  it('says so in plain words, saves nothing and keeps each held file named on its own row with its time', async () => {
     const { save, join } = setup({ joinFails: true })
     await openPanel()
-    await userEvent.upload(screen.getByLabelText(mainBox), file('client-name.pdf'))
-    await userEvent.upload(boxOf('a1'), file('client-name-a1.pdf'))
-    await userEvent.upload(boxOf('a2'), file('client-name-a2.pdf'))
+    await userEvent.upload(screen.getByLabelText(mainBox), file('client-name.pdf', LATE))
+    await userEvent.upload(boxOf('a1'), file('client-name-a1.pdf', LATE))
+    await userEvent.upload(boxOf('a2'), file('client-name-a2.pdf', LATE))
     fireEvent.click(make())
     expect(await screen.findByText('The file could not be made. Add the files again and try once more.')).toBeTruthy()
     expect(join).toHaveBeenCalledTimes(1)
     expect(save).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('client-name.pdf')
-    expect(document.body.textContent).toContain('client-name-a1.pdf')
+    const rows = screen.getAllByRole('listitem')
+    for (const name of ['client-name.pdf', 'client-name-a1.pdf', 'client-name-a2.pdf']) {
+      const row = rows.find((one) => one.textContent?.includes(name) === true)
+      expect(row, name).toBeDefined()
+      const others = ['client-name.pdf', 'client-name-a1.pdf', 'client-name-a2.pdf'].filter((other) => other !== name)
+      for (const other of others) expect(row!.textContent, `${name} row holds ${other}`).not.toContain(other)
+      expect(within(row!).getByText(
+        `File held: ${name}, last changed 22 Dec 2026, 11:45 pm IST`,
+      )).toBeTruthy()
+    }
     cleanup()
   })
 })

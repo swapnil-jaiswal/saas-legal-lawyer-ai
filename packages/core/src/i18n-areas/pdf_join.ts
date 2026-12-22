@@ -34,6 +34,12 @@ export const pdfJoinWords: UiCatalogue = {
     en: 'File held: {name}, last changed {time}',
     hi: 'रखी गई फ़ाइल: {name}, अंतिम बदलाव {time}',
   },
+  // The same row when the browser gives no usable last change (0, missing or not a number): the name alone.
+  // The Hindi waits for a check by a native speaker.
+  'pdf_join.held_file_no_time': {
+    en: 'File held: {name}',
+    hi: 'रखी गई फ़ाइल: {name}',
+  },
   'pdf_join.device_refused': {
     en: 'The chosen files would be more than {mb} MB in all, so this device cannot hold them in memory. That file was not read.',
     hi: 'चुनी गई फ़ाइलें मिलकर {mb} एमबी से अधिक हो जातीं, इसलिए यह डिवाइस उन्हें स्मृति में नहीं रख सकता। वह फ़ाइल पढ़ी नहीं गई।',
