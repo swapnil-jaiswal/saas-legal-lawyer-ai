@@ -1,0 +1,86 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { translate } from '@arzi/core/i18n';
+import { emptyMatter } from '@arzi/core/matterOps';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { HearingSheetPanel } from './HearingSheetPanel';
+import { readHearingSheetSetting } from './hearingSheetSetting';
+
+const row = (n: number) => ({ id: `r${n}`, date: `2030-0${n}-01`, dateText: `1.${n}.2030`, event: `Event ${n}`, factIds: [], annexureId: null, quote: null, status: 'confirmed' as const });
+const matter: MatterBodyV1 = { ...emptyMatter(), reliefSought: 'Quash the order.', chronology: [1, 2, 3, 4, 5, 6].map(row) };
+const writeText = vi.fn();
+const print = vi.fn();
+const onClose = vi.fn();
+const panel = (over: object = {}) => <HearingSheetPanel t={(key, params) => translate('en', key, params)} matter={matter} title="Invented petition" nextDate="2031-05-05" orderNote="Time granted."
+  courtName="Invented High Court" labelOf={(n) => `Annexure ${n}`} onClose={onClose} {...over} />;
+const sheet = () => screen.getByRole('article', { name: 'Hearing sheet' });
+const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+
+beforeEach(() => {
+  writeText.mockReset().mockResolvedValue(undefined);
+  print.mockReset();
+  onClose.mockReset();
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+  vi.stubGlobal('print', print);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.documentElement.className = ''; });
+
+it('shows the sheet with the five newest dates ticked, and names what the draft lacks', () => {
+  render(panel());
+  expect(screen.getByRole('heading', { name: 'Hearing sheet' })).toBeTruthy();
+  for (const words of ['Invented petition', 'Invented High Court', 'Time granted.', 'Quash the order.', '05.05.2031']) expect(within(sheet()).getByText(words, { exact: false })).toBeTruthy();
+  expect(within(sheet()).queryByText(/Event 1/)).toBeNull();
+  expect(within(sheet()).getByText(/Event 6/)).toBeTruthy();
+  expect(within(sheet()).getByText('Not in this draft: Case number')).toBeTruthy();
+  expect(box(/Event 1/).checked).toBe(false);
+  expect(box(/Event 6/).checked).toBe(true);
+});
+it('lets the advocate change the dates, and no more than five at once', () => {
+  render(panel());
+  expect(box(/Event 1/).disabled).toBe(true);
+  fireEvent.click(box(/Event 6/));
+  expect(within(sheet()).queryByText(/Event 6/)).toBeNull();
+  expect(box(/Event 1/).disabled).toBe(false);
+  fireEvent.click(box(/Event 1/));
+  expect(within(sheet()).getByText(/Event 1/)).toBeTruthy();
+  expect(box(/Event 6/).disabled).toBe(true);
+});
+it('copies the sheet as plain text and says so, or says that the browser did not allow it', async () => {
+  render(panel());
+  fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  expect(await screen.findByText('Copied')).toBeTruthy();
+  expect(writeText.mock.calls[0]![0]).toContain('Next date: 05.05.2031');
+  writeText.mockRejectedValue(new Error('no'));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/did not allow the copy/);
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: undefined }));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+});
+it('prints the sheet alone: the page is marked only while the browser prints', () => {
+  const during: string[] = [];
+  print.mockImplementation(() => { during.push(document.documentElement.className); });
+  render(panel());
+  fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+  expect(during).toEqual(['printing-hearing-sheet']);
+  act(() => { window.dispatchEvent(new Event('afterprint')); });
+  expect(document.documentElement.className).toBe('');
+});
+it('takes the mark off when the panel goes away while printing, and closes on Close', () => {
+  const { unmount } = render(panel());
+  fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+  unmount();
+  expect(document.documentElement.className).toBe('');
+  render(panel());
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+it('shows words of the draft as text and never as markup', () => {
+  render(panel({ title: '<b>Bold</b>' }));
+  expect(within(sheet()).getByText('<b>Bold</b>')).toBeTruthy();
+});
+it('is off unless the switch says exactly on', () => {
+  expect(readHearingSheetSetting({})).toEqual({ enabled: false });
+  expect(readHearingSheetSetting({ VITE_HEARING_SHEET: 'true' })).toEqual({ enabled: false });
+  expect(readHearingSheetSetting({ VITE_HEARING_SHEET: ' ON ' })).toEqual({ enabled: true });
+});
