@@ -1648,9 +1648,9 @@ const AMOUNT_CUE = /(?:₹\s*|\b(?:inr|rs|rupees?|amount(?:ing)?(?:\s+to)?|sum(?
 const AFTER_AMOUNT_CUE = /^(?:\s*(?:rupees?|rs\.?|inr|only)\b|\.\p{Nd}{2}(?!\p{Nd}))/iu;
 const AFTER_TIME_CUE = /^\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])/iu;
 const AFTER_CASE_YEAR = /^\s*\/\s*\p{Nd}{2,4}(?![\p{Nd}/])/u;
-const SPACE_DATE_TIME = /^\p{Nd}{1,2}[ .\-]\p{Nd}{1,2}[ .\-](?:19|20|21)\p{Nd}{2}(?:[ .\-]\p{Nd}{1,4})*$/u;
-// A reporter citation writes a long page number after the report's short name ("AIR 2091 SC 123456789",
-// "2091 INSC 123456789"): the word before is a capitalised report name and a year stands before it.
+const SPACE_DATE_TIME = /^\p{Nd}{1,2}[ .-]\p{Nd}{1,2}[ .-](?:19|20|21)\p{Nd}{2}(?:[ .-]\p{Nd}{1,4})*$/u;
+// A reporter citation writes a long page number after the report's short name and a year: the word before the
+// number is a capitalised report name and a year stands before it.
 const citationNumberAt = (before: string): boolean => {
   const reporter = /\b([A-Z][A-Z.]{1,9})\s*$/u.exec(before);
   if (reporter === null) return false;
