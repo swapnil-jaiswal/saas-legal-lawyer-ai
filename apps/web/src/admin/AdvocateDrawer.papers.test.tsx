@@ -1,5 +1,4 @@
-// S-6 DRAWER WIRING. Every it.fails case waits for its piece, which takes each `.fails` away
-// (docs/REFERENCE_PAPERS.md, part S).
+// S-6 DRAWER WIRING: the reference papers switch in the advocate drawer (docs/REFERENCE_PAPERS.md, part S).
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -46,7 +45,7 @@ describe('the reference papers switch in the drawer', () => {
     expect(screen.queryByText(/Reference papers are/)).toBeNull();
   });
 
-  it.fails('turns it on, reads the advocate again and refreshes the page', async () => {
+  it('turns it on, reads the advocate again and refreshes the page', async () => {
     const { setPapers, onChanged } = open(false);
     await turnOn();
     expect(await screen.findByText('Reference papers are on for this advocate.')).toBeInTheDocument();
@@ -54,7 +53,7 @@ describe('the reference papers switch in the drawer', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it.fails('a lost answer is sent again with the same id', async () => {
+  it('a lost answer is sent again with the same id', async () => {
     const { setPapers } = open(false, async () => ({ ok: false, kind: 'network' }));
     await turnOn();
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
@@ -62,10 +61,33 @@ describe('the reference papers switch in the drawer', () => {
     expect(setPapers.mock.calls[1]).toEqual(setPapers.mock.calls[0]);
   });
 
-  it.fails('a relay that lost the path leaves the drawer open and says so', async () => {
+  it('a relay that lost the path leaves the drawer open and says so', async () => {
     open(false, async () => ({ ok: false, kind: 'gone' }));
     await turnOn();
     expect(await screen.findByText('This page is not available. Nothing was changed.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Extra for this month' })).toBeInTheDocument();
+  });
+
+  it('another advocate opened while an answer is on its way does not show the first switch', async () => {
+    const OTHER = 'second advocate';
+    const OTHER_ROW: AdvocateRow = { ...ROW, email: OTHER };
+    // The first advocate's answer comes; the second advocate's answer never does, so it is still on its way.
+    const laterFirst = {
+      refusals: vi.fn(async ({ email }: { email: string }) => (email === EMAIL
+        ? { ok: true as const, value: { email: EMAIL, days: [], override: {}, base: {}, overrideMaxFactor: 4,
+          overrideAccountsMax: 25, referencePapers: false } satisfies AdminRefusalsResponse }
+        : new Promise<never>(() => {}))),
+      errors: vi.fn(), setOverride: vi.fn(), announce: vi.fn(),
+      setPapers: vi.fn(async () => new Promise<never>(() => {})),
+    } as unknown as AdminLaterClient;
+    const shared = { client, onClose: vi.fn(), onChanged: vi.fn(), newId: () => 'id-1', pending: createPendingStore(),
+      laterClient: laterFirst };
+    const { rerender } = render(<AdvocateDrawer row={ROW} {...shared} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, turn on' }));
+    rerender(<AdvocateDrawer row={OTHER_ROW} {...shared} />);
+    expect(screen.queryByText(/Reference papers are/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
   });
 });
