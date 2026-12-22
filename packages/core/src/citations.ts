@@ -142,13 +142,18 @@ const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEU
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
 // whole token, never the start of a longer word.
 const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
-const NEUTRAL_SOURCE = '(?<![\\w:/])' + YEAR_TOKEN + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
+// A slash directly before the year may belong to the citation's own separator chain (a date, a letter number, a
+// URL path), so a slash-form neutral citation is refused after a slash, as a date such as 2033/12/05 is refused.
+// A colon-form neutral citation cannot be part of such a chain, so one written straight after a slash
+// ("2033:DHC:1234/2034:BHC:5678", "AIR/2033:DHC:12") is still found.
+const NEUTRAL_START = '(?:(?<![\\w:])(?=' + YEAR_TOKEN + NEUTRAL_GAP + ':)|(?<![\\w:/])(?=' + YEAR_TOKEN + NEUTRAL_GAP + '/))'
+const NEUTRAL_SOURCE = NEUTRAL_START + YEAR_TOKEN + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
   + NEUTRAL_COURT_CODES + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
   + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
 // The same neutral citation in one canonical spelling: no spaces round the separators, a hyphen before a bench part,
 // and capital letters in the court and bench codes.
 const NEUTRAL_CANONICAL = new RegExp(
-  '(?<![\\w:/])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
+  NEUTRAL_START + '(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
   + '(' + NEUTRAL_COURT_CODES + ')'
   + '(?:' + NEUTRAL_GAP + '(' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP + '(\\d{1,8})'
@@ -576,8 +581,13 @@ export const citationKey = (c: string): string => normalizeCitation(plainDigits(
 // of the same report gives the same name.
 export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
 export type ReportName = CitationReport
-const REPORT_NEUTRAL_SHAPE = new RegExp('\\b' + YEAR_TOKEN + '\\s*' + NEUTRAL_SEP + '\\s*' + NEUTRAL_COURT_CODES
-  + '(?:\\s*[-:/]\\s*[A-Z0-9]{1,6})?\\s*' + NEUTRAL_SEP + '\\s*\\d{1,8}(?!\\d)')
+// The neutral shape the scanner reads, with its case and edge rules kept, and the older colon-separated and spaced
+// INSC shapes the report has always read in any case. The report names a neutral citation only where the scanner
+// finds the same citation (or one of the older colon or spaced spellings), so the two never disagree on a slash form
+// the scanner cannot see.
+const REPORT_NEUTRAL_SHAPE = new RegExp(NEUTRAL_SOURCE)
+const REPORT_NEUTRAL_COLON_ANY_CASE = new RegExp('\\b' + YEAR_TOKEN + '\\s*:\\s*' + NEUTRAL_COURT_CODES
+  + '(?:\\s*[-:]\\s*[A-Z0-9]{1,6})?\\s*:\\s*\\d{1,8}(?!\\d)', 'i')
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
 const BRACKETED_YEAR_ANY = /[([]\s*(?:19|20)\d{2}\s*[)\]]/
 const BARE_YEAR_BRACKETED_VOLUME = /\b(?:19|20)\d{2}\s*\(\s*\d{1,6}\s*\)/
@@ -595,9 +605,8 @@ const shapedAmbiguousToken = (key: string, token: string): boolean => {
   }
   return false
 }
-const reportOfKey = (key: string): CitationReport | null => {
+const reportOfOtherKey = (key: string): CitationReport | null => {
   if (key === '') return null
-  if (REPORT_NEUTRAL_SHAPE.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
   if (/\bSCC\s*ONLINE\b/.test(key)) return 'SCC OnLine'
   if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
   if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'
@@ -607,6 +616,18 @@ const reportOfKey = (key: string): CitationReport | null => {
   if (shapedAmbiguousToken(key, 'ADJ')) return 'ADJ'
   if (/\bSCC\b/.test(key)) return 'SCC'
   return null
+}
+const reportOfKey = (key: string): CitationReport | null => {
+  if (key === '') return null
+  if (REPORT_NEUTRAL_SHAPE.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
+  return reportOfOtherKey(key)
+}
+// True when the text names a neutral citation the report knows: the scanner's own shape on the text as written, or
+// one of the older colon-separated or spaced INSC spellings, whatever its case.
+const namesNeutral = (citation: string, key: string): boolean => {
+  const plain = plainDigits(citation)
+  return REPORT_NEUTRAL_SHAPE.test(plain) || REPORT_NEUTRAL_COLON_ANY_CASE.test(plain)
+    || REPORT_NEUTRAL_SPACED.test(key)
 }
 export const citationReport = (citation: string): CitationReport | null => {
   if (typeof citation !== 'string') return null
@@ -620,9 +641,9 @@ export const citationReport = (citation: string): CitationReport | null => {
       const report = reportOfKey(citationKey(span.text).trim())
       if (report !== null) return report
     }
-    return reportOfKey(key)
   }
-  return reportOfKey(key)
+  if (namesNeutral(citation, key)) return 'neutral'
+  return reportOfOtherKey(key)
 }
 export const reportName = citationReport
 export const reportOfCitation = citationReport
