@@ -2031,20 +2031,45 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [pendingOpenId, leaveAsk]);
 
   // "Close anyway" or "Sign out anyway" saves the open draft first and drops the dictated words the question was
-  // about only once the flush answered true. A failed save stays on the page with the ask's not-saved notice.
+  // about only once the flush answered true. A failed save stays on the page with the ask's not-saved notice. A
+  // sign-out save that never settles (a stalled database) must not hold sign-out on a shared computer, so it is
+  // bounded as "Sign out anyway" on the not-saved notice is: after the limit sign-out goes ahead and the waiting
+  // words are dropped.
   const answerLeave = useCallback((): void => {
     const ask = leaveAsk;
     if (ask === null) return;
     setLeaveAsk(null);
-    void flushOpenDraft().then((saved) => {
-      if (!saved && ask.allowUnsaved !== true) {
+    if (ask.kind !== 'signOut') {
+      void flushOpenDraft().then((saved) => {
+        if (!saved && ask.allowUnsaved !== true) {
+          ask.onNotSaved?.();
+          return;
+        }
+        dictationGuard.current?.discardPending();
+        ask.proceed();
+      });
+      return;
+    }
+    const signOutSub = subNowRef.current;
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (saved: boolean, timedOut: boolean): void => {
+      if (finished) return;
+      finished = true;
+      if (timer !== null) clearTimeout(timer);
+      // A different account (or none) is signed in now: its sign-out is not ours to run.
+      if (signOutSub === null || subNowRef.current !== signOutSub) return;
+      if (!saved && ask.allowUnsaved !== true && !timedOut) {
         ask.onNotSaved?.();
         return;
       }
       dictationGuard.current?.discardPending();
-      ask.proceed();
-    });
-  }, [leaveAsk, flushOpenDraft]);
+      if (timedOut) signOutNow();
+      else ask.proceed();
+    };
+    timer = setTimeout(() => finish(false, true), SIGN_OUT_FLUSH_LIMIT_MS);
+    void flushOpenDraft().then((saved) => finish(saved, false), () => finish(false, false));
+  }, [leaveAsk, flushOpenDraft, signOutNow]);
 
   // Closing a draft puts the list it was opened from in front (Due or Drafts): the status row and that list are what
   // the advocate works from next.
