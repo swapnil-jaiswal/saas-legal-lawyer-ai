@@ -185,6 +185,10 @@ const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant add
   vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi
   registry nazir mediator mediators bailiff bailiffs receiver receivers sadar saket
   awarded quashed ratified status quo prima facie`.trim().split(/\s+/u));
+// Court post and court-room words that may also be a person's name: a run holding one of these next to an unknown
+// capitalised name hides the word with the name, and a lone court post word after a forum hides as a name too.
+const COURT_POST_WORDS: ReadonlySet<string> = new Set(['registry', 'nazir', 'mediator', 'mediators', 'bailiff',
+  'bailiffs', 'receiver', 'receivers']);
 
 // Words that end the name of an institution and are no surname. Nigam, Mill, Temple, Branch, Board and Trust are left
 // out on purpose: "Sunita Nigam" is a person.
@@ -473,7 +477,7 @@ const tokensOf = (text: string): TextToken[] => [...text.matchAll(TEXT_TOKEN)].f
   return [{ text: match[0], word, start, end: start + match[0].length }];
 });
 const isNameToken = (token: TextToken, words: readonly string[], index: number,
-  initial: boolean = false): boolean => {
+  initial: boolean = false, allowCourtPosts: boolean = false): boolean => {
   if (/^\p{Ll}/u.test(token.text)) {
     if ((token.word.length < 2 && !initial) || isCommonWord(token.word) || LOWER_PROSE.has(token.word)) return false;
   } else if (/^\p{Lu}/u.test(token.text)) {
@@ -483,11 +487,15 @@ const isNameToken = (token: TextToken, words: readonly string[], index: number,
   } else {
     return false;
   }
+  // A court post word after a forum ("High Court Nazir signed") may be a person's name: when a forum governs
+  // the run it is read as the name too.
+  if (allowCourtPosts && /^\p{Lu}/u.test(token.text) && COURT_POST_WORDS.has(token.word)) return true;
   return nameWordAt(words, index);
 };
 // The run of up to `limit` words that may be a person's name starting at `from`, with the text's own spacing
 // and the dots of initials. Stops at a known word, ordinary prose or punctuation.
-const nameSpanFrom = (text: string, tokens: readonly TextToken[], from: number, limit: number): TextToken[] => {
+const nameSpanFrom = (text: string, tokens: readonly TextToken[], from: number, limit: number,
+  allowCourtPosts: boolean = false): TextToken[] => {
   const span: TextToken[] = [];
   for (let index = from; index < tokens.length && span.length < limit; index += 1) {
     const token = tokens[index]!;
@@ -501,7 +509,7 @@ const nameSpanFrom = (text: string, tokens: readonly TextToken[], from: number, 
     if (ROLE_WORD_SET.has(token.word)) break;
     const words = [...span.map((part) => part.word), token.word];
     const initial = token.text.length === 1 && text.startsWith('.', token.end);
-    if (!isNameToken(token, words, words.length - 1, initial)) break;
+    if (!isNameToken(token, words, words.length - 1, initial, allowCourtPosts)) break;
     span.push(token);
   }
   return span;
@@ -528,7 +536,10 @@ const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] =>
       const end = start + length;
       if (!joined(start, end - 1)) break;
       const words = tokens.slice(start, end).map((token) => token.word);
-      if (connectors.has(words[words.length - 1] ?? '')) continue;
+      const lastWord = words[words.length - 1] ?? '';
+      if (connectors.has(lastWord)) continue;
+      // A court post word after the head is no part of the forum name: it may be the person's name.
+      if (COURT_POST_WORDS.has(lastWord) && !forumHeads.has(lastWord)) continue;
       if (!words.some((word) => forumHeads.has(word))) continue;
       const phrase = words.join(' ');
       if (isReadablePhrase(words) || isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase)) forumEnd = end;
@@ -536,8 +547,8 @@ const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] =>
     if (forumEnd === -1 || forumEnd >= tokens.length) continue;
     const lastForum = tokens[forumEnd - 1]!;
     const first = tokens[forumEnd]!;
-    if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
-    const span = nameSpanFrom(text, tokens, forumEnd, 4);
+      if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
+    const span = nameSpanFrom(text, tokens, forumEnd, 4, true);
     if (span.length === 0) continue;
     names.push(text.slice(span[0]!.start, span[span.length - 1]!.end));
   }
@@ -604,7 +615,15 @@ const extendedTrailingBlock = (text: string, run: string, runTokens: readonly st
 // only when every word is known; when only the unknown words stand together at one end, just those are hidden
 // ("Justice" stays, "Ramesh Kelvar" is hidden). A following legal word clears only the run that belongs to the
 // same phrase, on the same line, written with a capital letter, and only when every word of the run is known.
-const personNameRuns = (text: string): string[] => {
+const personNameRuns = (text: string, registeredKeys: ReadonlySet<string> = new Set()): string[] => {
+  const registeredWords = new Set<string>();
+  for (const key of registeredKeys) for (const word of key.split(' ')) if (word !== '') registeredWords.add(word);
+  const registeredNameAt = (words: readonly string[], start: number): boolean => {
+    for (let end = start + 1; end <= words.length; end += 1) {
+      if (registeredKeys.has(words.slice(start, end).join(' '))) return true;
+    }
+    return false;
+  };
   const tokens = tokensOf(text);
   const titleRuns = titleSingleNames(text);
   const titleKeys = new Set(titleRuns.map(normalWord));
@@ -666,14 +685,19 @@ const personNameRuns = (text: string): string[] => {
     return allJudicial ? 'judicial' : 'other';
   };
   // A place name right after a court or forum is the place, not part of the person's name ("Family Court Agra
-  // Zendrik Vexmoor"): the leading place word stays readable and the name after it is hidden.
+  // Zendrik Vexmoor"): the leading place word stays readable only when the next word is not a name itself.
+  // Where hiding and readability conflict, hide: a place word that could open a name hides with it.
   const stripPlaceAfterForum = (run: string): string => {
     const tokens = run.trim().split(/\s+/u).filter((token) => token !== '');
     if (tokens.length < 2) return run;
+    const keys = tokens.map(normalWord);
     let drop = 0;
     while (drop < tokens.length - 1) {
-      const key = normalWord(tokens[drop] ?? '');
+      const key = keys[drop] ?? '';
       if (key === '' || !PUBLIC_PLACES.has(key) || ALSO_NAMES.has(key)) break;
+      const nextKey = keys[drop + 1] ?? '';
+      if (nextKey !== '' && (registeredWords.has(nextKey) || registeredNameAt(keys, drop + 1)
+        || nameWordAt(keys, drop + 1))) break;
       drop += 1;
     }
     if (drop === 0) return run;
@@ -720,11 +744,32 @@ const personNameRuns = (text: string): string[] => {
       continue;
     }
     if (insideReadable(run)) continue;
-    if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
     const runWords = runTokens.map(normalWord);
-    const unknown = runTokens.map((_token, index) => index)
-      .filter((index) => nameWordAt(runWords, index));
+    const loneCourtPost = runTokens.length === 1 && /^\p{Lu}/u.test(runTokens[0] ?? '')
+      && COURT_POST_WORDS.has(runWords[0] ?? '');
+    if (loneCourtPost) { outcomes.push(run); continue; }
+    if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
+    const unknownSet = new Set<number>();
+    runTokens.forEach((_token, index) => { if (nameWordAt(runWords, index)) unknownSet.add(index); });
+    // A court-paper word right before an unknown capitalised name belongs to the name run: "Nazir Quillon"
+    // hides whole, not as a clear post word beside a hidden surname.
+    for (let index = runTokens.length - 2; index >= 0; index -= 1) {
+      if (!unknownSet.has(index + 1)) continue;
+      if (!PAPER_WORDS.has(runWords[index] ?? '')) continue;
+      if (FORUM_DESIGNATION_WORDS.has(runWords[index] ?? '') || FORUM_HEAD_WORDS.has(runWords[index] ?? '')) continue;
+      if (!/^\p{Lu}/u.test(runTokens[index] ?? '') || !/^\p{Lu}/u.test(runTokens[index + 1] ?? '')) continue;
+      if (registeredNameAt(runWords, index + 1)) continue;
+      // A paper word that ends a forum or statute phrase stays with the phrase: "Board of Revenue Qorrel".
+      let inPhrase = false;
+      for (let start = 0; start <= index && !inPhrase; start += 1) {
+        const span = runWords.slice(start, index + 1);
+        if (isForumPhraseWords(span) || isReadablePhrase(span)) inPhrase = true;
+      }
+      if (inPhrase) continue;
+      unknownSet.add(index);
+    }
+    const unknown = [...unknownSet].sort((a, b) => a - b);
     const first = unknown[0] ?? -1;
     const last = unknown[unknown.length - 1] ?? -1;
     const oneEnd = unknown.length > 0 && unknown.length === last - first + 1
@@ -762,7 +807,9 @@ const personNameRuns = (text: string): string[] => {
 const namesNotKnown = (texts: readonly string[], registerNames: readonly string[]): string[] => {
   if (texts.length === 0) return [];
   const known = new Set(registerNames.map((name) => name.toLowerCase()));
-  const found = texts.flatMap(personNameRuns);
+  const registeredKeys = new Set(registerNames.map((name) =>
+    name.split(/\s+/u).map(normalWord).filter((word) => word !== '').join(' ')).filter((key) => key !== ''));
+  const found = texts.flatMap((text) => personNameRuns(text, registeredKeys));
   return [...new Set(found)].filter((name) => !known.has(name.toLowerCase()));
 };
 
@@ -925,8 +972,11 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     add.push(trimmed);
   };
   const foundNames: string[] = [];
+  const registeredKeys = new Set(map.entries.map((entry) =>
+    entry.original.trim().split(/\s+/u).map(normalWord).filter((word) => word !== '').join(' '))
+    .filter((key) => key !== ''));
   for (const text of texts) {
-    for (const name of personNameRuns(text)) {
+    for (const name of personNameRuns(text, registeredKeys)) {
       foundNames.push(name);
       remember(name);
       // Every casing of the name in the same text keeps its own spelling, so unmask restores each exactly.
