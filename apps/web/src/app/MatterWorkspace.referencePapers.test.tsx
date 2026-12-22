@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { emptyMatter } from '@arzi/core/matterOps'
 import type { Fact, Party, SectionDraft } from '@arzi/core/matter'
-import { AT, paper } from '@arzi/core/referencePapers/testPapers'
+import { AT, paper, print, uuid } from '@arzi/core/referencePapers/testPapers'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { DEVICE, NOW, fakeStore, record } from './appFakes'
 import { MatterWorkspace } from './MatterWorkspace'
@@ -140,13 +140,16 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
   const recordCalls = (async (u: RequestInfo | URL) => { calls.push(String(u)); return new Response('{}', { status: 500 }) }) as typeof fetch
   const mountCase = (papers: unknown[] | undefined, on: boolean, extra: Record<string, unknown> = {}) => {
     const body = { ...emptyMatter(), parties, facts: [fact], ...(papers === undefined ? {} : { referencePapers: papers }), ...extra }
-    const { store } = fakeStore([record({ id: 'd1' }, body)])
+    const { store, rows } = fakeStore([record({ id: 'd1' }, body)])
     const ui = (lawyer: boolean) => <MatterWorkspace draftId="d1" store={store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
       relayBaseUrl="https://relay.example.com" getIdToken={token} accountKey="sub-0001" fetchImpl={recordCalls} now={now} newId={newId}
       onRelayCall={nothing} onClose={nothing} referencePapers={lawyer} />
     const r = render(ui(on))
-    return { flip: (v: boolean) => act(async () => { r.rerender(ui(v)) }) }
+    return { flip: (v: boolean) => act(async () => { r.rerender(ui(v)) }), rows }
   }
+  // The papers as the stored draft holds them now.
+  const storedPapers = (rows: Map<string, unknown>): Array<{ name: string; decisions: unknown[] }> =>
+    ((rows.get('d1') as { body: Record<string, unknown> }).body.referencePapers ?? []) as Array<{ name: string; decisions: unknown[] }>
   const pause = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
   const press = async (e: Element) => { await act(async () => { fireEvent.click(e); await new Promise((r) => setTimeout(r, 30)) }) }
   const btn = (name: string | RegExp) => screen.getByRole('button', { name })
@@ -269,13 +272,71 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     expect(box()!.value).toBe('Half typed page.')
   })
 
-  it('switch off: hidden words do not hold a stage change', async () => {
-    const { flip } = mountCase([unread], true); await pause()
+  // Switch off: the words typed while it was on are still unsaved. The question asks about them as it does for any
+  // other unsaved words. Save changes stores them in the draft and the stage change goes on; Discard changes drops them.
+  it('switch off: typed words ask before a stage change; Save changes stores them and the change goes on', async () => {
+    const { flip, rows } = mountCase([unread], true); await pause()
     fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
     await flip(false)
     await tab('Draft')
-    // the words wait in the panel: no question asks about them, so the stage changes at once
+    await press(btn('Save changes'))
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(storedPapers(rows)[0]?.decisions).toEqual([expect.objectContaining({ kind: 'typed', n: 1, text: 'Half typed page.' })]))
+  })
+
+  it('switch off: Discard changes drops the typed words and the stage change goes on', async () => {
+    const { flip, rows } = mountCase([unread], true); await pause()
+    fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
+    await flip(false)
+    await tab('Draft')
+    await press(btn('Discard changes'))
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
+    expect(storedPapers(rows)[0]?.decisions).toEqual([])
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  })
+
+  it('switch off: Back to drafts asks about typed words first', async () => {
+    const { flip } = mountCase([unread], true); await pause()
+    fireEvent.change(document.querySelector('#reference-papers textarea')!, { target: { value: 'Half typed page.' } })
+    await flip(false)
+    await press(btn('Back to drafts'))
+    expect(btn('Save changes')).toBeTruthy()
+  })
+
+  // Removing a paper (confirmed) takes its unsaved page words with it. Words of another paper keep their question.
+  const twoPapers = [
+    paper({ unitCount: 1, unread: [{ n: 1, status: 'scanned' }], name: 'Paper one.pdf' }),
+    paper({ id: uuid(2), name: 'Paper two.pdf', fingerprint: print('b'), unitCount: 1, unread: [{ n: 1, status: 'scanned' }] }),
+  ]
+  const typeOn = async (name: string, text: string) => {
+    const article = screen.getByRole('article', { name })
+    await act(async () => { fireEvent.change(article.querySelector('textarea')!, { target: { value: text } }) })
+  }
+  const removePaper = async (name: string) => {
+    await press(btn(`Remove ${name}`))
+    await press(btn(`Remove ${name}`))
+  }
+
+  it('removing a paper with unsaved words leaves no question behind', async () => {
+    switchOn()
+    mountCase(twoPapers, true); await pause()
+    await typeOn('Paper one.pdf', 'Words for the removed paper.')
+    await removePaper('Paper one.pdf')
+    await tab('Draft')
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('removing a paper keeps the unsaved words of another paper', async () => {
+    switchOn()
+    const { rows } = mountCase(twoPapers, true); await pause()
+    await typeOn('Paper one.pdf', 'Words for the removed paper.')
+    await typeOn('Paper two.pdf', 'Words for the kept paper.')
+    await removePaper('Paper one.pdf')
+    await pause()
+    await tab('Draft')
+    await press(btn('Save changes'))
+    await waitFor(() => expect(storedPapers(rows).map((one) => one.name)).toEqual(['Paper two.pdf']))
+    expect(storedPapers(rows)[0]?.decisions).toEqual([expect.objectContaining({ kind: 'typed', n: 1, text: 'Words for the kept paper.' })])
   })
 })

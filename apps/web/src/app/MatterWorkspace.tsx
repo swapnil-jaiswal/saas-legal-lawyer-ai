@@ -147,6 +147,7 @@ import { CoveragePanel } from '../features/referencePapers/CoveragePanel';
 import { papersGate } from './referencePapersGate';
 import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/paperStore';
 import { applySetAside, decide, deleteSetAside, undecide } from '@arzi/core/referencePapers/paperDecisions';
+import type { DecisionOutcome, PaperEntry, UnitDecision } from '@arzi/core/referencePapers/contract';
 import { blockLine } from '@arzi/core/referencePapers/coverageText';
 import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract';
 import { CostNotice } from './CostNotice';
@@ -172,7 +173,7 @@ import { StageStepper } from './workspace/StageStepper';
 import './workspace/draftHeader.css';
 import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
-import type { UnsavedEdits, UnsavedGuardHandle } from './unsavedEdits';
+import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
 import { EntrySteps } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
@@ -1530,6 +1531,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     now,
     newUuid: newId,
   });
+  // Off, the hidden panel still holds the words typed while it was on: it is given the papers of the draft itself. A
+  // decision is written to the newest body (the hook refuses while off). Nothing else is written while off.
+  const offPapers = useMemo(() => paperEntriesOf(matter), [matter]);
+  const decideWhileOff = (key: string, decision: UnitDecision): DecisionOutcome | null => {
+    let outcome: DecisionOutcome | null = null;
+    editMatter.current((current) => {
+      const one = paperEntriesOf(current).find((entry) => entry.key === key);
+      if (one?.kind !== 'paper') return current;
+      outcome = decide(one.paper, decision);
+      if (!outcome.ok) return current;
+      const paper = outcome.paper;
+      return withPaperEntries(current, paperEntriesOf(current).map((entry): PaperEntry =>
+        (entry.key === key && entry.kind === 'paper' ? { kind: 'paper', key, paper } : entry)));
+    });
+    return outcome;
+  };
   // Once drawn, the panel stays mounted and hidden when the switch goes off, so text typed in it is not lost.
   const [papersDrawn, setPapersDrawn] = useState(papersOn);
   if (papersOn && !papersDrawn) setPapersDrawn(true);
@@ -2149,18 +2166,33 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     heading.focus();
     setPapersFocus(0);
   }, [papersFocus, stage]);
-  // While the switch is off the coverage panel is kept with its words, but no paper is read to save them to. Its words
-  // are not reported to the guard then, so no question asks about them; they wait in the panel until the switch is on.
-  const papersEdits = useMemo<UnsavedEdits>(() => (papersOn ? edits : {
-    report: (id, entry) => { if (!id.startsWith('reference_paper:')) edits.report(id, entry); },
-    pending: () => edits.pending().filter((id) => !id.startsWith('reference_paper:')),
-  }), [edits, papersOn]);
-  useEffect(() => {
-    if (papersOn) return;
-    for (const id of edits.pending()) {
-      if (id.startsWith('reference_paper:')) edits.report(id, null);
+  // The coverage panel's unsaved words are reported to the guard with or without the switch, so the question and the
+  // browser's unload question see them. The provider keeps the papers' entries apart, so removing a paper can drop its own.
+  const paperWords = useRef(new Map<string, UnsavedEntry>());
+  const papersEdits = useMemo<UnsavedEdits>(() => ({
+    report: (id, entry) => {
+      if (id.startsWith('reference_paper:')) {
+        if (entry === null) paperWords.current.delete(id);
+        else paperWords.current.set(id, entry);
+      }
+      edits.report(id, entry);
+    },
+    pending: edits.pending,
+  }), [edits]);
+  // Removing a paper is the advocate's confirmed choice: its unsaved page words go with it, for every file it was read
+  // from. Nothing else drops them here, so an entry missing for another reason (the switch, another device) keeps its words.
+  const removePaper = (key: string): void => {
+    const gone = papers.entries.find((one) => one.key === key);
+    papers.remove(key);
+    if (gone?.kind !== 'paper') return;
+    const prefix = `reference_paper:${gone.paper.id}:`;
+    for (const [id, held] of [...paperWords.current]) {
+      if (!id.startsWith(prefix)) continue;
+      paperWords.current.delete(id);
+      held.discard();
+      edits.report(id, null);
     }
-  }, [edits, papersOn]);
+  };
   // The kind of the last press that could fail: a Try again after a failed section draft waits, one after an extraction does not.
   const lastDraftPress = useRef<'section' | 'extract'>('extract');
   const [queuedDraft, setQueuedDraft] = useState<{ sectionId: ModelSectionId; instruction: string | null } | null>(null);
@@ -3067,9 +3099,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
         {papersDrawn ? (
           <div id="reference-papers" hidden={!papersOn}>
-            <PapersPanel t={t} view={papers} />
-            <CoveragePanel lang={uiLang} t={t} entries={papers.entries}
-              onDecide={(key, decision) => papers.change(key, (paper) => decide(paper, decision))}
+            <PapersPanel t={t} view={{ ...papers, remove: removePaper }} />
+            <CoveragePanel lang={uiLang} t={t} entries={papersOn ? papers.entries : offPapers}
+              onDecide={(key, decision) => (papersOn
+                ? papers.change(key, (paper) => decide(paper, decision))
+                : decideWhileOff(key, decision))}
               onUndecide={(key, n) => { papers.change(key, (paper) => ({ ok: true, paper: undecide(paper, n) })); }}
               onUseSetAside={(key, index) => papers.change(key, (paper) => applySetAside(paper, index))}
               onDeleteSetAside={(key, index) => {
