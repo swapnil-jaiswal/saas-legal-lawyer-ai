@@ -2309,6 +2309,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       if (presses.current === 0) setCheckBusy(false);
     });
   }, [authorities]);
+  // The check that opening the tab starts is not a press here, so the hook's flag is the one that covers every run.
+  const checkRunning = checkBusy || authorities.checksBusy;
 
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
@@ -3167,7 +3169,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             </div>
           ) : null}
           <div style={barStyle}>
-            <button type="button" onClick={runChecksNow} disabled={checkBusy}>{t('workspace.check_citations')}</button>
+            <button type="button" onClick={runChecksNow} disabled={checkRunning}>{t('workspace.check_citations')}</button>
           </div>
           <CitationCheckPanel
             checks={authorities.checks}
