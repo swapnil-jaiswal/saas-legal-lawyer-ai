@@ -1,3 +1,211 @@
-import type { CheckFinalWord } from './finalWordTypes'
+import { citationKey, findCitations } from './citations'
+import { statedDates, statedSums } from './grounding'
+import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './finalWordTypes'
 
-export const checkFinalWord: CheckFinalWord = () => { throw new Error('not built') }
+// Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030".
+const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
+// Blanks, as one pattern so that no place is found twice.
+const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
+const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
+const LABEL = /^\s*[^:]{1,30}:\s*$/
+const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+\s*$/u
+// A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
+const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\s+[0-9\u0966-\u096F]+(?:(?:\s*,\s*|\s+and\s+|\s+और\s+)[0-9\u0966-\u096F]+)*(?:\s*(?:to|-|से)\s*[0-9\u0966-\u096F]+)?/giu
+const NUMBER = /[0-9\u0966-\u096F]+/g
+// A reference to another paper: "of the impugned order", "of the counter affidavit".
+const AFTER_JUDGMENT = /^\s+of\s+(?:\S+\s+){0,3}(?:judgment|order|counter|affidavit|reply|petition|rejoinder|notice|FIR|complaint|report|plaint|written\s+statement|award)\b/i
+// The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
+const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन)\s+(?:के|की|का|में)\s+$/u
+const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount']
+
+// One stated value, with the line it stands on. `pos` is its place in that line.
+interface Occurrence {
+  kind: FinalWordValueKind
+  key: string
+  words: string
+  line: number
+  pos: number
+  text: string
+  norm: string
+}
+
+// Splits on line ends, drops control and format characters, and keeps lines with visible text.
+const cleanLines = (text: string): string[] => text.split(/\r?\n/)
+  .map((line) => line.replace(/\p{Cc}/gu, ' ').replace(/\p{Cf}/gu, '').trim())
+  .filter((line) => /\S/.test(line))
+
+// The line without its typed number and with spaces collapsed, for comparing lines across the two texts.
+const norm = (line: string): string => line.replace(TYPED, '').replace(/\s+/g, ' ').trim()
+
+const asAscii = (text: string): string => text.replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x966))
+
+// Spaces out a span, keeping every other position of the line.
+const blankSpan = (text: string, start: number, end: number): string => text.slice(0, start) + ' '.repeat(end - start) + text.slice(end)
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Where a written figure stands in the digit-folded line. The written form is collapsed, so spaces match any run.
+const locate = (folded: string, written: string, from: number): number => {
+  const parts = written.split(/\s+/).filter((part) => part !== '')
+  if (parts.length === 0) return -1
+  const pattern = new RegExp(parts.map(escapeRegExp).join('\\s+'), 'g')
+  pattern.lastIndex = from
+  const hit = pattern.exec(folded)
+  return hit ? hit.index : -1
+}
+
+// Repeated figures are placed one after another; a figure that cannot be placed keeps its last place.
+const place = (folded: string, written: string, cursors: Map<string, number>): number => {
+  let at = locate(folded, written, cursors.get(written) ?? 0)
+  if (at < 0) at = locate(folded, written, 0)
+  if (at < 0) return Number.MAX_SAFE_INTEGER
+  cursors.set(written, at + 1)
+  return at
+}
+
+const readValues = (lines: string[]): Occurrence[] => {
+  const found: Occurrence[] = []
+  lines.forEach((text, line) => {
+    const key = norm(text)
+    let masked = text
+    // Citations first, so the figures inside them are never read as a date or an amount.
+    for (const cite of findCitations(text)) {
+      found.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, line, pos: cite.start, text, norm: key })
+      masked = blankSpan(masked, cite.start, cite.end)
+    }
+    const typed = TYPED.exec(masked)
+    if (typed) masked = blankSpan(masked, 0, typed[0].length)
+    const folded = asAscii(masked)
+    const dateCursors = new Map<string, number>()
+    for (const item of statedDates(masked)) {
+      const value = item.date ? `${item.date.year}-${item.date.month}-${item.date.day}` : `written:${item.written.toLowerCase()}`
+      found.push({ kind: 'date', key: value, words: item.written, line, pos: place(folded, item.written, dateCursors), text, norm: key })
+    }
+    const amountCursors = new Map<string, number>()
+    for (const item of statedSums(masked)) {
+      found.push({ kind: 'amount', key: String(item.value), words: item.written, line, pos: place(folded, item.written, amountCursors), text, norm: key })
+    }
+  })
+  return found
+}
+
+const group = (values: Occurrence[], kind: FinalWordValueKind): Map<string, Occurrence[]> => {
+  const byKey = new Map<string, Occurrence[]>()
+  for (const value of values) {
+    if (value.kind !== kind) continue
+    byKey.set(value.key, [...(byKey.get(value.key) ?? []), value])
+  }
+  return byKey
+}
+
+// The occurrences that mine has beyond theirs, key by key. Those on lines the other text lacks come first, then the later ones.
+const surplus = (mine: Map<string, Occurrence[]>, theirs: Map<string, Occurrence[]>, theirNorms: Set<string>): Occurrence[] => {
+  const picked: Occurrence[] = []
+  for (const [key, list] of mine) {
+    const extra = list.length - (theirs.get(key)?.length ?? 0)
+    if (extra <= 0) continue
+    const ranked = [...list].sort((a, b) => Number(theirNorms.has(a.norm)) - Number(theirNorms.has(b.norm)) || b.line - a.line || b.pos - a.pos)
+    picked.push(...ranked.slice(0, extra))
+  }
+  return picked.sort((a, b) => a.line - b.line || a.pos - b.pos)
+}
+
+const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>): FinalWordFinding[] => {
+  const findings: FinalWordFinding[] = []
+  for (const kind of KINDS) {
+    const inDraft = group(draft, kind)
+    const inEdited = group(edited, kind)
+    for (const one of surplus(inDraft, inEdited, editedNorms)) {
+      findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: inEdited.has(one.key) })
+    }
+    for (const one of surplus(inEdited, inDraft, draftNorms)) {
+      findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: inDraft.has(one.key) })
+    }
+  }
+  return findings
+}
+
+const blanksIn = (line: string): FinalWordFinding[] => {
+  if (SIGNS_ONLY.test(line)) return []
+  const hits = [...line.matchAll(BLANK)]
+  // A label and a line, such as "Place: ____ Date: ____", with nothing else on the line.
+  let prev = 0
+  let labelled = hits.length > 0
+  for (const hit of hits) {
+    const at = hit.index ?? 0
+    if (!LABEL.test(line.slice(prev, at))) labelled = false
+    prev = at + hit[0].length
+  }
+  if (labelled && line.slice(prev).trim() !== '') labelled = false
+  if (labelled) return []
+  return hits
+    // Dot leaders of an index: dots followed only by a page number at the end of the line.
+    .filter((hit) => !(hit[0].startsWith('.') && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
+    .map((hit) => ({ kind: 'blank', words: hit[0], line }))
+}
+
+const referencesIn = (line: string, carried: Set<number>): FinalWordFinding[] => {
+  const citations = findCitations(line)
+  const found: FinalWordFinding[] = []
+  for (const hit of line.matchAll(REFERENCE)) {
+    const at = hit.index ?? 0
+    const end = at + hit[0].length
+    if (citations.some((cite) => cite.end <= at)) continue
+    if (AFTER_JUDGMENT.test(line.slice(end))) continue
+    if (BEFORE_JUDGMENT.test(line.slice(Math.max(0, at - 60), at))) continue
+    const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
+    if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line })
+  }
+  return found
+}
+
+const words = (line: string): string[] => [...new Set(line.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])]
+
+// True when fewer than three in ten draft lines stand in the edited text, by line or by most of their words.
+const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
+  if (draftNorms.length === 0) return false
+  const editedSet = new Set(editedNorms)
+  const index = new Map<string, number[]>()
+  editedNorms.forEach((line, at) => {
+    for (const word of words(line)) index.set(word, [...(index.get(word) ?? []), at])
+  })
+  let stands = 0
+  for (const line of draftNorms) {
+    if (line !== '' && editedSet.has(line)) {
+      stands++
+      continue
+    }
+    const own = words(line)
+    if (own.length === 0) continue
+    const hits = new Map<number, number>()
+    for (const word of own) {
+      for (const at of index.get(word) ?? []) hits.set(at, (hits.get(at) ?? 0) + 1)
+    }
+    const best = Math.max(0, ...hits.values())
+    if (best * 10 >= own.length * 7) stands++
+  }
+  return stands * 10 < draftNorms.length * 3
+}
+
+export const checkFinalWord: CheckFinalWord = (draft, edited) => {
+  const draftLines = cleanLines(draft)
+  const editedLines = cleanLines(edited)
+  const draftNorms = draftLines.map(norm)
+  const editedNorms = editedLines.map(norm)
+  const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
+  for (const line of editedLines) findings.push(...blanksIn(line))
+  // References are checked only when the edited paragraphs carry typed numbers.
+  const carried = new Set<number>()
+  let numbered = 0
+  for (const line of editedLines) {
+    const typed = TYPED.exec(line)
+    if (!typed) continue
+    numbered++
+    carried.add(Number(asAscii(typed[1] ?? '')))
+  }
+  const referencesChecked = numbered >= 3
+  if (referencesChecked) {
+    for (const line of editedLines) findings.push(...referencesIn(line, carried))
+  }
+  return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
+}
