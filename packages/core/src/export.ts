@@ -48,7 +48,10 @@ export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' 
   | 'filed_under_missing' | 'required_answer_missing' | 'party_role_missing'
   | 'sections_missing' | 'verification_missing' | 'verification_numbers' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
-  | 'refs_missing' | 'token_unknown' | 'placeholder_left';
+  | 'refs_missing' | 'token_unknown' | 'placeholder_left'
+  // C6b: the two items of the case register. Both are reported only when the caller hands over registerBlocks (the
+  // switch is on and the paper is linked to a case), so with the switch off the gate reports exactly the items before.
+  | 'register_undecided' | 'register_redraft';
 export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block'; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text
 export interface ExportGate { canExport: boolean; items: readonly ExportGateItem[]; blockedBy: readonly ExportGateItemId[] }
 // documentId: the document about to be saved; without it the gate checks the petition.
@@ -57,4 +60,8 @@ export interface ExportGateInput { matter: M.MatterBodyV1; template: CourtTempla
   documentId?: M.DocumentId;
   // S2: the citations the advocate checked personally, where every occurrence in a paragraph has a current self-check
   // (selfCheck.ts). Absent or empty: the gate is exactly as before. Never read for cells or details.
-  selfCheckedCitations?: readonly string[] }
+  selfCheckedCitations?: readonly string[];
+  // C6b: what the case register holds against this paper, as caseFlags.registerBlocks gives it: flags without a
+  // choice (own_words never counts) and the ids of the sections stale with CASE_STALE_REASON. Absent: the two
+  // register items are not reported at all, so with the switch off nothing new appears.
+  registerBlocks?: { undecided: number; redraft: string[] } }

@@ -35,7 +35,11 @@ import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
-  'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
+  'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
+  // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
+  'register_undecided', 'register_redraft'];
+// The two register items, absent from the list whenever the switch is off (no registerBlocks was handed over).
+const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'register_redraft'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVisibleText(paragraph.text);
@@ -585,6 +589,7 @@ function partyRoleRepairs(m: MatterBodyV1): string[] {
 
 export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => {
   const document = input.documentId ?? 'petition';
+  const register = input.registerBlocks;
   // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
   // file. The download is refused before it is built, with an item of its own whose message says what to do, and its
   // detail names the type. No template is at fault, so the template item is left out of it.
@@ -694,8 +699,16 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     token_unknown: { status: tokens.length > 0 ? 'block' : 'pass', detail: tokens },
     // A placeholder the advocate did not write would print as their own words or as a blank line, so this blocks too.
     placeholder_left: { status: placeholders.length > 0 ? 'block' : 'pass', detail: placeholders },
+    // C6b: an unfiled paper in a case cannot be written while a register flag has no choice, or while a section still
+    // rests on words the advocate chose to replace. Absent registerBlocks (switch off, or no case): both stay pass and
+    // are left out of the list below, so the gate reports exactly what it reported before.
+    register_undecided: { status: (register?.undecided ?? 0) > 0 ? 'block' : 'pass', detail: [] },
+    register_redraft: { status: (register?.redraft.length ?? 0) > 0 ? 'block' : 'pass',
+      detail: register === undefined ? [] : [...register.redraft] },
   };
-  const items: ExportGateItem[] = ITEM_ORDER.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
+  const reported = register === undefined
+    ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id)) : ITEM_ORDER;
+  const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   return { canExport: blockedBy.length === 0, items, blockedBy };
 };
