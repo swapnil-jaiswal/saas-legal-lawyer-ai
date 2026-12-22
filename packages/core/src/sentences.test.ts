@@ -161,10 +161,13 @@ describe('a sentence start after a stop with or without a space', () => {
     expect(selfOf(text)).toBe('नोटिस ज़रूरी है।')
   })
 
-  it('starts after a closing bracket and danda in both callers', () => {
+  it('keeps a Hindi sentence whole after a closing bracket and danda in both callers', () => {
+    // Decision (bug 28 round 5 MEDIUM 1): Devanagari after a closing mark continues by default, as English does,
+    // so a bracketed aside ending in a danda no longer cuts the sentence ("(See the order.) The claim stands" is
+    // whole too).
     const text = `(…नहीं है।) अदालत ने माना ${M}।`
-    expect(propOf(text)).toBe('अदालत ने माना।')
-    expect(selfOf(text)).toBe('अदालत ने माना।')
+    expect(propOf(text)).toBe('(…नहीं है।) अदालत ने माना।')
+    expect(selfOf(text)).toBe('(…नहीं है।) अदालत ने माना।')
   })
 
   it.each([
@@ -396,7 +399,7 @@ describe('bug 28 fourth-round review cases', () => {
     [`The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`, `The claim stands.`],
     [`नोटिस ज़रूरी नहीं है. अदालत ने माना ${M}।`, `अदालत ने माना।`],
     [`नोटिस नहीं दिया।नोटिस ज़रूरी है ${M}।`, `नोटिस ज़रूरी है।`],
-    [`(…नहीं है।) अदालत ने माना ${M}।`, `अदालत ने माना।`],
+    [`(…नहीं है।) अदालत ने माना ${M}।`, `(…नहीं है।) अदालत ने माना।`],
     [`अदालत ने "नोटिस ज़रूरी है।" ${M} नहीं माना।`, `अदालत ने "नोटिस ज़रूरी है।" नहीं माना।`],
     [`अदालत ने "नोटिस ज़रूरी है।" नहीं माना ${M}।`, `अदालत ने "नोटिस ज़रूरी है।" नहीं माना।`],
   ])('keeps %s whole in both callers', (text, expected) => {
@@ -408,6 +411,30 @@ describe('bug 28 fourth-round review cases', () => {
     const text = `It is not held... that notice is required ${M}.`
     expect(propOf(text)).toBe('It is not held... that notice is required.')
     expect(selfOf(text)).toBe('It is not held. that notice is required.')
+  })
+})
+
+describe('round 5 review findings', () => {
+  // Decision (bug 28 round 5 MEDIUM 1): Devanagari after a closing bracket or quote continues the sentence by
+  // default, as English does, even when the parenthetical ends in ! ? or danda (main P kept these whole and kept
+  // the lead-in "नहीं").
+  it.each([
+    [`यह नहीं (देखें आदेश!) माना गया कि नोटिस दिया गया ${M}।`, `यह नहीं (देखें आदेश!) माना गया कि नोटिस दिया गया।`],
+    [`अदालत ने यह नहीं माना कि Mr. Quill ने नोटिस (sic!) दिया ${M}.`, `अदालत ने यह नहीं माना कि Mr. Quill ने नोटिस (sic!) दिया.`],
+    [`अपीलकर्ता ने यह नहीं बताया (देखें पत्र!) नोटिस कब मिला ${M}।`, `अपीलकर्ता ने यह नहीं बताया (देखें पत्र!) नोटिस कब मिला।`],
+    [`It was not held that J.&K. Bank ने (देखें आदेश!) नोटिस दिया in the matter ${M}.`,
+      `It was not held that J.&K. Bank ने (देखें आदेश!) नोटिस दिया in the matter.`],
+  ])('keeps Devanagari after a closing mark whole in both callers: %s', (text, expected) => {
+    expect(propOf(text)).toBe(expected)
+    expect(selfOf(text)).toBe(expected)
+  })
+
+  // Decision (bug 28 round 5 LOW 2): the roman-numeral test applies only to reference letters (O., s., p., r.),
+  // so an ordinary English sentence "at all. I have..." still ends at "all." as main did.
+  it('ends an English sentence after a reporter-like word with no citation context', () => {
+    const text = `It was not held at all. I have considered the record ${M}.`
+    expect(propOf(text)).toBe('I have considered the record.')
+    expect(selfOf(text)).toBe('I have considered the record.')
   })
 })
 

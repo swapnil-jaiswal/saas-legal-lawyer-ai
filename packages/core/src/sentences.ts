@@ -91,7 +91,7 @@ const nextWordIs = (text: string, at: number, word: string): boolean => {
   return text.slice(i, j).toLowerCase() === word
 }
 
-const reporterHasContext = (text: string, at: number): boolean => {
+const reporterHasContext = (text: string, at: number, wordLower: string): boolean => {
   const token = nextTokenAfter(text, at)
   if (token === '' ) return false
   if (token === '(' || /[\p{N}]/u.test(token.charAt(0))) return true
@@ -101,8 +101,9 @@ const reporterHasContext = (text: string, at: number): boolean => {
   // "Del. High Court", "Bom. H.C.", "Del. HC" and "Raj. HC".
   if (/^high\s+court\b/iu.test(rest)) return true
   if (/^h\.?c\.?(?![\p{L}])/iu.test(rest)) return true
-  // A roman numeral after "O." or "s." ("O. VII r. XI", "s. II").
-  if (/^[IVXLCDM]+(?![\p{L}])/u.test(rest)) return true
+  // A roman numeral after a reference letter ("O. VII r. XI", "s. II"); never after a reporter word such as "all."
+  // (bug 28 round 5 LOW 2: "at all. I have considered" still ends the sentence).
+  if (REFERENCE_LETTERS.has(wordLower) && /^[IVXLCDM]+(?![\p{L}])/u.test(rest)) return true
   const bare = token.replace(/\.+$/u, '')
   const lower = bare.toLowerCase()
   if (SENTENCE_SHORT_FORMS.has(lower)) return true
@@ -139,10 +140,10 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
       && DEVANAGARI_INITIAL.test(segment)) return true
     const lower = segment.toLowerCase()
     if (SENTENCE_SHORT_FORMS.has(lower)) return true
-    if (REFERENCE_LETTERS.has(lower)) return reporterHasContext(text, at)
+    if (REFERENCE_LETTERS.has(lower)) return reporterHasContext(text, at, lower)
     if (lower === 'dist') return nextWordIs(text, at, 'judge') || nextWordIs(text, at, 'court') || isCapitalised(segment)
     if (CAPITALISED_SHORT_FORMS.has(lower)) return isCapitalised(segment)
-    if (REPORTER_SHORT_FORMS.has(lower)) return reporterHasContext(text, at)
+    if (REPORTER_SHORT_FORMS.has(lower)) return reporterHasContext(text, at, lower)
     if (lower === 'etc') return nextWordIsSmall(text, at)
     // A slash-joined pair of short forms ("Mr./Ms.") holds.
     if (segment.includes('/')) {
@@ -235,13 +236,11 @@ function quotationSpans(text: string): QuotationSpan[] {
   return spans
 }
 
-const QUOTE_CONTINUATION_WORD = /^(?:\u0914\u0930|\u0924\u0925\u093e|\u090f\u0935\u0902|\u0935|\u0905\u0925\u0935\u093e|\u092f\u093e|\u0915\u093f\u0928\u094d\u0924\u0941|\u0915\u093f\u0902\u0924\u0941|\u0915\u093f|\u092a\u0930\u0928\u094d\u0924\u0941|\u092a\u0930\u0902\u0924\u0941|\u0932\u0947\u0915\u093f\u0928|\u091c\u092c\u0915\u093f|\u092c\u0932\u094d\u0915\u093f|\u0905\u092a\u093f\u0924\u0941|\u092f\u093e\u0928\u0940|\u0905\u0930\u094d\u0925\u093e\u0924\u094d|\u0905\u0930\u094d\u0925\u093e\u0924|\u0924\u0924\u094d\u092a\u0936\u094d\u091a\u093e\u0924|\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0905\u0924\u0903|\u0938\u093e\u0925|\u092e\u0917\u0930|\u091c\u094b|\u091c\u093f\u0938\u092e\u0947\u0902|\u0924\u093e\u0915\u093f)(?![\p{L}\p{M}])/u
-
-/** True when the words after a closing quotation mark or bracket continue the same sentence. A capital letter or
- * digit after a closing mark does not cut by itself: "The plea that \"notice is required.\" Hon'ble Court",
- * "It was not (sic!) Quill" and "Quill (Decd.) Through LRs" are one sentence (bug 28 round 4 HIGH 3; main P kept
- * them whole). Devanagari follows the lead-in rule because Hindi puts the verb last. */
-const quoteContinuesAfter = (text: string, from: number, devanagariContinues: boolean): boolean => {
+/** True when anything but whitespace or a citation marker follows a closing quotation mark or bracket, so the
+ * sentence goes on for English and Devanagari alike: "The plea that \"notice is required.\" Hon'ble Court",
+ * "It was not (sic!) Quill", "Quill (Decd.) Through LRs" and "यह नहीं (देखें आदेश!) माना गया" are one sentence
+ * each (bug 28 round 4 HIGH 3, round 5 MEDIUM 1; main P kept them whole). Only the end of the text stops it. */
+const quoteContinuesAfter = (text: string, from: number): boolean => {
   let at = from
   for (;;) {
     while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
@@ -253,11 +252,6 @@ const quoteContinuesAfter = (text: string, from: number, devanagariContinues: bo
       at += marker[0].length
       continue
     }
-    if (/^\p{Ll}/u.test(rest)) return true
-    if (/^\p{Lo}/u.test(rest)) return devanagariContinues || QUOTE_CONTINUATION_WORD.test(rest)
-    if (/^[,;:-]/u.test(rest)) return true
-    if (/^["'\u2018\u2019\u201c\u201d\u00ab\u00bb]/u.test(rest)) return true
-    if (/^[\p{Lu}\p{N}]/u.test(rest)) return true
     return true
   }
 }
@@ -290,7 +284,7 @@ const stopIsSuppressed = (text: string, at: number, char: string, spans: readonl
       if (/[^\s]/u.test(text.slice(at + 1, span.contentEnd))) return true
       // A danda just before a closing quote continues by default.
       if (DANDA.has(char)) return true
-      return quoteContinuesAfter(text, span.end, true)
+      return quoteContinuesAfter(text, span.end)
     }
   }
   let next = at + 1
@@ -300,7 +294,7 @@ const stopIsSuppressed = (text: string, at: number, char: string, spans: readonl
     next += 1
     closing = true
   }
-  if (closing && next < text.length) return quoteContinuesAfter(text, next, char === '.' ? true : false)
+  if (closing && next < text.length) return quoteContinuesAfter(text, next)
   return false
 }
 
