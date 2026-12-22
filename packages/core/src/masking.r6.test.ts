@@ -104,6 +104,24 @@ describe('masking: whole-text search where the one-pass search does not cover th
     expect(findUnmasked(text, party)).toEqual(['12 Quill']);
   });
 
+  it('plain s against the long s is masked and reported, on either side', () => {
+    for (const [inEntry, inText] of [['s', '\u017f'], ['\u017f', 's'], ['S', '\u017f'], ['\u017f', 'S']] as const) {
+      const hidden = { entries: [{ original: `Qui${inEntry}tor Tarn`, token: '[[PARTY_1]]', hidden: true as const }] };
+      expect(mask(`Qui${inText}tor Tarn`, hidden), `${inEntry} / ${inText}`).toBe('[[PARTY_1]]');
+      const party = { entries: [{ original: `Qui${inEntry}tor Tarn`, token: '[[PARTY_1]]' }] };
+      expect(findUnmasked(`Qui${inText}tor Tarn`, party), `${inEntry} / ${inText}`).toEqual([`Qui${inEntry}tor Tarn`]);
+    }
+  });
+
+  it('a name split by a long run of hyphens is masked and reported', () => {
+    const text = `x 12${'-'.repeat(700)}Quill y`;
+    const hidden = { entries: [{ original: '12 Quill', token: '[[PARTY_1]]', hidden: true as const }] };
+    expect(mask(text, hidden)).toBe('x [[PARTY_1]] y');
+    expect(findUnmasked(text, hidden)).toEqual(['12 Quill']);
+    const party = { entries: [{ original: '12 Quill', token: '[[PARTY_1]]' }] };
+    expect(findUnmasked(text, party)).toEqual(['12 Quill']);
+  });
+
   it('findUnmasked reports the entry spelling as written', () => {
     const spaced = { entries: [{ original: 'Mirel   Tandakar', token: '[[PARTY_1]]' }] };
     expect(findUnmasked('Mirel Tandakar', spaced)).toEqual(['Mirel   Tandakar']);

@@ -259,9 +259,12 @@ const matchesAround = (haystack: string, source: RegExp, start: number, end: num
 
 // The regex flags "iu" fold more code points together than toLowerCase() does: an entry or a text holding one of these
 // code points can be found by the whole-text pattern and missed by a needle folded with toLowerCase(), so such an
-// entry or text is searched whole.
+// entry or text is searched whole. The ASCII letters S and s are left out on purpose: toLowerCase() already folds them
+// together, and the code points they fold with apart from that (U+017F long s, U+1E9B, U+1E60, U+1E61) are in the set,
+// so a pair that the two foldings treat differently always holds one listed code point on the entry's or the text's
+// side. Listing S and s would send every English text to the slow whole-text search.
 const REGEX_FOLD_DIFFERS = new Set<number>([
-  0x0053, 0x0073, 0x00b5, 0x017f, 0x0345, 0x0390, 0x0392, 0x0395, 0x0398, 0x0399, 0x039a, 0x039c, 0x03a0, 0x03a1,
+  0x00b5, 0x017f, 0x0345, 0x0390, 0x0392, 0x0395, 0x0398, 0x0399, 0x039a, 0x039c, 0x03a0, 0x03a1,
   0x03a3, 0x03a6, 0x03b0, 0x03b2, 0x03b5, 0x03b8, 0x03b9, 0x03ba, 0x03bc, 0x03c0, 0x03c1, 0x03c2, 0x03c3, 0x03c6,
   0x03d0, 0x03d1, 0x03d5, 0x03d6, 0x03f0, 0x03f1, 0x03f4, 0x03f5, 0x0412, 0x0414, 0x041e, 0x0421, 0x0422, 0x042a,
   0x0432, 0x0434, 0x043e, 0x0441, 0x0442, 0x044a, 0x0462, 0x0463, 0x1c80, 0x1c81, 0x1c82, 0x1c83, 0x1c84, 0x1c85,
@@ -275,9 +278,10 @@ const foldsApart = (text: string): boolean => {
 // squeezed text keeps them.
 const OTHER_NUMBER = /\p{No}/u;
 // The one-pass search looks at a window of at least 600 characters around a needle occurrence and keeps matches clear
-// of the window's cut edges, so a whitespace run this long can leave a match outside it.
-const LONG_WHITESPACE = /\s{500,}/u;
-const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMBER.test(text) || LONG_WHITESPACE.test(text);
+// of the window's cut edges, so a run this long of characters that are not letters, marks or numbers (spaces, hyphens,
+// dots, joiners, anything a name's words may be split by) can leave a match outside it.
+const LONG_GAP = /[^\p{L}\p{M}\p{N}]{500,}/u;
+const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMBER.test(text) || LONG_GAP.test(text);
 
 // Joiners may sit between any two characters of a word: the pattern allows them, the key ignores them.
 // The guard is looser still: every invisible character may sit between the letters of a name's word, because on
