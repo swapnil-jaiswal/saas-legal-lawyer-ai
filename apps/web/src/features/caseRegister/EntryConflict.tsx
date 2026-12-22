@@ -1,4 +1,4 @@
-// C3b: the two (or more) versions in force of one entry, side by side with the device and the day each was approved.
+// C3b: the two (or more) versions in force of one entry, side by side with the day each was approved.
 // Nothing is picked until the advocate presses; a press that is already doing its work is not taken twice.
 import { useEffect, useId, useRef } from 'react';
 import type { CSSProperties, FC } from 'react';
@@ -78,7 +78,7 @@ export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, onPick, onT
               ))}
             </dl>
             <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>
-              {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })} {version.device}
+              {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
             </p>
             <button type="button" style={buttonStyle}
               onClick={() => press(`pick:${version.id}`, () => onPick(version))}>

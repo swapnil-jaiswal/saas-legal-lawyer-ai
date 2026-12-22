@@ -99,9 +99,9 @@ it('a conflict view picks each side once and never picks by itself', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it('a conflict view shows the device and the day of each side', () => {
+it('a conflict view shows the day of each side and no raw device id', () => {
   const { container } = render(<EntryConflict t={t} versions={[v2, v3]} onPick={() => {}} onType={() => {}} onClose={() => {}} />);
-  expect(container.textContent).toMatch(/dev-a/);
-  expect(container.textContent).toMatch(/dev-b/);
+  expect(container.textContent).not.toMatch(/dev-a/);
+  expect(container.textContent).not.toMatch(/dev-b/);
   expect(container.textContent).toMatch(/Approved by you on 2031-03-01/);
 });

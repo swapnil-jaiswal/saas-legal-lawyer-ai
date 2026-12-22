@@ -30,7 +30,7 @@ const EntryCard: FC<CardProps> = ({ t, entry, lookAlike, press, onVersion, onWit
       {state.kind === 'unreadable' && <p style={{ margin: 0 }}>{t('case_register.unreadable')}</p>}
       {state.kind === 'conflict' && (
         <button type="button" style={buttonStyle} onClick={() => press(`settle:${entry.id}`, () => onSettle(entry.id))}>
-          {t('case_register.conflict')}
+          {t('case_register.settle_first')}
         </button>
       )}
       {(state.kind === 'usable' || state.kind === 'withdrawn') && (
@@ -67,7 +67,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion }> = ({ t, entry,
         ))}
       </dl>
       <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>
-        {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })} {version.device}
+        {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
       </p>
       {earlier.length > 0 && (
         <details style={{ marginTop: 8, fontSize: 'var(--small-text, 13px)' }}>
@@ -77,7 +77,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion }> = ({ t, entry,
               <li key={old.id}>
                 <p style={{ margin: 0 }}>{old.content.text}</p>
                 <p style={{ margin: 0, color: 'var(--ink-soft)' }}>
-                  {t('case_register.approved_on', { date: old.approvedAt.slice(0, 10) })} {old.device}
+                  {t('case_register.approved_on', { date: old.approvedAt.slice(0, 10) })}
                 </p>
               </li>
             ))}
