@@ -956,9 +956,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   useEffect(() => {
     const incoming = Math.max(0, Math.floor(deps.secondsLeftToday));
     relaySecondsRef.current = incoming;
-    if (incoming === secondsRef.current) return;
-    updateSeconds(incoming);
-    if (incoming <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+    if (incoming !== secondsRef.current) updateSeconds(incoming);
+    // The zero check does not depend on the shown figure changing: the countdown may already show 0 while the
+    // phase is 'finishing', and a new balance of zero still pauses the day (rv-40c MEDIUM).
+    if (
+      incoming <= 0 &&
+      (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing')
+    ) {
       forcedPausedRef.current = true;
       clearTimer();
       const recorder = recorderRef.current;

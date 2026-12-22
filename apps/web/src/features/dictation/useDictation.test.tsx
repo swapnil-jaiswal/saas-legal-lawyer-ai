@@ -914,6 +914,57 @@ describe('useDictation', () => {
     expect(hook.result.current.text).toBe('tail');
   });
 
+  it('pauses the day when a new relay balance of zero arrives while finishing', async () => {
+    // rv-40c MEDIUM: the local countdown ends the recording and the phase becomes 'finishing'; a new relay
+    // balance of zero arriving while the recorder is still stopping pauses the day with the time-is-up message.
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    let resolveStop: (() => void) | null = null;
+    host.stop.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = resolve;
+        }),
+    );
+    const makeDeps = (seconds: number): UseDictationDeps => ({
+      createRecorder: host.createRecorder,
+      client: { send: vi.fn(async () => ok('part', 1)), sendAll: vi.fn(async () => []) },
+      secondsLeftToday: seconds,
+      timers: timers.timers,
+    });
+    let seconds = 2;
+    const hook = renderHook(({ value }) => useDictation(makeDeps(value)), {
+      initialProps: { value: seconds },
+    });
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      timers.tick();
+      await flush();
+    });
+    expect(hook.result.current.secondsLeft).toBe(1);
+    await act(async () => {
+      timers.tick();
+      await flush();
+    });
+    // The local countdown ended the recording: the phase is 'finishing' and recorder.stop() is still pending.
+    expect(hook.result.current.state).toBe('finishing');
+    // The relay's new balance is zero: another device spent the last seconds. No tail piece is handed over.
+    seconds = 0;
+    await act(async () => {
+      hook.rerender({ value: seconds });
+      await flush();
+    });
+    await act(async () => {
+      resolveStop?.();
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('paused');
+    expect(hook.result.current.secondsLeft).toBe(0);
+    expect(hook.result.current.text).toBe('');
+  });
+
   it('shows the relay figure after a silent recording, however long the silence, and Dictate is allowed', async () => {
     // HR B40: silence counts down the screen's estimate, not the relay's balance; Stop goes back to the last
     // figure the relay answered and never refuses Dictate on the estimate alone.

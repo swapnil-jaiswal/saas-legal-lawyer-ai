@@ -202,6 +202,8 @@ interface Session {
   checks: number;
   /** True while the AudioContext was 'running' for the whole of this piece. */
   contextRunning: boolean;
+  /** False until the recorder's start() has succeeded: a pending start is not yet a recording. */
+  started: boolean;
   stopped: boolean;
   done: Promise<void>;
   resolveDone: () => void;
@@ -465,6 +467,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       maxGapMs: 0,
       checks: 0,
       contextRunning: contextRunning(),
+      started: false,
       stopped: false,
       done,
       resolveDone,
@@ -486,6 +489,12 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const stopSession = (session: Session, endedAt?: number): void => {
     if (session.stopped) return;
     session.stopped = true;
+    // A session whose start() never succeeded recorded no sound: dropping it reports no phantom gap and never
+    // calls stop() on a recorder that never started (rv-40c LOW).
+    if (!session.started) {
+      session.resolveDone();
+      return;
+    }
     session.endedAt = endedAt ?? now();
     if (!contextRunning()) session.contextRunning = false;
     const tailGap = session.endedAt - session.lastCheckAt;
@@ -518,12 +527,21 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     try {
       const started = next.recorder.start() as unknown;
       if (started !== null && typeof started === 'object' && typeof (started as PromiseLike<unknown>).then === 'function') {
-        Promise.resolve(started).catch(() => {
-          // The never-started session is dropped before the refusal stops the recorder, so it is never finalized
-          // as a phantom failed gap for sound that was never recorded (rv-s4041 LOW).
-          if (active === next) active = null;
-          if (stopping === null) refuseNextPiece();
-        });
+        Promise.resolve(started).then(
+          () => {
+            if (!next.stopped) next.started = true;
+          },
+          () => {
+            // The never-started session is dropped before the refusal stops the recorder, so it is never finalized
+            // as a phantom failed gap for sound that was never recorded (rv-s4041 LOW). A session the stop or a
+            // later rotation already dropped is gone silently (rv-40c LOW).
+            if (next.stopped) return;
+            if (active === next) active = null;
+            if (stopping === null) refuseNextPiece();
+          },
+        );
+      } else {
+        next.started = true;
       }
     } catch {
       refuseNextPiece();
@@ -655,6 +673,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       }
       const first = openSession();
       first.recorder.start();
+      first.started = true;
       active = first;
       startedAt = now();
       pollHandle = deps.timers.setTimeout(tick, pollMs);

@@ -352,6 +352,53 @@ describe('recorder', () => {
     expect(h.close).toHaveBeenCalledTimes(1);
   });
 
+  it('drops a never-started session stopped while its start() is pending, with no failed gap', async () => {
+    // rv-40c LOW A: a rotation creates a session whose start() promise is still pending; when Stop arrives before
+    // it settles, the never-started session is dropped with no phantom failed gap and no stop() on it.
+    const h = makeHarness({ levelByte: LOUD, refuseStart: 'late' });
+    const pieces: AudioPiece[] = [];
+    const onError = vi.fn();
+    const onPieceFailed = vi.fn();
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(12_000);
+    await flush();
+    expect(h.instances).toHaveLength(2);
+    await h.clock.advance(1_000);
+    await recorder.stop();
+    await flush();
+    h.rejectLateStart();
+    await flush();
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    expect(pieces.map((piece) => piece.durationMs)).toEqual([12_000]);
+    expect(h.log).not.toContain('stop:2');
+    expect(onError).not.toHaveBeenCalled();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a never-started session replaced by the next rotation, with no failed gap', async () => {
+    // rv-40c LOW B: the start() promise is still pending when the next rotation stops that session and opens a
+    // new one; the never-started session is dropped with no phantom gap and no stop() on it.
+    const h = makeHarness({ levelByte: LOUD, refuseStart: 'late' });
+    const pieces: AudioPiece[] = [];
+    const onError = vi.fn();
+    const onPieceFailed = vi.fn();
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(24_000);
+    await flush();
+    expect(h.instances).toHaveLength(3);
+    h.rejectLateStart();
+    await flush();
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    expect(pieces.map((piece) => piece.durationMs)).toEqual([12_000]);
+    expect(h.log).not.toContain('stop:2');
+    expect(onError).not.toHaveBeenCalled();
+    await recorder.stop();
+    expect(h.log).toContain('stop:3');
+  });
+
   it('refuses to start when no type is supported and asks for no microphone', async () => {
     const h = makeHarness({ supported: [] });
     const { options } = collect();
