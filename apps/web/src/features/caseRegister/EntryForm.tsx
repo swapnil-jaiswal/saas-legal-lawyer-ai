@@ -3,17 +3,21 @@
 // save, a re-render with new props and a close all keep them; useReportUnsaved holds them for the guard. Before the
 // first save the words are checked for names; the advocate picks which to add. A press while a save is with the
 // parent does nothing; the next press counts once the parent has answered with a problem or the advocate has edited.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 import type { EntryInput, EntryProblem } from '@arzi/core/caseEntries';
-import type { EntryContent, EntrySource, Standing, VersionReason } from '@arzi/core/caseTypes';
-import { useReportUnsaved } from '../../app/unsavedEdits';
+import type { EntryContent, EntrySource, OrderFinality, OrderState, Standing, VersionReason } from '@arzi/core/caseTypes';
+import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import type { EntryFormProps } from '../../contractCaseRegister';
 import './EntryForm.css';
 
 type Kind = 'fact' | 'date' | 'order';
 const STANDINGS: Standing[] = ['ours', 'admitted', 'other_side_says', 'disputed'];
 const REASONS: VersionReason[] = ['corrected', 'later', 'varied_by_order'];
+const FINALITIES: OrderFinality[] = ['interim', 'final', 'not_known'];
+const ORDER_STATES: OrderState[] = ['in_force', 'stayed', 'modified', 'set_aside', 'not_known'];
+// The guard's key for the words of this form; the same key useReportUnsaved reports under.
+const UNSAVED_ID = 'caseRegister:entry';
 // Problems with a sentence of their own; the rest share the generic save message.
 const PROBLEM_KEY: Partial<Record<EntryProblem, string>> = {
   no_standing: 'case_register.error.no_standing',
@@ -26,10 +30,12 @@ const PROBLEM_KEY: Partial<Record<EntryProblem, string>> = {
 interface Fields {
   kind: Kind; text: string; asOn: string; date: string; court: string; reference: string
   standing: Standing | ''; who: string; where: string; reason: VersionReason | ''
+  finality: OrderFinality; state: OrderState
   document: string; paragraph: string; page: string; sourceDate: string
 }
 
-// What the form starts with. A paper's source is kept as it is; only a typed source is shown for editing.
+// What the form starts with. A paper's source is kept as it is; only a typed source is shown for editing. An order
+// starts at not known, both for finality and for state, unless the register already holds them.
 const fieldsOf = (initial: EntryInput | null): Fields => {
   const c = initial?.content;
   const typed = initial?.source?.kind === 'typed' ? initial.source : null;
@@ -40,6 +46,8 @@ const fieldsOf = (initial: EntryInput | null): Fields => {
     date: c && c.kind !== 'fact' ? (c.date ?? '') : '',
     court: c?.kind === 'order' ? c.court : '',
     reference: c?.kind === 'order' ? c.reference : '',
+    finality: c?.kind === 'order' ? c.finality : 'not_known',
+    state: c?.kind === 'order' ? c.state : 'not_known',
     standing: initial?.standing ?? '',
     who: initial?.by?.who ?? '',
     where: initial?.by?.where ?? '',
@@ -63,29 +71,36 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
   const [baseline] = useState(() => fieldsOf(initial));
   const [f, setF] = useState<Fields>(baseline);
   const [offer, setOffer] = useState<{ names: string[]; picked: string[] } | null>(null);
+  // refused: the parent did not store the words; released: it stored them, so the guard lets them go.
+  const [refused, setRefused] = useState(false);
+  const [released, setReleased] = useState(false);
   const sending = useRef(false);
+  const stored = useRef(false);
+  const alive = useRef(true);
+  const edits = useContext(UnsavedEditsContext);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   // The parent answered: a problem means the save was refused, so the next press may send again.
   useEffect(() => { sending.current = false; }, [problem]);
 
-  const typedNow = JSON.stringify(f) !== JSON.stringify(baseline);
+  const typedNow = !released && JSON.stringify(f) !== JSON.stringify(baseline);
   // An edit starts a new try: an earlier list of names no longer applies; a press may send again.
   const set = (patch: Partial<Fields>) => {
     sending.current = false;
+    stored.current = false;
     setOffer(null);
+    setRefused(false);
+    setReleased(false);
     setF(prev => ({ ...prev, ...patch }));
   };
-
-  const orderBase = initial?.content.kind === 'order' ? initial.content : null;
 
   const build = (): EntryInput => {
     const content: EntryContent = f.kind === 'fact'
       ? { kind: 'fact', text: f.text, asOn: f.asOn || null }
       : f.kind === 'date'
         ? { kind: 'date', text: f.text, date: f.date || null, dateText: f.date, asOn: f.asOn || null }
-        // A typed order comes only from an order already in the register, so its finality and state are there.
         : { kind: 'order', text: f.text, court: f.court, date: f.date || null, reference: f.reference,
-            finality: orderBase?.finality ?? 'final', state: orderBase?.state ?? 'in_force' };
+            finality: f.finality, state: f.state };
     const source: EntrySource | null = f.document.trim() !== ''
       ? { kind: 'typed', document: f.document, paragraph: f.paragraph, page: f.page,
           date: f.sourceDate || null }
@@ -94,7 +109,23 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
     return { content, standing: f.standing || null, by, source };
   };
 
+  // The answer of the parent. Stored: the words are let go, also when the form has closed, so the guard does not ask
+  // about them again. Not stored: the words stay and the not-saved line shows; the next press may send again.
+  const answered = (ok: boolean) => {
+    if (ok) {
+      stored.current = true;
+      if (alive.current) setReleased(true);
+      else edits?.report(UNSAVED_ID, null);
+      return;
+    }
+    sending.current = false;
+    if (alive.current) setRefused(true);
+  };
+
+  // Returns true only once the words are stored, so the guard's next press goes through. While the save is with the
+  // parent it returns false, which keeps the guard's question open.
   const submit = (): boolean => {
+    if (stored.current) return true;
     if (sending.current) return false;
     if (offer === null) {
       const texts = [f.text, f.document, f.who, f.where, f.court, f.reference, f.paragraph, f.page]
@@ -106,26 +137,29 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
       }
     }
     sending.current = true;
+    setRefused(false);
     const names = offer ? offer.names.filter(n => offer.picked.includes(n)) : [];
-    onSave(build(), kind === 'version' ? (f.reason || null) : null, names);
-    // Never true: the save is with the parent, so the guard keeps its question and the words stay until it answers.
+    Promise.resolve(onSave(build(), kind === 'version' ? (f.reason || null) : null, names))
+      .then(answered, () => answered(false));
     return false;
   };
 
   // Words typed here are held for the unsaved-words guard until they are saved or discarded.
-  useReportUnsaved('caseRegister:entry', typedNow ? {
+  useReportUnsaved(UNSAVED_ID, typedNow ? {
     save: submit,
-    discard: () => { sending.current = false; setOffer(null); setF(baseline); },
+    discard: () => { sending.current = false; setOffer(null); setRefused(false); setF(baseline); },
   } : null, t(kind === 'new' ? 'case_register.new_entry' : 'case_register.new_version'));
 
   const needsBy = f.standing === 'admitted' || f.standing === 'other_side_says';
-  const problemText = problem === null ? null : t(PROBLEM_KEY[problem] ?? 'case_register.error.not_saved');
+  const problemText = problem !== null
+    ? t(PROBLEM_KEY[problem] ?? 'case_register.error.not_saved')
+    : refused ? t('case_register.error.not_saved') : null;
 
   return (
     <form className="case-entry" noValidate onSubmit={e => { e.preventDefault(); submit(); }}>
       {kind === 'new' && (
         <div className="case-entry-kinds">
-          {(['fact', 'date'] as const).map(k => (
+          {(['fact', 'date', 'order'] as const).map(k => (
             <span key={k} className="case-entry-kind">
               <input type="radio" id={`${base}-kind-${k}`} name={`${base}-kind`} checked={f.kind === k}
                 onChange={() => set({ kind: k })} />
@@ -155,6 +189,18 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
           <Row id={`${base}-reference`} label={t('case_register.field.reference')}>
             <input id={`${base}-reference`} type="text" value={f.reference}
               onChange={e => set({ reference: e.target.value })} />
+          </Row>
+          <Row id={`${base}-finality`} label={t('case_register.field.finality')}>
+            <select id={`${base}-finality`} value={f.finality}
+              onChange={e => set({ finality: e.target.value as OrderFinality })}>
+              {FINALITIES.map(v => <option key={v} value={v}>{t(`case_register.order_finality.${v}`)}</option>)}
+            </select>
+          </Row>
+          <Row id={`${base}-order-state`} label={t('case_register.field.order_state')}>
+            <select id={`${base}-order-state`} value={f.state}
+              onChange={e => set({ state: e.target.value as OrderState })}>
+              {ORDER_STATES.map(v => <option key={v} value={v}>{t(`case_register.order_state.${v}`)}</option>)}
+            </select>
           </Row>
         </>
       )}
