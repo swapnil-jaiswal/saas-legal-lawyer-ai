@@ -51,16 +51,20 @@ const SOURCES: readonly { path: string; text: string }[] = SOURCE_TREES.flatMap(
  */
 const flatten = (text: string): string => text.replace(/\s+/g, ' ');
 
+/** A run of digits in either script the app prints numbers in: ASCII and Devanagari. */
+const DIGIT_RUN = /[\d\u0966-\u096F]+/;
+const DIGIT_ONLY = /^[\d\u0966-\u096F]+$/;
+
 /**
  * A message the app builds from a template: a digit run in the filled example may stand where the source has a
- * `{placeholder}`. Only digits are accepted, so a filled-in number example matches its template and nothing looser.
- * The label must also hold at least one letter: a label of digits alone ("5 7") is no sentence, and its
- * placeholders would match ordinary code.
+ * `{placeholder}`. Only digits (ASCII or Devanagari) are accepted, so a filled-in number example matches its
+ * template and nothing looser. The label must also hold at least one letter: a label of digits alone ("5 7" or
+ * "३ ५") is no sentence, and its placeholders would match ordinary code.
  */
 const filledTemplate = (label: string): RegExp | null => {
-  if (!/\d/.test(label) || !/\p{L}/u.test(label)) return null;
-  const body = label.split(/(\d+)/).map((part) =>
-    /^\d+$/.test(part) ? '\\{[A-Za-z][A-Za-z0-9_]*\\}' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
+  if (!DIGIT_RUN.test(label) || !/\p{L}/u.test(label)) return null;
+  const body = label.split(new RegExp(`(${DIGIT_RUN.source})`)).map((part) =>
+    DIGIT_ONLY.test(part) ? '\\{[A-Za-z][A-Za-z0-9_]*\\}' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
   return new RegExp(body);
 };
 
@@ -1085,6 +1089,24 @@ describe('the quote check, attacked', () => {
     );
     expect(shownIn('5 7')).toBeNull();
     expect(shownIn('12')).toBeNull();
+  });
+
+  it('reads a filled placeholder written with Devanagari digits as well', () => {
+    // Decision: the app prints numbers in Devanagari when that setting is on, so the filled example in the guide
+    // uses the same digits the screen shows.
+    expect(shownIn('पृष्ठ ३ में पढ़ने योग्य पाठ नहीं मिला। इसे टाइप करें या चिपकाएँ।')).toBe(
+      'packages/core/src/i18n-areas/annexures.ts',
+    );
+  });
+
+  it('refuses a label with no letter, whether punctuation, a danda or Devanagari digits alone', () => {
+    expect(shownIn('...')).toBeNull();
+    expect(shownIn('।')).toBeNull();
+    expect(shownIn('३ ५')).toBeNull();
+  });
+
+  it('finds a real Hindi sentence from the app', () => {
+    expect(shownIn('कोई पृष्ठ घुमा हुआ नहीं है।')).toBe('packages/core/src/i18n-areas/pdf_join.ts');
   });
 
   it('holds the example budget, so no page can excuse its way out', () => {
