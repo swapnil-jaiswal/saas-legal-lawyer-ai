@@ -37,7 +37,11 @@ const orientationInTiff = (bytes: Uint8Array, start: number, end: number): JpegO
     const type = view.getUint16(at + 2, little)
     const values = view.getUint32(at + 4, little)
     if (type !== TIFF_SHORT || values < 1) return null
-    return asOrientation(view.getUint16(at + 8, little))
+    // A SHORT is 2 bytes: up to 4 bytes of values sit in the entry itself, longer data is at the offset it holds.
+    if (values * 2 <= 4) return asOrientation(view.getUint16(at + 8, little))
+    const offset = view.getUint32(at + 8, little)
+    if (offset + values * 2 > view.byteLength) return null
+    return asOrientation(view.getUint16(offset, little))
   }
   return null
 }

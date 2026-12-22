@@ -11,6 +11,7 @@
 // can travel to a later step. The worker of pdfjs is left unset on purpose, so pdfjs reads in the thread that asked
 // and no extra file is fetched on a page load; that keeps the first load free of the reader entirely.
 import type { PaperMm, ReadSourceFn, SourceFacts } from '@arzi/core/pdfJoinFormat'
+import { visibleBox } from './visibleBox'
 
 const MM_PER_POINT = 25.4 / 72
 const IMAGE_TYPES = ['image/jpeg', 'image/png'] as const
@@ -247,36 +248,7 @@ export const readSource: ReadSourceFn = async (key, name, type, bytes) => {
       const page = doc.getPage(index)
       // The part of the page a reader sees: the crop box clipped to the media box, or the media box when the two do
       // not meet at all. A crop box that reaches past the media box is hidden there, so it cannot set the paper.
-      const media = page.getMediaBox()
-      const mediaLeft = media.width >= 0 ? media.x : media.x + media.width
-      const mediaBottom = media.height >= 0 ? media.y : media.y + media.height
-      const mediaRight = mediaLeft + Math.abs(media.width)
-      const mediaTop = mediaBottom + Math.abs(media.height)
-      let left = mediaLeft
-      let bottom = mediaBottom
-      let right = mediaRight
-      let top = mediaTop
-      try {
-        const crop = page.getCropBox()
-        const cropLeft = crop.width >= 0 ? crop.x : crop.x + crop.width
-        const cropBottom = crop.height >= 0 ? crop.y : crop.y + crop.height
-        const cropRight = cropLeft + Math.abs(crop.width)
-        const cropTop = cropBottom + Math.abs(crop.height)
-        const meetLeft = Math.max(cropLeft, mediaLeft)
-        const meetRight = Math.min(cropRight, mediaRight)
-        const meetBottom = Math.max(cropBottom, mediaBottom)
-        const meetTop = Math.min(cropTop, mediaTop)
-        if (meetRight > meetLeft && meetTop > meetBottom) {
-          left = meetLeft
-          bottom = meetBottom
-          right = meetRight
-          top = meetTop
-        }
-      } catch {
-        // No readable crop box: the whole media box is seen.
-      }
-      const width = right - left
-      const height = top - bottom
+      const { width, height } = visibleBox(page)
       const angle = page.getRotation().angle
       pageSizes.push(paperOf(width, height, angle))
       if (angle % 360 !== 0) rotated.push(index + 1)
