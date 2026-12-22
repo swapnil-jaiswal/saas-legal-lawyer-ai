@@ -50,6 +50,12 @@
   font-weight: 600;
 }
 
+.hearing-sheet p,
+.hearing-sheet dd,
+.hearing-sheet li {
+  white-space: pre-line;
+}
+
 .hearing-sheet dd {
   grid-column: 2;
   margin: 0;

@@ -3,6 +3,7 @@
 import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
 import { realParties } from './hiddenWords'
+import { readWrittenDate } from './notesBeforeDownload'
 import type { CaseDetails, Annexure, ChronologyEntry, MatterBodyV1, Party, PartyRole } from './matter'
 import { printedChronology } from './printedTexts'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
@@ -37,10 +38,13 @@ const shownDate = (date: IsoDate | null): string => (date === null ? '' : `${dat
 
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
+// The day of a row: its date, or the day its written words name in full ("12.03.2030"). The words are never changed.
+const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(row.date) ?? isoDate(readWrittenDate(textOf(row.dateText)))
+
 // Dated rows first, oldest to newest; a row without a date last. Equal dates keep the order they are held in.
 const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {
-  const x = isoDate(a.date)
-  const y = isoDate(b.date)
+  const x = rowDay(a)
+  const y = rowDay(b)
   if (x === y) return 0
   if (x === null) return 1
   if (y === null) return -1
@@ -74,7 +78,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   // Without a choice the five newest dated rows stand; with one, the chosen rows that still exist stand, up to the cap.
   const picked = Array.isArray(input.chosen)
     ? candidates.filter((row) => input.chosen?.includes(row.id)).slice(0, HEARING_DATES_MAX)
-    : candidates.filter((row) => isoDate(row.date) !== null).slice(-HEARING_DATES_MAX)
+    : candidates.filter((row) => rowDay(row) !== null).slice(-HEARING_DATES_MAX)
   const dates: HearingDate[] = picked.map((row) => {
     const index = annexures.findIndex((annexure) => annexure.id === row.annexureId)
     return {
@@ -136,7 +140,8 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   if (caseNumber === '') missing.push('case_number')
   if (nextDate === null) missing.push('next_date')
   if (lastOrder === null) missing.push('last_order')
-  if (dates.length === 0) missing.push('dates')
+  // Named as missing only when the draft holds none, not when the advocate ticked none.
+  if (candidates.length === 0) missing.push('dates')
   if (relief === '') missing.push('relief')
 
   return {

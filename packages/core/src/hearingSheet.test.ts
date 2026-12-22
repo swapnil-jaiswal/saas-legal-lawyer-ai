@@ -26,7 +26,7 @@ describe('hearingSheet', () => {
     expect(choosableDates({ ...emptyMatter(), chronology }).map((one) => one.id)).toEqual(['b', 'e', 'f', 'g', 'a', 'd', 'c'])
     expect(hearingSheet(input({ chronology }, { chosen: ['c', 'b', 'gone'] })).dates.map((one) => one.id)).toEqual(['b', 'c'])
     expect(hearingSheet(input({ chronology }, { chosen: chronology.map((one) => one.id) })).dates).toHaveLength(HEARING_DATES_MAX)
-    expect(hearingSheet(input({ chronology }, { chosen: [] }))).toMatchObject({ dates: [], missing: expect.arrayContaining(['dates']) })
+    expect(hearingSheet(input({ chronology }, { chosen: [] }))).toMatchObject({ dates: [], missing: expect.not.arrayContaining(['dates']) })
   })
   it('leaves out a row that waits for the advocate and an empty row', () => {
     const chronology = [row('a', '2030-05-01', { status: 'proposed', proposedBy: 'model' }), row('b', '2030-01-01', { event: '  ' }), row('c', '2030-02-01')]
@@ -47,6 +47,11 @@ describe('hearingSheet', () => {
   it('shows words that hold a hidden word as they are: hiding is for requests, and this page goes to nobody', () => {
     const parties = [party('p1', 'other_person', 'Invented Lane', { hidden: true })]
     expect(hearingSheet(input({ parties, reliefSought: 'Open Invented Lane.', chronology: [row('a', '2030-05-01', { event: 'Invented Lane was shut.' })] }))).toMatchObject({ relief: 'Open Invented Lane.', dates: [{ event: 'Invented Lane was shut.' }] })
+  })
+  it('reads the day of a row that holds only the date as written, and keeps the written words', () => {
+    const chronology = [row('a', null, { dateText: '12.03.2030' }), row('b', '2030-01-05'), row('c', null, { dateText: 'early January' })]
+    expect(hearingSheet(input({ chronology })).dates.map((one) => [one.id, one.dateText])).toEqual([['b', expect.any(String)], ['a', '12.03.2030']])
+    expect(hearingSheet(input({ chronology: [chronology[2]!] }))).toMatchObject({ dates: [], missing: expect.not.arrayContaining(['dates']) })
   })
   it('names the sides, without a hidden word or a party whose role is not chosen', () => {
     const parties = [party('p1', 'respondent', 'Invented Board'), party('p2', 'petitioner', 'Meena Verma'), party('p3', 'petitioner', 'Hidden', { hidden: true }), party('p4', 'petitioner', 'Undecided', { roleChosen: false }), party('p5', 'petitioner', ' ')]
