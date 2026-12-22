@@ -5,7 +5,7 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, isCommonWord, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
@@ -21,7 +21,8 @@ const LEGAL_WORDS: ReadonlySet<string> = new Set([
 ]);
 // Subject words that belong to a statute or a forum's name ("Negotiable Instruments", "Hindu Succession",
 // "Bharatiya Nyaya Sanhita"). None of them is a common Indian first name or surname: "Sale", "Wills", "Raj"
-// and "Bharat" are left out on purpose.
+// and "Bharat" are left out on purpose. "scc" and "online" keep an online report name ("SCC OnLine") readable:
+// its two words name no person.
 const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   negotiable instruments instrument succession hindu marriage marriages evidence contract contracts transfer
   property properties arbitration conciliation reconciliation mediation arbitral appellate
@@ -73,7 +74,7 @@ const STATUTE_FORUM_WORDS: ReadonlySet<string> = new Set(`
   forward regulation cadet corps building inquiry sea customs spices fund community stations city local trusts
   compulsory education amendment repeal repealing emblems improper defacement damage gangsters goondas
   valuation armed forces agency organisation resource victim scheme right rights atrocities emergency
-  adoptions dehat
+  adoptions dehat scc online
 `.trim().split(/\s+/u));
 // Words that name a public body or an office. A run holding one of these stays in clear only when every word of the
 // run is itself a public-body, office, place or court-paper word: "State Bank of India", "Board of Revenue" and
@@ -111,6 +112,8 @@ const JUDGE_TITLES: ReadonlySet<string> = new Set(['justice', 'judge']);
 const nameWordAt = (words: readonly string[], index: number): boolean => {
   const word = words[index] ?? '';
   if (!knownRunWordAt(words, index)) return true;
+  // "Nagar" and "Date" after a word that may be a name are its surname ("Ramesh Nagar", "Sunita Date").
+  if ((word === 'nagar' || word === 'date') && index > 0) return nameWordAt(words, index - 1);
   if (!ALSO_NAMES.has(word)) return false;
   if (STATUTE_NAME_WORDS.has(word)) {
     // "Christian" is a surname too: only the bounded statute title "Christian Marriage Act" (with or without
@@ -257,17 +260,31 @@ const hindiBeforeOffice = (text: string): string[] => {
 // is never offered on its own. A word the lists know stays clear.
 const TITLE_WORD = '(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Justice|Judge|Adv|Advocate|Late'
   + '|Kumari|Km|shri|smt|sri|mr|mrs|ms|dr|prof|justice|judge|adv|advocate|late|kumari|km)';
+// A private role ("its proprietor", "the partner") stands before a single surname as a title does ("its proprietor
+// Dravell, Board"): the role word alone is not a title, so it is named here and never read as a judicial title.
+const PRIVATE_ROLE_WORD = '(?:its[ \\t]+|the[ \\t]+)?(?:proprietor|partner|director|secretary|karta|guardian|manager)';
 const SINGLE_AFTER_TITLE = new RegExp(
-  `(?<![\\p{L}\\p{M}])(${TITLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,3})`, 'gu');
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|${PRIVATE_ROLE_WORD})\\.?[ \\t]+(\\p{Lu}[\\p{L}\\p{M}]*)((?:[ \\t]+\\p{Lu}[\\p{L}\\p{M}]*){0,4})`, 'gu');
 // Only a judicial title (Judge, Justice, Principal Judge, Chief Justice...) lets a following forum phrase stay in
 // clear. Dr, Mr, Smt and the private roles (widow of, son of...) never do: "Dr Daniel Board", "son of Grace Council".
 const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
 const isJudicialTitle = (title: string): boolean => JUDICIAL_TITLE_WORDS.has(normalWord(title));
 // A word standing before a run that names the run as a person: a title or a relation word is evidence even when the
 // name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
+// A role word governs the person named after it ("through its proprietor, Rera", "Its proprietor Rera testified."):
+// the name is a person even when it is one word or a public body's alias, and a comma may stand between them.
+const ROLE_WORDS: readonly string[] = ['proprietor', 'proprietors', 'proprietress', 'partner', 'partners', 'director',
+  'directors', 'manager', 'managers', 'secretary', 'secretaries', 'guardian', 'guardians', 'karta', 'kartas',
+  'attorney', 'attorneys', 'signatory', 'signatories', 'holder', 'holders', 'trustee', 'trustees', 'executor',
+  'executors', 'administrator', 'administrators', 'receiver', 'receivers', 'assignee', 'assignees', 'nominee',
+  'nominees', 'agent', 'agents', 'representative', 'representatives'];
+const ROLE_WORD_SET: ReadonlySet<string> = new Set(ROLE_WORDS);
+const ROLE_TITLE = ROLE_WORDS.map((word) => `${word[0]!.toUpperCase()}${word.slice(1)}|${word}`).join('|');
 const TITLE_BEFORE = new RegExp(
-  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
-  + '|husband\\s+of|widow\\s+of|father\\s+of|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
+  // The title or role is captured: a judicial title is told apart from Mr, Dr or a private role. A comma may stand
+  // between a role and the name ("through its proprietor, Rera").
+  `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|${ROLE_TITLE}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of`
+  + '|daughter\\s+of|wife\\s+of|husband\\s+of|widow\\s+of|father\\s+of|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?,?[ \\t]+$', 'iu');
 // A court or forum follows a Judge/Justice title as often as a person's name does ("Principal Judge Family Court
 // Agra", "Judge Motor Accident Claims Tribunal"). A phrase with one of these head words, every word known and none
 // also a name, is the forum and no person. The head word list is the court/forum vocabulary of the lists above.
@@ -357,8 +374,9 @@ const titleSingleNames = (text: string): string[] => {
     if (key === '' || CALENDAR_WORDS.has(key)) continue;
     const partsKeys = parts.map(normalWord);
     // A title word that names an office or a paper word ("Justice Board" in "Juvenile Justice Board", "Judge CBI")
-    // is no person; an alias word ("Dehat", "Nagar Nigam") or a wholly unlisted name still is.
-    const aliasWord = partsKeys.some((partKey) => ALSO_NAMES.has(partKey)
+    // is no person; an alias word ("Dehat", "Nagar Nigam"), the surname Nagar ("Justice Nagar") or a wholly unlisted
+    // name still is.
+    const aliasWord = partsKeys.some((partKey) => ALSO_NAMES.has(partKey) || partKey === 'nagar'
       || (STATUTE_FORUM_WORDS.has(partKey) && !LEGAL_WORDS.has(partKey) && !PAPER_WORDS.has(partKey)
         && !ORGANISATION_WORDS.has(partKey)));
     const allNew = partsKeys.every((partKey, index) => !knownRunWordAt(partsKeys, index));
@@ -380,13 +398,172 @@ const titleSingleNames = (text: string): string[] => {
   }
   return found;
 };
+// Words that stand in ordinary lower-case prose after a forum or a role and name nobody.
+const LOWER_PROSE: ReadonlySet<string> = new Set(`
+  today tomorrow yesterday signed executed verified deposed affirmed testified attended appeared filed pending allowed
+  dismissed rejected submitted recorded stated observed held directed ordered noted passed issued granted declined
+  restrained considered found decided opined framed took heard along besides beside between among within outside
+  inside across beyond during till until than then accordingly further furthermore whereas provided except save apart
+  together following preceding earlier later now thus hence therefore premises applicant applicant petitioner
+  respondent respondents plaintiff defendant deceased deponent complainant accused witness advocate counsel court
+  application affidavit petition appeal matter case suit order notice undersigned parties above below herein hereby
+  thereof thereon thereto hereinbefore hereinafter aforesaid aforementioned said same both each other one two three
+  replied reply replies meet meets met apply applies applied stand stands stood lie lies lay exist exists existed
+  come comes came go goes went do does did done say says said claim claims claimed pray prays prayed seek seeks
+  sought hold holds take takes taken make makes made give gives given get gets got file files serve serves served
+  receive receives received issue issues pass passes dismiss dismisses allow allows reject rejects accept accepts
+  decide decides direct directs note notes observe observes hear hears state states submit submits record records
+  read reads run runs work works function functions operate operates remain remains remained continue continues
+  continued pending heard sitting dated bears bear mention mentions mentioned state states file filed lie live lives
+  residing lives carry carries carried pay pays paid charge charges charged deposit deposits deposited
+  name names named naming agree agrees agreed disagree consider considers
+`.trim().split(/\s+/u));
+// A word token of a text with its position, used to read a forum or role phrase and the name it governs.
+interface TextToken { text: string; word: string; start: number; end: number }
+const TEXT_TOKEN = /[\p{L}\p{M}]+/gu;
+const tokensOf = (text: string): TextToken[] => [...text.matchAll(TEXT_TOKEN)].flatMap((match) => {
+  const word = normalWord(match[0]);
+  if (word === '') return [];
+  const start = match.index ?? 0;
+  return [{ text: match[0], word, start, end: start + match[0].length }];
+});
+const isNameToken = (token: TextToken, words: readonly string[], index: number,
+  initial: boolean = false): boolean => {
+  if (/^\p{Ll}/u.test(token.text)) {
+    if ((token.word.length < 2 && !initial) || isCommonWord(token.word) || LOWER_PROSE.has(token.word)) return false;
+  } else if (/^\p{Lu}/u.test(token.text)) {
+    if (isCommonWord(token.word) && !ALSO_NAMES.has(token.word)) return false;
+  } else if (/\p{Script=Devanagari}/u.test(token.text)) {
+    if (!isHindiNameWord(token.text)) return false;
+  } else {
+    return false;
+  }
+  return nameWordAt(words, index);
+};
+// The run of up to `limit` words that may be a person's name starting at `from`, with the text's own spacing
+// and the dots of initials. Stops at a known word, ordinary prose or punctuation.
+const nameSpanFrom = (text: string, tokens: readonly TextToken[], from: number, limit: number): TextToken[] => {
+  const span: TextToken[] = [];
+  for (let index = from; index < tokens.length && span.length < limit; index += 1) {
+    const token = tokens[index]!;
+    if (span.length > 0) {
+      const previous = span[span.length - 1]!;
+      const gap = text.slice(previous.end, token.start);
+      if (!/^[ \t]+$/u.test(gap)
+        && !(previous.text.length === 1 && /^\.[ \t]+$/u.test(gap))) break;
+    }
+    // A role word ("karta", "proprietor") is no part of a name: it governs the name after it, read on its own.
+    if (ROLE_WORD_SET.has(token.word)) break;
+    const words = [...span.map((part) => part.word), token.word];
+    const initial = token.text.length === 1 && text.startsWith('.', token.end);
+    if (!isNameToken(token, words, words.length - 1, initial)) break;
+    span.push(token);
+  }
+  return span;
+};
+// A forum name of two to six words followed by a person name ("Real Estate Regulatory Authority Dravin Qorrel"):
+// the forum is a known phrase, so the words after it are read as the name and hidden, even a single word or one
+// the five-word name suggester cut off.
+const forumThenNames = (text: string, tokens: readonly TextToken[]): string[] => {
+  const names: string[] = [];
+  const connectors = new Set(['of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by', 'from', 'with', 'under',
+    'over', 'into', 'upon', 'a', 'an']);
+  // Only a phrase with a court or forum head word may govern a following name: a random pair of legal words in
+  // ordinary drafting ("order records", "costs paid") is no forum.
+  const forumHeads = new Set([...FORUM_HEAD_WORDS, 'judge', 'judges', 'magistrate', 'magistrates', 'bench', 'benches']);
+  const joined = (from: number, to: number): boolean => {
+    for (let index = from + 1; index <= to; index += 1) {
+      if (!/^[ \t]+$/u.test(text.slice(tokens[index - 1]!.end, tokens[index]!.start))) return false;
+    }
+    return true;
+  };
+  for (let start = 0; start < tokens.length; start += 1) {
+    let forumEnd = -1;
+    for (let length = 2; length <= 7 && start + length <= tokens.length; length += 1) {
+      const end = start + length;
+      if (!joined(start, end - 1)) break;
+      const words = tokens.slice(start, end).map((token) => token.word);
+      if (connectors.has(words[words.length - 1] ?? '')) continue;
+      if (!words.some((word) => forumHeads.has(word))) continue;
+      const phrase = words.join(' ');
+      if (isReadablePhrase(words) || isLegalOrInstitutionRun(phrase) || isPlaceOrPaperRun(phrase)) forumEnd = end;
+    }
+    if (forumEnd === -1 || forumEnd >= tokens.length) continue;
+    const lastForum = tokens[forumEnd - 1]!;
+    const first = tokens[forumEnd]!;
+    if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(lastForum.end, first.start))) continue;
+    const span = nameSpanFrom(text, tokens, forumEnd, 4);
+    if (span.length === 0) continue;
+    names.push(text.slice(span[0]!.start, span[span.length - 1]!.end));
+  }
+  return names;
+};
+// A role word followed by the person it governs ("through its proprietor, Rera", "Its proprietor Rera testified."):
+// the word after the role is the name even when it is one word, also a forum alias, or in small letters.
+const roleThenNames = (text: string, tokens: readonly TextToken[]): string[] => {
+  const names: string[] = [];
+  for (let index = 0; index + 1 < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (!ROLE_WORD_SET.has(token.word)) continue;
+    const next = tokens[index + 1]!;
+    if (!/^[ \t]*,?[ \t]+$/u.test(text.slice(token.end, next.start))) continue;
+    const span = nameSpanFrom(text, tokens, index + 1, 4);
+    if (span.length === 0) continue;
+    const keys = span.map((part) => part.word);
+    const aliasWord = keys.some((key) => ALSO_NAMES.has(key)
+      || (STATUTE_FORUM_WORDS.has(key) && !LEGAL_WORDS.has(key) && !PAPER_WORDS.has(key)
+        && !ORGANISATION_WORDS.has(key)));
+    const allNew = keys.every((key, at) => !knownRunWordAt(keys, at));
+    if (!aliasWord && !allNew) continue;
+    if (isForumPhraseWords(keys)) continue;
+    if (keys.some((key) => CALENDAR_WORDS.has(key))) continue;
+    names.push(text.slice(span[0]!.start, span[span.length - 1]!.end));
+  }
+  return names;
+};
+// A trailing name block in a run the five-word suggester cut short: the words after the run that continue the name
+// ("... Ramesh" followed by "Kelvar") are taken from the text, with initials and spacing kept.
+const extendedTrailingBlock = (text: string, run: string, runTokens: readonly string[],
+  first: number, block: string): string[] => {
+  const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+  if (found.length === 0) return [block];
+  const names: string[] = [];
+  const blockTokens = runTokens.slice(first);
+  for (const match of found) {
+    const at = match.index ?? 0;
+    const end = at + match[0].length;
+    const blockStart = at + (run.length - block.length);
+    let lastEnd = end;
+    let prev = blockTokens[blockTokens.length - 1] ?? '';
+    let words = blockTokens.map(normalWord).filter((word) => word !== '');
+    while (words.length < 4) {
+      const gap = /^(\.?)([ \t]+)(\p{L}[\p{L}\p{M}]*)/u.exec(text.slice(lastEnd));
+      if (gap === null) break;
+      if (gap[1] === '.' && !/^\p{L}$/u.test(prev)) break;
+      const raw = gap[3] ?? '';
+      const word = normalWord(raw);
+      const nextWords = [...words, word];
+      const initial = raw.length === 1 && text.startsWith('.', lastEnd + gap[0].length);
+      if (word === '' || !isNameToken({ text: raw, word, start: 0, end: raw.length },
+        nextWords, nextWords.length - 1, initial)) break;
+      lastEnd += gap[0].length;
+      prev = raw;
+      words = nextWords;
+    }
+    names.push(text.slice(blockStart, lastEnd));
+  }
+  return names;
+};
 // The runs of person names, the legal and institutional phrases left in clear. A run with a legal word stays clear
 // only when every word is known; when only the unknown words stand together at one end, just those are hidden
 // ("Justice" stays, "Ramesh Kelvar" is hidden). A following legal word clears only the run that belongs to the
 // same phrase, on the same line, written with a capital letter, and only when every word of the run is known.
 const personNameRuns = (text: string): string[] => {
+  const tokens = tokensOf(text);
   const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
-    ...hindiBeforeOffice(text), ...titleSingleNames(text)];
+    ...hindiBeforeOffice(text), ...titleSingleNames(text), ...forumThenNames(text, tokens),
+    ...roleThenNames(text, tokens)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
@@ -467,18 +644,31 @@ const personNameRuns = (text: string): string[] => {
     if (isLegalOrInstitutionRun(run) || isPlaceOrPaperRun(run)) continue;
     const runTokens = run.trim().split(/\s+/u).filter((token) => token !== '');
     const runWords = runTokens.map(normalWord);
-    if (runWords.some((word) => LEGAL_WORDS.has(word))) {
-      const unknown = runTokens.map((_token, index) => index)
-        .filter((index) => nameWordAt(runWords, index));
-      const first = unknown[0] ?? -1;
-      const last = unknown[unknown.length - 1] ?? -1;
-      const oneEnd = unknown.length > 0 && unknown.length === last - first + 1
-        && (first === 0 || last === runTokens.length - 1);
-      // A leading or trailing block of unknown words is the name; an unknown word or block in the middle hides
-      // the whole run.
-      outcomes.push(oneEnd ? runTokens.slice(first, last + 1).join(' ') : run);
-      continue;
+    const unknown = runTokens.map((_token, index) => index)
+      .filter((index) => nameWordAt(runWords, index));
+    const first = unknown[0] ?? -1;
+    const last = unknown[unknown.length - 1] ?? -1;
+    const oneEnd = unknown.length > 0 && unknown.length === last - first + 1
+      && (first === 0 || last === runTokens.length - 1);
+    const hasLegal = runWords.some((word) => LEGAL_WORDS.has(word));
+    if (oneEnd) {
+      const block = runTokens.slice(first, last + 1).join(' ');
+      const knownTokens = first === 0 ? runTokens.slice(last + 1) : runTokens.slice(0, first);
+      const knownPhrase = knownTokens.join(' ');
+      const knownClear = knownTokens.length > 0
+        && (isLegalOrInstitutionRun(knownPhrase) || isPlaceOrPaperRun(knownPhrase));
+      // A leading or trailing block of unknown words is the name, and the known phrase beside it stays clear.
+      // An unknown word or block in the middle hides the whole run.
+      if (hasLegal || knownClear) {
+        if (last === runTokens.length - 1) {
+          outcomes.push(...extendedTrailingBlock(text, run, runTokens, first, block));
+        } else {
+          outcomes.push(block);
+        }
+        continue;
+      }
     }
+    if (hasLegal) { outcomes.push(run); continue; }
     if (followedByLegal(run)) continue;
     outcomes.push(run);
   }

@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "path": "apps/web/src/drafting/longNumbers.docAnswer.test.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "(2091) 4 SCC 9123"
+  },
+  {
+    "path": "apps/web/src/drafting/longNumbers.docAnswer.test.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "AIR 2091 SC 9461"
+  },
+  {
+    "path": "apps/web/src/drafting/longNumbers.docAnswer.test.ts",
+    "rule": "citation",
+    "source": "invented reference in a test that checks references stay readable",
+    "match": "2091 SCC OnLine All 9123"
+  }
+]

@@ -1,5 +1,5 @@
 import type { Party } from './matter';
-import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
+import { allPublicBodyWords, isReadablePhrase, KNOWN_PUBLIC_PLACE_PHRASES, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES, PUBLIC_PLACES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap {
@@ -224,11 +224,11 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { regex: RegExp; token: string }
+interface HiddenPattern { regex: RegExp; token: string; key: string; common: boolean }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
-  regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
+  regex: RegExp | null; titled: { key: string; regex: RegExp }[]; byKey: Map<string, string>; hidden: HiddenPattern[];
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
@@ -238,6 +238,7 @@ interface Matcher {
 // bounded by no digit on either side, so the spacing or punctuation of a phone number does not undo the hiding.
 // Devanagari digits count as digits and match the same value in either script.
 const DEVANAGARI_DIGITS = '\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f';
+const LONG_NUMBER_DIGITS = 9;
 const DATE_LIKE = /^[\p{Nd}]{1,4}[./-][\p{Nd}]{1,2}[./-][\p{Nd}]{1,4}$/u;
 const asciiDigit = (char: string): string | null => {
   const at = char.codePointAt(0) ?? -1;
@@ -340,9 +341,9 @@ const numericPattern = (digits: string, original: string = digits): string => {
   }
   return `(?<![\\p{Nd}])(?:${body})(?![\\p{Nd}])`;
 };
-/** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
+/** True for a telephone, Aadhaar or account number: nine digits or more and no letter. A date or a sum is shorter. */
 export const isLongNumber = (text: string): boolean =>
-  !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= 10;
+  !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= LONG_NUMBER_DIGITS;
 /** The ways a hidden number stands in a text ("24110-12345" for "2411012345"), each once and as typed there. */
 export const numberSpellings = (text: string, word: string): string[] => {
   const collapsed = collapse(word);
@@ -350,6 +351,82 @@ export const numberSpellings = (text: string, word: string): string[] => {
   if (digits === null || text === '') return [];
   return [...new Set([...text.matchAll(new RegExp(numericPattern(digits, collapsed), 'giu'))].map((match) => match[0]))];
 };
+
+// A single name word that is also an ordinary English or Indian place word. Such a word is hidden only when
+// written in Title Case, and never inside a known place or public phrase or as the first word of a question.
+export const COMMON_NAME_WORDS: ReadonlySet<string> = new Set([
+  'will', 'west', 'east', 'north', 'south', 'hope', 'grace', 'rose', 'joy', 'banks', 'small', 'sales', 'nagar',
+  'may', 'mark', 'bill', 'gold', 'king', 'park', 'page', 'rich', 'young', 'long', 'white', 'black', 'brown',
+  'green', 'love', 'faith', 'glory', 'summer', 'winter', 'dawn', 'sunny', 'lucky',
+]);
+const COMMON_NAME_DIRECTIONS: ReadonlySet<string> = new Set(['west', 'east', 'north', 'south']);
+const isCommonNameKey = (key: string): boolean => !key.includes(' ') && COMMON_NAME_WORDS.has(key);
+// A phrase that names a known public place, such as a direction and a State or city, is never a person's name.
+// A whole registered body (a public body's own name or a company behind a role) is still hidden as it is today.
+const isPublicPhraseKey = (key: string): boolean => {
+  if (key === '') return false;
+  if (KNOWN_PUBLIC_PLACE_PHRASES.has(key)) return true;
+  const words = key.split(' ');
+  if (words.length !== 2) return false;
+  return (COMMON_NAME_DIRECTIONS.has(words[0] as string) && PUBLIC_PLACES.has(words[1] as string))
+    || (COMMON_NAME_DIRECTIONS.has(words[1] as string) && PUBLIC_PLACES.has(words[0] as string));
+};
+const titleCaseOf = (key: string): string => {
+  const chars = Array.from(key);
+  return chars.length === 0 ? key : (chars[0] as string).toUpperCase() + chars.slice(1).join('');
+};
+const neighborBefore = (text: string, at: number): { word: string; start: number } | null => {
+  const from = Math.max(0, at - 120);
+  const match = /([\p{L}\p{M}]+)\s+$/u.exec(text.slice(from, at));
+  return match === null ? null : { word: (match[1] as string).toLowerCase(), start: from + (match.index ?? 0) };
+};
+const neighborAfter = (text: string, at: number): { word: string; end: number } | null => {
+  const match = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(at, at + 120));
+  return match === null ? null : { word: (match[1] as string).toLowerCase(), end: at + match[0].length };
+};
+const isPublicPhraseAt = (text: string, from: number, to: number, key: string): boolean => {
+  const left: string[] = [];
+  let at = from;
+  while (left.length < 4) {
+    const found = neighborBefore(text, at);
+    if (found === null) break;
+    left.push(found.word);
+    at = found.start;
+  }
+  const right: string[] = [];
+  let end = to;
+  while (right.length < 4) {
+    const found = neighborAfter(text, end);
+    if (found === null) break;
+    right.push(found.word);
+    end = found.end;
+  }
+  const before = left[0];
+  const after = right[0];
+  if (before !== undefined && KNOWN_PUBLIC_PLACE_PHRASES.has(`${before} ${key}`)) return true;
+  if (after !== undefined && KNOWN_PUBLIC_PLACE_PHRASES.has(`${key} ${after}`)) return true;
+  if (COMMON_NAME_DIRECTIONS.has(key)
+    && ((before !== undefined && PUBLIC_PLACES.has(before)) || (after !== undefined && PUBLIC_PLACES.has(after)))) return true;
+  if (!COMMON_NAME_DIRECTIONS.has(key)) return false;
+  const words = [...left.slice().reverse(), key, ...right];
+  const centre = left.length;
+  for (let start = 0; start <= centre; start += 1) {
+    for (let finish = centre; finish < words.length; finish += 1) {
+      if (finish === start) continue;
+      const span = words.slice(start, finish + 1);
+      if (allPublicBodyWords(span) && publicBodyAnchor(span)) return true;
+    }
+  }
+  return false;
+};
+const isQuestionStart = (text: string, from: number, to: number): boolean => {
+  const before = text.slice(0, from).replace(/[\s"'“”‘’(]+$/u, '');
+  if (before !== '' && !/[.!?;:\n\r\u2028\u2029]$/u.test(before)) return false;
+  const after = /[.!?\n\r\u2028\u2029]/u.exec(text.slice(to));
+  return after !== null && after[0] === '?';
+};
+const commonWordIsClear = (text: string, from: number, to: number, key: string): boolean =>
+  isQuestionStart(text, from, to) || isPublicPhraseAt(text, from, to, key);
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
@@ -359,7 +436,8 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const byKey = new Map<string, string>();
   const seen = new Set<string>();
   const patterns: { key: string; pattern: string; weight: number }[] = [];
-  const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
+  const titled: { key: string; regex: RegExp; weight: number }[] = [];
+  const hidden: (HiddenPattern & { weight: number })[] = [];
   const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
   const exact = new Map<string, string>();
@@ -368,6 +446,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
     if (key === '') continue;
+    if (isPublicPhraseKey(key)) continue;
     if (!exact.has(original)) exact.set(original, entry.token);
     if (seen.has(key)) {
       if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
@@ -380,9 +459,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
-      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
+      const common = digits === null && isCommonNameKey(key);
+      const source = common ? namePattern(titleCaseOf(key)) : digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
-      hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
+      hidden.push({ key, regex: new RegExp(source, common ? 'gu' : 'giu'), token: entry.token, weight, common });
+    } else if (isCommonNameKey(key)) {
+      titled.push({ key, regex: new RegExp(`(?:${namePattern(titleCaseOf(key))})(?:['’]s)?`, 'gu'), weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -401,11 +483,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const longestFirst = (x: { key: string; weight: number }, y: { key: string; weight: number }): number =>
     y.weight - x.weight || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
   patterns.sort(longestFirst);
+  titled.sort((x, y) => y.weight - x.weight);
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
+  return { keep, regex, titled, byKey, hidden, hiddenKeys, alt, exact };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -586,7 +669,7 @@ const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWor
 // token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
 const replaceNames = (text: string, matcher: Matcher,
   around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[] } => {
-  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
+  if ((matcher.regex === null && matcher.titled.length === 0 && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
   const shadow = shadowOf(text);
   // A page seam is one line break to the alias rule: the word on the page before or after says who the alias stands
   // beside, while the matches themselves stay inside this text.
@@ -631,6 +714,26 @@ const replaceNames = (text: string, matcher: Matcher,
       matches.push({ from: at, to, token });
     }
   }
+  if (matcher.titled.length > 0) {
+    for (const { key, regex } of matcher.titled) {
+      for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
+        const at = match.index ?? 0;
+        const found = resolveMatch(match[0], matcher);
+        if (found === null) continue;
+        const to = at + found.body.length;
+        if (insideToken(at, to) || insideKeep(at, to)) continue;
+        if (commonWordIsClear(shadow.text, at, to, key)) continue;
+        if (matches.some((name) => at < name.to && to > name.from)) continue;
+        const alternative = matcher.alt.get(found.key);
+        const token = alternative !== undefined
+          && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
+            beside === null ? at : beside.shift + at, beside === null ? to : beside.shift + to, alternative.ownWords)
+          ? alternative.token : found.token;
+        matches.push({ from: at, to, token });
+      }
+    }
+    matches.sort((a, b) => a.from - b.from);
+  }
   if (matcher.hidden.length > 0) {
     // Which name, and which hidden word, stands at each place of the text: an overlap is read off in one look.
     const nameAt = new Int32Array(shadow.text.length);
@@ -645,11 +748,12 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token } of matcher.hidden) {
+    for (const { regex, token, key, common } of matcher.hidden) {
       for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
+        if (common && commonWordIsClear(shadow.text, from, to, key)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -778,6 +882,16 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
+    if (isPublicPhraseKey(key)) continue;
+    if (isCommonNameKey(key)) {
+      const pattern = new RegExp(namePattern(titleCaseOf(key)), 'gu');
+      const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
+        const at = match.index ?? 0;
+        return !commonWordIsClear(reading, at, at + match[0].length, key);
+      }));
+      if (found) hits.push(entry.original);
+      continue;
+    }
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
     const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
@@ -1100,12 +1214,15 @@ const throughIn = (typed: string): string[] =>
       const before = all[all.length - words.length - 1];
       if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
-      // One bare word after a comma is a place or a department ("through Collector, Unnao").
-      const place = (segIndex > 0 || index > 0) && titled === null && !partPrivate && !segPrivate && !/\s/u.test(name);
+      // One bare word after a comma is a place or a department ("through Collector, Unnao"). A long number is no
+      // place: an account or telephone number standing alone in the tail is private and is hidden like any other.
+      const longNumber = isLongNumber(name);
+      const place = (segIndex > 0 || index > 0) && titled === null && !partPrivate && !segPrivate && !longNumber
+        && !/\s/u.test(name);
       // The whole segment is checked too: role stripping takes "Bank of Baroda" down to "Baroda", which alone names
       // no office. Title or private-role evidence wins over any public alias ("its proprietor Rera", "Mr Rera").
       const person = titled !== null || segPrivate || segTitled !== null;
-      if (!(longEnough(name) && !place && (person || (!isPublicBody(name) && !isPublicBody(segment))))) return [];
+      if (!((longEnough(name) || longNumber) && !place && (person || (!isPublicBody(name) && !isPublicBody(segment))))) return [];
       // A private numeric tail stays hidden with its name, and the letters-only name part is recorded too so a later
       // bare repeat hides ("Rera 11223344556677" and "rera").
       const tail = /^(.*\S)\s+\p{N}[\p{N}\s./-]*$/u.exec(name);
@@ -1134,7 +1251,7 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
     const key = original === '' ? '' : keyOf(original);
     if (key === '' || seen.has(key)) return false;
     seen.add(key);
-    entries.push({ original, token });
+    entries.push({ original, token, ...(isLongNumber(original) ? { hidden: true as const } : {}) });
     return true;
   };
   const typedOf = (party: Pick<Party, 'name' | 'aliases'>): string[] => [party.name, ...party.aliases].map((raw) => raw ?? '');
@@ -1206,7 +1323,7 @@ const walkStrings = (value: unknown, onString: (text: string) => string): unknow
 export function maskDeep<T>(value: T, map: MaskMap): T;
 export function maskDeep<T>(value: T, map: MaskMap): T {
   const matcher = buildMatcher(map);
-  if (matcher.regex === null && matcher.hidden.length === 0) return value;
+  if (matcher.regex === null && matcher.titled.length === 0 && matcher.hidden.length === 0) return value;
   return walkStrings(value, (text) => replaceNames(text, matcher).masked) as T;
 }
 
@@ -1422,19 +1539,32 @@ const MIXED_PHONE = new RegExp(
 const PAN_LIKE = /(?<![\p{L}\d])[A-Za-z]{5}\d{4}[A-Za-z](?![\p{L}\d])/gu;
 const plainNumbers = (text: string): string => plainSeparators(text).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
 
+// A run of nine or more digits grouped by spaces, dashes or line-free gaps: a long number in any grouping, in either
+// digit script. Letters and other separators (a dot, a slash, a comma) end the run, so dates, sums and citations are
+// never read across them.
+const LONG_NUMBER_RUN = new RegExp(
+  '(?<![\\p{L}\\p{Nd}])\\p{Nd}(?:[ \\t\\u00a0\\u2000-\\u200a\\u202f\\u205f\\u3000\\-\\u2010-\\u2015]{0,5}\\p{Nd}){8,}(?![\\p{L}\\p{Nd}])', 'gu');
+
 interface PersonalRun { raw: string; digits: string | null; start: number }
-// The phone-like, Aadhaar-like, bracketed phone and PAN runs that are not a legal number, as typed and as digits. A
-// slash-grouped run needs a group of three digits or more: a section list of two-digit numbers is not a telephone.
-const personalRunsOf = (text: string): PersonalRun[] => {
-  const plain = plainNumbers(text);
+// The phone-like, Aadhaar-like, bracketed phone, long-number and PAN runs that are not a legal number, as typed and
+// as digits. A slash-grouped run needs a group of three digits or more: a section list of two-digit numbers is not a
+// telephone.
+const personalRunsOf = (source: string): PersonalRun[] => {
+  const plain = plainNumbers(source);
   const spans: { start: number; end: number }[] = [];
   const found: PersonalRun[] = [];
+  // The advocate's own spelling is cut from the text when the normalised copy has the same length, so a Devanagari
+  // digit or a special dash is hidden and restored exactly as typed.
+  const typedAt = (at: number, length: number, fallback: string): string =>
+    (plain.length === source.length ? source.slice(at, at + length) : fallback).trim();
   const add = (raw: string, at: number, legal: boolean = true): void => {
     const text = raw.trim();
-    const digits = text.replace(/\D/gu, '');
-    if (text === '' || digits.length < 10 || found.some((run) => run.raw === text && run.start === at)) return;
+    const typed = typedAt(at, raw.length, text);
+    const digits = asciiDigitsText(text).replace(/\D/gu, '');
+    if (typed === '' || digits.length < LONG_NUMBER_DIGITS
+      || found.some((run) => run.raw === typed && run.start === at)) return;
     if (legal && legalNumberAt(plain, at, text)) return;
-    found.push({ raw: text, digits, start: at });
+    found.push({ raw: typed, digits, start: at });
   };
   for (const match of plain.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
@@ -1456,6 +1586,19 @@ const personalRunsOf = (text: string): PersonalRun[] => {
     const at = match.index ?? 0;
     if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, at + match[0].length)) continue;
     add(match[0] ?? '', at);
+  }
+  for (const match of source.matchAll(LONG_NUMBER_RUN)) {
+    const raw = match[0] ?? '';
+    const at = match.index ?? 0;
+    if (raw === '' || !isLongNumber(raw)) continue;
+    const end = at + raw.length;
+    if (found.some((run) => at < run.start + run.raw.length && run.start < end)) continue;
+    const before = plainNumbers(source.slice(0, at));
+    const ascii = asciiDigitsText(raw);
+    if (legalNumberAt(before + ascii, before.length, ascii)) continue;
+    const digits = ascii.replace(/\D/gu, '');
+    if (digits.length < LONG_NUMBER_DIGITS || found.some((run) => run.raw === raw && run.start === at)) continue;
+    found.push({ raw, digits, start: at });
   }
   for (const match of plain.matchAll(new RegExp(PAN_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
@@ -1582,11 +1725,18 @@ const AMOUNT_IN_WORDS: ReadonlySet<string> = new Set([
   'amount', 'dollar', 'dollars', 'cent', 'cents',
 ]);
 const NAME_START_ACTION = /^(signed|executed|verified|deposed|affirmed|aged|holder|owner|driver|deceased|widow|resident|residing)\b/u;
-const leadingName = (text: string): string => {
+// "Gautam" typed small after a cue is a name; "nagar" is one only as the last word after a cue that brings a person,
+// never after "r/o" (an address).
+const isLowerCommon = (word: string): boolean => word !== 'gautam' && LOWER_COMMON.has(word);
+const leadingName = (text: string, person = false): string => {
   const out: string[] = [];
   for (const token of text.trim().split(/\s+/u).slice(0, 4)) {
     const word = /^([a-z]+)(?:[^A-Za-z].*)?$/u.exec(token)?.[1];
-    if (word === undefined || LOWER_COMMON.has(word)) break;
+    if (word === 'nagar' && person && out.length > 0 && !NAGAR_LOCALITIES.has(out[0]!)) {
+      out.push(word);
+      break;
+    }
+    if (word === undefined || isLowerCommon(word)) break;
     out.push(word);
     if (word.length !== token.length) break;
   }
@@ -1594,10 +1744,11 @@ const leadingName = (text: string): string => {
 };
 const lowerNameRuns = (text: string): string[] => {
   const found: string[] = [];
-  const add = (candidate: string): void => {
+  const add = (candidate: string, person = false): void => {
     const words = candidate.split(' ');
     if (words.length < 2 || words.length > 4) return;
-    if (words.some((word) => word.length < 2 || LOWER_COMMON.has(word))) return;
+    if (words.some((word, at) => word.length < 2
+      || (isLowerCommon(word) && !(person && word === 'nagar' && at === words.length - 1)))) return;
     if (words.every((word) => AMOUNT_IN_WORDS.has(word))) return;
     if (words.reduce((sum, word) => sum + word.length, 0) < 6) return;
     if (!found.includes(candidate)) found.push(candidate);
@@ -1607,11 +1758,13 @@ const lowerNameRuns = (text: string): string[] => {
   for (const sentence of text.split(/[.!?;\n]+/u)) {
     let cueAt = -1;
     let cueEnd = 0;
+    let person = false;
     for (const match of sentence.matchAll(new RegExp(NAME_CUE.source, 'giu'))) {
       cueAt = match.index ?? 0;
       cueEnd = cueAt + match[0].length;
+      person = !/^[rc]\/o/iu.test(match[0]);
     }
-    if (cueAt >= 0) add(leadingName(sentence.slice(cueEnd)));
+    if (cueAt >= 0) add(leadingName(sentence.slice(cueEnd), person), person);
     // A name that opens a sentence and is followed by what a person does in a paper ("... signed the application").
     const opening = leadingName(sentence);
     if (opening !== '') {
@@ -1635,6 +1788,53 @@ const INITIAL_WORD = /^\p{Lu}\.$/u;
 const INITIALS_WORD = /^\p{Lu}(?:\.\p{Lu})*\.$/u;
 const endsSentence = (word: string, base: string): boolean =>
   word.endsWith('.') && !INITIALS_WORD.test(word) && !NAME_ABBREVIATION.has(base);
+
+// Three words of NOT_A_NAME are people's names as well: Nagar and Date are surnames, Gautam is a first name and a
+// surname. Which one it is, the words around it say. When they say nothing it is offered: an extra suggestion costs
+// less than a missed real name.
+// Localities everybody writes as "... Nagar" (own list, first words only). A first name that is a locality too, such
+// as Ashok or Vijay, is not here: only the words around it can tell.
+const NAGAR_LOCALITIES: ReadonlySet<string> = new Set(['gomti', 'indira', 'gandhi', 'lajpat', 'sarojini', 'nehru',
+  'shastri', 'nirala', 'adarsh', 'model', 'sarvodaya', 'kidwai', 'azad', 'ambedkar', 'tilak', 'malviya', 'jawahar',
+  'buddh', 'budh', 'buddha', 'new', 'old', 'greater']);
+const PERSON_BEFORE = /(?:\b(?:shri|shree|sri|smt|mr|mrs|ms|dr|prof|late|km|kumari|named|namely|name\s+is|son\s+of|daughter\s+of|wife\s+of|widow\s+of|husband\s+of|signed\s+by|filed\s+by|petitioner|respondent|applicant|plaintiff|defendant|deponent|witness|accused|complainant|advocate)|\b[swdSWD]\/o)\.?[ \t]+$/iu;
+const PLACE_BEFORE = /(?:\b(?:at|in|near|opposite|behind|around|mohalla|muhalla|locality|sector|ward|block|area\s+of|resident\s+of|residents\s+of|residing\s+(?:at|in)|living\s+(?:at|in)|house\s+no|plot\s+no)|\br\/o|\d[\w/-]*,?)\.?[ \t]+$/iu;
+const PLACE_AFTER = /^[ \t]*,?[ \t]*(?:police|p\.?\s?s\.?(?![\p{L}])|thana|colony|market|metro|sector|block|phase|extension|extn|branch|road|marg|ward|chowk|post|area|locality|tehsil|district|nigam|palika|panchayat|city|scheme|yojana|park|pin(?![\p{L}])|\d)/iu;
+const ADDRESS_WORDS: ReadonlySet<string> = new Set(['r/o', 'resident', 'residing', 'mohalla', 'muhalla', 'locality',
+  'sector', 'ward', 'block', 'plot', 'flat', 'near', 'opposite', 'behind', 'area', 'sub-tehsil', 'kasba', 'moza', 'mauza']);
+const DATE_LABELS: ReadonlySet<string> = new Set(['filing', 'hearing', 'due', 'next', 'last', 'first', 'final', 'birth',
+  'joining', 'start', 'starting', 'end', 'effective', 'expiry', 'issue', 'execution', 'registration', 'payment',
+  'delivery', 'appointment', 'retirement', 'possession', 'decision', 'listing', 'service', 'receipt', 'agreement',
+  'marriage', 'death', 'incident', 'accident', 'closing', 'opening', 'target', 'return', 'renewal', 'invoice', 'bill',
+  'cheque', 'notice', 'lease', 'sale', 'deed', 'letter', 'policy', 'commencement', 'completion', 'termination',
+  'submission', 'relevant', 'actual', 'original', 'new', 'old', 'correct', 'earlier', 'later', 'said', 'current',
+  'today', 'place', 'signature', 'name', 'time', 'serial', 'document', 'disposal', 'institution', 'admission',
+  'suspension', 'dismissal', 'knowledge', 'limitation', 'cut-off', 'cutoff', 'maturity', 'loan', 'sanction',
+  'examination', 'evidence', 'argument', 'arguments', 'remarks', 'event', 'events', 'particulars', 'description']);
+const isNameHere = (text: string, base: string, at: number, end: number, run: readonly { word: string; at: number }[],
+  runEnd: number): boolean => {
+  const after = text.slice(end, end + 40);
+  if (base === 'gautam') return !/^[ \t]+(?:budd?ha?|nagar|marg|vihar|palli)(?![\p{L}])/iu.test(after);
+  if (base !== 'nagar' && base !== 'date') return false;
+  // A surname stands after a name on the same line, never first.
+  if (run.length === 0 || !/^[ \t\u00a0]+$/u.test(text.slice(runEnd, at))) return false;
+  const words = run.map((part) => baseWord(part.word));
+  if (words.every((word) => HONORIFICS.has(word) || JOB_TITLES.has(word))) return false;
+  if (base === 'date') {
+    return !/^[ \t]*(?:[:=]|[-\u2013][ \t]*\d|\d)|^[ \t]+(?:of|on|for|fixed)(?![\p{L}])/iu.test(after)
+      && !words.some((word) => DATE_LABELS.has(word));
+  }
+  if (PLACE_AFTER.test(after)) return false;
+  // An address word may stand in the run itself, written with a capital: "R/o Ashok Nagar", "Mohalla Vijay Nagar".
+  if (words.some((word) => ADDRESS_WORDS.has(word))) return false;
+  const before = text.slice(Math.max(0, run[0]!.at - 40), run[0]!.at);
+  if (PERSON_BEFORE.test(before)) return true;
+  if (words.length === 1 && NAGAR_LOCALITIES.has(words[0]!)) return false;
+  if (words.some((word) => PUBLIC_PLACES.has(word) && !PUBLIC_BODY_ALSO_NAMES.has(word))) return false;
+  const city = /^[ \t]*,[ \t]*(\p{L}+)/u.exec(after)?.[1]?.toLowerCase();
+  if (city !== undefined && PUBLIC_PLACES.has(city)) return false;
+  return !PLACE_BEFORE.test(before);
+};
 
 // local heuristic; output never leaves the browser
 export function suggestNames(text: string): string[];
@@ -1667,7 +1867,8 @@ export function suggestNames(text: string): string[] {
     const word = match[0];
     const at = match.index ?? 0;
     const base = baseWord(word);
-    const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word)) && !NOT_A_NAME.has(base);
+    const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word))
+      && (!NOT_A_NAME.has(base) || isNameHere(text, base, at, at + word.length, run, runEnd));
     if (!eligible) {
       flush();
       continue;
