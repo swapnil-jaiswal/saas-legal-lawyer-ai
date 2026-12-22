@@ -1,6 +1,7 @@
 // The signed-in workspace: drafts list, due list, backup and Drive sync for one
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
+import { clearFactDetailCache } from '@arzi/core/factDetails';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
@@ -839,6 +840,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
+  // The fact texts kept to speed up typing never outlive the signed-in advocate: every way a session ends or changes
+  // (the Sign out button, an expired token answered 401, a sign-out in another tab, an account switch) changes the
+  // sub, and the cache is emptied in this one place.
+  useEffect(() => {
+    clearFactDetailCache();
+  }, [sessionSub]);
   const subNowRef = useRef(sessionSub);
   subNowRef.current = sessionSub;
   const moreSeq = useRef(0);
@@ -1137,6 +1144,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     clearStoredWords();
     auth.signOut();
   }, [auth]);
+
+  // The fact texts kept to speed up typing belong to the open draft: another draft starts with none of them.
+  useEffect(() => {
+    clearFactDetailCache();
+  }, [drafts.openId]);
 
   // Sign in again writes the open draft first and leaves for Google only when it answered true. Pressing it keeps
   // the advocate's present Drive choice: a session with the Drive grant asks for Drive again, one without asks for

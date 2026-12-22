@@ -531,7 +531,8 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
   ];
   await showDrafts(page);
   for (const draft of drafts) {
-    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); wait for the Drafts screen
+    // to finish rendering before asking whether the form is open, then open it when hidden.
     const titleBox = page.getByRole('textbox', { name: 'Case title' });
     // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
     await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
@@ -647,7 +648,8 @@ test('the tracker and the week request nothing from the relay', async ({ page })
 
   await showDrafts(page)
   for (const [title, docType] of [['Invented quiet writ', 'petition'], ['Invented quiet appeal', APPEAL]] as const) {
-    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); wait for the Drafts screen
+    // to finish rendering before asking whether the form is open, then open it when hidden.
     const titleBox = page.getByRole('textbox', { name: 'Case title' });
     // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
     await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
@@ -661,9 +663,15 @@ test('the tracker and the week request nothing from the relay', async ({ page })
     await page.getByRole('button', { name: 'Back to drafts' }).click();
   }
   await expect(page.getByRole('button', { name: 'Dates' }).first()).toBeVisible();
-  for (const fold of await page.getByRole('button', { name: 'Dates' }).all()) await fold.click();
-  await page.getByLabel('Due date').first().fill('2026-12-09');
-  await page.getByLabel('Due date').nth(1).fill('2027-02-02');
+  // The list sorts itself as each due date is stored, so find each row by its title and open its own Dates fold.
+  for (const [title, date] of [['Invented quiet writ', '2026-12-09'], ['Invented quiet appeal', '2027-02-02']] as const) {
+    // Only a row of the drafts list: an outer list item or a row elsewhere that also shows the title is not it.
+    const row = page.locator('li.draft-row').filter({ hasText: title });
+    await expect(row).toHaveCount(1);
+    const dates = row.getByRole('button', { name: 'Dates' });
+    if ((await dates.getAttribute('aria-expanded')) !== 'true') await dates.click();
+    await row.getByLabel('Due date').fill(date);
+  }
 
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
   const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });

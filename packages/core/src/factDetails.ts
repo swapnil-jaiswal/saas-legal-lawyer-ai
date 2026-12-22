@@ -178,7 +178,27 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
   return found;
 };
 
+// The masker's readers scan a whole text each time they run. The same confirmed fact is read again on every key typed
+// in the notes, though its text did not change, so the suggestions for one text are kept; a text is never rewritten,
+// so a text string is its own key. Bounded, so a long sitting cannot hold every draft ever typed.
+const suggestionCache = new Map<string, { places: string[]; names: string[] }>()
+/** Forgets every kept text and its suggestions: on sign-out and when another draft opens, so no fact outlives it. */
+export const clearFactDetailCache = (): void => {
+  suggestionCache.clear()
+}
+/** How many texts are kept now; for tests only. */
+export const factDetailCacheSize = (): number => suggestionCache.size
+const suggestionsOf = (text: string): { places: string[]; names: string[] } => {
+  const cached = suggestionCache.get(text)
+  if (cached !== undefined) return cached
+  const made = { places: suggestPlaces(text), names: suggestNames(text) }
+  if (suggestionCache.size >= 64) suggestionCache.clear()
+  suggestionCache.set(text, made)
+  return made
+}
+
 const namesIn = (text: string, held: readonly string[]): Found[] => {
+  const suggested = suggestionsOf(text)
   const found: Found[] = [];
   const seen = new Set<string>();
   const push = (kind: DetailKind, name: string, at: number): void => {
@@ -189,7 +209,7 @@ const namesIn = (text: string, held: readonly string[]): Found[] => {
     found.push({ kind, detail: collapse(name), at, key: `${kind}|${key}`, from: around(text, at, name.length) });
   };
   // A place the masker's own reader finds: one or more capitalised words before a place or an office word.
-  for (const place of suggestPlaces(text)) {
+  for (const place of suggested.places) {
     const at = text.indexOf(place);
     push('place', place, at < 0 ? 0 : at);
   }
@@ -198,7 +218,7 @@ const namesIn = (text: string, held: readonly string[]): Found[] => {
   // name and the suggestion is dropped: a person's name as a whole sentence begins with its first word, never its
   // second.
   const personWords = new Set<string>();
-  for (const name of suggestNames(text)) {
+  for (const name of suggested.names) {
     const at = Math.max(0, text.indexOf(name));
     let cursor = at;
     let broken = false;

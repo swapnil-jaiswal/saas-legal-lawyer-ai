@@ -20,6 +20,8 @@ export const design6XWords: UiCatalogue = {
   'stagesix_sheet.current': { en: 'Current text of this section', hi: 'इस खंड का वर्तमान पाठ' },
   'stagesix_sheet.context': { en: 'Other section, for context', hi: 'संदर्भ के लिए अन्य खंड' },
   'stagesix_sheet.also': { en: 'Also sent', hi: 'यह भी भेजा जाएगा' },
+  // The workspace's document type, shown above the summary when the body itself does not carry it.
+  'stagesix_sheet.type_not_sent': { en: 'shown here only, not sent', hi: 'केवल यहाँ दिखाया गया, भेजा नहीं जाता' },
   // The heading over the names the app found in the text and asks the advocate to check.
   'stagesix_sheet.possible_names': { en: 'Possible names, please check', hi: 'संभावित नाम, कृपया जाँचें' },
 }
