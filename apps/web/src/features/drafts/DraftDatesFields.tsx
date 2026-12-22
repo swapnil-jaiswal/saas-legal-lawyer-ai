@@ -1,6 +1,6 @@
 // The Dates form of one draft: its status, the day its work is due, Urgent, the next court date and the order note.
 // The Drafts list opens it under a row; Due opens the same form in a sheet from \"Add date\" (phone round, item 9).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftStatus } from '@arzi/core/types';
 import { isIsoDate } from '@arzi/core/drafts';
@@ -13,8 +13,15 @@ const DATE_MIN = '1000-01-01';
 const DATE_MAX = '9999-12-31';
 // The same field-message style the document type date fields use.
 const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
-// A date box value this app can store: empty clears the date, anything else must be a real four-digit-year date.
-const goodDate = (value: string): boolean => value === '' || (isIsoDate(value) && value >= DATE_MIN);
+// A date box value this app can store: empty clears the date, anything else must be a real four-digit-year date
+// no earlier than 1000-01-01. The store uses this same check, so the form and the store agree on what a date is.
+export const goodDate = (value: unknown): boolean =>
+  typeof value === 'string' && (value === '' || (isIsoDate(value) && value >= DATE_MIN));
+
+// Chrome reports a date box's year digit by digit while it is typed (0002, 0020, 0202, 2027): such a value has
+// four year digits but a year below the floor. It is a date still being typed, never a reason to clear the saved one.
+const isPartialDate = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && Number(value.slice(0, 4)) < 1000;
 
 export type DraftDatesPatch = Parameters<DraftsListProps['onUpdateMeta']>[1];
 
@@ -65,8 +72,20 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
 }) {
   const dueId = `${fieldId}-due`;
   const nextId = `${fieldId}-next`;
+  // What the boxes show while a date is being typed. A complete good date goes to the parent at once; the digits
+  // of a year in progress stay here, so the saved date is never cleared halfway through typing.
+  const [dueText, setDueText] = useState(values.dueDate ?? '');
+  const [nextText, setNextText] = useState(values.nextDate ?? '');
   const [dueError, setDueError] = useState(false);
   const [nextError, setNextError] = useState(false);
+
+  // A saved date that changes from outside the box (another draft, a discard, a settled save) shows in the box.
+  useEffect(() => {
+    setDueText(values.dueDate ?? '');
+  }, [values.dueDate]);
+  useEffect(() => {
+    setNextText(values.nextDate ?? '');
+  }, [values.nextDate]);
   return (
     <div className="form-grid form-grid--narrow">
       <div style={fieldStyle}>
@@ -97,17 +116,34 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           type="date"
           min={DATE_MIN}
           max={DATE_MAX}
-          value={values.dueDate ?? ''}
+          value={dueText}
           aria-describedby={dateBoxDescribedBy(dueId, values.dueDate ?? '', dueError ? `${dueId}-error` : null)}
           onChange={(event) => {
             const value = event.target.value;
-            if (!goodDate(value)) {
-              // Refused: the box keeps showing the date it already held and says why.
-              setDueError(true);
+            if (value === '') {
+              // Cleared on purpose: the saved date is cleared.
+              setDueText('');
+              setDueError(false);
+              onChange({ dueDate: null });
               return;
             }
-            setDueError(false);
-            onChange({ dueDate: value || null });
+            if (goodDate(value)) {
+              setDueText(value);
+              setDueError(false);
+              onChange({ dueDate: value });
+              return;
+            }
+            if (isPartialDate(value)) {
+              // A year being typed digit by digit: hold the digits, save nothing and show no error yet.
+              setDueText(value);
+              setDueError(false);
+              return;
+            }
+            // A complete value the app cannot store: refused, the box keeps showing the date it already held.
+            setDueError(true);
+          }}
+          onBlur={() => {
+            if (dueText !== '' && !goodDate(dueText)) setDueError(true);
           }}
         />
         {dueError ? <p id={`${dueId}-error`} style={messageStyle}>{t('date.not_a_date')}</p> : null}
@@ -137,17 +173,34 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           type="date"
           min={DATE_MIN}
           max={DATE_MAX}
-          value={values.nextDate ?? ''}
+          value={nextText}
           aria-describedby={dateBoxDescribedBy(nextId, values.nextDate ?? '', nextError ? `${nextId}-error` : null)}
           onChange={(event) => {
             const value = event.target.value;
-            if (!goodDate(value)) {
-              // Refused: the box keeps showing the date it already held and says why.
-              setNextError(true);
+            if (value === '') {
+              // Cleared on purpose: the saved date is cleared.
+              setNextText('');
+              setNextError(false);
+              onChange({ nextDate: null, nextDateFrom: 'advocate' });
               return;
             }
-            setNextError(false);
-            onChange({ nextDate: value || null, nextDateFrom: 'advocate' });
+            if (goodDate(value)) {
+              setNextText(value);
+              setNextError(false);
+              onChange({ nextDate: value, nextDateFrom: 'advocate' });
+              return;
+            }
+            if (isPartialDate(value)) {
+              // A year being typed digit by digit: hold the digits, save nothing and show no error yet.
+              setNextText(value);
+              setNextError(false);
+              return;
+            }
+            // A complete value the app cannot store: refused, the box keeps showing the date it already held.
+            setNextError(true);
+          }}
+          onBlur={() => {
+            if (nextText !== '' && !goodDate(nextText)) setNextError(true);
           }}
         />
         {nextError ? <p id={`${nextId}-error`} style={messageStyle}>{t('date.not_a_date')}</p> : null}

@@ -43,6 +43,20 @@ describe('useDrafts refuses a bad date on save', () => {
     expect(translate('hi', 'date.not_a_date')).not.toBe(translate('en', 'date.not_a_date'));
   });
 
+  it('refuses a date before 1000-01-01 too, as the form does, and keeps the old one', async () => {
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+
+    let saved = true;
+    await act(async () => {
+      saved = await hook.result.current.updateMeta('d1', { dueDate: '0002-12-12' });
+    });
+
+    expect(saved).toBe(false);
+    expect(store.rows.get('d1')?.meta.dueDate).toBe('2026-12-20');
+    expect(hook.result.current.notice).toBe(translate('en', 'date.not_a_date'));
+  });
+
   it('refuses a bad next date too and keeps the old one', async () => {
     const { hook, store } = openHook();
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());

@@ -82,8 +82,8 @@ export const backupWords: UiCatalogue = {
   },
   // A date in the file was not a real calendar date, so that one date was cleared on import. {titles} names the drafts.
   'backup.cleared_date_note': {
-    en: 'The saved date for {titles} was not a real date, so it was cleared. You can set the date again on the Dates form.',
-    hi: '{titles} की सहेजी गई तिथि असली तिथि नहीं थी, इसलिए उसे हटा दिया गया। आप तारीखें फ़ॉर्म पर तिथि दोबारा बदल सकते हैं।',
+    en: 'The saved date in {titles} was not a real date, so it was cleared. You can set the date again on the Dates form.',
+    hi: '{titles} की सहेजी गई तारीख असली तारीख नहीं थी, इसलिए उसे हटा दिया गया। आप तारीखें फ़ॉर्म पर तारीख फिर से भर सकते हैं।',
   },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',

@@ -5,7 +5,8 @@
 // are dropped.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import { bumpVersion, isIsoDate } from '@arzi/core/drafts';
+import { bumpVersion } from '@arzi/core/drafts';
+import { goodDate } from '../features/drafts/DraftDatesFields';
 import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
@@ -35,8 +36,9 @@ const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your cha
 const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 const INVALID_DATE = translate('en', 'date.not_a_date');
 
-// A date change the store must never take: anything but empty or a real four-digit-year date.
-const badDate = (value: unknown): boolean => typeof value === 'string' && value !== '' && !isIsoDate(value);
+// A date change the store must never take: anything but empty, null (cleared) or a good date as the form checks it.
+const badDate = (value: unknown): boolean =>
+  value !== undefined && value !== null && !goodDate(value);
 
 const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   status: 'Status',
