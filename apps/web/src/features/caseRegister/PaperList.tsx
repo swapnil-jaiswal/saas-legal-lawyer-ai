@@ -1,7 +1,7 @@
 // C7: the paper list of a case. The purpose line is typed by the advocate and never filled by code. Words typed in it
 // stay in the box until they are stored, so a re-render with new rows or a refused save loses nothing, and the guard
 // asks before another screen takes the box away.
-import { useEffect, useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { PaperRow } from '@arzi/core/casePapers';
 import type { FiledMark } from '@arzi/core/caseTypes';
@@ -12,6 +12,8 @@ import { docTypeName } from '../doctype/docTypeName';
 
 type ItemProps = Omit<PaperListProps, 'rows'> & { row: PaperRow };
 
+// A second press of one button within this many milliseconds is the same press.
+const PRESS_GAP_MS = 400;
 const FILED_MARKS: readonly FiledMark[] = ['as_it_stands', 'changed_after_download', 'not_set'];
 
 const stateWord = (t: T, state: PaperRow['state']): string => {
@@ -32,16 +34,19 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
     if (text === seen) setText(row.purpose);
   }
   const dirty = text !== row.purpose;
-  // One press of a one-off action waits until the row changes; a second press in between does nothing.
-  const [pending, setPending] = useState(false);
-  useEffect(() => {
-    setPending(false);
-  }, [row.state, row.purpose, row.filed, row.holdsCorrected, row.copies.length]);
+  // A refused change leaves the row as it was and the list cannot see the answer. So a press only ignores a second
+  // press of the same button that comes within a short gap; a slow answer is held by the case page.
+  const lastPress = useRef<Record<string, number>>({});
+  const pressOnce = (key: string, run: () => void): void => {
+    const now = Date.now();
+    if (now - (lastPress.current[key] ?? 0) < PRESS_GAP_MS) return;
+    lastPress.current[key] = now;
+    run();
+  };
 
   const save = (): void => {
-    if (pending || !dirty) return;
-    setPending(true);
-    onPurpose(row.draftId, text);
+    if (!dirty) return;
+    pressOnce('save', () => { onPurpose(row.draftId, text); });
   };
   // The guard's save answers false: the words are not known to be stored yet, so the guarded action waits and the
   // advocate sees the box still holding them.
@@ -51,24 +56,19 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
   };
   useReportUnsaved(
     `purpose:${row.draftId}`,
-    dirty ? { save: guardSave, discard: () => { setText(row.purpose); setPending(false); }, label: t('case_register.purpose') } : null,
+    dirty ? { save: guardSave, discard: () => { setText(row.purpose); }, label: t('case_register.purpose') } : null,
   );
 
   const live = row.state !== 'removed' && row.state !== 'taken_out';
   const takeOut = (): void => {
-    if (pending) return;
-    setPending(true);
-    onTakeOut(row.draftId);
+    pressOnce('takeOut', () => { onTakeOut(row.draftId); });
   };
   const undo = (): void => {
-    if (pending) return;
-    setPending(true);
-    onUndo(row.draftId);
+    pressOnce('undo', () => { onUndo(row.draftId); });
   };
   const markFiled = (mark: FiledMark): void => {
-    if (pending || row.filed === mark) return;
-    setPending(true);
-    onFiled(row.draftId, mark);
+    if (row.filed === mark) return;
+    pressOnce('filed', () => { onFiled(row.draftId, mark); });
   };
 
   return (
@@ -91,9 +91,9 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
               type="text"
               value={text}
               style={{ flex: '1 1 180px', minWidth: 0 }}
-              onChange={(event) => { setText(event.target.value); setPending(false); }}
+              onChange={(event) => { setText(event.target.value); }}
             />
-            <button type="button" disabled={!dirty || pending} onClick={save}>{t('case_register.save')}</button>
+            <button type="button" disabled={!dirty} onClick={save}>{t('case_register.save')}</button>
           </div>
         </div>
       ) : null}
@@ -119,8 +119,8 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
       ))}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {row.state === 'removed' ? null : <button type="button" onClick={() => { onOpen(row.draftId); }}>{t('authorities.open')}</button>}
-        {live ? <button type="button" disabled={pending} onClick={takeOut}>{t('case_register.take_out')}</button> : null}
-        {row.state === 'taken_out' ? <button type="button" disabled={pending} onClick={undo}>{t('case_register.take_out_undo')}</button> : null}
+        {live ? <button type="button" onClick={takeOut}>{t('case_register.take_out')}</button> : null}
+        {row.state === 'taken_out' ? <button type="button" onClick={undo}>{t('case_register.take_out_undo')}</button> : null}
       </div>
     </article>
   );
