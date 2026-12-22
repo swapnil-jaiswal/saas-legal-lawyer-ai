@@ -139,6 +139,8 @@ const MORE_UNAVAILABLE = 'This page is not available.';
 const GONE_ACT_TEXT = 'This page is not available. Nothing was changed.';
 /** A renewal with no number read: the figures must be read before a renewal can be sent. */
 const FIGURES_FIRST_TEXT = 'The spending figures must be read first. Refresh and try again.';
+/** A change that went through, but whose overview re-read failed: reported as a failure, never as a plain success. */
+const RE_READ_FAILED_TEXT = 'The change went through, but the newest numbers could not be read. Press Refresh and try again.';
 
 export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.now, renderAdvocates, laterClient }) => {
   const t = useT();
@@ -528,7 +530,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
-      await load();
+      // Decision (rv2-adm LOW 3): a failed overview re-read is reported, never hidden behind a plain success.
+      const again = await load();
+      if (again === null) return { ok: false, message: RE_READ_FAILED_TEXT, retry: false };
       return { ok: true };
     }
     if (answer.kind === 'gone') {
@@ -581,7 +585,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
-      await load();
+      // Decision (rv2-adm LOW 3): a failed overview re-read is reported, never hidden behind a plain success.
+      const again = await load();
+      if (again === null) return { ok: false, message: RE_READ_FAILED_TEXT, retry: false };
       return { ok: true };
     }
     if (answer.kind === 'gone') {
@@ -653,7 +659,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (goneRef.current) return { ok: false, message: 'This page is not available.', retry: false };
     if (answer.ok) {
       pending.settle(key);
-      await load();
+      // Decision (rv2-adm LOW 3): a failed overview re-read is reported, never hidden behind a plain success.
+      const again = await load();
+      if (again === null) return { ok: false, message: RE_READ_FAILED_TEXT, retry: false };
       return { ok: true };
     }
     if (answer.kind === 'gone') {

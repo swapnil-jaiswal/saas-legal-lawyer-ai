@@ -386,3 +386,71 @@ describe('review errors M2: retained figures elsewhere say they are not refreshe
     expect(within(requests).getByRole('button', { name: `Renew for ${EMAIL}` })).toBeDisabled();
   });
 });
+
+describe('LOW 3: pause, saveLimit and pauseAll report a failed overview re-read', () => {
+  // Decision (rv2-adm LOW 3): a change that went through but whose overview re-read failed is reported as a
+  // failure with no Retry (the change is already applied; the admin presses Refresh), never as a plain success.
+  const RE_READ = 'The change went through, but the newest numbers could not be read. Press Refresh and try again.';
+  const LIMIT = {
+    default: 20_000_000, stored: null, min: 0, max: 100_000_000, ownerAmount: null, microUsdPerRupee: null, perAccount: null,
+  };
+  const WITH_LIMIT: AdminOverviewResponse = {
+    ...OVERVIEW,
+    meters: {
+      ...OVERVIEW.meters,
+      drafting: { ...OVERVIEW.meters.drafting, limit: LIMIT },
+    },
+  };
+  const pauseOk = () => ok({ result: 'applied' as const, before: false, after: true });
+  const setLimitOk = () => ok({
+    result: 'applied' as const, before: { value: 20_000_000, stored: false }, after: { value: 35_500_000, stored: true },
+  });
+
+  it('pause: a failed overview re-read is shown as a failure and offers no Retry', async () => {
+    const overview = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: OVERVIEW })
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const });
+    const c = makeClient({ overview, pause: vi.fn(() => pauseOk()) });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause drafting' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, pause drafting' }));
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.some((el) => el.textContent?.includes(RE_READ))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('saveLimit: a failed overview re-read is shown as a failure and offers no Retry', async () => {
+    const overview = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: WITH_LIMIT })
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const });
+    const setLimit = vi.fn(() => setLimitOk());
+    const later = { ...makeLater(), setLimit } as AdminLaterClient;
+    render(<AdminApp client={makeClient({ overview })} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    const meter = await screen.findByTestId('meter-drafting');
+    fireEvent.click(within(meter).getByRole('button', { name: 'Change limit' }));
+    const field = screen.getByRole('textbox', { name: /^New limit in/ });
+    fireEvent.change(field, { target: { value: '35.50' } });
+    fireEvent.click(within(field.closest('.lim-form') as HTMLElement).getByRole('button', { name: 'Change limit' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change limit' }));
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.some((el) => el.textContent?.includes(RE_READ))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(setLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauseAll: a failed overview re-read is shown as a failure and offers no Retry', async () => {
+    const overview = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: OVERVIEW })
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const });
+    const pauseAll = vi.fn(() => ok({
+      result: 'applied' as const, before: OVERVIEW.paused, after: { drafting: true, ik: true, dictation: true },
+    }));
+    const later = { ...makeLater(), pauseAll } as AdminLaterClient;
+    render(<AdminApp client={makeClient({ overview })} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause all AI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, pause all AI' }));
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.some((el) => el.textContent?.includes(RE_READ))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
