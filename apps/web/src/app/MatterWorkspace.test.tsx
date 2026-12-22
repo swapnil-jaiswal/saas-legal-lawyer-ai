@@ -434,17 +434,16 @@ describe('MatterWorkspace: sending to the model', () => {
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-      await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.getByText(/fact was added\. Open Facts and dates to check it\./)).toBeTruthy();
+    // The answer is written when the call comes back and the store has taken it: wait for the line it leaves.
+    expect(await screen.findByText(/fact was added\. Open Facts and dates to check it\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open Facts and dates' })).toBeTruthy();
     await act(async () => {
       // The Entry tab it names is the facts step of Brief now; the button opens it.
       fireEvent.click(screen.getByRole('button', { name: 'Open Facts and dates' }));
-      await new Promise((r) => setTimeout(r, 20));
     });
-    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByText(/fact was added/)).toBeNull();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true'));
+    await waitFor(() => expect(screen.queryByText(/fact was added/)).toBeNull());
   });
 });
 

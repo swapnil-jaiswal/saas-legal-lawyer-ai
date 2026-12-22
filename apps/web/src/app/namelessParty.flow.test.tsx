@@ -50,10 +50,10 @@ describe('a draft whose stored body holds a nameless party row', () => {
     expect(rows()).toHaveLength(3);
     // The empty row shows blank and opens its sheet; Remove asks once, then drops it.
     fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'Edit' }));
-    const sheet = screen.getByRole('dialog');
+    const sheet = await screen.findByRole('dialog');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Remove' }));
-    expect(rows()).toHaveLength(2);
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
     expect(rows().map((row) => row.textContent ?? '').join('\n')).not.toContain('New party');
   });
 
