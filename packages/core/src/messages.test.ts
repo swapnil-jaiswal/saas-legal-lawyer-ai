@@ -17,7 +17,7 @@ const KEYS: Record<MessageKey, true> = {
   import_pending: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
-  register_undecided: true, register_redraft: true,
+  register_undecided: true, register_redraft: true, register_unread: true,
   imported: true, pdf_attached_not_read: true, unreadable: true, unsupported: true, empty: true,
   attached: true, not_attached: true, scanned_not_read: true, referenced_not_listed: true, listed_not_referenced: true,
   gate_blocked: true, write_failed: true, save_failed: true,
@@ -28,12 +28,12 @@ const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'ann
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'verification_numbers',
   // C6b: the two case register items, added at the end of the gate list.
-  'register_undecided', 'register_redraft']
+  'register_undecided', 'register_redraft', 'register_unread']
 const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', 'upstream_timeout', 'network', 'internal']
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(77) // + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers + dictation_piece_failed + register_undecided and register_redraft (C6b, the two case register gate items)
+    expect(ALL.length).toBe(78) // + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers + dictation_piece_failed + register_undecided and register_redraft (C6b, the two case register gate items) + register_unread
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

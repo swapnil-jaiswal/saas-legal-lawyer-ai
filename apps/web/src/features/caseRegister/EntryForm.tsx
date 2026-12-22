@@ -153,8 +153,14 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
     const v = present.current;
     const snap = JSON.stringify(v);
     const at = epoch.current;
-    Promise.resolve(onSave(build(v), kind === 'version' ? (v.reason || null) : null, names))
-      .then(ok => answered(ok, snap, at), () => answered(false, snap, at));
+    // A parent that throws at once is refused like a parent that answers false, so the form is never left waiting.
+    let answer: Promise<boolean>;
+    try {
+      answer = Promise.resolve(onSave(build(v), kind === 'version' ? (v.reason || null) : null, names));
+    } catch {
+      answer = Promise.resolve(false);
+    }
+    answer.then(ok => answered(ok, snap, at), () => answered(false, snap, at));
     return false;
   };
 

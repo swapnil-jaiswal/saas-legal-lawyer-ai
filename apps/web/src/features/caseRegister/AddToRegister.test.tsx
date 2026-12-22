@@ -28,6 +28,23 @@ it('asks what a look-alike is before it adds', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
   expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({ as: { kind: 'version', entryId: 'e1' } })]);
 });
+it('asks the look-alike question again when the look-alike words change under the same entry id', () => {
+  const onAdd = vi.fn();
+  const old = entryOf('e1', versionOf('v1', { content: factOf('Old words.') }));
+  const edited = entryOf('e1', versionOf('v1', { content: factOf('Edited words.') }));
+  const view = (looks: readonly (typeof old)[]) => (
+    <AddToRegister t={t} offers={offers.slice(0, 1)} lookAlikesOf={() => looks} onAdd={onAdd} onCancel={() => {}} />
+  );
+  const { rerender } = render(view([old]));
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('radio', { name: 'Same item' }));
+  expect((screen.getByRole('radio', { name: 'Same item' }) as HTMLInputElement).checked).toBe(true);
+  rerender(view([edited]));
+  expect((screen.getByRole('radio', { name: 'Same item' }) as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect(onAdd).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent('This looks like an entry already in the register.');
+});
 it('names both sides before a draft joins a case', () => {
   const onJoin = vi.fn();
   render(<JoinCase t={t} paperTitle="Stay application" cases={[{ id: 'd1', name: 'Invented case', papers: 3 }]} onJoin={onJoin} onStart={() => Promise.resolve(true)} onCancel={() => {}} />);

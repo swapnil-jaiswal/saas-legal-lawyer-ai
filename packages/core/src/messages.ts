@@ -80,6 +80,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   placeholder_left: 'A placeholder is still in the text. Write the words out, or add the judgment, then export again.',
   register_undecided: 'A changed entry of the case register still needs a choice for this paper. Choose in the flags list, then export again.',
   register_redraft: 'A section still rests on words you chose to replace. Redraft the sections named here, then export again.',
+  register_unread: 'The case register is not read yet, so this paper cannot be checked against it. Wait for the register to load, then export again.',
   gate_blocked: 'Export is blocked. Clear the items marked in the list, then try again.',
 
   // What an import produced.

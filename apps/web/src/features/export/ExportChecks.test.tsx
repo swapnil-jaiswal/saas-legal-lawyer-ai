@@ -15,7 +15,7 @@ const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revis
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left',
   // C6b: the two case register items, added at the end of the gate list.
-  'register_undecided', 'register_redraft']
+  'register_undecided', 'register_redraft', 'register_unread']
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
 const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: readonly string[] = []): ExportGateItem =>
   ({ id, status, detail })
@@ -91,7 +91,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under. The count includes
     // the two case register items of C6b, which passed here and are folded with the rest.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 18 passed checks' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 19 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()

@@ -1,7 +1,7 @@
 // C7: the case page. It shows the case name, when the register was last synced and the papers of the case. A change
 // that the store or the caller refuses says so, and leaves the screen and the words typed in it as they were. A press
 // that is still waiting for its answer does nothing when pressed again.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { paperRows, setFiledMark, setPurpose } from '@arzi/core/casePapers';
 import type { PaperRow } from '@arzi/core/casePapers';
@@ -21,6 +21,11 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
   const record = state.record;
   // A deleted case is an empty marker: no paper, title or purpose box is drawn for it, so nothing can be typed into it.
   const caseRecord: CaseRecord | null = record !== null && record !== 'missing' && !record.deleted ? record : null;
+  // A refusal belongs to the case it was made in: another case opened here starts with no refused press.
+  const caseId = caseRecord?.id ?? null;
+  const caseIdNow = useRef<string | null>(caseId);
+  caseIdNow.current = caseId;
+  useEffect(() => { setRefused(new Set()); }, [caseId]);
   const rows = useMemo<PaperRow[]>(
     () => (caseRecord === null ? [] : paperRows(caseRecord, state.papers)),
     [caseRecord, state.papers],
@@ -30,7 +35,8 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
   const press = (key: string, run: () => Promise<boolean>): void => {
     if (waiting.current.has(key)) return;
     waiting.current.add(key);
-    const notSaved = (): void => { setRefused((before) => new Set(before).add(key)); };
+    const at = caseIdNow.current;
+    const notSaved = (): void => { if (caseIdNow.current === at) setRefused((before) => new Set(before).add(key)); };
     setRefused((before) => new Set([...before].filter((one) => one !== key)));
     run()
       .then((stored) => { if (!stored) notSaved(); })

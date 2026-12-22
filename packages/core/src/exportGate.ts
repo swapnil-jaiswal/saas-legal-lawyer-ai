@@ -37,9 +37,9 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
-  'register_undecided', 'register_redraft'];
+  'register_undecided', 'register_redraft', 'register_unread'];
 // The two register items, absent from the list whenever the switch is off (no registerBlocks was handed over).
-const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'register_redraft'];
+const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'register_redraft', 'register_unread'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVisibleText(paragraph.text);
@@ -705,6 +705,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     register_undecided: { status: (register?.undecided ?? 0) > 0 ? 'block' : 'pass', detail: [] },
     register_redraft: { status: (register?.redraft.length ?? 0) > 0 ? 'block' : 'pass',
       detail: register === undefined ? [] : [...register.redraft] },
+    // The case record is not read yet, or missing on this device: nothing can be checked against it, so the file is
+    // held back until it is read.
+    register_unread: { status: register?.unread === true ? 'block' : 'pass', detail: [] },
   };
   const reported = register === undefined
     ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id)) : ITEM_ORDER;

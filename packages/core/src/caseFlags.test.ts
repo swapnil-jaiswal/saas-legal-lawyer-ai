@@ -117,9 +117,11 @@ describe('decideFlag', () => {
       expect([marked.sections.facts?.status, marked.sections.grounds?.status]).toEqual(['stale', 'stale'])
     }
   })
-  it('blocks nothing on a filed paper or outside a case', () => {
+  // The record state decides: while it is unread or missing the paper is held back, not treated as outside a case.
+  it('blocks while the case record is unread or missing, and blocks nothing on a filed paper', () => {
     expect(registerBlocks(paper(), next({}), true)).toEqual({ undecided: 0, redraft: [] })
-    expect(registerBlocks(matterOf(), null, false)).toEqual({ undecided: 0, redraft: [] })
+    expect(registerBlocks(matterOf(), null, false)).toEqual({ undecided: 0, redraft: [], unread: true })
+    expect(registerBlocks(matterOf(), 'missing', false)).toEqual({ undecided: 0, redraft: [], unread: true })
     expect(registerBlocks(paper(), next({}), false).undecided).toBe(1)
   })
 })

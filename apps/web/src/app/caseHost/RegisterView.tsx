@@ -20,13 +20,13 @@ import { releasePapers } from './caseFiles';
 import { stampFrom } from './contract';
 import type { RegisterViewProps } from './contract';
 
-/** What the entry form was opened for. Its key follows this, so the words stay when the record changes. */
+/** What the entry form was opened for. */
 type Form = { mode: 'new' } | { mode: 'version'; entryId: string } | { mode: 'settle'; entryId: string };
-/** An open form and the case it was opened for. */
-type Opened = Form & { caseId: string };
+/** An open form and the case it was opened for. Its key is the opening, so one form never shares a key with another. */
+type Opened = Form & { caseId: string; formKey: number };
 interface Outcome { stored: boolean; problem: EntryProblem | null }
 
-const keyOf = (opened: Opened): string => (opened.mode === 'new' ? 'new' : `${opened.mode}:${opened.entryId}`);
+const keyOf = (opened: Opened): string => `form:${opened.formKey}`;
 
 /** The versions of an entry in conflict, or null when it is not in conflict or not there. */
 const conflictVersions = (record: CaseRecord | null, entryId: string | null): CaseVersion[] | null => {
@@ -65,6 +65,9 @@ export const RegisterView: FC<RegisterViewProps & {
   }, [saving]);
   // The presses still with the store, by key: a press that comes again gets the same answer and no second write.
   const running = useRef(new Map<unknown, Promise<boolean>>());
+  // Each form opened gets a key of its own, used by the form and by its save, so a later form never takes an
+  // earlier form's in-flight save.
+  const nextFormKey = useRef(1);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -123,12 +126,12 @@ export const RegisterView: FC<RegisterViewProps & {
     setDeleting(false);
     setRefused(false);
     setProblem(null);
-    setOpened({ ...form, caseId: caseRecord.id });
+    setOpened({ ...form, caseId: caseRecord.id, formKey: nextFormKey.current++ });
   };
 
   const save = (target: Opened, input: EntryInput, reason: VersionReason | null, names: readonly string[]): Promise<boolean> =>
-    // Keyed by the opened form, so another form's save is never answered by this one's.
-    once(target, async () => {
+    // Keyed by the opening, so another form's save is never answered by this one's.
+    once(keyOf(target), async () => {
       back.current = document.activeElement;
       setSaving(true);
       setProblem(null);
@@ -231,7 +234,7 @@ export const RegisterView: FC<RegisterViewProps & {
             problem={problem}
             namesIn={(texts) => namesToOffer(texts, formRecord.people)}
             onSave={(input, reason, names) => save(opened, input, reason, names)}
-            onCancel={() => guard(() => { setOpened(null); setProblem(null); })}
+            onCancel={() => guard(() => { if (saving) return; setOpened(null); setProblem(null); })}
           />
         </fieldset>
       ) : caseRecord === null ? null : (
