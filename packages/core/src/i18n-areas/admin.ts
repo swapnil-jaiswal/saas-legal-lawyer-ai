@@ -62,4 +62,12 @@ export const adminWords: UiCatalogue = {
     hi: 'पढ़े जाने के बाद से भत्ता बदल चुका है, इसलिए योजना का बदलाव लागू नहीं हुआ। '
       + 'आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
   },
+  // A later renewal press that was not applied (a network failure or another refusal): the kept plan and save were
+  // not applied either, and they are still in Renew with changes. The Hindi waits for a native speaker.
+  'admin.renew.plan_not_applied_failed': {
+    en: 'The renewal did not go through, so the plan change was not applied. '
+      + 'The values you chose are in Renew with changes.',
+    hi: 'नवीनीकरण पूरा नहीं हुआ, इसलिए योजना का बदलाव लागू नहीं हुआ। '
+      + 'आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
+  },
 }

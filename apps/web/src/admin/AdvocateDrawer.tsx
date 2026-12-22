@@ -32,6 +32,12 @@ import { advocatePeriodOf, capsDefaultsOf, capsOwnPlanOf, largestCallOf } from '
 import { outsideText, periodDaysText, windowText } from './spendText';
 
 type SpendRead = NonNullable<AdminLaterClient['spend']>;
+
+/** The message for a renewal press that was not applied while a refused plan+save is still held: it says plainly
+ *  that the plan change was not applied, with the conflict wording only when the allowance really moved on. */
+const notAppliedText = (conflict: boolean): string => (conflict
+  ? translate('en', 'admin.renew.plan_not_applied')
+  : translate('en', 'admin.renew.plan_not_applied_failed'));
 const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | undefined => {
   const spend = laterClient?.spend;
   return spend === undefined ? undefined : () => spend.call(laterClient);
@@ -513,6 +519,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // form once the allowance has been read again; nothing is sent by that hand-over.
   const [renewReopen, setRenewReopen] = useState<{ plan: CardPlan; keep: boolean; token: number } | null>(null);
   const reopenToken = useRef(0);
+  // Read by the renewal answer paths, so a kept plan+save is never dropped by a later press that is not applied.
+  const renewReopenRef = useRef(renewReopen);
+  renewReopenRef.current = renewReopen;
   const renewBusyRef = useRef(false);
   const [historyRows, setHistoryRows] = useState<PeriodHistoryRow[] | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -652,7 +661,6 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       setRenewMoved(false);
       setMovedCarry(null);
       setMovedRepeated(false);
-      setRenewReopen(null);
       void (async () => {
         const answer = await laterClient.renewPeriod!({
           email: target, idempotencyId: kept.id, seenN: kept.seenN,
@@ -669,10 +677,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           if (open.get(target)?.id === kept.id) open.delete(target);
           const repeated = answer.value.result === 'repeat';
           if (current) {
-            // Any answer that applied the renewal (or proved it was applied) closes the changes form: no stale
-            // enabled form can send a second renewal.
+            // Any answer that applied the renewal (or proved it was applied) closes the changes form and clears
+            // the held refused plan: no stale enabled form can send a second renewal.
             renewCloseRef.current += 1;
             setRenewClose(renewCloseRef.current);
+            setRenewReopen(null);
             if (repeated) {
               // Decision: a repeat proves the earlier renewal went through. The moved prompt stays (the admin may
               // still confirm a renewal of the allowance shown) but it no longer says the earlier one had no answer.
@@ -706,7 +715,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429));
         if (keepId) {
           if (open.get(target)?.id === kept.id) open.set(target, { ...kept, inFlight: false });
-          if (current) setRenewError(capsFailureText(answer));
+          if (current) {
+            setRenewError(renewReopenRef.current === null ? capsFailureText(answer) : notAppliedText(false));
+          }
           return;
         }
         // A definite refusal (409: the allowance moved on) applied nothing: show what is known and let the admin
@@ -719,7 +730,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           setMovedRepeated(false);
           void loadSpend(target);
           const conflict = answer.kind === 'refused' && answer.status === 409;
-          if (!conflict) setRenewError(capsFailureText(answer));
+          if (!conflict) {
+            setRenewError(renewReopenRef.current === null ? capsFailureText(answer) : notAppliedText(false));
+          } else if (renewReopenRef.current !== null) {
+            setRenewError(notAppliedText(true));
+          }
         }
       })();
       return true;
@@ -751,7 +766,6 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setRenewMoved(false);
     setMovedCarry(null);
     setMovedRepeated(false);
-    setRenewReopen(null);
     void (async () => {
       const answer = await laterClient.renewPeriod!({
         email: target, idempotencyId: id, seenN,
@@ -769,6 +783,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         if (current) {
           renewCloseRef.current += 1;
           setRenewClose(renewCloseRef.current);
+          setRenewReopen(null);
           // A repeat proves the earlier renewal was applied; this press applied nothing new and is never a success.
           if (repeated) setRenewNotice(RENEWAL_WENT_THROUGH_TEXT);
           void loadSpend(target);
@@ -794,9 +809,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       // The figures are read again, so the next press carries the new number; the message stays until then.
       const conflict = answer.kind === 'refused' && answer.status === 409;
       if (current) {
+        const held = renewReopenRef.current !== null;
         setRenewError(conflict
-          ? 'This allowance has changed since the page was read. Refresh and look again.'
-          : capsFailureText(answer));
+          ? (held ? notAppliedText(true) : 'This allowance has changed since the page was read. Refresh and look again.')
+          : (held ? notAppliedText(false) : capsFailureText(answer)));
         if (conflict) void loadSpend(target);
       }
     })();
@@ -820,6 +836,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       return;
     }
     const carry = movedCarry;
+    // The visit and the applied-renewal token at the press: a reopen that settles after another visit or another
+    // applied renewal belongs to an old session or an old period and is dropped, as loadSpend fences its own read.
+    const opened = openSeq.current;
+    const closedAt = renewCloseRef.current;
     const key = renewKey(target, carry?.plan ?? null, carry?.keep ?? false);
     let id: string;
     try {
@@ -855,9 +875,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         settled();
         const repeated = answer.value.result === 'repeat';
         if (current) {
-          // The renewal is applied: close the changes form so its stale values cannot send another one.
+          // The renewal is applied: close the changes form so its stale values cannot send another one, and clear
+          // the held refused plan for good.
           renewCloseRef.current += 1;
           setRenewClose(renewCloseRef.current);
+          setRenewReopen(null);
           setRenewMoved(false);
           setMovedCarry(null);
           setMovedRepeated(false);
@@ -892,18 +914,20 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         if (conflict && carriedPlan !== null) {
           // Decision: the plan and save the admin confirmed are not dropped. Say plainly that they were not applied
           // and why, then once the allowance has been read again open Renew with changes with those values.
-          // Nothing is sent by that opening.
+          // Nothing is sent by that opening, and an old visit or an applied renewal meanwhile drops the reopening.
           setRenewError(translate('en', 'admin.renew.plan_not_applied'));
           void (async () => {
             await loadSpend(target);
-            if (target !== shownEmail.current) return;
+            if (target !== shownEmail.current || opened !== openSeq.current) return;
+            if (renewCloseRef.current !== closedAt) return;
             reopenToken.current += 1;
             setRenewReopen({ plan: carriedPlan, keep: carry?.keep ?? false, token: reopenToken.current });
           })();
         } else {
+          const held = renewReopenRef.current !== null;
           setRenewError(conflict
-            ? 'This allowance has changed since the page was read. Refresh and look again.'
-            : capsFailureText(answer));
+            ? (held ? notAppliedText(true) : 'This allowance has changed since the page was read. Refresh and look again.')
+            : (held ? notAppliedText(false) : capsFailureText(answer)));
           if (conflict) void loadSpend(target);
         }
       }

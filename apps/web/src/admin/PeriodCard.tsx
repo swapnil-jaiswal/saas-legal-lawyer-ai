@@ -250,10 +250,9 @@ export const PeriodCard: FC<PeriodCardProps> = ({
       sendingRef.current = false;
       hadSent.current = false;
       setSending(false);
-    } else {
-      // Another renewal is on its way: the values handed back for the refused plan are no longer held.
-      setHeldReopen(null);
     }
+    // A handed-back refused plan stays held through any later press: it is cleared only when a renewal is applied
+    // (the close token) or the admin replaces it by an applied plan.
   };
 
   const openConfirm = (): void => {
