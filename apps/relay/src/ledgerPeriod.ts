@@ -187,35 +187,28 @@ function readRecord(raw: unknown, key: string): StoredPeriodRecord {
   // path at all, i.e. it is positive and the counted drafts each have their id. Missing drafts go to 'other' only,
   // never to a real paper; if the paper-key limit leaves no room for 'other' (all PAPER_KEYS_MAX keys held without
   // it) the record is left unrepaired rather than charged to a real paper. Money is never touched.
-  // A record whose paper draft totals exceed drafts, or whose shortfall cannot be explained by the overflow path,
-  // is damaged and throws unreadable instead of being guessed at.
+  // A record whose paper draft totals exceed drafts, whose shortfall cannot be explained by the overflow path
+  // (drafts !== draftIds.length), or whose settled money is above the paper tallies is NOT damaged here: main read
+  // such records unchanged, so this repair never adds a new unreadable case and leaves them exactly as stored.
   //
   // day.drafts is NOT repaired and no day count is invented: it is a single IST day's bucket (it rolls at midnight
   // and holds none of the drafts of earlier days), not a period total, so it can legitimately be below `drafts`,
   // and the record does not say on which day an old overflow draft was claimed. It stays exactly as stored.
   let paperDrafts = 0
   let paperMoney = 0
+  let sumsSafe = true
   for (const tally of Object.values(papers)) {
     paperDrafts += tally.drafts
     paperMoney += tally.microUsd
-    if (!Number.isSafeInteger(paperDrafts) || !Number.isSafeInteger(paperMoney)) throw unreadable(key)
+    if (!Number.isSafeInteger(paperDrafts) || !Number.isSafeInteger(paperMoney)) sumsSafe = false
   }
-  if (paperDrafts > raw.drafts) throw unreadable(key)
   const missingDrafts = raw.drafts - paperDrafts
-  if (missingDrafts > 0) {
-    if (raw.drafts !== draftIds.length) throw unreadable(key)
-    // papers[paper].microUsd holds settled money only and the paper parts add up to settledMicroUsd. Settled money
-    // larger than all paper tallies was never written by this code, so such a record is not a 1.16.0 overflow
-    // record: leave it as it stands rather than invent paper counts for it.
-    if (raw.settledMicroUsd > paperMoney) {
-      // no repair
-    } else {
-      const other = papers.other
-      if (other !== undefined) {
-        papers.other = { calls: other.calls, microUsd: other.microUsd, drafts: other.drafts + missingDrafts }
-      } else if (Object.keys(papers).length < PAPER_KEYS_MAX) {
-        papers.other = { calls: 0, microUsd: 0, drafts: missingDrafts }
-      }
+  if (sumsSafe && missingDrafts > 0 && raw.drafts === draftIds.length && raw.settledMicroUsd <= paperMoney) {
+    const other = papers.other
+    if (other !== undefined) {
+      papers.other = { calls: other.calls, microUsd: other.microUsd, drafts: other.drafts + missingDrafts }
+    } else if (Object.keys(papers).length < PAPER_KEYS_MAX) {
+      papers.other = { calls: 0, microUsd: 0, drafts: missingDrafts }
     }
   }
 
