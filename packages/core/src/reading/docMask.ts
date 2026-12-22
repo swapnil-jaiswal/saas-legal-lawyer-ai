@@ -452,53 +452,66 @@ const maskTokenSpans = (original: string, masked: string, bases: TokenBases): Pa
     return (forms.get(token) ?? []).some((base) =>
       form === base || (form.startsWith(base) && LETTERS_ONLY.test(form.slice(base.length))))
   }
+  // The spans are found by a search that backs up to the last token with another possible end. It keeps its own
+  // stack of open choices, so a page with many thousands of tokens never deepens the call stack.
+  interface Choice { key: string; mark: number; oi: number; mi: number; token: string; ends: number[]; next: number }
   const failed = new Set<string>()
   const spans: TokenSpan[] = []
-  const walk = (fromOi: number, fromMi: number): boolean => {
+  // Reads plainly from one place to the end or to the next token whose end has to be chosen.
+  const readFrom = (fromOi: number, fromMi: number): boolean | Choice => {
     const key = `${String(fromOi)}:${String(fromMi)}`
     if (failed.has(key)) return false
-    const mark = spans.length
-    const ok = ((): boolean => {
-      let oi = fromOi
-      let mi = fromMi
-      while (mi < masked.length) {
-        const tokenHere = TOKEN_AT.exec(masked.slice(mi))?.[0]
-        if (tokenHere !== undefined && !original.startsWith(tokenHere, oi)) {
-          const next = masked[mi + tokenHere.length]
-          const ends: number[] = []
-          if (next === undefined) {
-            if (oi < original.length) ends.push(original.length)
-          } else {
-            const stop = Math.min(original.length, oi + limit)
-            for (let end = oi + 1; end <= stop; end += 1) {
-              if (original[end] === next && fitsEntry(original.slice(oi, end), tokenHere)) ends.push(end)
-            }
+    let oi = fromOi
+    let mi = fromMi
+    while (mi < masked.length) {
+      const tokenHere = TOKEN_AT.exec(masked.slice(mi))?.[0]
+      if (tokenHere !== undefined && !original.startsWith(tokenHere, oi)) {
+        const next = masked[mi + tokenHere.length]
+        const ends: number[] = []
+        if (next === undefined) {
+          if (oi < original.length) ends.push(original.length)
+        } else {
+          const stop = Math.min(original.length, oi + limit)
+          for (let end = oi + 1; end <= stop; end += 1) {
+            if (original[end] === next && fitsEntry(original.slice(oi, end), tokenHere)) ends.push(end)
           }
-          // The masker takes the longest entry first.
-          ends.sort((left, right) => right - left)
-          for (const end of ends) {
-            spans.push({ start: mi, end: mi + tokenHere.length, token: tokenHere, words: original.slice(oi, end) })
-            if (walk(end, mi + tokenHere.length)) return true
-            spans.length = mark
-          }
-          return false
         }
-        if (oi < original.length && original[oi] === masked[mi]) {
-          oi += 1
-          mi += 1
-          continue
-        }
-        return false
+        // The masker takes the longest entry first.
+        ends.sort((left, right) => right - left)
+        return { key, mark: spans.length, oi, mi, token: tokenHere, ends, next: 0 }
       }
-      return oi >= original.length
-    })()
-    if (!ok) {
-      spans.length = mark
+      if (oi < original.length && original[oi] === masked[mi]) {
+        oi += 1
+        mi += 1
+        continue
+      }
       failed.add(key)
+      return false
     }
-    return ok
+    if (oi >= original.length) return true
+    failed.add(key)
+    return false
   }
-  return walk(0, 0) ? spans : null
+  const open: Choice[] = []
+  let read = readFrom(0, 0)
+  for (;;) {
+    if (read === true) return spans
+    if (read !== false) open.push(read)
+    const choice = open[open.length - 1]
+    if (choice === undefined) return null
+    spans.length = choice.mark
+    const end = choice.ends[choice.next]
+    if (end === undefined) {
+      failed.add(choice.key)
+      open.pop()
+      read = false
+      continue
+    }
+    choice.next += 1
+    spans.push({ start: choice.mi, end: choice.mi + choice.token.length, token: choice.token,
+      words: original.slice(choice.oi, end) })
+    read = readFrom(end, choice.mi + choice.token.length)
+  }
 }
 
 // A line that holds a token stands for a name in the body, so it is never read as a running title or furniture.
