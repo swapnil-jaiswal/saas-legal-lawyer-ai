@@ -70,6 +70,8 @@ import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
+import { papersSwitchFromMe, papersSwitchOn } from './papersSwitch';
+import type { KnownPapersSwitch } from '../contractReferencePapers';
 import { ADDRESS_TABS, stageOfTab, type Stage } from './stages';
 import { ContinueCard, continueCardButtonStyle } from '../features/drafts/ContinueCard';
 import { useNavHistory } from './navHistory';
@@ -530,6 +532,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
   const [gateState, setGateState] = useState<GateState | null>(null);
+  // The last finished /v1/me answer about the reference papers switch, and the account it was for.
+  const [papersSwitch, setPapersSwitch] = useState<KnownPapersSwitch | null>(null);
   // The sign-in attempt that is running now: the Try again of the error screen starts the next one.
   const [initAttempt, setInitAttempt] = useState(0);
   // Bumped when the one-button auth reports that needsSignIn(), driveGranted() or notice() may have changed.
@@ -961,6 +965,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setIkConnected(null);
       setDictation(undefined);
       setAnnouncement(undefined);
+      setPapersSwitch(null);
       return;
     }
 
@@ -985,6 +990,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       .me()
       .then((result) => {
         if (cancelled) return;
+        // Every finished answer, a failed or refused one too, says whether reference papers are on for this account.
+        setPapersSwitch(papersSwitchFromMe(sub, result));
         setUsageLoading(false);
         if (result.ok) {
           approval.remember(sub);
@@ -1026,7 +1033,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         }
         notChecked();
       })
-      .catch(notChecked);
+      .catch(() => {
+        if (!cancelled) setPapersSwitch({ sub, on: false });
+        notChecked();
+      });
 
     return () => {
       cancelled = true;
@@ -2412,6 +2422,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
+        {...(papersSwitchOn(papersSwitch, sessionSub) ? { referencePapers: true } : {})}
         dictationGuardRef={dictationGuard}
         unsavedGuardRef={unsavedGuard}
         openNonce={openNonce}
