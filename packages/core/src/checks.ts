@@ -223,7 +223,9 @@ const isQuoteLetterOrDigit = (cp: number, char: string): boolean =>
 const quoteWordsUpTo = (text: string, from: number, to: number, limit: number): number => {
   let count = 0
   let inWord = false
+  const counting = quotationIndexVisits.enabled
   for (let at = from; at < to;) {
+    if (counting) quotationIndexVisits.steps += 1
     const cp = text.codePointAt(at) as number
     const width = cp > 0xFFFF ? 2 : 1
     at += width
@@ -476,7 +478,8 @@ const scanRightToLeft = (text: string): RightScan => {
 
 const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
   const counting = quotationIndexVisits.enabled
-  const spans: DraftQuotation[] = []
+  const raw: DraftQuotation[] = []
+  const spans = countedSteps(raw)
   const n = text.length
   let i = 0
   while (i < n) {
@@ -518,7 +521,7 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
     }
     i += 1
   }
-  return spans
+  return raw
 }
 
 // What may follow a quotation's closing mark and end the sentence around it: a capital letter, a number, or after a
@@ -541,8 +544,13 @@ const quoteOpensSentenceAfterMarker = (text: string, at: number): boolean => {
 const quoteContinuesAfter = (text: string, from: number, roles: Uint8Array, afterMarker = false): boolean => {
   let at = from
   let seenMarker = afterMarker
+  const counting = quotationIndexVisits.enabled
   for (;;) {
-    while (at < text.length && /[\s\u200b-\u200d\u2060]/u.test(text.charAt(at))) at += 1
+    if (counting) quotationIndexVisits.steps += 1
+    while (at < text.length && /[\s\u200b-\u200d\u2060]/u.test(text.charAt(at))) {
+      if (counting) quotationIndexVisits.steps += 1
+      at += 1
+    }
     if (at >= text.length) return true
     if (roles[at] === ROLE_OPENER) return !(seenMarker && quoteOpensSentenceAfterMarker(text, at))
     const rest = text.slice(at, at + 400).replace(/[\u200c\u200d]/g, '')
@@ -605,9 +613,11 @@ const lastStopBefore = (stops: readonly number[], value: number): number => {
 }
 
 const firstStopFrom = (stops: readonly number[], value: number): number => {
+  const counting = quotationIndexVisits.enabled
   let low = 0
   let high = stops.length
   while (low < high) {
+    if (counting) quotationIndexVisits.steps += 1
     const middle = (low + high) >>> 1
     if ((stops[middle] as number) < value) low = middle + 1
     else high = middle
@@ -645,7 +655,7 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   const rawSpans = draftQuotations(text, scan)
   const spans = countedSteps(rawSpans)
   const monotonic = spans.every((span, at) => at === 0 || span.end >= (spans[at - 1] as DraftQuotation).end)
-  const stops: number[] = []
+  const stops = countedSteps<number>([])
   // When span ends are not ordered, the widest span opened before each stop is kept in one sweep instead of
   // scanning every span at every stop (R7).
   let spanCursor = 0
@@ -694,13 +704,20 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
     const position = Math.max(0, Math.min(at, text.length))
     let pos = position
     for (;;) {
+      if (counting) quotationIndexVisits.steps += 1
       let before = pos
       // The spaces quotation.ts skips, and no others: the sentence compared is the sentence the panel shows.
-      while (before > 0 && /[ \t]/.test(text.charAt(before - 1))) before -= 1
+      while (before > 0 && /[ \t]/.test(text.charAt(before - 1))) {
+        if (counting) quotationIndexVisits.steps += 1
+        before -= 1
+      }
       const earlier = markerEndToStart.get(before)
       if (earlier !== undefined) { pos = earlier; continue }
       let probe = before - 1
-      while (probe > 0 && /["'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB]/.test(text.charAt(probe))) probe -= 1
+      while (probe > 0 && /["'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB]/.test(text.charAt(probe))) {
+        if (counting) quotationIndexVisits.steps += 1
+        probe -= 1
+      }
       if (probe >= 0 && stopSet.has(probe)) {
         return { from: lastStopBefore(stops, probe) + 1, to: probe + 1 }
       }

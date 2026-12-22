@@ -320,47 +320,57 @@ const expectLinearIndexing = (unit: string): void => {
   const smallText = unit.repeat(SMALL_SENTENCES);
   const largeText = unit.repeat(LARGE_SENTENCES);
   quotationIndexVisits.reset();
-  quotationIndexVisits.enabled = true;
-  const smallStarted = performance.now();
-  const small = indexDraftQuotations(smallText);
-  const smallMs = performance.now() - smallStarted;
-  const smallVisits = {
-    markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
-  };
-  quotationIndexVisits.reset();
-  quotationIndexVisits.enabled = true;
-  const largeStarted = performance.now();
-  const large = indexDraftQuotations(largeText);
-  const largeMs = performance.now() - largeStarted;
-  const largeVisits = {
-    markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
-  };
-  quotationIndexVisits.reset();
-  expect(smallVisits.markers, 'markers are visited').toBeGreaterThan(0);
-  expect(smallVisits.spans, 'spans are visited').toBeGreaterThan(0);
-  expect(smallVisits.steps, 'loop steps are counted').toBeGreaterThan(0);
-  const ratio = largeVisits.steps / smallVisits.steps;
-  const measured = `${LARGE_SENTENCES} sentences took ${largeVisits.steps} steps (${ratio.toFixed(2)} times the`
-    + ` ${smallVisits.steps} steps of ${SMALL_SENTENCES}) and visited ${largeVisits.markers} markers and`
-    + ` ${largeVisits.spans} spans against ${smallVisits.markers} markers and ${smallVisits.spans} spans`;
-  expect(largeVisits.steps, measured).toBeLessThanOrEqual(VISIT_GROWTH_LIMIT * smallVisits.steps);
-  // Results unchanged: the large text has SCALE times the spans, the small text's spans are its prefix unchanged, and
-  // the last copy's spans and sentences are the small text's shifted by the copies before it.
-  expect(large.spans.length).toBe(small.spans.length * SCALE);
-  expect(large.spans.slice(0, small.spans.length).map(shapeOf)).toEqual(small.spans.map(shapeOf));
-  const paired = (spans: readonly DraftQuotation[]): number => spans.filter((span) => span.followedByMarker === true).length;
-  expect(paired(large.spans)).toBe(paired(small.spans) * SCALE);
-  const shift = (SCALE - 1) * smallText.length;
-  for (const at of [Math.floor(small.spans.length / 4), Math.floor(small.spans.length / 2), small.spans.length - 1]) {
-    const span = small.spans[at] as DraftQuotation;
-    const copy = large.spans[at + small.spans.length * (SCALE - 1)] as DraftQuotation;
-    expect({ ...shapeOf(copy), start: copy.start - shift, end: copy.end - shift }).toEqual(shapeOf(span));
-    const smallSentence = small.sentenceFor(span.end);
-    const largeSentence = large.sentenceFor(span.end + shift);
-    expect({ from: largeSentence.from - shift, to: largeSentence.to - shift }, measured).toEqual(smallSentence);
+  try {
+    quotationIndexVisits.enabled = true;
+    const smallStarted = performance.now();
+    const small = indexDraftQuotations(smallText);
+    const smallMs = performance.now() - smallStarted;
+    // Every span the test compares is read through sentenceFor while counting is on, so a slow sentenceFor raises
+    // the step count the ratio is taken from.
+    const smallSentences = small.spans.map((span) => small.sentenceFor(span.end));
+    const smallVisits = {
+      markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
+    };
+    quotationIndexVisits.reset();
+    quotationIndexVisits.enabled = true;
+    const largeStarted = performance.now();
+    const large = indexDraftQuotations(largeText);
+    const largeMs = performance.now() - largeStarted;
+    const largeSentences = large.spans.map((span) => large.sentenceFor(span.end));
+    const largeVisits = {
+      markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans, steps: quotationIndexVisits.steps,
+    };
+    quotationIndexVisits.reset();
+    expect(smallVisits.markers, 'markers are visited').toBeGreaterThan(0);
+    expect(smallVisits.spans, 'spans are visited').toBeGreaterThan(0);
+    expect(smallVisits.steps, 'loop steps are counted').toBeGreaterThan(0);
+    expect(smallSentences.length).toBe(small.spans.length);
+    expect(largeSentences.length).toBe(large.spans.length);
+    const ratio = largeVisits.steps / smallVisits.steps;
+    const measured = `${LARGE_SENTENCES} sentences took ${largeVisits.steps} steps (${ratio.toFixed(2)} times the`
+      + ` ${smallVisits.steps} steps of ${SMALL_SENTENCES}) and visited ${largeVisits.markers} markers and`
+      + ` ${largeVisits.spans} spans against ${smallVisits.markers} markers and ${smallVisits.spans} spans`;
+    expect(largeVisits.steps, measured).toBeLessThanOrEqual(VISIT_GROWTH_LIMIT * smallVisits.steps);
+    // Results unchanged: the large text has SCALE times the spans, the small text's spans are its prefix unchanged, and
+    // the last copy's spans and sentences are the small text's shifted by the copies before it.
+    expect(large.spans.length).toBe(small.spans.length * SCALE);
+    expect(large.spans.slice(0, small.spans.length).map(shapeOf)).toEqual(small.spans.map(shapeOf));
+    const paired = (spans: readonly DraftQuotation[]): number => spans.filter((span) => span.followedByMarker === true).length;
+    expect(paired(large.spans)).toBe(paired(small.spans) * SCALE);
+    const shift = (SCALE - 1) * smallText.length;
+    for (const at of [Math.floor(small.spans.length / 4), Math.floor(small.spans.length / 2), small.spans.length - 1]) {
+      const span = small.spans[at] as DraftQuotation;
+      const copy = large.spans[at + small.spans.length * (SCALE - 1)] as DraftQuotation;
+      expect({ ...shapeOf(copy), start: copy.start - shift, end: copy.end - shift }).toEqual(shapeOf(span));
+      const smallSentence = small.sentenceFor(span.end);
+      const largeSentence = large.sentenceFor(span.end + shift);
+      expect({ from: largeSentence.from - shift, to: largeSentence.to - shift }, measured).toEqual(smallSentence);
+    }
+    const timed = `${LARGE_SENTENCES} sentences took ${largeMs.toFixed(1)} ms against ${smallMs.toFixed(1)} ms for ${SMALL_SENTENCES}`;
+    expect(largeMs, timed).toBeLessThan(CEILING_MS);
+  } finally {
+    quotationIndexVisits.reset();
   }
-  const timed = `${LARGE_SENTENCES} sentences took ${largeMs.toFixed(1)} ms against ${smallMs.toFixed(1)} ms for ${SMALL_SENTENCES}`;
-  expect(largeMs, timed).toBeLessThan(CEILING_MS);
 };
 
 describe('quotation rules table', () => {
