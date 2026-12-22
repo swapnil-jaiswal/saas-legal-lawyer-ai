@@ -169,6 +169,11 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const recorderRef = useRef<DictationRecorder | null>(null);
   const intervalRef = useRef<unknown>(null);
   const secondsRef = useRef(deps.secondsLeftToday);
+  /**
+   * The last figure the relay answered. The countdown while recording is only a local estimate: when the
+   * recording ends the shown time goes back to this figure, and Dictate is never refused on the estimate alone.
+   */
+  const relaySecondsRef = useRef(Math.max(0, Math.floor(deps.secondsLeftToday)));
   const generationRef = useRef(0);
   /** A generation stopped by a queue-stopping refusal, with the error its last pieces are kept as failed with. */
   const stoppedAsFailedRef = useRef<{ generation: number; kind: DictationErrorKind } | null>(null);
@@ -412,11 +417,16 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         piece.bytes.fill(0);
         segment.error = undefined;
         if (result.text.trim() !== '' && aliveRef.current) setNoSpeech(false);
+        relaySecondsRef.current = Math.max(0, Math.floor(result.secondsLeftToday));
         updateSeconds(result.secondsLeftToday, true);
         publishSegments();
-        if (result.secondsLeftToday <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+        if (
+          result.secondsLeftToday <= 0 &&
+          (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing')
+        ) {
           // The day is used up: stop at once. Pieces still on their way are kept as failed parts with their sound
-          // (time used up), never silently discarded, so each can be left out on its own.
+          // (time used up), never silently discarded, so each can be left out on its own. A tail piece answered
+          // while the phase is already 'finishing' pauses the day just the same (rv-s4041 MEDIUM).
           forcedPausedRef.current = true;
           stopQueuedSends(segment, 'paused');
           publishSegments();
@@ -428,7 +438,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       }
       segment.state = 'failed';
       segment.error = result.error;
-      if (result.secondsLeft !== undefined) updateSeconds(result.secondsLeft, true);
+      if (result.secondsLeft !== undefined) {
+        relaySecondsRef.current = Math.max(0, Math.floor(result.secondsLeft));
+        updateSeconds(result.secondsLeft, true);
+      }
       if (aliveRef.current) setError((current) => result.error === 'paused' ? 'paused' : (current ?? result.error));
       publishSegments();
       if (result.error === 'too_long') {
@@ -656,6 +669,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         if (stoppedAsFailedRef.current?.generation === tailGeneration) stoppedAsFailedRef.current = null;
       }
       await chainRef.current.catch(() => undefined);
+      // The recording has ended: the local countdown was only an estimate, so go back to the relay's own figure.
+      updateSeconds(relaySecondsRef.current);
       syncDraining();
       settlePhase();
       reportNoSpeech(finishingGeneration, endedAt);
@@ -666,12 +681,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     } finally {
       finishingRef.current = null;
     }
-  }, [clearTimer, reportNoSpeech, setPhaseSafe, settlePhase, syncDraining]);
+  }, [clearTimer, reportNoSpeech, setPhaseSafe, settlePhase, syncDraining, updateSeconds]);
   finishRecordingRef.current = finishRecording;
 
   const handleAutoStop = useCallback(
     (reason: RecorderStopReason): void => {
-      if (reason === 'time_up') forcedPausedRef.current = true;
+      // The recorder's clock is a local estimate: only the relay's own figure can say that today's time is up.
+      if (reason === 'time_up' && relaySecondsRef.current <= 0) forcedPausedRef.current = true;
       if (aliveRef.current) {
         // The recorder hands over every piece before onStop, so no final piece is still on its way.
         void finishRecording(false);
@@ -682,7 +698,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const start = useCallback(async (): Promise<void> => {
     if (phaseRef.current === 'asking' || phaseRef.current === 'recording' || phaseRef.current === 'finishing') return;
-    if (secondsRef.current <= 0) {
+    // Never refuse Dictate on the local countdown alone: the relay's last answer decides.
+    if (relaySecondsRef.current <= 0) {
       setPhaseSafe('paused');
       return;
     }
@@ -730,7 +747,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
             }
           });
         },
-        maxTotalMs: Math.max(1, secondsRef.current) * 1000,
+        maxTotalMs: Math.max(1, relaySecondsRef.current) * 1000,
         onLevel: (value) => {
           if (!aliveRef.current || phaseRef.current !== 'recording') return;
           // DS M2: only a caller that shows the bars asks for levels; others do not re-render on each poll.
@@ -763,7 +780,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         const next = secondsRef.current - 1;
         updateSeconds(next);
         if (next <= 0) {
-          forcedPausedRef.current = true;
+          // The local estimate running out ends the recording, but only the relay's own figure can mark the day
+          // as used up; finishRecording puts the shown time back to that figure.
+          if (relaySecondsRef.current <= 0) forcedPausedRef.current = true;
           void finishRecording();
         }
       }, 1000);
@@ -936,6 +955,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   // recording stops at once.
   useEffect(() => {
     const incoming = Math.max(0, Math.floor(deps.secondsLeftToday));
+    relaySecondsRef.current = incoming;
     if (incoming === secondsRef.current) return;
     updateSeconds(incoming);
     if (incoming <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {

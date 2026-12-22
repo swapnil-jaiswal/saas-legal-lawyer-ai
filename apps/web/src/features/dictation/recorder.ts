@@ -502,11 +502,31 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const rotate = (endedAt?: number): void => {
     if (stream === null || active === null) return;
     const previous = active;
-    const next = openSession();
-    try {
-      next.recorder.start();
-    } catch {
+    // A refused next piece is reported exactly as the recorder's own error: the hook leaves "Listening", shows its
+    // error words and keeps the words already taken; the microphone is let go and the open piece is still built.
+    const refuseNextPiece = (): void => {
+      options.onError?.('failed');
       void stopInternal('stopped');
+    };
+    let next: Session;
+    try {
+      next = openSession();
+    } catch {
+      refuseNextPiece();
+      return;
+    }
+    try {
+      const started = next.recorder.start() as unknown;
+      if (started !== null && typeof started === 'object' && typeof (started as PromiseLike<unknown>).then === 'function') {
+        Promise.resolve(started).catch(() => {
+          // The never-started session is dropped before the refusal stops the recorder, so it is never finalized
+          // as a phantom failed gap for sound that was never recorded (rv-s4041 LOW).
+          if (active === next) active = null;
+          if (stopping === null) refuseNextPiece();
+        });
+      }
+    } catch {
+      refuseNextPiece();
       return;
     }
     active = next;

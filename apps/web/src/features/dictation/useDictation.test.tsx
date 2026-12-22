@@ -836,7 +836,10 @@ describe('useDictation', () => {
     expect(onText).toHaveBeenCalledWith('late', 'acct-1');
   });
 
-  it('counts seconds left, and stops and pauses when the allowance reaches zero', async () => {
+  it('counts down only while recording and goes back to the relay figure when the estimate ends the recording', async () => {
+    // HR B40: the countdown during a recording is only a local estimate. When it reaches zero the recording
+    // stops, but the relay never said the day is over, so the shown time returns to the relay's own figure and a
+    // new recording is allowed.
     const { host, hook, timers } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 2), 2);
     await act(async () => {
       await hook.result.current.start();
@@ -852,9 +855,98 @@ describe('useDictation', () => {
       timers.tick();
       await flush();
     });
-    expect(hook.result.current.secondsLeft).toBe(0);
-    expect(hook.result.current.state).toBe('paused');
     expect(host.stop).toHaveBeenCalled();
+    expect(hook.result.current.secondsLeft).toBe(2);
+    expect(hook.result.current.state).toBe('idle');
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    expect(host.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses the day when the relay answers zero for the tail piece sent while finishing', async () => {
+    // rv-s4041 MEDIUM: the last allowed seconds are used up by a tail piece answered while the phase is already
+    // 'finishing'; a relay figure of zero still pauses the day and shows the time-is-up message.
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    let answerTail: ((value: DictationPieceResult) => void) | null = null;
+    const client: DictationClient = {
+      send: vi.fn((audio: AudioPiece) =>
+        audio.bytes[0] === 2
+          ? new Promise<DictationPieceResult>((resolve) => {
+              answerTail = resolve;
+            })
+          : Promise.resolve(ok(`part${audio.bytes[0]}`, 1)),
+      ),
+      sendAll: vi.fn(async () => []),
+    };
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client,
+      secondsLeftToday: 2,
+      timers: timers.timers,
+    };
+    const hook = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    // The real recorder hands over its tail piece before stop() resolves, as it does when the local countdown ends.
+    host.stop.mockImplementation(async () => {
+      host.emit(piece(2));
+    });
+    await act(async () => {
+      timers.tick();
+      await flush();
+    });
+    expect(hook.result.current.secondsLeft).toBe(1);
+    await act(async () => {
+      timers.tick();
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('finishing');
+    expect(answerTail).not.toBeNull();
+    await act(async () => {
+      answerTail?.(ok('tail', 0));
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('paused');
+    expect(hook.result.current.secondsLeft).toBe(0);
+    expect(hook.result.current.text).toBe('tail');
+  });
+
+  it('shows the relay figure after a silent recording, however long the silence, and Dictate is allowed', async () => {
+    // HR B40: silence counts down the screen's estimate, not the relay's balance; Stop goes back to the last
+    // figure the relay answered and never refuses Dictate on the estimate alone.
+    const { host, hook, timers } = setup(async () => ok('kept', 18), 30);
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(hook.result.current.text).toBe('kept');
+    expect(hook.result.current.secondsLeft).toBe(18);
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {
+        timers.tick();
+        await flush();
+      });
+    }
+    expect(hook.result.current.secondsLeft).toBe(13);
+    expect(hook.result.current.state).toBe('recording');
+    await act(async () => {
+      await hook.result.current.stop();
+      await flush();
+    });
+    expect(hook.result.current.secondsLeft).toBe(18);
+    expect(hook.result.current.state).not.toBe('paused');
+    expect(host.stop).toHaveBeenCalled();
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    expect(host.start).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.state).toBe('recording');
   });
 
   it('starts no recording when no seconds are left', async () => {
@@ -889,7 +981,10 @@ describe('useDictation', () => {
       host.autoStop('time_up');
       await flush();
     });
-    expect(hook.result.current.state).toBe('paused');
+    // HR B40: the recorder's clock is a local estimate. The relay's last answer was 30 seconds, so its time is
+    // not up and the bar is not paused; only a relay figure of zero pauses the day.
+    expect(hook.result.current.state).toBe('idle');
+    expect(hook.result.current.secondsLeft).toBe(30);
   });
 
   it('discards text and sound and stops the recorder', async () => {
@@ -2432,6 +2527,91 @@ describe('useDictation', () => {
       });
       expect(result.current.failedCount).toBe(0);
       expect(result.current.state).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves recording for the error state when the browser refuses the next piece and keeps the words taken (real recorder)', async () => {
+    // HR B41: the second MediaRecorder refuses to start. The hook must not stay in "listening" with the
+    // microphone off: it reports the recorder's error and keeps the piece already recorded.
+    vi.useFakeTimers();
+    try {
+      let made = 0;
+      class RefusingSecondRecorder {
+        readonly id: number;
+        ondataavailable: ((event: { data: { arrayBuffer(): Promise<ArrayBuffer> } }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        onerror: ((event: unknown) => void) | null = null;
+        constructor() {
+          made += 1;
+          this.id = made;
+        }
+        static isTypeSupported(): boolean {
+          return true;
+        }
+        start(): void {
+          if (this.id > 1) throw new Error('InvalidStateError');
+        }
+        stop(): void {
+          const file = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, this.id]);
+          this.ondataavailable?.({ data: { arrayBuffer: async () => file.buffer.slice(0) as ArrayBuffer } });
+          this.onstop?.();
+        }
+      }
+      const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      const stream = { getTracks: () => [track] };
+      class FakeAudio {
+        readonly state = 'running';
+        readonly sampleRate = 48_000;
+        createMediaStreamSource() {
+          return { connect: () => undefined };
+        }
+        createAnalyser() {
+          return {
+            fftSize: 1024,
+            getByteTimeDomainData(data: Uint8Array) {
+              for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? 255 : 0;
+            },
+          };
+        }
+        close = async (): Promise<void> => undefined;
+      }
+      const recorderDeps = {
+        mediaDevices: { getUserMedia: vi.fn(async () => stream) },
+        MediaRecorder: RefusingSecondRecorder as unknown as MediaRecorderConstructor,
+        AudioContext: FakeAudio as unknown as new () => AudioContextLike,
+        timers: {
+          setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+          clearTimeout: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        },
+        now: () => Date.now(),
+      };
+      const sent = vi.fn(async () => ok('kept', 30));
+      const deps: UseDictationDeps = {
+        createRecorder: (options) => createRecorder(recorderDeps, options),
+        client: { send: sent, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 60,
+        timers: {
+          setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
+          clearInterval: (handle: unknown) => clearInterval(handle as ReturnType<typeof setInterval>),
+        },
+      };
+      const { result } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      expect(result.current.state).toBe('recording');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+        await flush();
+      });
+      expect(made).toBe(2);
+      expect(result.current.state).toBe('error');
+      expect(result.current.error).toBe('failed');
+      expect(result.current.text).toBe('kept');
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(track.stop).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
