@@ -79,6 +79,7 @@ describe('a view chosen while the first-load address restore is still pending', 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Due' })).toBeVisible());
 
     // The list arrives: the late restore must not open the draft or switch the view.
+    expect(release).not.toBeNull();
     await act(async () => {
       release?.();
       await settle(60);
@@ -87,5 +88,22 @@ describe('a view chosen while the first-load address restore is still pending', 
     expect(screen.queryByRole('heading', { level: 1, name: TITLE })).toBeNull();
     expect(document.getElementById('workspace-heading')).toBeNull();
     await waitFor(() => expect(window.location.hash).toBe('#/due'));
+  });
+
+  it('with no view chosen, the held list still opens the draft named in the address when it arrives', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    let release: (() => void) | null = null;
+    const rows = [...fake.rows.values()].map((r) => r.meta);
+    fake.store.list.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(rows); }));
+    window.history.replaceState(null, '', '/#/draft/d1/brief');
+    renderApp(fake);
+
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(release).not.toBeNull();
+    await act(async () => {
+      release?.();
+      await settle(60);
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: TITLE })).toBeVisible();
   });
 });
