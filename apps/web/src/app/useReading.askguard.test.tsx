@@ -67,7 +67,7 @@ describe('a follow-up question that carries a number is held', () => {
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
     const question = `Is ${PHONE} his number and ${AADHAAR} his Aadhaar?`
-    act(() => h.result.current.reading.onAsk(question))
+    act(() => h.result.current.reading.onAsk(question, h.result.current.readings[0]?.id ?? ''))
     expect(relay.readingPosts()).toHaveLength(1)
     expect(askFlow.get().pendingFor).toBe(UUID_A)
     expect(askFlow.get().pending?.masked).toBe(question)
@@ -87,7 +87,7 @@ describe('a follow-up question that carries a number is held', () => {
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('What did Qoshelle say?'))
+    act(() => h.result.current.reading.onAsk('What did Qoshelle say?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
     const body = relay.readingPosts()[1]?.body ?? ''
     expect(body).not.toContain('Qoshelle')

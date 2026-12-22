@@ -128,7 +128,7 @@ describe('the focus of a summary in the reading snapshot', () => {
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(bodies).toHaveLength(1)
 
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(askFlow.get().pending).toBeNull()
     await waitFor(() => expect(bodies).toHaveLength(2))
     expect(JSON.parse(bodies[1] ?? '{}')).toMatchObject({ task: 'reading_followup', question: 'When was notice served?' })
@@ -159,7 +159,7 @@ describe('the focus of a summary in the reading snapshot', () => {
 
     // The register loses the name, so the masked pages and warnings differ from the approved ones.
     h.rerender({ map: buildMaskMap([]) })
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(bodies).toHaveLength(1)
     const pending = askFlow.get().pending as { pages?: { text: string }[] } | null
     expect(pending).not.toBeNull()

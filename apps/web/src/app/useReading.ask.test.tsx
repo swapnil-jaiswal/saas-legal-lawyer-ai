@@ -70,7 +70,7 @@ describe('a follow-up question leaves the browser masked', () => {
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('What did Tolwalkar say?'))
+    act(() => h.result.current.reading.onAsk('What did Tolwalkar say?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
     const body = JSON.parse(relay.readingPosts()[1]?.body ?? '{}') as { question?: string }
     expect(body.question).toBe('What did [[PARTY_1]] say?')
@@ -86,7 +86,7 @@ describe('a follow-up question leaves the browser masked', () => {
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('Did the State pay the rent?'))
+    act(() => h.result.current.reading.onAsk('Did the State pay the rent?', h.result.current.readings[0]?.id ?? ''))
     // Nothing was sent: the question waits, shown as it would go out, with the doubtful word marked.
     expect(relay.readingPosts()).toHaveLength(1)
     expect(askFlow.get().pendingFor).toBe(UUID_A)
@@ -114,7 +114,7 @@ describe('a follow-up question leaves the browser masked', () => {
     const h = setup(relay, [UUID_A, UUID_B], [NAME, OFFICE])
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
-    act(() => h.result.current.reading.onAsk('Did the State pay the rent?'))
+    act(() => h.result.current.reading.onAsk('Did the State pay the rent?', h.result.current.readings[0]?.id ?? ''))
     expect(askFlow.get().pendingFor).toBe(UUID_A)
     act(() => askFlow.choose('send'))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))

@@ -139,7 +139,7 @@ describe('MatterWorkspace: a late reading answer and a saved edit', () => {
     await waitForHook(() => expect(h.result.current.reading.maxPages).toBe(40));
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }));
     await waitForHook(() => expect(h.result.current.body.readings).toHaveLength(1));
-    act(() => h.result.current.reading.onAsk('What was paid?'));
+    act(() => h.result.current.reading.onAsk('What was paid?', h.result.current.body.readings?.[0]?.id ?? ''));
     await postedOnce;
     act(() => h.result.current.setField(NEW));
     release();
