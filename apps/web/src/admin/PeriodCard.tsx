@@ -148,6 +148,9 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const [daysText, setDaysText] = useState('');
   const [keep, setKeep] = useState(false);
   const [attempted, setAttempted] = useState(false);
+  // The values a parent handed back after a refused plan, kept until another renewal is attempted, so Cancel does
+  // not silently drop them and a fresh Renew with changes offers them again.
+  const [heldReopen, setHeldReopen] = useState<PeriodCardReopen | null>(null);
   // Set at the click so a second click before the parent's busy prop arrives sends nothing.
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -157,7 +160,9 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   // Set when the answer to a renewal arrives, so focus returns once the buttons are enabled again.
   const returnFocus = useRef(false);
   const reopenedToken = useRef<number | null>(null);
-  const closedToken = useRef<number | null>(null);
+  // A close token issued before this card mounted was already acted on by the previous card instance: starting
+  // from the prop value stops it from closing a form that a later reopen token filled on this mount.
+  const closedToken = useRef<number | null>(closeChanges);
 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const renewRef = useRef<HTMLButtonElement>(null);
@@ -193,6 +198,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setKeep(reopen.keep);
     setAttempted(false);
     setChangesOpen(true);
+    setHeldReopen(reopen);
   }, [reopen]);
 
   // Any renewal applied for this advocate closes the changes form and clears its values, so a stale enabled form
@@ -207,6 +213,7 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setDaysText('');
     setKeep(false);
     setAttempted(false);
+    setHeldReopen(null);
   }, [closeChanges]);
 
   useEffect(() => {
@@ -243,6 +250,9 @@ export const PeriodCard: FC<PeriodCardProps> = ({
       sendingRef.current = false;
       hadSent.current = false;
       setSending(false);
+    } else {
+      // Another renewal is on its way: the values handed back for the refused plan are no longer held.
+      setHeldReopen(null);
     }
   };
 
@@ -256,10 +266,12 @@ export const PeriodCard: FC<PeriodCardProps> = ({
   const openChanges = (): void => {
     if (locked) return;
     setAsking(false);
-    setDollarsText(dollarsFieldText(plan.microUsd));
-    setDraftsText(countText(plan.drafts) === DASH ? '' : countText(plan.drafts));
-    setDaysText(countText(plan.days) === DASH ? '' : countText(plan.days));
-    setKeep(false);
+    // A refused plan handed back by the parent is offered again until another renewal is attempted.
+    const shown = heldReopen === null ? plan : heldReopen.plan;
+    setDollarsText(dollarsFieldText(shown.microUsd));
+    setDraftsText(countText(shown.drafts) === DASH ? '' : countText(shown.drafts));
+    setDaysText(countText(shown.days) === DASH ? '' : countText(shown.days));
+    setKeep(heldReopen !== null && heldReopen.keep);
     setAttempted(false);
     setChangesOpen(true);
   };
@@ -278,10 +290,12 @@ export const PeriodCard: FC<PeriodCardProps> = ({
     setAttempted(true);
     if (dollarsValue === null || draftsValue === null || daysValue === null) return;
     if (allZero) return;
-    // A field whose text was not touched keeps its exact stored value, even when it has a part of a cent.
-    const microUsd = dollarsText === dollarsFieldText(plan.microUsd) ? plan.microUsd : dollarsValue;
-    const drafts = draftsText === countText(plan.drafts) ? plan.drafts : draftsValue;
-    const days = daysText === countText(plan.days) ? plan.days : daysValue;
+    // A field whose text was not touched keeps its exact value from the form's base, even when it has a part of a
+    // cent. A handed-back refused plan is that base while it is held.
+    const basis = heldReopen === null ? plan : heldReopen.plan;
+    const microUsd = dollarsText === dollarsFieldText(basis.microUsd) ? basis.microUsd : dollarsValue;
+    const drafts = draftsText === countText(basis.drafts) ? basis.drafts : draftsValue;
+    const days = daysText === countText(basis.days) ? basis.days : daysValue;
     send({ microUsd, drafts, days }, keep);
   };
 
