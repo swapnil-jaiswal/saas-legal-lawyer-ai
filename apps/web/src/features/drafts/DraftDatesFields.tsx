@@ -97,11 +97,14 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   const dueDirty = useRef(false);
   const dueBadInput = useRef(false);
   const dueSeq = useRef(0);
+  // Saves sent and not yet answered: a blur while one is unanswered must not make the box forget its edit.
+  const duePending = useRef(0);
   const nextLastSent = useRef<string | null | undefined>(undefined);
   const nextTypedSince = useRef(false);
   const nextDirty = useRef(false);
   const nextBadInput = useRef(false);
   const nextSeq = useRef(0);
+  const nextPending = useRef(0);
 
   // A saved date that changes from outside the box (another draft, a discard, a settled save) shows in the box.
   // While the box holds text of its own, only the echo of the exact value it sent is adopted, and only when the
@@ -113,10 +116,12 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
       if (!echo || dueTypedSince.current) return;
     }
     setDueText(stored);
+    setDueError(false);
     dueLastSent.current = undefined;
     dueTypedSince.current = false;
     dueDirty.current = false;
     dueBadInput.current = false;
+    duePending.current = 0;
   }, [values.dueDate]);
   useEffect(() => {
     const stored = values.nextDate ?? '';
@@ -125,15 +130,26 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
       if (!echo || nextTypedSince.current) return;
     }
     setNextText(stored);
+    setNextError(false);
     nextLastSent.current = undefined;
     nextTypedSince.current = false;
     nextDirty.current = false;
     nextBadInput.current = false;
+    nextPending.current = 0;
   }, [values.nextDate]);
 
   // A failed save leaves the stored date in force: the box shows it again, never a date the store does not hold.
-  // A result for an earlier write, or one after newer typing, does not touch the box.
-  const watchResult = (result: DraftDateChange, field: 'due' | 'next', seq: number): void => {
+  // A result for an earlier write, or one after newer typing, does not touch the box. The box forgets its dirty
+  // mark and last sent value only when a write settles, never while one is still unanswered.
+  const watchResult = (
+    result: DraftDateChange,
+    field: 'due' | 'next',
+    seq: number,
+    pending: { current: number },
+  ): void => {
+    const settled = (): void => {
+      pending.current = Math.max(0, pending.current - 1);
+    };
     const fail = (): void => {
       if (!mountedRef.current) return;
       if (field === 'due') {
@@ -157,28 +173,54 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
     if (result !== null && typeof result === 'object'
       && typeof (result as PromiseLike<unknown>).then === 'function') {
       void Promise.resolve(result as PromiseLike<unknown>).then((ok) => {
+        settled();
         if (ok === false) fail();
-      }, fail);
-    } else if (result === false) {
-      fail();
+      }, () => {
+        settled();
+        fail();
+      });
+    } else {
+      settled();
+      if (result === false) fail();
     }
   };
 
   const sendDue = (value: string | null, patch: DraftDatesPatch): void => {
+    const stored = valuesRef.current.dueDate ?? '';
+    const nextValue = value ?? '';
+    // Sending the value already stored with no save in flight changes nothing and must not leave the box dirty
+    // forever: a later sync or diary date still shows.
+    if (nextValue === stored && duePending.current === 0) {
+      dueLastSent.current = undefined;
+      dueTypedSince.current = false;
+      dueDirty.current = false;
+      return;
+    }
+    // An edit newer than the stored value, or any save still in flight, keeps the box from adopting a late echo.
+    dueDirty.current = nextValue !== stored || duePending.current > 0;
     dueLastSent.current = value;
     dueTypedSince.current = false;
-    dueDirty.current = value !== (valuesRef.current.dueDate ?? '');
+    duePending.current += 1;
     const seq = dueSeq.current + 1;
     dueSeq.current = seq;
-    watchResult(onChange(patch), 'due', seq);
+    watchResult(onChange(patch), 'due', seq, duePending);
   };
   const sendNext = (value: string | null, patch: DraftDatesPatch): void => {
+    const stored = valuesRef.current.nextDate ?? '';
+    const nextValue = value ?? '';
+    if (nextValue === stored && nextPending.current === 0) {
+      nextLastSent.current = undefined;
+      nextTypedSince.current = false;
+      nextDirty.current = false;
+      return;
+    }
+    nextDirty.current = nextValue !== stored || nextPending.current > 0;
     nextLastSent.current = value;
     nextTypedSince.current = false;
-    nextDirty.current = value !== (valuesRef.current.nextDate ?? '');
+    nextPending.current += 1;
     const seq = nextSeq.current + 1;
     nextSeq.current = seq;
-    watchResult(onChange(patch), 'next', seq);
+    watchResult(onChange(patch), 'next', seq, nextPending);
   };
 
   return (
@@ -226,11 +268,12 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
             }
             if (value === '' && badInput) {
               // Chrome says '' while one part is blanked or impossible (31 Feb): hold it locally, save nothing.
+              // The edit is newer than the stored value: never recompute dirty against the stale value.
               setDueText('');
               setDueError(false);
               dueBadInput.current = true;
               dueTypedSince.current = true;
-              dueDirty.current = '' !== (valuesRef.current.dueDate ?? '');
+              dueDirty.current = true;
               return;
             }
             if (goodDate(value)) {
@@ -246,21 +289,44 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
               setDueError(false);
               dueBadInput.current = false;
               dueTypedSince.current = true;
-              dueDirty.current = value !== (valuesRef.current.dueDate ?? '');
+              dueDirty.current = true;
               return;
             }
             // A complete value the app cannot store: refused, the box keeps showing the date it already held.
             setDueError(true);
           }}
-          onBlur={() => {
-            const bad = dueBadInput.current || (dueText !== '' && !goodDate(dueText));
+          onBlur={(event) => {
+            const liveValue = event.target.value;
+            const liveBad = event.target.validity?.badInput === true;
+            if (liveValue === '' && !liveBad) {
+              // Cleared part by part from the keyboard: the browser fires no change once value is already '',
+              // so the live box is cleared on purpose here. Clear the error and save null when a date is stored.
+              setDueText('');
+              setDueError(false);
+              dueBadInput.current = false;
+              const stored = valuesRef.current.dueDate ?? '';
+              if (stored !== '' || duePending.current > 0) {
+                sendDue(null, { dueDate: null });
+              } else {
+                dueTypedSince.current = false;
+                dueDirty.current = false;
+                dueLastSent.current = undefined;
+              }
+              return;
+            }
+            const bad = liveBad || (liveValue !== '' && !goodDate(liveValue));
             if (bad) {
-              setDueError(true);
-              setDueText(values.dueDate ?? '');
+              // A save still unanswered keeps its dirty mark, last sent value and sequence: only a settled echo
+              // or failure clears them. With a valid stored date back in the box the error is cleared too.
+              const stored = valuesRef.current.dueDate ?? '';
+              setDueText(stored);
+              setDueError(!(stored !== '' && goodDate(stored)));
               dueBadInput.current = false;
               dueTypedSince.current = false;
-              dueDirty.current = false;
-              dueLastSent.current = undefined;
+              if (duePending.current === 0) {
+                dueDirty.current = false;
+                dueLastSent.current = undefined;
+              }
             }
           }}
         />
@@ -306,11 +372,12 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
             }
             if (value === '' && badInput) {
               // Chrome says '' while one part is blanked or impossible (31 Feb): hold it locally, save nothing.
+              // The edit is newer than the stored value: never recompute dirty against the stale value.
               setNextText('');
               setNextError(false);
               nextBadInput.current = true;
               nextTypedSince.current = true;
-              nextDirty.current = '' !== (valuesRef.current.nextDate ?? '');
+              nextDirty.current = true;
               return;
             }
             if (goodDate(value)) {
@@ -326,21 +393,44 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
               setNextError(false);
               nextBadInput.current = false;
               nextTypedSince.current = true;
-              nextDirty.current = value !== (valuesRef.current.nextDate ?? '');
+              nextDirty.current = true;
               return;
             }
             // A complete value the app cannot store: refused, the box keeps showing the date it already held.
             setNextError(true);
           }}
-          onBlur={() => {
-            const bad = nextBadInput.current || (nextText !== '' && !goodDate(nextText));
+          onBlur={(event) => {
+            const liveValue = event.target.value;
+            const liveBad = event.target.validity?.badInput === true;
+            if (liveValue === '' && !liveBad) {
+              // Cleared part by part from the keyboard: the browser fires no change once value is already '',
+              // so the live box is cleared on purpose here. Clear the error and save null when a date is stored.
+              setNextText('');
+              setNextError(false);
+              nextBadInput.current = false;
+              const stored = valuesRef.current.nextDate ?? '';
+              if (stored !== '' || nextPending.current > 0) {
+                sendNext(null, { nextDate: null, nextDateFrom: 'advocate' });
+              } else {
+                nextTypedSince.current = false;
+                nextDirty.current = false;
+                nextLastSent.current = undefined;
+              }
+              return;
+            }
+            const bad = liveBad || (liveValue !== '' && !goodDate(liveValue));
             if (bad) {
-              setNextError(true);
-              setNextText(values.nextDate ?? '');
+              // A save still unanswered keeps its dirty mark, last sent value and sequence: only a settled echo
+              // or failure clears them. With a valid stored date back in the box the error is cleared too.
+              const stored = valuesRef.current.nextDate ?? '';
+              setNextText(stored);
+              setNextError(!(stored !== '' && goodDate(stored)));
               nextBadInput.current = false;
               nextTypedSince.current = false;
-              nextDirty.current = false;
-              nextLastSent.current = undefined;
+              if (nextPending.current === 0) {
+                nextDirty.current = false;
+                nextLastSent.current = undefined;
+              }
             }
           }}
         />

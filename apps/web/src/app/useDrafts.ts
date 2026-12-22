@@ -182,6 +182,10 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   ownSavedRef.current = o.ownSavedOpenDraft;
   const openIdRef = useRef<string | null>(openId);
   openIdRef.current = openId;
+  // Date saves waiting per draft and field: only the latest value is written after the one in flight, so an
+  // earlier send can never land last on a slow store.
+  type DateSlot = { pending: { generation: number; patch: MetaPatch; resolve(ok: boolean): void } | null };
+  const dateQueueRef = useRef<Map<string, DateSlot>>(new Map());
 
   const isOpen = useCallback((store: DraftStore): boolean => accountRef.current?.store === store, []);
 
@@ -218,6 +222,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     setUnsaved(null);
     setSync(NOT_CONNECTED);
     disconnectedRef.current = false;
+    for (const slot of dateQueueRef.current.values()) slot.pending?.resolve(false);
+    dateQueueRef.current.clear();
 
     if (accountKey === null) return;
 
@@ -403,10 +409,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     [now, newId, reload],
   );
 
-  const updateMeta = useCallback(
-    async (id: string, patch: MetaPatch): Promise<boolean> => {
-      const current = accountRef.current;
-      if (current === null) return false;
+  const writeMeta = useCallback(
+    async (current: Account, id: string, patch: MetaPatch): Promise<boolean> => {
       setUnsaved(null);
       if (badDate(patch.dueDate) || badDate(patch.nextDate)) {
         // The old value stays stored; the screen says what a real date looks like.
@@ -459,6 +463,57 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       return false;
     },
     [now, reload],
+  );
+
+  const updateMeta = useCallback(
+    (id: string, patch: MetaPatch): Promise<boolean> => {
+      const current = accountRef.current;
+      if (current === null) return Promise.resolve(false);
+      const isDate = 'dueDate' in patch || 'nextDate' in patch;
+      if (!isDate) return writeMeta(current, id, patch);
+
+      const field = ['dueDate' in patch ? 'due' : '', 'nextDate' in patch ? 'next' : '']
+        .filter((part) => part !== '').join('+');
+      const key = `${id}:${field}`;
+      const generation = current.generation;
+      const slots = dateQueueRef.current;
+      const running = slots.get(key);
+
+      if (running !== undefined) {
+        // A write for this draft and field is in flight: keep only this latest patch and answer the replaced
+        // wait true, because a newer value will be written after the write in flight.
+        running.pending?.resolve(true);
+        return new Promise<boolean>((resolve) => {
+          running.pending = { generation, patch, resolve };
+        });
+      }
+
+      const slot: DateSlot = { pending: null };
+      slots.set(key, slot);
+      return new Promise<boolean>((resolve) => {
+        const run = async (entryPatch: MetaPatch, entryResolve: (ok: boolean) => void): Promise<void> => {
+          const owner = accountRef.current;
+          const ok = owner !== null && owner.generation === generation
+            ? await writeMeta(owner, id, entryPatch)
+            : false;
+          entryResolve(ok);
+          const next = slot.pending;
+          if (next === null) {
+            if (slots.get(key) === slot) slots.delete(key);
+            return;
+          }
+          slot.pending = null;
+          if (next.generation !== generationRef.current || accountRef.current === null) {
+            next.resolve(false);
+            if (slots.get(key) === slot) slots.delete(key);
+            return;
+          }
+          void run(next.patch, next.resolve);
+        };
+        void run(patch, resolve);
+      });
+    },
+    [writeMeta],
   );
 
   const removeDraft = useCallback(
