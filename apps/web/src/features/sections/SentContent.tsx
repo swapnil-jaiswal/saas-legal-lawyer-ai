@@ -24,6 +24,11 @@ export interface SentContentProps {
    * say whose token is whose: it carries no hidden flag, no chosen role and no relatives.
    */
   parties?: readonly NamedParty[];
+  /**
+   * The workspace's document type, shown as a label only when the body itself names none (a petition or a stay
+   * sends no type). It is never read into the body, so the bytes sent stay the same.
+   */
+  docType?: string;
 }
 
 const partStyle: CSSProperties = { margin: '0 0 12px', minWidth: 0, maxWidth: '100%' };
@@ -88,7 +93,7 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
 };
 
 const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
-  language: ScreenLanguage, docTypeLine: (id: string) => string,
+  language: ScreenLanguage, docTypeLine: (id: string) => string, workspaceDocType = '',
 ): OutgoingParts | null => {
   let parsed: unknown;
   try {
@@ -115,7 +120,10 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   const docType = textIn(parsed.docType);
   // The document type is a value the body sends: it stays on the screen as a readable line under its label, and a
   // type this build does not know keeps its raw id rather than being hidden.
-  const docTypeShown = typeof parsed.docType === 'string' && docType !== '';
+  const bodyNamesType = typeof parsed.docType === 'string' && docType !== '';
+  // A body that names no type (a petition or a stay) still shows the workspace's type, as a label only.
+  const docTypeShown = bodyNamesType || workspaceDocType !== '';
+  const typeShown = bodyNamesType ? docType : workspaceDocType;
   if (typeof parsed.docType === 'string') shown.add('/docType');
   const definition = docType === '' ? null : definitionFor(docType as DocumentId);
   const sectionId = textIn(parsed.sectionId);
@@ -189,7 +197,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   const all: { path: string; key: string; text: string }[] = [];
   stringsIn(parsed, '', '', all);
   const also = [
-    ...(docTypeShown ? [docTypeLine(docType)] : []),
+    ...(docTypeShown ? [docTypeLine(typeShown)] : []),
     ...all
       .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
       .map((item) => item.text.trim()),
@@ -201,15 +209,15 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   };
 };
 
-export function SentContent({ json, parties = NO_PARTIES }: SentContentProps) {
+export function SentContent({ json, parties = NO_PARTIES, docType = '' }: SentContentProps) {
   const t = useT();
   const language = useUiLang();
   // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
   const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
-    (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`),
-    [json, t, language]);
+    (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`, docType),
+    [json, t, language, docType]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
   const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);

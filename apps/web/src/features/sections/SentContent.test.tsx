@@ -9,6 +9,9 @@ import type { AuthorityEntry } from '@arzi/core/citations';
 import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
 import { buildDocRequest } from '../../app/useDrafting';
+import { buildOutgoing } from '../../drafting/outgoing';
+import { withRequestHidden } from '../../drafting/docAnswerNames';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { translate } from '@arzi/core/i18n';
@@ -434,30 +437,45 @@ describe('SentContent', () => {
 
   it('keeps the outgoing body byte for byte the same on the English and Hindi screens', () => {
     // Decision: the screen language changes only the labels read aloud; the bytes built for sending never read it.
+    // The body is made by the production path: the register's map, the names the answers hold hidden too, then the
+    // outgoing builder, exactly as the send preview gets it.
     const hi = (key: string): string => translate('hi', key);
     const m = matter({
       docTypeId: 'substitution_application',
-      docAnswers: { deceased_party: 'Ramesh Kumar', setting_aside_abatement: true },
+      docAnswers: { deceased_party: 'Shri Zendrik Vexmoor', setting_aside_abatement: true },
     });
-    const buildBody = (): string => JSON.stringify(maskDeep(buildDocRequest({
-      matter: m, matterId: 'mat-1', docType: 'substitution_application', sectionId: 'application',
-      instruction: null, requestId: 'req-1', passageText,
-    }), mapOf(m)));
+    const buildBody = (): string => {
+      const request = buildDocRequest({
+        matter: m, matterId: 'mat-1', docType: 'substitution_application', sectionId: 'application',
+        instruction: null, requestId: 'req-1', passageText,
+      });
+      const map = withRequestHidden(mapOf(m), definitionFor('substitution_application'), m, request);
+      const built = buildOutgoing('model', request as never, map);
+      if (!built.ok) throw new Error(`refused: ${built.code}`);
+      return built.body.json;
+    };
     const englishBody = buildBody();
-    const english = render(<SentContent json={englishBody} parties={partiesOf(m)} />);
+    const english = render(<SentContent json={englishBody} parties={partiesOf(m)} docType="substitution_application" />);
     const shownEnglish = english.getByLabelText('Body to be sent').textContent;
     const englishScreen = english.container.textContent ?? '';
     english.unmount();
     const hindiBody = buildBody();
-    const hindi = renderHindi(<SentContent json={hindiBody} parties={partiesOf(m)} />);
+    const hindi = renderHindi(<SentContent json={hindiBody} parties={partiesOf(m)} docType="substitution_application" />);
     const shownHindi = hindi.getByLabelText(hi('sections.preview.body')).textContent;
     const hindiScreen = hindi.container.textContent ?? '';
     expect(hindiBody).toBe(englishBody);
     expect(shownHindi).toBe(shownEnglish);
     expect(shownHindi).toBe(englishBody);
-    expect(englishScreen).toContain('Which party has died? — Ramesh Kumar');
+    // The invented name the advocate typed into an answer, not in the register, never leaves in the request.
+    for (const body of [englishBody, hindiBody]) {
+      expect(body).not.toContain('Zendrik');
+      expect(body).not.toContain('Vexmoor');
+    }
+    expect(englishScreen).not.toContain('Vexmoor');
+    expect(hindiScreen).not.toContain('Vexmoor');
+    expect(englishScreen).toContain('Which party has died? — ');
     expect(englishScreen).toContain('Is setting aside of abatement also sought? — Yes');
-    expect(hindiScreen).toContain(`${hi('doctype.question.deceased_party')} — Ramesh Kumar`);
+    expect(hindiScreen).toContain(`${hi('doctype.question.deceased_party')} — `);
     expect(hindiScreen).toContain(`${hi('doctype.question.setting_aside_abatement')} — ${hi('doctype.answer.yes')}`);
     expect(hindiScreen).not.toContain('Is setting aside of abatement also sought? — Yes');
   });
@@ -508,18 +526,20 @@ describe('SentContent', () => {
           : buildDocRequest({ matter: m, matterId: 'mat-1', docType: definition.id, sectionId: section.key,
             instruction: null, requestId: 'req-1', passageText }), mapOf(m)));
       const before = buildBody();
-      const english = render(<SentContent json={before} parties={partiesOf(m)} />);
+      // The send preview hands the workspace's type to the summary as a label: a petition or a stay, whose body
+      // names no type, is named too, and the bytes stay the same.
+      const english = render(<SentContent json={before} parties={partiesOf(m)} docType={definition.id} />);
       const shownEnglish = english.getByLabelText('Body to be sent').textContent;
       expect(shownEnglish, `${definition.id} English bytes`).toBe(before);
+      expect(english.container.textContent ?? '', `${definition.id} type name in English`)
+        .toContain(`Document type: ${docTypeName(definition.id, (key) => translate('en', key))}`);
       english.unmount();
-      const hindi = renderHindi(<SentContent json={before} parties={partiesOf(m)} />);
+      const hindi = renderHindi(<SentContent json={before} parties={partiesOf(m)} docType={definition.id} />);
       const shownHindi = hindi.getByLabelText(hiT('sections.preview.body')).textContent;
       expect(shownHindi, `${definition.id} Hindi bytes`).toBe(before);
       expect(buildBody(), `${definition.id} rebuilt bytes`).toBe(before);
-      if (!V1_DOC_TYPES.includes(definition.id)) {
-        expect(hindi.container.textContent ?? '', `${definition.id} type name in Hindi`)
-          .toContain(`${hiT('doctype.label')}: ${docTypeName(definition.id, hiT)}`);
-      }
+      expect(hindi.container.textContent ?? '', `${definition.id} type name in Hindi`)
+        .toContain(`${hiT('doctype.label')}: ${docTypeName(definition.id, hiT)}`);
       hindi.unmount();
     }
   });
