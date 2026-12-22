@@ -50,6 +50,16 @@ The "Draft actions" menu holds "Delete this draft". The app asks once more: "Del
 
 Deleting is the one step that cannot be undone in the app. A backup taken before the deletion can bring the draft back.
 
+## Reopening a draft from its address
+
+Arzi keeps the name of the open draft and its stage in the page address. When you reload the page or open that address again, Arzi shows the "Drafts" view while it waits for the drafts list. Once the list has loaded, it opens that draft on the stage the address names.
+
+If you choose a view while the list is still loading, for example "Due" or "Drafts", Arzi keeps your choice. It does not jump back to the draft when the list arrives.
+
+If the draft in the address was deleted, Arzi shows the "Drafts" view and opens no draft.
+
+The Back and Forward buttons move between the views and drafts you have visited. Back to a draft's entry opens that draft on the stage named there. Back to a view shows that view.
+
 ## Which draft is which
 
 Two drafts may share a title, so the title is not the identity. The date on the file name, the note and the due date are what tell them apart.
