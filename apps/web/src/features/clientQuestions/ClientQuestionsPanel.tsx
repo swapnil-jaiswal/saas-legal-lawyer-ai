@@ -1,9 +1,122 @@
+// The client question list panel: the open questions of the draft, ticked by the suggestion unless the advocate
+// changed a tick, and one message the advocate copies and sends himself. Nothing is stored in the browser or sent.
+import { useId, useMemo, useState } from 'react';
 import type { FC } from 'react';
 import type { Question } from '@arzi/core/matter';
+import { clientQuestionText, clientQuestions } from '@arzi/core/clientQuestions';
+import type { ClientQuestion } from '@arzi/core/clientQuestions';
+import { useT } from '../../i18n/language';
+import './clientQuestions.css';
 
 export interface ClientQuestionsPanelProps {
   questions: readonly Question[];
   onClose(): void;
 }
 
-export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = () => null;
+/** The result of the last copy, with the message it copied, so a change of the message hides it. */
+interface CopyResult {
+  text: string;
+  ok: boolean;
+}
+
+export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions, onClose }) => {
+  const t = useT();
+  const baseId = useId();
+  const list: ClientQuestion[] = useMemo(() => clientQuestions(questions), [questions]);
+  // Only the ticks the advocate changed by hand, so a question that arrives later starts with its own suggestion.
+  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  // Null until the advocate types, so the first line follows the interface language.
+  const [opening, setOpening] = useState<string | null>(null);
+  const [copy, setCopy] = useState<CopyResult | null>(null);
+
+  const openingText = opening ?? t('client_questions.opening_text');
+  const isTicked = (one: ClientQuestion): boolean => (Object.hasOwn(ticks, one.id) ? ticks[one.id] === true : one.suggested);
+  const message = clientQuestionText(list, list.filter(isTicked).map((one) => one.id), openingText);
+  const shown = copy !== null && copy.text === message ? copy : null;
+
+  const copyMessage = async (): Promise<void> => {
+    try {
+      const clipboard: Clipboard | undefined = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+      if (clipboard === undefined || typeof clipboard.writeText !== 'function') throw new Error('no clipboard');
+      await clipboard.writeText(message);
+      setCopy({ text: message, ok: true });
+    } catch {
+      setCopy({ text: message, ok: false });
+    }
+  };
+
+  return (
+    <section className="card client-questions" aria-labelledby={`${baseId}-heading`}>
+      <h2 id={`${baseId}-heading`} className="section-title">{t('client_questions.open')}</h2>
+      <p className="muted">{t('client_questions.intro')}</p>
+
+      {list.length === 0 ? (
+        <p className="muted">{t('client_questions.none')}</p>
+      ) : (
+        <>
+          <fieldset className="client-questions__choices">
+            <legend>{t('client_questions.choose')}</legend>
+            {list.map((one, index) => {
+              const noteId = `${baseId}-note-${index}`;
+              return (
+                <div className="client-questions__choice" key={one.id}>
+                  <label className="client-questions__label">
+                    <input
+                      type="checkbox"
+                      checked={isTicked(one)}
+                      onChange={(event) => setTicks((prev) => ({ ...prev, [one.id]: event.target.checked }))}
+                      aria-describedby={one.suggested ? undefined : noteId}
+                    />
+                    <span>{one.text}</span>
+                  </label>
+                  {one.suggested ? null : (
+                    <span id={noteId} className="muted client-questions__note">{t('client_questions.for_you')}</span>
+                  )}
+                </div>
+              );
+            })}
+          </fieldset>
+
+          <div className="client-questions__field">
+            <label htmlFor={`${baseId}-opening`} className="client-questions__block-label">{t('client_questions.opening')}</label>
+            <input
+              id={`${baseId}-opening`}
+              type="text"
+              className="client-questions__opening"
+              value={openingText}
+              onChange={(event) => setOpening(event.target.value)}
+            />
+          </div>
+
+          {message === '' ? null : (
+            <>
+              <p className="client-questions__block-label">{t('client_questions.preview')}</p>
+              <div role="region" aria-label={t('client_questions.preview')} className="client-questions__message">
+                {message}
+              </div>
+            </>
+          )}
+
+          <button
+            type="button"
+            className="btn-primary client-questions__button"
+            disabled={message === ''}
+            onClick={() => void copyMessage()}
+          >
+            {t('client_questions.copy')}
+          </button>
+          {shown?.ok === true ? (
+            <p role="status" className="callout callout--info">{t('client_questions.copied')}</p>
+          ) : null}
+          {shown?.ok === false ? (
+            <p role="alert" className="callout callout--danger">{t('client_questions.copy_failed')}</p>
+          ) : null}
+        </>
+      )}
+
+      <button type="button" className="client-questions__button" onClick={onClose}>
+        {t('client_questions.close')}
+      </button>
+    </section>
+  );
+};

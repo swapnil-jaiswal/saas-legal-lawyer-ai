@@ -1,0 +1,93 @@
+/* The client question list. Every target is at least 44 px high, long words wrap, and the panel fits a 360 px screen
+   with no sideways scroll. */
+.client-questions {
+  padding: 16px;
+  margin: 0 0 16px;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.client-questions__choices {
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.client-questions__choices legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.client-questions__choice {
+  margin-bottom: 8px;
+}
+
+.client-questions__label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.client-questions__label input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 2px 0 0;
+}
+
+.client-questions__label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.client-questions__note {
+  display: block;
+  padding-left: 32px;
+  font-size: 14px;
+}
+
+.client-questions__field {
+  margin: 12px 0;
+}
+
+.client-questions__block-label {
+  display: block;
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.client-questions__opening {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.client-questions__message {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0 0 12px;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--paper, #faf8f3);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius, 6px);
+}
+
+.client-questions__button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  margin: 4px 8px 4px 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
