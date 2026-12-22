@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import { formatIst } from './adminAct';
 import './MoreRequests.css';
-import { focusIsFree } from './CapsForm';
+import { focusIsFree } from './focusIsFree';
 
 export interface MoreRequestRow {
   email: string;

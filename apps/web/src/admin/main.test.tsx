@@ -7,6 +7,7 @@ import { ADMIN_SIGNIN_KEY } from './adminSignIn';
 import {
   ADMIN_NOT_AVAILABLE,
   ADMIN_SIGNIN_FAILED,
+  AdminAdvocates,
   AdminRoot,
   createAdminPage,
   readAdminConfig,
@@ -306,6 +307,31 @@ describe('AdminRoot', () => {
     expect(screen.getByRole('dialog', { name: 'Advocate advocate@example.com' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closing the drawer sends focus to the filter when its row has left the list', async () => {
+    const { page } = setup();
+    const row: AdvocateRow = {
+      email: 'advocate@example.com',
+      bound: true,
+      counts: {
+        drafts: { used: 1, limit: 10, bonus: 0 },
+        summaryReview: { used: 0, limit: 15, bonus: 0 },
+        ikMicroUsd: { used: 0, limit: 2_000_000, bonus: 0 },
+        dictationSeconds: { used: 0, limit: 600, bonus: 0 },
+      },
+      refusedBy: { drafting: null, ik: null, dictation: null },
+    };
+    render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: row.email }));
+    expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();
+    // Blocked now hides the row that opened the drawer, so the opener is gone when the drawer closes.
+    await user.click(screen.getByRole('button', { name: 'Blocked now' }));
+    expect(screen.queryByRole('button', { name: row.email })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Find by email or note')).toHaveFocus();
   });
 
   it('shows the not available message when /nonce answers 404 while signed out', async () => {

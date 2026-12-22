@@ -106,8 +106,8 @@ const unreadOf = (result: ReadingResult): PlaceRef[] => {
   return refs
 }
 
-// PLAN3 3b: the time a stopped reading may go on, in India time, without को so the sentence places it. Null when the
-// value is not a usable instant.
+// PLAN3 3b: the time a stopped reading may go on, in India time, in the form the sentence expects (midnight as
+// आधी रात को). Null when the value is not a usable instant.
 const istTimeText = (untilMs: number, lang: 'en' | 'hi'): string | null =>
   indiaTimeText(untilMs, lang);
 // The date from which a day-limited reading may go on, on the clock in India.

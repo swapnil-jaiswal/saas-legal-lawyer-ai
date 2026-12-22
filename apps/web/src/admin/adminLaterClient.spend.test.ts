@@ -60,7 +60,7 @@ describe('createAdminLaterClient: spend', () => {
     expect(onGone).not.toHaveBeenCalled();
   });
 
-  it('accepts defaults and ownPlan, and refuses a damaged answer as unreadable', async () => {
+  it('accepts defaults and ownPlan, ignores an unknown key, and refuses a damaged known field as unreadable', async () => {
     const plan = {
       microUsd: 25_000_000, drafts: 100, days: 30, perDocumentMicroUsd: 3_000_000, perHourMicroUsd: 2_000_000,
       perDayMicroUsd: 6_000_000, draftsPerDay: 10, autoRenew: false,
@@ -74,7 +74,28 @@ describe('createAdminLaterClient: spend', () => {
     };
     const good = make(() => json(200, newer));
     expect(await good.client.spend?.()).toEqual({ ok: true, value: newer });
-    const bad = make(() => json(200, { ...SPEND, defaults: { ...plan, zq: 1 } }));
+    // Decision (docs/RELEASES.md, Answer parsers): an unknown key in defaults is ignored, so the parsed value is the
+    // same as without it.
+    const clean = make(() => json(200, { ...SPEND, defaults: plan }));
+    const unknownKey = make(() => json(200, { ...SPEND, defaults: { ...plan, zq: 1 } }));
+    expect(await unknownKey.client.spend?.()).toEqual({ ok: true, value: { ...SPEND, defaults: plan } });
+    expect(await unknownKey.client.spend?.()).toEqual(await clean.client.spend?.());
+    // A known key with the wrong type is still refused as unreadable.
+    const bad = make(() => json(200, { ...SPEND, defaults: { ...plan, drafts: 'x' } }));
     expect(await bad.client.spend?.()).toEqual({ ok: false, kind: 'refused', status: 503, code: 'upstream_error' });
+    // So are a missing known key, a null where a number belongs, a fraction, a negative number and a number too
+    // large to be exact (JSON has no NaN: a NaN sent by mistake arrives as null).
+    const refused = { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+    const { drafts: _dropped, ...withoutDrafts } = plan;
+    for (const defaults of [
+      withoutDrafts,
+      { ...plan, drafts: null },
+      { ...plan, drafts: 2.5 },
+      { ...plan, microUsd: -1 },
+      { ...plan, microUsd: 2 ** 60 },
+    ]) {
+      const damaged = make(() => json(200, { ...SPEND, defaults }));
+      expect(await damaged.client.spend?.(), JSON.stringify(defaults)).toEqual(refused);
+    }
   });
 });

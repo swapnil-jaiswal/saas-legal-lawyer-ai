@@ -1700,6 +1700,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
+    // A view the advocate picked now stands over a draft the address named on first load and that is still waiting
+    // for the list: the restore must not pull the draft back in front when the list arrives.
+    setPendingPlace(null);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     const next = NAV.find((item) => item.id === id)?.id ?? 'due';
@@ -1721,6 +1724,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // place of its own there.
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
+    // As in chooseView: the advocate's own move wins over a draft the address named and still waits to open.
+    setPendingPlace(null);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     setView('credits');

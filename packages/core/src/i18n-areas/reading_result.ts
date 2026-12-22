@@ -39,6 +39,10 @@ export const readingResultWords: UiCatalogue = {
     en: 'No point was found in the pages that were read.',
     hi: 'जो पृष्ठ पढ़े गए उनमें कोई बिंदु नहीं मिला।',
   },
+  'reading_result.nothing_found': {
+    en: 'Nothing was found in the document.',
+    hi: 'दस्तावेज़ में कुछ नहीं मिला।',
+  },
   'reading_result.quote': { en: 'Quote', hi: 'उद्धरण' },
   // Decision 10: where a review point stands in the second paper, under the point's own place and quote.
   'reading_result.reference_place': { en: 'In the second paper: {places}', hi: 'दूसरे काग़ज़ में: {places}' },
