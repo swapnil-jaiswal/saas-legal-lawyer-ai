@@ -23,12 +23,19 @@ interface Session {
   open: Promise<CaseStore | null>;
 }
 
+interface CaseErrors {
+  save: string | null;
+  read: string | null;
+}
+
 interface ViewState {
   accountKey: string;
   caseId: string | null;
   record: CaseRecord | 'missing' | null;
   lastSyncedAt: IsoDateTime | null;
-  errors: Record<ErrorSlot, string | null>;
+  caseErrors: Record<string, CaseErrors>;
+  openError: string | null;
+  syncError: string | null;
 }
 
 interface SyncManager {
@@ -46,8 +53,20 @@ const viewFor = (accountKey: string, caseId: string | null): ViewState => ({
   caseId,
   record: null,
   lastSyncedAt: null,
-  errors: { save: null, read: null, sync: null },
+  caseErrors: {},
+  openError: null,
+  syncError: null,
 });
+
+const withCaseError = (
+  view: ViewState,
+  id: string,
+  slot: keyof CaseErrors,
+  value: string | null,
+): Record<string, CaseErrors> => {
+  const current = view.caseErrors[id] ?? { save: null, read: null };
+  return { ...view.caseErrors, [id]: { ...current, [slot]: value } };
+};
 
 interface SeenStamp {
   value: string;
@@ -238,7 +257,7 @@ export const useCaseRegister = (input: {
         settle(null);
         if (alive) {
           setView((prev) => prev !== null && prev.accountKey === session.key
-            ? { ...prev, errors: { ...prev.errors, read: errorText('read') } }
+            ? { ...prev, openError: errorText('read') }
             : prev);
         }
       } finally {
@@ -270,7 +289,7 @@ export const useCaseRegister = (input: {
     if (session === null || !session.alive || session.store === null) return;
     if (caseId === null) {
       setView((prev) => prev !== null && prev.accountKey === session.key
-        ? { ...prev, caseId: null, record: null, errors: { ...prev.errors, read: null, save: null } }
+        ? { ...prev, caseId: null, record: null }
         : prev);
       return;
     }
@@ -284,14 +303,24 @@ export const useCaseRegister = (input: {
         if (caseIdRef.current !== caseId) return;
         setView((prev) => {
           const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
-          return { ...base, caseId, record: stored ?? 'missing', errors: { ...base.errors, read: null } };
+          return {
+            ...base,
+            caseId,
+            record: stored ?? 'missing',
+            caseErrors: withCaseError(base, caseId, 'read', null),
+          };
         });
       } catch {
         if (!alive || sessionRef.current !== session || !session.alive) return;
         if (caseIdRef.current !== caseId) return;
         setView((prev) => {
           const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
-          return { ...base, caseId, record: null, errors: { ...base.errors, read: errorText('read') } };
+          return {
+            ...base,
+            caseId,
+            record: null,
+            caseErrors: withCaseError(base, caseId, 'read', errorText('read')),
+          };
         });
       } finally {
         end();
@@ -388,19 +417,19 @@ export const useCaseRegister = (input: {
         if (!current()) return;
         if (report.failed > 0) {
           setView((prev) => prev !== null && prev.accountKey === session.key
-            ? { ...prev, errors: { ...prev.errors, sync: errorText('sync') } }
+            ? { ...prev, syncError: errorText('sync') }
             : prev);
         } else {
           setView((prev) => {
             const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseIdRef.current);
-            return { ...base, lastSyncedAt: nowRef.current(), errors: { ...base.errors, sync: null } };
+            return { ...base, lastSyncedAt: nowRef.current(), syncError: null };
           });
         }
         setRefreshSeq((value) => value + 1);
       } catch {
         if (current()) {
           setView((prev) => prev !== null && prev.accountKey === session.key
-            ? { ...prev, errors: { ...prev.errors, sync: errorText('sync') } }
+            ? { ...prev, syncError: errorText('sync') }
             : prev);
         }
       } finally {
@@ -475,21 +504,22 @@ export const useCaseRegister = (input: {
           return stamped as unknown as CaseRecord;
         });
       } catch {
-        if (current() && caseIdRef.current === id) {
-          setView((prev) => prev !== null && prev.accountKey === session.key
-            ? { ...prev, caseId: id, errors: { ...prev.errors, save: errorText('save') } }
-            : prev);
+        if (current()) {
+          setView((prev) => {
+            const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseIdRef.current);
+            return { ...base, caseErrors: withCaseError(base, id, 'save', errorText('save')) };
+          });
         }
         return false;
       }
       if (!wrote || stored === null || stored === undefined) return false;
       if (current()) {
-        if (caseIdRef.current === id) {
-          setView((prev) => {
-            const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, id);
-            return { ...base, caseId: id, record: stored as CaseRecord, errors: { ...base.errors, save: null } };
-          });
-        }
+        setView((prev) => {
+          const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseIdRef.current);
+          const caseErrors = withCaseError(base, id, 'save', null);
+          if (caseIdRef.current !== id) return { ...base, caseErrors };
+          return { ...base, caseId: id, record: stored as CaseRecord, caseErrors };
+        });
         startRun(session);
       }
       return true;
@@ -503,9 +533,10 @@ export const useCaseRegister = (input: {
   const sessionMatches = !off && session !== null && session.alive && session.key === accountKey;
   const accountView = !off && view !== null && view.accountKey === accountKey ? view : null;
   const caseView = accountView !== null && accountView.caseId === caseId ? accountView : null;
-  const error = caseView !== null
-    ? (caseView.errors.save ?? caseView.errors.read ?? accountView?.errors.sync ?? null)
-    : (accountView !== null ? accountView.errors.sync : null);
+  const caseErrors = accountView !== null && caseId !== null ? accountView.caseErrors[caseId] ?? null : null;
+  const error = off || accountView === null
+    ? null
+    : (caseErrors?.save ?? caseErrors?.read ?? accountView.openError ?? accountView.syncError ?? null);
   return {
     record: caseView === null ? null : caseView.record,
     papers,
