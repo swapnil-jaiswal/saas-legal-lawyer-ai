@@ -1174,7 +1174,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setReloadToken((token) => token + 1);
   }, []);
 
-  const signOut = useCallback((): void => {
+  const signOutNow = useCallback((): void => {
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
     // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
     clearStoredWords();
@@ -1460,6 +1460,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     });
     return true;
   }, [endHold]);
+
+  // Sign out with an open draft asks the same questions as its Close: unfinished edits first, then dictation waiting
+  // (with its own "Sign out anyway" choice). Forced sign-outs never come here.
+  const signOut = useCallback((): void => {
+    if (drafts.openId === null) {
+      signOutNow();
+      return;
+    }
+    askUnsaved(() => {
+      checkDictationLeave('signOut', signOutNow);
+    }, () => undefined);
+  }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow]);
 
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
