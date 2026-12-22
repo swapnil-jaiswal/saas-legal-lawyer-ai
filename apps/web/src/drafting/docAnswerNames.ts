@@ -181,7 +181,9 @@ const PAPER_WORDS: ReadonlySet<string> = new Set(`aadhaar account accountant add
   revenue revision sabha salary sanction school second secondary secretary senior service settlement show special
   speed staff stamp standing statement station statutory stay store sub subordinate suit superintendent supply survey
   suspension tax teacher technical tender tenancy termination title traffic transfer transport treasury under urban
-  vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi`.trim().split(/\s+/u));
+  vehicle voter welfare witness work works writ written zonal class metropolitan fast track cbi
+  registry nazir mediator mediators bailiff bailiffs receiver receivers sadar saket
+  awarded quashed ratified status quo prima facie`.trim().split(/\s+/u));
 
 // Words that end the name of an institution and are no surname. Nigam, Mill, Temple, Branch, Board and Trust are left
 // out on purpose: "Sunita Nigam" is a person.
@@ -448,6 +450,7 @@ const LOWER_PROSE: ReadonlySet<string> = new Set(`
   continued pending heard sitting dated bears bear mention mentions mentioned state states file filed lie live lives
   residing lives carry carries carried pay pays paid charge charges charged deposit deposits deposited
   name names named naming agree agrees agreed disagree consider considers
+  firm firms appointed appoint ad litem awarded status quo prima facie quashed ratified
 `.trim().split(/\s+/u));
 // A word token of a text with its position, used to read a forum or role phrase and the name it governs.
 interface TextToken { text: string; word: string; start: number; end: number }
@@ -651,10 +654,37 @@ const personNameRuns = (text: string): string[] => {
     if (found.length === 0) return null;
     return allJudicial ? 'judicial' : 'other';
   };
+  // A place name right after a court or forum is the place, not part of the person's name ("Family Court Agra
+  // Zendrik Vexmoor"): the leading place word stays readable and the name after it is hidden.
+  const stripPlaceAfterForum = (run: string): string => {
+    const tokens = run.trim().split(/\s+/u).filter((token) => token !== '');
+    if (tokens.length < 2) return run;
+    let drop = 0;
+    while (drop < tokens.length - 1) {
+      const key = normalWord(tokens[drop] ?? '');
+      if (key === '' || !PUBLIC_PLACES.has(key) || ALSO_NAMES.has(key)) break;
+      drop += 1;
+    }
+    if (drop === 0) return run;
+    const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const found = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, 'gu'))];
+    if (found.length === 0) return run;
+    const forumBefore = (start: number): boolean => {
+      const words = text.slice(0, start).trimEnd().split(/[\s,]+/u).filter((word) => word !== '');
+      const last = normalWord(words[words.length - 1] ?? '');
+      const previous = normalWord(words[words.length - 2] ?? '');
+      const isForum = (key: string): boolean =>
+        LEGAL_WORDS.has(key) || FORUM_HEAD_WORDS.has(key) || ORGANISATION_WORDS.has(key);
+      return isForum(last) || (['of', 'at', 'in'].includes(last) && isForum(previous));
+    };
+    if (!found.every((match) => forumBefore(match.index ?? 0))) return run;
+    return tokens.slice(drop).join(' ');
+  };
   for (const suggested of runs) {
     // A trailing apostrophe or stop belongs to the writing, not to the name: drop it so the mask matches the words.
-    const run = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
-    if (run === '') continue;
+    const trimmed = suggested.replace(/[^\p{L}\p{M}\s]+$/u, '').trim();
+    if (trimmed === '') continue;
+    const run = stripPlaceAfterForum(trimmed);
     // A word found as part of a name after a title stays a name even when it is also a forum or body word
     // ("Sales" after "Judge Kelvar Sales Tribunal", "Board" after "Dr Daniel Board").
     if (titleKeys.has(normalWord(run))) { outcomes.push(run); continue; }
@@ -691,7 +721,12 @@ const personNameRuns = (text: string): string[] => {
       const block = runTokens.slice(first, last + 1).join(' ');
       const knownTokens = first === 0 ? runTokens.slice(last + 1) : runTokens.slice(0, first);
       const knownPhrase = knownTokens.join(' ');
-      const knownClear = knownTokens.length > 0
+      // A phrase is split out only with evidence of a bounded legal phrase: it must hold a real legal, court-paper or
+      // body head word, so a bare subject word like "Marriage" or "Adoptions" beside a surname stays inside the name.
+      const knownKeys = knownTokens.map(normalWord);
+      const boundedPhrase = knownKeys.some((key) => LEGAL_WORDS.has(key) || PAPER_WORDS.has(key)
+        || ORGANISATION_WORDS.has(key) || FORUM_HEAD_WORDS.has(key));
+      const knownClear = knownTokens.length > 0 && boundedPhrase
         && (isLegalOrInstitutionRun(knownPhrase) || isPlaceOrPaperRun(knownPhrase));
       // A leading or trailing block of unknown words is the name, and the known phrase beside it stays clear.
       // An unknown word or block in the middle hides the whole run.
