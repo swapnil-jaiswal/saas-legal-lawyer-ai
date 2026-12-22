@@ -1,7 +1,7 @@
 // Names after a Hindi title: one to four Devanagari words that follow श्री, श्रीमती, सुश्री, कुमारी, डॉ., श्रीमान, स्व.,
 // अधिवक्ता and the like are added to the mask map when the existing passes do not hold them. This pass only adds
 // entries: the existing finder and masking code are left as they are, and the result is the union of both.
-import { compareForm } from '@arzi/core/masking';
+import { compareForm, findUnmasked, mask } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords';
 
@@ -9,6 +9,11 @@ const TITLES: readonly string[] = [
   'श्रीमती', 'श्रीमान्', 'श्रीमान', 'सुश्री', 'कुमारी', 'डॉक्टर', 'डॉ', 'डा', 'प्रोफेसर', 'प्रो', 'स्वर्गीय', 'स्व',
   'अधिवक्ता', 'अधि', 'न्यायमूर्ति', 'न्यायाधीश', 'जज', 'श्री',
 ];
+
+// Titles of a post: the name after one of them is taken only when it holds two or more name words or the next word
+// is ने, को, के, की or का.
+const OFFICE_TITLES: ReadonlySet<string> = new Set(['न्यायाधीश', 'जज', 'न्यायमूर्ति', 'अधिवक्ता', 'प्रो']);
+const AFTER_OFFICE = /^[ \t\u00A0]*(?:ने|को|के|की|का)(?![\u0900-\u0963\u0971-\u097F])/u;
 
 // Words that end a name run after a title: the function words of a Hindi sentence, the honorifics and the court words.
 const STOP_WORDS: ReadonlySet<string> = new Set([
@@ -21,6 +26,7 @@ const STOP_WORDS: ReadonlySet<string> = new Set([
   'वह', 'ये', 'वे', 'इस', 'उस', 'इसके', 'उसके', 'एक', 'दो', 'तीन', 'नहीं', 'हो', 'होकर', 'कर', 'करते', 'करती', 'हुए',
   'हुआ', 'हुई', 'गया', 'गई', 'गए', 'दिया', 'दी', 'लिया', 'ली', 'रहा', 'रही', 'रहे', 'वाले', 'वाली', 'वाला', 'बताया',
   'कहा', 'आदेश', 'आवेदन', 'याचिका', 'प्रार्थना', 'निवेदन', 'सूचना', 'अनुसार', 'क्रम', 'संख्या', 'दिनांक', 'जिला',
+  'महोदय', 'महोदया', 'साहिबान', 'साहिबा', 'गण', 'संघ', 'परिषद', 'मंडल', 'पीठ', 'नियुक्त', 'लघुवाद', 'बोनो',
 ].map(compareForm));
 
 const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm));
@@ -58,6 +64,7 @@ const titleRuns = (text: string): TitleRun[] => {
   const seen = new Set<string>();
   for (const match of text.matchAll(TITLE_BEFORE_NAME)) {
     const start = match.index ?? 0;
+    const title = match[1] ?? '';
     let at = start + match[0].length;
     const words: string[] = [];
     while (words.length < LONGEST_RUN) {
@@ -73,6 +80,8 @@ const titleRuns = (text: string): TitleRun[] => {
       at += space[0].length;
     }
     if (words.length === 0) continue;
+    // After a title of a post one word is a name only when ने, को, के, की or का follows it.
+    if (OFFICE_TITLES.has(title) && words.length < 2 && !AFTER_OFFICE.test(text.slice(at))) continue;
     const name = words.join(' ');
     const key = compareForm(name);
     if (key === '' || seen.has(key)) continue;
@@ -94,6 +103,7 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
   const baseWords = map.entries.map((entry) => new Set(devanagariWords(entry.original))).filter((set) => set.size > 0);
   const accepted: Set<string>[] = [];
   const add: string[] = [];
+  const added: { chosen: string; bare: string }[] = [];
   const shares = (set: Set<string>, candidate: Set<string>): boolean => [...set].some((word) => candidate.has(word));
   const inside = (set: Set<string>, candidate: Set<string>): boolean => [...set].every((word) => candidate.has(word));
   for (const text of texts) {
@@ -124,6 +134,7 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
       held.add(compareForm(chosen));
       accepted.push(candidate);
       add.push(chosen);
+      added.push({ chosen, bare: run.name });
     }
   }
   if (add.length === 0) return map;
@@ -136,5 +147,25 @@ export const withHindiTitleHidden = (map: MaskMap, texts: readonly string[]): Ma
     next += 1;
     return { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
   });
-  return { ...map, entries: [...map.entries, ...extra] };
+  const withExtra: MaskMap = { ...map, entries: [...map.entries, ...extra] };
+  // A titled entry whose bare name stands in the texts is taken together with the bare name, so every place of the
+  // name is hidden and the guard reads none of it.
+  if (added.some((item) => compareForm(item.chosen) !== compareForm(item.bare))) {
+    const refuses = (candidate: MaskMap): boolean =>
+      texts.some((text) => text !== '' && findUnmasked(mask(text, candidate), candidate).length > 0);
+    if (refuses(withExtra) && !refuses(map)) {
+      const known = new Set(withExtra.entries.map((entry) => compareForm(entry.original.trim())));
+      let bareNext = next;
+      const bareEntries: MaskEntry[] = [];
+      for (const item of added) {
+        const key = compareForm(item.bare);
+        if (key === '' || known.has(key)) continue;
+        known.add(key);
+        bareNext += 1;
+        bareEntries.push({ original: item.bare, token: `[[PARTY_${String(bareNext)}]]` });
+      }
+      if (bareEntries.length > 0) return { ...withExtra, entries: [...withExtra.entries, ...bareEntries] };
+    }
+  }
+  return withExtra;
 };

@@ -686,7 +686,7 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
  * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
  * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
  * names and phone-like numbers, plus the suit number. The same map is used to unmask the reply, so a saved draft
- * restores exactly. This is the map before the Devanagari names after Hindi titles are added.
+ * restores exactly.
  */
 export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
@@ -694,13 +694,10 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
-/** The map of the request with the Devanagari names after Hindi titles added beside the entries the passes above hold. */
+/** The request map with the Devanagari names after Hindi titles added beside the entries of withRequestHiddenBase. */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  request: unknown): MaskMap => {
-  const texts = requestFreeTexts(request);
-  const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
-  return withHindiTitleHidden(base, texts);
-};
+  request: unknown): MaskMap =>
+  withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), requestFreeTexts(request));
 
 /**
  * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known

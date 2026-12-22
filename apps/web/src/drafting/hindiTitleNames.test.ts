@@ -170,6 +170,39 @@ describe('Devanagari names after Hindi titles are added to the hidden entries', 
     expect(unmaskDeep(maskDeep(request, next), next)).toEqual(request);
   });
 
+  it('stops the run before address and body words and takes none of them alone', () => {
+    const stopWords = ['महोदय', 'महोदया', 'साहिबान', 'साहिबा', 'गण', 'संघ', 'परिषद', 'मंडल', 'पीठ', 'नियुक्त',
+      'लघुवाद', 'बोनो'];
+    for (const word of stopWords) {
+      expect(hindiTitleNames(`श्री ${word} ने कहा।`), word).toEqual([]);
+      expect(hindiTitleNames(`श्री ज़ोरवन ${word} मिरेल ने कहा।`), word).toEqual(['ज़ोरवन']);
+    }
+  });
+
+  it('takes a run after a title of a post with two or more name words or a following ने, को, के, की or का', () => {
+    for (const title of ['न्यायाधीश', 'जज', 'न्यायमूर्ति', 'अधिवक्ता', 'प्रो']) {
+      expect(hindiTitleNames(`${title} ज़ोरवन ने कहा।`), title).toEqual(['ज़ोरवन']);
+      expect(hindiTitleNames(`${title} ज़ोरवन।`), title).toEqual([]);
+      expect(hindiTitleNames(`${title} ज़ोरवन क्विलफ़ेदर।`), title).toEqual(['ज़ोरवन क्विलफ़ेदर']);
+    }
+    expect(hindiTitleNames('प्रो. ज़ोरवन ने कहा।')).toEqual(['ज़ोरवन']);
+    expect(hindiTitleNames('प्रो. ज़ोरवन।')).toEqual([]);
+  });
+
+  it('sends the name beside a title with both places hidden and restores the request', () => {
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'ज़ोरवन क्विलफ़ेदर', aliases: [], description: '' }];
+    const text = 'मोहन देवी श्री मोहन देवी';
+    const request = { task: 'extract', matterId: 'm-1', requestId: 'r-1', maskedText: text };
+    const base = buildMaskMapFromParties(parties);
+    const map = withRequestHidden(base, null, emptyMatter(), request);
+    const masked = (maskDeep(request, map) as { maskedText: string }).maskedText;
+    expect(masked).toMatch(/^\[\[PARTY_\d+\]\] \[\[PARTY_\d+\]\]$/u);
+    expect(masked).not.toContain('मोहन');
+    expect(masked).not.toContain('देवी');
+    expect(buildOutgoing('model', request as never, map).ok).toBe(true);
+    expect(unmaskDeep(maskDeep(request, map), map)).toEqual(request);
+  });
+
   it('hides the rest of a name whose start an earlier entry already hides', () => {
     const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
     const text = 'श्री ज़ोरवन क्विलफ़ेदर।';
