@@ -232,13 +232,15 @@ const badWordsIn = (text: string): string[] => Array.from(text.matchAll(BAD_WORD
 
 /** The text of every banner element that is on screen now. */
 const bannerTexts = (page: Page): Promise<string[]> =>
-  page.evaluate(`Array.from(document.querySelectorAll('.allowance-banner, .app-banner')).filter(el => el.getClientRects().length > 0).map(el => (el.innerText || '').trim())`) as Promise<string[]>;
+  bounded('reading the banner text',
+    page.evaluate(`Array.from(document.querySelectorAll('.allowance-banner, .app-banner')).filter(el => el.getClientRects().length > 0).map(el => (el.innerText || '').trim())`) as Promise<string[]>);
 
 /** Every button or note box inside the allowance banner that is on screen and disabled right now. */
 const disabledBannerControls = (page: Page): Promise<string[]> =>
-  page.evaluate(
-    `Array.from(document.querySelectorAll('.allowance-banner button, .allowance-banner textarea')).filter(el => el.getClientRects().length > 0 && el.disabled).map(el => (el.innerText || el.getAttribute('aria-label') || el.tagName).trim())`,
-  ) as Promise<string[]>;
+  bounded('reading the disabled banner controls',
+    page.evaluate(
+      `Array.from(document.querySelectorAll('.allowance-banner button, .allowance-banner textarea')).filter(el => el.getClientRects().length > 0 && el.disabled).map(el => (el.innerText || el.getAttribute('aria-label') || el.tagName).trim())`,
+    ) as Promise<string[]>);
 
 interface ScreenExpect {
   /** The catalogue key of the one allowance banner on the page now, or null for no banner at all. */
@@ -256,7 +258,7 @@ interface ScreenExpect {
  */
 const screenProblems = async (page: Page, lang: UiLang, want: ScreenExpect): Promise<string[]> => {
   const problems: string[] = [];
-  const text = await page.locator('body').innerText();
+  const text = await page.locator('body').innerText({ timeout: ACTION_MS });
   const bad = badWordsIn(text);
   if (bad.length > 0) problems.push(`bad words on screen: ${bad.join(', ')}`);
 
@@ -275,7 +277,7 @@ const screenProblems = async (page: Page, lang: UiLang, want: ScreenExpect): Pro
   if (want.banner === null && shown !== 0) problems.push(`an allowance banner is on screen though none is due (${shown})`);
   if (want.banner !== null) {
     if (shown !== 1) problems.push(`the allowance banner is on screen ${shown} times, expected once`);
-    else if (normal(await region.innerText()) === '') problems.push('the allowance banner is blank');
+    else if (normal(await region.innerText({ timeout: ACTION_MS })) === '') problems.push('the allowance banner is blank');
   }
   const blanks = (await bannerTexts(page)).filter((s) => s === '');
   if (blanks.length > 0) problems.push(`blank banner on screen (${blanks.length})`);
@@ -294,49 +296,83 @@ const screenProblems = async (page: Page, lang: UiLang, want: ScreenExpect): Pro
 
 // ---- steps taken from the real screens ------------------------------------------------------------------------
 
+// Playwright's test runner leaves actions without a bound: a click or fill whose element never appears waits until
+// the test's own limit (240 s here) and the report says nothing about the step. Every action and page read below is
+// bounded instead, so a missing element fails in seconds with the step and the language in the message.
+const ACTION_MS = 10_000;
+const STEP_MS = 15_000;
+
+/** A page read with a bound: a busy or frozen page fails the step instead of waiting for the test's limit. */
+const bounded = <T>(what: string, work: Promise<T>, ms = STEP_MS): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { reject(new Error(`${what}: the page did not answer within ${ms} ms`)); }, ms);
+  });
+  return Promise.race([work, limit]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
+};
+
 const signInLocalized = async (page: Page, lang: UiLang): Promise<void> => {
   if (lang === 'hi') await page.addInitScript("try { localStorage.setItem('arzi.uiLang', 'hi'); } catch {}");
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByRole('navigation', { name: t(lang, 'workspace.nav.main') })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click({ timeout: ACTION_MS });
+  await expect(page.getByRole('navigation', { name: t(lang, 'workspace.nav.main') }), `main navigation after sign-in (${lang})`)
+    .toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first(), `first heading after sign-in (${lang})`)
+    .toBeVisible();
 };
 
-/** Reloads the page and signs in again: the session lives in memory only, the approval and the drafts stay. */
-const reloadAndSignIn = async (page: Page, lang: UiLang): Promise<void> => {
+/**
+ * Reloads the page and signs in again: the session lives in memory only, the approval and the drafts stay.
+ * The address names the open draft (#/draft/<id>/<tab>): once the list is in, the app reopens that draft. Wait for
+ * that restore to finish before returning, so no step races it: a row the restored draft has hidden cannot be clicked
+ * and, with no action timeout, used to wait for the test's 240 s limit (the Hindi run hung there).
+ */
+const reloadAndSignIn = async (page: Page, lang: UiLang, title: string): Promise<void> => {
   await page.reload();
-  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByRole('navigation', { name: t(lang, 'workspace.nav.main') })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click({ timeout: ACTION_MS });
+  await expect(page.getByRole('navigation', { name: t(lang, 'workspace.nav.main') }), `main navigation after reload (${lang})`)
+    .toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first(), `first heading after reload (${lang})`)
+    .toBeVisible();
+  if (/#\/draft\//.test(page.url())) {
+    await expect(
+      page.getByRole('heading', { level: 1, name: title, exact: true }),
+      `the draft named in the address opens after the reload (${lang})`,
+    ).toBeVisible({ timeout: STEP_MS });
+  }
 };
 
 const openNav = async (page: Page, lang: UiLang, key: string): Promise<void> => {
   const menu = page.getByRole('button', { name: t(lang, 'frame.layout.menu') });
-  if (await menu.isVisible()) await menu.click();
+  if (await menu.isVisible()) await menu.click({ timeout: ACTION_MS });
   await page.getByRole('navigation', { name: t(lang, 'workspace.nav.main') })
-    .getByRole('button', { name: t(lang, key), exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: t(lang, key), exact: true })).toBeVisible();
+    .getByRole('button', { name: t(lang, key), exact: true }).click({ timeout: ACTION_MS });
+  await expect(page.getByRole('heading', { level: 1, name: t(lang, key), exact: true }), `the ${key} heading (${lang})`)
+    .toBeVisible();
 };
 
 const openNewDraftLocalized = async (page: Page, lang: UiLang, title: string): Promise<void> => {
   await openNav(page, lang, 'nav.drafts');
-  await page.getByRole('textbox', { name: t(lang, 'polish_due_drafts.form.case_title') }).fill(title);
-  await page.getByRole('button', { name: t(lang, 'stagesix_home.form.create') }).click();
-  await expect(page.getByRole('tab', { name: t(lang, 'workspace.tab.entry'), exact: true }))
-    .toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('textbox', { name: t(lang, 'polish_due_drafts.form.case_title') })
+    .fill(title, { timeout: ACTION_MS });
+  await page.getByRole('button', { name: t(lang, 'stagesix_home.form.create') }).click({ timeout: ACTION_MS });
+  await expect(page.getByRole('tab', { name: t(lang, 'workspace.tab.entry'), exact: true }),
+    `the new draft shows the entry tab (${lang})`).toHaveAttribute('aria-selected', 'true');
   const overview = t(lang, 'stagesix_brief.step.overview');
-  await expect(page.getByRole('heading', { name: new RegExp(`^\\s*${escapeRe(overview)}`) }).first())
-    .toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: new RegExp(`^\\s*${escapeRe(overview)}`) }).first(),
+    `the overview heading of the new draft (${lang})`).toBeVisible({ timeout: 10_000 });
 };
 
 const reopenDraftLocalized = async (page: Page, lang: UiLang, title: string): Promise<void> => {
   await openNav(page, lang, 'nav.drafts');
-  await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('tab', { name: t(lang, 'workspace.tab.entry'), exact: true }))
-    .toHaveAttribute('aria-selected', 'true');
+  const row = page.getByRole('button', { name: title });
+  await expect(row, `the drafts list shows "${title}" (${lang})`).toBeVisible({ timeout: STEP_MS });
+  await row.click({ timeout: ACTION_MS });
+  await expect(page.getByRole('tab', { name: t(lang, 'workspace.tab.entry'), exact: true }),
+    `the reopened draft shows the entry tab (${lang})`).toHaveAttribute('aria-selected', 'true');
   const overview = t(lang, 'stagesix_brief.step.overview');
-  await expect(page.getByRole('heading', { name: new RegExp(`^\\s*${escapeRe(overview)}`) }).first())
-    .toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: new RegExp(`^\\s*${escapeRe(overview)}`) }).first(),
+    `the overview heading of the reopened draft (${lang})`).toBeVisible({ timeout: 10_000 });
 };
 
 const openOrderStep = async (page: Page, lang: UiLang): Promise<void> => {
@@ -344,19 +380,21 @@ const openOrderStep = async (page: Page, lang: UiLang): Promise<void> => {
   const prefix = new RegExp(`^\\s*${escapeRe(name)}`);
   const rail = page.getByRole('navigation', { name: t(lang, 'stagesix_brief.rail_label') });
   const fold = page.getByRole('button', { name: prefix }).and(page.locator('button[aria-expanded]')).first();
-  await expect(rail.or(fold).first()).toBeVisible({ timeout: 5000 });
+  await expect(rail.or(fold).first(), `the brief rail or the order fold (${lang})`).toBeVisible({ timeout: 5000 });
   if (await rail.isVisible()) {
-    await rail.getByRole('button', { name: prefix }).click();
+    await rail.getByRole('button', { name: prefix }).click({ timeout: ACTION_MS });
   } else if ((await fold.getAttribute('aria-expanded')) !== 'true') {
-    await fold.click();
+    await fold.click({ timeout: ACTION_MS });
   }
-  await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
-  await expect(page.getByLabel(t(lang, 'facts.bare_facts'))).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: prefix }).first(), `the order step heading (${lang})`).toBeVisible();
+  await expect(page.getByLabel(t(lang, 'facts.bare_facts')), `the bare facts box (${lang})`)
+    .toBeVisible({ timeout: 10_000 });
 };
 
 /** True when the drafts database of the account already stores a record whose text carries this words. */
-const storedHas = (page: Page, text: string): Promise<boolean> => page.evaluate(
-  `new Promise((resolve) => {
+const storedHas = (page: Page, text: string): Promise<boolean> => bounded('reading the draft store',
+  page.evaluate(
+    `new Promise((resolve) => {
     const req = indexedDB.open(${JSON.stringify(`arzi-${ACCOUNT_SUB}`)});
     req.onerror = () => resolve(false);
     req.onsuccess = () => {
@@ -370,7 +408,7 @@ const storedHas = (page: Page, text: string): Promise<boolean> => page.evaluate(
       }
     };
   })`,
-) as Promise<boolean>;
+  ) as Promise<boolean>);
 
 /** Waits for the real stored state of the draft: its record in the browser database holds the typed words. */
 const expectStored = async (page: Page, text: string): Promise<void> => {
@@ -468,21 +506,21 @@ for (const lang of ['en', 'hi'] as const) {
     await openNewDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
     const field = page.getByLabel(t(lang, 'facts.bare_facts'));
-    await field.fill(TEXT_A);
+    await field.fill(TEXT_A, { timeout: ACTION_MS });
     await expectStored(page, TEXT_A);
     await expectScreenClean(page, lang, { banner: BANNER_OPEN }, `draft open, good answer (${lang})`);
 
     // A slow answer (10 s): while the request is in flight the page shows no allowance banner and asks nothing;
     // the draft is reopened and typed into during the wait; the answer then shows the right banner.
     world.setMe({ status: 200, json: meBody(RULE_ON), delayMs: 10_000 });
-    await reloadAndSignIn(page, lang);
+    await reloadAndSignIn(page, lang, title);
     await expect.poll(() => world.meInFlight(), { timeout: 5000 }).toBeGreaterThan(0);
     const waitingDisabled = await disabledBannerControls(page);
     await expectScreenClean(page, lang, { banner: null, waiting: true }, `slow /v1/me in flight (${lang})`);
     await reopenDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
     await expect(page.getByLabel(t(lang, 'facts.bare_facts'))).toHaveValue(TEXT_A);
-    await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_B);
+    await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_B, { timeout: ACTION_MS });
     await expectStored(page, TEXT_B);
     // The slow answer lands: the real state is the banner of the stopped document and the end of the request.
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible({ timeout: 20_000 });
@@ -498,7 +536,7 @@ for (const lang of ['en', 'hi'] as const) {
     let current = TEXT_B;
     for (const [i, c] of cases.entries()) {
       world.setMe(c.reply);
-      await reloadAndSignIn(page, lang);
+      await reloadAndSignIn(page, lang, title);
       await expect(page.getByText(t(lang, 'workspace.app.usage_unavailable')).first()).toBeVisible({ timeout: 10_000 });
       await expectScreenClean(page, lang, { banner: null }, `/v1/me ${c.name}: drafts list`);
       expect(await storedHas(page, current), `/v1/me ${c.name}: draft still stored`).toBe(true);
@@ -506,7 +544,7 @@ for (const lang of ['en', 'hi'] as const) {
       await openOrderStep(page, lang);
       await expect(page.getByLabel(t(lang, 'facts.bare_facts'))).toHaveValue(current);
       const typed = `Invented failure answer ${i + 1} kept the draft.`;
-      await page.getByLabel(t(lang, 'facts.bare_facts')).fill(typed);
+      await page.getByLabel(t(lang, 'facts.bare_facts')).fill(typed, { timeout: ACTION_MS });
       await expectStored(page, typed);
       await expectScreenClean(page, lang, { banner: null }, `/v1/me ${c.name}: draft open`);
       await expect(page.getByLabel(t(lang, 'facts.bare_facts'))).toHaveValue(typed);
@@ -516,7 +554,7 @@ for (const lang of ['en', 'hi'] as const) {
     // Once the right way: Try again on the failure banner with a good answer shows the banner, and the draft opens
     // again with the words typed during the bad answers.
     world.setMe({ status: 200, json: meBody(RULE_ON) });
-    await page.getByRole('button', { name: t(lang, 'workspace.try_again'), exact: true }).click();
+    await page.getByRole('button', { name: t(lang, 'workspace.try_again'), exact: true }).click({ timeout: ACTION_MS });
     await expect(page.getByText(t(lang, 'workspace.app.usage_unavailable')).first()).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible({ timeout: 10_000 });
     await expectScreenClean(page, lang, { banner: BANNER_CLOSED }, `after Try again (${lang})`);
@@ -526,7 +564,7 @@ for (const lang of ['en', 'hi'] as const) {
     await expectScreenClean(page, lang, { banner: BANNER_OPEN }, `draft open after Try again (${lang})`);
 
     // And after a reload with the right answer the typed draft is still on screen.
-    await reloadAndSignIn(page, lang);
+    await reloadAndSignIn(page, lang, title);
     await openNav(page, lang, 'nav.drafts');
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible();
     await expectScreenClean(page, lang, { banner: BANNER_CLOSED }, `after the final reload (${lang})`);
@@ -543,7 +581,7 @@ for (const lang of ['en', 'hi'] as const) {
     const title = `Invented damaged allowance ${lang}`;
     await openNewDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
-    await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_A);
+    await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_A, { timeout: ACTION_MS });
     await expectStored(page, TEXT_A);
 
     const withKey = (field: 'period' | 'leftMicroUsd' | 'stops' | 'pct', value: unknown, remove = false): Allowance => {
@@ -598,7 +636,7 @@ for (const lang of ['en', 'hi'] as const) {
     for (const v of variants) {
       // The remaining count of 1 is a visible line on the drafts list: a real state that the /v1/me answer arrived.
       world.setMe({ status: 200, json: meBody(v.allowance, 1) });
-      await reloadAndSignIn(page, lang);
+      await reloadAndSignIn(page, lang, title);
       // The history hash may bring the open draft back: go to the drafts list for the closed banner wording.
       await openNav(page, lang, 'nav.drafts');
       await expect(page.getByText(t(lang, 'polish_shell.drafts_left_one')).first()).toBeVisible({ timeout: 10_000 });
@@ -608,7 +646,7 @@ for (const lang of ['en', 'hi'] as const) {
 
     // Once the right way: the rule on banner shows again and the typed draft is on screen after the reload.
     world.setMe({ status: 200, json: meBody(RULE_ON) });
-    await reloadAndSignIn(page, lang);
+    await reloadAndSignIn(page, lang, title);
     await openNav(page, lang, 'nav.drafts');
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible();
     await expectScreenClean(page, lang, { banner: BANNER_CLOSED }, `good answer returns (${lang})`);
@@ -626,7 +664,7 @@ for (const lang of ['en', 'hi'] as const) {
     const title = `Invented slow request ${lang}`;
     await openNewDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
-    await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_A);
+    await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_A, { timeout: ACTION_MS });
     await expectStored(page, TEXT_A);
     await expectScreenClean(page, lang, { banner: BANNER_OPEN }, `draft open with the stop banner (${lang})`);
 
@@ -639,18 +677,18 @@ for (const lang of ['en', 'hi'] as const) {
     ];
 
     const sendBox = async (note: string): Promise<void> => {
-      await page.getByRole('button', { name: t(lang, 'allowance.request_more'), exact: true }).click();
+      await page.getByRole('button', { name: t(lang, 'allowance.request_more'), exact: true }).click({ timeout: ACTION_MS });
       const box = page.getByRole('textbox', { name: t(lang, 'allowance.note_label'), exact: true });
       await expect(box).toBeVisible();
-      await box.fill(note);
-      await page.getByRole('button', { name: t(lang, 'allowance.send_request'), exact: true }).click();
+      await box.fill(note, { timeout: ACTION_MS });
+      await page.getByRole('button', { name: t(lang, 'allowance.send_request'), exact: true }).click({ timeout: ACTION_MS });
     };
 
     for (const [i, c] of moreFailures.entries()) {
       const durableBefore = i === 0 ? TEXT_A : i === 1 ? TEXT_DURING
         : `Invented request answer ${i} kept the draft.`;
       world.setMore(c.reply);
-      await reloadAndSignIn(page, lang);
+      await reloadAndSignIn(page, lang, title);
       await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible();
       await reopenDraftLocalized(page, lang, title);
       await openOrderStep(page, lang);
@@ -681,7 +719,7 @@ for (const lang of ['en', 'hi'] as const) {
         // The page still names no wrong allowance state while the request waits.
         const during = await screenProblems(page, lang, { banner: BANNER_OPEN, requestMore: false, waiting: true });
         expect(during, `waiting more-request (${lang})`).toEqual([]);
-        await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_DURING);
+        await page.getByLabel(t(lang, 'facts.bare_facts')).fill(TEXT_DURING, { timeout: ACTION_MS });
         await expectStored(page, TEXT_DURING);
         await expect(page.getByText(t(lang, 'allowance.sent'))).toBeVisible({ timeout: 20_000 });
         await expect.poll(() => world.moreInFlight(), { timeout: 5000 }).toBe(0);
@@ -693,7 +731,7 @@ for (const lang of ['en', 'hi'] as const) {
       } else {
         await expect(page.getByRole('alert')).toHaveText(t(lang, 'allowance.failed'), { timeout: 10_000 });
         const typedDuring = `Invented request answer ${i + 1} kept the draft.`;
-        await page.getByLabel(t(lang, 'facts.bare_facts')).fill(typedDuring);
+        await page.getByLabel(t(lang, 'facts.bare_facts')).fill(typedDuring, { timeout: ACTION_MS });
         await expectStored(page, typedDuring);
         await expectScreenClean(page, lang, { banner: BANNER_OPEN, requestMore: false }, `more-request ${c.name} failed (${lang})`);
         // The failed answer keeps the typed note and the box usable for another try.
@@ -706,7 +744,7 @@ for (const lang of ['en', 'hi'] as const) {
 
     // Once the right way: the same box sends the note and shows the sent words, with the draft still there.
     world.setMore(MORE_OK);
-    await reloadAndSignIn(page, lang);
+    await reloadAndSignIn(page, lang, title);
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible();
     await reopenDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
@@ -719,7 +757,7 @@ for (const lang of ['en', 'hi'] as const) {
     expect(world.morePosts[world.morePosts.length - 1]?.status).toBe(200);
 
     // And a final reload keeps the typed draft on screen.
-    await reloadAndSignIn(page, lang);
+    await reloadAndSignIn(page, lang, title);
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible();
     await reopenDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
@@ -740,7 +778,7 @@ test('more-requests: a 200 reply with an empty or unreadable body is not shown a
   const title = 'Invented damaged request reply';
   await openNewDraftLocalized(page, 'en', title);
   await openOrderStep(page, 'en');
-  await page.getByLabel(t('en', 'facts.bare_facts')).fill(TEXT_A);
+  await page.getByLabel(t('en', 'facts.bare_facts')).fill(TEXT_A, { timeout: ACTION_MS });
   await expectStored(page, TEXT_A);
 
   const damaged: { name: string; reply: Reply }[] = [
@@ -754,7 +792,7 @@ test('more-requests: a 200 reply with an empty or unreadable body is not shown a
     if (lang === 'hi') {
       await page.addInitScript("try { localStorage.setItem('arzi.uiLang', 'hi'); } catch {}");
       world.setMe({ status: 200, json: meBody(RULE_ON) });
-      await reloadAndSignIn(page, lang);
+      await reloadAndSignIn(page, lang, title);
       await reopenDraftLocalized(page, lang, title);
       await openOrderStep(page, lang);
     }
@@ -762,17 +800,17 @@ test('more-requests: a 200 reply with an empty or unreadable body is not shown a
       const note = `Invented note for the damaged reply ${i + 1}.`;
       if (i > 0) {
         world.setMe({ status: 200, json: meBody(RULE_ON) });
-        await reloadAndSignIn(page, lang);
+        await reloadAndSignIn(page, lang, title);
         await reopenDraftLocalized(page, lang, title);
         await openOrderStep(page, lang);
       }
       await expect(page.getByLabel(t(lang, 'facts.bare_facts'))).toHaveValue(durable);
       world.setMore(c.reply);
       const before = world.morePosts.length;
-      await page.getByRole('button', { name: t(lang, 'allowance.request_more'), exact: true }).click();
+      await page.getByRole('button', { name: t(lang, 'allowance.request_more'), exact: true }).click({ timeout: ACTION_MS });
       const box = page.getByRole('textbox', { name: t(lang, 'allowance.note_label'), exact: true });
-      await box.fill(note);
-      await page.getByRole('button', { name: t(lang, 'allowance.send_request'), exact: true }).click();
+      await box.fill(note, { timeout: ACTION_MS });
+      await page.getByRole('button', { name: t(lang, 'allowance.send_request'), exact: true }).click({ timeout: ACTION_MS });
       await expect.poll(() => world.morePosts.length, { timeout: 10_000 }).toBe(before + 1);
       await expect.poll(() => world.moreInFlight(), { timeout: 5000 }).toBe(0);
       // Wait for a real settled state of the banner: the failure words or the sent words.
@@ -794,7 +832,7 @@ test('more-requests: a 200 reply with an empty or unreadable body is not shown a
       expect.soft(await screenProblems(page, lang, { banner: BANNER_OPEN, requestMore: false }),
         `${lang} ${c.name}: the screen stays clean`).toEqual([]);
       const typed = `Invented damaged reply for ${lang} ${i + 1} kept the draft.`;
-      await page.getByLabel(t(lang, 'facts.bare_facts')).fill(typed);
+      await page.getByLabel(t(lang, 'facts.bare_facts')).fill(typed, { timeout: ACTION_MS });
       await expectStored(page, typed);
       durable = typed;
     }
