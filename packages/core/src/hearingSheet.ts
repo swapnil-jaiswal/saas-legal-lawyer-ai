@@ -5,7 +5,7 @@ import { openEntries, readDiary } from './caseDiary'
 import { realParties } from './hiddenWords'
 import { readWrittenDate } from './notesBeforeDownload'
 import type { CaseDetails, Annexure, ChronologyEntry, MatterBodyV1, Party, PartyRole } from './matter'
-import { printedChronology } from './printedTexts'
+import { asciiDigits, printedChronology } from './printedTexts'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingDate, HearingGap, HearingSheet, HearingSheetInput } from './hearingSheetTypes'
 import type { IsoDate } from './types'
@@ -39,7 +39,7 @@ const shownDate = (date: IsoDate | null): string => (date === null ? '' : `${dat
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
 // The day of a row: its date, or the day its written words name in full ("12.03.2030"). The words are never changed.
-const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(row.date) ?? isoDate(readWrittenDate(textOf(row.dateText)))
+const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(row.date) ?? isoDate(readWrittenDate(asciiDigits(textOf(row.dateText))))
 
 // Dated rows first, oldest to newest; a row without a date last. Equal dates keep the order they are held in.
 const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {

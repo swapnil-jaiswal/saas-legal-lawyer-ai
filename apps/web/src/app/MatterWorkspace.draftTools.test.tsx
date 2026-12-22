@@ -105,6 +105,7 @@ describe('the small tools of an open draft', () => {
     expect(questions).toHaveTextContent('On which date was the shop sealed?');
     fireEvent.click(within(questions).getByRole('button', { name: /close/i }));
     expect(screen.queryByTestId('draft-tool')).toBeNull();
+    expect(screen.getByRole('button', { name: 'More' })).toHaveFocus();
     // Reading a draft here changes and sends nothing.
     expect(JSON.stringify(rows.get('d1')?.body)).toBe(before);
     expect(fetchImpl).not.toHaveBeenCalled();

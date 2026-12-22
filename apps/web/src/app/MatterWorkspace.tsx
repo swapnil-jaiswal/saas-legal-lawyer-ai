@@ -2949,7 +2949,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <DraftToolPanel key={draftTool} t={t} tool={draftTool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
-          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onClose={() => { setDraftTool(null); }} />
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onClose={() => {
+            setDraftTool(null);
+            // The keyboard goes back to the menu button that led here.
+            headerRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
+          }} />
       )}
 
       {/* A-33: the quiet way back to the checks, at the top of the stage a repair link from Check opened. */}

@@ -8,7 +8,7 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
 const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const LABEL = /^\s*[^:]{1,30}:\s*$/
-const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+)?\s*$/iu
+const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
 const NUMBER = /[0-9\u0966-\u096F]+/g
@@ -18,7 +18,8 @@ const AFTER_JUDGMENT = /^\s+of\s+(?!(?:this|(?:the\s+)?(?:present|instant))\b)(?
 const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन)\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
 // The paragraph of a cited judgment stands right behind its citation: ", para 44" or " at paras 12 and 13".
-const RIGHT_BEHIND = /^(?!.*(?:\bsee\b|देखें))[^.;]{0,20}$/iu
+// "and para 9 above" is joined on, so it is this paper's own paragraph.
+const RIGHT_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
 const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount']
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
@@ -143,7 +144,7 @@ const blanksIn = (line: string): FinalWordFinding[] => {
   if (labelled) return []
   return hits
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
-    .filter((hit) => !(hit[0].startsWith('.') && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
+    .filter((hit) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .map((hit) => ({ kind: 'blank', words: hit[0], line }))
 }
 
