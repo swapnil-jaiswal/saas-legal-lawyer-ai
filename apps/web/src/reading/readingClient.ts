@@ -13,7 +13,8 @@ import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/cor
 import { parseLimitReached } from '@arzi/core/limits'
 import type { LimitStop, ReadingStopped } from '@arzi/core/limits'
 import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
-import { MAX_FOCUS_CHARS, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { utf8Bytes } from '@arzi/core/reserve'
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
 import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
 import type { ReadingTransport, RunReadingArgs, RunReadingOutcome } from '../contractReading'
@@ -216,18 +217,21 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     referencePages = refMasked.pages.filter(sendable)
     if (referencePages.length === 0) return refused('nothing_readable', REFUSED.nothing_readable)
     const chars = referencePages.reduce((total, page) => total + page.text.length, 0)
-    if (chars > READING_REFERENCE_MAX_CHARS) {
+    const bytes = referencePages.reduce((total, page) => total + utf8Bytes(page.text), 0)
+    if (chars > READING_REFERENCE_MAX_CHARS || bytes > READING_PART_MAX_BYTES) {
       return { ok: false, stage: 'too_long', code: 'reference_too_long' }
     }
   }
   const refOriginal: ReadDocument | null = refDoc
   const hasReference = refOriginal !== null
-  // The reference rides with every review part, so the paper's parts leave room for its characters inside the cap.
+  // The reference rides with every review part, so the paper's parts leave room for its characters and bytes inside
+  // both caps.
   const referenceChars = referencePages.reduce((total, page) => total + page.text.length, 0)
+  const referenceBytes = referencePages.reduce((total, page) => total + utf8Bytes(page.text), 0)
 
-  // 2. Plan the parts. A document that cannot be sent whole or in parts is refused with the reason, before any
-  //    approval is asked for and before anything is sent.
-  const plan = planParts(pages, READING_PART_MAX_CHARS - referenceChars)
+  // 2. Plan the parts by characters and by UTF-8 bytes. A document that cannot be sent whole or in parts is refused
+  //    with the reason, before any approval is asked for and before anything is sent.
+  const plan = planParts(pages, READING_PART_MAX_CHARS - referenceChars, READING_PART_MAX_BYTES - referenceBytes)
   if (!plan.ok) return { ok: false, stage: 'too_long', code: plan.reason }
 
   const parts = plan.parts
