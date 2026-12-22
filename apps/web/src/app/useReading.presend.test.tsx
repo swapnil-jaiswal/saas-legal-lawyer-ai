@@ -93,7 +93,7 @@ describe('M1: a throw before the first post is a plain failure, not cannot-tell'
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     expect(relay.posts).toHaveLength(1)
-    act(() => h.result.current.reading.onAsk('What did the court order?'))
+    act(() => h.result.current.reading.onAsk('What did the court order?', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
     expect(relay.posts).toHaveLength(1)
     expect(h.result.current.reading.fault).toBeNull()
