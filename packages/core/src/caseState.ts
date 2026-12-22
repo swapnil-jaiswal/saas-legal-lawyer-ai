@@ -25,8 +25,8 @@ const canonicalJson = (value: unknown): string => {
 
 const STANDINGS: readonly Standing[] = ['ours', 'admitted', 'other_side_says', 'disputed']
 const REASONS: readonly string[] = ['corrected', 'later', 'varied_by_order', 'withdrawn']
-const FINALITIES: readonly string[] = ['interim', 'final']
-const ORDER_STATES: readonly string[] = ['in_force', 'stayed', 'modified', 'set_aside']
+const FINALITIES: readonly string[] = ['interim', 'final', 'not_known']
+const ORDER_STATES: readonly string[] = ['in_force', 'stayed', 'modified', 'set_aside', 'not_known']
 
 const isStanding = (value: unknown): value is Standing => isString(value) && STANDINGS.includes(value as Standing)
 
