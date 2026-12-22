@@ -71,4 +71,29 @@ export const adminWords: UiCatalogue = {
     en: 'Renew the allowance shown (number {n})',
     hi: 'दिखाया गया भत्ता नवीनीकृत करें (क्रमांक {n})',
   },
+  // After a repeat in the moved branch the earlier renewal was applied, so the prompt no longer says "had no answer".
+  // The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.moved_repeat': {
+    en: 'The allowance shown is now number {n}.',
+    hi: 'अब दिखाया गया भत्ता क्रमांक {n} है।',
+  },
+  // The card's Renew actions are off while the moved confirm is up; this says why. Hindi waits for a native speaker.
+  'admin.renew.moved_hint': {
+    en: 'The earlier renewal is being checked. Use the button below to renew the allowance shown.',
+    hi: 'पहले के नवीनीकरण की जाँच हो रही है। दिखाया गया भत्ता नवीनीकृत करने के लिए नीचे दिया बटन इस्तेमाल करें।',
+  },
+  // After a repeat in the moved branch the earlier renewal went through, so the hint no longer says it is being
+  // checked. The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.moved_repeat_hint': {
+    en: 'The earlier renewal went through. Use the button below to renew the allowance shown.',
+    hi: 'पहले का नवीनीकरण हो चुका है। दिखाया गया भत्ता नवीनीकृत करने के लिए नीचे दिया बटन इस्तेमाल करें।',
+  },
+  // The confirm of a lost plan+save renewal was refused with 409: the chosen plan and save were not applied and why.
+  // The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.plan_not_applied': {
+    en: 'The allowance has changed since the page was read, so the plan change was not applied. '
+      + 'The values you chose are in Renew with changes.',
+    hi: 'पढ़े जाने के बाद से भत्ता बदल चुका है, इसलिए योजना का बदलाव लागू नहीं हुआ। '
+      + 'आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
+  },
 }

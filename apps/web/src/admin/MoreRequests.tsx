@@ -32,6 +32,8 @@ export interface MoreRequestsProps {
   error: string | null;
   /** True while the figures this list was built from failed to refresh: Renew is off and the reason is shown. */
   stale?: boolean;
+  /** A status notice such as a repeat that proves an earlier renewal went through: never an error and no Try again. */
+  notice?: string | null;
   onRenew(email: string): void | Promise<void>;
   onDecline(email: string): void | Promise<void>;
   /** Reads the list again after a failed read, shown beside the rows. */
@@ -53,7 +55,7 @@ const UNREADABLE_LINE = (email: string): string => `The request of ${email} coul
 const NO_UNREADABLE: readonly string[] = [];
 
 export const MoreRequests: FC<MoreRequestsProps> = ({
-  rows, unreadable = NO_UNREADABLE, busyEmail, error, stale = false, onRenew, onDecline, onRetry,
+  rows, unreadable = NO_UNREADABLE, busyEmail, error, stale = false, notice = null, onRenew, onDecline, onRetry,
 }) => {
   const t = useT();
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -102,7 +104,8 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
   }, [asking, rows, unreadable]);
 
   const shownError = error !== null && error !== '';
-  if (rows.length === 0 && unreadable.length === 0 && !shownError) return null;
+  const shownNotice = notice !== null && notice !== '';
+  if (rows.length === 0 && unreadable.length === 0 && !shownError && !shownNotice) return null;
 
   const close = (): void => {
     setAsking(null);
@@ -187,6 +190,9 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
   return (
     <section className="admin-more-requests" aria-labelledby={headingId} ref={sectionRef}>
       <h3 id={headingId} className="admin-subtitle" ref={headingRef} tabIndex={-1}>{`Requests for more (${total})`}</h3>
+      {shownNotice ? (
+        <p className="admin-more-requests__notice" role="status">{notice}</p>
+      ) : null}
       {shownError ? (
         <div className="admin-failure" role="alert">
           <p className="admin-failure__text">{error}</p>

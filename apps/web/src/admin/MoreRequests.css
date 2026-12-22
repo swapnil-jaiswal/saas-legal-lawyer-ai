@@ -48,6 +48,10 @@
   margin-top: 10px;
 }
 
+.admin-more-requests__notice {
+  margin: 8px 0;
+}
+
 .admin-more-requests__actions .admin-btn {
   min-height: 44px;
 }
