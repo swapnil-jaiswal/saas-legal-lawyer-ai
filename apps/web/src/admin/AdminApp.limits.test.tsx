@@ -2,7 +2,7 @@
 // mocked here with the agreed props), set-limit calls with one idempotency id per change, and the overview read
 // again after a change so the cards show the new limit.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminOverviewResponse } from '@arzi/core/apiAdmin';
 import type { AdminSetLimitRequest, AdminSetLimitResponse, SharedLimitInfo } from '@arzi/core/apiAdminLimits';
@@ -265,6 +265,53 @@ describe('AdminApp: shared limits on the meter cards', () => {
     expect(captured.results[0]).toEqual({
       ok: false, message: 'The amount used has just changed. Check the numbers and try again.', retry: false,
     });
+  });
+
+  // scan5-31 review: an older failed read ignored because a newer read is in flight returns null, never the old
+  // overview: the refusal's re-read must say the newest numbers could not be read instead of judging with old limits.
+  it('an older failed re-read while a newer read is in flight says the numbers could not be read', async () => {
+    const refused = { ok: false as const, kind: 'refused' as const, status: 409, code: 'bonus_cap_reached' as const };
+    let failReRead: (value: AdminCall<AdminOverviewResponse>) => void = () => undefined;
+    const reRead = new Promise<AdminCall<AdminOverviewResponse>>((done) => { failReRead = done; });
+    let finishNewer: (value: AdminCall<AdminOverviewResponse>) => void = () => undefined;
+    const newer = new Promise<AdminCall<AdminOverviewResponse>>((done) => { finishNewer = done; });
+    const c = makeClient();
+    c.overview = vi.fn()
+      .mockReturnValueOnce(ok(overview()))
+      .mockReturnValueOnce(reRead)
+      .mockReturnValueOnce(newer);
+    render(
+      <AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={makeLater({ setLimit: vi.fn(() => Promise.resolve(refused)) })}
+        renderAdvocates={({ reload }) => <button type="button" onClick={reload}>reload others</button>} />,
+    );
+    await screen.findByText('$3.00 of $20.00 this month');
+    await userEvent.click(within(screen.getByTestId('meter-drafting')).getByRole('button', { name: 'Change limit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'fake save' }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(2));
+
+    // A newer read starts while the refusal's re-read is still on its way.
+    await userEvent.click(screen.getByRole('button', { name: 'reload others' }));
+    await waitFor(() => expect(c.overview).toHaveBeenCalledTimes(3));
+
+    // The older re-read fails: it is ignored and gives the refusal no numbers at all.
+    await act(async () => {
+      failReRead({ ok: false, kind: 'network' });
+      await reRead;
+    });
+    await waitFor(() => expect(captured.results).toHaveLength(1));
+    expect(captured.results[0]).toEqual({
+      ok: false,
+      message: 'The change was refused and the newest numbers could not be read. Press Refresh and try again.',
+      retry: false,
+    });
+
+    // The newer read then answers: the page recovers with its good figures.
+    await act(async () => {
+      finishNewer({ ok: true, value: overview() });
+      await newer;
+    });
+    expect(await screen.findByText('$3.00 of $20.00 this month')).toBeInTheDocument();
+    expect(captured.results).toHaveLength(1);
   });
 
   it('a 503 keeps the id for Retry and a 409 above the highest shows the page wording, never the settings name', async () => {
