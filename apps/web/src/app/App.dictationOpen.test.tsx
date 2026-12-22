@@ -343,9 +343,9 @@ describe('opening another draft while dictation is pending', () => {
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
   })
 
-  // SOLC PR 47 finding 2: a switch asked while no dictation is pending waits on a slow save; speech started in the
-  // old workspace during that save must be asked about before the switch leaves and unmounts it.
-  it('asks instead of leaving when dictation starts while a slow switch save is pending', async () => {
+  // Review M1: a recording already running when a switch save begins is kept while the save waits, and pressing
+  // another draft then asks before leaving and keeps the words.
+  it('asks instead of leaving when a recording is running and another draft is pressed during a slow switch save', async () => {
     const { fake } = renderApp()
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
@@ -363,26 +363,126 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
     // Nothing was pending when the switch was asked: the save is still on its way.
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
-    // The old workspace is still mounted and the advocate starts dictating into it during the save:
-    // focus the box so the header names it, then press the one Dictate button behind the list.
-    fireEvent.focus(screen.getByLabelText('Bare facts'))
-    fireEvent.click(screen.getByRole('button', { name: 'Dictate', hidden: true }))
-    expect(screen.getByRole('button', { name: 'Stop', hidden: true })).toBeTruthy()
+
+    // The draft is brought back in front while the save waits, and the advocate records in it.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the draft' }))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Invented first draft' })).toBeVisible())
+    speech.autoText = 'dictated words'
+    const facts = screen.getByLabelText('Bare facts') as HTMLTextAreaElement
+    await waitFor(() => {
+      fireEvent.focus(facts)
+      expect(screen.getByText('Dictate into Bare facts')).toBeTruthy()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+      await flush()
+    })
+    await emitPiece()
+    // Back to the list, with the save still waiting: the running recording is not cut.
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    expect(speech.stopCount).toBe(0)
+
+    // Pressing another draft during the save asks before leaving, with the words kept.
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Go back' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
+    await expectPendingText()
 
     await act(async () => {
       release(true)
       await held
     })
-    // The saved switch stops at the same question instead of unmounting the draft and dropping the speech.
-    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Close anyway' })).toBeTruthy()
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+  // Review M1: the shortcut must not start a recorder behind the Drafts list while a switch save is pending.
+  it('starts no recorder when the shortcut is pressed during a slow switch save', async () => {
+    const { fake } = renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+    const facts = screen.getByLabelText('Bare facts') as HTMLTextAreaElement
+    await waitFor(() => {
+      fireEvent.focus(facts)
+      expect(screen.getByText('Dictate into Bare facts')).toBeTruthy()
+    })
+    fireEvent.change(facts, { target: { value: 'Invented facts typed by hand' } })
+    let release!: (stored: boolean) => void
+    const held = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    fake.store.replaceIf.mockImplementationOnce(() => held)
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'y', ctrlKey: true, shiftKey: true })
+      await flush()
+    })
+    expect(speech.startCount).toBe(0)
+    expect(screen.queryByRole('button', { name: 'Stop', hidden: true })).toBeNull()
+
+    await act(async () => {
+      release(true)
+      await held
+    })
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
     )
+    expect(speech.startCount).toBe(0)
+  })
+
+  // Review M1: Continue on the first-use notice must not start a recorder behind the Drafts list during a save.
+  it('starts no recorder when Continue on the first-use notice is pressed during a slow switch save', async () => {
+    window.localStorage.removeItem('arzi.dictation.notice')
+    const { fake } = renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+    const facts = screen.getByLabelText('Bare facts') as HTMLTextAreaElement
+    await waitFor(() => {
+      fireEvent.focus(facts)
+      expect(screen.getByText('Dictate into Bare facts')).toBeTruthy()
+    })
+    fireEvent.change(facts, { target: { value: 'Invented facts typed by hand' } })
+    let release!: (stored: boolean) => void
+    const held = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    fake.store.replaceIf.mockImplementationOnce(() => held)
+
+    // The first-use notice is open before the switch is asked for, and stays open while the save waits.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+      await flush()
+    })
+    expect(screen.getByRole('dialog', { name: 'Before you start' })).toBeTruthy()
+    const continueButton = screen.getByRole('button', { name: 'Continue' })
+    await act(async () => {
+      within(nav).getByRole('button', { name: 'Drafts' }).click()
+      screen.getByRole('button', { name: 'Invented second draft', hidden: true }).click()
+      await flush()
+    })
+    expect(screen.getByRole('dialog', { name: 'Before you start' })).toBeTruthy()
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+
+    await act(async () => {
+      fireEvent.click(continueButton)
+      await flush()
+    })
+    expect(speech.startCount).toBe(0)
+    expect(screen.queryByRole('button', { name: 'Stop', hidden: true })).toBeNull()
+
+    await act(async () => {
+      release(true)
+      await held
+    })
   })
 
   // Review 40b item 1: Back across drafts goes through the same guard as a press in the list.

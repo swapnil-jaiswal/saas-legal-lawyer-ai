@@ -26,8 +26,6 @@ export interface DictationToolbarProps {
   force?: boolean
   /** True while the draft view is the one in front. The shortcut does nothing while another view is in front. */
   inFront?: boolean
-  /** True while a draft switch's save is pending: the still-mounted draft is treated as in front by dictation. */
-  switchSaving?: () => boolean
 }
 
 const isMac = (): boolean => {
@@ -40,12 +38,10 @@ const isMac = (): boolean => {
 
 const NUDGE_MS = 4000
 
-export const DictationToolbar: FC<DictationToolbarProps> = ({ inFront = true, switchSaving }) => {
+export const DictationToolbar: FC<DictationToolbarProps> = ({ inFront = true }) => {
   const bar = useDictationBar()
   const inFrontRef = useRef(inFront)
   inFrontRef.current = inFront
-  const switchSavingRef = useRef(switchSaving)
-  switchSavingRef.current = switchSaving
   const firstUse = useDictationFirstUseNotice()
   const t = useT()
   const noticeOpen = firstUse !== null && firstUse.open
@@ -98,8 +94,9 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ inFront = true, sw
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!visibleRef.current) return
-      // The shortcut is for the draft view only: it does nothing while another view is in front.
-      if (!inFrontRef.current && !(switchSavingRef.current?.() ?? false)) return
+      // The shortcut is for the draft view only: it does nothing while another view is in front, even during a
+      // pending switch save.
+      if (!inFrontRef.current) return
       // Nothing starts or stops while dictation is switched off.
       if (!enabledRef.current) return
       // SB M4: the shortcut ignores the open first-use notice; only Continue there starts the microphone.

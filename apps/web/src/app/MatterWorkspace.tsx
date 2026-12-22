@@ -2973,7 +2973,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           </span>
         )}>
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
-        <DictationToolbar inFront={inFront} switchSaving={switchSaving} />
+        <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
       </DraftHeader>
 

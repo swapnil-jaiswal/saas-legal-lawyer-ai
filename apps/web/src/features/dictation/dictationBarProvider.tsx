@@ -471,8 +471,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   inFrontRef.current = inFront
   const switchSavingRef = useRef(switchSaving)
   switchSavingRef.current = switchSaving
-  // Speech may start in the still-mounted draft while a switch save is pending: it is then treated as in front.
-  const inFrontNow = useCallback((): boolean => inFrontRef.current || (switchSavingRef.current?.() ?? false), [])
+  // A recording already running when a switch save begins is kept while the save is pending, so the late guard can
+  // ask before leaving. Starting a new one still needs the draft shown (inFrontRef only).
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
   const uiLangRef = useRef(uiLang)
@@ -994,8 +994,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // ---- actions --------------------------------------------------------------------------------------------
   const beginStart = useCallback((): void => {
     if (!enabledRef.current) return
-    // No recorder starts while the draft is not in front.
-    if (!inFrontNow()) return
+    // No recorder starts while the draft is not shown, even during a pending switch save.
+    if (!inFrontRef.current) return
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     const state = dictRef.current.state
@@ -1016,13 +1016,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (el !== null && (kept === undefined || kept.value === el.value)) recordSelection(currentTarget.boxKey)
     accountAtStartRef.current = accountKeyRef.current
     void dictRef.current.start()
-  }, [recordSelection, inFrontNow])
+  }, [recordSelection])
 
   // H1: the first start on a device asks the shared first-use notice first; no microphone before Continue.
   // SB M4: an ordinary start is refused while the notice is open, whatever the stored seen flag now says.
   const start = useCallback((): void => {
     if (!enabledRef.current) return
-    if (!inFrontNow()) return
+    if (!inFrontRef.current) return
     if (targetRef.current === null) return
     if (noticeOpenRef.current) return
     const state = dictRef.current.state
@@ -1033,17 +1033,17 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       return
     }
     beginStart()
-  }, [beginStart, inFrontNow])
+  }, [beginStart])
 
   const acceptNotice = useCallback((): void => {
-    // Continue does nothing while the draft is not in front: it neither starts a recorder nor remembers the notice.
-    if (!inFrontNow()) return
+    // Continue does nothing while the draft is not shown: it neither starts a recorder nor remembers the notice.
+    if (!inFrontRef.current) return
     noticeAcceptedRef.current = true
     rememberNoticeOnDevice()
     noticeOpenRef.current = false
     setNoticeOpen(false)
     beginStart()
-  }, [beginStart, inFrontNow])
+  }, [beginStart])
 
   const cancelNotice = useCallback((): void => {
     noticeOpenRef.current = false

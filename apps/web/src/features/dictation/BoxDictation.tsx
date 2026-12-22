@@ -347,10 +347,12 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   }, [guardRef, draftKey])
 
   // The draft view is no longer the one in front, or the draft has closed: the recording stops at once, as the Stop
-  // button does, and the bar keeps every word already in it.
+  // button does, and the bar keeps every word already in it. A recording already running when a draft switch save
+  // begins is kept while that save is pending, and stops as soon as the save ends if the draft is still not shown.
+  const switchSavingNow = switchSaving?.() ?? false
   useEffect(() => {
-    if (!inFront) barStopRef.current?.()
-  }, [inFront])
+    if (!inFront && !switchSavingNow) barStopRef.current?.()
+  }, [inFront, switchSavingNow])
   useEffect(
     () => () => {
       barStopRef.current?.()
