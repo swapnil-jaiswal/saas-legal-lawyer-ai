@@ -134,12 +134,12 @@ const previousWordIsDevanagariInitial = (text: string, wordStart: number): boole
   return j < i && (j === 0 || !/[\p{L}\p{M}]/u.test(text.charAt(j - 1))) && isDevanagariInitialForm(text.slice(j, i))
 }
 
-// Scan 6 46c H1: the next word is a number or a Devanagari word that is not an ordinary Hindi word, so a name.
-const nextWordIsNameOrNumber = (text: string, at: number): boolean => {
+// Scan 6 46d: the next word is a Devanagari word the ordinary-word list does not know, so a name; a number or an
+// ordinary Hindi word ends the sentence (as on 95be1b8a).
+const nextWordIsDevanagariName = (text: string, at: number): boolean => {
   let i = at + 1
   while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
   if (i >= text.length) return false
-  if (/[\p{N}]/u.test(text.charAt(i))) return true
   let j = i
   while (j < text.length && /[\p{L}\p{M}]/u.test(text.charAt(j))) j += 1
   if (j === i) return false
@@ -147,6 +147,31 @@ const nextWordIsNameOrNumber = (text: string, at: number): boolean => {
   const firstCode = next.charCodeAt(0)
   if (firstCode < 0x0900 || firstCode > 0x097F) return false
   return !isOrdinaryHindiWord(next)
+}
+
+// The words after a title short form that show the short form truly continues ("App. No.", "Add. Sessions Judge",
+// "Add. Public Prosecutor").
+const CITATION_TITLE_FOLLOWERS: ReadonlySet<string> = new Set(['no', 'nos', 'sessions', 'judge'])
+
+// Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl., or when the short form truly continues
+// (a bracket, a number, No., Sessions, Judge, Public Prosecutor, or a lower-case continuation word such as
+// "submitted"). At a sentence end followed by a new capitalised sentence they end the sentence as on 95be1b8a.
+const citationTitleContinues = (text: string, at: number, segmentStart: number): boolean => {
+  if (previousWordIs(text, segmentStart, 'ld') || previousWordIs(text, segmentStart, 'learned')
+    || previousWordIs(text, segmentStart, 'crl')) return true
+  let i = at + 1
+  while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
+  if (i >= text.length) return false
+  const first = text.charAt(i)
+  if (first === '(' || first === '[') return true
+  if (/[\p{N}]/u.test(first)) return true
+  if (/^public\s+prosecutor\b/iu.test(text.slice(i))) return true
+  let end = i
+  while (end < text.length && /[\p{L}\p{M}]/u.test(text.charAt(end))) end += 1
+  if (end === i) return false
+  const next = text.slice(i, end)
+  if (CITATION_TITLE_FOLLOWERS.has(next.toLowerCase())) return true
+  return /^\p{Ll}/u.test(first)
 }
 
 const reporterHasContext = (text: string, at: number, wordLower: string): boolean => {
@@ -199,16 +224,19 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
       if (segment === 'के') {
         return nextWordIsDevanagariInitial(text, at)
           || previousWordIsDevanagariInitial(text, at - segment.length)
-          || nextWordIsNameOrNumber(text, at)
+          || nextWordIsDevanagariName(text, at)
       }
-      return true
+      // Scan 6 46d LOW: a bare consonant or vowel letter (ए., व., क., ख.) is an initial or a list mark; a
+      // single-cluster word with a vowel sign (कि., वे., ये., मैं., ना., पे.) ends the sentence unless it is an
+      // initial before a name.
+      if (!/\p{M}/u.test(segment)) return true
+      return nextWordIsDevanagariInitial(text, at)
+        || previousWordIsDevanagariInitial(text, at - segment.length)
+        || nextWordIsDevanagariName(text, at)
     }
     const lower = segment.toLowerCase()
     if (SENTENCE_SHORT_FORMS.has(lower)) return true
-    if (CITATION_TITLE_SHORT_FORMS.has(lower)) {
-      return isCapitalOrCaps(segment) || previousWordIs(text, at - segment.length, 'ld')
-        || previousWordIs(text, at - segment.length, 'learned')
-    }
+    if (CITATION_TITLE_SHORT_FORMS.has(lower)) return citationTitleContinues(text, at, at - segment.length)
     if (REFERENCE_LETTERS.has(lower)) return reporterHasContext(text, at, lower)
     if (lower === 'dist') return nextWordIs(text, at, 'judge') || nextWordIs(text, at, 'court') || isCapitalised(segment)
     if (CAPITALISED_SHORT_FORMS.has(lower)) return isCapitalised(segment)
@@ -223,7 +251,8 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
     // Dotted single-letter initials are held only in capitals ("A. K.", "S.C.C."); a lower-case pair ("p.m.") ends
     // the sentence as main did (bug 28 review LOW 5).
     if (parts.length > 1 && parts.every((part) => (/^\p{Lu}$/u.test(part) || SENTENCE_SHORT_FORMS.has(part.toLowerCase())
-      || (CITATION_TITLE_SHORT_FORMS.has(part.toLowerCase()) && isCapitalOrCaps(part))))) {
+      || (CITATION_TITLE_SHORT_FORMS.has(part.toLowerCase()) && isCapitalOrCaps(part)
+        && citationTitleContinues(text, at, at - segment.length))))) {
       return true
     }
     return false
