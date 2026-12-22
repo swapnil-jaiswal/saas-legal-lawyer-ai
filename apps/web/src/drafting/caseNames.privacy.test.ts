@@ -75,4 +75,26 @@ describe('names of a case', () => {
       expect(guarded.matter).toBe(matter);
     }
   });
+  // Finding D3: a Devanagari run is hidden only when it belongs to a hidden person and no visible party, so the
+  // client's own name in Hindi is never added as a hidden word.
+  it('keeps the client’s own Devanagari name visible when it matches a hidden person too', () => {
+    const matter = matterOf({ docTypeId: 'early_hearing_application', parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' }],
+      caseRegister: { version: 1, state: 'in', links: [] } });
+    const hidden = [personOf('p2', 'Mirel Tandakar')];
+    const guarded = guardRequest({ matter, people: hidden, build: support('मिरेल टंडाकर ने कहा।'), newId: stampOf('g').newId });
+    expect(guarded.added).toEqual([]);
+    const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+    expect(json).toContain('मिरेल टंडाकर');
+  });
+  it('keeps a visible client’s Hindi name out of the hidden list', () => {
+    const matter = matterOf({ docTypeId: 'early_hearing_application', parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: 'Asha Verma', aliases: [], description: '' }],
+      caseRegister: { version: 1, state: 'in', links: [] } });
+    const guarded = guardRequest({ matter, people: [personOf('p1', 'Suresh Rao'), personOf('p2', 'Mirel Tandakar')],
+      build: support('आशा वर्मा ने कहा।'), newId: stampOf('g').newId });
+    expect(guarded.added).toEqual([]);
+    const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+    expect(json).toContain('आशा वर्मा');
+  });
 });

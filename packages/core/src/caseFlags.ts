@@ -153,9 +153,13 @@ export const decideFlag = (i: { matter: CaseMatter; record: CaseRecord; flag: Ca
     const as = content.kind === 'fact' ? 'fact'
       : content.kind === 'date' ? 'date'
         : (replaces !== null && flag.link.itemId === 'order' ? 'impugned_order' : 'date')
-    // The slot the words land in, the same rule putRegisterWords writes into the new link.
-    const slotKind: EntryKind = content.kind === 'fact' ? 'fact' : content.kind === 'date' ? 'date'
-      : (as === 'impugned_order' ? 'order' : 'date')
+    // The slot the words land in, the same rule putRegisterWords writes into the new link. A legacy 'order' link on
+    // a chronology row (id not 'order') is the date-row slot, so its replacement replaces that link and keeps its
+    // decision there.
+    const legacyRow = flag.link.itemKind === 'order' && flag.link.itemId !== 'order'
+    const slotKind: EntryKind = legacyRow ? 'date'
+      : content.kind === 'fact' ? 'fact' : content.kind === 'date' ? 'date'
+        : (as === 'impugned_order' ? 'order' : 'date')
     const put = putRegisterWords(matter, [{ entryId: flag.link.entryId, version, as, replaces }], record.people, stamp)
     let next = put.matter
     if (choice === 'use_new') {
@@ -163,8 +167,10 @@ export const decideFlag = (i: { matter: CaseMatter; record: CaseRecord; flag: Ca
       if (placed !== undefined) next = markRestingOn(next, slotKind, placed.itemId)
       const state = paperStateOf(next as Record<string, unknown>)
       if (state !== null && placed !== undefined) {
+        const rowSlot = slotKind !== 'fact' && placed.itemId !== 'order'
         const links = state.links.map((held) =>
-          held.itemKind === slotKind && held.itemId === placed.itemId ? { ...held, decision } : held)
+          ((held.itemKind === slotKind || (rowSlot && held.itemKind === 'order')) && held.itemId === placed.itemId)
+            ? { ...held, decision } : held)
         next = withPaperState(next, { ...state, links })
       }
     } else {

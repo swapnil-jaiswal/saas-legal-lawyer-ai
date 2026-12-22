@@ -1,7 +1,7 @@
 // C4-3: the guard before each request of a paper that holds register links. Built on withCaseNames.
 import type { CasePerson } from '@arzi/core/caseTypes';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import { withCaseNames } from '@arzi/core/caseWords';
+import { devanagariRunsForHidden, withCaseNames } from '@arzi/core/caseWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
 // Fixed app-generated request fields and enum values: ids, keys and the task names, never free text.
@@ -45,10 +45,11 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
   const added: string[] = [];
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
     const texts = requestTexts(request);
-    // The Devanagari spelling of a Latin-registered hidden person is unknown to the list: the Hindi name detector
-    // finds every Devanagari run the request carries, and each one is hidden on the paper.
-    const hindi = [...new Set(texts.flatMap((text) => suggestHindiNames(text)))];
-    const guarded = withCaseNames(matter, texts, i.people, i.newId, hindi);
+    // The Devanagari spelling of a Latin-registered hidden person is found by the Hindi name detector, but only a
+    // run that matches a hidden person (and no visible party) is passed as a hidden word on the paper.
+    const hindi = [...new Set(texts.flatMap((text) => suggestHindiNames(text)))]
+    const runs = devanagariRunsForHidden(hindi, i.people, Array.isArray(matter.parties) ? matter.parties : [])
+    const guarded = withCaseNames(matter, texts, i.people, i.newId, runs)
     if (guarded.added.length === 0) break;
     added.push(...guarded.added);
     matter = guarded.matter;

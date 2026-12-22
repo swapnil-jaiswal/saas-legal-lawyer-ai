@@ -95,6 +95,21 @@ describe('decideFlag', () => {
     expect(out.chronology).toEqual([])
     expect(out.impugnedOrder).toMatchObject({ text: 'Real order.' })
   })
+  // Finding D4: a legacy 'order' link on a chronology row is the date slot when replaced, and the choice is kept on
+  // that one link, never a second link on one row.
+  it('replaces a legacy order link on a chronology row once and records the decision there', () => {
+    const matter = orderPaper(orderRow, 'order')
+    const record = caseRecordOf({ entries: [entryOf('oe', orderV1,
+      versionOf('ov2', { content: orderOf('The shop may open.'), reason: 'corrected', after: ['ov1'] }))] })
+    const flag = flagsOf(matter, record, false)[0]!
+    expect(flag.reason).toBe('corrected')
+    const out = decideFlag({ matter, record, flag, choice: 'use_new', stamp: stampOf() })
+    const links = (out as unknown as { caseRegister: { links: { itemKind: string; itemId: string; decision: unknown }[] } }).caseRegister.links
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({ itemKind: 'date', itemId: 'c1',
+      decision: { versionId: 'ov2', choice: 'use_new' } })
+    expect(flagsOf(out, record, false)).toEqual([])
+  })
   it('marks every drafted section for a date row and for the order', () => {
     const matter = { ...paper(), chronology: [paperDate('c1', dateOf('Sealed').text)] }
     for (const [kind, id] of [['date', 'c1'], ['order', 'order']] as const) {
