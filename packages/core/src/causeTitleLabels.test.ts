@@ -1,0 +1,133 @@
+// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; an application follows the
+// labels of the main case it is filed in (an appeal's Appellant and Respondent, a petition's Petitioner and
+// Respondent); the injunction, replication and evidence affidavit keep the labels they print today. The existing
+// partyLabelsByCount choice keeps working for the new labels.
+import { describe, expect, it } from 'vitest';
+import { buildCaseDocument } from './buildDocument';
+import { buildPart } from './parts';
+import { buildIndexPlan } from './indexPlan';
+import { resolveExportRefs } from './exportRefs';
+import { COURT_TEMPLATE_DATA } from './templateData';
+import { emptyMatter } from './matterOps';
+import { PAPER_CHOICES_KEY } from './paperChoices';
+import type { CourtTemplateV1 } from './courtFormat';
+import type { CaseDocument, DocBlock } from './document';
+import type { MatterBodyV1, Party } from './matter';
+import type { PartValues } from './export';
+
+const NOW = '2030-01-10T10:00:00.000Z';
+const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
+const party = (id: string, role: Party['role'], order: number, name: string): Party =>
+  ({ id, role, order, name, aliases: [], description: '' });
+const VALUES: PartValues = { advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-0-0', place: 'Invented Town',
+  date: '2030-01-10', caseNumber: 'Invented Case 1', deponent: 'Zorvan Quillfeather' };
+
+const APPEALS = ['first_appeal', 'second_appeal', 'fafo', 'special_appeal'] as const;
+const APPLICATION_IDS = ['misc_application', 'condonation_application', 'early_hearing_application',
+  'amendment_application', 'substitution_application', 'interim_relief_application'] as const;
+
+const matter = (docTypeId: MatterBodyV1['docTypeId'], lang: 'en' | 'hi', over: Partial<MatterBodyV1> = {}):
+  MatterBodyV1 => ({
+  ...emptyMatter(),
+  docTypeId,
+  draftLanguage: lang,
+  parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Mirel Tandakar')],
+  ...over,
+});
+
+const build = (m: MatterBodyV1, document: string): CaseDocument => {
+  let n = 0;
+  return buildCaseDocument({
+    matter: m, document, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'Invented', labels: new Map(), values: VALUES, now: NOW, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
+};
+const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
+  if (b.kind === 'pageBreak') return [];
+  if (b.kind === 'table') return b.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')));
+  return [b.runs.map((r) => r.text).join('')];
+});
+const causeTexts = (doc: CaseDocument): string[] => doc.sections
+  .filter((s) => s.part === 'cause_title' || s.sectionId === 'cause_title')
+  .flatMap((s) => texts(s.blocks));
+
+describe('cause-title side labels', () => {
+  it('prints Appellant and Respondent in the cause title of every appeal in English', () => {
+    for (const id of APPEALS) {
+      const cause = causeTexts(build(matter(id, 'en'), id));
+      expect(cause, id).toContain('…Appellant(s)');
+      expect(cause, id).toContain('…Respondent(s)');
+      expect(cause, id).not.toContain('…Petitioner(s)');
+    }
+  });
+
+  it('prints the Hindi words for Appellant and Respondent with the bracket plural', () => {
+    for (const id of APPEALS) {
+      const cause = causeTexts(build(matter(id, 'hi'), id));
+      expect(cause, id).toContain('…अपीलार्थी(गण)');
+      expect(cause, id).toContain('…प्रतिवादी(गण)');
+      expect(cause, id).not.toContain('…Appellant(s)');
+      expect(cause, id).not.toContain('…Petitioner(s)');
+    }
+  });
+
+  it('follows the appeal labels for an application filed in an appeal, in English and Hindi', () => {
+    for (const app of APPLICATION_IDS) {
+      const en = causeTexts(build(matter('first_appeal', 'en'), app));
+      expect(en, app).toContain('…Appellant(s)');
+      expect(en, app).toContain('…Respondent(s)');
+      expect(en, app).not.toContain('…Petitioner(s)');
+      const hi = causeTexts(build(matter('second_appeal', 'hi'), app));
+      expect(hi, app).toContain('…अपीलार्थी(गण)');
+      expect(hi, app).toContain('…प्रतिवादी(गण)');
+    }
+  });
+
+  it('keeps Petitioner and Respondent for an application filed in a petition, in English and Hindi', () => {
+    for (const app of APPLICATION_IDS) {
+      const en = causeTexts(build(matter('petition', 'en'), app));
+      expect(en, app).toContain('…Petitioner(s)');
+      expect(en, app).toContain('…Respondent(s)');
+      const hi = causeTexts(build(matter('petition', 'hi'), app));
+      expect(hi, app).toContain('…याचिकाकर्ता(गण)');
+      expect(hi, app).toContain('…प्रतिवादी(गण)');
+      expect(hi.join('\n'), app).not.toContain('Applicant');
+      expect(hi.join('\n'), app).not.toContain('Opposite party');
+    }
+  });
+
+  it('keeps the injunction, replication and evidence affidavit labels exactly as they print today', () => {
+    const injunctionEn = causeTexts(build(matter('injunction_application', 'en',
+      { docAnswers: { court: 'Invented Court', suit_number: 'Invented Suit 1' } }), 'injunction_application'));
+    expect(injunctionEn).toContain('Plaintiff');
+    expect(injunctionEn).toContain('Defendant');
+    for (const id of ['replication', 'evidence_affidavit']) {
+      const en = causeTexts(build(matter(id, 'en'), id));
+      expect(en, id).toContain('…Petitioner(s)');
+      expect(en, id).toContain('…Respondent(s)');
+    }
+    for (const id of ['injunction_application', 'replication', 'evidence_affidavit']) {
+      const hi = causeTexts(build(matter(id, 'hi',
+        { docAnswers: { court: 'काल्पनिक न्यायालय', suit_number: 'काल्पनिक वाद १' } }), id));
+      expect(hi, id).toContain('Plaintiff');
+      expect(hi, id).toContain('Defendant');
+      expect(hi.join('\n'), id).not.toMatch(/अपीलार्थी|याचिकाकर्ता/);
+    }
+  });
+
+  it('keeps the partyLabelsByCount choice working for appeals in English and Hindi', () => {
+    const two = (lang: 'en' | 'hi', id: MatterBodyV1['docTypeId']): MatterBodyV1 => matter(id, lang, {
+      [PAPER_CHOICES_KEY]: { partyLabelsByCount: true },
+      parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('p2', 'petitioner', 2, 'Mirel Tandakar'), party('r1', 'respondent', 1, 'Tavish Kordal')],
+    } as Partial<MatterBodyV1>);
+    const en = causeTexts(build(two('en', 'first_appeal'), 'first_appeal'));
+    expect(en).toContain('…Appellants');
+    expect(en).toContain('…Respondent');
+    expect(en).not.toContain('…Appellant(s)');
+    const hi = causeTexts(build(two('hi', 'first_appeal'), 'first_appeal'));
+    expect(hi).toContain('…अपीलार्थीगण');
+    expect(hi).toContain('…प्रतिवादी');
+    expect(hi).not.toContain('…अपीलार्थी(गण)');
+  });
+});

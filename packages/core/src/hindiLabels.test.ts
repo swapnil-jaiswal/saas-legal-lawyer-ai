@@ -135,10 +135,12 @@ describe('Hindi print words', () => {
     expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
     expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
     // Words with no exact catalogue key stay English.
-    for (const word of ['Plaintiff', 'Defendant', 'Applicant', 'Opposite party', 'Appellant', 'Sender',
+    for (const word of ['Plaintiff', 'Defendant', 'Applicant', 'Opposite party', 'Sender',
       'Addressee', 'Witness']) {
       expect(hindiPartyLabel(word), word).toBeNull()
     }
+    expect(hindiPartyLabel('Appellant')).toBe(translate('hi', 'parties.side.appellant'))
+    expect(hindiPartyLabel('…Appellant(s)')).toBe(`…${translate('hi', 'parties.side.appellant')}(गण)`)
     expect(sameEnglishLabel('Petitioner', '…Petitioner(s)')).toBe(true)
     expect(sameEnglishLabel('Applicant', '…Petitioner(s)')).toBe(false)
   })
@@ -281,22 +283,22 @@ describe('Hindi buildDocument', () => {
   const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
     petition: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
     stay: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
-    misc_application: ['Applicant', 'Opposite party'],
-    condonation_application: ['Applicant', 'Opposite party'],
-    early_hearing_application: ['Applicant', 'Opposite party'],
-    amendment_application: ['Applicant', 'Opposite party'],
-    substitution_application: ['Applicant', 'Opposite party'],
-    interim_relief_application: ['Applicant', 'Opposite party'],
+    misc_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    condonation_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    early_hearing_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    amendment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    substitution_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
     replication: ['Plaintiff', 'Defendant'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     evidence_affidavit: ['Plaintiff', 'Defendant'],
-    first_appeal: ['Appellant', 'Respondent'],
-    second_appeal: ['Appellant', 'Respondent'],
-    fafo: ['Appellant', 'Respondent'],
-    special_appeal: ['Appellant', 'Respondent'],
+    first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
+    second_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
+    fafo: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
+    special_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     counter_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
   }
 
@@ -332,7 +334,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|प्रतिवादी|प्रपत्र प्रतिवादी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -369,10 +371,10 @@ describe('Hindi buildDocument', () => {
       replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: '18072e519b6353b35ff052f77bd8f90545dd31c6389e69391270f18abae8dd64',
-      second_appeal: 'fff6b202d35d6a91bf9f1528ea344653afe84eca0f1cca8d78ac157969c9092f',
-      fafo: 'fb35524a1fb9ab48f60f4b0bd43b5bcccbcb085b787e34903db3a57d517fe382',
-      special_appeal: '5c05b0113d06ff0adf15454f99c93ea58d57387c0fa0d8e20419227013b6104d',
+      first_appeal: '71098990b3d191f03d000774d4eff8b9f21beaa63de561d45af7c6bb05fa4177',
+      second_appeal: '5937002549df31d85327e6023d50a43c611c2053470db69845b8e8e91d0d84fe',
+      fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
+      special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
       counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())

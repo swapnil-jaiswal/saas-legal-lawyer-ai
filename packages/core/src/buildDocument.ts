@@ -21,6 +21,7 @@ import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
+import { causeSideLabelsFor } from './causeLabels';
 import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -350,12 +351,28 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
   };
+  // The main case an application is filed in: the matter's own type when that is a main case and not this
+  // application, else the application's parent. The matter stores no link to a separate main-case draft, so an
+  // application draft with no main case in the matter reads as a petition application and keeps the template pair.
+  const mainCaseOf = (): DocTypeDefinition | null => {
+    if (definition.family !== 'application') return null;
+    const named = m.docTypeId === undefined ? null : definitionFor(m.docTypeId);
+    if (named !== null && named.id !== definition.id && named.family !== 'application') return named;
+    if (definition.parent !== null) return definitionFor(definition.parent);
+    return null;
+  };
+  const causeLabels = causeSideLabelsFor(definition, mainCaseOf());
+  const followsMainPetition = definition.family === 'application'
+    && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
   // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
-  // unless the type asks for its own cause-title questions.
-  const partyLabels = hindiDraft
-    ? (definition.parties.length > 0 ? definitionPartyLabels : undefined)
-    : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
+  // unless the type asks for its own cause-title questions. An appeal, or an application filed in an appeal, prints
+  // the appeal pair; an application in a petition follows the template's Petitioner and Respondent in both languages.
+  const partyLabels = causeLabels !== undefined ? causeLabels
+    : hindiDraft
+      ? (followsMainPetition ? undefined
+        : (definition.parties.length > 0 ? definitionPartyLabels : undefined))
+      : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {
