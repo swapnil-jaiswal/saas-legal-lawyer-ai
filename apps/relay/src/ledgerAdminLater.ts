@@ -25,6 +25,7 @@ import {
   type AdvocateNote,
   type LimitOverride,
   type OverrideField,
+  type PapersSwitch,
 } from '@arzi/core/apiAdminLater'
 import { announcementId } from '@arzi/core/announcement'
 import type { SharedLimitState } from '@arzi/core/apiAdminLimits'
@@ -49,6 +50,7 @@ import {
 import { applySetSharedLimit, appendLaterAudit, sharedLimitActKeys } from './ledgerAdminLimits'
 import { PAUSE_BEFORE_KEY, applyPauseAll } from './ledgerAdminPauseAll'
 import { applySetNote, noteKey } from './ledgerAdminNote'
+import { applySetPapers, papersActKeys, papersOnKey, readPapersOn } from './ledgerAdminPapers'
 import { advPlanKey } from './ledgerAdvPlan'
 import { throttleKey, resetCounterWrites } from './ledgerCaps'
 import { periodHistKey, periodKey } from './ledgerPeriod'
@@ -126,7 +128,7 @@ const LATER_ACT_NAMES: readonly LaterActName[] = [
  *  before/after are the stored override (object), the text (string), the shared limit state ({value, stored}) or the
  *  pause flags (object) or the empty note ({ text: '' }): the note's own text is never kept in a done record. */
 type LaterDoneValue = LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote
-  | PeriodView | Partial<PeriodPlan> | number | null
+  | PeriodView | Partial<PeriodPlan> | PapersSwitch | number | null
 interface LaterDone {
   op: LaterActName
   response: AdminActResponse<LaterDoneValue>
@@ -275,6 +277,7 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     email: read.advocate.email, days, override, base,
     overrideMaxFactor: read.limits.overrideMaxFactor ?? OVERRIDE_MAX_FACTOR,
     overrideAccountsMax: read.limits.overrideAccountsMax ?? OVERRIDE_ACCOUNTS_MAX,
+    referencePapers: account === null ? false : readPapersOn(values, account),
   }
   return stampPinned(
     { result: { ok: true, value }, writes: new Map(gate.writes) },
@@ -403,6 +406,9 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   if (op.act.act === 'setNote') {
     return stampPinned(applySetNote(values, op.act, op, writes), gate.writes, op.session.email)
   }
+  if (op.act.act === 'setPapers') {
+    return stampPinned(applySetPapers(values, op.act, op, writes), gate.writes, op.session.email)
+  }
   if (op.act.act === 'renewPeriod') {
     const act = op.act
     const result = applyRenew(values, act.advocate.account, {
@@ -505,7 +511,11 @@ function applyGetMeAdmin(values: ReadonlyMap<string, unknown>,
   // (piece S4), so /v1/me sees the effective shared limits (applyStoredShared in router.ts).
   const override: LimitOverride = readOverride(values, op.account)
   const shared = readSharedLimits(values)
-  return { result: { bonus, announcement, override, shared }, writes: new Map() }
+  const referencePapers = readPapersOn(values, op.account)
+  return {
+    result: { bonus, announcement, override, shared, ...(referencePapers ? { referencePapers: true as const } : {}) },
+    writes: new Map(),
+  }
 }
 
 function apply(values: ReadonlyMap<string, unknown>, op: AdminLaterOp): Applied {
@@ -564,7 +574,7 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
       }
     } else if (op.read.view === 'refusals') {
       const account = op.read.advocate.account
-      if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account))
+      if (account !== null) keys.push(...refusalDayKeys(account, op.nowMs), overrideKey(account), papersOnKey(account))
     } else {
       // The errors read also carries the stored announcement (text and end instant), so the admin editor opens with it.
       keys.push(...errorDayKeys(op.nowMs), ANNOUNCEMENT_KEY)
@@ -594,6 +604,7 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
       if (act.account !== null) keys.push(moreReqKey(act.account))
     }
     else if (act.act === 'resetCounter') keys.push(throttleKey(act.account))
+    else if (act.act === 'setPapers') keys.push(...papersActKeys(act))
     else keys.push(ANNOUNCEMENT_KEY)
     // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
     if (first !== undefined) {
@@ -605,7 +616,7 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
   if (op.op === 'getMeAdmin') {
     return dedupe([
       bonusKey(op.month, op.account), dictationBonusKey(op.day, op.account), ANNOUNCEMENT_KEY,
-      overrideKey(op.account), SHARED_LIMITS_KEY,
+      overrideKey(op.account), SHARED_LIMITS_KEY, papersOnKey(op.account),
     ])
   }
   // noteOutcome: the tally keys; a malformed event reads nothing (apply counts nothing for it too).

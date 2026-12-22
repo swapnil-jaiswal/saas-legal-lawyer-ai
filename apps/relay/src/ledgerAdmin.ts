@@ -47,6 +47,7 @@ import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo, withSharedLimits 
 import { PAUSE_BEFORE_KEY, pausedAllOf } from './ledgerAdminPauseAll'
 import { noteKey, readNote } from './ledgerAdminNote'
 import { periodKey, readPeriod } from './ledgerPeriod'
+import { papersOnKey } from './ledgerAdminPapers'
 import { wouldRefuse, wouldRefuseKind } from './admin/refusal'
 import type {
   AdminAct, AdminKeys, AdminOp, AdminRead, AdminResults, AdminSessionClaim, ApplyAdminOp, Bonus, GateUse, KvStep,
@@ -57,7 +58,8 @@ const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'd
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
 const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
   'set-limit', 'pause-all', 'set-note',
-  'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter'] // PLAN3 3b/3c (limits.ts)
+  'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter',
+  'papers-on', 'papers-off'] // PLAN3 3b/3c (limits.ts); S-2 reference papers
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -70,7 +72,7 @@ const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is
 
 /** The acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
 const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
-  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter']
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter', 'setPapers']
 
 /** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
  *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
@@ -708,6 +710,8 @@ function applyAllowFinish(values: ReadonlyMap<string, unknown>, act: Extract<Adm
     const accounts = readOverrideAccounts(values)
     if (accounts.includes(account)) writes.set(OVERRIDE_ACCOUNTS, accounts.filter((one) => one !== account))
     if (values.has(overrideKey(account))) writes.set(overrideKey(account), null)
+    // S-2: a removal that ends ok also turns the reference papers switch off, so an advocate added again starts off.
+    if (values.has(papersOnKey(account))) writes.set(papersOnKey(account), null)
     // PLAN3 3b (C9): access removed -> the current record STAYS under period:<account> ended 'removed' (no
     // history row yet, so a late settle still finds it and the page shows it as ended); the next claim after a
     // re-add moves it to history n and starts n + 1. advPlan and paperCost stay.
@@ -984,7 +988,7 @@ export const adminKeys: AdminKeys = (op, first) => {
   if (act.act === 'allowFinish' && act.change === 'remove' && first !== undefined) {
     const raw = first.get(adminDoneKey(op.idempotencyId))
     if (isRecord(raw) && typeof raw.account === 'string' && raw.account.length > 0) {
-      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS, periodKey(raw.account))
+      keys.push(overrideKey(raw.account), OVERRIDE_ACCOUNTS, periodKey(raw.account), papersOnKey(raw.account))
     }
   }
   return dedupe(keys)
