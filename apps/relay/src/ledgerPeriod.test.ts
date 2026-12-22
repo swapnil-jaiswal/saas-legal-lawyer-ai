@@ -875,21 +875,28 @@ describe('1.16.0 overflow upgrade in readRecord', () => {
     expect(read?.papers.other).toBeUndefined()
   })
 
-  it('a record whose paper draft totals exceed drafts stays unreadable', () => {
+  // Decision: main (a1e99310) accepted these records unchanged, so the repair adds no new unreadable case; a record
+  // it cannot safely repair is left exactly as stored.
+  it('a record whose paper draft totals exceed drafts is left unchanged, not unreadable', () => {
     const damaged = overflowRecord({
       drafts: 1, draftIds: [M(1)],
       papers: { petition: { calls: 2, microUsd: 40, drafts: 2 } },
     })
-    expect(() => readPeriod(store({ [periodKey(A)]: damaged }), A)).toThrow(/unreadable/)
+    expect(readPeriod(store({ [periodKey(A)]: damaged }), A)).toEqual(damaged)
   })
 
-  it('a shortfall that cannot come from the overflow path stays unreadable (no ids for the counted drafts)', () => {
+  it('a shortfall whose drafts and draftIds disagree is left unchanged, not unreadable', () => {
     const noIds = overflowRecord({ drafts: 2, draftIds: [], papers: {} })
-    expect(() => readPeriod(store({ [periodKey(A)]: noIds }), A)).toThrow(/unreadable/)
+    expect(readPeriod(store({ [periodKey(A)]: noIds }), A)).toEqual(noIds)
     const tooFewIds = overflowRecord({ drafts: 2, draftIds: [M(1)], papers: {} })
-    expect(() => readPeriod(store({ [periodKey(A)]: tooFewIds }), A)).toThrow(/unreadable/)
+    expect(readPeriod(store({ [periodKey(A)]: tooFewIds }), A)).toEqual(tooFewIds)
     const tooManyIds = overflowRecord({ drafts: 1, draftIds: [M(1), M(2)], papers: {} })
-    expect(() => readPeriod(store({ [periodKey(A)]: tooManyIds }), A)).toThrow(/unreadable/)
+    expect(readPeriod(store({ [periodKey(A)]: tooManyIds }), A)).toEqual(tooManyIds)
+  })
+
+  it('a record whose settled money is above the paper tallies is left unchanged, not unreadable', () => {
+    const old = overflowRecord({ drafts: 1, draftIds: [M(999)], papers: {}, settledMicroUsd: 50 })
+    expect(readPeriod(store({ [periodKey(A)]: old }), A)).toEqual(old)
   })
 
   it('adds other while the paper-key limit allows it, and leaves the record unrepaired when it does not', () => {
