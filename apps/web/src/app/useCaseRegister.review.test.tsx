@@ -1,0 +1,464 @@
+// Tests of the review findings on the case register wiring: account and case keys, abandoned work,
+// errors per task, a sync after a write and one sentence for each failure.
+import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { AT, caseRecordOf, paperOf } from '@arzi/core/caseFixtures';
+import type { CaseRecord } from '@arzi/core/caseTypes';
+import { translate } from '@arzi/core/i18n';
+import type { CaseDriveApi, CaseRegisterDeps, CaseStore, RemoteCaseFile } from '../contractCaseRegister';
+import { openCaseStore } from '../storage/caseStore';
+import { useCaseRegister } from './useCaseRegister';
+
+const now = () => AT;
+let count = 0;
+const newAccount = (label: string): string => `invented-${label}-${Date.now()}-${++count}`;
+
+type UpdateFn = (id: string, change: (stored: CaseRecord | null) => CaseRecord | null) => Promise<CaseRecord | null>;
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
+const fakeStore = (
+  held: () => CaseRecord | null,
+  update: UpdateFn,
+): CaseStore => ({
+  get: vi.fn(async (id: string) => {
+    const record = held();
+    return record !== null && record.id === id ? record : null;
+  }),
+  all: vi.fn(async () => {
+    const record = held();
+    return record === null ? [] : [record];
+  }),
+  update,
+  close: vi.fn(),
+});
+
+const quietDrive = (): CaseDriveApi => ({
+  listCases: vi.fn(async () => []),
+  downloadCase: vi.fn(async () => null),
+  uploadCase: vi.fn(async (record: CaseRecord) => ({ fileId: 'f-a', caseId: record.id })),
+  removeCase: vi.fn(async () => undefined),
+});
+
+describe('useCaseRegister, review findings', () => {
+  it('returns empty state on the first render of another account', async () => {
+    const accountA = newAccount('h1-a');
+    const accountB = newAccount('h1-b');
+    let heldA: CaseRecord | null = caseRecordOf({ id: 'd1', name: { value: 'Invented case A', at: AT, device: 'dev-a' } });
+    let failUpdate = false;
+    const updateA: UpdateFn = vi.fn(async (_id, change) => {
+      if (failUpdate) throw new Error('invented quota failure');
+      const next = change(heldA);
+      if (next !== null) heldA = next;
+      return heldA;
+    }) as unknown as UpdateFn;
+    const storeA = fakeStore(() => heldA, updateA);
+    const storeB = fakeStore(() => null, vi.fn(async () => null));
+    const openStore = vi.fn(async (accountKey: string) => (accountKey === accountA ? storeA : storeB));
+    const revoke = vi.fn();
+    const openDrive = vi.fn(() => ({ drive: quietDrive(), revoke }));
+    const deps: CaseRegisterDeps = { openStore, openDrive };
+    const drafts = [paperOf('d1')];
+    type SeenState = {
+      accountKey: string;
+      record: unknown;
+      lastSyncedAt: unknown;
+      error: unknown;
+      busy: boolean;
+    };
+    const seen: SeenState[] = [];
+    let latest: ReturnType<typeof useCaseRegister> | null = null;
+    const Probe = ({ accountKey }: { accountKey: string }) => {
+      const state = useCaseRegister({ deps, accountKey, email: 'advocate@example.com', caseId: 'd1', drafts, now });
+      latest = state;
+      seen.push({
+        accountKey,
+        record: state.record,
+        lastSyncedAt: state.lastSyncedAt,
+        error: state.error,
+        busy: state.busy,
+      });
+      return null;
+    };
+    const { rerender } = render(<Probe accountKey={accountA} />);
+    await waitFor(() => expect(latest?.record).toMatchObject({ id: 'd1' }));
+    await waitFor(() => expect(latest?.lastSyncedAt).toBe(AT));
+    failUpdate = true;
+    await act(async () => {
+      expect(await latest!.change((one) => ({ ...one }))).toBe(false);
+    });
+    await waitFor(() => expect(latest?.error).toBe(translate('en', 'case_register.error.not_saved')));
+
+    const beforeSwitch = seen.length;
+    rerender(<Probe accountKey={accountB} />);
+    const firstOfB = seen.slice(beforeSwitch).find((entry) => entry.accountKey === accountB);
+    expect(firstOfB).toBeDefined();
+    expect(firstOfB?.record).toBeNull();
+    expect(firstOfB?.lastSyncedAt).toBeNull();
+    expect(firstOfB?.error).toBeNull();
+    expect(firstOfB?.busy).toBe(false);
+    await waitFor(() => expect(latest?.record).toBe('missing'));
+  });
+
+  it('keeps the displayed record of the newly opened case when an older case change lands', async () => {
+    const account = newAccount('h2');
+    const held = new Map<string, CaseRecord | null>([
+      ['d1', caseRecordOf({ id: 'd1', name: { value: 'Invented one', at: AT, device: 'dev-a' } })],
+      ['d2', caseRecordOf({ id: 'd2', name: { value: 'Invented two', at: AT, device: 'dev-a' } })],
+    ]);
+    let releaseUpdate: (() => void) | null = null;
+    const store: CaseStore = {
+      get: vi.fn(async (id: string) => held.get(id) ?? null),
+      all: vi.fn(async () => [...held.values()].filter((value): value is CaseRecord => value !== null)),
+      update: vi.fn((id, change) => {
+        const next = change(held.get(id) ?? null);
+        if (id !== 'd1') {
+          if (next !== null) held.set(id, next);
+          return Promise.resolve(next);
+        }
+        return new Promise<CaseRecord | null>((resolve) => {
+          releaseUpdate = () => {
+            if (next !== null) held.set(id, next);
+            resolve(next);
+          };
+        });
+      }),
+      close: vi.fn(),
+    };
+    const deps: CaseRegisterDeps = { openStore: vi.fn(async () => store) };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ caseId }: { caseId: string }) => useCaseRegister({ deps, accountKey: account, email: null, caseId, drafts, now }),
+      { initialProps: { caseId: 'd1' } },
+    );
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1' }));
+
+    let pending: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      pending = result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented one changed', at: AT },
+      }));
+    });
+    await waitFor(() => expect(releaseUpdate).not.toBeNull());
+    rerender({ caseId: 'd2' });
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd2', name: { value: 'Invented two' } }));
+
+    let answer = false;
+    await act(async () => {
+      releaseUpdate?.();
+      answer = await pending;
+    });
+    expect(answer).toBe(true);
+    expect(result.current.record).toMatchObject({ id: 'd2', name: { value: 'Invented two' } });
+    expect(held.get('d1')?.name.value).toBe('Invented one changed');
+  });
+
+  it('busy returns to false when a read is abandoned for another case', async () => {
+    const account = newAccount('m1-read');
+    const pendingRead = deferred<CaseRecord | null>();
+    const get = vi.fn((id: string) => (id === 'd1' ? pendingRead.promise : Promise.resolve(null)));
+    const store: CaseStore = {
+      get,
+      all: vi.fn(async () => []),
+      update: vi.fn(async () => null),
+      close: vi.fn(),
+    };
+    const deps: CaseRegisterDeps = { openStore: vi.fn(async () => store) };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ caseId }: { caseId: string }) => useCaseRegister({ deps, accountKey: account, email: null, caseId, drafts, now }),
+      { initialProps: { caseId: 'd1' } },
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledWith('d1'));
+    rerender({ caseId: 'd2' });
+    await waitFor(() => expect(result.current.record).toBe('missing'));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    await act(async () => {
+      pendingRead.resolve(caseRecordOf({ id: 'd1', name: { value: 'Invented old case', at: AT, device: 'dev-a' } }));
+      await Promise.resolve();
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.record).toBe('missing');
+  });
+
+  it('busy returns to false when a sync is abandoned for an email change', async () => {
+    const account = newAccount('m1-sync');
+    const record = caseRecordOf({ id: 'd1' });
+    const store: CaseStore = {
+      get: vi.fn(async () => record),
+      all: vi.fn(async () => [record]),
+      update: vi.fn(async (_id, change) => {
+        const next = change(record);
+        return next ?? record;
+      }),
+      close: vi.fn(),
+    };
+    const pendingList = deferred<RemoteCaseFile[]>();
+    const revoke = vi.fn();
+    const drive: CaseDriveApi = {
+      listCases: vi.fn(() => pendingList.promise),
+      downloadCase: vi.fn(async () => null),
+      uploadCase: vi.fn(async (one: CaseRecord) => ({ fileId: 'f1', caseId: one.id })),
+      removeCase: vi.fn(async () => undefined),
+    };
+    const deps: CaseRegisterDeps = {
+      openStore: vi.fn(async () => store),
+      openDrive: vi.fn(() => ({ drive, revoke })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ email }: { email: string | null }) => useCaseRegister({ deps, accountKey: account, email, caseId: 'd1', drafts, now }),
+      { initialProps: { email: 'advocate@example.com' as string | null } },
+    );
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalled());
+    rerender({ email: null });
+    await waitFor(() => expect(revoke).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    await act(async () => {
+      pendingList.resolve([]);
+      await Promise.resolve();
+    });
+    expect(result.current.busy).toBe(false);
+    expect(drive.uploadCase).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed save sentence when a sync succeeds', async () => {
+    const account = newAccount('m2-save');
+    let held: CaseRecord | null = caseRecordOf({ id: 'd1', name: { value: 'Invented case', at: AT, device: 'dev-a' } });
+    let failUpdate = false;
+    const update: UpdateFn = vi.fn(async (_id, change) => {
+      if (failUpdate) throw new Error('invented quota failure');
+      const next = change(held);
+      if (next !== null) held = next;
+      return held;
+    }) as unknown as UpdateFn;
+    const store = fakeStore(() => held, update);
+    const drive = quietDrive();
+    const deps: CaseRegisterDeps = {
+      openStore: vi.fn(async () => store),
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result, rerender } = renderHook(
+      ({ email }: { email: string | null }) => useCaseRegister({ deps, accountKey: account, email, caseId: 'd1', drafts, now }),
+      { initialProps: { email: null as string | null } },
+    );
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1' }));
+    failUpdate = true;
+    await act(async () => {
+      expect(await result.current.change((one) => ({ ...one }))).toBe(false);
+    });
+    await waitFor(() => expect(result.current.error).toBe(translate('en', 'case_register.error.not_saved')));
+    failUpdate = false;
+    rerender({ email: 'advocate@example.com' });
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.lastSyncedAt).toBe(AT));
+    expect(result.current.error).toBe(translate('en', 'case_register.error.not_saved'));
+  });
+
+  it('keeps a failed sync sentence when a local save succeeds', async () => {
+    const account = newAccount('m2-sync');
+    const held: CaseRecord = caseRecordOf({ id: 'd1', name: { value: 'Invented case', at: AT, device: 'dev-a' } });
+    const store: CaseStore = {
+      get: vi.fn(async () => held),
+      all: vi.fn(async () => [held]),
+      update: vi.fn(async (_id, change) => {
+        const next = change(held);
+        return next ?? held;
+      }),
+      close: vi.fn(),
+    };
+    const laterDownload = deferred<CaseRecord | null>();
+    let downloads = 0;
+    const drive: CaseDriveApi = {
+      listCases: vi.fn(async () => [{ fileId: 'f1', caseId: 'd1' }]),
+      downloadCase: vi.fn(() => {
+        downloads += 1;
+        if (downloads === 1) return Promise.reject(new Error('invented download failure'));
+        return laterDownload.promise;
+      }),
+      uploadCase: vi.fn(async (one: CaseRecord) => ({ fileId: 'f2', caseId: one.id })),
+      removeCase: vi.fn(async () => undefined),
+    };
+    const deps: CaseRegisterDeps = {
+      openStore: vi.fn(async () => store),
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result } = renderHook(() => useCaseRegister({
+      deps, accountKey: account, email: 'advocate@example.com', caseId: 'd1', drafts, now,
+    }));
+    await waitFor(() => expect(result.current.error).toBe(translate('en', 'case_register.error.not_synced')));
+    await act(async () => {
+      expect(await result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented renamed', at: AT },
+      }))).toBe(true);
+    });
+    await waitFor(() => expect(downloads).toBe(2));
+    expect(result.current.error).toBe(translate('en', 'case_register.error.not_synced'));
+    laterDownload.resolve(null);
+  });
+
+  it('runs one sync after a successful write', async () => {
+    const account = newAccount('m3-once');
+    const seed = await openCaseStore(account);
+    await seed.update('d1', () => caseRecordOf({ id: 'd1', name: { value: 'Invented before', at: AT, device: 'dev-a' } }));
+    const drive = quietDrive();
+    const deps: CaseRegisterDeps = {
+      openStore: openCaseStore,
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result } = renderHook(() => useCaseRegister({
+      deps, accountKey: account, email: 'advocate@example.com', caseId: 'd1', drafts, now,
+    }));
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1' }));
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(drive.uploadCase).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      expect(await result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented after', at: AT, device: 'dev-a' },
+      }))).toBe(true);
+    });
+    await waitFor(() => expect(drive.listCases).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(drive.uploadCase).toHaveBeenCalledTimes(2));
+    const uploaded = vi.mocked(drive.uploadCase).mock.calls[1]![0];
+    expect(uploaded.name.value).toBe('Invented after');
+  });
+
+  it('never runs two syncs at once when a write arrives during a sync', async () => {
+    const account = newAccount('m3-queue');
+    const seed = await openCaseStore(account);
+    await seed.update('d1', () => caseRecordOf({ id: 'd1', name: { value: 'Invented before', at: AT, device: 'dev-a' } }));
+    const gates: Array<() => void> = [];
+    let active = 0;
+    let maxActive = 0;
+    const drive: CaseDriveApi = {
+      listCases: vi.fn(() => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        const gate = deferred<RemoteCaseFile[]>();
+        gates.push(() => {
+          active -= 1;
+          gate.resolve([]);
+        });
+        return gate.promise;
+      }),
+      downloadCase: vi.fn(async () => null),
+      uploadCase: vi.fn(async (one: CaseRecord) => ({ fileId: 'f-a', caseId: one.id })),
+      removeCase: vi.fn(async () => undefined),
+    };
+    const deps: CaseRegisterDeps = {
+      openStore: openCaseStore,
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const drafts = [paperOf('d1')];
+    const { result } = renderHook(() => useCaseRegister({
+      deps, accountKey: account, email: 'advocate@example.com', caseId: 'd1', drafts, now,
+    }));
+    await waitFor(() => expect(result.current.record).toMatchObject({ id: 'd1' }));
+    await waitFor(() => expect(gates.length).toBe(1));
+    await act(async () => {
+      gates[0]!();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(drive.uploadCase).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      expect(await result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented after one', at: AT, device: 'dev-a' },
+      }))).toBe(true);
+    });
+    await waitFor(() => expect(gates.length).toBe(2));
+    await act(async () => {
+      expect(await result.current.change((one) => ({
+        ...one,
+        name: { ...one.name, value: 'Invented after two', at: AT, device: 'dev-a' },
+      }))).toBe(true);
+    });
+    expect(gates.length).toBe(2);
+    expect(active).toBe(1);
+
+    await act(async () => {
+      gates[1]!();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(gates.length).toBe(3));
+    expect(active).toBe(1);
+    expect(maxActive).toBe(1);
+    await act(async () => {
+      gates[2]!();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+  });
+
+  it('uses the read sentence for a failed read and the sync sentence for a failed sync', async () => {
+    const readAccount = newAccount('low-read');
+    const failingRead: CaseStore = {
+      get: vi.fn(async () => { throw new Error('invented read failure'); }),
+      all: vi.fn(async () => []),
+      update: vi.fn(async () => null),
+      close: vi.fn(),
+    };
+    const readDeps: CaseRegisterDeps = { openStore: vi.fn(async () => failingRead) };
+    const readHook = renderHook(() => useCaseRegister({
+      deps: readDeps, accountKey: readAccount, email: null, caseId: 'd1', drafts: [paperOf('d1')], now,
+    }));
+    await waitFor(() => expect(readHook.result.current.error).toBe(translate('en', 'case_register.error.not_read')));
+    expect(readHook.result.current.error).not.toBe(translate('en', 'case_register.error.not_saved'));
+    expect(translate('hi', 'case_register.error.not_read')).toMatch(/[\u0900-\u097F]/);
+    readHook.unmount();
+
+    const openAccount = newAccount('low-open');
+    const openDeps: CaseRegisterDeps = {
+      openStore: vi.fn(async () => { throw new Error('invented open failure'); }),
+    };
+    const openHook = renderHook(() => useCaseRegister({
+      deps: openDeps, accountKey: openAccount, email: null, caseId: 'd1', drafts: [paperOf('d1')], now,
+    }));
+    await waitFor(() => expect(openHook.result.current.error).toBe(translate('en', 'case_register.error.not_read')));
+    openHook.unmount();
+
+    const syncAccount = newAccount('low-sync');
+    const record = caseRecordOf({ id: 'd1' });
+    const syncStore: CaseStore = {
+      get: vi.fn(async () => record),
+      all: vi.fn(async () => [record]),
+      update: vi.fn(async (_id, change) => {
+        const next = change(record);
+        return next ?? record;
+      }),
+      close: vi.fn(),
+    };
+    const drive: CaseDriveApi = {
+      listCases: vi.fn(async () => [{ fileId: 'f1', caseId: 'd1' }]),
+      downloadCase: vi.fn(async () => { throw new Error('invented download failure'); }),
+      uploadCase: vi.fn(async (one: CaseRecord) => ({ fileId: 'f2', caseId: one.id })),
+      removeCase: vi.fn(async () => undefined),
+    };
+    const syncDeps: CaseRegisterDeps = {
+      openStore: vi.fn(async () => syncStore),
+      openDrive: vi.fn(() => ({ drive, revoke: vi.fn() })),
+    };
+    const syncHook = renderHook(() => useCaseRegister({
+      deps: syncDeps, accountKey: syncAccount, email: 'advocate@example.com', caseId: 'd1', drafts: [paperOf('d1')], now,
+    }));
+    await waitFor(() => expect(syncHook.result.current.error).toBe(translate('en', 'case_register.error.not_synced')));
+    expect(syncHook.result.current.error).not.toBe(translate('en', 'case_register.error.not_saved'));
+    expect(translate('hi', 'case_register.error.not_synced')).toMatch(/[\u0900-\u097F]/);
+    syncHook.unmount();
+  });
+});

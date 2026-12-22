@@ -137,6 +137,16 @@ export const caseRegisterWords: UiCatalogue = {
     en: 'The register could not be saved. Try again.',
     hi: 'रजिस्टर सहेजा नहीं जा सका। फिर कोशिश करें।',
   },
+  // translator: check
+  'case_register.error.not_read': {
+    en: 'The register could not be read. Try again.',
+    hi: 'रजिस्टर पढ़ा नहीं जा सका। फिर कोशिश करें।',
+  },
+  // translator: check
+  'case_register.error.not_synced': {
+    en: 'The register could not be synced. Try again.',
+    hi: 'रजिस्टर सिंक नहीं हो सका। फिर कोशिश करें।',
+  },
   'case_register.error.entry_limit': {
     en: 'A case holds at most {max} entries. This one has {count}.',
     hi: 'एक मुकदमे में अधिकतम {max} प्रविष्टियाँ हो सकती हैं। इसमें {count} हैं।',
