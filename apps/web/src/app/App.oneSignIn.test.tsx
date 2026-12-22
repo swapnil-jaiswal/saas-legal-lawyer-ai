@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import type { DraftStore, GoogleAuth, GoogleSession, RelayClient, RelayResult } from '../contract';
 import type { MeResponse } from '@arzi/core/api';
 import type { OneSignIn, OneSignInScreenProps, SignInNotice, SyncLineProps } from '../contractAuth';
+import { detailGaps, factDetailCacheSize } from '@arzi/core/factDetails';
 import { App } from './App';
 import { createApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
@@ -714,6 +715,27 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
       workspaceSpy.onRelayCall?.();
     });
     await vi.waitFor(() => expect(plain.auth.signOut).toHaveBeenCalled());
+  });
+
+  it('forgets the kept fact texts when a refused token signs the advocate out', async () => {
+    let answer: RelayResult<MeResponse> = { ok: true, data: meOk };
+    const relay: RelayClient = {
+      health: vi.fn(async () => ({ ok: true as const, data: { ok: true as const, version: 'test' } })),
+      me: vi.fn(async () => answer),
+    };
+    const plain = fakeAuth(sessionA);
+    renderApp({ auth: plain.auth, relay, routed: true });
+    await openDraftInFront();
+    await vi.waitFor(() => expect(workspaceSpy.onRelayCall).not.toBeNull());
+    detailGaps({ facts: [{ id: 'f1', text: 'Shri Zorvan Quillfeather lives in village Exampur.', status: 'confirmed' }],
+      draft: 'The petitioner lives nearby.' });
+    expect(factDetailCacheSize()).toBeGreaterThan(0);
+    answer = { ok: false, status: 401, code: 'unauthenticated', message: 'Unauthenticated' };
+    await act(async () => {
+      workspaceSpy.onRelayCall?.();
+    });
+    await vi.waitFor(() => expect(plain.auth.signOut).toHaveBeenCalled());
+    await vi.waitFor(() => expect(factDetailCacheSize()).toBe(0));
   });
 
   it('sign out stops the sync session and never withdraws the permission at Google', async () => {

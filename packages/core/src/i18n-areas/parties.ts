@@ -25,6 +25,8 @@ export const partiesWords: UiCatalogue = {
   'parties.role.proforma_respondent': { en: 'Proforma respondent', hi: 'प्रपत्र प्रतिवादी' },
   'parties.role.deponent': { en: 'Deponent', hi: 'शपथकर्ता' },
   'parties.role.other_person': { en: 'Other person', hi: 'अन्य व्यक्ति' },
+  // The printed side word of an appeal. It is not a register role, so it has no parties.role key of its own.
+  'parties.side.appellant': { en: 'Appellant', hi: 'अपीलार्थी' },
 
   // The case details form: one label and one line of help for each detail.
   'parties.case.heading': { en: 'Case details', hi: 'मुकदमे का विवरण' },

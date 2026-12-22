@@ -180,3 +180,42 @@ describe('announcementId', () => {
     expect(announcementId('a')).toBe('e40c292c')
   })
 })
+
+describe('announcementText edge cases', () => {
+  it('reads only blanks as empty: spaces, tabs at the ends, no-break and ideographic spaces', () => {
+    for (const raw of ['', ' ', '\t', ' \t ', '\u00A0', '\u3000', ' \u00A0\u3000 ']) expect(announcementText(raw), JSON.stringify(raw)).toBe('')
+  })
+
+  it('trims blanks at the ends but refuses a tab or a line break inside the line', () => {
+    expect(announcementText('\t Office closed on Monday. \u00A0')).toBe('Office closed on Monday.')
+    expect(announcementText('Office\tclosed')).toBeNull()
+    expect(announcementText('Office\nclosed')).toBeNull()
+    expect(announcementText('Office\r\nclosed')).toBeNull()
+    expect(announcementText('Office\u2028closed')).toBeNull()
+  })
+
+  it('keeps a line of exactly the limit and refuses one character more, counted after trimming', () => {
+    const full = 'a'.repeat(ANNOUNCEMENT_MAX_CHARS)
+    expect(announcementText(full)).toBe(full)
+    expect(announcementText(`   ${full}   `)).toBe(full)
+    expect(announcementText(`${full}b`)).toBeNull()
+    expect(announcementText('a'.repeat(ANNOUNCEMENT_MAX_CHARS * 50))).toBeNull()
+  })
+
+  it('counts Hindi by code points: a full line of Devanagari is kept, one more is refused', () => {
+    const hindi = 'क'.repeat(ANNOUNCEMENT_MAX_CHARS)
+    expect(announcementText(hindi)).toBe(hindi)
+    expect(announcementText(`${hindi}क`)).toBeNull()
+  })
+
+  it('keeps a line that mixes English and Hindi, digits and a rupee amount', () => {
+    const mixed = 'Office closed on Monday / सोमवार को कार्यालय बंद रहेगा। Fees ₹ 1,500 due by 05.01.2027.'
+    expect(announcementText(mixed)).toBe(mixed)
+    expect(announcementText(`  ${mixed}  `)).toBe(mixed)
+  })
+
+  it('still refuses a link or markup hidden in a mixed English and Hindi line', () => {
+    expect(announcementText('सोमवार को कार्यालय बंद रहेगा, see evil.com/x')).toBeNull()
+    expect(announcementText('सोमवार को <b>कार्यालय</b> बंद')).toBeNull()
+  })
+})

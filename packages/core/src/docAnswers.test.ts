@@ -2,7 +2,10 @@
 // dropped without refusing the matter, and a yes answer selects the matching title variant on the built document.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from './buildDocument'
-import { docAnswerLines, docAnswerOf, documentTitleFor, matchingTitleVariant } from './docAnswers'
+import { docAnswerLines, docAnswerOf, docAnswerScreenLine, docQuestionScreenLabel, documentTitleFor,
+  matchingTitleVariant } from './docAnswers'
+import { ALL_DEFINITIONS } from './doctypes/index'
+import { translate, UI_CATALOGUE } from './i18n'
 import { emptyMatter, parseMatterBody } from './matterOps'
 import { buildIndexPlan } from './indexPlan'
 import { buildPart } from './parts'
@@ -69,6 +72,94 @@ describe('docAnswerLines', () => {
     expect(cleared.some((line) => line.question.startsWith('Filed under'))).toBe(false);
     const edited = docAnswerLines(definition, { filed_under: 'Order XXXIX Rule 3' });
     expect(edited).toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: 'Order XXXIX Rule 3' });
+  });
+});
+
+describe('the screen label of a document-type answer line', () => {
+  const hi = (key: string): string => translate('hi', key);
+  const keyOf = (definition: (typeof ALL_DEFINITIONS)[number], key: string): string => {
+    const typed = `doctype.question.${definition.id}.${key}`;
+    return Object.hasOwn(UI_CATALOGUE, typed) ? typed : `doctype.question.${key}`;
+  };
+
+  it('shows the question box label in Hindi and English for every question of all 19 document types', () => {
+    expect(ALL_DEFINITIONS).toHaveLength(19);
+    for (const definition of ALL_DEFINITIONS) {
+      for (const question of definition.questions) {
+        const key = keyOf(definition, question.key);
+        const labelHi = hi(key);
+        expect(docQuestionScreenLabel(definition, question, 'hi'), `${definition.id}.${question.key} Hindi`)
+          .toBe(labelHi);
+        expect(docQuestionScreenLabel(definition, question, 'hi'), `${definition.id}.${question.key} Devanagari`)
+          .toMatch(/[\u0900-\u097F]/);
+        expect(docQuestionScreenLabel(definition, question, 'en'), `${definition.id}.${question.key} English`)
+          .toBe(translate('en', key));
+        const yesNo = question.kind === 'yes_no';
+        const storedAnswer = yesNo ? 'Yes' : 'Invented typed answer';
+        expect(docAnswerScreenLine(definition, { question: question.label, answer: storedAnswer }, 'hi'),
+          `${definition.id}.${question.key} preview in Hindi`).toEqual({
+          question: labelHi, answer: yesNo ? hi('doctype.answer.yes') : 'Invented typed answer',
+        });
+        expect(docAnswerScreenLine(definition, { question: question.label, answer: storedAnswer }, 'en'),
+          `${definition.id}.${question.key} preview in English`).toEqual({
+          question: question.label, answer: storedAnswer,
+        });
+      }
+    }
+  });
+
+  it('reads the type key before the shared key, and falls back to the definition label when no key is held', () => {
+    const firstAppeal = definitionFor('first_appeal')!;
+    const line = docAnswerScreenLine(firstAppeal, {
+      question: 'Are there earlier proceedings between the parties?', answer: 'No',
+    }, 'hi');
+    expect(line).toEqual({
+      question: hi('doctype.question.first_appeal.earlier_proceedings'), answer: 'No',
+    });
+    expect(docAnswerScreenLine(firstAppeal, {
+      question: 'Is the appeal filed after the limitation period?', answer: 'No',
+    }, 'hi')).toEqual({ question: hi('doctype.question.appeal_late'), answer: hi('doctype.answer.no') });
+    const unknown = { key: 'not_in_the_catalogue', label: 'Invented question', interviewKey: null };
+    expect(docQuestionScreenLabel(firstAppeal, unknown, 'hi')).toBe('Invented question');
+    expect(docQuestionScreenLabel(firstAppeal, unknown, 'en')).toBe('Invented question');
+  });
+
+  it('falls back to the English label and Yes when a Hindi catalogue word is missing or blank, never empty', () => {
+    const substitution = definitionFor('substitution_application')!;
+    const questionKey = 'doctype.question.deceased_party';
+    const yesKey = 'doctype.answer.yes';
+    const originalQuestion = UI_CATALOGUE[questionKey];
+    const originalYes = UI_CATALOGUE[yesKey];
+    try {
+      (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[questionKey] = {
+        en: 'Which party has died?', hi: '',
+      };
+      (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[yesKey] = { en: 'Yes', hi: '   ' };
+      expect(docQuestionScreenLabel(substitution,
+        { key: 'deceased_party', label: 'Which party has died?', interviewKey: null }, 'hi'))
+        .toBe('Which party has died?');
+      expect(docAnswerScreenLine(substitution, {
+        question: 'Which party has died?', answer: 'Yes',
+      }, 'hi')).toEqual({ question: 'Which party has died?', answer: 'Yes' });
+    } finally {
+      if (originalQuestion === undefined) delete (UI_CATALOGUE as Record<string, unknown>)[questionKey];
+      else (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[questionKey] = originalQuestion;
+      if (originalYes === undefined) delete (UI_CATALOGUE as Record<string, unknown>)[yesKey];
+      else (UI_CATALOGUE as Record<string, { en: string; hi: string }>)[yesKey] = originalYes;
+    }
+  });
+
+  it('keeps an answer that looks like a label as typed and an unknown older question as stored', () => {
+    const substitution = definitionFor('substitution_application')!;
+    expect(docAnswerScreenLine(substitution, {
+      question: 'Which party has died?', answer: 'Which party has died?',
+    }, 'hi')).toEqual({ question: hi('doctype.question.deceased_party'), answer: 'Which party has died?' });
+    expect(docAnswerScreenLine(substitution, {
+      question: 'Who should take the place of that party?', answer: 'Yes',
+    }, 'hi')).toEqual({ question: hi('doctype.question.legal_representatives'), answer: 'Yes' });
+    const old = { question: 'A question from an older draft', answer: 'An old stored answer' };
+    expect(docAnswerScreenLine(substitution, old, 'hi')).toEqual(old);
+    expect(docAnswerScreenLine(null, old, 'hi')).toBe(old);
   });
 });
 
