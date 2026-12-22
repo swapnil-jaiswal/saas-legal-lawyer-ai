@@ -12,7 +12,6 @@ import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isRe
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { withHindiTitleHidden } from './hindiTitleNames';
-import { withRoleNamesHidden } from './roleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -721,7 +720,6 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
 };
 
 /** The request map before the added entries: the map withRequestHiddenBase builds. */
-export const withRequestHiddenNoNumbers = withRequestHiddenBase;
 
 /**
  * The request map with the added entries beside the entries of withRequestHiddenBase: Devanagari names after Hindi
@@ -732,7 +730,7 @@ export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | 
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
   return withPrivateNumbersHidden(
-    withRoleNamesHidden(withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), texts), texts),
+    withHindiTitleHidden(withRequestHiddenBase(map, definition, matter, request), texts),
     texts,
   );
 };
@@ -748,5 +746,5 @@ export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition |
     : (() => {
       const texts = outgoingFreeTexts(definition, matter, instruction);
       const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
-      return withPrivateNumbersHidden(withRoleNamesHidden(withHindiTitleHidden(base, texts), texts), texts);
+      return withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts);
     })();

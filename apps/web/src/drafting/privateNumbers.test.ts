@@ -14,7 +14,7 @@ import * as G from '@arzi/core/grounding';
 import * as K from '@arzi/core/masking';
 import * as S from '@arzi/core/sections';
 import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract';
-import { withOutgoingHidden, withRequestHidden, withRequestHiddenNoNumbers } from './docAnswerNames';
+import { withOutgoingHidden, withRequestHidden, withRequestHiddenBase } from './docAnswerNames';
 import { buildOutgoing } from './outgoing';
 import { extractMaskMap } from './runExtract';
 import { runExtract } from './runExtract';
@@ -83,7 +83,7 @@ describe('long private numbers on the request map', () => {
   it('sends the deposit text exactly as main sends it: a cue anywhere keeps that number readable everywhere', () => {
     const text = 'The deposit of Rs. 250000000 was made. Later 250000000 was returned.';
     const request = revisionOf(text);
-    const mainMap = withRequestHiddenNoNumbers(mapOf(), null, emptyMatter(), request);
+    const mainMap = withRequestHiddenBase(mapOf(), null, emptyMatter(), request);
     const map = withRequestHidden(mapOf(), null, emptyMatter(), request);
     expect(map).toEqual(mainMap);
     const mainBuilt = buildOutgoing('model', request as never, mainMap);
@@ -359,7 +359,7 @@ describe('long private numbers: 2,000 generated inputs against main request map'
     for (let index = 0; index < 2000; index += 1) {
       const { names, text } = buildInput(random, index);
       const request = extractOf(text);
-      const mainMap = withRequestHiddenNoNumbers(registerOf(names), null, emptyMatter(), request);
+      const mainMap = withRequestHiddenBase(registerOf(names), null, emptyMatter(), request);
       const newMap = withRequestHidden(registerOf(names), null, emptyMatter(), request);
       const mainOut = maskDeep(request, mainMap) as { maskedText: string };
       const newOut = maskDeep(request, newMap) as { maskedText: string };
