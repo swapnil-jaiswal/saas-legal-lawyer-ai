@@ -1,7 +1,517 @@
 // Wiring: the store, the sync and the writes of the case register. Contract: ../contractCaseRegister.ts.
-import type { IsoDateTime, DraftRecord } from '@arzi/core/types';
-import type { CaseRegisterDeps, CaseRegisterState } from '../contractCaseRegister';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { papersOfCase } from '@arzi/core/caseMembership';
+import { translate } from '@arzi/core/i18n';
+import type { CaseRecord } from '@arzi/core/caseTypes';
+import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
+import type { CaseRegisterDeps, CaseRegisterState, CaseStore } from '../contractCaseRegister';
+import { useUiLang } from '../i18n/language';
+import { syncCases } from '../sync/caseSync';
+
+const ERROR_KEYS = {
+  save: 'case_register.error.not_saved',
+  read: 'case_register.error.not_read',
+  sync: 'case_register.error.not_synced',
+} as const;
+type ErrorSlot = keyof typeof ERROR_KEYS;
+
+interface Session {
+  id: number;
+  key: string;
+  store: CaseStore | null;
+  alive: boolean;
+  open: Promise<CaseStore | null>;
+}
+
+interface ViewState {
+  accountKey: string;
+  caseId: string | null;
+  record: CaseRecord | 'missing' | null;
+  lastSyncedAt: IsoDateTime | null;
+  errors: Record<ErrorSlot, string | null>;
+}
+
+interface SyncManager {
+  session: Session | null;
+  token: number;
+  running: boolean;
+  queued: boolean;
+  controller: AbortController | null;
+  release: (() => void) | null;
+  end: (() => void) | null;
+}
+
+const viewFor = (accountKey: string, caseId: string | null): ViewState => ({
+  accountKey,
+  caseId,
+  record: null,
+  lastSyncedAt: null,
+  errors: { save: null, read: null, sync: null },
+});
+
+interface SeenStamp {
+  value: string;
+  at: string;
+}
+
+interface SeenPaper {
+  title: SeenStamp | null;
+  purpose: SeenStamp | null;
+}
+
+interface Seen {
+  name: SeenStamp | null;
+  papers: Map<string, SeenPaper>;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+const seenStamp = (value: unknown): SeenStamp | null => {
+  const row = asRecord(value);
+  if (row === null || typeof row.value !== 'string' || typeof row.at !== 'string') return null;
+  return { value: row.value, at: row.at };
+};
+
+const seenOf = (stored: unknown): Seen => {
+  const seen: Seen = { name: null, papers: new Map() };
+  const record = asRecord(stored);
+  if (record === null) return seen;
+  seen.name = seenStamp(record.name);
+  if (Array.isArray(record.papers)) {
+    for (const paper of record.papers) {
+      const row = asRecord(paper);
+      if (row === null || typeof row.draftId !== 'string') continue;
+      seen.papers.set(row.draftId, { title: seenStamp(row.title), purpose: seenStamp(row.purpose) });
+    }
+  }
+  return seen;
+};
+
+// The replacement stamp is later than the stamp of the value it replaces: max(now, old stamp + 1 ms).
+const laterAt = (nowIso: string, oldAt: string): string => {
+  const oldMs = Date.parse(oldAt);
+  if (!Number.isFinite(oldMs)) return nowIso;
+  const nowMs = Date.parse(nowIso);
+  if (Number.isFinite(nowMs) && nowMs > oldMs) return nowIso;
+  return new Date(oldMs + 1).toISOString();
+};
+
+const restamp = (value: Record<string, unknown>, old: SeenStamp, nowIso: string): Record<string, unknown> =>
+  ({ ...value, at: laterAt(nowIso, old.at) });
+
+const adjustStamps = (
+  seen: Seen,
+  proposed: Record<string, unknown>,
+  nowIso: string,
+): Record<string, unknown> => {
+  let out = proposed;
+  const name = asRecord(proposed.name);
+  if (seen.name !== null && name !== null && typeof name.value === 'string' && name.value !== seen.name.value) {
+    out = { ...out, name: restamp(name, seen.name, nowIso) };
+  }
+  if (Array.isArray(proposed.papers) && seen.papers.size > 0) {
+    let changed = false;
+    const papers = proposed.papers.map((paper) => {
+      const row = asRecord(paper);
+      if (row === null || typeof row.draftId !== 'string') return paper;
+      const old = seen.papers.get(row.draftId);
+      if (old === undefined) return paper;
+      let updated = row;
+      const title = asRecord(row.title);
+      if (old.title !== null && title !== null && typeof title.value === 'string' && title.value !== old.title.value) {
+        updated = { ...updated, title: restamp(title, old.title, nowIso) };
+        changed = true;
+      }
+      const purpose = asRecord(row.purpose);
+      if (old.purpose !== null && purpose !== null && typeof purpose.value === 'string'
+        && purpose.value !== old.purpose.value) {
+        updated = { ...updated, purpose: restamp(purpose, old.purpose, nowIso) };
+        changed = true;
+      }
+      return updated;
+    });
+    if (changed) out = { ...out, papers };
+  }
+  return out;
+};
+
+// No undefined is ever stored: an undefined property or array item is written as null, as JSON would have it.
+const cleanValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map((item) => (item === undefined ? null : cleanValue(item)));
+  if (value instanceof Date) return value.toISOString();
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = item === undefined ? null : cleanValue(item);
+    }
+    return out;
+  }
+  if (typeof value === 'function' || typeof value === 'symbol') return null;
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'number' && !Number.isFinite(value)) return null;
+  return value;
+};
 
 /** deps undefined (the switch is off): opens nothing and answers record null. `deps` and `now` must be stable. */
-export const useCaseRegister = (_i: { deps: CaseRegisterDeps | undefined; accountKey: string | null; email: string | null
-  caseId: string | null; drafts: readonly DraftRecord[]; now(): IsoDateTime }): CaseRegisterState => { throw new Error('not built yet'); };
+export const useCaseRegister = (input: {
+  deps: CaseRegisterDeps | undefined;
+  accountKey: string | null;
+  email: string | null;
+  caseId: string | null;
+  drafts: readonly DraftRecord[];
+  now(): IsoDateTime;
+}): CaseRegisterState => {
+  const { deps, accountKey, email, caseId, drafts, now } = input;
+  const lang = useUiLang();
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
+  const emailRef = useRef(email);
+  emailRef.current = email;
+  const accountKeyRef = useRef(accountKey);
+  accountKeyRef.current = accountKey;
+  const caseIdRef = useRef(caseId);
+  caseIdRef.current = caseId;
+
+  const sessionRef = useRef<Session | null>(null);
+  const sessionSeq = useRef(0);
+  const [view, setView] = useState<ViewState | null>(null);
+  const [counts, setCounts] = useState<Record<number, number>>({});
+  const [openSeq, setOpenSeq] = useState(0);
+  const [refreshSeq, setRefreshSeq] = useState(0);
+
+  const errorText = useCallback((slot: ErrorSlot): string => translate(langRef.current, ERROR_KEYS[slot]), []);
+
+  // One token for each operation, tied to its session, so abandoned work always gives its token back.
+  const track = useCallback((session: Session): (() => void) => {
+    setCounts((prev) => ({ ...prev, [session.id]: (prev[session.id] ?? 0) + 1 }));
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      setCounts((prev) => {
+        const current = prev[session.id];
+        if (current === undefined) return prev;
+        const next = { ...prev };
+        const left = current - 1;
+        if (left > 0) next[session.id] = left;
+        else delete next[session.id];
+        return next;
+      });
+    };
+  }, []);
+
+  // Opens the store once for the account, and closes it on unmount or an account change. The session flag makes
+  // every pending step of an old account unable to touch the state or the store of the new one.
+  useEffect(() => {
+    if (deps === undefined || accountKey === null) {
+      sessionRef.current = null;
+      setView(null);
+      return;
+    }
+    let alive = true;
+    let settle: (store: CaseStore | null) => void = () => undefined;
+    const open = new Promise<CaseStore | null>((resolve) => { settle = resolve; });
+    sessionSeq.current += 1;
+    const session: Session = { id: sessionSeq.current, key: accountKey, store: null, alive: true, open };
+    sessionRef.current = session;
+    setView(viewFor(accountKey, caseIdRef.current));
+    const endOpen = track(session);
+    void (async () => {
+      try {
+        const store = await deps.openStore(accountKey);
+        if (!alive) {
+          store.close();
+          settle(null);
+          return;
+        }
+        session.store = store;
+        settle(store);
+        setOpenSeq((value) => value + 1);
+      } catch {
+        settle(null);
+        if (alive) {
+          setView((prev) => prev !== null && prev.accountKey === session.key
+            ? { ...prev, errors: { ...prev.errors, read: errorText('read') } }
+            : prev);
+        }
+      } finally {
+        endOpen();
+      }
+    })();
+    return () => {
+      alive = false;
+      session.alive = false;
+      settle(null);
+      if (session.store !== null) {
+        session.store.close();
+        session.store = null;
+      }
+      if (sessionRef.current === session) sessionRef.current = null;
+      setCounts((prev) => {
+        if (prev[session.id] === undefined) return prev;
+        const next = { ...prev };
+        delete next[session.id];
+        return next;
+      });
+    };
+  }, [deps, accountKey, errorText, track]);
+
+  // Reads the open case's record from the ready store, again when the case changes or a sync has merged data.
+  useEffect(() => {
+    if (deps === undefined || accountKey === null) return;
+    const session = sessionRef.current;
+    if (session === null || !session.alive || session.store === null) return;
+    if (caseId === null) {
+      setView((prev) => prev !== null && prev.accountKey === session.key
+        ? { ...prev, caseId: null, record: null, errors: { ...prev.errors, read: null, save: null } }
+        : prev);
+      return;
+    }
+    let alive = true;
+    const store = session.store;
+    const end = track(session);
+    void (async () => {
+      try {
+        const stored = await store.get(caseId);
+        if (!alive || sessionRef.current !== session || !session.alive) return;
+        if (caseIdRef.current !== caseId) return;
+        setView((prev) => {
+          const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
+          return { ...base, caseId, record: stored ?? 'missing', errors: { ...base.errors, read: null } };
+        });
+      } catch {
+        if (!alive || sessionRef.current !== session || !session.alive) return;
+        if (caseIdRef.current !== caseId) return;
+        setView((prev) => {
+          const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseId);
+          return { ...base, caseId, record: null, errors: { ...base.errors, read: errorText('read') } };
+        });
+      } finally {
+        end();
+      }
+    })();
+    return () => {
+      alive = false;
+      end();
+    };
+  }, [deps, accountKey, caseId, openSeq, refreshSeq, errorText, track]);
+
+  const syncRef = useRef<SyncManager>({
+    session: null,
+    token: 0,
+    running: false,
+    queued: false,
+    controller: null,
+    release: null,
+    end: null,
+  });
+  const startRunRef = useRef<(session: Session) => void>(() => undefined);
+
+  const cancelSync = useCallback((session: Session): void => {
+    const manager = syncRef.current;
+    if (manager.session !== session) return;
+    manager.token += 1;
+    manager.controller?.abort();
+    const release = manager.release;
+    const end = manager.end;
+    manager.controller = null;
+    manager.release = null;
+    manager.end = null;
+    manager.running = false;
+    manager.queued = false;
+    if (release !== null) release();
+    if (end !== null) end();
+  }, []);
+
+  // One sync run for the session at a time. A request during a run marks one more run for when it ends.
+  const startRun = useCallback((session: Session): void => {
+    const manager = syncRef.current;
+    if (sessionRef.current !== session || !session.alive || session.store === null) return;
+    const currentDeps = depsRef.current;
+    const currentEmail = emailRef.current;
+    if (currentDeps === undefined || currentDeps.openDrive === undefined || currentEmail === null) return;
+    if (manager.session !== session) {
+      manager.token += 1;
+      manager.controller?.abort();
+      const releaseOld = manager.release;
+      const endOld = manager.end;
+      manager.controller = null;
+      manager.release = null;
+      manager.end = null;
+      manager.running = false;
+      manager.queued = false;
+      manager.session = session;
+      if (releaseOld !== null) releaseOld();
+      if (endOld !== null) endOld();
+    }
+    if (manager.running) {
+      manager.queued = true;
+      return;
+    }
+    const token = manager.token + 1;
+    manager.token = token;
+    manager.running = true;
+    manager.queued = false;
+    const controller = new AbortController();
+    manager.controller = controller;
+    const openDrive = currentDeps.openDrive;
+    const runEmail = currentEmail;
+    let revoked = false;
+    let revoke: (() => void) | null = null;
+    const release = (): void => {
+      if (revoked) return;
+      revoked = true;
+      if (revoke !== null) revoke();
+    };
+    manager.release = release;
+    const end = track(session);
+    manager.end = end;
+    const store = session.store;
+    void (async () => {
+      const current = (): boolean =>
+        manager.token === token && sessionRef.current === session && session.alive && !controller.signal.aborted;
+      try {
+        const opened = openDrive(runEmail);
+        revoke = opened.revoke;
+        if (!current()) {
+          release();
+          return;
+        }
+        const report = await syncCases(store, opened.drive, { signal: controller.signal });
+        if (!current()) return;
+        if (report.failed > 0) {
+          setView((prev) => prev !== null && prev.accountKey === session.key
+            ? { ...prev, errors: { ...prev.errors, sync: errorText('sync') } }
+            : prev);
+        } else {
+          setView((prev) => {
+            const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, caseIdRef.current);
+            return { ...base, lastSyncedAt: nowRef.current(), errors: { ...base.errors, sync: null } };
+          });
+        }
+        setRefreshSeq((value) => value + 1);
+      } catch {
+        if (current()) {
+          setView((prev) => prev !== null && prev.accountKey === session.key
+            ? { ...prev, errors: { ...prev.errors, sync: errorText('sync') } }
+            : prev);
+        }
+      } finally {
+        release();
+        end();
+        if (manager.token === token) {
+          manager.running = false;
+          manager.controller = null;
+          manager.release = null;
+          manager.end = null;
+          if (manager.queued) {
+            manager.queued = false;
+            startRunRef.current(session);
+          }
+        }
+      }
+    })();
+  }, [errorText, track]);
+  startRunRef.current = startRun;
+
+  // One sync run for the ready store and account, with the Drive api opened for the signed-in email. The api is
+  // revoked and its signal aborted on unmount, account change or email change.
+  useEffect(() => {
+    if (deps === undefined) return;
+    const session = sessionRef.current;
+    if (session === null || !session.alive || session.store === null) return;
+    if (deps.openDrive === undefined || email === null) return;
+    startRun(session);
+    return () => {
+      cancelSync(session);
+    };
+  }, [deps, accountKey, email, openSeq, errorText, startRun, cancelSync]);
+
+  const papers = useMemo<readonly DraftRecord[]>(() => {
+    if (deps === undefined || accountKey === null || caseId === null) return [];
+    try {
+      return papersOfCase(caseId, drafts);
+    } catch {
+      return [];
+    }
+  }, [deps, accountKey, caseId, drafts]);
+
+  const change = useCallback(async (next: (record: CaseRecord) => CaseRecord): Promise<boolean> => {
+    if (deps === undefined) return false;
+    const session = sessionRef.current;
+    // A callback kept from the account that was open before a switch writes nothing anywhere.
+    if (session === null || !session.alive || session.key !== accountKey) return false;
+    const id = caseId;
+    if (id === null) return false;
+    const current = (): boolean =>
+      session.alive && sessionRef.current === session && accountKeyRef.current === session.key;
+    const end = track(session);
+    try {
+      let store = session.store;
+      if (store === null) {
+        const opened = await session.open;
+        if (opened === null || !current()) return false;
+        store = opened;
+      }
+      let wrote = false;
+      let stored: CaseRecord | null;
+      try {
+        stored = await store.update(id, (previous) => {
+          if (previous === null) return null;
+          const seen = seenOf(previous);
+          const proposed = next(previous);
+          const row = asRecord(proposed);
+          if (row === null) return null;
+          const cleaned = cleanValue(row) as Record<string, unknown>;
+          const stamped = adjustStamps(seen, cleaned, nowRef.current());
+          wrote = true;
+          return stamped as unknown as CaseRecord;
+        });
+      } catch {
+        if (current() && caseIdRef.current === id) {
+          setView((prev) => prev !== null && prev.accountKey === session.key
+            ? { ...prev, caseId: id, errors: { ...prev.errors, save: errorText('save') } }
+            : prev);
+        }
+        return false;
+      }
+      if (!wrote || stored === null || stored === undefined) return false;
+      if (current()) {
+        if (caseIdRef.current === id) {
+          setView((prev) => {
+            const base = prev !== null && prev.accountKey === session.key ? prev : viewFor(session.key, id);
+            return { ...base, caseId: id, record: stored as CaseRecord, errors: { ...base.errors, save: null } };
+          });
+        }
+        startRun(session);
+      }
+      return true;
+    } finally {
+      end();
+    }
+  }, [deps, accountKey, caseId, errorText, track, startRun]);
+
+  const off = deps === undefined || accountKey === null;
+  const session = sessionRef.current;
+  const sessionMatches = !off && session !== null && session.alive && session.key === accountKey;
+  const accountView = !off && view !== null && view.accountKey === accountKey ? view : null;
+  const caseView = accountView !== null && accountView.caseId === caseId ? accountView : null;
+  const error = caseView !== null
+    ? (caseView.errors.save ?? caseView.errors.read ?? accountView?.errors.sync ?? null)
+    : (accountView !== null ? accountView.errors.sync : null);
+  return {
+    record: caseView === null ? null : caseView.record,
+    papers,
+    lastSyncedAt: accountView === null ? null : accountView.lastSyncedAt,
+    busy: sessionMatches && (counts[session.id] ?? 0) > 0,
+    error: off ? null : error,
+    change,
+  };
+};
