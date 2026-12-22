@@ -8,7 +8,7 @@
 // unless the map hides it already. Each added entry keeps the exact spelling found in the text, so unmask restores
 // the text as it was typed.
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
-import { compareForm } from '@arzi/core/masking';
+import { compareForm, isCommonWord } from '@arzi/core/masking';
 import { PUBLIC_PLACES } from '@arzi/core/publicBodies';
 import { LEGAL_OR_INSTITUTION_WORDS, isLegalOrInstitutionRun, isPlaceOrPaperRun } from './docAnswerNames';
 
@@ -29,6 +29,7 @@ const PERSON_ROLE_WORDS = `proprietor proprietress partner director manager secr
 const COURT_WORDS = `court courts tribunal tribunals bench forum forums commission commissions nyayalaya adalat
   adalats authority authorities`.split(/\s+/u);
 const ROLE_WORDS: ReadonlySet<string> = new Set([...PERSON_ROLE_WORDS, ...COURT_WORDS]);
+const COURT_WORD_SET: ReadonlySet<string> = new Set(COURT_WORDS);
 
 // Words that read as a name word in shape but name no person here: court and forum vocabulary, role modifiers and
 // the words that only open or join a sentence. Surnames Service, Tax, Nagar and Gautam are names and stay out.
@@ -49,6 +50,40 @@ const NOT_NAME_HERE: ReadonlySet<string> = new Set(`the a an and or of in on at 
 const LEADING_MODIFIERS: ReadonlySet<string> = new Set(`additional deputy assistant joint senior junior general
   executive zonal regional circle divisional sub head chief vice principal`.split(/\s+/u));
 
+// Surnames that are ordinary words elsewhere in the app's lists but are names here.
+const SURNAME_WORDS: ReadonlySet<string> = new Set(['service', 'tax', 'nagar', 'gautam']);
+// Court, registry and office words that name no person when they stand after a court or role word. Nazir is left
+// alone except after a court word, because it is also a person's name.
+const COURT_OFFICE_WORDS: ReadonlySet<string> = new Set(`registry registrar mediator bailiff sheriff bench office
+  nazir`.split(/\s+/u));
+// English verbs, legal action words and legal abbreviations that are capitalised by grammar or by a heading, never
+// names of a person.
+const ACTION_WORDS: ReadonlySet<string> = new Set(`
+  lj file files filed filing pass passes passed passing sign signs signed signing
+  sat sit sits sitting rose rise rises risen rising
+  remand remands remanded remanding quash quashes quashed quashing
+  award awards awarded awarding ratify ratifies ratified ratifying
+  allow allows allowed allowing dismiss dismisses dismissed dismissing
+  grant grants granted granting hear hears heard hearing
+  issue issues issued issuing serve serves served serving reply replies replied
+  decide decides decided deciding reject rejects rejected rejecting
+  submit submits submitted submitting record records recorded recording
+  state states stated stating make makes made take takes taken
+  give gives gave given pay pays paid paying present presents presented presenting
+  place places placed placing admit admits admitted admitting deny denies denied denying
+  claim claims claimed claiming allege alleges alleged alleging confirm confirms confirmed confirming
+  attest attests attested attesting register registers registered registering certify certifies certified certifying
+  adjourn adjourns adjourned adjourning pronounce pronounces pronounced pronouncing
+  reserve reserves reserved reserving direct directs directed directing
+  notify notifies notified notifying dispose disposes disposed disposing
+  observe observes observed observing contend contends contended contending
+  aver avers averred averring pray prays prayed praying argue argues argued arguing
+  examine examines examined examining exhibit exhibits exhibited exhibiting
+  mark marks marked marking
+  executed verified deposed affirmed produced deposited returned received sent brought carried kept held shown seen
+  known found wanted needed used tried called named
+`.split(/\s+/u).filter((word) => word !== ''));
+
 const HONORIFIC = /^(?:Shri|Shree|Sri|Smt|Shrimati|Srimati|Mr|Mrs|Ms|Miss|Dr|Prof|Late|Kumari|Km)\b\.?[ \t]+/iu;
 const NUMBER_PART = /^(?:nos?\.?|no\.)[ \t]*\d{1,4}(?=[ \t])/iu;
 const SPACE_RUN = /^[ \t]+/u;
@@ -57,10 +92,27 @@ const LETTER = /\p{L}/gu;
 
 const keyOf = (word: string): string => word.toLowerCase();
 const lettersOf = (word: string): number => (word.match(LETTER) ?? []).length;
-const isNameWord = (word: string): boolean => {
+const isNameWord = (word: string, roleKey: string): boolean => {
   const key = keyOf(word);
-  return lettersOf(word) >= 2 && !ROLE_WORDS.has(key) && !NOT_NAME_HERE.has(key)
-    && !LEGAL_OR_INSTITUTION_WORDS.has(key) && !PUBLIC_PLACES.has(key);
+  if (lettersOf(word) < 2 || ROLE_WORDS.has(key)) return false;
+  if (key !== 'nazir' && COURT_OFFICE_WORDS.has(key)) return false;
+  if (key === 'nazir' && COURT_WORD_SET.has(roleKey)) return false;
+  if (ACTION_WORDS.has(key)) return false;
+  if (SURNAME_WORDS.has(key)) return true;
+  if (NOT_NAME_HERE.has(key) || isCommonWord(word) || LEGAL_OR_INSTITUTION_WORDS.has(key)
+    || PUBLIC_PLACES.has(key) || isPlaceOrPaperRun(word)) return false;
+  return true;
+};
+
+// True when the line that holds `at` is written in capitals: a role-word run in such a line is taken for a name
+// only when none of its words is an ordinary English or legal word.
+const isAllCapsLine = (text: string, at: number): boolean => {
+  let start = at;
+  while (start > 0 && text.charAt(start - 1) !== '\n' && text.charAt(start - 1) !== '\r') start -= 1;
+  let end = at;
+  while (end < text.length && text.charAt(end) !== '\n' && text.charAt(end) !== '\r') end += 1;
+  const line = text.slice(start, end);
+  return /\p{Lu}/u.test(line) && !/\p{Ll}/u.test(line);
 };
 
 interface RoleWord { word: string; start: number; end: number }
@@ -69,7 +121,7 @@ interface RoleName { name: string; words: string[]; wordSpans: RoleWord[] }
 // The name words that follow one role match at `at`: one to four capitalised words, stopping at punctuation, at a
 // line end, at an ordinary word and at a legal, organisation, place or role word. A leading "No. 2" and a leading
 // honorific are skipped rather than taken as the name.
-const nameAfter = (text: string, at: number): RoleName | null => {
+const nameAfter = (text: string, at: number, roleKey: string): RoleName | null => {
   let pos = at;
   const skip = (pattern: RegExp): boolean => {
     const match = pattern.exec(text.slice(pos));
@@ -88,6 +140,22 @@ const nameAfter = (text: string, at: number): RoleName | null => {
     if (spaces === null) break;
     pos += match[0].length + spaces[0].length;
   }
+  // In an ALL-CAPS line a run is taken only when none of its words is an ordinary English or legal word.
+  if (isAllCapsLine(text, at)) {
+    let scan = pos;
+    let checked = 0;
+    while (checked < 4 && scan < text.length) {
+      const upper = CAPITAL_WORD.exec(text.slice(scan));
+      if (upper === null) break;
+      const word = upper[0].replace(/['\u2019-]+$/u, '');
+      if (!isNameWord(word, roleKey)) return null;
+      checked += 1;
+      scan += word.length;
+      const spaces = SPACE_RUN.exec(text.slice(scan));
+      if (spaces === null) break;
+      scan += spaces[0].length;
+    }
+  }
   const words: string[] = [];
   const wordSpans: RoleWord[] = [];
   let start = -1;
@@ -96,7 +164,7 @@ const nameAfter = (text: string, at: number): RoleName | null => {
     const match = CAPITAL_WORD.exec(text.slice(pos));
     if (match === null) break;
     const word = match[0].replace(/['\u2019-]+$/u, '');
-    if (!isNameWord(word)) break;
+    if (!isNameWord(word, roleKey)) break;
     if (start === -1) start = pos;
     words.push(word);
     wordSpans.push({ word, start: pos, end: pos + word.length });
@@ -126,7 +194,7 @@ const roleNameMatchesIn = (text: string): RoleName[] => {
   const found: RoleName[] = [];
   for (const match of text.matchAll(new RegExp(ROLE_HERE.source, ROLE_HERE.flags))) {
     const at = (match.index ?? 0) + match[0].length;
-    const after = nameAfter(text, at);
+    const after = nameAfter(text, at, match[0].toLowerCase());
     if (after !== null) found.push(after);
   }
   return found;

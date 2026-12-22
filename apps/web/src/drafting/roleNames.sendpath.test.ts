@@ -297,6 +297,27 @@ describe('the send path adds the names after a court, authority or role word', (
     expect(inputsHidingMore).toBeGreaterThan(0);
   }, 120_000);
 
+  it('keeps the base path result for surnames after a title', () => {
+    const base = buildMaskMapFromParties(partiesOf([DUMMY]));
+    for (const text of [
+      'Mr May signed the affidavit.',
+      'Smt Rose signed the affidavit.',
+      'Dr West signed the affidavit.',
+      'Mr Receiver May signed the affidavit.',
+    ]) {
+      const matter = matterOf([DUMMY], answersOf(text));
+      const docRequest = docRequestOf(text);
+      const before = withRequestHiddenBase(base, def, matter, docRequest);
+      const after = withRequestHidden(base, def, matter, docRequest);
+      const problems: string[] = [];
+      checkField(0, 'doc answer', text, maskDeep(text, before) as string, maskDeep(text, after) as string,
+        before, after, problems);
+      expect(problems).toEqual([]);
+      expect(maskDeep(text, after)).toBe(maskDeep(text, before));
+      expect(unmaskDeep(maskDeep(text, after) as string, after)).toBe(text);
+    }
+  });
+
   it('hides the role-word names through withRequestHidden and withOutgoingHidden beside the map entries', () => {
     const base = buildMaskMapFromParties(partiesOf([DUMMY]));
     const text = 'its proprietor Dravell, Board and the Tehsildar Orvek Quill paid the fee.';

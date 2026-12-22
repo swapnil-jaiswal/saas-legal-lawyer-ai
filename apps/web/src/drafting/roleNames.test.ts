@@ -81,6 +81,8 @@ describe('names after a court, authority or role word', () => {
     'the High Court Mirel Tandakar',
     'the Tribunal Orvek Quill',
     'Inspector General Rovan Selk',
+    'THE TEHSILDAR ORVEK QUILL',
+    'the Tehsildar Nazir Quill',
   ])('hides the name words after the role word in "%s"', (text) => {
     const map = registerMap([DUMMY]);
     const extended = withRoleNamesHidden(map, [text]);
@@ -142,6 +144,34 @@ describe('names after a court, authority or role word', () => {
       'the Director said the work was done',
       'the Director General replied',
     ]) expect(roleNamesIn(text)).toEqual([]);
+  });
+
+  it('leaves ordinary words and court words after a role word as typed', () => {
+    const map = registerMap([DUMMY]);
+    const texts = [
+      'High Court Registry signed.',
+      'High Court Registrar signed.',
+      'High Court Mediator signed.',
+      'High Court Bailiff signed.',
+      'High Court Nazir signed.',
+      'High Court Sheriff signed.',
+      'High Court Bench signed.',
+      'High Court Office signed.',
+      'High Court Awarded costs.',
+      'High Court Quashed the order.',
+      'High Court Ratified the report.',
+      'High Court Sat in the morning.',
+      'THE HIGH COURT REMANDED THE MATTER.',
+      'THE RESPONDENT WILL FILE A REPLY BY 1 MAY 2026.',
+      'THE COURT MAY PASS ORDERS.',
+      'Mr Receiver May signed the affidavit.',
+    ];
+    for (const text of texts) {
+      expect(roleNamesIn(text)).toEqual([]);
+      const extended = withRoleNamesHidden(map, [text]);
+      expect(extended.entries).toEqual(map.entries);
+      expect(maskDeep(text, extended)).toBe(text);
+    }
   });
 
   it('hides surnames Service, Tax, Nagar and Gautam after a role word in any capitalisation', () => {
