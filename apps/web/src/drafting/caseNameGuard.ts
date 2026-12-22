@@ -2,49 +2,35 @@
 import type { CasePerson } from '@arzi/core/caseTypes';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { withCaseNames } from '@arzi/core/caseWords';
-import { requestFreeTexts } from './docAnswerNames';
+import { suggestHindiNames } from '../features/hindi/hindiNames';
 
-// The register's own scan leaves cited judgments in clear, but a hidden name of the case that stands in one is still
-// the client's: the guard reads those titles and passages too, so the hidden word is on the paper before the send.
-const PUBLIC_TEXT_KEY = 'authorities';
+// Fixed app-generated request fields and enum values: ids, keys and the task names, never free text.
+const NOT_TEXT_KEYS: ReadonlySet<string> = new Set([
+  'task', 'matterId', 'requestId', 'docType', 'sectionId', 'language', 'id', 'factIds', 'role', 'basis',
+  'key', 'annexure', 'status', 'kind', 'authorityId', 'passageId', 'docId',
+]);
 
-const collectStrings = (value: unknown, out: string[]): void => {
+const collectStrings = (value: unknown, key: string | null, out: string[]): void => {
   if (typeof value === 'string') {
-    if (value.trim() !== '') out.push(value);
+    if (key === null || !NOT_TEXT_KEYS.has(key)) out.push(value);
     return;
   }
   if (Array.isArray(value)) {
-    for (const item of value) collectStrings(item, out);
+    for (const item of value) collectStrings(item, key, out);
     return;
   }
   if (value !== null && typeof value === 'object') {
-    for (const item of Object.values(value)) collectStrings(item, out);
+    for (const [itemKey, item] of Object.entries(value)) collectStrings(item, itemKey, out);
   }
 };
 
-const authorityTexts = (request: unknown): string[] => {
-  const out: string[] = [];
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
-    }
-    if (value === null || typeof value !== 'object') return;
-    for (const [key, item] of Object.entries(value)) {
-      if (key === PUBLIC_TEXT_KEY) collectStrings(item, out);
-      else walk(item);
-    }
-  };
-  walk(request);
-  return out;
-};
-
-/** Every text the built request can send that the guard reads: the free texts the outgoing path scans, and the
- *  cited judgment titles and passages with them. */
+/** Every string the built request carries that can hold free text: the whole body is walked, so a support-check
+ *  passage, an authority title or a passage text is read like any other field. Only ids, keys and enum values are
+ *  left out. */
 const requestTexts = (request: unknown): string[] => {
-  const texts = requestFreeTexts(request);
-  const extra = authorityTexts(request).filter((text) => !texts.includes(text));
-  return [...texts, ...extra];
+  const out: string[] = [];
+  collectStrings(request, null, out);
+  return [...new Set(out.filter((text) => text.trim() !== ''))];
 };
 
 const MAX_PASSES = 3;
@@ -58,7 +44,11 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
   if (i.people === null) return { matter: i.matter, request, added: [] };
   const added: string[] = [];
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-    const guarded = withCaseNames(matter, requestTexts(request), i.people, i.newId);
+    const texts = requestTexts(request);
+    // The Devanagari spelling of a Latin-registered hidden person is unknown to the list: the Hindi name detector
+    // finds every Devanagari run the request carries, and each one is hidden on the paper.
+    const hindi = [...new Set(texts.flatMap((text) => suggestHindiNames(text)))];
+    const guarded = withCaseNames(matter, texts, i.people, i.newId, hindi);
     if (guarded.added.length === 0) break;
     added.push(...guarded.added);
     matter = guarded.matter;
