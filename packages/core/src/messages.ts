@@ -21,6 +21,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   document_used_up: DOCUMENT_USED_UP_WORDS.en,
   dictation_paused: "Today's dictation time is used up. It starts again tomorrow.",
   dictation_service_busy: 'The speech service is busy. Try again in a little while.',
+  dictation_piece_failed: 'The speech service failed on this piece and no text was made. Try again to send it as a new piece.',
   ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
   service_paused: 'This service is paused for now by the person who runs the app. Try again later.',
   rate_limited: 'Too many changes in a short time. Wait a while, then try again.',

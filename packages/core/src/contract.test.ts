@@ -28,6 +28,8 @@ describe('shared contract', () => {
     expect(ERROR_STATUS).toMatchObject({ payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504 })
     // Admin page v1 (apiAdmin.ts): a paused service, the admin's own rate limit and a bonus over its cap.
     expect(ERROR_STATUS).toMatchObject({ service_paused: 503, rate_limited: 429, bonus_cap_reached: 409 })
+    // A repeated piece id whose speech call failed and made no text: 409, retryable as a new piece.
+    expect(ERROR_STATUS).toMatchObject({ dictation_piece_failed: 409 })
   })
 
   it('citation confirmation shape', () => {

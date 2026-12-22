@@ -687,6 +687,43 @@ describe('the pure dictation ledger: dispatch, claims and pieces', () => {
     expect(() => s.claim(A, DAY, 1, limits(10, 10), undefined, 'a:b')).toThrow(RangeError)
     expect(s.data.size).toBe(0)
   })
+
+  it('answers a repeated piece by its stored state: reserved pending, settled with no text failed, any charge charged', () => {
+    const s = pureStore()
+    const l = limits(30, 30)
+    s.setNow(1_000_000)
+    // Reserved: still inside the claim, nothing charged yet.
+    const held = okClaim(s.claim(A, DAY, 4, l, undefined, 'piece-held'))
+    expect(s.claim(A, DAY, 4, l, undefined, 'piece-held')).toMatchObject({
+      ok: false, refused: 'piece_pending', pieceState: 'reserved',
+    })
+    // Dispatched: the speech call is running and its result is unknown, so it is charged.
+    s.dispatch(A, DAY, held.claimId, 'piece-held')
+    expect(s.claim(A, DAY, 4, l, undefined, 'piece-held')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'dispatched',
+    })
+    // Settled with no text: the speech call failed and made nothing, so it may go again as a new piece.
+    const failed = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-failed'))
+    s.dispatch(A, DAY, failed.claimId, 'piece-failed')
+    s.settle(A, DAY, failed.claimId, 'piece-failed', null)
+    expect(s.data.get(`dictation:${DAY}:piece:${A}:piece-failed`)).toEqual({ state: 'settled', textLength: null })
+    expect(s.claim(A, DAY, 3, l, undefined, 'piece-failed')).toMatchObject({
+      ok: false, refused: 'piece_failed', pieceState: 'settled',
+    })
+    // Settled with a text length of zero (a silent answer) or more: transcribed, so charged.
+    const silent = okClaim(s.claim(A, DAY, 2, l, undefined, 'piece-zero'))
+    s.dispatch(A, DAY, silent.claimId, 'piece-zero')
+    s.settle(A, DAY, silent.claimId, 'piece-zero', 0)
+    expect(s.claim(A, DAY, 2, l, undefined, 'piece-zero')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'settled',
+    })
+    const spoken = okClaim(s.claim(A, DAY, 2, l, undefined, 'piece-text'))
+    s.dispatch(A, DAY, spoken.claimId, 'piece-text')
+    s.settle(A, DAY, spoken.claimId, 'piece-text', 5)
+    expect(s.claim(A, DAY, 2, l, undefined, 'piece-text')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'settled',
+    })
+  })
 })
 
 describe('createDictationLedger: sweep, index and pieces over UsageLedgerDO', () => {

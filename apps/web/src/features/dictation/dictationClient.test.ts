@@ -187,6 +187,11 @@ describe('dictation client', () => {
     expect(await make(upstream).send(piece([1]))).toEqual({ ok: false, error: 'service_failed' });
     expect(upstream).toHaveBeenCalledTimes(1);
 
+    // A repeat of a failed piece meets the same kind, so Retry then sends it as a new part.
+    const pieceFailed = vi.fn(async () => refusal(409, 'dictation_piece_failed'));
+    expect(await make(pieceFailed).send(piece([1]))).toEqual({ ok: false, error: 'service_failed' });
+    expect(pieceFailed).toHaveBeenCalledTimes(1);
+
     // A refusal says how many seconds are left, and a piece longer than what is left is not a spent day.
     const tooLong = vi.fn(async () => ({
       ok: false,
