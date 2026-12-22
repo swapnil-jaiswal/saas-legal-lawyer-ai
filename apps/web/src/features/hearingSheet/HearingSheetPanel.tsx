@@ -1,6 +1,6 @@
 // The hearing sheet panel: the dates the advocate ticks, the sheet itself and Print, Copy as text and Close. Nothing
 // here is saved or sent. The sheet is React text only, so a word of the draft never runs as markup.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { choosableDates, hearingSheet, hearingSheetText } from '@arzi/core/hearingSheet';
 import type { HearingSheetT } from '@arzi/core/hearingSheet';
@@ -11,6 +11,14 @@ import type { IsoDate } from '@arzi/core/types';
 import './hearingSheet.css';
 
 const PRINT_CLASS = 'printing-hearing-sheet';
+const COPY_CLASS = 'hearing-sheet-print';
+
+// While the browser prints, a copy of the sheet stands beside the app and the app is hidden, so the pages behind the
+// sheet add no blank paper.
+const clearPrint = (): void => {
+  document.documentElement.classList.remove(PRINT_CLASS);
+  for (const copy of document.querySelectorAll(`body > .${COPY_CLASS}`)) copy.remove();
+};
 
 export interface HearingSheetPanelProps {
   t: HearingSheetT;
@@ -33,11 +41,10 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
 
   // The mark is taken off after printing and when the panel goes away while the print dialog is open.
   useEffect(() => {
-    const unmark = () => document.documentElement.classList.remove(PRINT_CLASS);
-    window.addEventListener('afterprint', unmark);
+    window.addEventListener('afterprint', clearPrint);
     return () => {
-      window.removeEventListener('afterprint', unmark);
-      unmark();
+      window.removeEventListener('afterprint', clearPrint);
+      clearPrint();
     };
   }, []);
 
@@ -47,6 +54,8 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
   const rows = choosableDates(matter);
 
   const toggle = (id: string, ticked: boolean) => {
+    // The words copied before are no longer the words on the sheet.
+    setCopyState('idle');
     setChosen(ticked ? shownIds.filter((held) => held !== id) : [...shownIds, id]);
   };
 
@@ -59,7 +68,14 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
     }
   };
 
+  const paper = useRef<HTMLElement | null>(null);
   const print = () => {
+    clearPrint();
+    if (paper.current === null) return;
+    const copy = document.createElement('div');
+    copy.className = COPY_CLASS;
+    copy.append(paper.current.cloneNode(true));
+    document.body.append(copy);
     document.documentElement.classList.add(PRINT_CLASS);
     window.print();
   };
@@ -100,7 +116,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
       {copyState === 'copied' && <p role="status">{t('hearing_sheet.copied')}</p>}
       {copyState === 'failed' && <p role="alert">{t('hearing_sheet.copy_failed')}</p>}
 
-      <article className="hearing-sheet" aria-label={t('hearing_sheet.open')}>
+      <article ref={paper} className="hearing-sheet" aria-label={t('hearing_sheet.open')}>
         {sheet.title !== '' && <p className="hearing-sheet-title">{sheet.title}</p>}
         {(sheet.sides.first.length > 0 || sheet.sides.second.length > 0) && (
           <p>

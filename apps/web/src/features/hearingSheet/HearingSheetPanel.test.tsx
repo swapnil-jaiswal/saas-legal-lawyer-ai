@@ -59,12 +59,14 @@ it('copies the sheet as plain text and says so, or says that the browser did not
 });
 it('prints the sheet alone: the page is marked only while the browser prints', () => {
   const during: string[] = [];
-  print.mockImplementation(() => { during.push(document.documentElement.className); });
+  print.mockImplementation(() => { during.push(document.documentElement.className);
+    expect(document.querySelector('body > .hearing-sheet-print')?.textContent).toContain('Quash the order.'); });
   render(panel());
   fireEvent.click(screen.getByRole('button', { name: 'Print' }));
   expect(during).toEqual(['printing-hearing-sheet']);
   act(() => { window.dispatchEvent(new Event('afterprint')); });
   expect(document.documentElement.className).toBe('');
+  expect(document.querySelector('.hearing-sheet-print')).toBeNull();
 });
 it('takes the mark off when the panel goes away while printing, and closes on Close', () => {
   const { unmount } = render(panel());

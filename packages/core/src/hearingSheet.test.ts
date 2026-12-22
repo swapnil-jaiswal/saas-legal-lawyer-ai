@@ -44,6 +44,10 @@ describe('hearingSheet', () => {
     expect(hearingSheet(input({ diary: 'damaged' as never }, { orderNote: 'Old note.' })).lastOrder).toEqual({ date: null, text: 'Old note.', court: '' })
     expect(hearingSheet(input({ diary: [entry('4', null, 'No date.')] })).lastOrder).toMatchObject({ date: null, text: 'No date.' })
   })
+  it('shows words that hold a hidden word as they are: hiding is for requests, and this page goes to nobody', () => {
+    const parties = [party('p1', 'other_person', 'Invented Lane', { hidden: true })]
+    expect(hearingSheet(input({ parties, reliefSought: 'Open Invented Lane.', chronology: [row('a', '2030-05-01', { event: 'Invented Lane was shut.' })] }))).toMatchObject({ relief: 'Open Invented Lane.', dates: [{ event: 'Invented Lane was shut.' }] })
+  })
   it('names the sides, without a hidden word or a party whose role is not chosen', () => {
     const parties = [party('p1', 'respondent', 'Invented Board'), party('p2', 'petitioner', 'Meena Verma'), party('p3', 'petitioner', 'Hidden', { hidden: true }), party('p4', 'petitioner', 'Undecided', { roleChosen: false }), party('p5', 'petitioner', ' ')]
     expect(hearingSheet(input({ parties })).sides).toEqual({ first: ['Meena Verma'], second: ['Invented Board'] })
@@ -57,9 +61,9 @@ describe('hearingSheet', () => {
   })
   it('lists each authority once, with the paragraph the advocate confirmed by hand', () => {
     const authority = (id: string, citation: string) => ({ id, ikDocId: '', title: `A${id} v. B`, citation, court: '', date: null, fetchedAt: '' })
-    const authorities = [{ authority: authority('1', '(2020) 1 SCC 1'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
+    const authorities = [{ authority: authority('1', 'Invented Reports 1'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
       { authority: authority('2', ''), source: 'manual', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { authorityId: '2', paragraphNumber: '14', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }]
-    expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([{ title: 'A1 v. B', citation: '(2020) 1 SCC 1', paragraph: '' }, { title: 'A2 v. B', citation: '', paragraph: '14' }])
+    expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([{ title: 'A1 v. B', citation: 'Invented Reports 1', paragraph: '' }, { title: 'A2 v. B', citation: '', paragraph: '14' }])
   })
   it('never throws on a damaged body and does not change the one it reads', () => {
     const matter = { chronology: undefined, parties: null, annexures: undefined, authorities: undefined, stay: undefined, reliefSought: undefined, impugnedOrder: undefined }

@@ -51,6 +51,7 @@
 }
 
 .hearing-sheet dd {
+  grid-column: 2;
   margin: 0;
 }
 
@@ -70,28 +71,28 @@
   margin: 4px 0;
 }
 
+.hearing-sheet-print {
+  display: none;
+}
+
 @media print {
-  html.printing-hearing-sheet body * {
-    visibility: hidden;
+  html.printing-hearing-sheet body > * {
+    display: none;
   }
 
-  html.printing-hearing-sheet .hearing-sheet,
-  html.printing-hearing-sheet .hearing-sheet * {
-    visibility: visible;
+  html.printing-hearing-sheet body > .hearing-sheet-print {
+    display: block;
   }
 
-  html.printing-hearing-sheet .hearing-sheet {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
+  .hearing-sheet-print .hearing-sheet {
     max-width: none;
-    margin: 0;
     padding: 0;
     border: 0;
     box-shadow: none;
-    background: #fff;
-    color: #000;
     font-size: 12pt;
+  }
+
+  .hearing-sheet-print .hearing-sheet li {
+    break-inside: avoid;
   }
 }

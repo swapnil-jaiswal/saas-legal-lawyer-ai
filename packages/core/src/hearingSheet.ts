@@ -2,7 +2,7 @@
 // matter, no clock is read and no word is added. A damaged field reads as empty, so nothing here throws.
 import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
-import { hiddenWordsOf, realParties } from './hiddenWords'
+import { realParties } from './hiddenWords'
 import type { CaseDetails, Annexure, ChronologyEntry, MatterBodyV1, Party, PartyRole } from './matter'
 import { printedChronology } from './printedTexts'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
@@ -37,18 +37,6 @@ const shownDate = (date: IsoDate | null): string => (date === null ? '' : `${dat
 
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
-/** The words a hidden party stands for, lower case. A text with one of them shows nothing of it. */
-const hiddenWordList = (parties: Party[]): string[] => hiddenWordsOf(parties)
-  .flatMap((party) => [party.name, ...listOf<unknown>(party.aliases)])
-  .map(textOf)
-  .filter((word) => word !== '')
-  .map((word) => word.toLowerCase())
-
-const mentions = (texts: unknown[], hidden: string[]): boolean => texts.some((value) => {
-  const text = textOf(value).toLowerCase()
-  return hidden.some((word) => text.includes(word))
-})
-
 // Dated rows first, oldest to newest; a row without a date last. Equal dates keep the order they are held in.
 const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {
   const x = isoDate(a.date)
@@ -59,32 +47,26 @@ const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {
   return x < y ? -1 : 1
 }
 
-/** The rows the advocate may choose from: printed rows with visible event words and no hidden word, by date. */
+/** The rows the advocate may choose from: printed rows with visible event words, by date. */
 export function choosableDates(matter: MatterBodyV1): ChronologyEntry[] {
-  const hidden = hiddenWordList(partiesOf(matter.parties))
   const rows = printedChronology({ ...matter, chronology: listOf<ChronologyEntry>(matter.chronology).filter(isRecord) })
-    .filter((row) => hasVisibleText(row.event) && !mentions([row.dateText, row.event], hidden))
+    .filter((row) => hasVisibleText(row.event))
   return [...rows].sort(byDate)
 }
 
 export function hearingSheet(input: HearingSheetInput): HearingSheet {
   const matter = input.matter
   const parties = partiesOf(matter.parties)
-  const hidden = hiddenWordList(parties)
-  const shown = (value: unknown): string => {
-    const text = textOf(value)
-    return mentions([text], hidden) ? '' : text
-  }
   const side = (roles: PartyRole[]): string[] => realParties(parties)
     .filter((party) => roles.includes(party.role) && party.roleChosen !== false)
-    .map((party) => shown(party.name))
+    .map((party) => textOf(party.name))
     .filter((name) => name !== '')
 
   const annexures = listOf<Annexure>(matter.annexures).filter(isRecord)
   // A label typed on the annexure wins; a blank one takes the label of its place in the list.
-  const labelAt = (index: number): string => shown(annexures[index]?.label) || input.labelOf(index + 1)
+  const labelAt = (index: number): string => textOf(annexures[index]?.label) || input.labelOf(index + 1)
   const annexureList = annexures
-    .map((annexure, index) => ({ label: labelAt(index), description: shown(annexure.description), typed: textOf(annexure.label) !== '' }))
+    .map((annexure, index) => ({ label: labelAt(index), description: textOf(annexure.description), typed: textOf(annexure.label) !== '' }))
     .filter((one) => one.typed || one.description !== '')
     .map(({ label, description }) => ({ label, description }))
 
@@ -97,14 +79,14 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
     const index = annexures.findIndex((annexure) => annexure.id === row.annexureId)
     return {
       id: row.id,
-      dateText: shown(row.dateText) || shownDate(isoDate(row.date)),
-      event: shown(row.event),
+      dateText: textOf(row.dateText) || shownDate(isoDate(row.date)),
+      event: textOf(row.event),
       annexure: index === -1 ? null : labelAt(index),
     }
   })
 
   // The newest diary entry with an order note; a row without a date comes after the dated ones, in the order held.
-  const noted = openEntries(readDiary(matter.diary)).filter((entry) => shown(entry.orderNote) !== '')
+  const noted = openEntries(readDiary(matter.diary)).filter((entry) => textOf(entry.orderNote) !== '')
   const newest = [...noted].sort((a, b) => {
     const x = isoDate(a.hearingDate)
     const y = isoDate(b.hearingDate)
@@ -113,24 +95,24 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
     if (y === null) return -1
     return x < y ? 1 : -1
   })[0]
-  const draftNote = shown(input.orderNote)
+  const draftNote = textOf(input.orderNote)
   const lastOrder = newest !== undefined
-    ? { date: isoDate(newest.hearingDate), text: shown(newest.orderNote), court: shown(newest.courtOrJudge) }
+    ? { date: isoDate(newest.hearingDate), text: textOf(newest.orderNote), court: textOf(newest.courtOrJudge) }
     : draftNote !== '' ? { date: null, text: draftNote, court: '' } : null
 
   const impugnedOrder = isRecord(matter.impugnedOrder) ? matter.impugnedOrder : null
   const impugned = impugnedOrder === null ? null : {
     date: isoDate(impugnedOrder.date),
-    authority: shown(impugnedOrder.authority),
-    reference: shown(impugnedOrder.reference),
+    authority: textOf(impugnedOrder.authority),
+    reference: textOf(impugnedOrder.reference),
   }
   const hasImpugned = impugned !== null && (impugned.date !== null || impugned.authority !== '' || impugned.reference !== '')
 
   const details: Partial<CaseDetails> = isRecord(matter.caseDetails) ? matter.caseDetails : {}
   const stay = isRecord(matter.stay) ? matter.stay : null
-  const relief = shown(matter.reliefSought)
-  const interim = stay !== null && stay.sought === true ? shown(stay.interimRelief) : ''
-  const caseNumber = shown(details.caseNumber)
+  const relief = textOf(matter.reliefSought)
+  const interim = stay !== null && stay.sought === true ? textOf(stay.interimRelief) : ''
+  const caseNumber = textOf(details.caseNumber)
   const nextDate = isoDate(input.nextDate)
 
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
@@ -145,8 +127,8 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
       }
       const record = entry.manualConfirmation
       const confirmed = isRecord(record) && record.affirmed === true && record.authorityId === id
-      const paragraph = confirmed ? shown(record.paragraphNumber) : ''
-      return [{ title: shown(entry.authority.title), citation: shown(entry.authority.citation), paragraph }]
+      const paragraph = confirmed ? textOf(record.paragraphNumber) : ''
+      return [{ title: textOf(entry.authority.title), citation: textOf(entry.authority.citation), paragraph }]
     })
     .filter((one) => one.title !== '' || one.citation !== '')
 
@@ -158,11 +140,11 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   if (relief === '') missing.push('relief')
 
   return {
-    title: shown(input.title),
+    title: textOf(input.title),
     sides: { first: side(PETITIONER_ROLES), second: side(RESPONDENT_ROLES) },
-    court: shown(details.court) || shown(input.courtName),
+    court: textOf(details.court) || textOf(input.courtName),
     caseNumber,
-    counselFor: shown(details.counselFor),
+    counselFor: textOf(details.counselFor),
     nextDate,
     lastOrder,
     impugned: hasImpugned ? impugned : null,

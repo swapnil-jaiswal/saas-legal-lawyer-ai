@@ -3,7 +3,8 @@
 //
 // Decisions:
 // 1. The sheet repeats words that stand in the draft. It never writes a summary, works out a date or adds a word.
-// 2. A row of dates that waits for the advocate (chronologyPrints) and a hidden word never stand on it.
+// 2. A row of dates that waits for the advocate (chronologyPrints) never stands on it, and a hidden word is never named as a party. Hiding is for
+//    requests: words of the draft that hold a hidden word are shown whole, because this page goes to nobody.
 // 3. At most five dates. The advocate chooses them; the five newest are only the start.
 // 4. What the draft does not hold is named as missing, never left out in silence and never guessed.
 import type { MatterBodyV1 } from './matter'
