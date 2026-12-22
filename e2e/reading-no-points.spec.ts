@@ -243,9 +243,17 @@ const runNoPoints = async (page: Page, lang: Lang): Promise<void> => {
     .toBeVisible({ timeout: STEP_TIMEOUT });
 
   // Copy puts the note on the clipboard, and the note carries the nothing-found line in this language.
+  // The app writes the clipboard with a fire-and-forget writeText, so the read is polled until the write lands.
   await page.getByRole('button', { name: tr(lang, 'reading_result.copy'), exact: true })
     .click({ timeout: STEP_TIMEOUT });
-  const copied = await page.evaluate<string>('navigator.clipboard.readText()');
+  let copied = '';
+  await expect.poll(async () => {
+    copied = await page.evaluate<string>('navigator.clipboard.readText()');
+    return copied;
+  }, {
+    timeout: 10_000,
+    message: `${L}: Copy puts the nothing-found line on the clipboard`,
+  }).toContain(tr(lang, 'reading_result.nothing_found'));
   expect(copied, `${L}: the copied note carries the nothing-found line`)
     .toContain(tr(lang, 'reading_result.nothing_found'));
   expect(copied, `${L}: the copied note has no raw reading_result key`)
