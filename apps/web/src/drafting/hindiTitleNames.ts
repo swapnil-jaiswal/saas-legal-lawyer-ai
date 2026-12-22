@@ -1,0 +1,66 @@
+// A name written in Devanagari after a Hindi title ("श्रीमती रोज़ किंग बनाम राज्य"). The Latin reader sees capitals and
+// the Hindi run reader (suggestHindiNames) refuses a run that holds an ordinary word, so a name whose word is also an
+// ordinary Hindi word (रोज़, "daily") was sent in clear. A title is strong evidence: the words right after it are a
+// name, whatever they also mean, up to a word that ends a name (बनाम, a relation word, a postposition, a verb of the
+// sentence) or punctuation. Pure and local; it only adds names to hide, privacy first.
+import { compareForm } from '@arzi/core/masking';
+
+/** Hindi titles before a person's name. A title alone names nobody. */
+const HINDI_TITLES: ReadonlySet<string> = new Set(`श्री श्रीमती श्रीमान सुश्री कुमारी कु डॉ डॉक्टर स्व स्वर्गीय स्वर्गीया
+  श्रीमति मो मोहम्मद`.trim().split(/\s+/u).map(compareForm));
+
+/** Words that end a name after a title: the party word, relations, postpositions, joiners and common verbs. */
+const NAME_ENDS: ReadonlySet<string> = new Set(`बनाम वर्सेस विरुद्ध versus vs v पुत्र पुत्री पत्नी पति विधवा पिता माता पुत्रवधू
+  निवासी उम्र आयु वर्ष साल द्वारा तथा और एवं व या ने को का की के से में पर तक हेतु लिए है हैं था थी थे हो गया गई गए
+  किया किए की करता करती करते कहा दिया दी लिया हस्ताक्षर उपस्थित याचिकाकर्ता प्रतिवादी वादी प्रार्थी अपीलार्थी
+  आवेदक उत्तरदाता साक्षी अधिवक्ता वकील जी`.trim().split(/\s+/u).map(compareForm));
+
+const WORD = /[\p{Script=Devanagari}\p{M}]+|[A-Za-z]+\.?|[^\s]/gu;
+const DEVANAGARI_WORD = /^[\p{Script=Devanagari}\p{M}]+$/u;
+const LONGEST_NAME = 4;
+
+/** Every run of Devanagari words that stands right after a Hindi title, as the text writes it. */
+export const hindiTitleNames = (text: string): string[] => {
+  const source = typeof text === 'string' ? text : '';
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const tokens = [...source.matchAll(WORD)].map((match) => ({ word: match[0], at: match.index ?? 0 }));
+  for (let index = 0; index < tokens.length; index += 1) {
+    const title = tokens[index]?.word ?? '';
+    if (!HINDI_TITLES.has(compareForm(title.replace(/\.$/u, '')))) continue;
+    let next = index + 1;
+    // "डॉ." and "स्व." carry a full stop of their own.
+    if (tokens[next]?.word === '.') next += 1;
+    const run: { word: string; at: number }[] = [];
+    while (next < tokens.length && run.length < LONGEST_NAME) {
+      const token = tokens[next] as { word: string; at: number };
+      if (!DEVANAGARI_WORD.test(token.word) || NAME_ENDS.has(compareForm(token.word))) break;
+      // Only spaces between the words of one name.
+      if (run.length > 0) {
+        const last = run[run.length - 1] as { word: string; at: number };
+        if (!/^[ \t\u00A0]+$/u.test(source.slice(last.at + last.word.length, token.at))) break;
+      }
+      run.push(token);
+      next += 1;
+    }
+    if (run.length === 0) continue;
+    const first = run[0] as { word: string; at: number };
+    const last = run[run.length - 1] as { word: string; at: number };
+    const name = source.slice(first.at, last.at + last.word.length);
+    const key = compareForm(name);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+    // Each word alone too, so a later bare mention ("रोज़ ने हस्ताक्षर किए") is hidden as well.
+    if (run.length > 1) {
+      for (const part of run) {
+        const partKey = compareForm(part.word);
+        if (partKey !== '' && !seen.has(partKey)) {
+          seen.add(partKey);
+          names.push(part.word);
+        }
+      }
+    }
+  }
+  return names;
+};

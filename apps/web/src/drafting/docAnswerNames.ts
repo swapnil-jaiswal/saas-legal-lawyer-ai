@@ -10,6 +10,7 @@ import type { MaskEntry, MaskMap } from '@arzi/core/masking';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { hindiTitleNames } from './hindiTitleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -442,6 +443,7 @@ const titleSingleNames = (text: string): string[] => {
 };
 // Words that stand in ordinary lower-case prose after a forum or a role and name nobody.
 const LOWER_PROSE: ReadonlySet<string> = new Set(`
+  rose rises sat sits met meets adjourned convened reconvened assembled resumed reserved pronounced delivered
   today tomorrow yesterday signed executed verified deposed affirmed testified attended appeared filed pending allowed
   dismissed rejected submitted recorded stated observed held directed ordered noted passed issued granted declined
   restrained considered found decided opined framed took heard along besides beside between among within outside
@@ -607,7 +609,7 @@ const personNameRuns = (text: string): string[] => {
   const titleRuns = titleSingleNames(text);
   const titleKeys = new Set(titleRuns.map(normalWord));
   const runs = [...suggestNames(text), ...suggestLowercaseNames(text), ...suggestHindiNames(text),
-    ...hindiBeforeOffice(text), ...titleRuns, ...lowerTitleNames(text), ...forumThenNames(text, tokens),
+    ...hindiBeforeOffice(text), ...hindiTitleNames(text), ...titleRuns, ...lowerTitleNames(text), ...forumThenNames(text, tokens),
     ...roleThenNames(text, tokens)];
   const followedByLegal = (run: string): boolean => {
     const escaped = run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
