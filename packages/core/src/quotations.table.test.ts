@@ -6,8 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   citeOccurrences, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates,
-  sameSentenceMarkers,
+  quotationIndexVisits, sameSentenceMarkers,
 } from './checks';
+import type { DraftQuotation } from './checks';
 import { compareQuotation } from './citations';
 
 type Expect = 'exact' | 'doubt' | 'blocked' | 'none';
@@ -298,35 +299,58 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
   return 'none';
 };
 
-// A busy machine slows every run by a factor, so the growth from a small text to a large one is the signal, and the
-// fastest of several runs of each is the measurement. Sixteen times the sentences take about sixteen times as long in a
-// linear index and up to 256 times in one that rescans from every stop. Shorter texts hide a rescan behind the
-// ordinary work, so the texts are long and the limit is 30 times. Small and
-// large runs take turns, so a busy spell falls on both. The ceiling catches an index that is slow at every size.
-const SMALL_SENTENCES = 4_000;
-const LARGE_SENTENCES = 64_000;
-const ROUNDS = 5;
-const CEILING_MS = 10_000;
-const LINEAR_TEST_TIMEOUT_MS = 60_000;
+// The index must step over citation markers and quotation spans a number of times that grows with the text, not
+// with its square. The visit counter is exact, so this check does not depend on the clock: four times the sentences
+// may take at most 4.5 times the steps (a linear index takes about 4, a rescan from the first marker takes about 16).
+// The texts are small, so each test finishes quickly, and the spans and sentences of both sizes are compared in full
+// so a change in results cannot hide behind the count. A light ceiling catches an index that is slow at every size.
+const SMALL_SENTENCES = 2_000;
+const LARGE_SENTENCES = 8_000;
+const SCALE = LARGE_SENTENCES / SMALL_SENTENCES;
+const VISIT_GROWTH_LIMIT = 4.5;
+const CEILING_MS = 2_000;
+const shapeOf = (span: DraftQuotation) => ({
+  text: span.text, inner: span.inner, start: span.start, end: span.end, words: span.words, single: span.single,
+  unclosed: span.unclosed === true, orphan: span.orphan === true,
+  followedByMarker: span.followedByMarker === true, followedBySource: span.followedBySource ?? '',
+});
 const expectLinearIndexing = (unit: string): void => {
   const smallText = unit.repeat(SMALL_SENTENCES);
   const largeText = unit.repeat(LARGE_SENTENCES);
-  const timed = (text: string): number => {
-    const started = performance.now();
-    indexDraftQuotations(text);
-    return performance.now() - started;
-  };
-  timed(smallText);
-  timed(largeText);
-  let small = Number.POSITIVE_INFINITY;
-  let large = Number.POSITIVE_INFINITY;
-  for (let round = 0; round < ROUNDS; round += 1) {
-    small = Math.min(small, timed(smallText));
-    large = Math.min(large, timed(largeText));
+  quotationIndexVisits.reset();
+  const smallStarted = performance.now();
+  const small = indexDraftQuotations(smallText);
+  const smallMs = performance.now() - smallStarted;
+  const smallVisits = { markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans };
+  quotationIndexVisits.reset();
+  const largeStarted = performance.now();
+  const large = indexDraftQuotations(largeText);
+  const largeMs = performance.now() - largeStarted;
+  const largeVisits = { markers: quotationIndexVisits.markers, spans: quotationIndexVisits.spans };
+  expect(smallVisits.markers, 'markers are visited').toBeGreaterThan(0);
+  expect(smallVisits.spans, 'spans are visited').toBeGreaterThan(0);
+  const smallTotal = smallVisits.markers + smallVisits.spans;
+  const largeTotal = largeVisits.markers + largeVisits.spans;
+  const measured = `${LARGE_SENTENCES} sentences visited ${largeTotal} markers and spans (${largeVisits.markers} markers)`
+    + ` against ${smallTotal} (${smallVisits.markers} markers) for ${SMALL_SENTENCES}`;
+  expect(largeTotal, measured).toBeLessThanOrEqual(VISIT_GROWTH_LIMIT * smallTotal);
+  // Results unchanged: the large text has SCALE times the spans, the small text's spans are its prefix unchanged, and
+  // the last copy's spans and sentences are the small text's shifted by the copies before it.
+  expect(large.spans.length).toBe(small.spans.length * SCALE);
+  expect(large.spans.slice(0, small.spans.length).map(shapeOf)).toEqual(small.spans.map(shapeOf));
+  const paired = (spans: readonly DraftQuotation[]): number => spans.filter((span) => span.followedByMarker === true).length;
+  expect(paired(large.spans)).toBe(paired(small.spans) * SCALE);
+  const shift = (SCALE - 1) * smallText.length;
+  for (const at of [Math.floor(small.spans.length / 4), Math.floor(small.spans.length / 2), small.spans.length - 1]) {
+    const span = small.spans[at] as DraftQuotation;
+    const copy = large.spans[at + small.spans.length * (SCALE - 1)] as DraftQuotation;
+    expect({ ...shapeOf(copy), start: copy.start - shift, end: copy.end - shift }).toEqual(shapeOf(span));
+    const smallSentence = small.sentenceFor(span.end);
+    const largeSentence = large.sentenceFor(span.end + shift);
+    expect({ from: largeSentence.from - shift, to: largeSentence.to - shift }, measured).toEqual(smallSentence);
   }
-  const measured = `${LARGE_SENTENCES} sentences took ${large.toFixed(1)} ms against ${small.toFixed(1)} ms for ${SMALL_SENTENCES}`;
-  expect(large, measured).toBeLessThanOrEqual(30 * Math.max(small, 0.5) + 50);
-  expect(large, measured).toBeLessThan(CEILING_MS);
+  const timed = `${LARGE_SENTENCES} sentences took ${largeMs.toFixed(1)} ms against ${smallMs.toFixed(1)} ms for ${SMALL_SENTENCES}`;
+  expect(largeMs, timed).toBeLessThan(CEILING_MS);
 };
 
 describe('quotation rules table', () => {
@@ -345,10 +369,10 @@ describe('quotation rules table', () => {
     expect(compareQuotation('[T]he order was void', 'The order was void').exact).toBe(true);
     expect(compareQuotation('the order was notic[e]', 'the order was notice').exact).toBe(true);
   });
-  it('indexes 4,000 and 64,000 repeated sentences in linear time (R7)', () => {
+  it('indexes 2,000 and 8,000 repeated sentences with linear visits (R7)', () => {
     const unit = `The Court held “Notice is required.” {{cite:a1#p1}} The Court agreed. `;
     expectLinearIndexing(unit);
-  }, LINEAR_TEST_TIMEOUT_MS);
+  });
   it('reads 400 year marks in one sentence in under one second', () => {
     const text = `In '24 the view was taken and `.repeat(400) + '.';
     const started = performance.now();
@@ -361,10 +385,10 @@ describe('quotation rules table', () => {
     indexDraftQuotations(text);
     expect(performance.now() - started).toBeLessThan(1000);
   });
-  it('reads 4,000 and 64,000 sentences with years, apostrophes and brackets in linear time', () => {
-    const unit = `In '24 the landlords' “notice [to quit] served” was upheld. `;
+  it('reads 2,000 and 8,000 sentences with years, apostrophes, brackets and markers with linear visits', () => {
+    const unit = `In '24 the landlords' “notice [to quit] served” {{cite:a1#p1}} was upheld. `;
     expectLinearIndexing(unit);
-  }, LINEAR_TEST_TIMEOUT_MS);
+  });
   it('reads 16,000 nested unclosed outer and closed inner quotations in under one second (R7)', () => {
     const text = `He said “a b ‘c d’ more. `.repeat(16000);
     const started = performance.now();
