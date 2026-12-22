@@ -67,11 +67,12 @@ const MAX_PAGE = 9999
 /**
  * A page box read the way an advocate writes it: one number, a range joined by the word for it, by a hyphen or by a
  * dash. A page the record cannot keep is not a page here either, so a number above 9999 reads as nothing recorded
- * rather than as a range that is silently thrown away afterwards. Blank and everything else reads as nothing recorded
- * too, so a damaged entry never stands in the way of the next one. Pure, so it can be read without a screen.
+ * rather than as a range that is silently thrown away afterwards. A reversed range is not a range the record can keep
+ * (core reads it as nothing recorded), so it reads as nothing here too. Blank and everything else reads as nothing
+ * recorded too, so a damaged entry never stands in the way of the next one. Pure, so it can be read without a screen.
  */
 const READ_PAGE = /^(\d{1,4})$/
-/** Devanagari digits ० to ९ read as 0 to 9, so a Hindi page range is read like a Latin one. */
+/** Devanagari digits ० to ९ read as 0 to 9, so a Hindi page number or range is read like a Latin one. */
 const readDigits = (text: string): string => text.replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 export const readAnnexurePages = (text: string): { from: number; to: number } | null => {
   const clean = readDigits(text.replace(/[\u2010-\u2015\u2212]/g, '-')).replace(/\s+/g, ' ').trim()
@@ -89,19 +90,19 @@ export const readAnnexurePages = (text: string): { from: number; to: number } | 
   if (range === null) return null
   const from = kept(range[1] ?? '')
   const to = kept(range[2] ?? '')
-  if (from === null || to === null) return null
+  if (from === null || to === null || from > to) return null
   return { from, to }
 }
 
 /**
  * The illegible pages of a box: every whole number in it, in any mix of commas and spaces, ascending and once each.
- * Only a page the record can keep is read, so the box and the record never disagree. Blank reads as an empty list, so
- * clearing the box clears the record.
+ * Devanagari digits read as Latin ones, so a Hindi list is read like any other. Only a page the record can keep is
+ * read, so the box and the record never disagree. Blank reads as an empty list, so clearing the box clears the record.
  */
 export const readAnnexureIllegiblePages = (text: string): readonly number[] => {
   const pages = new Set<number>()
   // A run of digits is one number, never the first four digits of a longer one: 10000 is no page, and it is not 1000.
-  for (const found of text.matchAll(/\d+/g)) {
+  for (const found of readDigits(text).matchAll(/\d+/g)) {
     const page = Number(found[0])
     if (page >= MIN_PAGE && page <= MAX_PAGE) pages.add(page)
   }
@@ -283,7 +284,12 @@ const RecordsRow: FC<{
           value={pagesText}
           onChange={(event) => { setPagesText(event.target.value) }}
           onBlur={() => {
-            if (pagesText !== recordedPages) onRecord(id, { pages: readAnnexurePages(pagesText) })
+            if (pagesText === recordedPages) return
+            const pages = readAnnexurePages(pagesText)
+            // Blank clears what was recorded. A value the record cannot keep, a reversed range among them, leaves the
+            // stored pages alone and the box showing what the advocate typed, so nothing recorded is wiped by it.
+            if (pages === null && pagesText.trim() !== '') return
+            onRecord(id, { pages })
           }}
         />
       </td>

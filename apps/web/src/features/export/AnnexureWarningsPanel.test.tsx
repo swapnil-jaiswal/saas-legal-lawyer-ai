@@ -177,4 +177,42 @@ describe('AnnexureWarningsPanel', () => {
     await userEvent.tab()
     expect(all.onRecord).toHaveBeenCalledWith('a1', { pages: null })
   })
+
+  it('reads Devanagari digits in the illegible pages box, alone or mixed with Latin ones', async () => {
+    const all = await open({ records: new Map([['a1', record({ illegiblePages: [3, 5] })], ['a2', record()]]) })
+    await userEvent.click(screen.getByText('Annexure details'))
+    const group = within(screen.getByRole('group', { name: 'Annexure details' }))
+    const first = group.getAllByRole('row')[1] as HTMLElement
+    const illegible = within(first).getByRole('textbox', { name: 'Illegible or missing pages, such as 3, 5' })
+    expect(illegible).toHaveValue('3, 5')
+    await userEvent.clear(illegible)
+    await userEvent.type(illegible, '३, ५')
+    await userEvent.tab()
+    expect(all.onRecord).toHaveBeenCalledWith('a1', { illegiblePages: [3, 5] })
+    await userEvent.clear(illegible)
+    await userEvent.type(illegible, '3, ५')
+    await userEvent.tab()
+    expect(all.onRecord).toHaveBeenLastCalledWith('a1', { illegiblePages: [3, 5] })
+  })
+
+  it('keeps the stored pages and the box text for a reversed range', async () => {
+    const all = await open({ records: new Map([['a1', record({ pages: { from: 3, to: 4 } })], ['a2', record()]]) })
+    await userEvent.click(screen.getByText('Annexure details'))
+    const group = within(screen.getByRole('group', { name: 'Annexure details' }))
+    const first = group.getAllByRole('row')[1] as HTMLElement
+    const pages = within(first).getByRole('textbox', { name: 'Pages, such as 12 to 14' })
+    expect(pages).toHaveValue('3 to 4')
+    // A reversed range is no range the record can keep, like any other damaged value: the stored pages stay and the
+    // box keeps showing what the advocate typed.
+    await userEvent.clear(pages)
+    await userEvent.type(pages, '12 to 4')
+    await userEvent.tab()
+    expect(all.onRecord).not.toHaveBeenCalled()
+    expect(pages).toHaveValue('12 to 4')
+    await userEvent.clear(pages)
+    await userEvent.type(pages, '12-4')
+    await userEvent.tab()
+    expect(all.onRecord).not.toHaveBeenCalled()
+    expect(pages).toHaveValue('12-4')
+  })
 })
