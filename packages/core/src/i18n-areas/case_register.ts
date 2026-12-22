@@ -159,6 +159,10 @@ export const caseRegisterWords: UiCatalogue = {
   // translator: check
   'case_register.order_state.not_known': { en: 'Not known', hi: 'ज्ञात नहीं' },
   // translator: check
+  'case_register.field.finality': { en: 'Final or interim', hi: 'अंतिम या अंतरिम' },
+  // translator: check
+  'case_register.field.order_state': { en: 'State of the order', hi: 'आदेश की स्थिति' },
+  // translator: check
   'case_register.field.source_date': { en: 'Date of the paper', hi: 'मसौदे की तारीख' },
   // translator: check
   'case_register.settle_first': { en: 'Settle it first', hi: 'पहले इसे तय करें' },
