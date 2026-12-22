@@ -387,6 +387,7 @@ const isCommonNameKey = (key: string): boolean => !key.includes(' ') && COMMON_N
 const isPublicPhraseKey = (key: string): boolean => {
   if (key === '') return false;
   if (KNOWN_PUBLIC_PLACE_PHRASES.has(key)) return true;
+  if (!key.includes(' ') && PUBLIC_PLACES.has(key)) return true;
   const words = key.split(' ');
   if (words.length !== 2) return false;
   return COMMON_NAME_DIRECTIONS.has(words[0] as string) && PUBLIC_PLACES.has(words[1] as string);
@@ -487,11 +488,14 @@ const isRealPlacePhraseAt = (text: string, from: number, to: number, key: string
 };
 const isModalWillOrMay = (text: string, from: number, to: number, key: string): boolean => {
   if (key !== 'will' && key !== 'may') return false;
-  if (lowerWordAt(text, from, to) === null) return false;
+  const token = text.slice(from, to);
+  const allCaps = token === token.toUpperCase();
+  if (lowerWordAt(text, from, to) === null && !allCaps) return false;
   if (cueWordBefore(text, from)) return false;
   const next = wordAfter(text, to);
   if (next === null) return false;
-  if (!/^\p{Ll}/u.test(next)) return false;
+  const nextAllCaps = next === next.toUpperCase();
+  if (!/^\p{Ll}/u.test(next) && !(allCaps && nextAllCaps)) return false;
   const word = next.toLowerCase();
   if (COMMON_NAME_WORDS.has(word)) return false;
   return word === 'be' || word === 'not' || word === 'have' || BASE_VERBS.has(word);
@@ -505,6 +509,8 @@ const isRoseVerb = (text: string, from: number, to: number, key: string): boolea
 const QUESTION_SUBJECTS: ReadonlySet<string> = new Set(['the', 'he', 'she', 'it', 'they', 'you', 'we', 'i', 'this']);
 const isQuestionStart = (text: string, from: number, to: number, key: string): boolean => {
   if (key !== 'will' && key !== 'may') return false;
+  const token = text.slice(from, to);
+  if (token === token.toUpperCase()) return false;
   const before = text.slice(0, from).replace(/[\s"'“”‘’(]+$/u, '');
   if (before !== '' && !/[.!?;:\n\r\u2028\u2029]$/u.test(before)) return false;
   const after = /[.!?\n\r\u2028\u2029]/u.exec(text.slice(to));
@@ -512,13 +518,84 @@ const isQuestionStart = (text: string, from: number, to: number, key: string): b
   const next = /^\s+([\p{L}\p{M}]+)/u.exec(text.slice(to, to + 80));
   return next !== null && QUESTION_SUBJECTS.has((next[1] as string).toLowerCase());
 };
-// A whole place phrase ("West Bengal", "West Delhi") as the run itself, never after a title, relation or role word.
-const publicPlaceIsClear = (text: string, from: number): boolean => !cueWordBefore(text, from);
+// Exact legal designations and public phrases stay readable only as the whole phrase; a loose word beside them
+// does not clear a name ("Senior Orvek" stays hidden, "Senior counsel" stays readable).
+const PUBLIC_DESIGNATION_PHRASES: ReadonlySet<string> = new Set(['senior counsel', 'senior advocate']);
+const EXACT_PUBLIC_PHRASES: ReadonlySet<string> = new Set([
+  'board resolution', 'board of directors', 'sales were', 'sales tax', 'nagar nigam',
+]);
+const anyPhraseSpanAround = (text: string, from: number, to: number, key: string,
+  test: (span: string[]) => boolean): boolean => {
+  const beforeAt = (at: number): { word: string; start: number } | null => {
+    const start = Math.max(0, at - 120);
+    const match = /([\p{L}\p{M}]+)[\s,-]*$/u.exec(text.slice(start, at));
+    return match === null ? null : { word: (match[1] as string).toLowerCase(), start: start + (match.index ?? 0) };
+  };
+  const afterAt = (at: number): { word: string; end: number } | null => {
+    const match = /^[\s,-]*([\p{L}\p{M}]+)/u.exec(text.slice(at, at + 120));
+    return match === null ? null : { word: (match[1] as string).toLowerCase(), end: at + match[0].length };
+  };
+  const left: string[] = [];
+  let at = from;
+  while (left.length < 4) {
+    const found = beforeAt(at);
+    if (found === null) break;
+    left.push(found.word);
+    at = found.start;
+  }
+  const right: string[] = [];
+  let end = to;
+  while (right.length < 4) {
+    const found = afterAt(end);
+    if (found === null) break;
+    right.push(found.word);
+    end = found.end;
+  }
+  const leftWords = left.slice().reverse();
+  const keyWords = key.split(' ').filter((word) => word !== '');
+  const words = [...leftWords, ...keyWords, ...right];
+  const keyStart = leftWords.length;
+  const keyEnd = keyStart + keyWords.length - 1;
+  if (keyWords.length === 0) return false;
+  for (let start = 0; start <= keyStart; start += 1) {
+    for (let finish = keyEnd; finish < words.length; finish += 1) {
+      if (test(words.slice(start, finish + 1))) return true;
+    }
+  }
+  return false;
+};
+const publicDesignationAt = (text: string, from: number, to: number, key: string): boolean =>
+  anyPhraseSpanAround(text, from, to, key, (span) =>
+    span.length > 1 && PUBLIC_DESIGNATION_PHRASES.has(span.join(' ')));
+const exactPublicPhraseAt = (text: string, from: number, to: number, key: string): boolean => {
+  if (publicDesignationAt(text, from, to, key)) return true;
+  if (cueWordBefore(text, from)) return false;
+  return anyPhraseSpanAround(text, from, to, key, (span) =>
+    span.length > 1 && EXACT_PUBLIC_PHRASES.has(span.join(' ')));
+};
+// A real place or public-body phrase around the occurrence, never after a title, relation or role word. The broad
+// public-body span clears only a single word or a public place phrase, never a whole personal name beside a forum.
+const publicPhraseIsClearAt = (text: string, from: number, to: number, key: string): boolean => {
+  if (publicDesignationAt(text, from, to, key)) return true;
+  if (cueWordBefore(text, from)) return false;
+  const broadPlace = isPublicPhraseKey(key) || !key.includes(' ');
+  return anyPhraseSpanAround(text, from, to, key, (span) => {
+    const phrase = span.join(' ');
+    if (span.length > 1 && EXACT_PUBLIC_PHRASES.has(phrase)) return true;
+    if (span.length === 2 && COMMON_NAME_DIRECTIONS.has(span[0] as string) && PUBLIC_PLACES.has(span[1] as string)) return true;
+    return broadPlace && span.length > 1 && (isReadablePhrase(span) || (allPublicBodyWords(span) && publicBodyAnchor(span))
+      || KNOWN_PUBLIC_PLACE_PHRASES.has(phrase));
+  });
+};
+// A place phrase exempts only an occurrence that is part of a real place phrase, never a whole titled name.
+const publicPlaceIsClear = (text: string, from: number, to: number, key: string): boolean =>
+  !cueWordBefore(text, from) && publicPhraseIsClearAt(text, from, to, key);
 const commonWordIsClear = (text: string, from: number, to: number, key: string): boolean =>
   isQuestionStart(text, from, to, key) || isModalWillOrMay(text, from, to, key)
-  || isRoseVerb(text, from, to, key) || isRealPlacePhraseAt(text, from, to, key);
+  || isRoseVerb(text, from, to, key) || isRealPlacePhraseAt(text, from, to, key)
+  || exactPublicPhraseAt(text, from, to, key);
 // An article right before a forum word keeps the forum readable ("The Board met later", "The Commission record").
-const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this', 'that', 'said']);
+const FORUM_ARTICLES: ReadonlySet<string> = new Set(['a', 'an', 'the', 'this']);
 // A hidden word that is also a forum designation or head word stays readable when an article stands before it, when
 // it is part of a recognised forum phrase ("Family Court", "Board of Revenue", "Delhi Jal Board") or, for "sales",
 // when "tax" follows it ("Sales Tax Tribunal"). Otherwise a bare repeated word ("Board signed", "SALES signed") is
@@ -527,6 +604,7 @@ const forumWordIsClear = (text: string, from: number, to: number, key: string,
   heads: ReadonlySet<string>, designations: ReadonlySet<string>): boolean => {
   const before = neighborBefore(text, from);
   if (before !== null && FORUM_ARTICLES.has(before.word)) return true;
+  if (exactPublicPhraseAt(text, from, to, key)) return true;
   if (key === 'sales') {
     const after = neighborAfter(text, to);
     if (after !== null && after.word === 'tax') return true;
@@ -567,6 +645,18 @@ const forumWordIsClear = (text: string, from: number, to: number, key: string,
     }
   }
   return false;
+};
+// The one context decision for a hidden entry, shared by the masker and the guard: what the masker keeps readable
+// the guard must keep readable, and what the masker hides the guard must report.
+const hiddenWordIsClear = (text: string, from: number, to: number, key: string,
+  flags: { common: boolean; forum: boolean; place: boolean },
+  heads: ReadonlySet<string>, designations: ReadonlySet<string>): boolean => {
+  if (flags.common && commonWordIsClear(text, from, to, key)) return true;
+  if (flags.forum && forumWordIsClear(text, from, to, key, heads, designations)) return true;
+  if (flags.place && publicPlaceIsClear(text, from, to, key)) return true;
+  if (exactPublicPhraseAt(text, from, to, key)) return true;
+  if (flags.common || flags.forum) return false;
+  return publicPhraseIsClearAt(text, from, to, key);
 };
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
@@ -898,9 +988,8 @@ const replaceNames = (text: string, matcher: Matcher,
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
-        if (common && commonWordIsClear(shadow.text, from, to, key)) continue;
-        if (forum && forumWordIsClear(shadow.text, from, to, key, matcher.forumHeads, matcher.forumDesignations)) continue;
-        if (place && publicPlaceIsClear(shadow.text, from)) continue;
+        if (hiddenWordIsClear(shadow.text, from, to, key, { common, forum, place },
+          matcher.forumHeads, matcher.forumDesignations)) continue;
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -1031,27 +1120,30 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
-    if (entry.hidden === true && isPublicPhraseKey(key)) {
-      const pattern = new RegExp(namePattern(original), 'giu');
+    const isCommonEntry = isCommonNameKey(key);
+    const isForumEntry = entry.hidden === true && entry.forumWord === true && !key.includes(' ');
+    if (entry.hidden === true && numericDigitsOf(original) === null && !/\p{N}/u.test(original)) {
+      const isPlaceEntry = isPublicPhraseKey(key);
+      // The same pattern, flags and context decision as the masker's hidden entry, so the guard reports exactly
+      // what the masker hides.
+      const pattern = isCommonEntry || isForumEntry
+        ? new RegExp(commonNamePattern(key), isForumEntry && !isCommonEntry ? 'gu' : 'giu')
+        : new RegExp(namePattern(original), 'giu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
-        return !publicPlaceIsClear(reading, at);
+        const to = at + match[0].length;
+        return !hiddenWordIsClear(reading, at, to, key,
+          { common: isCommonEntry, forum: isForumEntry, place: isPlaceEntry }, forumHeads, forumDesignations);
       }));
       if (found) hits.push(entry.original);
       continue;
     }
-    if (isCommonNameKey(key) || (entry.hidden === true && entry.forumWord === true && !key.includes(' '))) {
-      const isCommonEntry = isCommonNameKey(key);
-      const isForumEntry = entry.hidden === true && entry.forumWord === true && !key.includes(' ');
-      // An ordinary common word or forum word stays clear by grammar or by an article or a known forum phrase;
-      // the masker makes the same two checks, so what it hides the guard reports.
-      const pattern = new RegExp(commonNamePattern(key), isCommonEntry ? 'giu' : 'gu');
+    if (isCommonEntry) {
+      const pattern = new RegExp(commonNamePattern(key), 'giu');
       const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
         const at = match.index ?? 0;
         const to = at + match[0].length;
-        const clearCommon = isCommonEntry && commonWordIsClear(reading, at, to, key);
-        const clearForum = isForumEntry && forumWordIsClear(reading, at, to, key, forumHeads, forumDesignations);
-        return !clearCommon && !clearForum;
+        return !commonWordIsClear(reading, at, to, key);
       }));
       if (found) hits.push(entry.original);
       continue;

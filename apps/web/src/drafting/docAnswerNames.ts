@@ -422,9 +422,18 @@ const titleSingleNames = (text: string): string[] => {
     // or "Board" after "Judge Kelvar Sales Tribunal" / "Dr Daniel Board") is hidden as well. A place word is not
     // registered alone: a later "Judge Family Court Agra" keeps its place name readable.
     if (parts.length > 1) {
+      // A place word that is part of the forum phrase ("Family Court Agra") stays readable; a place word before
+      // the surname of a titled name ("Judge Agra Quillon Family Court") is the person's own name and is hidden.
+      const forumPart = (index: number): boolean => {
+        for (let start = 0; start < index; start += 1) {
+          if (isForumPhraseWords(partsKeys.slice(start, index + 1))) return true;
+        }
+        return false;
+      };
       for (let index = 0; index < parts.length; index += 1) {
         const partKey = partsKeys[index] ?? '';
-        if (partKey === '' || PUBLIC_PLACES.has(partKey)) continue;
+        if (partKey === '') continue;
+        if (PUBLIC_PLACES.has(partKey) && forumPart(index)) continue;
         found.push(parts[index] ?? '');
       }
     }
@@ -673,8 +682,10 @@ const personNameRuns = (text: string): string[] => {
       const words = text.slice(0, start).trimEnd().split(/[\s,]+/u).filter((word) => word !== '');
       const last = normalWord(words[words.length - 1] ?? '');
       const previous = normalWord(words[words.length - 2] ?? '');
+      // A judicial title before a place word is a person's name, not a court: only a court or forum word is a forum.
       const isForum = (key: string): boolean =>
-        LEGAL_WORDS.has(key) || FORUM_HEAD_WORDS.has(key) || ORGANISATION_WORDS.has(key);
+        !JUDGE_TITLES.has(key)
+        && (LEGAL_WORDS.has(key) || FORUM_HEAD_WORDS.has(key) || ORGANISATION_WORDS.has(key));
       return isForum(last) || (['of', 'at', 'in'].includes(last) && isForum(previous));
     };
     if (!found.every((match) => forumBefore(match.index ?? 0))) return run;
@@ -911,14 +922,27 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
     if (trimmed === '' || held.has(trimmed) || add.includes(trimmed)) return;
     add.push(trimmed);
   };
+  const foundNames: string[] = [];
   for (const text of texts) {
     for (const name of personNameRuns(text)) {
+      foundNames.push(name);
       remember(name);
       // Every casing of the name in the same text keeps its own spelling, so unmask restores each exactly.
       const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+');
       for (const match of text.matchAll(new RegExp(escaped, 'giu'))) remember(match[0]);
     }
     for (const contact of personalContactRuns(text)) remember(contact);
+  }
+  // A casing of a found name in another field of the same request (the revise instruction and paragraph are masked
+  // with one map) also gets its own exact spelling, so unmask restores every field exactly.
+  const allNames = [...new Set(foundNames)];
+  if (allNames.length > 0) {
+    for (const text of texts) {
+      for (const name of allNames) {
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+');
+        for (const match of text.matchAll(new RegExp(escaped, 'giu'))) remember(match[0]);
+      }
+    }
   }
   if (suitNumber !== undefined && suitNumber.trim() !== '') remember(suitNumber);
   const keep = [...new Set([...(map.keepIds ?? []), ...ownIds])];
