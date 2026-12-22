@@ -121,7 +121,12 @@ const isEntry = (value: unknown): boolean => {
   return isString(value.id) && Array.isArray(value.versions)
 }
 
-/** The record with its outer shape checked, or null when it is not a case record at all. Versions stay as received. */
+/** A new write needs an id with a non-space character. Records written by an earlier build with an empty or
+ *  whitespace id still open through readCaseRecord, so stored data and old backups are not lost. */
+export const isNewCaseId = (id: unknown): id is string => isString(id) && id.trim() !== ''
+
+/** The record with its outer shape checked, or null when it is not a case record at all. Versions stay as received.
+ *  Any string id opens: the empty-id refusal is for new writes (isNewCaseId), never for data already written. */
 export const readCaseRecord = (value: unknown): CaseRecord | null => {
   try {
     if (!isPlainObject(value)) return null

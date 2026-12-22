@@ -4,6 +4,8 @@
 // downloaded in this run and only after the upload succeeded. A file is never changed in place, and sync makes no new
 // name, title or purpose value or stamp: the merge keeps the value together with its own stamp.
 import { mergeCaseRecords, sameCaseRecord } from '@arzi/core/caseMerge';
+import { isNewCaseId } from '@arzi/core/caseState';
+import { asStored } from '@arzi/core/caseStored';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import { DriveAccountError } from '../contract';
 import type { CaseSyncReport, CaseDriveApi, CaseStore, RemoteCaseFile, SyncCases } from '../contractCaseRegister';
@@ -15,6 +17,16 @@ interface DownloadedCaseFile {
 }
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+// A stored copy that already has the stored shape is left untouched when the merge changes nothing.
+const hasUndefined = (value: unknown): boolean => {
+  if (Array.isArray(value)) return value.some((item) => item === undefined || hasUndefined(item));
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return Object.keys(record).some((key) => record[key] === undefined) || Object.values(record).some(hasUndefined);
+  }
+  return value === undefined;
+};
 
 // Every file of one case in file id order, so every device keeps the same file in the clean-up.
 const groupByCase = (files: readonly RemoteCaseFile[]): Map<string, RemoteCaseFile[]> => {
@@ -61,8 +73,11 @@ export const syncCases: SyncCases = async (store: CaseStore, drive: CaseDriveApi
   if (aborted()) return report;
 
   const remoteGroups = groupByCase(await drive.listCases());
-  const localIds = (await store.all()).map((record) => record.id);
-  const caseIds = [...new Set([...localIds, ...remoteGroups.keys()])].sort(byText);
+  // A record or Drive file written by an earlier build with an empty or whitespace id is left exactly as it is:
+  // new writes refuse such an id, so it cannot be uploaded, and counting it as failed on every run would hide
+  // real failures. It is skipped here, so the run reports no failure and its data stays on the device.
+  const localIds = (await store.all()).map((record) => record.id).filter(isNewCaseId);
+  const caseIds = [...new Set([...localIds, ...remoteGroups.keys()])].filter(isNewCaseId).sort(byText);
 
   for (const id of caseIds) {
     if (aborted()) break;
@@ -79,19 +94,24 @@ export const syncCases: SyncCases = async (store: CaseStore, drive: CaseDriveApi
         // The file id only: the words of the file are never quoted in an error.
         if (record.id !== id) throw new Error(`Drive file ${file.fileId} holds another case`);
         report.downloaded += 1;
-        downloaded.push({ file, record });
+        // Normalised as stored, so a compared, merged or uploaded record holds no undefined value.
+        downloaded.push({ file, record: asStored(record) });
       }
       if (aborted()) break;
 
       const incoming = downloaded.map(({ record }) => record);
-      stored = await store.update(id, (current) => {
-        const parts: CaseRecord[] = [...(current === null ? [] : [current]), ...incoming];
+      const written = await store.update(id, (current) => {
+        // Normalise both sides before the merge, so a stored copy holding an undefined value equals its clean copy.
+        const parts: CaseRecord[] = [...(current === null ? [] : [asStored(current)]), ...incoming.map(asStored)];
         if (parts.length === 0) return null;
         let merged = parts[0] as CaseRecord;
         for (const record of parts.slice(1)) merged = mergeCaseRecords(merged, record);
-        // Nothing new: write nothing back, so an unchanged record is not touched.
-        return current !== null && sameCaseRecord(current, merged) ? null : merged;
+        const next = asStored(merged);
+        // Nothing new: write nothing back, so an unchanged record already in the stored shape is not touched.
+        const unchanged = current !== null && !hasUndefined(current) && sameCaseRecord(current, next);
+        return unchanged ? null : next;
       });
+      stored = written === null ? null : asStored(written);
     } catch (error) {
       // A token of another account stops the whole run: the session revokes it.
       if (error instanceof DriveAccountError) throw error;

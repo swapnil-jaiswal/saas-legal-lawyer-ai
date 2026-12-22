@@ -64,7 +64,7 @@ describe('restoreCases, further rules', () => {
 
   it('never writes over a stored record that cannot be read, and reports the case as failed', async () => {
     const store = await fresh();
-    const damaged = { broken: true } as unknown as CaseRecord;
+    const damaged = { id: 'd1', broken: true } as unknown as CaseRecord;
     await store.update('d1', () => damaged);
     expect(await restoreCases([holding('e1')], store, () => true)).toEqual({ restored: 0, failed: 1 });
     expect(await store.get('d1')).toEqual(damaged);

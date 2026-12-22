@@ -38,4 +38,30 @@ describe('openCaseStore', () => {
     expect((await a.get('d1'))?.entries.map((one) => one.id).sort()).toEqual(['e1', 'e2']);
     expect((await a.update('d1', () => null))?.entries).toHaveLength(2);
   });
+  it('refuses a new write with an empty or whitespace id, and still reads a record an earlier build stored with one', async () => {
+    // Decision (rev-a6-3 M1): only a new write needs a non-empty id; data already stored opens as it is.
+    const account = key();
+    const store = await openCaseStore(account);
+    await expect(store.update('   ', () => caseRecordOf({ id: '   ' }))).rejects.toThrow(TypeError);
+    await expect(store.update('', () => caseRecordOf({ id: '' }))).rejects.toThrow(TypeError);
+    await expect(store.update('d1', () => caseRecordOf({ id: '   ' }))).rejects.toThrow(TypeError);
+    expect(await store.all()).toEqual([]);
+    const old = caseRecordOf({ id: '   ' });
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(`arzi-cases-${account}`, 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('cases', 'readwrite');
+      tx.objectStore('cases').put(old, '   ');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    expect(await store.get('   ')).toEqual(old);
+    expect((await store.all()).map((one) => one.id)).toEqual(['   ']);
+    // Keeping the old record unchanged writes nothing, so it is not refused.
+    expect(await store.update('   ', () => null)).toEqual(old);
+  });
 });

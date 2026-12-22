@@ -1,7 +1,8 @@
 // C2c-2 extra tests: privacy of Drive requests, stamps that are not rewritten, and stored data that survives JSON.
 import { describe, expect, it, vi } from 'vitest';
 import { AT, caseRecordOf, entryOf, factOf, personOf, versionOf } from '@arzi/core/caseFixtures';
-import type { CaseRecord } from '@arzi/core/caseTypes';
+import { readCaseRecord } from '@arzi/core/caseState';
+import type { CaseRecord, CaseVersion } from '@arzi/core/caseTypes';
 import type { CaseDriveApi, CaseStore } from '../contractCaseRegister';
 import { createCaseDriveApi } from './caseDrive';
 import { syncCases } from './caseSync';
@@ -20,17 +21,37 @@ const folder = (...records: CaseRecord[]) => {
     removeCase: vi.fn(async (id: string) => void files.delete(id)) } satisfies CaseDriveApi;
   return { files, drive };
 };
+// A Drive folder that keeps files as JSON text, as the real Drive does: upload drops undefined keys and download
+// reads the record back through readCaseRecord, which refuses a file whose shape is damaged.
+const jsonDrive = (...records: CaseRecord[]) => {
+  const files = new Map(records.map((one, i) => [`f${i}`, JSON.stringify(one)]));
+  let next = files.size;
+  const drive = {
+    listCases: vi.fn(async () => [...files.keys()].map((fileId) => ({ fileId, caseId: (JSON.parse(files.get(fileId) as string) as CaseRecord).id }))),
+    downloadCase: vi.fn(async (id: string) => {
+      const text = files.get(id);
+      if (text === undefined) return null;
+      const record = readCaseRecord(JSON.parse(text));
+      if (record === null) throw new Error(`Drive file ${id} does not hold a case record`);
+      return record;
+    }),
+    uploadCase: vi.fn(async (one: CaseRecord) => { const fileId = `f${next++}`; files.set(fileId, JSON.stringify(one)); return { fileId, caseId: one.id }; }),
+    removeCase: vi.fn(async (id: string) => void files.delete(id)),
+  } satisfies CaseDriveApi;
+  return { files, drive };
+};
 const holding = (...ids: string[]) => caseRecordOf({ entries: ids.map((id) => entryOf(id, versionOf(`${id}-v`))) });
 const idsOf = (record: CaseRecord | null | undefined) => record?.entries.map((one) => one.id);
 const stampedPaper = (draftId: string, title: CaseRecord['papers'][number]['title'], purpose: CaseRecord['papers'][number]['purpose']) =>
   ({ draftId, title, purpose, filed: [] });
 
 const hasUndefined = (value: unknown): boolean => {
-  if (Array.isArray(value)) return value.some(hasUndefined);
+  if (Array.isArray(value)) return value.some((item) => item === undefined || hasUndefined(item));
   if (value !== null && typeof value === 'object') {
-    return Object.values(value as Record<string, unknown>).some((item) => item === undefined || hasUndefined(item));
+    const record = value as Record<string, unknown>;
+    return Object.keys(record).some((key) => record[key] === undefined) || Object.values(record).some(hasUndefined);
   }
-  return false;
+  return value === undefined;
 };
 
 const PARTY = 'Zorblax Quinbright';
@@ -84,17 +105,54 @@ describe('syncCases: no real name leaves in a request, a file name, a property o
     }
   });
 
-  it('reports a failed upload without letting a name reach the error text', async () => {
-    const local = caseRecordOf({ name: { value: CASE_NAME, at: AT, device: 'dev-a' }, people: [personOf('p1', PARTY)] });
+  it('sends one upload and counts one failed case when Drive answers the upload with HTTP 500, and its error text holds no case content', async () => {
+    const local = caseRecordOf({
+      name: { value: CASE_NAME, at: AT, device: 'dev-a' },
+      people: [personOf('p1', PARTY)],
+      entries: [entryOf('e1', versionOf('e1-v', { content: factOf(`${PARTY} sealed the invented shop.`) }))],
+    });
+    const uploads: string[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith('/about')) return json({ user: { emailAddress: EMAIL } });
-      if (url.pathname.endsWith('/upload/drive/v3/files')) return json({ error: { message: 'invented refusal' } }, 500);
+      if (url.pathname.endsWith('/upload/drive/v3/files')) { uploads.push(url.pathname); return json({ error: { message: 'invented refusal' } }, 500); }
       return json({ files: [] });
     }) as unknown as typeof fetch;
     const drive = createCaseDriveApi({ getAccessToken: async () => 'made-up', expectedEmail: EMAIL, fetchImpl });
-    const report = await syncCases(memory(local), drive);
+    // Keep the error text the upload failure carries, without changing what sync sees.
+    const errors: string[] = [];
+    const observed: CaseDriveApi = {
+      ...drive,
+      uploadCase: async (record) => {
+        try {
+          return await drive.uploadCase(record);
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message : String(error));
+          throw error;
+        }
+      },
+    };
+    const report = await syncCases(memory(local), observed);
     expect(report).toEqual({ uploaded: 0, downloaded: 0, failed: 1 });
+    expect(uploads).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/HTTP 500/);
+    expect(errors[0]).not.toMatch(/Zorblax|Quinbright/);
+    expect(JSON.stringify(report)).not.toMatch(/Zorblax|Quinbright/);
+  });
+  it('refuses to upload a new record whose id is empty or whitespace, before any request is sent', async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/about')) return json({ user: { emailAddress: EMAIL } });
+      calls.push(url.pathname);
+      return json({});
+    }) as unknown as typeof fetch;
+    const drive = createCaseDriveApi({ getAccessToken: async () => 'made-up', expectedEmail: EMAIL, fetchImpl });
+    await expect(drive.uploadCase(caseRecordOf({ id: '   ', people: [personOf('p1', PARTY)] }))).rejects.toThrow(/non-space/);
+    await expect(drive.uploadCase(caseRecordOf({ id: '' }))).rejects.toThrow(/non-space/);
+    expect(calls).toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 
@@ -143,6 +201,10 @@ describe('syncCases: stamps', () => {
 });
 
 describe('syncCases: stored shapes survive JSON', () => {
+  it('test helper hasUndefined finds an undefined list item as the product helper does', () => {
+    expect(hasUndefined({ filed: [undefined] })).toBe(true);
+    expect(hasUndefined({ filed: [null] })).toBe(false);
+  });
   it('stores and uploads records whose JSON round trip deep-equals them and that hold no undefined', async () => {
     const local = caseRecordOf({
       entries: [entryOf('e1', versionOf('e1-v'))],
@@ -171,9 +233,9 @@ describe('syncCases: stored shapes survive JSON', () => {
     expect(hasUndefined(merged)).toBe(false);
   });
 
-  it('keeps a deleted case deleted and uploads the empty record when no file holds it', async () => {
+  it('keeps a deleted case deleted, uploads the empty deleted record and removes the live remote file it replaced', async () => {
     const local = caseRecordOf({ deleted: true, people: [], entries: [], papers: [], name: { value: '', at: AT, device: 'dev-a' } });
-    const { drive } = folder(holding('e2'));
+    const { files, drive } = folder(holding('e2'));
     const store = memory(local);
     const report = await syncCases(store, drive);
     expect(report).toEqual({ uploaded: 1, downloaded: 1, failed: 0 });
@@ -181,5 +243,88 @@ describe('syncCases: stored shapes survive JSON', () => {
     expect(stored?.deleted).toBe(true);
     expect(stored?.entries).toEqual([]);
     expect(stored?.name.value).toBe('');
+    const uploaded = drive.uploadCase.mock.calls[0]?.[0];
+    expect(uploaded?.deleted).toBe(true);
+    expect(uploaded?.entries).toEqual([]);
+    expect(uploaded?.people).toEqual([]);
+    expect(uploaded?.papers).toEqual([]);
+    expect(uploaded?.name.value).toBe('');
+    expect(drive.removeCase.mock.calls.map(([fileId]) => fileId)).toEqual(['f0']);
+    expect([...files.keys()]).not.toContain('f0');
+    expect(files.size).toBe(1);
+  });
+
+  it('normalises a record holding an undefined value before storing and uploading, so the next run uploads nothing and a second device reads it', async () => {
+    const damagedPaper = { draftId: 'p1', title: { value: 'Invented paper', at: AT, device: 'dev-a' },
+      purpose: undefined, filed: [] } as unknown as CaseRecord['papers'][number];
+    const damagedVersion = { ...versionOf('e1-v'), junk: undefined } as unknown as CaseVersion;
+    const local = caseRecordOf({ entries: [entryOf('e1', damagedVersion)], papers: [damagedPaper] });
+    const { files, drive } = jsonDrive();
+    const store = memory(local);
+
+    expect(await syncCases(store, drive)).toEqual({ uploaded: 1, downloaded: 0, failed: 0 });
+    const stored = await store.get('d1');
+    expect(hasUndefined(stored)).toBe(false);
+    expect(stored).toEqual(JSON.parse(JSON.stringify(stored)));
+    const uploaded = drive.uploadCase.mock.calls[0]?.[0];
+    expect(hasUndefined(uploaded)).toBe(false);
+    expect(uploaded).toEqual(JSON.parse(JSON.stringify(uploaded)));
+
+    // The next run finds its own uploaded file identical: no new upload and no new Drive file.
+    expect(await syncCases(store, drive)).toEqual({ uploaded: 0, downloaded: 1, failed: 0 });
+    expect(files.size).toBe(1);
+
+    // A second device downloads and reads the record without a failed case.
+    const other = memory();
+    expect(await syncCases(other, drive)).toEqual({ uploaded: 0, downloaded: 1, failed: 0 });
+    const copy = await other.get('d1');
+    expect(copy).not.toBeNull();
+    expect(hasUndefined(copy)).toBe(false);
+    expect(copy).toEqual(JSON.parse(JSON.stringify(copy)));
+    expect(copy?.papers).toHaveLength(1);
+    expect(copy?.entries.map((one) => one.id)).toEqual(['e1']);
+  });
+
+  it('keeps one version row when the stored copy holds an undefined value and the remote copy is clean', async () => {
+    const damagedVersion = { ...versionOf('e1-v'), junk: undefined } as unknown as CaseVersion;
+    const store = memory(caseRecordOf({ entries: [entryOf('e1', damagedVersion)] }));
+    const { drive } = folder(holding('e1'));
+    expect(await syncCases(store, drive)).toEqual({ uploaded: 0, downloaded: 1, failed: 0 });
+    const stored = await store.get('d1');
+    expect(stored?.entries[0]?.versions).toHaveLength(1);
+    expect(hasUndefined(stored)).toBe(false);
+    expect(stored).toEqual(JSON.parse(JSON.stringify(stored)));
+    expect(drive.uploadCase).not.toHaveBeenCalled();
+  });
+
+  // Decision (rev-a6-3 M1): records written by an earlier build with an empty or whitespace id still open, and new
+  // writes refuse such an id. Sync skips those old records and files, so the run never fails on every pass and the
+  // stored data stays as it is on the device.
+  it('skips a record or Drive file from an earlier build with an empty or whitespace id, with no failure on any run', async () => {
+    const old = caseRecordOf({ id: '   ', entries: [entryOf('e1', versionOf('e1-v'))] });
+    const alsoOld = caseRecordOf({ id: '' });
+    const oldStore = memory(old, alsoOld);
+    const empty = jsonDrive();
+    expect(await syncCases(oldStore, empty.drive)).toEqual({ uploaded: 0, downloaded: 0, failed: 0 });
+    expect(await syncCases(oldStore, empty.drive)).toEqual({ uploaded: 0, downloaded: 0, failed: 0 });
+    expect(empty.drive.uploadCase).not.toHaveBeenCalled();
+    expect([...empty.files.keys()]).toEqual([]);
+    expect(await oldStore.get('   ')).toEqual(old);
+    expect(await oldStore.get('')).toEqual(alsoOld);
+
+    // A real case in the same store still syncs while the old record stays untouched.
+    const mixed = memory(old, holding('e1'));
+    const target = jsonDrive();
+    expect(await syncCases(mixed, target.drive)).toEqual({ uploaded: 1, downloaded: 0, failed: 0 });
+    expect(await mixed.get('   ')).toEqual(old);
+    expect(idsOf(await mixed.get('d1'))).toEqual(['e1']);
+
+    // A Drive file an earlier build wrote with a whitespace case id is left on Drive and not counted failed.
+    const other = memory();
+    const oldFile = jsonDrive(caseRecordOf({ id: '   ', entries: [entryOf('e1', versionOf('e1-v'))] }));
+    expect(await syncCases(other, oldFile.drive)).toEqual({ uploaded: 0, downloaded: 0, failed: 0 });
+    expect(await syncCases(other, oldFile.drive)).toEqual({ uploaded: 0, downloaded: 0, failed: 0 });
+    expect([...oldFile.files.keys()]).toEqual(['f0']);
+    expect(oldFile.drive.downloadCase).not.toHaveBeenCalled();
   });
 });
