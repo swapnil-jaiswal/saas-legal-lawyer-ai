@@ -908,12 +908,11 @@ const replaceNames = (text: string, matcher: Matcher,
     };
     const numericSpans = numericSpansOf(shadow.text, matcher);
     for (const entry of matcher.hidden) {
-      const { regex, token, key, party, numericDigits } = entry;
+      const { regex, token, numericDigits } = entry;
       if (numericDigits !== undefined) {
         for (const { from, to } of numericSpans.get(entry) ?? []) {
           if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
-          // Round 5 ruling: a hidden entry is always hidden, as on main.
-          if (party && isModalWillOrMay(shadow.text, from, to, key)) continue;
+          // Round 6 ruling: a hidden entry is always hidden, as on main, also a lower-case modal in a party's spelling.
           taken.fill(1, from, to);
           const raw = shadow.text.slice(from, to);
           laid.push({ from, to, token: matcher.exact.get(collapse(raw)) ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
@@ -925,8 +924,7 @@ const replaceNames = (text: string, matcher: Matcher,
         const from = match.index ?? 0;
         const to = from + match[0].length;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
-        // Round 5 ruling: a hidden entry is always hidden, as on main.
-        if (party && isModalWillOrMay(shadow.text, from, to, key)) continue;
+        // Round 6 ruling: a hidden entry is always hidden, as on main, also a lower-case modal in a party's spelling.
         taken.fill(1, from, to);
         laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
       }
@@ -1049,7 +1047,6 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   const readings = readingsOf(text);
   const hits: string[] = [];
   const seen = new Set<string>();
-  const partyKeys = registeredPartyKeys(map);
   // Simple hidden numbers are checked through one generic numeric scan and a set, never a regex per entry.
   const simpleNumericKeys = new Set<string>();
   const simpleByKey = new Map<string, string>();
@@ -1100,12 +1097,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       const pattern = isCommonEntry || isForumEntry
         ? new RegExp(commonNamePattern(key), isForumEntry && !isCommonEntry ? 'gu' : 'giu')
         : new RegExp(namePattern(original), 'giu');
-      const found = readings.some((reading) => [...reading.matchAll(new RegExp(pattern.source, pattern.flags))].some((match) => {
-        const at = match.index ?? 0;
-        const to = at + match[0].length;
-        if (partyKeys.has(key)) return !isModalWillOrMay(reading, at, to, key);
-        return true;
-      }));
+      // Round 6 ruling: a hidden entry is reported wherever it is found, as the masker hides it everywhere.
+      const found = readings.some((reading) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(reading));
       if (found) hits.push(entry.original);
       continue;
     }
