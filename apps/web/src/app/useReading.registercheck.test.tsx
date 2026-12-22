@@ -116,7 +116,8 @@ describe('the reading last check before every post', () => {
     const check = vi.fn(async (_names: ReadonlySet<string>): Promise<boolean> => current)
     const h = setup(relay, check)
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
-    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
+    // Decision: a sent 200 whose answer could not be used shows the cannot-tell fault, not the plain line.
+    await waitFor(() => expect(h.result.current.reading.fault?.code).toBe('invalid_output'))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(relay.readingPosts()).toHaveLength(1)
 

@@ -178,7 +178,8 @@ describe('a new surname warning on unchanged pages', () => {
     const relay = fakeRelay([{ json: bad }])
     const h = setup(relay, [])
     act(() => h.result.current.reading.onRun({ doc: surnameDoc, docHidden: [], task: 'summary' }))
-    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
+    // Decision: a sent 200 whose answer could not be used shows the cannot-tell fault, not the plain line.
+    await waitFor(() => expect(h.result.current.reading.fault?.code).toBe('invalid_output'))
     const before = readingShared.get().repreview
 
     act(() => h.result.current.setParties(['Balmir Qoshelle']))
@@ -201,7 +202,7 @@ describe('a changed failed reading at the month limit', () => {
       <>
         <ReadingPanel t={t} open={reading.open} onToggle={reading.onToggle} maxPages={reading.maxPages}
           readFile={reading.readFile} preview={reading.preview} onRun={reading.onRun} busy={reading.busy} />
-        {reading.noticeKey === 'reading.run_failed'
+        {(reading.noticeKey === 'reading.run_failed' || reading.fault !== null)
           ? <button type="button" onClick={reading.retryNotice}>try-again</button>
           : null}
       </>

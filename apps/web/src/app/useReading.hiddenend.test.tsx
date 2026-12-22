@@ -50,7 +50,8 @@ describe('the hidden-landline warning in the reading snapshot', () => {
       return { reading, readings }
     }, { initialProps: { map: buildMaskMap([NAME]) } })
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
-    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
+    // Decision: a sent 200 whose answer could not be used shows the cannot-tell fault, not the plain line.
+    await waitFor(() => expect(h.result.current.reading.fault?.code).toBe('invalid_output'))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(posts).toBe(1)
 

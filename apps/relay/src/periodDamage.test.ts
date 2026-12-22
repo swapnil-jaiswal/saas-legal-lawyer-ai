@@ -407,9 +407,10 @@ function expectAllowedAnswer(res: Response): void {
 }
 
 async function expectUnreadableAnswer(res: Response): Promise<void> {
-  expect(res.status).toBe(503)
+  // Decision: the claim may have been recorded before it failed, so the code is a cannot-tell code (502 upstream_error).
+  expect(res.status).toBe(502)
   const body = (await res.json()) as { error: { code: string } }
-  expect(body.error.code).toBe('upstream_unavailable')
+  expect(body.error.code).toBe('upstream_error')
 }
 
 function moneyAfter(w: World): number {

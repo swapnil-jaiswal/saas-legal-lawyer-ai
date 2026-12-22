@@ -141,11 +141,22 @@ export const errorCodeOf: ErrorCodeOf = async (response) => {
 }
 
 /** Relay failures are never tallied (fix AF-2, Opus H1): an overloaded ledger must not receive one more request
- *  from every 5xx it causes. */
-const UNTALLIED: ReadonlySet<string> = new Set<string>(['upstream_unavailable', 'internal'])
+ *  from every 5xx it causes. upstream_error stays tallied: a provider 502 is a real provider failure the admin
+ *  counts must show. The answer of a failed ledger claim is marked instead (markNotTallied), so it is not tallied. */
+const UNTALLIED: ReadonlySet<string> = new Set<string>(['upstream_unavailable', 'upstream_busy', 'internal'])
+
+/** Answers that must not be tallied whatever their code: the ledger claim itself failed, so the ledger is the
+ *  service that just failed and must receive no extra noteOutcome request. Kept off the wire. */
+const NOT_TALLIED: WeakSet<Response> = new WeakSet<Response>()
+export const markNotTallied = (response: Response): Response => {
+  NOT_TALLIED.add(response)
+  return response
+}
+export const isNotTallied = (response: Response): boolean => NOT_TALLIED.has(response)
 
 export const noteOutcome: NoteOutcome = (input) => {
   if (!input.adminOn || input.ledger === null) return
+  if (NOT_TALLIED.has(input.response)) return
   if (input.response.status < 400) return
   // Fix AF-2 (Opus H1): the tally belongs to a signed-in, allowed account only. An answer with no account (401 no
   // token, 404 unknown path, 405, origin_not_allowed) sends nothing and schedules nothing.

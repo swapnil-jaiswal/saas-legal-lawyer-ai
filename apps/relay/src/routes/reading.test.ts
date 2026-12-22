@@ -8,6 +8,7 @@ import type { Env } from '../env'
 import type { AnthropicOutcome, AuthorizeResult, ModelConfig, PromptName, PromptRecord } from '../signatures'
 import type { DocClaimResult, DocLedger, DocNeed } from '../signaturesReading'
 import { handleReading, type ReadingRouteDeps } from './reading'
+import { isNotTallied } from '../admin/tally'
 
 const DOC = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const INPUT = 'Zorvan Quillfeather admits the notice'
@@ -97,12 +98,20 @@ describe('POST /v1/reading', () => {
     expect(r.json).toEqual({ error: { code: 'quota_exceeded', message: FOLLOW_UPS_USED_MESSAGE } })
     expect(s.deps.callAnthropic).not.toHaveBeenCalled()
   })
-  it('a ledger that is missing or rejects is 503 upstream_unavailable and no call', async () => {
-    for (const s of [setup({ deps: { docLedger: null } }), setup({ claim: new Error('down') })]) {
-      const r = await run(s)
-      expect(r.status).toBe(503)
-      expect(s.deps.callAnthropic).not.toHaveBeenCalled()
-    }
+  it('a missing ledger rejects is 503 upstream_unavailable, a rejected claim is 502 upstream_error, and no call', async () => {
+    const missing = setup({ deps: { docLedger: null } })
+    const r1 = await run(missing)
+    expect(r1.status).toBe(503)
+    expect((r1.json as { error?: { code?: string } }).error?.code).toBe('upstream_unavailable')
+    expect(missing.deps.callAnthropic).not.toHaveBeenCalled()
+    // Decision: the claim may have been recorded before it failed, so it cannot say nothing counted.
+    const rejected = setup({ claim: new Error('down') })
+    const r2 = await run(rejected)
+    expect(r2.status).toBe(502)
+    expect((r2.json as { error?: { code?: string } }).error?.code).toBe('upstream_error')
+    expect(rejected.deps.callAnthropic).not.toHaveBeenCalled()
+    // The ledger claim failed, so the answer adds no tally request to the ledger.
+    expect(isNotTallied(await handleReading(req(body()), env, rejected.deps))).toBe(true)
   })
   it('M3: a settle above the reservation writes one over_reserve line with fixed fields only', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)

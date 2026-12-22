@@ -19,6 +19,24 @@ describe('relay fault words', () => {
     expect(translate('en', relayFault('model', 'payload_too_large').keys.now)).toContain('Try again')
   })
 
+  it('says in both languages that a dropped connection may have counted, and a call refused before sending did not', () => {
+    for (const route of ['model', 'reading', 'ik'] as const) {
+      const dropped = relayFault(route, 'network')
+      const refusedBefore = relayFault(route, 'unauthenticated')
+      expect(dropped.counted, route).toBe('unknown')
+      expect(refusedBefore.counted, route).toBe('not_counted')
+      expect(translate('en', dropped.keys.counted), route).toContain('cannot tell')
+      // Model and reading already point at the usage meter; the IK route's own sentence is reused without new words.
+      if (route !== 'ik') {
+        expect(translate('en', dropped.keys.counted), route).toContain('usage meter')
+        expect(translate('hi', dropped.keys.counted), route).toContain('उपयोग मीटर')
+      }
+      expect(translate('hi', dropped.keys.counted), route).toContain('नहीं बता सकता')
+      expect(translate('en', refusedBefore.keys.counted), route).toContain('did not use')
+      expect(translate('hi', refusedBefore.keys.counted), route).toContain('नहीं')
+    }
+  })
+
   it('corrects the Hindi of the connection fault and the order under challenge', () => {
     expect(translate('hi', relayFault('model', 'network').keys.now))
       .toBe('कनेक्शन जाँचें, उसके बाद "फिर कोशिश करें" दबाएँ।')

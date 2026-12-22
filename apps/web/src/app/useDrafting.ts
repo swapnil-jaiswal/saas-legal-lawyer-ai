@@ -32,6 +32,7 @@ import { withRequestHidden } from '../drafting/docAnswerNames';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
+import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
 import type { UnsavedEdits } from './unsavedEdits';
 import type { KeptInstructionStore } from '../storage/keptInstructions';
@@ -543,8 +544,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const stopped = useCallback((): boolean => signal?.aborted === true, [signal]);
 
-  const depsOf = useCallback(() => ({ client, core, build: deps.build, now: deps.now, newId: deps.newId, signal }),
-    [client, core, deps.build, deps.now, deps.newId, signal]);
+  // The `sent` flag is set when call() is entered: only a call that reached the client can have counted. A throw
+  // before that point (masking, building, a missing id) leaves the old plain error and no counted notice.
+  const depsOf = useCallback((sent: { sent: boolean }) => ({
+    client: {
+      call: (body: Parameters<ModelClient['call']>[0]) => {
+        sent.sent = true;
+        return client.call(body);
+      },
+    },
+    core, build: deps.build, now: deps.now, newId: deps.newId, signal,
+  }), [client, core, deps.build, deps.now, deps.newId, signal]);
 
   // The version on screen, read when a request goes out: the answer is written into that one and no other.
   const lineOf = useCallback((): string => currentLine(), [currentLine]);
@@ -686,6 +696,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = true;
     setBusy(sending.sectionId);
     setError(null);
+    const sent = { sent: false };
     let result;
     try {
       result = await runSectionFn({
@@ -699,9 +710,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         docType: chosenDocType ?? sending.basedOn.docTypeId,
         body: sending.body,
         request,
-      }, depsOf());
+      }, depsOf(sent));
     } catch {
-      if (!stopped()) setError(t(SECTION_FAILED));
+      if (!stopped()) {
+        if (sent.sent) {
+          // The request reached the client before something on the app side threw: the answer was lost, so the app
+          // cannot tell whether the call counted against the allowance.
+          setFault(relayFault('model', 'internal'));
+          refreshMe?.();
+        } else {
+          setError(t(SECTION_FAILED));
+        }
+      }
       setBusy(null);
       running.current = false;
       return;
@@ -777,6 +797,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {
+      // L3: a refusal before anything was sent (no confirmed fact) is shown as the plain fact-first line, never as
+      // an answer that came back and may have counted. runSection sets this fixed English sentence before the call.
+      if (result.code === 'invalid_output' && result.message === translate('en', CONFIRM_FACT_FIRST)) {
+        setFault(null);
+        setError(t(CONFIRM_FACT_FIRST));
+        return;
+      }
       const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
       if (stop !== null) {
         // A limit stopped the call: the finished sections stay as they are and the banner tells the stop, not the
@@ -809,11 +836,21 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const sent = latest.current;
     // The version the answer belongs to, read now that the request is about to go out.
     const line = lineOf();
+    const sentState = { sent: false };
     let result;
     try {
-      result = await runExtractFn({ matterId, matter: sent }, depsOf());
+      result = await runExtractFn({ matterId, matter: sent }, depsOf(sentState));
     } catch {
-      if (!stopped()) setError(t(EXTRACT_FAILED));
+      if (!stopped()) {
+        if (sentState.sent) {
+          // The request reached the client before something on the app side threw: the answer was lost, so the app
+          // cannot tell whether the call counted against the allowance.
+          setFault(relayFault('model', 'internal'));
+          refreshMe?.();
+        } else {
+          setError(t(EXTRACT_FAILED));
+        }
+      }
       setExtracting(false);
       extractingRef.current = false;
       running.current = false;
@@ -855,6 +892,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const retryFault = useCallback((): 'preview' | null => {
     const last = faultCause.current;
     setFault(null);
+    setError(null);
     if (last === null) return null;
     if (last.kind === 'extract') return 'preview';
     showPreview(last.sectionId, last.instruction);
