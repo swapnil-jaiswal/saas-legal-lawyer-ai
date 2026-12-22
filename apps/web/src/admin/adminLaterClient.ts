@@ -17,6 +17,7 @@ import {
 import type {
   AdminCapsPath, AdminCapsRequests, AdminCapsResponses, Parsed,
 } from '@arzi/core/limits';
+import type { PeriodPlan, PeriodView } from '@arzi/core/period';
 import type { AdminCall, AdminClientDeps } from '../contractAdmin';
 import type { AdminLaterClient, CreateAdminLaterClient } from '../contractAdminLater';
 
@@ -99,17 +100,20 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
   // part does not show). Each answer is checked with its limits.ts parser; a null parser is "could not be read".
   const isResetCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
   // Clean inner parsers for act answers: a tagged result; { ok: false } = damaged, null is a valid value only
-  // where the type allows it.
-  const ok = <T>(value: T): Parsed<T> => ({ ok: true, value });
-  const damaged: Parsed<never> = { ok: false };
-  const parsed = <T>(value: T | null): Parsed<T> => (value === null ? damaged : ok(value));
-  const parsePeriodViewOrNull = (v: unknown): Parsed<ReturnType<typeof parsePeriodView>> =>
-    (v === null ? ok(null) : parsed(parsePeriodView(v)));
-  const parsePlanPart = (v: unknown): Parsed<NonNullable<ReturnType<typeof parsePlanPartAnswer>>> =>
-    parsed(parsePlanPartAnswer(v));
+  // where the type allows it. Each accepted result is built only from a defined parsed value.
+  const parsePeriodViewOrNull = (v: unknown): Parsed<PeriodView | null> => {
+    if (v === null) return { ok: true, value: null };
+    const view = parsePeriodView(v);
+    return view === null ? { ok: false } : { ok: true, value: view };
+  };
+  const parsePlanPart = (v: unknown): Parsed<Partial<PeriodPlan>> => {
+    const part = parsePlanPartAnswer(v);
+    return part === null ? { ok: false } : { ok: true, value: part };
+  };
   const parseRequestState = (v: unknown): Parsed<'open' | 'done' | null> =>
-    (isRequestState(v) ? ok(v) : damaged);
-  const parseResetCount = (v: unknown): Parsed<number> => (isResetCount(v) ? ok(v) : damaged);
+    (isRequestState(v) ? { ok: true, value: v } : { ok: false });
+  const parseResetCount = (v: unknown): Parsed<number> =>
+    (isResetCount(v) ? { ok: true, value: v } : { ok: false });
   const callCaps = async <P extends AdminCapsPath>(
     path: P, body: AdminCapsRequests[P], parse: (raw: unknown) => AdminCapsResponses[P] | null,
   ): Promise<AdminCall<AdminCapsResponses[P]>> => {

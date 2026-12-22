@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ERROR_STATUS } from './api'
 import {
-  ADMIN_CAPS_PATHS, LIMIT_KINDS, RESET_COUNTERS, isPeriodViewOrNull, isPlanPart, parseActResponse,
+  ADMIN_CAPS_PATHS, LIMIT_KINDS, RESET_COUNTERS, isPeriodViewOrNull, isPlanPart, parseActResponse, unwrapParsed,
   parseAllowanceView, parseCloseRequest, parseLimitReached, parseLimitStop, parseMoreRequest, parseMoreRequestResponse,
   parseMoreRequestsResponse, parsePeriodHistoryRequest, parsePeriodHistoryResponse, parsePeriodView, parsePlanChange,
   parsePlanPartAnswer, parseReadingStopped, parseRenewRequest, parseResetCounterRequest, parseSetPlanRequest,
@@ -21,7 +21,8 @@ const VIEW = {
   n: 1, startMs: AT, endsMs: AT + 30 * 86_400_000, enforced: false, plan: PLAN, spentMicroUsd: 1_500_000,
   settledMicroUsd: 1_000_000, calls: 4, drafts: 2, usedDays: 1, endedMs: null, endedBy: null,
 }
-const parsed = <T>(value: T | null): Parsed<T> => (value === null ? { ok: false } : { ok: true, value })
+const parsed = <T>(value: T | null): Parsed<T> =>
+  (value === null || value === undefined ? { ok: false } : { ok: true, value: value as Exclude<T, undefined> })
 const parseViewOrNull = (v: unknown): Parsed<ReturnType<typeof parsePeriodView>> =>
   (v === null ? { ok: true, value: null } : parsed(parsePeriodView(v)))
 const parsePlanPartAnswerForAct = (v: unknown) => parsed(parsePlanPartAnswer(v))
@@ -236,6 +237,29 @@ describe('period views, history, allowance, act answers', () => {
     const parseCount = (v: unknown): Parsed<number> =>
       (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? { ok: true, value: v } : { ok: false })
     expect(parseActResponse({ result: 'applied', before: 0, after: null }, parseCount)).toBeNull()
+  })
+  it('an inner result with ok true and no value is refused', () => {
+    // Decision (this piece): the type requires a value and closes undefined, so these cannot be built in type-safe code.
+    // @ts-expect-error { ok: true } without a value does not fit Parsed<T>
+    const noValue: Parsed<number> = { ok: true }
+    // @ts-expect-error undefined is not a value where T excludes undefined
+    const undefinedValue: Parsed<number> = { ok: true, value: undefined }
+    expect(noValue).toBeDefined()
+    expect(undefinedValue).toBeDefined()
+    // Runtime: a cast parser answering either shape is refused, and the refusal is the usual null answer.
+    const missing = (() => ({ ok: true })) as unknown as (v: unknown) => Parsed<number>
+    const undef = (() => ({ ok: true, value: undefined })) as unknown as (v: unknown) => Parsed<number>
+    expect(parseActResponse({ result: 'applied', before: 1, after: 2 }, missing)).toBeNull()
+    expect(parseActResponse({ result: 'applied', before: 1, after: 2 }, undef)).toBeNull()
+    // A null value is still valid where T allows it.
+    expect(unwrapParsed<number | null>({ ok: true, value: null })).toEqual({ ok: true, value: null })
+    expect(unwrapParsed<number>({ ok: true })).toEqual({ ok: false })
+    expect(unwrapParsed<number>({ ok: true, value: undefined })).toEqual({ ok: false })
+    // A value key inherited from a prototype is not an own value.
+    const inherited: Record<string, unknown> = Object.create({ value: 1 }) as Record<string, unknown>
+    inherited.ok = true
+    expect(unwrapParsed<number>(inherited)).toEqual({ ok: false })
+    expect(unwrapParsed<number>({ ok: true, value: 0 })).toEqual({ ok: true, value: 0 })
   })
   it('the default plan reads as a plan part', () => {
     const { rule: _rule, ...plan } = PERIOD_DEFAULTS

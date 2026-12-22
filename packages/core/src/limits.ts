@@ -340,20 +340,29 @@ export function parseAllowanceView(raw: unknown): AllowanceView | null {
   return { period, leftMicroUsd: raw.leftMicroUsd, stops, pct: raw.pct }
 }
 
-/** The result of an inner answer parser: a tagged value, or a refusal of damaged input. A plain boolean guard or a
- *  T | null parser does not fit, so false or null can never pass as a valid before/after value. */
-export type Parsed<T> = { ok: true; value: T } | { ok: false }
+/** The result of an inner answer parser: a tagged value, or a refusal of damaged input. `value` is required and
+ *  never undefined (a T that allows undefined is narrowed), so { ok: true } with no value cannot be built. A plain
+ *  boolean guard or a T | null parser does not fit, so false or null can never pass as a valid before/after value. */
+export type Parsed<T> = { ok: true; value: Exclude<T, undefined> } | { ok: false }
+
+/** Unwraps an inner parser's tagged result. Anything but an { ok: true } with an own `value` that is not undefined is
+ *  refused as { ok: false }, so a missing value never reaches page state. A null value stays valid where T allows it. */
+export function unwrapParsed<T>(result: unknown): Parsed<T> {
+  if (!isObj(result) || result.ok !== true) return { ok: false }
+  if (!Object.hasOwn(result, 'value') || result.value === undefined) return { ok: false }
+  return { ok: true, value: result.value as Exclude<T, undefined> }
+}
 
 /** An admin act answer whose before/after each pass `inner`. `inner` returns { ok: false } for a damaged value; a
  *  null value is valid only when T allows it and is returned as { ok: true, value: null }. The parsed values replace
  *  raw.before/raw.after, so unknown keys (and an own __proto__ key) never reach page state. Damage (including an
- *  inner that returns something other than a tagged result) is null, never a throw. */
+ *  inner that returns something other than a tagged result, or { ok: true } without a value) is null, never a throw. */
 export function parseActResponse<T>(raw: unknown, inner: (v: unknown) => Parsed<T>): AdminActResponse<T> | null {
   if (!isObj(raw) || (raw.result !== 'applied' && raw.result !== 'repeat')) return null
-  const before = inner(raw.before) as unknown
-  const after = inner(raw.after) as unknown
-  if (!isObj(before) || before.ok !== true || !isObj(after) || after.ok !== true) return null
-  return { result: raw.result, before: before.value as T, after: after.value as T }
+  const before = unwrapParsed<T>(inner(raw.before))
+  const after = unwrapParsed<T>(inner(raw.after))
+  if (!before.ok || !after.ok) return null
+  return { result: raw.result, before: before.value, after: after.value }
 }
 export const isPeriodViewOrNull = (v: unknown): v is PeriodView | null => v === null || parsePeriodView(v) !== null
 export const isPlanPart = (v: unknown): v is Partial<PeriodPlan> => parsePlanPartAnswer(v) !== null

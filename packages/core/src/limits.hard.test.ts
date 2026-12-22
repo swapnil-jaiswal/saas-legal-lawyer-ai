@@ -26,7 +26,8 @@ const VIEW: Raw = {
   settledMicroUsd: 1_000_000, calls: 4, drafts: 2, usedDays: 1, endedMs: null, endedBy: null,
 }
 const ROW: Raw = { email: EMAIL, askedMs: AT, limit: 'day_dollars', note: 'More this week, please.' }
-const parsed = <T>(value: T | null): Parsed<T> => (value === null ? { ok: false } : { ok: true, value })
+const parsed = <T>(value: T | null): Parsed<T> =>
+  (value === null || value === undefined ? { ok: false } : { ok: true, value: value as Exclude<T, undefined> })
 const parseViewOrNull = (v: unknown): Parsed<ReturnType<typeof parsePeriodView>> =>
   (v === null ? { ok: true, value: null } : parsed(parsePeriodView(v)))
 const parsePlanPartAnswerForAct = (v: unknown) => parsed(parsePlanPartAnswer(v))
@@ -546,6 +547,9 @@ describe('allowance and act response parsers', () => {
       { result: 'applied', before: 1, after: 'done' },
       { result: 'applied', before: null, after: undefined },
     ])
+    // Decision (this piece): an inner { ok: true } with no value is refused, never accepted as undefined.
+    const noValue = (() => ({ ok: true })) as unknown as (v: unknown) => Parsed<number>
+    expect(parseActResponse({ result: 'applied', before: 1, after: 2 }, noValue)).toBeNull()
   })
 })
 
