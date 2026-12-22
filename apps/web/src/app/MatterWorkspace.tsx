@@ -271,6 +271,8 @@ export interface MatterWorkspaceProps {
   inFront?: boolean;
   /** True while a draft switch's save is pending: the still-mounted draft is treated as in front by dictation. */
   switchSaving?: () => boolean;
+  /** Tells the dictation provider when a switch save ends, so it re-renders without the app's state. */
+  subscribeSwitchSaving?: (listener: () => void) => () => void;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
@@ -774,7 +776,7 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose,
-    inFront = true, switchSaving }
+    inFront = true, switchSaving, subscribeSwitchSaving }
     = p;
   // The one Indian day this workspace reads: the app's live day when it is passed (it moves at midnight even while
   // the draft stays open), else the day of `now`. Every "after today" check and every today's date follows it.
@@ -2959,6 +2961,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       tab={stage}
       inFront={inFront}
       switchSaving={switchSaving}
+      {...(subscribeSwitchSaving === undefined ? {} : { subscribeSwitchSaving })}
       onShowTarget={showDictationTarget}
     >
     <div style={sectionStyle}>

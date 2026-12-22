@@ -13,6 +13,7 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import type { FC, ReactNode, RefObject } from 'react'
 import { DICTATION_LANGUAGES } from '@arzi/core/apiDictation'
@@ -29,6 +30,8 @@ import type { RecoveredFailedPart } from './useDictation'
 import { useDictationBar, useDictationTarget } from './dictationBar'
 import { DictationBarProvider } from './dictationBarProvider'
 import './boxDictation.css'
+
+const NO_SUBSCRIBE = (): (() => void) => () => undefined
 
 /** One language for the whole workspace; the same device key the bar reads. */
 export const BOX_LANGUAGE_KEY = DICTATION_LANGUAGE_KEY
@@ -136,6 +139,8 @@ export interface BoxDictationProviderProps {
   inFront?: boolean
   /** True while a draft switch's save is pending: the still-mounted draft is treated as in front by dictation. */
   switchSaving?: () => boolean
+  /** Subscribes to the switch save's end: the keep-while-saving effect re-runs when the save answers. */
+  subscribeSwitchSaving?: (listener: () => void) => () => void
   /** Called by the bar's Show before it scrolls to and focuses the target box. */
   onShowTarget?(tab: string | undefined, boxKey: string): void
   children?: ReactNode
@@ -175,6 +180,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   tab,
   inFront = true,
   switchSaving,
+  subscribeSwitchSaving,
   onShowTarget,
   children,
 }) => {
@@ -348,8 +354,13 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
 
   // The draft view is no longer the one in front, or the draft has closed: the recording stops at once, as the Stop
   // button does, and the bar keeps every word already in it. A recording already running when a draft switch save
-  // begins is kept while that save is pending, and stops as soon as the save ends if the draft is still not shown.
-  const switchSavingNow = switchSaving?.() ?? false
+  // begins is kept while that save is pending, and stops as soon as the save ends if the draft is still not shown:
+  // the save's end arrives through the subscription, so the stop does not wait for another state change.
+  const getSwitchSaving = useCallback((): boolean => switchSaving?.() ?? false, [switchSaving])
+  const switchSavingNow = useSyncExternalStore(
+    subscribeSwitchSaving ?? NO_SUBSCRIBE,
+    getSwitchSaving,
+  )
   useEffect(() => {
     if (!inFront && !switchSavingNow) barStopRef.current?.()
   }, [inFront, switchSavingNow])
@@ -438,7 +449,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         draftKey={draftKey}
         tab={tab}
         inFront={inFront}
-        switchSaving={switchSaving}
+        switchSavingNow={switchSavingNow}
         onShowTarget={onShowTarget}
         recoveredParts={recovered[barKey]}
         pendingText={kept[barKey]?.text ?? ''}

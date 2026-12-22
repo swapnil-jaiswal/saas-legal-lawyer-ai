@@ -678,7 +678,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The sequence number of the draft switch whose save is still on its way, or 0. Kept in a ref so noting that a
   // switch save is pending never re-renders the app: the dictation bar asks for it when speech starts, and it stops
   // naming the current switch on success, failure and refusal, so the old draft is treated as in front only while
-  // the save waits and never changes the routing or which draft is shown.
+  // the save waits and never changes the routing or which draft is shown. The dictation consumers subscribe to the
+  // small store below, which tells only them when a save ends (stored, refused or replaced), so the end of a save
+  // re-renders them by itself without a state change in the app.
   const switchSaveSeqRef = useRef(0);
   // Counts the presses that bring the draft to the front: each one starts at the top of it, with the focus on its name.
   const [frontSignal, setFrontSignal] = useState(0);
@@ -1591,6 +1593,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const switchSaving = useCallback((): boolean => (
     switchSaveSeqRef.current !== 0 && switchSaveSeqRef.current === switchSeq.current
   ), []);
+  // The dictation provider's own subscription to the switch save: its subscribers re-render when a save ends
+  // (stored, refused or replaced by a newer switch), so the recording kept behind the list stops at the end of
+  // the save without the app's routing state changing.
+  const switchSavingListenersRef = useRef<Set<() => void>>(new Set());
+  const subscribeSwitchSaving = useCallback((listener: () => void): (() => void) => {
+    switchSavingListenersRef.current.add(listener);
+    return () => {
+      switchSavingListenersRef.current.delete(listener);
+    };
+  }, []);
+  const notifySwitchSaving = useCallback((): void => {
+    for (const listener of [...switchSavingListenersRef.current]) listener();
+  }, []);
   // The account and the open draft a queued history question belongs to (finding 5, review 2): a queued question is
   // dropped when either changes before it runs, so it never asks for another account or draft.
   const askSessionRef = useRef(sessionSub);
@@ -1855,7 +1870,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         }
         switchSaveSeqRef.current = seq;
         void flushOpenDraft().then((stored) => {
-          if (seq !== switchSeq.current) return;
+          if (seq !== switchSeq.current) {
+            notifySwitchSaving();
+            return;
+          }
           switchSaveSeqRef.current = 0;
           if (!stored) {
             // The current draft and place stay; the browser goes back to the entry of the place still shown. A press
@@ -1863,6 +1881,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             endHold(true);
             if (by === 'place') navHandleRef.current?.returnToShown();
             else setListPressRefused(true);
+            notifySwitchSaving();
             return;
           }
           // Speech may have started while the save was pending and the old workspace was still on screen: the guard
@@ -1880,16 +1899,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingReplaceRef.current = replaceAddress;
             setPendingOpenId(id);
             if (by === 'place') navHandleRef.current?.returnToShown();
+            notifySwitchSaving();
             return;
           }
           show();
+          notifySwitchSaving();
         });
       };
       // Another draft abandons the open one: unfinished edits are answered first, then dictation, then the flush. The
       // same draft pressed again in a list (or its Continue) starts it over on its first step, so it asks too.
       askUnsaved(run, () => undefined, by, accepted);
     },
-    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold],
+    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold, notifySwitchSaving],
   );
 
   // The stage a draft was last on: in this session first, else the one kept on this device, else Brief. Never read
@@ -2633,11 +2654,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         }
         switchSaveSeqRef.current = seq;
         void flushOpenDraft().then((stored) => {
-          if (seq !== switchSeq.current) return;
+          if (seq !== switchSeq.current) {
+            notifySwitchSaving();
+            return;
+          }
           switchSaveSeqRef.current = 0;
           if (!stored) {
             endHold(true);
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           // Dictation started during the save is asked about before the workspace is closed and unmounted.
@@ -2653,9 +2678,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingReplaceRef.current = false;
             setPendingOpenId(targetId);
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           run();
+          notifySwitchSaving();
         });
       };
       askUnsaved(leave, () => undefined, 'place');
@@ -2684,7 +2711,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (nextStage !== stageNowRef.current) askUnsaved(sameDraft, () => undefined, 'place');
     else sameDraft();
   }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
-    endHold]);
+    endHold, notifySwitchSaving]);
   // Whether the unsaved-words question holds the place shown: Forward onto a closed sheet's entry is then the app's to
   // refuse, as any other second move is (review 27).
   const questionHolds = useCallback((): boolean => unsavedGuard.current?.isAsking() === true, []);
@@ -2735,10 +2762,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         }
         switchSaveSeqRef.current = seq;
         void flushOpenDraft().then((stored) => {
-          if (seq !== switchSeq.current) return;
+          if (seq !== switchSeq.current) {
+            notifySwitchSaving();
+            return;
+          }
           switchSaveSeqRef.current = 0;
           if (!stored) {
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           // Dictation started during the save is asked about before the workspace is closed and unmounted.
@@ -2752,9 +2783,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingReplaceRef.current = false;
             setPendingOpenId(id);
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           run();
+          notifySwitchSaving();
         });
       };
       askUnsaved(leave, () => { navHandleRef.current?.syncAddress(); });
@@ -2762,7 +2795,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     setView('drafts');
     switchToDraft(id, nextStage, null, 'place', (pendingPlace.tab ?? '') !== nextStage);
-  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved]);
+  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
+    notifySwitchSaving]);
 
   // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading. The form
   // stays mounted, hidden while closed, so a half-typed title is kept; opening it puts the focus on the title field.
@@ -3005,6 +3039,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {...(dictation === undefined ? {} : { dictation })}
         inFront={draftShown}
         switchSaving={switchSaving}
+        subscribeSwitchSaving={subscribeSwitchSaving}
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
