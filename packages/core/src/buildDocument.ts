@@ -11,7 +11,7 @@ import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
 import { affidavitVerificationClauseOf, revisionInForce } from './sections';
-import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
+import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
 import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
@@ -636,7 +636,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const chronologyCell = (key: IndexColumnKey, entry: ChronologyEntry, serial: number): DocCell => {
     switch (CHRONOLOGY_COLUMN_FIELD[key]) {
       case 'serial': return textCell(String(serial), false);
-      case 'dateText': return textCell(referencesOf(entry.dateText).text, false);
+      case 'dateText': {
+        // The words the advocate wrote when they are filled, else the date chosen in the calendar written the way this
+        // document writes its own dates. One rule with printedTexts, so the checks read the date the file prints.
+        const written = referencesOf(entry.dateText).text;
+        const text = hasVisibleText(written) ? written
+          : chronologyDateText({ ...entry, dateText: '' }, choices.dateStyle, m.draftLanguage ?? 'en', numerals);
+        return textCell(text, false);
+      }
       case 'event': return textCell(referencesOf(entry.event).text, false);
       case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
       case 'page': return textCell('', false);

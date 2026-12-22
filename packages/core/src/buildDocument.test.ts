@@ -4,6 +4,7 @@ import { BLANK_DETAIL, buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { printedTexts } from './printedTexts'
+import { PAPER_CHOICES_KEY } from './paperChoices';
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey } from './courtFormat'
 import type { Annexure, ChronologyEntry, MatterBodyV1, SectionDraft, SectionId, DocumentId } from './matter'
@@ -929,5 +930,62 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
     const m = fullMatter({ earlierProceedingRefs: [...REFS], caseDetails: { earlierPetition: 'filed' },
       interview: [{ key: 'earlier_proceedings', answer: 'Invented written answer.', notApplicable: false, answeredAt: NOW }] })
     expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')).toEqual([...REFS, 'Invented written answer.'])
+  })
+})
+
+// Decision: a date chosen in the calendar is kept in the file. The row prints the words written by hand when that box
+// is filled, and otherwise the calendar date in the form this document writes the dates it makes itself; a row with
+// neither prints a blank date.
+describe('buildCaseDocument: the date a row of the list of dates prints', () => {
+  const row = (date: ChronologyEntry['date'], dateText: string): ChronologyEntry =>
+    ({ id: 'c1', date, dateText, event: 'Invented event.', factIds: [], annexureId: null, quote: null, status: 'confirmed' })
+  const listCells = (doc: CaseDocument): string[] => {
+    const section = doc.sections.find((x) => x.sectionId === 'list_of_dates')
+    const table = section?.blocks.find((b) => b.kind === 'table')
+    return table?.kind === 'table' ? table.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : ''))) : []
+  }
+  const dated = (entry: ChronologyEntry, dateStyle?: 'dmy_dot' | 'dmy_words' | 'dmy_slash',
+    extra: Record<string, unknown> = {}): CaseDocument =>
+    build({ m: fullMatter({
+      chronology: [entry],
+      ...(dateStyle === undefined ? {} : { [PAPER_CHOICES_KEY]: { dateStyle } }),
+      ...extra,
+    } as Partial<MatterBodyV1>), d: realDeps() })
+
+  it('prints the date as written when it is filled, even when a different calendar date is also held', () => {
+    const cells = listCells(dated(row('2030-01-09', '2 of Month, 2030'), 'dmy_words'))
+    expect(cells).toContain('2 of Month, 2030')
+    expect(cells).not.toContain('2 January 2030')
+    expect(cells).not.toContain('2030-01-09')
+  })
+
+  it('prints the calendar date in the document date style when the date as written is empty', () => {
+    expect(listCells(dated(row('2030-01-02', ''), 'dmy_words'))).toContain('2 January 2030')
+    expect(listCells(dated(row('2030-01-02', ''), 'dmy_dot'))).toContain('02.01.2030')
+    expect(listCells(dated(row('2030-01-02', ''), 'dmy_slash'))).toContain('02/01/2030')
+  })
+
+  it('leaves the stored date as it stands when the draft asks for no date style', () => {
+    const cells = listCells(dated(row('2030-01-02', '')))
+    expect(cells).toContain('2030-01-02')
+    expect(cells).not.toContain('2 January 2030')
+  })
+
+  it('prints a Hindi calendar date in Hindi words', () => {
+    const cells = listCells(dated(row('2030-01-02', ''), 'dmy_words', { draftLanguage: 'hi' }))
+    expect(cells).toContain('2 जनवरी 2030')
+  })
+
+  it('prints a blank date when neither box is filled, and the event still prints', () => {
+    const cells = listCells(dated(row(null, ''), 'dmy_words'))
+    expect(cells).toContain('Invented event.')
+    expect(cells).not.toContain('2030-01-02')
+  })
+
+  it('reads the same calendar date in the printed texts the export checks read', () => {
+    const m = fullMatter({ chronology: [row('2030-01-02', '')],
+      [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_words' } } as Partial<MatterBodyV1>)
+    const read = printedTexts(m, 'petition', tpl()).filter((p) => p.section === 'List of dates')
+    expect(read.map((p) => p.text)).toContain('2 January 2030')
   })
 })
