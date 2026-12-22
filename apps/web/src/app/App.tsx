@@ -2989,6 +2989,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         {...(dictation === undefined ? {} : { dictation })}
+        inFront={draftShown}
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}

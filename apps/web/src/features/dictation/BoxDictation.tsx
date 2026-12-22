@@ -132,6 +132,8 @@ export interface BoxDictationProviderProps {
   guardRef?: RefObject<DictationDraftGuard | null>
   /** The tab on screen: a change while idle clears the target (DDEC 2). */
   tab?: string
+  /** True while the draft view is the one in front. When false the bar's recording stops at once and keeps its text. */
+  inFront?: boolean
   /** Called by the bar's Show before it scrolls to and focuses the target box. */
   onShowTarget?(tab: string | undefined, boxKey: string): void
   children?: ReactNode
@@ -169,6 +171,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   fetchImpl,
   guardRef,
   tab,
+  inFront = true,
   onShowTarget,
   children,
 }) => {
@@ -339,6 +342,18 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       if (guardRef.current === api) guardRef.current = null
     }
   }, [guardRef, draftKey])
+
+  // The draft view is no longer the one in front, or the draft has closed: the recording stops at once, as the Stop
+  // button does, and the bar keeps every word already in it.
+  useEffect(() => {
+    if (!inFront) barStopRef.current?.()
+  }, [inFront])
+  useEffect(
+    () => () => {
+      barStopRef.current?.()
+    },
+    [],
+  )
 
   // A document that is hidden or being left stops the recording at once; the bar keeps its text.
   useEffect(() => {
