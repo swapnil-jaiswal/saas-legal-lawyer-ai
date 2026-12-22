@@ -432,7 +432,7 @@ export const CapsForm: FC<CapsFormProps> = ({
         })}
       </div>
       {largestCallUnknown ? (
-        <p className="caps-nolimit caps-unknown">{t('admin.caps.largest_call_unknown')}</p>
+        <p className="caps-unknown">{t('admin.caps.largest_call_unknown')}</p>
       ) : null}
       {docAboveHour ? <p className="caps-warn" role="status">{WARN_DOC_ABOVE_HOUR}</p> : null}
       {hourAboveDay ? <p className="caps-warn" role="status">{WARN_HOUR_ABOVE_DAY}</p> : null}
