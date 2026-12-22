@@ -16,8 +16,8 @@ import type { AdminLaterClient } from '../contractAdminLater';
 import { AdminApp } from './AdminApp';
 import { AdvocateDrawer } from './AdvocateDrawer';
 import {
-  createPendingStore, openRenewals, readStoredRenewals, RENEWAL_CHECK_TEXT, RENEWAL_STORAGE_KEY, RENEWAL_TTL_MS,
-  renewKey, sha256Hex,
+  createPendingStore, holdOpenRenewals, openRenewals, readStoredRenewals, RENEWAL_CHECK_TEXT, RENEWAL_STORAGE_KEY,
+  RENEWAL_TTL_MS, renewKey, sha256Hex,
 } from './adminPending';
 
 const ASKER = ['asker', 'advocate'].join('-') + '@' + 'example.com';
@@ -268,6 +268,21 @@ describe('the renewal memory module', () => {
     open.set(EMAIL, { key: renewKey(EMAIL, null, false), id: 'id-1', seenN: 1, inFlight: false });
     expect(window.sessionStorage.getItem(RENEWAL_STORAGE_KEY)).toBeNull();
     spy.mockRestore();
+  });
+
+  it('a new hold after release re-opens the renewal memory', () => {
+    const store = createPendingStore();
+    const open = openRenewals(store);
+    const release = holdOpenRenewals(store);
+    release();
+    open.set(EMAIL, { key: renewKey(EMAIL, null, false), id: 'dropped', seenN: 1, inFlight: false });
+    expect(readStoredRenewals()).toEqual([]);
+    open.delete(EMAIL);
+    // Decision: releasing the last holder does not latch closed; a later hold remembers a lost renewal again.
+    const releaseAgain = holdOpenRenewals(store);
+    open.set(EMAIL, { key: renewKey(EMAIL, null, false), id: 'kept-again', seenN: 2, inFlight: false });
+    expect(readStoredRenewals()).toMatchObject([{ id: 'kept-again', seenN: 2 }]);
+    releaseAgain();
   });
 
   it('drops a stored renewal after 24 hours', () => {

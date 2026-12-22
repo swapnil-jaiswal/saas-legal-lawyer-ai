@@ -48,6 +48,14 @@ const laterWithOverride = (): AdminLaterClient => ({
   announce: vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: '', after: '' } })),
 });
 
+const laterWithReset = (): AdminLaterClient => ({
+  refusals: vi.fn(async () => ({ ok: true as const, value: REFUSALS })),
+  errors: vi.fn(async () => ({ ok: true as const, value: { days: [] } })),
+  setOverride: vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: {}, after: {} } })),
+  announce: vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: '', after: '' } })),
+  resetCounter: vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, before: 1, after: 0 } })),
+});
+
 const setup = () => {
   render(<AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED} />);
   return screen.getByRole('dialog', { name: `Advocate ${EMAIL}` });
@@ -141,5 +149,102 @@ describe('AdvocateDrawer: modal dialog', () => {
     const dialog = setup();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(ON_CLOSE).toHaveBeenCalledTimes(1);
+  });
+
+  it('Tab from a heading inside the drawer goes to the next control in DOM order, Shift+Tab to the previous', () => {
+    setup();
+    const heading = screen.getByRole('heading', { name: 'Give extra' });
+    heading.tabIndex = -1;
+    heading.focus();
+    fireEvent.keyDown(heading, { key: 'Tab' });
+    expect(screen.getByLabelText('Kind')).toHaveFocus();
+    heading.focus();
+    fireEvent.keyDown(heading, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
+
+  it('Tab skips unchecked radios in a group that has a checked radio', async () => {
+    render(
+      <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED}
+        laterClient={laterWithReset()} />,
+    );
+    const heading = await screen.findByRole('heading', { name: 'Reset a counter' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Drafts in one day' }));
+    const checked = screen.getByRole('radio', { name: 'Drafts in one day' });
+    expect(checked).toBeChecked();
+    heading.tabIndex = -1;
+    heading.focus();
+    fireEvent.keyDown(heading, { key: 'Tab' });
+    expect(checked).toHaveFocus();
+  });
+
+  it('includes summary, audio[controls] and video[controls] in the tab order', () => {
+    const dialog = setup();
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'More';
+    details.append(summary);
+    const audio = document.createElement('audio');
+    audio.setAttribute('controls', '');
+    const video = document.createElement('video');
+    video.setAttribute('controls', '');
+    dialog.append(details, audio, video);
+    // jsdom does not focus media or summary without a layout, so watch the focus call wrapTab makes.
+    const summaryFocus = vi.spyOn(summary, 'focus');
+    const audioFocus = vi.spyOn(audio, 'focus');
+    const videoFocus = vi.spyOn(video, 'focus');
+    const first = screen.getByRole('button', { name: 'Close' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(videoFocus).toHaveBeenCalled();
+    video.remove();
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(audioFocus).toHaveBeenCalled();
+    audio.remove();
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(summaryFocus).toHaveBeenCalled();
+    summaryFocus.mockRestore();
+    audioFocus.mockRestore();
+    videoFocus.mockRestore();
+  });
+
+  it('Escape on a nested question accepts a cancel button marked data-role="cancel"', async () => {
+    render(
+      <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED}
+        laterClient={laterWithOverride()} />,
+    );
+    expect(await screen.findByRole('heading', { name: 'Extra for this month' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const question = screen.getByRole('dialog', { name: 'Confirm override' });
+    const cancel = within(question).getByRole('button', { name: 'Cancel' });
+    cancel.setAttribute('data-role', 'cancel');
+    cancel.textContent = 'Go back';
+    fireEvent.keyDown(cancel, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Confirm override' })).toBeNull();
+    expect(ON_CLOSE).not.toHaveBeenCalled();
+  });
+
+  it('after the drawer closes or unmounts, Escape and Tab on the page body do nothing', () => {
+    const view = render(
+      <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED} />,
+    );
+    view.rerender(<AdvocateDrawer row={null} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED} />);
+    ON_CLOSE.mockClear();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(ON_CLOSE).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(<AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED} />);
+    view.unmount();
+    ON_CLOSE.mockClear();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(ON_CLOSE).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(document.activeElement).toBe(document.body);
   });
 });

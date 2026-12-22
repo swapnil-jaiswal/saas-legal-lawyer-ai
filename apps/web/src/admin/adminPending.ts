@@ -395,21 +395,19 @@ const RECHECK_PREFIX = 'renew-check|';
  *  and the relay applies it at most once. One that carried a plan change or asked to save is never re-sent by one
  *  press: its key differs from every renewal the page can ask for, so the check text asks the admin to confirm. */
 class RememberedRenewals extends Map<string, OpenRenewal> {
-  private closed = false;
   private holders = 0;
+  /** True once a mounted surface has held this map; a map that was never held remembers as before. */
+  private everHeld = false;
 
-  /** A mounted admin surface that can hold a renewal; the returned function releases it. */
+  /** A mounted admin surface that can hold a renewal; the returned function releases it. A later hold re-opens it. */
   hold(): () => void {
-    if (this.closed) return () => undefined;
     this.holders += 1;
+    this.everHeld = true;
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      this.holders -= 1;
-      // The last holder unmounted (sign-out unmounts the app and the drawer): answers that settle later must not
-      // be remembered for the next sign-in.
-      if (this.holders === 0) this.closed = true;
+      this.holders = Math.max(0, this.holders - 1);
     };
   }
 
@@ -432,9 +430,10 @@ class RememberedRenewals extends Map<string, OpenRenewal> {
   override set(email: string, renewal: OpenRenewal): this {
     super.set(email, renewal);
     // Only a renewal whose answer was lost (no longer on its way) is remembered in storage; one still in flight is
-    // not yet an unanswered change and never outlives a reload on its own. After sign-out (every holder unmounted)
-    // a late answer is not remembered, so a renewal still waiting at sign-out is not kept.
-    if (!this.closed && !renewal.inFlight) rememberRenewal(email, renewal, Date.now());
+    // not yet an unanswered change and never outlives a reload on its own. While a mounted surface holds the map
+    // (holders > 0) a lost renewal is remembered; after sign-out (every holder unmounted) a late answer is not
+    // remembered, and a later hold (sign-in, or the drawer reopening) opens the memory again.
+    if ((this.holders > 0 || !this.everHeld) && !renewal.inFlight) rememberRenewal(email, renewal, Date.now());
     return this;
   }
 

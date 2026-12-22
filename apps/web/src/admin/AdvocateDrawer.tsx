@@ -139,17 +139,36 @@ const capsPartOf = (part: Partial<PeriodPlan>): Partial<CapsValues> => {
   return out;
 };
 
-const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
+const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, summary, audio[controls], video[controls], '
+  + '[tabindex], [contenteditable="true"]';
 
 /** The drawer's controls in tab order: reachable, enabled and drawn. */
 const focusableIn = (root: HTMLElement): HTMLElement[] => {
   // jsdom has no layout (every box is empty), so only a real browser is asked whether the element is drawn.
   const layoutExists = document.documentElement.getClientRects().length > 0;
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) =>
-    element.tabIndex >= 0 &&
-    !element.matches(':disabled') &&
-    element.closest('[aria-hidden="true"], [inert]') === null &&
-    (!layoutExists || element.getClientRects().length > 0));
+  const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) => {
+    // summary, audio[controls] and video[controls] are tabbable by nature even where tabIndex reads -1.
+    const intrinsic = element.matches('summary, audio[controls], video[controls]');
+    const reachable = element.tabIndex >= 0 || (intrinsic && element.getAttribute('tabindex') === null);
+    return reachable &&
+      !element.matches(':disabled') &&
+      element.closest('[aria-hidden="true"], [inert]') === null &&
+      (!layoutExists || element.getClientRects().length > 0);
+  });
+  // A radio group takes one Tab stop: the checked radio, or the first when none is checked.
+  const groups = new Map<string, HTMLInputElement[]>();
+  for (const element of items) {
+    if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || element.name === '') continue;
+    const group = groups.get(element.name);
+    if (group === undefined) groups.set(element.name, [element]);
+    else group.push(element);
+  }
+  const skip = new Set<HTMLElement>();
+  for (const group of groups.values()) {
+    const checked = group.find((radio) => radio.checked) ?? group[0]!;
+    for (const radio of group) if (radio !== checked) skip.add(radio);
+  }
+  return items.filter((element) => !skip.has(element));
 };
 
 /** The topmost open nested confirm question inside the drawer, or undefined when none is open. */
@@ -169,15 +188,30 @@ const wrapTab = (root: HTMLElement, event: KeyboardEvent): void => {
   const first = items[0]!;
   const last = items[items.length - 1]!;
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const inside = active !== null && items.includes(active);
+  if (active === null || !root.contains(active)) {
+    // Focus outside the root (the page body or behind the drawer): Tab goes to the first control, Shift+Tab to the last.
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return;
+  }
+  if (!items.includes(active)) {
+    // Focus inside the root but not on a listed control (the panel itself, or a tabIndex -1 heading): move to the
+    // next (Shift+Tab: previous) listed control in DOM order after the active element.
+    const following = event.shiftKey
+      ? [...items].reverse().find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)
+      : items.find((item) => (active.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    event.preventDefault();
+    (following ?? (event.shiftKey ? last : first)).focus();
+    return;
+  }
   if (!event.shiftKey) {
-    // Tab from the last control, or from outside the root (the page body or behind the drawer), goes to the first.
-    if (!inside || active === last) {
+    // Tab from the last control goes to the first.
+    if (active === last) {
       event.preventDefault();
       first.focus();
     }
-  } else if (!inside || active === first) {
-    // Shift+Tab from the first control, or from outside the root, goes to the last.
+  } else if (active === first) {
+    // Shift+Tab from the first control goes to the last.
     event.preventDefault();
     last.focus();
   }
@@ -292,9 +326,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const question = openQuestionIn(aside);
       if (question !== undefined) {
         event.stopPropagation();
-        const cancel = Array.from(question.querySelectorAll('button'))
-          .find((button) => button.textContent?.trim() === 'Cancel');
-        if (cancel instanceof HTMLButtonElement) cancel.click();
+        const cancel = question.querySelector<HTMLButtonElement>('[data-role="cancel"]')
+          ?? Array.from(question.querySelectorAll('button'))
+            .find((button) => button.textContent?.trim() === 'Cancel');
+        if (cancel !== null && cancel !== undefined) cancel.click();
         return;
       }
       onClose();

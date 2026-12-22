@@ -85,8 +85,12 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   const pendingRef = useRef<{ key: string; id: string } | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const hadConfirmRef = useRef(false);
+  const openerRef = useRef<'save' | 'clear'>('save');
+  // Set when Retry is pressed: the Retry button goes away while the request runs, so focus returns afterwards.
+  const returnFocusRef = useRef(false);
   const currentRef = useRef(current);
   currentRef.current = current;
 
@@ -107,8 +111,8 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     hadConfirmRef.current = false;
   }, [syncKey]);
 
-  // Focus follows the confirm box: into Confirm when it opens, and back to Save (or the next enabled button) once
-  // it closes and the busy save has settled, as CapsForm, ResetCounter and PeriodCard do.
+  // Focus follows the confirm box: into Confirm when it opens, and back to the button that opened it (Save or
+  // Clear all, else the next enabled button) once it closes and the busy save has settled, as CapsForm does.
   useEffect(() => {
     if (confirm !== null) {
       hadConfirmRef.current = true;
@@ -119,6 +123,11 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     hadConfirmRef.current = false;
     // The admin may have moved on while the save ran: never take the keyboard back from them.
     if (!focusIsFree(formRef.current)) return;
+    const opener = openerRef.current === 'clear' ? clearRef.current : saveRef.current;
+    if (opener !== null && !opener.disabled) {
+      opener.focus();
+      return;
+    }
     if (saveRef.current !== null && !saveRef.current.disabled) {
       saveRef.current.focus();
       return;
@@ -126,6 +135,22 @@ export const OverrideForm: FC<OverrideFormProps> = ({
     const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
     if (next !== null && next !== undefined) next.focus();
   }, [confirm, busy]);
+
+  // A failed save's Retry button disappears while the retry runs; once it settles, return focus to Save (or the next
+  // enabled button) when focus was left on the page body.
+  useEffect(() => {
+    if (busy || !returnFocusRef.current) return;
+    returnFocusRef.current = false;
+    const active = document.activeElement;
+    const lost = active === null || active === document.body || !active.isConnected;
+    if (!lost) return;
+    if (saveRef.current !== null && !saveRef.current.disabled) {
+      saveRef.current.focus();
+      return;
+    }
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (next !== null && next !== undefined) next.focus();
+  }, [busy, failure, result, fieldError]);
 
   const visible = FIELDS.filter((field) =>
     field.name !== 'secondsPerDayPerAccount' || base[field.name] !== undefined);
@@ -163,6 +188,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const openSave = (): void => {
+    openerRef.current = 'save';
     setFailure(null);
     setResult(null);
     setFieldError(null);
@@ -181,6 +207,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   };
 
   const openClear = (): void => {
+    openerRef.current = 'clear';
     setFailure(null);
     setResult(null);
     setFieldError(null);
@@ -265,7 +292,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
       </div>
       <div className="admin-drawer__actions">
         <button ref={saveRef} type="button" className="admin-btn admin-btn--primary" onClick={openSave} disabled={busy}>Save</button>
-        <button type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
+        <button ref={clearRef} type="button" className="admin-btn" onClick={openClear} disabled={busy || !hasOverride}>Clear all</button>
       </div>
       {confirm !== null ? (
         <div className="admin-confirm" role="dialog" aria-modal="true" aria-label="Confirm override">
@@ -308,7 +335,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
             <button
               type="button"
               className="admin-btn"
-              onClick={() => { void send(failure.request); }}
+              onClick={() => { returnFocusRef.current = true; void send(failure.request); }}
               disabled={busy}
             >
               Retry
