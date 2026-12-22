@@ -95,6 +95,11 @@ export interface UseDraftsOptions {
    * Connect Google Drive asks this before leaving for Google; absent: nothing to flush.
    */
   flushOpenDraft?: () => Promise<boolean>;
+  /**
+   * Runs the open draft's dictation check before the page leaves for Google from Connect Google Drive: with dictation
+   * waiting it asks in the page and runs `go` only on the answer that leaves, otherwise it runs `go` at once.
+   */
+  guardLeave?: (go: () => void) => void;
 }
 
 export interface DraftsApi {
@@ -159,6 +164,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   autoConnectRef.current = o.autoConnectDrive === true;
   const flushOpenRef = useRef(o.flushOpenDraft);
   flushOpenRef.current = o.flushOpenDraft;
+  const guardLeaveRef = useRef(o.guardLeave);
+  guardLeaveRef.current = o.guardLeave;
   const openIdRef = useRef<string | null>(openId);
   openIdRef.current = openId;
 
@@ -498,23 +505,29 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         return;
       }
       const generation = current.generation;
-      void (async () => {
-        // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
-        // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
-        let saved: boolean;
-        try {
-          const flush = flushOpenRef.current;
-          saved = flush === undefined ? true : (await flush()) === true;
-        } catch {
-          saved = false;
-        }
-        if (accountRef.current?.generation !== generation) return;
-        if (!saved) {
-          setNotice(OPEN_DRAFT_NOT_SAVED);
-          return;
-        }
-        one.begin({ drive: true });
-      })();
+      const go = (): void => {
+        void (async () => {
+          // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
+          // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
+          let saved: boolean;
+          try {
+            const flush = flushOpenRef.current;
+            saved = flush === undefined ? true : (await flush()) === true;
+          } catch {
+            saved = false;
+          }
+          if (accountRef.current?.generation !== generation) return;
+          if (!saved) {
+            setNotice(OPEN_DRAFT_NOT_SAVED);
+            return;
+          }
+          one.begin({ drive: true });
+        })();
+      };
+      // Dictation still waiting asks in the page before anything is flushed or Google is asked for the grant.
+      const guardLeave = guardLeaveRef.current;
+      if (guardLeave === undefined) go();
+      else guardLeave(go);
       return;
     }
     void syncRef.current?.connect();

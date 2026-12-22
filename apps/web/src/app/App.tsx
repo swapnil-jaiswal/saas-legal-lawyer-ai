@@ -187,6 +187,10 @@ const dictationLeaveWords: Record<UiLang, { text: string; goBack: string; closeA
     closeAnyway: 'फिर भी बंद करें',
   },
 };
+const signOutAnywayWords: Record<UiLang, string> = {
+  en: 'Sign out anyway',
+  hi: 'फिर भी साइन आउट करें',
+};
 const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
@@ -708,6 +712,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
   }, []);
 
+  // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it,
+  // and before the page leaves for Google, for signing in again or for signing out.
+  const dictationGuard = useRef<DictationDraftGuard | null>(null);
+  // Dictation still recording or waiting when the page is about to leave: the microphone stops and the same question
+  // Close asks stands in the page until the advocate answers it.
+  const [leaveAsk, setLeaveAsk] = useState<{ kind: 'closeAnyway' | 'signOut'; proceed: () => void } | null>(null);
+  const checkDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void): void => {
+    const guard = dictationGuard.current;
+    if (guard !== null && guard.hasPending()) {
+      guard.stopRecording();
+      setLeaveAsk({ kind, proceed });
+      return;
+    }
+    proceed();
+  }, []);
+  const guardDriveLeave = useCallback((go: () => void): void => {
+    checkDictationLeave('closeAnyway', go);
+  }, [checkDictationLeave]);
+
+  // Closing or reloading the tab while dictated words are still waiting: the browser asks first, as Close does.
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      const guard = dictationGuard.current;
+      if (guard === null || !guard.hasPending()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
   const drafts = useDrafts({
     // No store, no device id and no sync session before the relay has approved the account.
     accountKey: approved ? (session?.sub ?? null) : null,
@@ -721,6 +756,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // Drive saving starts by itself only after approval, only in redirect mode, and only with the Drive grant held.
     autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
     flushOpenDraft,
+    guardLeave: guardDriveLeave,
   });
   const { account, reload, isOpen } = drafts;
 
@@ -1161,14 +1197,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       oneSignIn.begin({ drive });
       return;
     }
-    void flushOpenDraft().then((saved) => {
-      if (!saved) {
-        setSignInAgainFailed(true);
-        return;
-      }
-      oneSignIn.begin({ drive });
-    });
-  }, [oneSignIn, drafts.openId, flushOpenDraft]);
+    const leave = (): void => {
+      void flushOpenDraft().then((saved) => {
+        if (!saved) {
+          setSignInAgainFailed(true);
+          return;
+        }
+        // Dictation started while the save was pending stops and asks the same question before the page goes.
+        const late = dictationGuard.current;
+        if (late !== null && late.hasPending()) {
+          late.stopRecording();
+          setLeaveAsk({ kind: 'closeAnyway', proceed: () => oneSignIn.begin({ drive }) });
+          return;
+        }
+        oneSignIn.begin({ drive });
+      });
+    };
+    checkDictationLeave('closeAnyway', leave);
+  }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave]);
 
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
@@ -1271,8 +1317,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (id !== glanceRef.current) glanceRef.current = null;
     openDraftId(id);
   }, [openDraftId]);
-  // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
-  const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
   // The stage asked for with that draft: a list press asks for Brief, Back or Forward for its own place's stage.
@@ -1315,6 +1359,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pendingOpenerRef.current = null;
     pendingGhostRef.current = null;
     pendingOpenByRef.current = 'list';
+    setLeaveAsk(null);
     // A held address never outlives the draft it was held for.
     heldRef.current = null;
     setHeldPlace(null);
@@ -1631,8 +1676,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
   useEffect(() => {
-    if (pendingOpenId !== null) goBackButtonRef.current?.focus();
-  }, [pendingOpenId]);
+    if (pendingOpenId !== null || leaveAsk !== null) goBackButtonRef.current?.focus();
+  }, [pendingOpenId, leaveAsk]);
+
+  // "Close anyway" or "Sign out anyway" drops the dictated words the question was about, then runs the leave.
+  const answerLeave = useCallback((): void => {
+    const ask = leaveAsk;
+    if (ask === null) return;
+    setLeaveAsk(null);
+    dictationGuard.current?.discardPending();
+    ask.proceed();
+  }, [leaveAsk]);
 
   // Closing a draft puts the list it was opened from in front (Due or Drafts): the status row and that list are what
   // the advocate works from next.
@@ -2766,6 +2820,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             </button>
             <button type="button" onClick={openPendingDraft}>
               {pendingOpenWords.closeAnyway}
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Dictation still waiting while the page leaves for Sign in again, Connect Google Drive or Sign out. */}
+      {leaveAsk === null ? null : (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
+          <div style={dictationBarStyle}>
+            <button type="button" ref={goBackButtonRef} onClick={() => setLeaveAsk(null)}>
+              {pendingOpenWords.goBack}
+            </button>
+            <button type="button" onClick={answerLeave}>
+              {leaveAsk.kind === 'signOut'
+                ? (signOutAnywayWords[uiLang] ?? signOutAnywayWords.en)
+                : pendingOpenWords.closeAnyway}
             </button>
           </div>
         </div>
