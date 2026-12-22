@@ -1072,6 +1072,16 @@ describe('exportGate: the dates the advocate has not confirmed', () => {
     const stay = { ...own, chronology: [row('ch-1', '1 January 2099', 'proposed', PROPOSED)] }
     expect(item(exportGate(input({ matter: stay, documentId: 'stay' })), 'dates_unconfirmed')?.status).toBe('pass')
   })
+
+  it('warns for a carried row the advocate typed until it is confirmed again', () => {
+    const carried: ChronologyEntry = { ...row('ch-1', '1 January 2099', 'proposed'), carriedFrom: 'earlier_paper' }
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), chronology: [carried] } }))
+    expect(item(g, 'dates_unconfirmed')).toEqual({ id: 'dates_unconfirmed', status: 'warn', detail: ['1 date not confirmed'] })
+    // Confirming it in the new paper lets it print and clears the warning.
+    const confirmed: ChronologyEntry = { ...carried, status: 'confirmed' }
+    expect(item(exportGate(input({ matter: { ...matter(requiredSections()), chronology: [confirmed] } })),
+      'dates_unconfirmed')?.status).toBe('pass')
+  })
 })
 
 // ---- point 4: the dates a document type asks for, and whether the file holds them --------------------------------

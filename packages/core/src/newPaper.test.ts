@@ -172,4 +172,13 @@ describe('buildPaperFromCase', () => {
     if (body.caseDetails !== undefined) body.caseDetails.court = 'Changed'
     expect(source).toEqual(SOURCE)
   })
+
+  it('hides a party named only in the source title when the parties are not ticked', () => {
+    const body = buildPaperFromCase({ source: CLEAN, picks: picks(false), roles: {},
+      sourceTitle: 'Mirel Tandakar v Invented Board' })
+    expect(body.parties.find((one) => one.id === 'b')).toMatchObject({ role: 'other_person', name: 'Mirel Tandakar',
+      hidden: true })
+    const masked = maskDeep('Mirel Tandakar v Invented Board', buildMaskMapFromParties(body.parties))
+    expect(JSON.stringify(masked)).not.toMatch(/tandakar/i)
+  })
 })

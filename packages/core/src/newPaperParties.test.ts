@@ -46,4 +46,11 @@ describe('carryParties', () => {
         aliases: ['Orlin Bhai'], description: HIDDEN_WORD_DESCRIPTION, hidden: true })
     }
   })
+
+  it('brings a party along with its surname as an alias when only the surname stands in a carried text', () => {
+    const out = run(false, {}, ['Quillfeather came to the shop.'])
+    expect(out.find((one) => one.id === 'a')).toEqual({ id: 'a', role: 'other_person', order: 1,
+      name: 'Zorvan Quillfeather', aliases: ['Orlin Bhai', 'Quillfeather'], description: HIDDEN_WORD_DESCRIPTION,
+      hidden: true })
+  })
 })

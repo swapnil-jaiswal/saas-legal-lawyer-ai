@@ -38,11 +38,13 @@ export const carryOffers: CarryOffersFn = (source) => {
     { key: 'hidden_words', available: hidden > 0, ticked: true, locked: true, count: hidden }]
 }
 
-export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, picks, roles }) => {
+export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, picks, roles, sourceTitle }) => {
   const fields = carryFields({ source, picks })
   const { facts, chronology } = carryFacts({ source, picks })
-  // Every text the new paper takes from the old one, for decision 3.
+  // Every text the new paper takes from the old one, for decision 3. The source title counts because the app copies
+  // it into the new draft's title.
   const carriedTexts = [
+    ...(sourceTitle === undefined ? [] : [sourceTitle]),
     ...Object.values(fields.caseDetails ?? {}),
     ...Object.values(fields.impugnedOrder ?? {}),
     fields.bareFacts,

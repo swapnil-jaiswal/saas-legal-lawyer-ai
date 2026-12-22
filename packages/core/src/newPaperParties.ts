@@ -9,7 +9,7 @@
 //   buildMaskMapFromParties of that one party, so any spelling the mask covers counts. Import masking.ts, never edit it.
 // - An optional key the source does not have is absent in the result.
 import { HIDDEN_WORD_DESCRIPTION, hiddenWordsOf, realParties } from './hiddenWords'
-import { buildMaskMapFromParties, compareForm, findUnmasked, mask } from './masking'
+import { buildMaskMapFromParties, compareForm, findUnmasked, mask, visibleNameParts } from './masking'
 import type { Party } from './matter'
 import type { CarryPartiesFn, ConfirmedRoles } from './newPaperTypes'
 
@@ -57,21 +57,28 @@ const missedSpellings = (text: string, masked: string, name: string): string[] =
 }
 
 /** The party as a hidden word when a text names it, else null. The guard is asked too: it reads more than mask() does,
- *  and a name it can read must come along, with the spelling it read as an alias so the new paper masks it. */
+ *  and a name it can read must come along, with the spelling it read as an alias so the new paper masks it. The
+ *  visible parts check is asked as well: a surname standing alone survives mask() and would otherwise lose the
+ *  "part of a name is still visible" warning, so the party comes along with that word as an alias. */
 const hiddenIfNamed = (party: Party, texts: readonly string[]): Party | null => {
   const map = buildMaskMapFromParties([party])
   let named = false
   const missed: string[] = []
+  const parts: string[] = []
   for (const text of texts) {
     const found = findUnmasked(text, map)
     const masked = mask(text, map)
     if (found.length > 0 || masked !== text) named = true
     for (const original of found) missed.push(...missedSpellings(text, masked, original))
+    for (const part of visibleNameParts(masked, [party])) {
+      parts.push(part.word)
+      named = true
+    }
   }
   if (!named) return null
   // A hidden word is masked whole. The names the register mask reads out of a party's field (a relative, the name
   // before "through", an address) and the spellings the guard read that mask() missed are therefore listed as
-  // aliases, or they would become readable.
+  // aliases, or they would become readable. The visible single words found in the text go in as well.
   const aliases = [...party.aliases]
   const held = new Set([party.name, ...aliases].map(compareForm))
   const keep = (raw: string): void => {
@@ -82,6 +89,7 @@ const hiddenIfNamed = (party: Party, texts: readonly string[]): Party | null => 
   }
   for (const { original } of map.entries) keep(original)
   for (const spelling of missed) keep(spelling)
+  for (const word of parts) keep(word)
   return { id: party.id, role: 'other_person', order: party.order, name: party.name, aliases,
     description: HIDDEN_WORD_DESCRIPTION, hidden: true }
 }

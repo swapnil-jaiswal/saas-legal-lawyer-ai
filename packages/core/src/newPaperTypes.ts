@@ -42,6 +42,8 @@ export interface PaperFromCaseInput {
   source: MatterBodyV1
   picks: CarryPicks
   roles: ConfirmedRoles
+  /** The source draft's title, which the app copies into the new draft's title. Counted as carried text for decision 3. */
+  sourceTitle?: string
 }
 
 export type CarryOffersFn = (source: MatterBodyV1) => CarryOffer[]
