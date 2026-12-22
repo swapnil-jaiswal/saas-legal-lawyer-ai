@@ -313,17 +313,16 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(0);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-      await new Promise((r) => setTimeout(r, 50));
     });
-    const sent = f.calls.filter((c) => c.url.includes('/v1/model'));
-    expect(sent).toHaveLength(1);
+    const sent = () => f.calls.filter((c) => c.url.includes('/v1/model'));
+    await waitFor(() => expect(sent()).toHaveLength(1));
     for (const c of f.calls) {
       expect(c.body).not.toContain('Zorvan');
       expect(c.body).not.toContain('Quillfeather');
       expect(c.body).not.toContain('Mirel');
       expect(c.body).not.toContain('Tandakar');
     }
-    expect(JSON.parse(sent[0]!.body).matterId).toBe('d1');
+    expect(JSON.parse(sent()[0]!.body).matterId).toBe('d1');
     expect(onRelayCall).toHaveBeenCalled();
     await act(async () => {
       fireEvent.blur(screen.getAllByRole('tab')[0]!);

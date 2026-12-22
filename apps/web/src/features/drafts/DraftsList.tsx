@@ -137,7 +137,7 @@ const DraftRow = ({
   today: string;
   statuses: DraftStatus[];
   onOpen: OpenDraft;
-  onUpdateMeta(id: string, patch: Parameters<DraftsListProps['onUpdateMeta']>[1]): void;
+  onUpdateMeta(id: string, patch: Parameters<DraftsListProps['onUpdateMeta']>[1]): Promise<boolean>;
   t: T;
   lang: UiLang;
 }) => {
