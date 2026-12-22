@@ -391,12 +391,12 @@ describe('AdminRoot', () => {
     const user = userEvent.setup();
     const view = render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: row.email }));
-    const filter = screen.getByLabelText('Find by email or note');
-    filter.focus();
-    expect(filter).toHaveFocus();
+    const blockedNow = screen.getByRole('button', { name: 'Blocked now' });
+    blockedNow.focus();
+    expect(blockedNow).toHaveFocus();
     view.rerender(<AdminAdvocates client={page.client} rows={[]} reload={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(filter).toHaveFocus();
+    expect(blockedNow).toHaveFocus();
   });
 
   it('shows the not available message when /nonce answers 404 while signed out', async () => {
