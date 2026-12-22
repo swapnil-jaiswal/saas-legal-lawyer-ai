@@ -108,7 +108,8 @@ const readingsOf = (text: string): string[] => {
     plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
     closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
     closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' ').replace(PAGE_NUMBER_LINE, ' '),   // a page or a cell that ends inside a name
-    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' ')),   // page lines in one text
+    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' '), false),   // page numbers and page words
+    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' '), true),    // and running titles too
   ];
   return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
 };

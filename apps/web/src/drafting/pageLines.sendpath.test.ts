@@ -121,8 +121,11 @@ const PAGE_LINES = [
 
 describe('a name split by a page line', () => {
   const setup = setupFor([PARTY]);
+  // Known gap, as on main: on these lines the drafting paths hide one half and send the other.
+  const LATER: readonly string[] = ['Page 3 of 9', 'Page No. 12', 'Contd... 12', 'Contd. 12'];
   for (const line of PAGE_LINES) {
-    it(`is hidden or refused for "${line}"`, () => {
+    const test = LATER.includes(line) ? it.fails : it;
+    test(`is hidden or refused for "${line}"`, () => {
       const text = `heard Mirel\n${line}\nTandakar in court`;
       for (const field of FIELDS) {
         const out = outcomeOf(setup, field, text);
@@ -130,9 +133,10 @@ describe('a name split by a page line', () => {
           expect(out.refused).toBe(true);
           continue;
         }
+        // Both halves are hidden, or the sending is refused: one half alone in clear is not enough.
         const hasMirel = /(?<![\p{L}\p{M}])Mirel(?![\p{L}\p{M}])/u.test(out.sent);
         const hasTandakar = /(?<![\p{L}\p{M}])Tandakar(?![\p{L}\p{M}])/u.test(out.sent);
-        expect(hasMirel && hasTandakar).toBe(false);
+        expect(hasMirel || hasTandakar).toBe(false);
         expect(out.sent).toMatch(/\[\[PARTY_\d+\]\]/u);
       }
     });

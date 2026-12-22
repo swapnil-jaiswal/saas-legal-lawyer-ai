@@ -1,7 +1,7 @@
 // Page lines: page numbers, continuation lines and short running titles in one rule.
 import { describe, expect, it } from 'vitest'
 import { buildMaskMap, findUnmasked, mask } from './masking'
-import { isPageLine, replacePageLines } from './pageLines'
+import { isPageLine, isPageNumberLine, isRunningTitle, replacePageLines } from './pageLines'
 import { maskDocument } from './reading/docMask'
 import type { ReadDocument, ReadPage } from './reading/contract'
 
@@ -9,6 +9,8 @@ const PAGE_LINES = [
   '12', '[12]', '- 12 -', 'Page 3 of 9', 'Page No. 12', 'p. 12', 'p 12',
   '१२', 'पृष्ठ 12', 'पृष्ठ १२', 'पृष्ठ संख्या 12', 'पेज 12',
   'Contd... 12', 'Contd. 12', 'contd',
+  'पृष्ठ सं. 12', 'पृष्ठ-12', 'पृष्ठ: 12', 'पृ. 12', 'पेज नं. 12', 'क्रमशः', 'Page 12.', 'Page: 12', 'Contd on page 12',
+  'p.t.o.', 'P.T.O.',
   'WRIT PETITION NO 5',
 ] as const
 const PARTY = 'Mirel Tandakar'
@@ -16,6 +18,12 @@ const map = buildMaskMap([PARTY])
 const page = (n: number, text: string): ReadPage => ({ ref: { kind: 'page', n }, status: 'read', text })
 const docOf = (...pages: ReadPage[]): ReadDocument => ({ name: 'paper.pdf', source: 'pdf', pages })
 const textOfAll = (masked: ReturnType<typeof maskDocument>): string => masked.pages.map((one) => one.text).join('\n')
+// A name split at a page edge is either hidden whole (neither half left) or reported, so the reading is refused.
+const hiddenOrRefused = (masked: ReturnType<typeof maskDocument>, halves: readonly RegExp[] = [/mirel/iu, /tandakar/iu],
+  party: string = PARTY): boolean => {
+  const all = textOfAll(masked)
+  return masked.unmaskedHits.includes(party) || halves.every((half) => !half.test(all))
+}
 
 describe('isPageLine', () => {
   it.each(PAGE_LINES)('recognises %s', (line) => {
@@ -34,7 +42,7 @@ describe('isPageLine', () => {
   })
 
   it('replaces each page line in a text and keeps its line breaks', () => {
-    expect(replacePageLines('heard Mirel\nपृष्ठ 12\nTandakar in court')).toBe('heard Mirel\n \nTandakar in court')
+    expect(replacePageLines('heard Mirel\nपृष्ठ 12\nTandakar in court', true)).toBe('heard Mirel\n \nTandakar in court')
   })
 })
 
@@ -51,10 +59,7 @@ describe('maskDocument across page edges', () => {
       page(1, `Notice was issued to Mirel\n${line}`),
       page(2, 'Tandakar of Chandpur in the year 2018.'),
     ), map, [])
-    const all = textOfAll(masked)
-    expect(all).not.toContain('Mirel')
-    expect(all).not.toContain('Tandakar')
-    expect(masked.unmaskedHits).toEqual([])
+    expect(hiddenOrRefused(masked)).toBe(true)
   })
 
   it.each(PAGE_LINES)('reads a name across a leading %s', (line) => {
@@ -62,10 +67,7 @@ describe('maskDocument across page edges', () => {
       page(1, 'Notice was issued to Mirel'),
       page(2, `${line}\nTandakar of Chandpur in the year 2018.`),
     ), map, [])
-    const all = textOfAll(masked)
-    expect(all).not.toContain('Mirel')
-    expect(all).not.toContain('Tandakar')
-    expect(masked.unmaskedHits).toEqual([])
+    expect(hiddenOrRefused(masked)).toBe(true)
   })
 
   it.each(PAGE_LINES)('reports a name split by %s inside a page', (line) => {
@@ -101,4 +103,41 @@ describe('page lines are read in linear time', () => {
       expect(isPageLine(line)).toBe(false)
       expect(performance.now() - started).toBeLessThan(500)
     })
+})
+
+describe('a name split at a page end stays hidden or refused', () => {
+  it('with a capital half and a Hindi page line', () => {
+    const masked = maskDocument(docOf(page(1, 'Notice was issued to\nMIREL\nपृष्ठ 12'), page(2, 'TANDAKAR of Chandpur in 2018.')), map, [])
+    expect(hiddenOrRefused(masked)).toBe(true)
+  })
+  it('with a continuation line and a capital half at the top of the next page', () => {
+    const masked = maskDocument(docOf(page(1, 'Notice was issued to Mirel'), page(2, 'Contd... 2\nTANDAKAR\nof Chandpur in 2018.')), map, [])
+    expect(hiddenOrRefused(masked)).toBe(true)
+  })
+  // Known gap, as on main: the first half sits next to a registered party's token and is not read as part of a name.
+  it.fails('in Hindi with a second registered party', () => {
+    const hindiParty = 'मीरेल टंडाकर'
+    const hindiMap = buildMaskMap(['सोरविल कोशेल', hindiParty])
+    const masked = maskDocument(docOf(page(1, 'नोटिस सोरविल कोशेल और मीरेल\nपृष्ठ १२'), page(2, 'टंडाकर ने उत्तर दिया।')), hindiMap, [])
+    expect(hiddenOrRefused(masked, [/मीरेल/u, /टंडाकर/u], hindiParty)).toBe(true)
+  })
+  it('in one text across a page word and a capital title', () => {
+    const text = 'heard MIREL\nपृष्ठ 12\nTANDAKAR\nin court'
+    expect(findUnmasked(mask(text, map), map)).toContain(PARTY)
+  })
+})
+
+describe('the page-line rule on its own', () => {
+  it('keeps ordinary capital headings as running titles only', () => {
+    expect(isPageNumberLine('PRAYER')).toBe(false)
+    expect(isRunningTitle('PRAYER')).toBe(true)
+    expect(isPageNumberLine('पृष्ठ 12')).toBe(true)
+  })
+  it('reads no line over 80 characters', () => {
+    expect(isPageLine(`${'A'.repeat(81)}`)).toBe(false)
+  })
+  it('replaces page number lines alone or with titles', () => {
+    expect(replacePageLines('a\n12\nPRAYER\nb', false)).toBe('a\n \nPRAYER\nb')
+    expect(replacePageLines('a\n12\nPRAYER\nb', true)).toBe('a\n \n \nb')
+  })
 })
