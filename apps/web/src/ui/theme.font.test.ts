@@ -35,21 +35,25 @@ const mediaBlock = (css: string, query: string): string => {
 };
 
 describe('Hindi heading font', () => {
-  it('declares Arzi Serif Devanagari on screen with weight 100 900, swap and the Noto Sans range', async () => {
+  it('declares Arzi Serif Devanagari on screen with weight 100 900, optional display and the Noto Sans range less ₹', async () => {
     const theme = await readCss('./theme.css');
     const faces = fontFaces(theme);
     const sans = faces.find((b) => b.includes('/fonts/noto-sans-devanagari.woff2'));
     const serif = faces.find((b) => b.includes('/fonts/noto-serif-devanagari.woff2'));
     expect(sans, 'the Noto Sans Devanagari face').toBeDefined();
     expect(serif, 'the Noto Serif Devanagari face').toBeDefined();
-    expect(serif).toMatch(/font-family:\s*'Arzi Serif(?: Devanagari)?';/);
+    // Exactly this family name: the paper stack starts with 'Arzi Serif', so a shorter name would leak the face there.
+    expect(serif).toMatch(/font-family:\s*'Arzi Serif Devanagari';/);
     expect(serif).toMatch(/src:\s*url\('\/fonts\/noto-serif-devanagari\.woff2'\)\s*format\('woff2'\);/);
     expect(serif).toMatch(/font-weight:\s*100 900;/);
     expect(serif).toMatch(/font-style:\s*normal;/);
-    expect(serif).toMatch(/font-display:\s*swap;/);
+    // Optional: no swap on a cold load, so a slow font never reflows the headings.
+    expect(serif).toMatch(/font-display:\s*optional;/);
     expect(serif).toMatch(/size-adjust:\s*\d+(?:\.\d+)?%;/);
     const range = (block: string): string => (/\s*unicode-range:\s*([\s\S]*?);/.exec(block)?.[1] ?? '').replace(/\s+/g, ' ');
-    expect(range(serif ?? '')).toBe(range(sans ?? ''));
+    // Every Noto Sans Devanagari code point keeps the serif face except U+20B9: an English ₹ keeps its old font.
+    expect(range(serif ?? '')).not.toContain('U+20B9');
+    expect(range(serif ?? '')).toBe(range(sans ?? '').replace(', U+20B9', ''));
     // The face lives inside @media screen, so print never picks it up.
     const screen = mediaBlock(theme, '@media screen');
     expect(screen).toContain('/fonts/noto-serif-devanagari.woff2');
@@ -76,7 +80,14 @@ describe('Hindi heading font', () => {
     expect(screenGlobal).toMatch(/--font-serif:\s*var\(--font-heading\);/);
     const screenTheme = mediaBlock(theme, '@media screen');
     expect(screenTheme).toMatch(/\.paper-sheet,\s*\.sheet-text\s*\{[^}]*--font-serif:\s*var\(--font-paper\);/);
-    // Print keeps the original root serif token: no screen-only heading face is named outside @media screen.
-    expect(global.slice(global.indexOf('@media screen') + mediaBlock(global, '@media screen').length)).not.toContain('Arzi Serif Devanagari');
+    // Print keeps the original root serif token: the switch to the heading stack sits only inside the parsed
+    // @media screen block, so nothing outside it (the base :root print uses) points --font-serif at --font-heading.
+    expect(screenGlobal).toMatch(/--font-serif:\s*var\(--font-heading\);/);
+    const at = global.indexOf('@media screen');
+    const open = global.indexOf('{', at);
+    const close = matchingBrace(global, open);
+    expect(close).toBeGreaterThan(open);
+    const outsideScreen = `${global.slice(0, at)}${global.slice(close + 1)}`;
+    expect(outsideScreen).not.toMatch(/--font-serif:\s*var\(--font-heading\)/);
   });
 });

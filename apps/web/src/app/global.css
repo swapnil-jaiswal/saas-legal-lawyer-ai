@@ -518,9 +518,19 @@ video {
   color: var(--danger);
 }
 
+/* Round 2's screen-only 48 px phone target: controls added in round 2 print the 44 px floor at every width, so
+   print matches 1.16.0. Screen only, so a print page under 640 px is not treated as a phone. */
+@media screen and (max-width: 639.98px) {
+  :root {
+    /* A round-2 labelled link or button the thumb lands on: 48 px on a phone, 44 px elsewhere. */
+    --tap-target: 48px;
+  }
+}
+
 @media (max-width: 639.98px) {
   :root {
-    /* A labelled radio, link or button the thumb lands on (Astra 15): 48 px, never 44 under a finger on a phone. */
+    /* A labelled radio, link or button the thumb lands on (Astra 15): 48 px, never 44 under a finger on a phone.
+       Unscoped as in 1.16.0, so the controls that already read it print 48 px on a narrow page as before. */
     --tap-min: 48px;
     /* A labelled radio row: the whole row takes 48 px so the word beside the radio is part of the target too. */
     --tap-row: 48px;

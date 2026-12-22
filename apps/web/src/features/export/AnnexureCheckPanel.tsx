@@ -83,8 +83,8 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
   const defectsHeadingId = `${prefix}-defects`;
 
   return (
-    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
-      <section aria-labelledby={checkHeadingId}>
+    <div className="card annexure-check" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+      <section className="annexure-check__check" aria-labelledby={checkHeadingId}>
         <h2 id={checkHeadingId} className="section-title" style={headingStyle}>
           {t('annexures.check.heading')}
         </h2>
@@ -130,7 +130,7 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
       </section>
 
       {defects.length > 0 ? (
-        <section aria-labelledby={defectsHeadingId} style={{ marginTop: 16 }}>
+        <section className="annexure-check__defects" aria-labelledby={defectsHeadingId} style={{ marginTop: 16 }}>
           <h3 id={defectsHeadingId} className="section-title" style={headingStyle}>
             {t('annexures.check.defects')}
           </h3>

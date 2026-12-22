@@ -370,7 +370,7 @@ describe('the layout note', () => {
     expect(note.style.borderLeftWidth).toBe('')
     expect(note.style.padding).toBe('')
     expect(show.style.marginInlineStart).toBe('')
-    expect(show.style.minHeight).toBe('var(--tap-min, 44px)')
+    expect(show.style.minHeight).toBe('var(--tap-target, 44px)')
     await userEvent.click(show)
     expect(screen.getByText('margins.topMm')).toBeInTheDocument()
     expect(screen.getByText('body.fontFamily')).toBeInTheDocument()

@@ -112,8 +112,8 @@ describe('layout fixes (items 2, 3, 4 and 6)', () => {
   it('gives the header More button the shared phone target', () => {
     const css = read('app/workspace/draftHeader.css');
     const more = ruleOf(css, '.draft-header .draft-header__more > button');
-    expect(more).toMatch(/min-height:\s*var\(--tap-min, 44px\);/);
-    expect(more).toMatch(/min-width:\s*var\(--tap-min, 44px\);/);
+    expect(more).toMatch(/min-height:\s*var\(--tap-target, 44px\);/);
+    expect(more).toMatch(/min-width:\s*var\(--tap-target, 44px\);/);
   });
 });
 

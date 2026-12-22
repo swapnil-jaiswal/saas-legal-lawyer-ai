@@ -202,6 +202,12 @@ html[data-draft-header-tall] .entry-steps__rail {
 }
 
 @media print {
+  /* 1.16.0 printed the rail with no height cap and no scroller (it is hidden in print anyway). */
+  .entry-steps__rail {
+    max-height: none;
+    overflow: hidden;
+  }
+
   .entry-steps[data-wide='true'] {
     display: block;
   }

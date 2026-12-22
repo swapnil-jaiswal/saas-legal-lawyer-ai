@@ -5,8 +5,9 @@
 //    a due date keep the document at 375 px wide: every row's right edge and its restored date block stay inside.
 // 2. One spec (375 x 812 and 1440 x 918 walked here as 1440 x 900): getBoundingClientRect height of the Due date
 //    action, "+ New draft", Continue, List / Tracker / Week, the header More, a Brief fold head, the basis select, an
-//    empty section's Draft action, the next-section button, and the Check and download disclosure links (the annexure
-//    warnings link and the layout settings link) is measured and held to the floor.
+//    empty section's Draft action, the next-section button, Edit paragraph and Undo on the paper, Approve, Change
+//    this section, View citations (in the phone's outline sheet), and the Check and download disclosures (the annexure
+//    warnings link and the layout settings link, each named) is measured and held to the floor.
 // Only the outside world is faked (fixtures/flow.ts).
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -42,12 +43,12 @@ const viewSwitchHeights = (page: Page): Promise<number[]> => page.evaluate(`(() 
   return [];
 })()`) as Promise<number[]>;
 
-/** The Check and download tab's disclosure links: quiet buttons with aria-expanded. */
-const disclosureHeights = (page: Page): Promise<number[]> => page.evaluate(`(() => {
-  return Array.from(document.querySelectorAll('main button.btn-quiet[aria-expanded]'))
-    .filter((el) => el.closest('[hidden]') === null && el.getClientRects().length > 0)
-    .map((el) => el.getBoundingClientRect().height);
-})()`) as Promise<number[]>;
+/** The height of the one visible control with this accessible name; the test fails when it is not drawn. */
+const namedHeights = async (page: Page, name: string | RegExp, label: string): Promise<number[]> => {
+  const control = page.locator('main').getByRole('button', { name }).filter({ visible: true });
+  await expect(control, `${label}: drawn as one button named ${String(name)}`).toHaveCount(1);
+  return await control.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+};
 
 const expectAtLeast = (heights: number[], min: number, label: string): void => {
   expect(heights.length, `${label}: measured at least one`).toBeGreaterThan(0);
@@ -95,8 +96,9 @@ const measureBrief = async (page: Page, min: number, label: string, wide: boolea
   expectAtLeast(await heightsOf(page, '.fold__button'), min, `${label}: a Brief fold head`);
 };
 
-/** The Draft tab's reading view: the basis select, an empty section's Draft action and the next-section button. */
-const measureDraft = async (page: Page, min: number, label: string): Promise<void> => {
+/** The Draft tab's reading view: the basis select, an empty section's Draft action, the next-section button, the
+ *  paper's own Edit / Undo, Approve and Change this section buttons, and on a phone View citations in the outline. */
+const measureDraft = async (page: Page, min: number, label: string, wide: boolean): Promise<void> => {
   const paper = page.locator('.paper-sheet');
   if (!(await paper.isVisible().catch(() => false))) {
     const reading = page.locator('.draft-view-switch button').first();
@@ -106,9 +108,43 @@ const measureDraft = async (page: Page, min: number, label: string): Promise<voi
   await expect(page.locator('select[id^="paper-basis-"]:visible').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.paper-sheet__next:visible').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.paper-sheet__draft:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.paper-sheet__edit:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-approve]:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.paper-sheet__section-end button[data-return]:visible').first()).toBeVisible({ timeout: 15_000 });
   expectAtLeast(await heightsOf(page, 'select[id^="paper-basis-"]'), min, `${label}: the basis select`);
   expectAtLeast(await heightsOf(page, '.paper-sheet__draft'), min, `${label}: an empty section's Draft action`);
   expectAtLeast(await heightsOf(page, '.paper-sheet__next'), min, `${label}: the next-section button`);
+  expectAtLeast(await heightsOf(page, '.paper-sheet__edit'), min, `${label}: Edit paragraph`);
+  expectAtLeast(await heightsOf(page, '[data-approve]'), min, `${label}: Approve`);
+  expectAtLeast(await heightsOf(page, '.paper-sheet__section-end button[data-return]'), min, `${label}: Change this section`);
+
+  // Save one edit of the drafted paragraph from the reading view, so Undo stands beside Edit and both are measured.
+  await page.locator('.paper-sheet__edit:visible').first().click();
+  const box = page.locator('.paper-sheet__para-row--editing textarea');
+  await expect(box).toBeVisible({ timeout: 10_000 });
+  await box.fill(`${await box.inputValue()} Extra words.`);
+  const save = page.locator('.paper-sheet__para-row--editing').getByRole('button', {
+    name: label.includes('Hindi') ? 'सहेजें' : 'Save', exact: true,
+  });
+  await expect(save).toBeEnabled({ timeout: 10_000 });
+  await save.click();
+  const actions = page.locator('.paper-sheet__para-actions button.paper-sheet__edit');
+  await expect(actions, `${label}: Edit and Undo stand beside the paragraph`).toHaveCount(2, { timeout: 15_000 });
+  expectAtLeast(await heightsOf(page, '.paper-sheet__edit'), min, `${label}: Edit paragraph`);
+  expectAtLeast(await heightsOf(page, '.paper-sheet__para-actions button.paper-sheet__edit'), min, `${label}: Undo`);
+  // Undo puts the paragraph back so the next pass walks the same screen.
+  await actions.last().click();
+  await expect(actions, `${label}: Undo is spent`).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.paper-sheet__edit:visible').first()).toBeVisible();
+
+  if (!wide) {
+    // The phone's outline sheet holds "View citations"; a laptop draws the workspace's own link instead.
+    await page.locator('.paper-sheet__outline-open').click();
+    await expect(page.locator('.side-sheet .paper-sheet__citations')).toBeVisible({ timeout: 10_000 });
+    expectAtLeast(await heightsOf(page, '.paper-sheet__citations'), min, `${label}: View citations`);
+    await page.locator('.side-sheet__close').click();
+    await expect(page.locator('.side-sheet')).toBeHidden();
+  }
 };
 
 const measureDue = async (page: Page, min: number, label: string): Promise<void> => {
@@ -130,17 +166,22 @@ const measureDrafts = async (page: Page, min: number, label: string): Promise<vo
   expectAtLeast(await viewSwitchHeights(page), min, `${label}: List / Tracker / Week`);
 };
 
-/** The Check and download tab: the disclosure links (annexure warnings, layout settings) measured. */
+/** The Check and download tab: each disclosure link (annexure warnings, layout settings) asserted by its name. */
 const measureExport = async (page: Page, min: number, label: string): Promise<void> => {
   // Check and download is the last tab of the workspace strip, in English and in Hindi alike.
   const tabs = page.locator('[role="tablist"]:visible').first().locator('[role="tab"]');
   await tabs.last().click();
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
-  // The annexure warnings link is always drawn on the stage; a layout settings link appears when a template carries
-  // unconfirmed settings. Every quiet disclosure link shown is measured.
-  const links = page.locator('main button.btn-quiet[aria-expanded]:visible');
-  await expect(links.first()).toBeVisible({ timeout: 10_000 });
-  expectAtLeast(await disclosureHeights(page), min, `${label}: Check and download disclosure links`);
+  // The annexure warnings link is always drawn on the stage; the layout settings link is drawn while a template
+  // carries settings nobody has confirmed (both in this fixture). Each is looked up by its own words, so one going
+  // missing fails the test rather than leaving it green with fewer buttons measured.
+  const hindi = label.includes('Hindi');
+  const annexure = hindi ? 'अनुलग्नक की चेतावनियाँ दिखाएँ' : 'Show annexure warnings';
+  const layout = hindi ? /^\d+ लेआउट सेटिंग दिखाएँ$/ : /^Show the \d+ layout settings$/;
+  const annexureHeights = await namedHeights(page, annexure, label);
+  expectAtLeast(annexureHeights, min, `${label}: the annexure warnings disclosure`);
+  const layoutHeights = await namedHeights(page, layout, label);
+  expectAtLeast(layoutHeights, min, `${label}: the layout settings disclosure`);
   await tabs.nth(1).click();
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 };
@@ -232,7 +273,7 @@ for (const [name, size, wide] of [['phone 375x812', PHONE, false], ['laptop 1440
     await sendMatter(page);
     await addAuthority(page);
     await draftFacts(page);
-    await measureDraft(page, min, `${name} English`);
+    await measureDraft(page, min, `${name} English`, wide);
     await measureExport(page, min, `${name} English`);
 
     // Due and Drafts, in English.
@@ -249,7 +290,7 @@ for (const [name, size, wide] of [['phone 375x812', PHONE, false], ['laptop 1440
     await expect(page.locator('.draft-header')).toBeVisible();
     const draftTab = page.getByRole('tab', { name: 'मसौदा', exact: true });
     if (await draftTab.isVisible().catch(() => false)) await draftTab.click();
-    await measureDraft(page, min, `${name} Hindi`);
+    await measureDraft(page, min, `${name} Hindi`, wide);
     await measureExport(page, min, `${name} Hindi`);
     await page.getByRole('tab', { name: 'सार', exact: true }).click();
     await measureBrief(page, min, `${name} Hindi`, wide);

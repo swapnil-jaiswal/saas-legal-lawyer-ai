@@ -100,13 +100,15 @@
    styles in ExportPanel, ExportChecks and the annexure panels; a print keeps the old spacing, heading size and
    plain layout note that the sheet printed before. */
 @media print {
-  /* ExportPanel's own cards sat 20 px apart in 1.16.0; the "Before filing" checklist card is not one of them. */
-  .export-pane > div > section.card:not([aria-labelledby$='-filing-heading']) {
+  /* ExportPanel's own cards sat 20 px apart in 1.16.0 at every width; the "Before filing" checklist card and the
+     notes fold (its own 12 px inline margin) are not among them. */
+  .export-pane > div > section.card:not(.fold):not([aria-labelledby$='-filing-heading']) {
     margin-bottom: 20px !important;
   }
 
-  /* The notes card sat 20 px above the next card in 1.16.0; on screen it now keeps the pane's 16 px gap. */
-  .export-pane section.card.notes-before-download {
+  /* The notes card's 16 px screen gap is 20 px on paper, as it was in 1.16.0. A child combinator on .export-pane so
+     the phone fold's inner notes card (never a direct child of the pane) keeps its 0 margin. */
+  .export-pane > section.card.notes-before-download {
     margin-bottom: 20px !important;
   }
 
@@ -132,18 +134,18 @@
   }
 
   .export-pane div.callout--warn > button.btn-quiet,
-  section.card > h2.section-title + button.btn-quiet {
+  .annexure-warnings > h2.section-title + button.btn-quiet {
     padding-left: 16px !important;
     padding-right: 16px !important;
   }
 
   /* The annexure check heading was 15 px and its defects section stood 20 px down in 1.16.0. */
-  section[aria-labelledby$='-check'] > .section-title,
-  section[aria-labelledby$='-defects'] > .section-title {
+  .annexure-check__check > .section-title,
+  .annexure-check__defects > .section-title {
     font-size: 15px !important;
   }
 
-  section[aria-labelledby$='-defects'] {
+  .annexure-check__defects {
     margin-top: 20px !important;
   }
 }

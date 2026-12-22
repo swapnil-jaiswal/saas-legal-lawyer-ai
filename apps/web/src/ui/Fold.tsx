@@ -39,7 +39,7 @@ export function Fold({ title, summary, status, defaultOpen = false, open, onTogg
     <section className="card fold" style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 0, marginBottom: 12 }}>
       <Heading className="section-title" style={{ margin: 0, fontSize: 'inherit' }}>
         <button type="button" id={buttonId} className="fold__button" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-min, 44px)', padding: '12px 16px',
+          style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-target, 44px)', padding: '12px 16px',
             textAlign: 'start', overflowWrap: 'anywhere' }}>
           <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={18} />
           <span style={{ flex: '1 1 auto', minWidth: 0 }}>{title}</span>

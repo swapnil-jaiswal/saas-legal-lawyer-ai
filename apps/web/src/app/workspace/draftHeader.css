@@ -109,7 +109,7 @@
   }
 
   /* More stays at the end of the first row, its word with a narrow padding and its phone target (48 px under
-     --tap-min on a phone, 44 px on a laptop). */
+     --tap-target on a phone, 44 px on a laptop). */
   .draft-header .draft-header__more {
     grid-column: 3;
     grid-row: 1;
@@ -117,8 +117,8 @@
   }
 
   .draft-header .draft-header__more > button {
-    min-height: var(--tap-min, 44px);
-    min-width: var(--tap-min, 44px);
+    min-height: var(--tap-target, 44px);
+    min-width: var(--tap-target, 44px);
     padding-inline: 8px;
   }
 
@@ -199,11 +199,5 @@
 @media print {
   .draft-header .draft-header__back {
     display: none;
-  }
-
-  /* A printed phone page keeps the 44 px More target it had before round 2's 48 px phone token. */
-  .draft-header .draft-header__more > button {
-    min-height: 44px;
-    min-width: 44px;
   }
 }
