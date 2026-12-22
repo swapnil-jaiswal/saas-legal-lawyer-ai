@@ -208,6 +208,50 @@ describe('the renewal memory module', () => {
     expect(restored?.key).not.toBe(renewKey(EMAIL, PLAN_CHANGE, true));
   });
 
+  it('round-trips an address with "|" as a plain renewal and as a plan+save renewal', () => {
+    // RFC 5322 allows "|" in the local part; the key parser must read the fixed fields from the ends.
+    // The one sample address with a '|' put inside its local part.
+    const PIPE_EMAIL = EMAIL.replace('advocate', 'adv|ocate');
+    const PLAN_CHANGE = { microUsd: 25_000_000, drafts: 55, days: 30 };
+    const plainOpen = openRenewals(createPendingStore());
+    plainOpen.set(PIPE_EMAIL, { key: renewKey(PIPE_EMAIL, null, false), id: 'pipe-plain', seenN: 3, inFlight: false });
+    const plainStored = readStoredRenewals();
+    expect(plainStored).toMatchObject([{ id: 'pipe-plain', plan: null, keep: false, requestKnown: true }]);
+    const plainRestored = openRenewals(createPendingStore()).get(PIPE_EMAIL);
+    expect(plainRestored).toMatchObject({ id: 'pipe-plain', seenN: 3, inFlight: false });
+    expect(plainRestored?.key).toBe(renewKey(PIPE_EMAIL, null, false));
+
+    window.sessionStorage.clear();
+    const planOpen = openRenewals(createPendingStore());
+    planOpen.set(PIPE_EMAIL, { key: renewKey(PIPE_EMAIL, PLAN_CHANGE, true), id: 'pipe-plan', seenN: 4, inFlight: false });
+    expect(readStoredRenewals()).toMatchObject([
+      { id: 'pipe-plan', plan: PLAN_CHANGE, keep: true, requestKnown: true },
+    ]);
+    const planRestored = openRenewals(createPendingStore()).get(PIPE_EMAIL);
+    expect(planRestored).toMatchObject({ id: 'pipe-plan', seenN: 4, inFlight: false });
+    // Decision: a lost plan+save renewal is never re-sent by one press; it takes the check-first key.
+    expect(planRestored?.key).toMatch(/^renew-check\|/);
+    expect(planRestored?.key).not.toBe(renewKey(PIPE_EMAIL, null, false));
+  });
+
+  it('still parses a key written in the old format for a plain address', () => {
+    const open = openRenewals(createPendingStore());
+    open.set(EMAIL, { key: `renew|${EMAIL}|stored|once`, id: 'old-plain', seenN: 2, inFlight: false });
+    expect(readStoredRenewals()).toMatchObject([
+      { id: 'old-plain', plan: null, keep: false, requestKnown: true },
+    ]);
+    expect(openRenewals(createPendingStore()).get(EMAIL)?.key).toBe(renewKey(EMAIL, null, false));
+
+    window.sessionStorage.clear();
+    const planOpen = openRenewals(createPendingStore());
+    planOpen.set(EMAIL, { key: `renew|${EMAIL}|25000000|55|30|keep`, id: 'old-plan', seenN: 2, inFlight: false });
+    expect(readStoredRenewals()).toMatchObject([
+      { id: 'old-plan', plan: { microUsd: 25_000_000, drafts: 55, days: 30 }, keep: true, requestKnown: true },
+    ]);
+    const restored = openRenewals(createPendingStore()).get(EMAIL);
+    expect(restored?.key).toMatch(/^renew-check\|/);
+  });
+
   it('stores nothing when no secure random is available for the salt', () => {
     const spy = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(() => {
       throw new Error('no secure random');
@@ -454,6 +498,68 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     // Decision: a v1 entry is of unknown kind, so one press sends nothing and the admin sees the check text.
+    expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
+    expect(renewPeriod).not.toHaveBeenCalled();
+  });
+
+  it('an address with "|" restored as a plain renewal is re-sent by one press with no check text', async () => {
+    // The one sample address with a '|' put inside its local part.
+    const PIPE_EMAIL = EMAIL.replace('advocate', 'adv|ocate');
+    const seed = openRenewals(createPendingStore());
+    seed.set(PIPE_EMAIL, { key: renewKey(PIPE_EMAIL, null, false), id: 'lost-pipe-1', seenN: 1, inFlight: false });
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const later: AdminLaterClient = {
+      refusals: vi.fn((req: unknown) => ok({
+        email: (req as { email: string }).email, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25,
+      })),
+      errors: vi.fn(() => ok({ days: [] } satisfies AdminErrorsResponse)),
+      setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(spendOf(PIPE_EMAIL, 2))) as never,
+      renewPeriod: renewPeriod as never,
+      setAdvocatePlan: vi.fn(() => ok({ result: 'applied', before: {}, after: {} })) as never,
+      periodHistory: vi.fn(() => ok({ email: PIPE_EMAIL, periods: [] })) as never,
+      resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
+    };
+    render(<AdvocateDrawer row={rowOf(PIPE_EMAIL)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()}
+      laterClient={later} />);
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'lost-pipe-1', seenN: 1 });
+    expect(screen.queryByText(RENEWAL_CHECK_TEXT)).toBeNull();
+  });
+
+  it('a plan+save renewal with "|" in the address is restored under the check-first key', async () => {
+    // The one sample address with a '|' put inside its local part.
+    const PIPE_EMAIL = EMAIL.replace('advocate', 'adv|ocate');
+    const seed = openRenewals(createPendingStore());
+    seed.set(PIPE_EMAIL, {
+      key: renewKey(PIPE_EMAIL, { microUsd: PLAN.microUsd, drafts: 55, days: PLAN.days }, true),
+      id: 'lost-pipe-plan-1', seenN: 1, inFlight: false,
+    });
+    const renewPeriod = vi.fn((_req: unknown) => ok({ result: 'applied', before: null, after: periodOf(2) }));
+    const later: AdminLaterClient = {
+      refusals: vi.fn((req: unknown) => ok({
+        email: (req as { email: string }).email, days: [], override: {}, base: {},
+        overrideMaxFactor: 4, overrideAccountsMax: 25,
+      })),
+      errors: vi.fn(() => ok({ days: [] } satisfies AdminErrorsResponse)),
+      setOverride: vi.fn(), announce: vi.fn(),
+      spend: vi.fn(() => ok(spendOf(PIPE_EMAIL, 2))) as never,
+      renewPeriod: renewPeriod as never,
+      setAdvocatePlan: vi.fn(() => ok({ result: 'applied', before: {}, after: {} })) as never,
+      periodHistory: vi.fn(() => ok({ email: PIPE_EMAIL, periods: [] })) as never,
+      resetCounter: vi.fn(() => ok({ result: 'applied', before: 0, after: 0 })) as never,
+    };
+    render(<AdvocateDrawer row={rowOf(PIPE_EMAIL)} client={v1Client()} onClose={vi.fn()} onChanged={vi.fn()}
+      laterClient={later} />);
+    const card = (await screen.findByRole('heading', { name: 'Drafting allowance' })).closest('section') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+      .getByRole('button', { name: 'Renew' }));
     expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
     expect(renewPeriod).not.toHaveBeenCalled();
   });

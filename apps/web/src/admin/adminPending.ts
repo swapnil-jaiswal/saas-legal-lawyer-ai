@@ -174,26 +174,33 @@ const newSaltHex = (): string | null => {
  *  cannot be matched against it. It does not stop someone who reads the entry from testing guessed addresses. */
 const hashEmail = (email: string, salt: string): string => sha256Hex(`${salt}\n${email}`);
 
-/** The plan change and save flag carried by a renewal key, or null when the key is not one for this address. */
+/** The plan change and save flag carried by a renewal key, or null when the key is not one for this address.
+ *  Parsed from the ends: the fields after the address have fixed shapes (`stored|keep`, `stored|once`,
+ *  `<microUsd>|<drafts>|<days>|keep` or `<microUsd>|<drafts>|<days>|once`), so an address that itself contains `|`
+ *  keeps working and keys of plain addresses already stored are unchanged. */
 const requestOfKey = (key: string, email: string): { plan: RenewalPlanChange | null; keep: boolean } | null => {
-  const prefix = `renew|${email}|`;
+  const prefix = 'renew|';
   if (!key.startsWith(prefix)) return null;
   const parts = key.slice(prefix.length).split('|');
-  if (parts.length === 2 && parts[0] === 'stored') {
-    const flag = parts[1];
-    if (flag === 'keep' || flag === 'once') return { plan: null, keep: flag === 'keep' };
-    return null;
-  }
-  if (parts.length !== 4) return null;
-  const [microUsdText, draftsText, daysText, flag] = parts as [string, string, string, string];
+  if (parts.length < 3) return null;
+  const flag = parts[parts.length - 1];
   if (flag !== 'keep' && flag !== 'once') return null;
+  const keep = flag === 'keep';
+  if (parts[parts.length - 2] === 'stored') {
+    if (parts.slice(0, -2).join('|') !== email) return null;
+    return { plan: null, keep };
+  }
+  if (parts.length < 5) return null;
+  const [microUsdText, draftsText, daysText] = parts.slice(-4, -1) as [string, string, string];
+  if (parts.slice(0, -4).join('|') !== email) return null;
+  if (![microUsdText, draftsText, daysText].every((text) => /^\d+$/.test(text))) return null;
   const plan: RenewalPlanChange = {
     microUsd: Number(microUsdText), drafts: Number(draftsText), days: Number(daysText),
   };
   if (![plan.microUsd, plan.drafts, plan.days].every((value) => Number.isSafeInteger(value) && value >= 0)) {
     return null;
   }
-  return { plan, keep: flag === 'keep' };
+  return { plan, keep };
 };
 
 const validBaseRenewal = (
