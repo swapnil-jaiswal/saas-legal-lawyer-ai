@@ -452,6 +452,7 @@ describe('CapsForm', () => {
     expect(screen.queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
     const note = screen.getByText(LARGEST_UNKNOWN_EN);
     expect(note.tagName).toBe('P');
+    expect(note).toHaveClass('caps-unknown');
     expect(note).not.toHaveAttribute('role');
     expect(note.closest('.caps-warn')).toBeNull();
     expect(first.container.querySelectorAll('.caps-warn')).toHaveLength(0);
