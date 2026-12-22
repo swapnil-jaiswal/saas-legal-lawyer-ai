@@ -500,11 +500,9 @@ test.describe('width 360 x 740', () => {
     await expectClean(page, 'Spending chart as a table', 'section[aria-label="Spending"]');
   });
 
-  // A real fault: at 360 px a long advocate address in the period notes below the tables pushes the whole page
-  // sideways. periodNoteLines (AdminApp.tsx:88) prints "email: Period 7." into p.admin-quiet (AdminApp.tsx:800),
-  // and .admin-quiet (apps/web/src/admin/admin.css:102) has no overflow-wrap, unlike the drawer's own spend lines.
+  // At 360 px a long advocate address in the period notes below the tables (p.admin-quiet, from periodNoteLines)
+  // breaks inside its line instead of pushing the whole page sideways.
   test('Spending: a long advocate address in the period notes does not widen the page', async ({ page }) => {
-    test.fail(true, 'a long address in the period notes does not wrap (admin.css:102, AdminApp.tsx:800), so the page scrolls sideways');
     await openAdmin(page);
     const section = page.locator('section[aria-label="Spending"]');
     await section.getByRole('button', { name: 'Show', exact: true }).click();
