@@ -424,6 +424,12 @@ const fitsPagesOf = (outcome: Extract<RunReadingOutcome, { ok: false }>): number
   return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : 0
 }
 
+/** The real page number of the first page too long for one part (absent on older outcomes: 1). */
+const longPageOf = (outcome: Extract<RunReadingOutcome, { ok: false }>): number => {
+  const raw = (outcome as { longPage?: unknown }).longPage
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 1 ? raw : 1
+}
+
 interface RunNotice { key: string; params: Readonly<Record<string, string | number>> | null }
 const failedNotice = (): RunNotice => ({ key: RUN_FAILED, params: null })
 
@@ -432,8 +438,9 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RunNotic
   const code = outcome.code ?? ''
   if (outcome.stage === 'too_long' && (code === 'too_many_parts' || code === 'page_too_long')) {
     // M2: the pages that fit are part of the sentence, and neither key is reading.run_failed: trying again cannot work.
-    return { key: code === 'too_many_parts' ? RUN_TOO_MANY_PARTS : RUN_PAGE_TOO_LONG,
-      params: { pages: fitsPagesOf(outcome) } }
+    if (code === 'page_too_long') return { key: RUN_PAGE_TOO_LONG, params: { page: longPageOf(outcome) } }
+    const pages = fitsPagesOf(outcome)
+    return { key: pages === 1 ? `${RUN_TOO_MANY_PARTS}_one` : RUN_TOO_MANY_PARTS, params: { pages } }
   }
   if (code === 'unmasked') return { key: RUN_UNMASKED, params: null }
   if (code === DOCUMENT_USED_UP) return { key: RUN_DOCUMENT_USED_UP, params: null }

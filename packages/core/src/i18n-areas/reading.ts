@@ -189,7 +189,7 @@ export const readingWords: UiCatalogue = {
   },
   'reading.error.page_too_long': {
     en: 'Page {page} has more text than one part can carry. Shorten that page or leave it out, then try again with the rest.',
-    hi: 'पृष्ठ {page} में एक भाग से अधिक पाठ है। उस पृष्ठ को छोटा करें या छोड़ दें, फिर बाकी के साथ दोबारा पढ़ा जा सकता है।',
+    hi: 'पृष्ठ {page} में एक भाग से अधिक पाठ है। उस पृष्ठ को छोटा करें या छोड़ दें, फिर बाकी पृष्ठों के साथ दोबारा भेजें।',
   },
 
   // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.

@@ -200,7 +200,7 @@ describe('M2: the too_long notice words in both languages', () => {
     const en = translate('en', h.result.current.noticeKey ?? '', { page: 1 })
     const hi = translate('hi', h.result.current.noticeKey ?? '', { page: 1 })
     expect(en).toBe('Page 1 has more text than one part can carry. Shorten that page or leave it out, then try again with the rest.')
-    expect(hi).toBe('पृष्ठ 1 में एक भाग से अधिक पाठ है। उस पृष्ठ को छोटा करें या छोड़ दें, फिर बाकी के साथ दोबारा पढ़ा जा सकता है।')
+    expect(hi).toBe('पृष्ठ 1 में एक भाग से अधिक पाठ है। उस पृष्ठ को छोटा करें या छोड़ दें, फिर बाकी पृष्ठों के साथ दोबारा भेजें।')
     expect(en).not.toContain('Try again')
     expect(hi).not.toContain('फिर से कोशिश')
   })
