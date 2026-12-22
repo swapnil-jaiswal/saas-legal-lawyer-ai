@@ -23,8 +23,10 @@ the first one that fails:
     npm run privacy
     npm run release-check
 
-`npm test` does not need a local run when the `ci` check is green on the exact
-commit being released, because CI runs the same full suite.
+`npm test` does not need a local run when the run that `ci` started on `main` is
+green for the exact commit being released, because CI runs the same full suite.
+A green pull request is not enough, because merging makes a new commit. The other
+checks in this list still run locally.
 
 The release check is the guard for Word output. It builds every sample matter in
 `samples/matters` for both document kinds, the petition and the stay
