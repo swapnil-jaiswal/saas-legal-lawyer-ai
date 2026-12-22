@@ -95,6 +95,7 @@ import type { AllowanceView, LimitKind, LimitStop } from '@arzi/core/limits';
 import { AllowanceBanner } from './AllowanceBanner';
 import type { AllowanceRequest, AllowanceState } from './AllowanceBanner';
 import { subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
+import { subscribeAutosaveLost, subscribeAutosaveSaved } from './useMatterAutosave';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -196,6 +197,9 @@ const OPEN_DRAFT_UNREADABLE = 'This draft could not be read. Try again.';
 // The open draft's record is gone (deleted here or elsewhere). It gets its own line through the catalogue's
 // workspace.draft_missing, so English and Hindi both read plainly; a failed read keeps the line above.
 const OPEN_DRAFT_MISSING = 'This draft is no longer here.';
+// The app-level notice when the bounded retries of a change that could not be saved after unmount have failed.
+// The same English line as the hooks' open-draft notice, so showInLang finds it in both languages.
+const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
@@ -725,15 +729,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // Dictation still recording or waiting when the page is about to leave: the microphone stops and the same question
   // Close asks stands in the page until the advocate answers it.
-  const [leaveAsk, setLeaveAsk] = useState<{ kind: 'closeAnyway' | 'signOut'; proceed: () => void; onNotSaved?: () => void } | null>(null);
+  const [leaveAsk, setLeaveAsk] = useState<{ kind: 'closeAnyway' | 'signOut'; proceed: () => void;
+    onNotSaved?: () => void; allowUnsaved?: boolean } | null>(null);
   // Sign out could not save the open draft: the advocate stays signed in, with Go back and Sign out anyway offered.
   const [signOutNotSaved, setSignOutNotSaved] = useState(false);
+  // The bounded retries after the draft closed all failed: the app-level notice tells the advocate so.
+  const [lostNotice, setLostNotice] = useState(false);
   const askDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
-    onNotSaved?: () => void): boolean => {
+    onNotSaved?: () => void, allowUnsaved = false): boolean => {
     const guard = dictationGuard.current;
     if (guard === null || !guard.hasPending()) return false;
     guard.stopRecording();
-    setLeaveAsk({ kind, proceed, onNotSaved });
+    setLeaveAsk({ kind, proceed, onNotSaved, ...(allowUnsaved ? { allowUnsaved: true } : {}) });
     return true;
   }, []);
   const checkDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
@@ -746,6 +753,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => {
     setLeaveAsk(null);
     setSignOutNotSaved(false);
+    setLostNotice(false);
   }, [session?.sub]);
 
   // Closing or reloading the tab while dictated words are still waiting: the browser asks first, as Close does.
@@ -777,6 +785,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ownSavedOpenDraft,
   });
   const { account, reload, isOpen, open: setOpenId } = drafts;
+
+  // The sign-out not-saved notice belongs to the open draft: once the draft is closed it has nothing left to say.
+  useEffect(() => {
+    if (drafts.openId === null) setSignOutNotSaved(false);
+  }, [drafts.openId]);
 
   // Indian Kanoon data already on this device: a draft that holds an authority added from the service. Their terms ask
   // for a credit only where their data is used, so a stored authority is the second way to know the service is in use,
@@ -834,7 +847,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       .get(openId)
       .then((record) => {
         if (cancelled || !isOpen(store)) return;
-        if (record === null || record === undefined) return closeWith(OPEN_DRAFT_MISSING);
+        if (record === null || record === undefined || record.meta.deleted) return closeWith(OPEN_DRAFT_MISSING);
         setEditingRecord(record);
         setRestoreNotice((notice) => (notice === OPEN_DRAFT_UNREADABLE || notice === OPEN_DRAFT_MISSING ? null : notice));
       })
@@ -911,6 +924,27 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub]);
   const subNowRef = useRef(sessionSub);
   subNowRef.current = sessionSub;
+  // A later save that lands, or the last failed retry after an unmount, is reported for the store it was about:
+  // only the account still signed in with that same store hears it. No draft text or name travels with it.
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    const sub = sessionSub;
+    return subscribeAutosaveSaved((store) => {
+      if (subNowRef.current !== sub) return;
+      if (account === null || account.store !== store) return;
+      setSignOutNotSaved(false);
+      setLostNotice(false);
+    });
+  }, [sessionSub, account]);
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    const sub = sessionSub;
+    return subscribeAutosaveLost((store) => {
+      if (subNowRef.current !== sub) return;
+      if (account === null || account.store !== store) return;
+      setLostNotice(true);
+    });
+  }, [sessionSub, account]);
   const moreSeq = useRef(0);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
@@ -1272,9 +1306,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records,
         defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } };
       // The export screen says the file is ready only after the same check the import makes of it: a file that
-      // restore would refuse is never announced as ready.
-      checkBackupPayload(payload);
-      const file = await encryptBackup(payload, password);
+      // restore would refuse is never announced as ready. The checked payload is what the file holds, so a bad
+      // date cleared by the check is null in the file and not the raw value it came in with.
+      const checked = checkBackupPayload(payload);
+      const file = await encryptBackup(checked, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
@@ -1503,20 +1538,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [endHold]);
 
   // Saves the open draft and signs out only when the save answered true. A failed save stays signed in with the
-  // not-saved notice, from which "Sign out anyway" saves once more and signs out if it can. Speech started while the
-  // save waited stops and asks the sign-out question, whose answer runs this whole leave again.
-  const signOutLeaveRef = useRef<(dropDictation: boolean) => void>(() => undefined);
-  const signOutLeave = useCallback((dropDictation: boolean): void => {
+  // not-saved notice, from which "Sign out anyway" tries once more and then signs out even when it still cannot be
+  // saved. Speech started while the save waited stops and asks the sign-out question, whose answer runs this whole
+  // leave again.
+  const signOutLeaveRef = useRef<() => void>(() => undefined);
+  const signOutLeave = useCallback((): void => {
     void flushOpenDraft().then((saved) => {
       if (!saved) {
         setSignOutNotSaved(true);
         return;
       }
-      if (dropDictation) dictationGuard.current?.discardPending();
       const late = dictationGuard.current;
       if (late !== null && late.hasPending()) {
         late.stopRecording();
-        setLeaveAsk({ kind: 'signOut', proceed: () => signOutLeaveRef.current(false),
+        setLeaveAsk({ kind: 'signOut', proceed: () => signOutLeaveRef.current(),
           onNotSaved: () => setSignOutNotSaved(true) });
         return;
       }
@@ -1524,6 +1559,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     });
   }, [flushOpenDraft, signOutNow]);
   signOutLeaveRef.current = signOutLeave;
+
+  // "Sign out anyway" on the not-saved notice: a save is tried once more, but the press signs out even when that
+  // still fails (the notice already said the last change is not saved). Dictation started after the notice appeared
+  // is asked about first, and its own "Sign out anyway" then signs out without a further save standing in the way.
+  const signOutAnyway = useCallback((): void => {
+    setSignOutNotSaved(false);
+    void flushOpenDraft().then(() => {
+      const late = dictationGuard.current;
+      if (late !== null && late.hasPending()) {
+        late.stopRecording();
+        setLeaveAsk({ kind: 'signOut', allowUnsaved: true, proceed: signOutNow,
+          onNotSaved: () => setSignOutNotSaved(true) });
+        return;
+      }
+      signOutNow();
+    });
+  }, [flushOpenDraft, signOutNow]);
 
   // Sign out with an open draft asks the same questions as its Close: unfinished edits first, then dictation waiting
   // (with its own "Sign out anyway" choice), and saves the open draft before leaving. Forced sign-outs never come
@@ -1534,7 +1586,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     askUnsaved(() => {
-      checkDictationLeave('signOut', () => signOutLeave(false), () => setSignOutNotSaved(true));
+      checkDictationLeave('signOut', () => signOutLeave(), () => setSignOutNotSaved(true));
     }, () => undefined);
   }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow, signOutLeave]);
 
@@ -1763,7 +1815,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (ask === null) return;
     setLeaveAsk(null);
     void flushOpenDraft().then((saved) => {
-      if (!saved) {
+      if (!saved && ask.allowUnsaved !== true) {
         ask.onNotSaved?.();
         return;
       }
@@ -2435,7 +2487,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return <AccountGate gate={gate === 'unreachable' ? 'unreachable' : 'checking'} onRetry={checkAgain} />;
   }
 
-  const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
+  const notice = usageError ?? drafts.notice ?? (lostNotice ? OPEN_DRAFT_NOT_SAVED : null) ?? restoreNotice
+    ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
   const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
@@ -2924,15 +2977,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           </div>
         </div>
       )}
-      {/* The open draft could not be saved, so Sign out stayed signed in. "Sign out anyway" saves once more first. */}
+      {/* The open draft could not be saved, so Sign out stayed signed in. "Sign out anyway" tries once more and
+          then signs out even when the save still fails. */}
       {signOutNotSaved ? (
         <div role="alert" style={dictationNoticeStyle}>
-          <p style={{ margin: '0 0 8px' }}>{t('frame.sign_in_again.unsaved')}</p>
+          <p style={{ margin: '0 0 8px' }}>{t('frame.sign_out.unsaved')}</p>
           <div style={dictationBarStyle}>
             <button type="button" onClick={() => setSignOutNotSaved(false)}>
               {pendingOpenWords.goBack}
             </button>
-            <button type="button" onClick={() => { setSignOutNotSaved(false); signOutLeave(true); }}>
+            <button type="button" onClick={signOutAnyway}>
               {signOutAnywayWords[uiLang] ?? signOutAnywayWords.en}
             </button>
           </div>

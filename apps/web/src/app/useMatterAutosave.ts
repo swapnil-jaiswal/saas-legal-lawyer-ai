@@ -67,6 +67,33 @@ const MAX_UNMOUNTED_RETRIES = 5;
 const MAX_ROUNDS = 6;
 const MAX_COPY_TRIES = 20;
 
+// The app is told when a save lands, so a notice about an earlier failed save can go away, and when the bounded
+// retries after an unmount have all failed, so the advocate is told the last change was not saved. The event
+// carries only the store it was about: never a draft title, a word of the draft or any name.
+export type AutosaveStoreListener = (store: DraftStore) => void;
+const autosaveSavedListeners = new Set<AutosaveStoreListener>();
+const autosaveLostListeners = new Set<AutosaveStoreListener>();
+
+/** Listens for a save that was stored; the returned function stops listening. */
+export const subscribeAutosaveSaved = (listener: AutosaveStoreListener): (() => void) => {
+  autosaveSavedListeners.add(listener);
+  return () => { autosaveSavedListeners.delete(listener); };
+};
+
+/** Listens for the last failed unmounted retry of a change that is still unsaved; returns a stop function. */
+export const subscribeAutosaveLost = (listener: AutosaveStoreListener): (() => void) => {
+  autosaveLostListeners.add(listener);
+  return () => { autosaveLostListeners.delete(listener); };
+};
+
+const publishAutosaveSaved = (store: DraftStore): void => {
+  for (const listener of Array.from(autosaveSavedListeners)) listener(store);
+};
+
+const publishAutosaveLost = (store: DraftStore): void => {
+  for (const listener of Array.from(autosaveLostListeners)) listener(store);
+};
+
 export const AUTOSAVE_FAILED = 'Your change was not saved. Your draft is as it was before. Try again.';
 // The conflict copy could not be written, so nothing was written at all: fresh is untouched and the text on screen
 // stays pending, so the workspace keeps itself open.
@@ -237,6 +264,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Retries scheduled after an unmount, bounded by MAX_UNMOUNTED_RETRIES; cleared by a successful write. */
   const unmountedRetriesRef = useRef(0);
+  /** True once the advocate was told the last unmounted retry failed, so one lost change is reported once. */
+  const lostReportedRef = useRef(false);
   /** Set by dropPending: the unsaved change is never written, by any round, timer or flush from now on. */
   const droppedRef = useRef(false);
   // Writes run one after another: a flush never overlaps the write before it.
@@ -440,6 +469,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           baseRef.current = next;
           writingRef.current = null;
           setNotice(null);
+          lostReportedRef.current = false;
+          publishAutosaveSaved(store);
           onSaved?.(next);
           // Typed while the write waited: that text is newer than what was stored. It stays on screen and the
           // loop writes it next, so the older snapshot never reaches the screen.
@@ -574,18 +605,28 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       // A rejected or refused write stays pending, and is tried again by itself after a short wait. An unreadable
       // draft has nothing to retry. While the workspace is open it retries for as long as the change is pending;
       // after an unmount (sign-out, account switch, forced session expiry) a change that was not dropped still gets
-      // a bounded number of tries, so typed words are not lost in silence when the store recovers later.
-      if (!stored && !unreadableRef.current && pendingRef.current && retryTimer.current === null
-        && (mountedRef.current || unmountedRetriesRef.current < MAX_UNMOUNTED_RETRIES)) {
-        if (!mountedRef.current) unmountedRetriesRef.current += 1;
-        retryTimer.current = setTimeout(() => {
-          retryTimer.current = null;
-          void flush();
-        }, retryMs);
+      // a bounded number of tries, so typed words are not lost in silence when the store recovers later. When those
+      // tries are used up the app is told, so it can say the last change was not saved.
+      if (!stored && !unreadableRef.current && pendingRef.current && retryTimer.current === null) {
+        if (mountedRef.current) {
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = null;
+            void flush();
+          }, retryMs);
+        } else if (unmountedRetriesRef.current < MAX_UNMOUNTED_RETRIES) {
+          unmountedRetriesRef.current += 1;
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = null;
+            void flush();
+          }, retryMs);
+        } else if (!lostReportedRef.current) {
+          lostReportedRef.current = true;
+          publishAutosaveLost(store);
+        }
       }
       return stored;
     });
-  }, [clearTimers, write, retryMs]);
+  }, [clearTimers, write, retryMs, store]);
 
   const schedule = useCallback((): void => {
     if (idleTimer.current !== null) clearTimeout(idleTimer.current);
@@ -617,6 +658,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // An unreadable draft is not changed, so it is never written over.
     if (unreadableRef.current) return;
     droppedRef.current = false;
+    lostReportedRef.current = false;
     matterRef.current = next;
     genRef.current += 1;
     setMatter(next);

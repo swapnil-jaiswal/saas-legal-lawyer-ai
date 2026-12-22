@@ -94,4 +94,9 @@ export const frameWords: UiCatalogue = {
     en: 'Your open draft could not be saved. Try again.',
     hi: 'आपका खुला मसौदा सहेजा नहीं जा सका। फिर कोशिश करें।',
   },
+  // Sign out could not save the last change: Go back keeps the draft, Sign out anyway leaves without it.
+  'frame.sign_out.unsaved': {
+    en: 'Your last change could not be saved on this device. Go back to keep working, or sign out anyway and lose that change.',
+    hi: 'आपका पिछला बदलाव इस डिवाइस पर सहेजा नहीं जा सका। काम जारी रखने के लिए वापस जाएँ, या फिर भी साइन आउट करें और वह बदलाव खो दें।',
+  },
 }

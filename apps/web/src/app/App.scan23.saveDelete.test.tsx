@@ -13,7 +13,7 @@ import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, recor
 
 const TITLE = 'Invented bail plea';
 const TYPED = 'Invented facts typed just before leaving.';
-const SAVE_NOTICE = 'Your open draft could not be saved. Try again.';
+const SAVE_NOTICE = 'Your last change could not be saved on this device. Go back to keep working, or sign out anyway and lose that change.';
 
 const approvals = () => {
   const allowed = new Map<string, string>();
