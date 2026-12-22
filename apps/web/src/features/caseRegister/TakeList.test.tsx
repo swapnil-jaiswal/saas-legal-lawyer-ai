@@ -13,7 +13,7 @@ const rows: TakeRow[] = [
 ];
 const show = (over = {}) => {
   const onChange = vi.fn();
-  render(<TakeList t={t} rows={rows} value={[]} lastSyncedAt={null} heldOrder="Earlier order." notYet={[]} onChange={onChange} onAddAndTake={() => {}} changed={[]} {...over} />);
+  render(<TakeList t={t} rows={rows} value={[]} lastSyncedAt={null} heldOrder="Earlier order." notYet={[]} onChange={onChange} onAddAndTake={() => Promise.resolve(true)} changed={[]} {...over} />);
   return onChange;
 };
 
