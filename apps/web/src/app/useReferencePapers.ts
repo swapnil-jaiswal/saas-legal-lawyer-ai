@@ -1,13 +1,14 @@
 // P1-4 HOOK. Contract: ../contractReferencePapers.ts. The texts read from a file live in state only, never in a store,
 // the body or a log. A read that ends after the draft or the switch changed is dropped with its texts.
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DecisionOutcome, PaperEntry, ReferencePaper } from '@arzi/core/referencePapers/contract'
 import { addPaper, applyNewReading, moveEntry, removeEntry, replacePaper, sameFile } from '@arzi/core/referencePapers/paperList'
 import { paperEntriesOf } from '@arzi/core/referencePapers/paperStore'
 import type { PaperFileOutcome, PaperNotice, ReferencePapersView, UnitTexts, UseReferencePapers } from '../contractReferencePapers'
 
 type Ok = Extract<PaperFileOutcome, { ok: true }>
-type Texts = ReadonlyMap<string, UnitTexts>
+// The fingerprint of the file the texts were read from. The texts count as loaded only for that same file.
+type Texts = ReadonlyMap<string, { fingerprint: string; found: UnitTexts }>
 
 // One session for each draft and switch setting. A read that ends in another session is dropped. Decisions read
 // from a changed file wait in `pending` until they are accepted, and survive a switch change but not a draft change.
@@ -52,6 +53,12 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   const [texts, setTexts] = useState<Texts>(new Map())
   const [reading, setReading] = useState<string[]>([])
   const [notices, setNotices] = useState<PaperNotice[]>([])
+  // False after unmount, so that a reading which ends later writes nothing. Set true again when StrictMode re-runs the effect.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   if (scope.draftId !== draftId || scope.enabled !== enabled) {
     setScope({ draftId, enabled })
     setReading([])
@@ -61,9 +68,10 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     }
   }
 
-  const live = (mine: Session): boolean => session.current === mine
+  const live = (mine: Session): boolean => mounted.current && session.current === mine
   const note = (one: PaperNotice): void => setNotices((prev) => [...prev, one])
-  const keepTexts = (key: string, found: UnitTexts): void => setTexts((prev) => new Map(prev).set(key, found))
+  const keepTexts = (key: string, fingerprint: string, found: UnitTexts): void =>
+    setTexts((prev) => new Map(prev).set(key, { fingerprint, found }))
   const dropTexts = (key: string): void => setTexts((prev) => {
     if (!prev.has(key)) return prev
     const next = new Map(prev)
@@ -72,6 +80,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   })
   // Every change is applied to the newest body. The same function is applied to `known`, so the next read sees it.
   const write = (change: (list: PaperEntry[]) => PaperEntry[]): void => {
+    if (!mounted.current) return
     known.current.list = change(known.current.list)
     onEntries(change)
   }
@@ -106,7 +115,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
         if (found.reason === 'same_file') note({ kind: 'same_file', name: file.name, existing: nameOf(known.current.list, found.key) })
         continue
       }
-      keepTexts(outcome.paper.id, outcome.texts)
+      keepTexts(outcome.paper.id, outcome.paper.fingerprint, outcome.texts)
       write((list) => {
         const next = addPaper(list, outcome.paper)
         return next.ok ? next.entries : list
@@ -130,7 +139,8 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       if (found.reason === 'same_file') note({ kind: 'same_file', name: file.name, existing: nameOf(known.current.list, found.key) })
       return
     }
-    keepTexts(key, outcome.texts)
+    mine.pending.delete(key)
+    keepTexts(key, outcome.paper.fingerprint, outcome.texts)
     write((list) => {
       const next = replacePaper(list, key, outcome.paper)
       return next.ok ? next.entries : list
@@ -145,11 +155,14 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     const outcome = await readOne(file, mine)
     if (outcome === null) return
     setReading(removeOne(file.name))
+    // The paper may have been replaced or removed while the file was read. Its late result is dropped.
+    const current = paperOf(known.current.list, key)
+    if (current === null || current.fingerprint !== stored.fingerprint) return
     if (!outcome.ok) {
       note(refusal(file.name, outcome))
       return
     }
-    const verdict = sameFile(stored, outcome.paper)
+    const verdict = sameFile(current, outcome.paper)
     if (verdict === 'other_file') {
       note({ kind: 'other_file', name: file.name })
       return
@@ -159,7 +172,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       note({ kind: 'read_differently', name: file.name, key })
       return
     }
-    keepTexts(key, outcome.texts)
+    keepTexts(key, outcome.paper.fingerprint, outcome.texts)
   }
 
   const acceptNewReading = (key: string): void => {
@@ -172,7 +185,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       if (found.reason === 'same_file') note({ kind: 'same_file', name: fresh.paper.name, existing: nameOf(known.current.list, found.key) })
       return
     }
-    keepTexts(key, fresh.texts)
+    keepTexts(key, fresh.paper.fingerprint, fresh.texts)
     write((list) => {
       const next = applyNewReading(list, key, fresh.paper)
       return next.ok ? next.entries : list
@@ -195,6 +208,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
 
   const remove = (key: string): void => {
     if (!session.current.enabled) return
+    session.current.pending.delete(key)
     write((list) => removeEntry(list, key))
     dropTexts(key)
   }
@@ -206,7 +220,9 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
 
   const clearNotices = (): void => setNotices([])
 
-  const loaded = useMemo(() => new Set(entries.filter((one) => texts.has(one.key)).map((one) => one.key)), [entries, texts])
+  const loaded = useMemo(() => new Set(entries
+    .filter((one) => one.kind === 'paper' && texts.get(one.key)?.fingerprint === one.paper.fingerprint)
+    .map((one) => one.key)), [entries, texts])
   const view: ReferencePapersView = {
     entries, loaded, reading, notices,
     add, remove, move, replace, chooseAgain, acceptNewReading, change, clearNotices,
