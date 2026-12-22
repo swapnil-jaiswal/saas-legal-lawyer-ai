@@ -36,21 +36,52 @@ const withRole = (party: Party, roles: ConfirmedRoles): Party => {
   return out
 }
 
+const LOOSE_JOINER = '[\\u200b-\\u200d\\u2060\\ufeff\\u00ad]*'
+const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+'
+const escapeForRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+// The words of a name as the guard compares them, so a spelling split by a comma or a line end is found in the text.
+const guardWords = (name: string): string[] =>
+  name.normalize('NFC').replace(/[\u200c-\u200d\u2060\u00ad]/gu, '')
+    .replace(/['\u2018\u2019\u02bc`\u00b4]/gu, "'")
+    .replace(/[\s\u00a0._/\-\u200b\ufeff]+/gu, ' ').trim().split(' ').filter((word) => word !== '')
+
+/** The spellings of one name that stand in a text with any non-letter run or joiner between its words and that the
+ *  masker left in place. */
+const missedSpellings = (text: string, masked: string, name: string): string[] => {
+  const words = guardWords(name)
+  if (words.length === 0) return []
+  const body = words.map((word) => Array.from(word).map(escapeForRegExp).join(LOOSE_JOINER)).join(LOOSE_SEPARATOR)
+  const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${body}(?![\\p{L}\\p{M}])`, 'giu')
+  return [...text.matchAll(pattern)].filter((match) => masked.includes(match[0]))
+    .map((match) => match[0].replace(/\s+/gu, ' ').trim())
+}
+
 /** The party as a hidden word when a text names it, else null. The guard is asked too: it reads more than mask() does,
- *  and a name it can read must come along. */
+ *  and a name it can read must come along, with the spelling it read as an alias so the new paper masks it. */
 const hiddenIfNamed = (party: Party, texts: readonly string[]): Party | null => {
   const map = buildMaskMapFromParties([party])
-  if (!texts.some((text) => mask(text, map) !== text || findUnmasked(text, map).length > 0)) return null
+  let named = false
+  const missed: string[] = []
+  for (const text of texts) {
+    const found = findUnmasked(text, map)
+    const masked = mask(text, map)
+    if (found.length > 0 || masked !== text) named = true
+    for (const original of found) missed.push(...missedSpellings(text, masked, original))
+  }
+  if (!named) return null
   // A hidden word is masked whole. The names the register mask reads out of a party's field (a relative, the name
-  // before "through", an address) are therefore listed as aliases, or they would become readable.
+  // before "through", an address) and the spellings the guard read that mask() missed are therefore listed as
+  // aliases, or they would become readable.
   const aliases = [...party.aliases]
   const held = new Set([party.name, ...aliases].map(compareForm))
-  for (const { original } of map.entries) {
-    const key = compareForm(original)
-    if (held.has(key)) continue
+  const keep = (raw: string): void => {
+    const key = compareForm(raw)
+    if (key === '' || held.has(key)) return
     held.add(key)
-    aliases.push(original)
+    aliases.push(raw)
   }
+  for (const { original } of map.entries) keep(original)
+  for (const spelling of missed) keep(spelling)
   return { id: party.id, role: 'other_person', order: party.order, name: party.name, aliases,
     description: HIDDEN_WORD_DESCRIPTION, hidden: true }
 }
