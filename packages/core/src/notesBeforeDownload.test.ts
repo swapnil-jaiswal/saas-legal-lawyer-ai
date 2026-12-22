@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import type { Basis, ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import { notesBeforeDownload, readLeftNotes, setLeftNote, LEFT_NOTES_KEY } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
+import { PAPER_CHOICES_KEY } from './paperChoices'
 
 const AT = '2099-01-01T00:00:00Z'
 
@@ -179,6 +180,16 @@ describe('notesBeforeDownload: a reference with no date and no number', () => {
     })
     const list = notes(paper)
     expect(list.some((one) => one.kind === 'reference_undefined' && one.detail === 'order')).toBe(true)
+  })
+
+  it('stays silent when the order is dated only by the calendar date the list of dates prints', () => {
+    const paper = {
+      ...matter({ sections: completeSections({
+        facts: section('facts', [para('f-1', 'The impugned order is without reason.')]),
+      }), chronology: [row('c-1', '2030-01-02', '', 'The order was passed.')] }),
+      [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_words' },
+    } as MatterBodyV1
+    expect(notes(paper).filter((one) => one.kind === 'reference_undefined')).toEqual([])
   })
 
   it('stays silent when the date stands in the same paragraph', () => {
