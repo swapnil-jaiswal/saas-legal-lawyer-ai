@@ -1,5 +1,7 @@
-// The words of the case register. Keys start with "case_register.". The Hindi is a placeholder until a practising
-// advocate has checked it. Owner after the contracts commit: piece W3; other pieces ask for a key and never add one.
+// The words of the case register. Keys start with "case_register.". The English is plain text for a first-time advocate.
+// The Hindi is best effort and is waiting for a practising advocate's check before it is shown to users; change any
+// Hindi value the advocate corrects, but keep every key and every {placeholder}.
+// Owner after the contracts commit: piece W3; other pieces ask for a key and never add one.
 import type { UiCatalogue } from '../signaturesNext'
 
 export const caseRegisterWords: UiCatalogue = {
@@ -9,7 +11,7 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.take_out_undo': { en: 'Put back into this case', hi: 'इस मुकदमे में वापस रखें' },
   'case_register.join_confirm': {
     en: "Join '{paper}' to the case '{case}' with {count} papers",
-    hi: "'{paper}' को {count} मसौदों वाले मुकदमे '{case}' में जोड़ें",
+    hi: "'{paper}' को मुकदमे '{case}' में जोड़ें, जिसमें {count} मसौदे हैं",
   },
   'case_register.start_case': { en: 'Start a new case', hi: 'नया मुकदमा शुरू करें' },
   'case_register.case_name': { en: 'Name of the case', hi: 'मुकदमे का नाम' },
@@ -144,7 +146,10 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.error.no_standing': { en: 'Choose a standing.', hi: 'स्थिति चुनें।' },
   'case_register.error.no_source': { en: 'Say where this comes from.', hi: 'बताएँ कि यह कहाँ से है।' },
   'case_register.error.no_by_whom': { en: 'Say by whom and where.', hi: 'बताएँ कि किसने और कहाँ।' },
-  'case_register.restored': { en: '{count} case registers restored', hi: '{count} मुकदमों के रजिस्टर वापस लाए गए' },
+  'case_register.restored': {
+    en: 'Restored {count} case registers from the backup',
+    hi: 'बैकअप से {count} मुकदमों के रजिस्टर वापस लाए गए',
+  },
   // translator: check
   'case_register.order_finality.final': { en: 'Final', hi: 'अंतिम' },
   // translator: check
