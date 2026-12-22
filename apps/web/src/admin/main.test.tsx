@@ -399,6 +399,31 @@ describe('AdminRoot', () => {
     expect(blockedNow).toHaveFocus();
   });
 
+  // Decision (review LOW): a drawer that vanished because its advocate left the rows must not reopen by itself
+  // when a later reload brings the same advocate back.
+  it('keeps the drawer closed when the vanished advocate comes back into the rows', async () => {
+    const row: AdvocateRow = {
+      email: 'advocate@example.com',
+      bound: true,
+      counts: {
+        drafts: { used: 1, limit: 10, bonus: 0 },
+        summaryReview: { used: 0, limit: 15, bonus: 0 },
+        ikMicroUsd: { used: 0, limit: 2_000_000, bonus: 0 },
+        dictationSeconds: { used: 0, limit: 600, bonus: 0 },
+      },
+      refusedBy: { drafting: null, ik: null, dictation: null },
+    };
+    const { page } = setup();
+    const user = userEvent.setup();
+    const view = render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: row.email }));
+    expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();
+    view.rerender(<AdminAdvocates client={page.client} rows={[]} reload={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.rerender(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('shows the not available message when /nonce answers 404 while signed out', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(404, {}));
     const { page } = setup({ fetchImpl });
