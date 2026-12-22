@@ -369,9 +369,15 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true, stopped }
       }
-      // What the earlier parts gave was read and counted: it stays in the result that is marked not complete, also when
-      // the part cut at the output limit can no longer be read.
-      if (!sent.ok && !(sent.cut === true && outputs.length > 0)) return sent
+      // A failure that is not a cut answer ends the run as before, but the parts that already finished stay in the
+      // store under the same docId: Try again then sends only the parts still missing and the join, never a finished
+      // part again (which was already paid for and would be charged a second time).
+      if (!sent.ok && !(sent.cut === true && outputs.length > 0)) {
+        if (outputs.length > 0) {
+          store.pending.set(docId, { task, outputs: [...outputs], partsDone: outputs.length, of: parts.length, signature })
+        }
+        return sent
+      }
       if (sent.ok) {
         outputs.push(sent.output)
         if (saved !== null) store.pending.set(docId, { ...saved, outputs: [...outputs], partsDone: outputs.length })
@@ -419,7 +425,12 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
         return { ok: true, output: { points }, truncated: true }
       }
-      if (joined.ok) store.pending.delete(docId)
+      if (joined.ok) {
+        store.pending.delete(docId)
+      } else {
+        // Every part finished and was paid for: keep them, so Try again sends only the join with the same docId.
+        store.pending.set(docId, { task, outputs: [...outputs], partsDone: parts.length, of: parts.length, signature })
+      }
       return joined
     }
     store.pending.delete(docId)

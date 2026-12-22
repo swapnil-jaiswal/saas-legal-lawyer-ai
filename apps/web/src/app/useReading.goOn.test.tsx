@@ -148,3 +148,88 @@ describe('Go on in another language', () => {
     expect(parts.every((b) => b.language === 'hi')).toBe(true)
   })
 })
+
+// Decision: finished parts of a failed reading are kept for Try again on the same document only. A new document or a
+// sign-out clears them, so no part of one document ever rides into another.
+describe('kept parts never carry over to another document or past sign-out', () => {
+  const pageB = (n: number): string => {
+    let text = `Page ${n} of B. ${SENTENCE}`
+    while (text.length < PAGE_CHARS) text += SENTENCE
+    return text.slice(0, PAGE_CHARS)
+  }
+  const docB: ReadDocument = {
+    name: 'b.pdf', source: 'pdf',
+    pages: Array.from({ length: 7 }, (_, i) => ({ ref: { kind: 'page' as const, n: i + 1 },
+      status: 'read' as const, text: pageB(i + 1) })),
+  }
+
+  const makeRelay = () => {
+    const sent: ReadingRequest[] = []
+    const state = { failLast: true, marker: 'A' }
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/v1/me')) return json(me)
+      if (url.endsWith('/v1/reading')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as ReadingRequest
+        sent.push(body)
+        if (state.failLast && body.task === 'reading_summary' && body.part.index === 6) {
+          return json({ error: { code: 'upstream_error', message: 'The reading service did not answer.' } }, 502)
+        }
+        const answer = okAnswer(body)
+        const partText = body.task === 'reading_join' ? `Joined ${state.marker}.` : `Point ${state.marker} ${body.part.index + 1}.`
+        return json({ ...answer,
+          output: { points: [{ heading: 'facts', text: partText, page: 1, quote: 'the tenant denied the claim' }] } })
+      }
+      return json({}, 404)
+    }) as typeof fetch
+    return { fetchImpl, sent, state }
+  }
+
+  it('a new document clears the kept parts and sends all of its own parts', async () => {
+    const relay = makeRelay()
+    const h = setup(relay.fetchImpl, uuidGen())
+    const docA = docOf(7, true, 'a.pdf')
+    act(() => h.result.current.reading.onRun({ doc: docA, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    expect(relay.sent.filter((b) => b.task === 'reading_summary')).toHaveLength(7)
+    const docIdA = relay.sent[0]?.docId
+
+    relay.state.failLast = false
+    relay.state.marker = 'B'
+    act(() => h.result.current.reading.onRun({ doc: docB, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    const after = relay.sent.slice(7)
+    expect(after.every((b) => b.docId !== docIdA)).toBe(true)
+    expect(after.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
+      .toEqual([0, 1, 2, 3, 4, 5, 6])
+    const joins = after.filter((b) => b.task === 'reading_join')
+    expect(joins).toHaveLength(1)
+    const forwarded = JSON.stringify(joins[0]?.partResults ?? null)
+    expect(joins[0]?.partResults).toHaveLength(7)
+    expect(forwarded).not.toContain('Point A')
+    expect(forwarded).toContain('Point B')
+  })
+
+  it('sign-out (unmount) clears the kept parts: a new session sends every part again', async () => {
+    const relay = makeRelay()
+    const doc = docOf(7, true, 'a.pdf')
+    const first = setup(relay.fetchImpl, uuidGen())
+    act(() => first.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(first.result.current.reading.busy).toBe(false))
+    expect(relay.sent.filter((b) => b.task === 'reading_summary')).toHaveLength(7)
+    const docId = relay.sent[0]?.docId
+    first.unmount()
+
+    relay.state.failLast = false
+    relay.state.marker = 'C'
+    // A fresh hook with the same document and the same docId, as if the same advocate signed in again.
+    const second = setup(relay.fetchImpl, uuidGen())
+    act(() => second.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(second.result.current.readings).toHaveLength(1))
+    const after = relay.sent.slice(7)
+    expect(after.filter((b) => b.task === 'reading_summary').map((b) => b.part.index))
+      .toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(after.filter((b) => b.task === 'reading_join')).toHaveLength(1)
+    expect(after.every((b) => b.docId === docId)).toBe(true)
+  })
+})
