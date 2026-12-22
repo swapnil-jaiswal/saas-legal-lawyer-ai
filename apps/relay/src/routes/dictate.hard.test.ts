@@ -1246,4 +1246,65 @@ describe('a repeated piece id over the real ledger and route (Sol 8)', () => {
       state: 'settled', textLength: 'made-up words'.length,
     })
   })
+
+  it('a failed speech call settles null and a repeat answers 409 dictation_piece_failed with the seconds unchanged', async () => {
+    const s = setup({
+      limits: limitsOf(10, 100),
+      speechImpl: async () => { throw new Error('provider failed') },
+    })
+    const body = bodyOf({ audio: AUDIO_2S, durationMs: 2_000, pieceId: 'piece-fail-h' })
+    const first = await send(s, body)
+    expect(first.status).toBe(502)
+    expect(first.json.error?.code).toBe('upstream_error')
+    expect(s.speechSpy).toHaveBeenCalledTimes(1)
+    expect(s.settles).toHaveLength(1)
+    expect(s.settles[0]).toMatchObject({
+      account: ACCOUNT_A, day: s.day, pieceId: 'piece-fail-h', textLength: null,
+    })
+    expect(await s.left()).toBe(8)
+    expect(JSON.parse(s.data.get(`dictation:${s.day}:piece:${ACCOUNT_A}:piece-fail-h`) ?? 'null')).toEqual({
+      state: 'settled', textLength: null,
+    })
+    const repeat = await send(s, body)
+    expect(repeat.status).toBe(409)
+    expect(repeat.json).toEqual({
+      error: {
+        code: 'dictation_piece_failed',
+        message: 'The speech service failed on this piece and no text was made. Try again to send it as a new piece.',
+        retryable: true,
+      },
+      secondsLeftToday: 8,
+    })
+    expect(s.speechSpy).toHaveBeenCalledTimes(1)
+    expect(await s.left()).toBe(8)
+  })
+
+  it('a failed speech call whose settle throws leaves the piece dispatched, so a repeat answers dictation_piece_charged', async () => {
+    const s = setup({
+      limits: limitsOf(10, 100),
+      speechImpl: async () => { throw new Error('provider failed') },
+    })
+    s.deps.dictationLedger = {
+      ...s.counted.ledger,
+      settleDictation: async () => { throw new Error('settle down') },
+    } as unknown as DictationRouteDeps['dictationLedger']
+    const body = bodyOf({ audio: AUDIO_2S, durationMs: 2_000, pieceId: 'piece-settle-throws-h' })
+    const first = await send(s, body)
+    expect(first.status).toBe(502)
+    expect(first.json.error?.code).toBe('upstream_error')
+    expect(s.speechSpy).toHaveBeenCalledTimes(1)
+    expect(await s.left()).toBe(8)
+    const repeat = await send(s, body)
+    expect(repeat.status).toBe(409)
+    expect(repeat.json).toEqual({
+      error: {
+        code: 'dictation_piece_charged',
+        message: 'This piece was already charged. Its text was not kept, so dictate it again as a new piece.',
+        retryable: false,
+      },
+      secondsLeftToday: 8,
+    })
+    expect(s.speechSpy).toHaveBeenCalledTimes(1)
+    expect(await s.left()).toBe(8)
+  })
 })

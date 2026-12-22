@@ -24,6 +24,7 @@ const MESSAGES = {
   serviceBusy: 'The speech service is busy. Try again in a little while.',
   tooLong: 'This piece is longer than the dictation time left today.',
   pieceCharged: 'This piece was already charged. Its text was not kept, so dictate it again as a new piece.',
+  pieceFailed: 'The speech service failed on this piece and no text was made. Try again to send it as a new piece.',
   piecePending: 'This piece is still being processed. Try again in a little while.',
   upstreamUnavailable: 'A service the relay needs could not be reached.',
   upstreamError: 'The dictation service could not answer this request.',
@@ -254,6 +255,13 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     if (claim.refused === 'piece_charged') {
       return deps.respond(409, {
         error: { code: 'dictation_piece_charged', message: MESSAGES.pieceCharged, retryable: false },
+        secondsLeftToday: claim.secondsLeft,
+      })
+    }
+    if (claim.refused === 'piece_failed') {
+      // The speech call failed and the ledger settled the piece with no text: Retry may send it as a new piece.
+      return deps.respond(ERROR_STATUS.dictation_piece_failed, {
+        error: { code: 'dictation_piece_failed', message: MESSAGES.pieceFailed, retryable: true },
         secondsLeftToday: claim.secondsLeft,
       })
     }

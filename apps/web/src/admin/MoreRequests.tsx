@@ -160,7 +160,7 @@ export const MoreRequests: FC<MoreRequestsProps> = ({
         {ask.action === 'renew' ? renewQuestion(email) : declineQuestion(email)}
       </p>
       <div className="admin-confirm__actions">
-        <button type="button" className="admin-btn" onClick={close} disabled={busy}>
+        <button type="button" className="admin-btn" data-role="cancel" onClick={close} disabled={busy}>
           Cancel
         </button>
         <button

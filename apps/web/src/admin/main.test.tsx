@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminAppProps, AdminClient } from '../contractAdmin';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
@@ -332,6 +333,95 @@ describe('AdminRoot', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Find by email or note')).toHaveFocus();
+  });
+
+  // Decision (review LOW): Remove Access reloads the rows, the removed advocate leaves the list and the drawer
+  // unmounts without close() being called; focus must land on the filter as it does on the explicit close path.
+  it('removing access unmounts the drawer and sends focus to the filter without close being called', async () => {
+    const row: AdvocateRow = {
+      email: 'advocate@example.com',
+      bound: true,
+      counts: {
+        drafts: { used: 1, limit: 10, bonus: 0 },
+        summaryReview: { used: 0, limit: 15, bonus: 0 },
+        ikMicroUsd: { used: 0, limit: 2_000_000, bonus: 0 },
+        dictationSeconds: { used: 0, limit: 600, bonus: 0 },
+      },
+      refusedBy: { drafting: null, ik: null, dictation: null },
+    };
+    const allowRemove = vi.fn(async () => ({
+      ok: true as const,
+      value: { result: 'applied' as const, before: true, after: false },
+    }));
+    const client = { allowRemove } as unknown as AdminClient;
+    const Harness = () => {
+      const [rows, setRows] = useState<AdvocateRow[]>([row]);
+      const reload = () => {
+        setRows([]);
+      };
+      return <AdminAdvocates client={client} rows={rows} reload={reload} />;
+    };
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: row.email }));
+    expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Type the email to remove'), row.email);
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(allowRemove).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: row.email })).toBeNull();
+    expect(screen.getByLabelText('Find by email or note')).toHaveFocus();
+  });
+
+  // Decision (review LOW): the vanish path must not steal focus from the admin: when focus has moved to another
+  // control (not inside the vanished drawer or on the body), it stays there.
+  it('keeps focus where the admin moved it when the drawer vanishes', async () => {
+    const row: AdvocateRow = {
+      email: 'advocate@example.com',
+      bound: true,
+      counts: {
+        drafts: { used: 1, limit: 10, bonus: 0 },
+        summaryReview: { used: 0, limit: 15, bonus: 0 },
+        ikMicroUsd: { used: 0, limit: 2_000_000, bonus: 0 },
+        dictationSeconds: { used: 0, limit: 600, bonus: 0 },
+      },
+      refusedBy: { drafting: null, ik: null, dictation: null },
+    };
+    const { page } = setup();
+    const user = userEvent.setup();
+    const view = render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: row.email }));
+    const blockedNow = screen.getByRole('button', { name: 'Blocked now' });
+    blockedNow.focus();
+    expect(blockedNow).toHaveFocus();
+    view.rerender(<AdminAdvocates client={page.client} rows={[]} reload={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(blockedNow).toHaveFocus();
+  });
+
+  // Decision (review LOW): a drawer that vanished because its advocate left the rows must not reopen by itself
+  // when a later reload brings the same advocate back.
+  it('keeps the drawer closed when the vanished advocate comes back into the rows', async () => {
+    const row: AdvocateRow = {
+      email: 'advocate@example.com',
+      bound: true,
+      counts: {
+        drafts: { used: 1, limit: 10, bonus: 0 },
+        summaryReview: { used: 0, limit: 15, bonus: 0 },
+        ikMicroUsd: { used: 0, limit: 2_000_000, bonus: 0 },
+        dictationSeconds: { used: 0, limit: 600, bonus: 0 },
+      },
+      refusedBy: { drafting: null, ik: null, dictation: null },
+    };
+    const { page } = setup();
+    const user = userEvent.setup();
+    const view = render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: row.email }));
+    expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();
+    view.rerender(<AdminAdvocates client={page.client} rows={[]} reload={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.rerender(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows the not available message when /nonce answers 404 while signed out', async () => {

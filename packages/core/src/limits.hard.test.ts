@@ -9,6 +9,7 @@ import {
   parsePeriodView, parsePlanChange, parsePlanPart, parsePlanPartAnswer, parseReadingStopped, parseRenewRequest,
   parseResetCounterRequest, parseSetPlanRequest,
 } from './limits'
+import type { Parsed } from './limits'
 
 type Raw = Record<string, unknown>
 
@@ -25,9 +26,13 @@ const VIEW: Raw = {
   settledMicroUsd: 1_000_000, calls: 4, drafts: 2, usedDays: 1, endedMs: null, endedBy: null,
 }
 const ROW: Raw = { email: EMAIL, askedMs: AT, limit: 'day_dollars', note: 'More this week, please.' }
-const parseViewOrNull = (v: unknown) => (v === null ? null : parsePeriodView(v) ?? undefined)
-const parsePlanPartAnswerForAct = (v: unknown) => parsePlanPartAnswer(v) ?? undefined
-const parseStateOrUndefined = (v: unknown) => (v === null || v === 'open' || v === 'done' ? v : undefined)
+const parsed = <T>(value: T | null): Parsed<T> =>
+  (value === null || value === undefined ? { ok: false } : { ok: true, value: value as Exclude<T, undefined> })
+const parseViewOrNull = (v: unknown): Parsed<ReturnType<typeof parsePeriodView>> =>
+  (v === null ? { ok: true, value: null } : parsed(parsePeriodView(v)))
+const parsePlanPartAnswerForAct = (v: unknown) => parsed(parsePlanPartAnswer(v))
+const parseState = (v: unknown): Parsed<'open' | 'done' | null> =>
+  (v === null || v === 'open' || v === 'done' ? { ok: true, value: v } : { ok: false })
 
 const BAD_NUMS: unknown[] = [
   Number.NaN, Infinity, -Infinity, -1, -0.5, 0.1, 1.5, 2 ** 53, -(2 ** 53), Number.MAX_VALUE,
@@ -510,9 +515,9 @@ describe('allowance and act response parsers', () => {
       .toEqual({ result: 'applied', before: null, after: VIEW })
     expect(parseActResponse({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } }, parsePlanPartAnswerForAct))
       .toEqual({ result: 'repeat', before: {}, after: { draftsPerDay: 0 } })
-    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done' }, parseStateOrUndefined))
+    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done' }, parseState))
       .toEqual({ result: 'applied', before: 'open', after: 'done' })
-    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done', extra: Number.NaN }, parseStateOrUndefined))
+    expect(parseActResponse({ result: 'applied', before: 'open', after: 'done', extra: Number.NaN }, parseState))
       .toEqual({ result: 'applied', before: 'open', after: 'done' })
     const base: Raw = { result: 'applied', before: null, after: VIEW }
     refuse('parseActResponse', (v) => parseActResponse(v, parseViewOrNull), [
@@ -537,11 +542,14 @@ describe('allowance and act response parsers', () => {
       { result: 'applied', before: {}, after: { drafts: Number.NaN } },
       { result: 'applied', before: [], after: {} },
     ])
-    refuse('parseActResponse(isRequestState)', (v) => parseActResponse(v, parseStateOrUndefined), [
+    refuse('parseActResponse(isRequestState)', (v) => parseActResponse(v, parseState), [
       { result: 'applied', before: 'open', after: 'gone' },
       { result: 'applied', before: 1, after: 'done' },
       { result: 'applied', before: null, after: undefined },
     ])
+    // Decision (this piece): an inner { ok: true } with no value is refused, never accepted as undefined.
+    const noValue = (() => ({ ok: true })) as unknown as (v: unknown) => Parsed<number>
+    expect(parseActResponse({ result: 'applied', before: 1, after: 2 }, noValue)).toBeNull()
   })
 })
 

@@ -178,6 +178,50 @@ function readRecord(raw: unknown, key: string): StoredPeriodRecord {
     papers[paper] = { calls: tally.calls, microUsd: tally.microUsd, drafts: tally.drafts }
   }
 
+  // Upgrade a record written by 1.16.0: when its open map was full (PERIOD_OPEN_MAX) a new draft was counted in
+  // `drafts` and `draftIds` at claim but never added to the paper tallies, so drafts > sum(papers[].drafts). Every
+  // other code path adds a draft to both in the same step (reserveIn's overflow branch, periodOnSettle), and every
+  // path that counts a draft also pushes its id, so a readable record written by any version has
+  // drafts === draftIds.length. The record carries no version marker or overflow-paper marker (1.16.0 wrote no
+  // paper tally for the overflow), so the conservative rule is: repair only when the shortfall can come from that
+  // path at all, i.e. it is positive and drafts === draftIds.length with every id distinct (periodOnSettle and
+  // reserveIn's overflow branch only push an id not already in draftIds, so a repeated id is a damaged record, not
+  // an overflow record). Missing drafts go to 'other' only, never to a real paper; if the paper-key limit leaves
+  // no room for 'other' (all PAPER_KEYS_MAX keys held without it) the record is left unrepaired rather than charged
+  // to a real paper. Money is never touched.
+  // settledMicroUsd is EQUAL to the sum of papers[].microUsd in every record this file writes: periodOnSettle
+  // adds the actual to settledMicroUsd and to one paper tally in the same step (failed settles included), and no
+  // other path changes either (reserveIn adds drafts only, never money; admin renewal copies the record as stored).
+  // So equality is the 1.16.0 invariant too, and a record where settled money is below the paper tallies (or above
+  // them) cannot have come from a settle and is left alone.
+  // A record whose paper draft totals exceed drafts, whose shortfall cannot be explained by the overflow path
+  // (drafts !== draftIds.length or a repeated id), or whose settled money is not equal to the paper tallies is NOT
+  // damaged here: main read such records unchanged, so this repair never adds a new unreadable case and leaves them
+  // exactly as stored.
+  //
+  // day.drafts is NOT repaired and no day count is invented: it is a single IST day's bucket (it rolls at midnight
+  // and holds none of the drafts of earlier days), not a period total, so it can legitimately be below `drafts`,
+  // and the record does not say on which day an old overflow draft was claimed. It stays exactly as stored.
+  let paperDrafts = 0
+  let paperMoney = 0
+  let sumsSafe = true
+  for (const tally of Object.values(papers)) {
+    paperDrafts += tally.drafts
+    paperMoney += tally.microUsd
+    if (!Number.isSafeInteger(paperDrafts) || !Number.isSafeInteger(paperMoney)) sumsSafe = false
+  }
+  const missingDrafts = raw.drafts - paperDrafts
+  // The repair is applied on every read and written back only with the next write; the result is the same either way.
+  if (sumsSafe && missingDrafts > 0 && raw.drafts === draftIds.length
+    && new Set(draftIds).size === draftIds.length && raw.settledMicroUsd === paperMoney) {
+    const other = papers.other
+    if (other !== undefined) {
+      papers.other = { calls: other.calls, microUsd: other.microUsd, drafts: other.drafts + missingDrafts }
+    } else if (Object.keys(papers).length < PAPER_KEYS_MAX) {
+      papers.other = { calls: 0, microUsd: 0, drafts: missingDrafts }
+    }
+  }
+
   const lastUsedDay = raw.lastUsedDay
   if (lastUsedDay !== null && (typeof lastUsedDay !== 'string' || !ISO_DATE.test(lastUsedDay))) throw unreadable(key)
   const endedMs = raw.endedMs
