@@ -436,7 +436,8 @@ describe("a backup of A restored in B's account", () => {
     const tab = mountSession({ session: sessionOf(subA), browser, answer: (call) => meFor({ [subA]: 7, [subB]: 2 })(call) ?? errorOf(404, 'not_found'), openStore });
     await screen.findByText('Invented A kept draft', { selector: 'button' });
     await importFile(file);
-    expect(await screen.findByText(/not every draft/i)).toBeInTheDocument();
+    // The page banner and the Backup panel's own alert both say it, so the sentence is found twice.
+    expect(await screen.findAllByText(/not every draft/i)).toHaveLength(2);
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await screen.findByRole('heading', { name: 'Sign in to Arzi' });
