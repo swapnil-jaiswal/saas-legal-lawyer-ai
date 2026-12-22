@@ -7,6 +7,7 @@
 // refuses.
 import type { MaskMap } from '../masking'
 import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
+import { isPageLine } from '../pageLines'
 import { READING_MAX_PARTS } from './contract'
 import type { MaskedPage, MaskDocumentFn, PickPartForQuestionFn, PlanPartsFn } from './contract'
 
@@ -134,15 +135,11 @@ const seamSplits = (map: MaskMap): SeamSplit[] => {
 
 // The lines a court paper prints at the top and the bottom of every page: a page number, a running title. They stand
 // between the two halves of a name when a page ends inside it, and they are no part of the name.
-const PAGE_NUMBER_LINE = /^[\s\u00a0]*[-\u2013(]?[\s\u00a0]*(?:page|pg\.?|p\.?)?[\s\u00a0]*(?:no\.?)?[\s\u00a0]*\d{1,4}(?:[\s\u00a0]*(?:of|\/)[\s\u00a0]*\d{1,4})?[\s\u00a0]*[-\u2013)\]]?[\s\u00a0]*$/iu
-const RUNNING_TITLE_MAX = 80
 const isFurniture = (line: string): boolean => {
   const trimmed = line.trim()
   // A blank line draws nothing, a page number names no party, a short line in capitals is a running title.
   if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true
-  if (PAGE_NUMBER_LINE.test(trimmed)) return true
-  return trimmed.length <= RUNNING_TITLE_MAX && trimmed === trimmed.toUpperCase()
-    && trimmed.split(/\s+/u).length <= 8 && /\p{Lu}/u.test(trimmed)
+  return isPageLine(trimmed)
 }
 // A page has furniture at its top and at its bottom, never in the middle: four lines each side is generous.
 const FURNITURE_LINES = 4
