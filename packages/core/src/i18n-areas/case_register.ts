@@ -192,4 +192,8 @@ export const caseRegisterWords: UiCatalogue = {
     en: 'This case was deleted. Its papers are still in your drafts and you can add them to another case.',
     hi: 'यह मुकदमा मिटाया गया है। इसके मसौदे अब भी आपके मसौदों में हैं और आप इन्हें किसी दूसरे मुकदमे में जोड़ सकते हैं।',
   },
+  // translator: check
+  'case_register.take_into_paper': { en: 'Put these into this paper', hi: 'इन्हें इस मसौदे में डालें' },
+  // translator: check
+  'case_register.back_to_paper': { en: 'Back to this paper', hi: 'इस मसौदे पर वापस' },
 }
