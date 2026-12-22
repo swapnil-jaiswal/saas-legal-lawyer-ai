@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { toIndiaTime } from '@arzi/core/indiaTime';
 import { useT } from '../i18n/language';
 import './PeriodCard.css';
-import { useT } from '../i18n/language';
 
 export type PeriodEnded = 'dollars' | 'drafts' | 'days';
 

@@ -40,6 +40,8 @@ export const NoteField: FC<NoteFieldOwnProps> = ({ note, onSave }) => {
   const prevNoteRef = useRef(note);
   /** The changed note that arrived while typing was unsaved, shown beside the kept text; null when none. */
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  // Counts edits to the field, so a save settling never wipes text typed while that save ran.
+  const editSeq = useRef(0);
 
   // A changed note never overwrites unsaved typing: keep the text and say where the note went; with no unsaved
   // typing take the new note over. A note equal to the one last stored is the admin's own save arriving: never
@@ -76,12 +78,16 @@ export const NoteField: FC<NoteFieldOwnProps> = ({ note, onSave }) => {
     setBusy(true);
     setFailure(null);
     setDone(null);
+    const seqAtSend = editSeq.current;
     try {
       const result = retry ? await onSave(checked, true) : await onSave(checked);
       if (result.ok) {
         storedRef.current = checked;
-        setText(checked);
-        setElsewhere(null);
+        // Take the saved text into the field only when nothing was typed since the save was sent.
+        if (editSeq.current === seqAtSend) {
+          setText(checked);
+          setElsewhere(null);
+        }
         setDone(checked === '' ? 'Note removed.' : 'Note saved.');
       } else {
         // The typed text stays in the field; Retry sends the same checked text again while its id is kept.
@@ -107,6 +113,7 @@ export const NoteField: FC<NoteFieldOwnProps> = ({ note, onSave }) => {
           aria-describedby={`${inputId}-count ${inputId}-hint`}
           onChange={(event) => {
             const next = event.target.value;
+            editSeq.current += 1;
             setText(next);
             if (next === storedRef.current) setElsewhere(null);
             setRefused(false);

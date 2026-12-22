@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NoteField } from './NoteField';
 
@@ -167,5 +167,19 @@ describe('NoteField', () => {
     rerender(<NoteField note="New note" onSave={vi.fn()} />);
     expect(screen.getByLabelText('Note')).toHaveValue('New note');
     expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+  });
+
+  // Bug 56: text typed while a save runs is never wiped when that save settles.
+  it('keeps text typed while the save is still running when the answer arrives', async () => {
+    let resolve!: (value: { ok: true }) => void;
+    const onSave = vi.fn(() => new Promise<{ ok: true }>((r) => { resolve = r; }));
+    render(<NoteField note="" onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'First note' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Typed while saving' } });
+    await act(async () => {
+      resolve({ ok: true });
+    });
+    expect(screen.getByLabelText('Note')).toHaveValue('Typed while saving');
   });
 });

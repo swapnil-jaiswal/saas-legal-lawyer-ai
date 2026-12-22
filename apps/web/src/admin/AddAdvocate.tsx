@@ -34,6 +34,8 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
   const pendingRef = useRef<{ email: string; id: string } | null>(null);
   const [failure, setFailure] = useState<ActFailure | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  // Counts edits to the email field, so clearing it after a save never wipes text typed while that save ran.
+  const editSeq = useRef(0);
 
   // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
   useEffect(() => {
@@ -73,6 +75,7 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
     const id = local !== null && local.email === clean ? local.id : newId();
     pendingRef.current = { email: clean, id };
     pending.keep(storeKey, id);
+    const seqAtSend = editSeq.current;
     const res: AdminCall<AdminAllowResponse> = await client.allowAdd({ email: clean, idempotencyId: id });
     busyRef.current = false;
     setBusy(false);
@@ -80,7 +83,8 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
       pendingRef.current = null;
       pending.settle(storeKey);
       setResult(res.value.result === 'repeat' ? `Already allowed: ${clean}.` : `Added ${clean}.`);
-      setEmail('');
+      // Clear the field only when nothing was typed since the add was sent: text typed while the save ran stays.
+      if (editSeq.current === seqAtSend) setEmail('');
       onAdded();
     } else {
       const next = actFailure(res);
@@ -124,6 +128,7 @@ export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = new
             autoComplete="off"
             value={email}
             onChange={(event) => {
+              editSeq.current += 1;
               setEmail(event.target.value);
               setFailure(null);
               setResult(null);

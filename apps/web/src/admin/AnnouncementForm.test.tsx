@@ -1,6 +1,6 @@
 // Admin page LATER item (12), piece AL-5. Contract tests (AL-0), red until AL-5 (and AL-2's announcement.ts).
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AnnouncementForm } from './AnnouncementForm';
 
 const ID = '0f0e0d0c-0b0a-4908-8706-050403020100';
@@ -96,5 +96,36 @@ describe('AnnouncementForm', () => {
       }));
     }
     expect(onAnnounce).toHaveBeenCalledTimes(2);
+  });
+
+  // Bug 56: text and a date typed while a save runs, or when the stored value changes, are never wiped.
+  it('keeps text and a date typed while the save is still running when the answer arrives', async () => {
+    let resolve!: (value: {
+      ok: true; value: { result: 'applied'; before: string; after: string };
+    }) => void;
+    const onAnnounce = vi.fn(() => new Promise<{
+      ok: true; value: { result: 'applied'; before: string; after: string };
+    }>((r) => { resolve = r; }));
+    render(<AnnouncementForm current="" onAnnounce={onAnnounce} newId={() => ID} now={NOW_FN} />);
+    fireEvent.change(screen.getByLabelText('Announcement'), { target: { value: 'First text.' } });
+    fireEvent.change(screen.getByLabelText('Show until'), { target: { value: '2030-01-16' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    fireEvent.change(screen.getByLabelText('Announcement'), { target: { value: 'Typed while saving.' } });
+    fireEvent.change(screen.getByLabelText('Show until'), { target: { value: '2030-01-20' } });
+    await act(async () => {
+      resolve({ ok: true, value: { result: 'applied', before: '', after: 'First text.' } });
+    });
+    expect(screen.getByLabelText('Announcement')).toHaveValue('Typed while saving.');
+    expect(screen.getByLabelText('Show until')).toHaveValue('2030-01-20');
+  });
+
+  it('keeps unsaved typing when the stored announcement changes', () => {
+    const { rerender } = render(
+      <AnnouncementForm current="Old text." onAnnounce={vi.fn()} newId={() => ID} now={NOW_FN} />,
+    );
+    fireEvent.change(screen.getByLabelText('Announcement'), { target: { value: 'Typed but unsaved.' } });
+    rerender(<AnnouncementForm current="New stored text." onAnnounce={vi.fn()} newId={() => ID} now={NOW_FN} />);
+    expect(screen.getByLabelText('Announcement')).toHaveValue('Typed but unsaved.');
+    expect(screen.getByText('Current: New stored text.')).toBeInTheDocument();
   });
 });

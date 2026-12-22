@@ -329,12 +329,17 @@ describe('admin caps paths: body checks', () => {
     }
   })
 
-  it('an advocate not on the allow list: 400 bad_request and nothing written', async () => {
+  it('an advocate not on the allow list: 400 bad_request and nothing written, except a close-request of their request', async () => {
     for (const c of CASES) {
       if (!c.hasEmail) continue
       const body = { ...c.good, email: STRANGER }
       const { env, deps, data } = world()
       const res = await handleRequest(post(c.path, body), env, deps)
+      if (c.path === 'close-request') {
+        expect(res.status, c.path).toBe(200)
+        expect(await res.json()).toMatchObject({ result: 'applied' })
+        continue
+      }
       expect(res.status, c.path).toBe(400)
       expect(await errorCodeOf(res), c.path).toBe('bad_request')
       expect(data.size, c.path).toBe(0)

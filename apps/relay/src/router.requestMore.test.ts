@@ -286,7 +286,7 @@ describe('GET /v1/me allowance block', () => {
     expect(body.allowance).toEqual({
       period: {
         n: 1, startMs: NOW, endsMs: NOW + 10 * DAY_MS, enforced: true, plan: PLAN,
-        spentMicroUsd: 8_000_000, settledMicroUsd: 8_000_000, calls: 3, drafts: 4, usedDays: 2,
+        spentMicroUsd: 8_000_000, settledMicroUsd: 8_000_000, calls: 3, drafts: 4, openDrafts: 0, usedDays: 2,
         endedMs: null, endedBy: null,
       },
       leftMicroUsd: 1_100_000,

@@ -241,4 +241,21 @@ describe('AddAdvocate', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(RETRY_GONE_TEXT));
     expect(allowAdd).toHaveBeenCalledTimes(1);
   });
+
+  // Bug 56: text typed while a save runs is never wiped when that save settles.
+  it('keeps an email typed while the add is still running when the answer arrives', async () => {
+    const { client, allowAdd } = makeClient();
+    const d = deferred<AdminCall<AdminAllowResponse>>();
+    allowAdd.mockReturnValue(d.promise);
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ('first' + '@' + 'example.com') } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ('second' + '@' + 'example.com') } });
+    act(() => {
+      d.resolve(applied);
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent(('Added first' + '@' + 'example.com.'));
+    expect(screen.getByLabelText('Email')).toHaveValue(('second' + '@' + 'example.com'));
+  });
 });

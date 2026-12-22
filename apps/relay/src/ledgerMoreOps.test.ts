@@ -156,7 +156,7 @@ describe('allowance read op', () => {
     expect(out.result).toEqual({
       period: {
         n: 1, startMs: NOW, endsMs: NOW + 10 * DAY_MS, enforced: true, plan: PLAN,
-        spentMicroUsd: 8_000_000, settledMicroUsd: 8_000_000, calls: 3, drafts: 4, usedDays: 2,
+        spentMicroUsd: 8_000_000, settledMicroUsd: 8_000_000, calls: 3, drafts: 4, openDrafts: 0, usedDays: 2,
         endedMs: null, endedBy: null,
       },
       leftMicroUsd: 1_100_000,
@@ -176,12 +176,12 @@ describe('allowance read op', () => {
     const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: limitsOf(), nowMs: NOW })
     const view = (out.result as unknown as { period: Record<string, unknown> }).period
     expect(Object.keys(view).sort()).toEqual([
-      'calls', 'drafts', 'endedBy', 'endedMs', 'endsMs', 'enforced', 'n', 'plan', 'settledMicroUsd',
+      'calls', 'drafts', 'endedBy', 'endedMs', 'endsMs', 'enforced', 'n', 'openDrafts', 'plan', 'settledMicroUsd',
       'spentMicroUsd', 'startMs', 'usedDays',
     ])
     expect(view).toEqual({
       n: 1, startMs: NOW, endsMs: NOW + 10 * DAY_MS, enforced: true, plan: PLAN,
-      spentMicroUsd: 8_000_000, settledMicroUsd: 8_000_000, calls: 3, drafts: 4, usedDays: 2,
+      spentMicroUsd: 8_000_000, settledMicroUsd: 8_000_000, calls: 3, drafts: 4, openDrafts: 0, usedDays: 2,
       endedMs: null, endedBy: null,
     })
     expect(view).not.toHaveProperty('own')

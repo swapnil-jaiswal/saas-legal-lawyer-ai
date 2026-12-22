@@ -736,8 +736,10 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           <AuditStrip rows={overview.audit} onShowAll={() => { void openAudit(); }} />
         ) : null}
         <AlertBanner meters={overview === null || view !== 'overview' ? QUIET_METERS : overview.meters} />
-        {overview !== null && view === 'overview' ? (
-          <>
+        {overview !== null ? (
+          // The overview stays mounted while Audit is open so text typed in its forms is never lost on the way
+          // back; hidden takes it out of the layout and the accessibility tree.
+          <div hidden={view !== 'overview'}>
             {laterClient?.moreRequests !== undefined && hasMoreRequests ? (
               <section className="admin-section" aria-label="Requests for more">
                 <MoreRequests
@@ -901,7 +903,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                 </section>
               </>
             ) : null}
-          </>
+          </div>
         ) : null}
 
         {view === 'audit' ? (

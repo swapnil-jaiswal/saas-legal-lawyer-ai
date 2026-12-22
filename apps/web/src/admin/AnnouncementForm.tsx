@@ -55,10 +55,27 @@ export const AnnouncementForm: FC<AnnouncementFormProps> = ({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const pendingRef = useRef<{ key: string; id: string } | null>(null);
+  // Latest field values and last shown stored values, so a settling save or a changed stored value never wipes
+  // text or a date typed while a save ran or while the page refreshed.
+  const textRef = useRef(text);
+  textRef.current = text;
+  const untilRef = useRef(untilDate);
+  untilRef.current = untilDate;
+  const shownTextRef = useRef(current);
+  const shownUntilRef = useRef(currentUntil);
 
   useEffect(() => {
-    setText(current);
-    setUntilDate(dayInputValue(currentUntil));
+    const newDay = dayInputValue(currentUntil);
+    if (textRef.current === shownTextRef.current) {
+      textRef.current = current;
+      setText(current);
+    }
+    if (untilRef.current === dayInputValue(shownUntilRef.current)) {
+      untilRef.current = newDay;
+      setUntilDate(newDay);
+    }
+    shownTextRef.current = current;
+    shownUntilRef.current = currentUntil;
     setShownText(current);
     setShownUntil(currentUntil);
   }, [current, currentUntil]);
@@ -114,6 +131,8 @@ export const AnnouncementForm: FC<AnnouncementFormProps> = ({
       }
       pendingRef.current = { key, id };
     }
+    const textAtSend = textRef.current;
+    const untilAtSend = untilRef.current;
     const answer = await onAnnounce(until === undefined
       ? { text: checked, idempotencyId: id }
       : { text: checked, until, idempotencyId: id });
@@ -121,8 +140,18 @@ export const AnnouncementForm: FC<AnnouncementFormProps> = ({
     setBusy(false);
     if (answer.ok) {
       pendingRef.current = null;
-      setText(checked);
-      setUntilDate(dayInputValue(until));
+      // Take the saved text or date into a field only when nothing was typed in it since the save was sent.
+      if (textRef.current === textAtSend) {
+        textRef.current = checked;
+        setText(checked);
+      }
+      if (untilRef.current === untilAtSend) {
+        const newDay = dayInputValue(until);
+        untilRef.current = newDay;
+        setUntilDate(newDay);
+      }
+      shownTextRef.current = checked;
+      shownUntilRef.current = until;
       setShownText(checked);
       setShownUntil(until);
       setMessage(checked === '' ? 'Announcement cleared.' : 'Announcement set.');
@@ -157,6 +186,7 @@ export const AnnouncementForm: FC<AnnouncementFormProps> = ({
           autoComplete="off"
           value={text}
           onChange={(event) => {
+            textRef.current = event.target.value;
             setText(event.target.value);
             setFailure(null);
             setMessage(null);
@@ -171,6 +201,7 @@ export const AnnouncementForm: FC<AnnouncementFormProps> = ({
           autoComplete="off"
           value={untilDate}
           onChange={(event) => {
+            untilRef.current = event.target.value;
             setUntilDate(event.target.value);
             setFailure(null);
             setMessage(null);

@@ -356,4 +356,19 @@ describe('main.tsx: later client wiring', () => {
     expect(seen).toBeDefined();
     expect(seen).toBe(page.laterClient);
   });
+
+  // Bug 56: unsaved text typed before opening Audit is kept when Back returns to the overview.
+  it('keeps unsaved announcement text across opening Audit and coming back', async () => {
+    const c = makeClient();
+    const l = makeLater({ errors: vi.fn(errorsAnnounced), announce: vi.fn(appliedAnnounce) });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    const input = await screen.findByRole('textbox', { name: 'Announcement' });
+    await waitFor(() => expect(input).toHaveValue(ANNOUNCED_TEXT));
+    fireEvent.change(input, { target: { value: 'Not saved yet.' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Audit' }));
+    expect(await screen.findByRole('heading', { name: 'Audit' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    const reopened = await screen.findByRole('textbox', { name: 'Announcement' });
+    expect(reopened).toHaveValue('Not saved yet.');
+  });
 });
