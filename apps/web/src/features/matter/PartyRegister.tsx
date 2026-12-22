@@ -185,6 +185,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   const remove = (id: string) => {
     emit(ordered.filter((party) => party.id !== id));
     if (editingId === id) setEditingId(null);
+    if (addingId === id) setAddingId(null);
   };
 
   const openEdit = (id: string) => {
@@ -194,6 +195,18 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   };
 
   const closeEdit = () => {
+    // Cancel on a new party leaves no row: closing the sheet of the party Add just made while its name is still
+    // blank drops that row, so no nameless row is stored. A party already in the register that was named before (even
+    // if its name was cleared) stays, and can be edited or removed from the register.
+    const edited = editingId === null ? null : ordered.find((party) => party.id === editingId) ?? null;
+    if (editingId !== null && editingId === addingId && (edited === null || edited.name.trim() === '')) {
+      if (edited !== null) emit(ordered.filter((party) => party.id !== editingId));
+      returnFocusId.current = null;
+      focusAdd.current = true;
+      setAddingId(null);
+      setEditingId(null);
+      return;
+    }
     returnFocusId.current = editingId;
     setAddingId(null);
     setEditingId(null);
