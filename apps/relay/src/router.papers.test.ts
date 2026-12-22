@@ -1,5 +1,4 @@
-// S-3 RELAY ROUTES: the admin path's body and the field of /v1/me. Every it.fails case waits for its piece, which takes each `.fails` away
-// (docs/REFERENCE_PAPERS.md, part S).
+// S-3 RELAY ROUTES: the admin path's body and the field of /v1/me (docs/REFERENCE_PAPERS.md, part S).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
@@ -40,7 +39,7 @@ const change = async (body: Record<string, unknown>, act: AdminLaterLedger['act'
 }
 
 describe('POST /v1/admin/set-reference-papers', () => {
-  it.fails('is a known path with an exact body', () => {
+  it('is a known path with an exact body', () => {
     expect(adminOperation(`/v1/admin/${PATH}`)).toBe(PATH)
     expect(parseLaterBody(PATH, { email: 'ADVOCATE@example.com', on: true, idempotencyId: ID }))
       .toEqual({ path: PATH, email: EMAIL, on: true, idempotencyId: ID })
@@ -50,7 +49,7 @@ describe('POST /v1/admin/set-reference-papers', () => {
     }
   })
 
-  it.fails('hands the account to the ledger and gives its answer back', async () => {
+  it('hands the account to the ledger and gives its answer back', async () => {
     const value = { result: 'applied' as const, before: { on: false }, after: { on: true } }
     const act = vi.fn<AdminLaterLedger['act']>(async () => ({ ok: true, value, kvStep: null }))
     expect(await change({ email: EMAIL, on: true, idempotencyId: ID }, act)).toEqual({ status: 200, body: value })
@@ -80,7 +79,7 @@ const me = async (use: Env, answer: () => Promise<Me>) => {
 }
 
 describe('/v1/me', () => {
-  it.fails('says true while the switch is on', async () => {
+  it('says true while the switch is on', async () => {
     expect((await me(adminOn, async () => ({ ...base, referencePapers: true }))).referencePapers).toBe(true)
   })
 

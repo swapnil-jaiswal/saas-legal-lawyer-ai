@@ -84,7 +84,7 @@ const ADMIN_PATHS: readonly AdminPath[] = [
 export type AdminLaterRoutePath = AdminLaterPath | AdminCapsPath
 export const LATER_PATHS: readonly AdminLaterRoutePath[] = [
   'refusals', 'errors', 'set-override', 'announce', 'set-limit', 'pause-all', 'set-note',
-  'spend',
+  'spend', 'set-reference-papers',
   ...ADMIN_CAPS_PATHS,
 ]
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
