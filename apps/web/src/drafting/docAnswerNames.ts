@@ -416,7 +416,7 @@ const LOWER_PROSE: ReadonlySet<string> = new Set(`
   read reads run runs work works function functions operate operates remain remains remained continue continues
   continued pending heard sitting dated bears bear mention mentions mentioned state states file filed lie live lives
   residing lives carry carries carried pay pays paid charge charges charged deposit deposits deposited
-  name names named naming
+  name names named naming agree agrees agreed disagree consider considers
 `.trim().split(/\s+/u));
 // A word token of a text with its position, used to read a forum or role phrase and the name it governs.
 interface TextToken { text: string; word: string; start: number; end: number }
