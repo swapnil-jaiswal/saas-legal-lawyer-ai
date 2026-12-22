@@ -891,6 +891,32 @@ export const PAGES: readonly PageSpec[] = [
       'The rule is off now: counts from now on are only a trial.',
     ],
   },
+  {
+    file: '35-reference-papers.md',
+    subject: 'reference papers and the pages not read',
+    mustSay: ['switched on', '150 pages', 'not read', 'will be sent', 'earlier choices', 'switched off', 'drafting waits'],
+    mustQuote: [
+      'Add papers',
+      'Reading {name}',
+      'Replace {name} with a better file',
+      'Remove {name}',
+      'Choose {name} again',
+      'Use the new reading',
+      'The file has no pages.',
+      'This document has more pages than the limit. Nothing was sent.',
+      'No part of this file has text the app can read. A scan of a paper page cannot be read here.',
+      '{place}: type its text',
+      'Save the typed text',
+      '{place}: not needed',
+      '{place}: leave out',
+      'Take this back? The text you typed for {place} is deleted.',
+      '{sent} of {total} pages will be sent.',
+      'Not read: {list}.',
+      'Drafting waits for your reference papers',
+      'Show the papers',
+      'Papers already stored stay as they are.',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -900,7 +926,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(33);
+    expect(PAGES).toHaveLength(34);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
