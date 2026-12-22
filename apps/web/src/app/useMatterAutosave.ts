@@ -218,9 +218,10 @@ export interface Autosave {
 export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const { store, deviceId, draftId, initial, now, newId, onSaved, retryMs = RETRY_MS } = o;
 
-  // False once the hook has unmounted, so setState is not called on a hook that has no screen. Set again on mount
-  // for strict mode.
-  const mountedRef = useRef(false);
+  // False once the hook has unmounted, so setState is not called on a hook that has no screen. It starts true: an
+  // edit that arrives between the first render and the mount effect (a press right as a draft finishes opening) is
+  // the advocate's and must not be dropped; the effect below still marks a strict mode cleanup and unmount.
+  const mountedRef = useRef(true);
 
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));

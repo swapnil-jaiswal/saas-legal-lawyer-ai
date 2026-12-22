@@ -1,7 +1,7 @@
 // A draft that holds a nameless party row opens again and the row can be removed; a new party's sheet closed without
 // a name leaves no stored row; and an empty row beside a named party adds nothing to the outgoing request.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
@@ -62,10 +62,11 @@ describe('a draft whose stored body holds a nameless party row', () => {
     await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
     expect(rows()).toHaveLength(2);
     fireEvent.click(register().querySelector('#party-register-add') as HTMLElement);
-    const sheet = screen.getByRole('dialog');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(rows()).toHaveLength(2);
+    const sheet = await screen.findByRole('dialog');
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(rows()).toHaveLength(2));
   });
 });
 

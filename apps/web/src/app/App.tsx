@@ -675,6 +675,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
   // nothing typed into it and no request it has running is lost when a view comes in front of it.
   const [draftInFront, setDraftInFront] = useState(false);
+  // The sequence number of the draft switch whose save is still on its way, or 0. While it waits the old draft is
+  // still the open one and the leave question can still catch speech started in it, so its dictation provider stays
+  // in front; once the switch leaves or is refused this no longer names the current switch.
+  const [switchSaveSeq, setSwitchSaveSeq] = useState(0);
   // Counts the presses that bring the draft to the front: each one starts at the top of it, with the focus on its name.
   const [frontSignal, setFrontSignal] = useState(0);
   // The question that deletes the open draft. It is a question, not a step: nothing is deleted until it is answered.
@@ -1583,6 +1587,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const pendingGlanceRef = useRef<boolean | undefined>(undefined);
   // Counts the asks to show a draft: an awaited flush answers the latest ask only.
   const switchSeq = useRef(0);
+  const switchSaving = switchSaveSeq !== 0 && switchSaveSeq === switchSeq.current;
   // The account and the open draft a queued history question belongs to (finding 5, review 2): a queued question is
   // dropped when either changes before it runs, so it never asks for another account or draft.
   const askSessionRef = useRef(sessionSub);
@@ -1845,8 +1850,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           if (by === 'place') navHandleRef.current?.returnToShown();
           return;
         }
+        setSwitchSaveSeq(seq);
         void flushOpenDraft().then((stored) => {
           if (seq !== switchSeq.current) return;
+          setSwitchSaveSeq(0);
           if (!stored) {
             // The current draft and place stay; the browser goes back to the entry of the place still shown. A press
             // in a list says on screen why nothing opened.
@@ -2621,8 +2628,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           navHandleRef.current?.syncAddress();
           return;
         }
+        setSwitchSaveSeq(seq);
         void flushOpenDraft().then((stored) => {
           if (seq !== switchSeq.current) return;
+          setSwitchSaveSeq(0);
           if (!stored) {
             endHold(true);
             navHandleRef.current?.syncAddress();
@@ -2721,8 +2730,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           navHandleRef.current?.syncAddress();
           return;
         }
+        setSwitchSaveSeq(seq);
         void flushOpenDraft().then((stored) => {
           if (seq !== switchSeq.current) return;
+          setSwitchSaveSeq(0);
           if (!stored) {
             navHandleRef.current?.syncAddress();
             return;
@@ -2989,7 +3000,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         {...(dictation === undefined ? {} : { dictation })}
-        inFront={draftShown}
+        inFront={draftShown || switchSaving}
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
