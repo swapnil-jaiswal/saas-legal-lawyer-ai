@@ -175,6 +175,8 @@ export interface Autosave {
   notice: string | null;
   /** The id of a conflict copy this session made, else null. */
   conflictCopyId: string | null;
+  /** True from a conflict copy until a later change of this draft is stored. The copy line stays either way. */
+  copyUnsaved: boolean;
   /** True when the stored body cannot be read here: nothing may be edited and nothing may be written over it. */
   unreadable: boolean;
   edit(next: MatterBodyV1): void;
@@ -227,6 +229,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
   const [conflictCopyId, setConflictCopyIdState] = useState<string | null>(null);
+  const [copyUnsaved, setCopyUnsavedState] = useState(false);
   const [unreadable, setUnreadableState] = useState(!opened.ok);
   const [movedToCopy, setMovedToCopyState] = useState(false);
   // State updates from an async write can land after an unmount; each setter is guarded by mountedRef.
@@ -236,6 +239,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const setNotice = useCallback((v: string | null): void => { if (mountedRef.current) setNoticeState(v); }, []);
   const setConflictCopyId = useCallback((v: string | null): void => {
     if (mountedRef.current) setConflictCopyIdState(v);
+  }, []);
+  const setCopyUnsaved = useCallback((v: boolean): void => {
+    if (mountedRef.current) setCopyUnsavedState(v);
   }, []);
   const setUnreadable = useCallback((v: boolean): void => { if (mountedRef.current) setUnreadableState(v); }, []);
   const setMovedToCopy = useCallback((v: boolean): void => { if (mountedRef.current) setMovedToCopyState(v); }, []);
@@ -419,6 +425,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     const sayNotSaved = (copy: DraftRecord | null): void => {
       if (copy !== null) {
         setConflictCopyId(copy.meta.id);
+        setCopyUnsaved(true);
         linesRef.current.set(lineRef.current, copy.meta.id);
         setNotice(AUTOSAVE_FAILED);
         return;
@@ -481,6 +488,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           writingRef.current = null;
           setNotice(null);
           lostReportedRef.current = false;
+          setCopyUnsaved(false);
           publishAutosaveSaved({ store, draftId: next.meta.id });
           onSaved?.(next);
           // Typed while the write waited: that text is newer than what was stored. It stays on screen and the
@@ -555,6 +563,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (plan.action === 'adopt') {
           takeOther(fresh);
           setNotice(null);
+          // The screen now holds the stored words, so nothing written here is left unsaved.
+          setCopyUnsaved(false);
           pendingRef.current = false;
           continue;
         }
@@ -576,6 +586,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           if (again !== null && !again.meta.deleted && readMatter(again.body).ok) current = again;
         }, (copy) => {
           setConflictCopyId(copy.meta.id);
+          setCopyUnsaved(true);
           // From here the screen shows words another editor wrote: what was asked for the old ones belongs to the copy.
           linesRef.current.set(lineRef.current, copy.meta.id);
           lineRef.current = `${lineRef.current}+`;
@@ -603,7 +614,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         void reloadRef.current();
       }
     }
-  }, [store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
+  }, [store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();
@@ -744,10 +755,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       setNotice(AUTOSAVE_UNREADABLE);
       return;
     }
-    // Taken up, so the line that said a change was on its way goes away with it.
+    // Taken up, so the line that said a change was on its way goes away with it, and so does the badge of words
+    // this editor no longer holds unsaved.
     takeOther(record);
     setNotice(null);
-  }, [store, deviceId, now, newId, takeOther, setNotice, setUnreadable]);
+    setCopyUnsaved(false);
+  }, [store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;
 
@@ -818,6 +831,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     return 'gone';
   }, [store, deviceId, now, editWith]);
 
-  return { matter, saving, pending, notice, conflictCopyId, unreadable, edit, editWith, flush, dropPending, reload,
-    dismissNotice, currentLine, editLine, recordId, movedToCopy };
+  return { matter, saving, pending, notice, conflictCopyId, copyUnsaved, unreadable, edit, editWith, flush, dropPending,
+    reload, dismissNotice, currentLine, editLine, recordId, movedToCopy };
 };

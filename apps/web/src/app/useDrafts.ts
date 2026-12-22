@@ -204,6 +204,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
     metasRef.current = rows;
     setDrafts(rows);
+    // A read that works clears its own failure line, and no other notice.
+    setNotice((shown) => (shown === LIST_UNREADABLE ? null : shown));
   }, []);
 
   // One store, device id and sync session per account. Closing this effect retires
