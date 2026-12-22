@@ -91,6 +91,16 @@ const renewPlain = async (): Promise<void> => {
     .getByRole('button', { name: 'Renew' }));
 };
 
+const renewWithPlan = async (drafts: string, keep: boolean): Promise<void> => {
+  const card = await cardOf();
+  await userEvent.click(within(card).getByRole('button', { name: 'Renew with changes' }));
+  const box = within(card).getByLabelText('Drafts');
+  await userEvent.clear(box);
+  await userEvent.type(box, drafts);
+  if (keep) await userEvent.click(within(card).getByRole('checkbox', { name: 'Keep these values for this advocate' }));
+  await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
+};
+
 const MOVE_TEXT = 'An earlier renewal had no answer, and the allowance shown is now number 2.';
 const CONFIRM_NAME = 'Renew the allowance shown (number 2)';
 
@@ -229,5 +239,66 @@ describe('one press of Renew never renews twice', () => {
     await renewPlain();
     expect(await screen.findByText(RENEWAL_CHECK_TEXT)).toBeInTheDocument();
     expect(renewPeriod).toHaveBeenCalledTimes(0);
+  });
+
+  it('a kept renewal answered applied when the figures moved on is that press\'s renewal and offers no second one', async () => {
+    const pending = createPendingStore();
+    openRenewals(pending).set(A, {
+      key: renewKey(A, null, false), id: 'kept-applied', seenN: 1, inFlight: false,
+    });
+    const { later, spend, renewPeriod } = makeLater({
+      n: () => 2,
+      renewPeriod: () => ok({ result: 'applied', before: periodOf(1), after: periodOf(2) }),
+    });
+    render(drawerOf(later, pending));
+    await renewPlain();
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ idempotencyId: 'kept-applied', seenN: 1 });
+    expect(renewPeriod.mock.calls[0]?.[0]).not.toHaveProperty('plan');
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
+    // Decision: the kept-id ask applied the renewal, so it is this press's completed renewal; no prompt for another.
+    expect(screen.queryByText(MOVE_TEXT)).toBeNull();
+    expect(screen.queryByRole('button', { name: CONFIRM_NAME })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(renewPeriod).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost plan+save renewal refused with 409: the confirm carries the same plan and save', async () => {
+    const pending = createPendingStore();
+    const planChange = { microUsd: PLAN.microUsd, drafts: 55, days: PLAN.days };
+    openRenewals(pending).set(A, {
+      key: renewKey(A, planChange, true), id: 'lost-plan', seenN: 1, inFlight: false,
+    });
+    let calls = 0;
+    const { later, renewPeriod } = makeLater({
+      n: () => 2,
+      renewPeriod: (req) => {
+        calls += 1;
+        if (calls === 1) {
+          expect(req).toMatchObject({ idempotencyId: 'lost-plan', seenN: 1, plan: planChange, save: true });
+          return Promise.resolve({
+            ok: false as const, kind: 'refused' as const, status: 409, code: 'bad_request' as const,
+          });
+        }
+        return ok({ result: 'applied', before: periodOf(2), after: periodOf(3) });
+      },
+    });
+    render(drawerOf(later, pending));
+    await renewWithPlan('55', true);
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
+    const confirm = await screen.findByRole('button', { name: CONFIRM_NAME });
+    await userEvent.click(confirm);
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    const second = renewPeriod.mock.calls[1]?.[0] as {
+      idempotencyId: string; seenN: number; plan?: unknown; save?: boolean;
+    };
+    expect(second.seenN).toBe(2);
+    expect(second.idempotencyId).toMatch(UUID);
+    expect(second.idempotencyId).not.toBe('lost-plan');
+    expect(second.plan).toEqual(planChange);
+    expect(second.save).toBe(true);
+    expect(renewPeriod).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByText(MOVE_TEXT)).toBeNull());
   });
 });

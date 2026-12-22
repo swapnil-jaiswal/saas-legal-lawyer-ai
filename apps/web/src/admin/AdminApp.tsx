@@ -31,7 +31,7 @@ import {
 import type { MoreRequestsResponse } from '@arzi/core/limits';
 import {
   AdminPendingContext, createPendingStore, holdOpenRenewals, openRenewals, pauseKey, PENDING_CHANGE_TEXT,
-  RENEWAL_CHECK_TEXT, renewKey, RETRY_GONE_TEXT, type PendingStore,
+  RENEWAL_CHECK_TEXT, RENEWAL_WENT_THROUGH_TEXT, renewKey, RETRY_GONE_TEXT, type PendingStore,
 } from './adminPending';
 
 /** Quiet meters for the banner before the overview arrives (always mounted, so the status region is in the page). */
@@ -420,6 +420,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       settled();
       await loadMore();
       void load();
+      // A repeat proves the earlier renewal was applied; the list says so too and never shows it as a new renewal
+      // this press made (the same decision as bug 58 in the drawer).
+      if (isRenew && answer.value.result === 'repeat') setMoreError(RENEWAL_WENT_THROUGH_TEXT);
       // The last request just went: focus moves to the status line where the section stood (never the page top).
       if ((moreRowsRef.current?.length ?? 0) === 0 && moreUnreadableRef.current.length === 0) {
         setMoreCleared(true);

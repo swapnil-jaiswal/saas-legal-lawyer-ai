@@ -498,6 +498,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // True after a lost renewal was asked about under its kept id and the figures had moved on: the admin is offered
   // a separate confirm button for a renewal of the allowance shown, and nothing else sends a new id.
   const [renewMoved, setRenewMoved] = useState(false);
+  // The plan and save carried by the lost renewal that asked about itself when the figures had moved on, so the
+  // confirm button sends the same plan and save (the relay accepts both on renew-period).
+  const [movedCarry, setMovedCarry] = useState<{ plan: CardPlan | null; keep: boolean } | null>(null);
   const renewBusyRef = useRef(false);
   const [historyRows, setHistoryRows] = useState<PeriodHistoryRow[] | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -524,6 +527,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setRenewBusy(false);
     setRenewError(null);
     setRenewMoved(false);
+    setMovedCarry(null);
     setHistoryRows(null);
     setHistoryBusy(false);
     setHistoryError(null);
@@ -626,6 +630,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       setRenewBusy(true);
       setRenewError(null);
       setRenewMoved(false);
+      setMovedCarry(null);
       void (async () => {
         const answer = await laterClient.renewPeriod!({
           email: target, idempotencyId: kept.id, seenN: kept.seenN,
@@ -642,8 +647,16 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           if (open.get(target)?.id === kept.id) open.delete(target);
           const repeated = answer.value.result === 'repeat';
           if (current) {
-            if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
-            setRenewMoved(true);
+            if (repeated) {
+              setRenewError(RENEWAL_WENT_THROUGH_TEXT);
+              setRenewMoved(true);
+              setMovedCarry({ plan, keep });
+            } else {
+              // The kept-id ask itself applied the renewal: this press did it, and no further renewal is offered
+              // from this prompt.
+              setRenewMoved(false);
+              setMovedCarry(null);
+            }
             void loadSpend(target);
             void loadHistory(target);
           }
@@ -672,6 +685,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         if (open.get(target)?.id === kept.id) open.delete(target);
         if (current) {
           setRenewMoved(true);
+          setMovedCarry({ plan, keep });
           void loadSpend(target);
           const conflict = answer.kind === 'refused' && answer.status === 409;
           if (!conflict) setRenewError(capsFailureText(answer));
@@ -703,6 +717,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setRenewBusy(true);
     setRenewError(null);
     setRenewMoved(false);
+    setMovedCarry(null);
     void (async () => {
       const answer = await laterClient.renewPeriod!({
         email: target, idempotencyId: id, seenN,
@@ -768,7 +783,8 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       setRenewError(PENDING_CHANGE_TEXT);
       return;
     }
-    const key = renewKey(target, null, false);
+    const carry = movedCarry;
+    const key = renewKey(target, carry?.plan ?? null, carry?.keep ?? false);
     let id: string;
     try {
       id = newId();
@@ -788,6 +804,10 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     void (async () => {
       const answer = await laterClient.renewPeriod!({
         email: target, idempotencyId: id, seenN: shownNow,
+        ...(carry?.plan == null ? {} : {
+          plan: { microUsd: carry.plan.microUsd, drafts: carry.plan.drafts, days: carry.plan.days },
+        }),
+        ...(carry?.keep ? { save: true as const } : {}),
       });
       const current = target === shownEmail.current;
       if (current) {
@@ -799,6 +819,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         const repeated = answer.value.result === 'repeat';
         if (current) {
           setRenewMoved(false);
+          setMovedCarry(null);
           if (repeated) setRenewError(RENEWAL_WENT_THROUGH_TEXT);
           void loadSpend(target);
           void loadHistory(target);
@@ -811,6 +832,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         if (current) {
           renewGoneAfterRef.current = true;
           setRenewMoved(false);
+          setMovedCarry(null);
           setRenewError(GONE_ACT_TEXT);
         }
         return;
@@ -822,13 +844,14 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       const conflict = answer.kind === 'refused' && answer.status === 409;
       if (current) {
         setRenewMoved(false);
+        setMovedCarry(null);
         setRenewError(conflict
           ? 'This allowance has changed since the page was read. Refresh and look again.'
           : capsFailureText(answer));
         if (conflict) void loadSpend(target);
       }
     })();
-  }, [email, laterClient, loadHistory, loadSpend, newId, onChanged, pending, spend]);
+  }, [email, laterClient, loadHistory, loadSpend, movedCarry, newId, onChanged, pending, spend]);
 
   // Returns true when the limits change was taken and the parent is busy with it; false when nothing was sent (a
   // kept id blocks it, or no safe id could be made) and the form must free itself at once. One way for all children.
