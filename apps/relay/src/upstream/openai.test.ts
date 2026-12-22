@@ -123,17 +123,27 @@ describe('callOpenAI reply', () => {
     expect(o).toMatchObject({ kind: 'bad_response', billing: 'usage' }); clean(o)
   })
 
-  it('incomplete at max_output_tokens with unreadable JSON is billed bad_response', async () => {
+  // Decision S6: a length stop sets the same cutoff mark Anthropic sets (anthropic.ts failureCutoff), so the reading
+  // route keeps the earlier parts and marks the reading incomplete instead of failing the whole job.
+  it('incomplete at max_output_tokens with unreadable JSON is billed bad_response and marked cut off', async () => {
     const { deps } = setup(json(200, reply({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
       output: [message([outText('{"a":"x')])] })))
     const o = failed(await callOpenAI(call(), deps))
-    expect(o).toMatchObject({ kind: 'bad_response', status: 200, billing: 'usage', usage: { inputTokens: 1_200, outputTokens: 3_400 } })
+    expect(o).toMatchObject({ kind: 'bad_response', status: 200, billing: 'usage', cutoff: true,
+      usage: { inputTokens: 1_200, outputTokens: 3_400 } })
   })
 
-  it('incomplete at max_output_tokens with only thinking is billed bad_response', async () => {
+  it('incomplete at max_output_tokens with only thinking is billed bad_response and marked cut off', async () => {
     const { deps } = setup(json(200, reply({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
       output: [reasoning] })))
-    expect(failed(await callOpenAI(call(), deps))).toMatchObject({ kind: 'bad_response', billing: 'usage' })
+    expect(failed(await callOpenAI(call(), deps))).toMatchObject({ kind: 'bad_response', billing: 'usage', cutoff: true })
+  })
+
+  it('a completed answer with unreadable JSON is not marked cut off', async () => {
+    const { deps } = setup(json(200, reply({ output: [message([outText('{"a":"x')])] })))
+    const o = failed(await callOpenAI(call(), deps))
+    expect(o).toMatchObject({ kind: 'bad_response', billing: 'usage' })
+    expect(o).not.toHaveProperty('cutoff')
   })
 
   it('incomplete at max_output_tokens with complete JSON is a truncated success', async () => {
@@ -265,5 +275,65 @@ describe('callOpenAI errors: a failed call keeps its reservation (no unbilled st
       const { deps } = setup(handler)
       await expect(callOpenAI(call(), deps)).resolves.toMatchObject({ ok: false })
     }
+  })
+})
+
+// Decision S6: through the reading route's existing fakes (the MODELS_JSON path with real callOpenAI), a length-stop
+// answer whose JSON broke is answered as cut off with no output, exactly as the Anthropic cutoff outcome is, so the
+// browser keeps the parts already read and marks the reading incomplete.
+describe('reading route with an OpenAI length stop whose JSON broke', () => {
+  it('answers 200 with null output and truncated true, never 502', async () => {
+    const { handleReading } = await import('../routes/reading')
+    const { parseModelsConfig } = await import('../modelsConfig')
+    const DOC = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
+    const limits = { draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 150,
+      followUpsPerDocument: 15, followUpWarnRemaining: 3, modelSpendCeilingMicroUsd: 20_000_000,
+      ikSpendCapMicroUsdPerAccount: 0 }
+    const prices = { models: { 'model-o-test': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 } },
+      ik: { searchMicroUsd: 1, docMicroUsd: 1, fragmentMicroUsd: 1, metaMicroUsd: 1 } }
+    const env = { ARZI_KV: {}, ARZI_PROMPTS: {}, USAGE_LEDGER: {}, GOOGLE_CLIENT_ID: 'c',
+      ALLOWED_ORIGINS: 'https://app.example', LIMITS_JSON: JSON.stringify(limits), RELEASE_VERSION: 't',
+      OPENAI_API_KEY: KEY } as unknown as Parameters<typeof handleReading>[1]
+    const prompt = (text: string) => ({ version: 'pv-' + text, text, tier: 'drafting' as const,
+      maxOutputTokens: 800, toolDescription: 'TD-' + text })
+    const prompts: Record<string, ReturnType<typeof prompt>> = {
+      'system.common': prompt('COMMON'), 'reading.summary': prompt('SUM'), 'reading.review': prompt('REV'),
+      'reading.followup': prompt('FUP'), 'reading.join': prompt('JOIN') }
+    const models = parseModelsConfig(JSON.stringify({ timeoutMs: 30000,
+      anthropic: { version: 'v-test', outputMode: 'json_schema' },
+      drafting: { provider: 'openai', model: 'model-o-test', maxInputTokens: 200000, thinking: false },
+      light: { provider: 'openai', model: 'model-o-test', maxInputTokens: 200000, thinking: false },
+      tasks: { reading_summary: { provider: 'openai', model: 'model-o-test', maxInputTokens: 200000,
+        thinking: false } } }))
+    const record = { month: '2026-12', draftMatterIds: [], summaryReview: 1, ikSpendMicroUsd: 0 }
+    const docLedger = { claimDoc: vi.fn(async (account: string, month: string, need: { docId: string;
+      maxCostMicroUsd: number; purpose: string }) => ({ ok: true as const, countsNew: true, followUpsUsed: 0,
+      record, reservation: { id: 'res-1', account, month, microUsd: need.maxCostMicroUsd, docId: need.docId,
+        purpose: need.purpose } })), settleDoc: vi.fn(async () => undefined), releaseDoc: vi.fn(async () => undefined) }
+    const deps = {
+      verify: vi.fn(), fetchJwks: vi.fn(), allowList: { isAllowed: vi.fn(async () => true) }, ledger: null,
+      now: () => new Date('2026-12-13T00:00:00Z'),
+      authorize: vi.fn(async () => ({ ok: true, email: 'advocate@example.com', account: 'sub-1', month: '2026-12',
+        record: { ...record, summaryReview: 0 }, limits, countsNew: false, reservation: null })),
+      respond: vi.fn((status: number, b: unknown) => new Response(JSON.stringify(b), { status })),
+      waitUntil: vi.fn(), docLedger,
+      prompts: { get: vi.fn(async (n: string) => prompts[n] ?? null) },
+      callAnthropic: vi.fn(), prices, config: null, estimate: vi.fn(() => 5000), cost: vi.fn(() => 1234),
+      fetchImpl: vi.fn(async () => new Response(JSON.stringify(reply({ status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [message([outText('{"points":[{"heading":"facts"')])] })), { status: 200 })),
+      models, callProvider: vi.fn(async (_target: unknown, c: ProviderCall, f: typeof fetch) =>
+        callOpenAI(c, { apiKey: KEY, timeoutMs: 2000, fetchImpl: f, reasoningEffort: null })),
+    }
+    const b = { task: 'reading_summary', docId: DOC, requestId: 'r1', part: { index: 1, count: 2 },
+      pages: [{ ref: 'page', n: 2, text: INPUT }] }
+    const res = await handleReading(new Request('https://relay.example/v1/reading', { method: 'POST',
+      headers: { authorization: 'Bearer t', 'content-type': 'application/json', origin: 'https://app.example' },
+      body: JSON.stringify(b) }), env, deps as never)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ task: 'reading_summary', requestId: 'r1', output: null,
+      truncated: true })
+    expect(docLedger.settleDoc).toHaveBeenCalledTimes(1)
+    expect(docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 })
