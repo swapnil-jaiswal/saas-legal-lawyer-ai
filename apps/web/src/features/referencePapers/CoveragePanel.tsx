@@ -130,7 +130,11 @@ export const CoveragePanel = (props: CoveragePanelProps & { off?: boolean }): Re
         save: () => save(draft.key),
         discard: () => { discard(draft.key) },
         label: placeIn(latest.current.t, draft.unit, draft.n),
-        ...(off ? { blocked: latest.current.t('reference_papers.refusal_switched_off') } : {}),
+        // Save changes pressed after the switch went off says the words were not saved, not just why Save is missing.
+        ...(off ? {
+          blocked: latest.current.t('reference_papers.refusal_switched_off'),
+          blockedNote: latest.current.t('reference_papers.typed_not_saved_off'),
+        } : {}),
       })
     }
     for (const id of reported.current) {

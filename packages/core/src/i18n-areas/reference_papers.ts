@@ -128,4 +128,9 @@ export const referencePapersWords: UiCatalogue = {
     en: 'This paper has {n} pages; the limit is {limit}.',
     hi: 'इस काग़ज़ में {n} पृष्ठ हैं; सीमा {limit} पृष्ठ है।',
   },
+  // translator: check
+  'reference_papers.typed_not_saved_off': {
+    en: 'Reference papers are switched off, so your typed words were not saved. They are still on this screen.',
+    hi: 'संदर्भ काग़ज़ात बंद हैं, इसलिए आपके टाइप किए शब्द सहेजे नहीं गए। वे अब भी इसी स्क्रीन पर हैं।',
+  },
 }
