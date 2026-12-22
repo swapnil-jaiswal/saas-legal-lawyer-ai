@@ -12,8 +12,8 @@ const TITLES: readonly string[] = [
 
 // Titles of a post: the name after one of them is taken only when it holds two or more name words or the next word
 // is ने, को, के, की or का.
-const OFFICE_TITLES: ReadonlySet<string> = new Set(['न्यायाधीश', 'जज', 'न्यायमूर्ति', 'अधिवक्ता', 'प्रो']);
-const AFTER_OFFICE = /^[ \t\u00A0]*(?:ने|को|के|की|का)(?![\u0900-\u0963\u0971-\u097F])/u;
+const POST_TITLES: ReadonlySet<string> = new Set(['न्यायाधीश', 'जज', 'न्यायमूर्ति', 'अधिवक्ता', 'प्रो']);
+const AFTER_POST = /^[ \t\u00A0]*(?:ने|को|के|की|का)(?![\u0900-\u0963\u0971-\u097F])/u;
 
 // Words that end a name run after a title: the function words of a Hindi sentence, the honorifics and the court words.
 const STOP_WORDS: ReadonlySet<string> = new Set([
@@ -81,7 +81,7 @@ const titleRuns = (text: string): TitleRun[] => {
     }
     if (words.length === 0) continue;
     // After a title of a post one word is a name only when ने, को, के, की or का follows it.
-    if (OFFICE_TITLES.has(title) && words.length < 2 && !AFTER_OFFICE.test(text.slice(at))) continue;
+    if (POST_TITLES.has(title) && words.length < 2 && !AFTER_POST.test(text.slice(at))) continue;
     const name = words.join(' ');
     const key = compareForm(name);
     if (key === '' || seen.has(key)) continue;
