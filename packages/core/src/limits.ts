@@ -358,9 +358,11 @@ export const isRequestState = (v: unknown): v is 'open' | 'done' | null => v ===
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const parseDraftsPer = (raw: unknown): AdvocatePeriod['draftsPer25'] | null => {
   if (!isObj(raw) || typeof raw.tooEarly !== 'boolean' || !isWhole(raw.drafts)) return null
-  if (Object.hasOwn(raw, 'value') && !isFiniteNumber(raw.value)) return null
+  // Counts of drafts per $25 allowance cannot exceed the safe-integer range without losing precision.
+  const valueOk = (v: unknown): v is number => isFiniteNumber(v) && v <= Number.MAX_SAFE_INTEGER
+  if (Object.hasOwn(raw, 'value') && !valueOk(raw.value)) return null
   if (raw.tooEarly) return { tooEarly: true, drafts: raw.drafts }
-  if (!isFiniteNumber(raw.value)) return null
+  if (!valueOk(raw.value)) return null
   return { tooEarly: false, drafts: raw.drafts, value: raw.value }
 }
 const parsePeriodEntry = (raw: unknown): AdvocatePeriod | null => {
