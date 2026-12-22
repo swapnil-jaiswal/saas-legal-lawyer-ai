@@ -1,5 +1,6 @@
 // Every area of the interface words. One file per area, so each has one owner.
 import type { UiCatalogue } from '../signaturesNext'
+import { hearingSheetWords } from './hearing_sheet'
 import { partiesWords } from './parties'
 import { factsWords } from './facts'
 import { interviewWords } from './interview'
@@ -152,4 +153,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   defect_checks: defectChecksWords,
   allowance: allowanceWords,
   client_questions: clientQuestionsWords,
+  hearing_sheet: hearingSheetWords,
 }
