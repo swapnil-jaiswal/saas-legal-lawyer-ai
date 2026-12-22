@@ -321,8 +321,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
   const retry = useCallback((): void => {
     setNotice(null);
-    // Opening the store again is the only way back from a store that failed to open.
-    setAttempt((count) => count + 1);
+    // Opening the store again is the only way back from a store that failed to open. A store that is
+    // already open keeps its account and any open draft; only the list is read again.
+    if (accountRef.current === null) setAttempt((count) => count + 1);
     void reload();
   }, [reload]);
 

@@ -1125,11 +1125,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub, refreshMe]);
 
   const retry = useCallback((): void => {
+    // The usage notice only asks the relay again; an open draft and its words are never touched. A store
+    // that failed to open is the one storage retried here, because the relay check cannot open it.
+    if (usageError !== null) {
+      setUsageError(null);
+      setReloadToken((token) => token + 1);
+      if (drafts.account === null) drafts.retry();
+      return;
+    }
     setUsageError(null);
     setRestoreNotice(null);
     setReloadToken((token) => token + 1);
     drafts.retry();
-  }, [drafts]);
+  }, [drafts, usageError]);
 
   // The way back from a check that could not run: the relay is asked again, and nothing
   // else of the account is touched.
