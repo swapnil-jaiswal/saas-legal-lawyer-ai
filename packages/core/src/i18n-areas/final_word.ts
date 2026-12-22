@@ -1,0 +1,55 @@
+// "Check my final Word file". Every key starts with "final_word.".
+import type { UiCatalogue } from '../signaturesNext'
+
+export const finalWordWords: UiCatalogue = {
+  // translator: check
+  'final_word.open': { en: 'Check my final Word file', hi: 'मेरी अंतिम Word फ़ाइल जाँचें' },
+  // translator: check
+  'final_word.intro': { en: 'Choose the Word file you edited. It is read in this browser and set beside this draft. It is not sent anywhere and not kept.', hi: 'वह Word फ़ाइल चुनें जिसमें आपने बदलाव किए। वह इसी ब्राउज़र में पढ़ी जाती है और इस मसौदे से मिलाई जाती है। वह कहीं भेजी या रखी नहीं जाती।' },
+  // translator: check
+  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं।' },
+  // translator: check
+  'final_word.file': { en: 'Word file (.docx)', hi: 'Word फ़ाइल (.docx)' },
+  // translator: check
+  'final_word.reading': { en: 'Reading the file', hi: 'फ़ाइल पढ़ी जा रही है' },
+  // translator: check
+  'final_word.not_docx': { en: 'Choose a file that ends in .docx.', hi: 'ऐसी फ़ाइल चुनें जो .docx पर समाप्त होती हो।' },
+  // translator: check
+  'final_word.not_read': { en: 'This file could not be read. Save it again in Word as .docx and choose it again.', hi: 'यह फ़ाइल पढ़ी नहीं जा सकी। इसे Word में फिर से .docx के रूप में सहेजें और दोबारा चुनें।' },
+  // translator: check
+  'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
+  // translator: check
+  'final_word.unlike': { en: 'This file does not look like this draft. Check that you chose the right file.', hi: 'यह फ़ाइल इस मसौदे जैसी नहीं लगती। देख लें कि आपने सही फ़ाइल चुनी है।' },
+  // translator: check
+  'final_word.found': { en: 'Look at these places ({count})', hi: 'इन जगहों को देखें ({count})' },
+  // translator: check
+  'final_word.none': { en: 'No changed citation, date or amount and no blank was found.', hi: 'कोई बदला हुआ उद्धरण, तारीख या राशि और कोई खाली जगह नहीं मिली।' },
+  // translator: check
+  'final_word.references_unchecked': { en: 'References to paragraph numbers were not checked, because the paragraphs of this file have no typed numbers.', hi: 'पैरा संख्याओं के संदर्भ नहीं जाँचे गए, क्योंकि इस फ़ाइल के पैरा में टाइप की हुई संख्याएँ नहीं हैं।' },
+  // translator: check
+  'final_word.citation_added': { en: 'Citation not in the draft: {words}', hi: 'उद्धरण जो मसौदे में नहीं है: {words}' },
+  // translator: check
+  'final_word.citation_gone': { en: 'Citation no longer in the file: {words}', hi: 'उद्धरण जो अब फ़ाइल में नहीं है: {words}' },
+  // translator: check
+  'final_word.date_added': { en: 'Date not in the draft: {words}', hi: 'तारीख जो मसौदे में नहीं है: {words}' },
+  // translator: check
+  'final_word.date_gone': { en: 'Date no longer in the file: {words}', hi: 'तारीख जो अब फ़ाइल में नहीं है: {words}' },
+  // translator: check
+  'final_word.amount_added': { en: 'Amount not in the draft: {words}', hi: 'राशि जो मसौदे में नहीं है: {words}' },
+  // translator: check
+  'final_word.amount_gone': { en: 'Amount no longer in the file: {words}', hi: 'राशि जो अब फ़ाइल में नहीं है: {words}' },
+  // translator: check
+  'final_word.more_often': { en: 'Stands more often than in the draft: {words}', hi: 'मसौदे से अधिक बार आया है: {words}' },
+  // translator: check
+  'final_word.less_often': { en: 'Stands less often than in the draft: {words}', hi: 'मसौदे से कम बार आया है: {words}' },
+  // translator: check
+  'final_word.blank': { en: 'Blank left to fill: {words}', hi: 'भरने के लिए छूटी जगह: {words}' },
+  // translator: check
+  'final_word.reference': { en: 'No paragraph with this number: {words}', hi: 'इस संख्या का कोई पैरा नहीं है: {words}' },
+  // translator: check
+  'final_word.in_draft': { en: 'In the draft', hi: 'मसौदे में' },
+  // translator: check
+  'final_word.in_file': { en: 'In the file', hi: 'फ़ाइल में' },
+  // translator: check
+  'final_word.close': { en: 'Close the check', hi: 'जाँच बंद करें' },
+}

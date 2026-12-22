@@ -1,0 +1,118 @@
+/* The hearing sheet: a sheet of paper on the screen and the sheet alone on the printed page. */
+.hearing-sheet-panel button {
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+.hearing-sheet-panel fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.hearing-sheet-panel fieldset input {
+  flex: none;
+}
+
+.hearing-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.hearing-sheet {
+  box-sizing: border-box;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 40px;
+  background: #fff;
+  color: #000;
+  border: 1px solid #d0d0d0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.hearing-sheet-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.hearing-sheet dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 12px 0;
+}
+
+.hearing-sheet dt {
+  font-weight: 600;
+}
+
+.hearing-sheet p,
+.hearing-sheet dd,
+.hearing-sheet li {
+  white-space: pre-line;
+}
+
+.hearing-sheet dd {
+  grid-column: 2;
+  margin: 0;
+}
+
+.hearing-sheet h3 {
+  margin: 16px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.hearing-sheet ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.hearing-sheet p {
+  margin: 4px 0;
+}
+
+.hearing-sheet-print {
+  display: none;
+}
+
+@media print {
+  /* The page's own height and margin would add a second, empty sheet of paper. */
+  html.printing-hearing-sheet,
+  html.printing-hearing-sheet body {
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  html.printing-hearing-sheet body > * {
+    display: none;
+  }
+
+  html.printing-hearing-sheet body > .hearing-sheet-print {
+    display: block;
+  }
+
+  .hearing-sheet-print .hearing-sheet {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    font-size: 12pt;
+  }
+
+  .hearing-sheet-print .hearing-sheet li {
+    break-inside: avoid;
+  }
+}

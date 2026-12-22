@@ -1,4 +1,5 @@
 import type { Party } from './matter';
+import { replacePageLines } from './pageLines';
 import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
@@ -92,7 +93,6 @@ const decodeWeb = (text: string): string => text
     decimal !== undefined ? codePoint(Number.parseInt(decimal, 10)) : hex !== undefined ? codePoint(Number.parseInt(hex, 16)) : ' ');
 
 // What stands between the two halves of a name when a page ends or a table cell closes inside it.
-const PAGE_NUMBER_LINE = /\n[^\S\n]*[-\u2013(]?[^\S\n]*(?:page|pg\.?|p\.)?[^\S\n]*(?:no\.?)?[^\S\n]*\d{1,4}(?:[^\S\n]*(?:of|\/)[^\S\n]*\d{1,4})?[^\S\n]*[-\u2013)]?[^\S\n]*(?=\n)/giu;
 const MARKUP_TAG = /<\/?[a-z][^<>]{0,200}>/giu;
 
 /** The readings of one text. A name found in any of them is in the text. */
@@ -106,7 +106,8 @@ const readingsOf = (text: string): string[] => {
     closed,                                                             // marks inside a word
     plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
     closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
-    closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' ').replace(PAGE_NUMBER_LINE, ' '),   // a page or a cell that ends inside a name
+    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' '), false),   // page numbers and page words
+    replacePageLines(closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' '), true),    // and running titles too
   ];
   return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
 };
