@@ -102,7 +102,8 @@ describe('the import panel and a file with two different drafts under one id', (
 
 describe('the import panel and a file this app is too old for', () => {
   it('asks for an app update and never blames the password', async () => {
-    const alert = await importWith(fileOfVersion(2));
+    // Version 2 is this build's own form for a backup that holds case registers, so version 3 is the first it can't know.
+    const alert = await importWith(fileOfVersion(3));
 
     expect(alert).toHaveTextContent(/newer version of Arzi/i);
     expect(alert).toHaveTextContent(/Update the app/i);
