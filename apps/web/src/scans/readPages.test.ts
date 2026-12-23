@@ -89,6 +89,8 @@ const pdfDeps = (pages: FakePage[], opening?: Error) => {
           getOperatorList: async () => (one.image === undefined ? { fnArray: [], argsArray: [] }
             : { fnArray: [10, 12, 85, 11], argsArray: [null, [w, 0, 0, h, 0, 0], ['img', ...one.image], null] }),
           render: () => ({ promise: one.fails === true ? Promise.reject(new Error('bad page')) : Promise.resolve() }),
+          objs: { has: (id: string) => !id.startsWith('g_'), get: () => ({}) },
+          commonObjs: { has: (id: string) => id.startsWith('g_'), get: () => ({}) },
           cleanup: () => true,
         }
       },
@@ -138,7 +140,8 @@ describe('PDF pages', () => {
     const setup = await deps.loadPdfjs!() as { getDocument: () => { promise: Promise<{ getPage(n: number): Promise<{ getOperatorList(): Promise<unknown> }> }> } }
     const doc = await setup.getDocument().promise
     const page = await doc.getPage(1)
-    page.getOperatorList = async () => ({ fnArray: [12, 85], argsArray: [[306, 0, 0, 504, 0, 0], ['img', 1275, 2100]] })
+    // The picture covers half the page, which is the least a scan may cover: 2550 dots over 612 points is 300 dpi.
+    page.getOperatorList = async () => ({ fnArray: [12, 85], argsArray: [[612, 0, 0, 504, 0, 0], ['img', 2550, 2100]] })
     const opened = await openScanFile(file(PDF), 300, { ...deps, loadPdfjs: async () => ({ ...setup, getDocument: () => ({ promise: Promise.resolve({ ...doc, numPages: 1, getPage: async () => page }), destroy: async () => undefined }) }) })
     if (!opened.ok) throw new Error(opened.reason)
     // 2100 dots over 504 points is 300 dpi, so the whole page of 1008 points would be 4200.
