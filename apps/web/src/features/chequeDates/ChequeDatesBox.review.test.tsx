@@ -90,7 +90,8 @@ describe('a date that is only disputed', () => {
     expect(screen.queryByRole('button', { name: en('cheque.calendar') })).toBeNull();
   });
   it('says the complaint time has closed, on the first day of the complaint', () => {
-    renderBox({ values: { notice_received_date: '2026-02-12' }, today: '2026-04-01' });
+    renderBox({ values: { cheque_date: '2025-12-01', presentation_date: '2025-12-05', return_memo_date: '2025-12-10',
+      bank_information_date: '2026-01-05', notice_date: '2026-01-20', notice_received_date: '2026-02-12' }, today: '2026-04-01' });
     expect(stepRow(en('cheque.step.complaint_from'))).toHaveTextContent(en('cheque.status.closed'));
   });
 });
