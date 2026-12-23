@@ -2284,13 +2284,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
-    edit(undoEdit(matter, sectionId, paragraphId, before));
+    autosave.editWith((current) => undoEdit(current, sectionId, paragraphId, before));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [edit, matter]);
+  }, [autosave]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));
