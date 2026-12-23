@@ -114,6 +114,23 @@ describe('the size limit with grey pages', () => {
     expect(bytes.length).toBeLessThan(1_300_000)
     expect(facts.bytes).toBe(bytes.length)
   })
+  it('makes only the best quality when the file already fits the limit', async () => {
+    const pages = Array.from({ length: 4 }, () => chosen())
+    const qualities: number[] = []
+    const encodeJpeg = vi.fn(async (_plane: GreyPlane, quality: number) => { qualities.push(quality); return jpegOf(Math.round(quality * 100_000)) })
+    const result = await buildScanPdf(pages, options({ colour: 'grey', sizeLimitMb: 20 }), quiet, { ...deps, encodeJpeg })
+    expect(result.ok).toBe(true)
+    expect(qualities).toEqual(Array(4).fill(0.8))
+    for (const page of pages) expect(page.page.render).toHaveBeenCalledTimes(1)
+  })
+  it('presses a lower quality only after the quality above it did not fit', async () => {
+    const pages = Array.from({ length: 20 }, () => chosen())
+    const qualities: number[] = []
+    const encodeJpeg = async (_plane: GreyPlane, quality: number) => { qualities.push(quality); return jpegOf(Math.round(quality * 100_000)) }
+    const result = await buildScanPdf(pages, options({ colour: 'grey', sizeLimitMb: 1.5 }), quiet, { ...deps, encodeJpeg })
+    expect(result.ok).toBe(true)
+    expect(qualities).toEqual([...Array(20).fill(0.8), ...Array(20).fill(0.6)])
+  })
   it('never lowers the resolution for the limit and draws each page only once', async () => {
     const one = chosen()
     const { facts } = await made([one], { colour: 'grey', sizeLimitMb: 1 })

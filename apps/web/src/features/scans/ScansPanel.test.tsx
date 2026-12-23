@@ -127,6 +127,20 @@ describe('the pages', () => {
     press(en('scans.trim_reset'));
     expect(screen.getByLabelText(en('scans.tilt'))).toHaveValue('0');
   });
+  it('drops the picture of a removed page, and draws it again when the page is put back', async () => {
+    const drawn: string[] = [];
+    const picture: PagePicture = async (page) => { drawn.push(page.id); return `data:image/png;base64,${page.id}-${drawn.length}`; };
+    await withPages({ picture });
+    await waitFor(() => { expect(drawn).toHaveLength(2); });
+    press(onPage('remove', 1));
+    press(en('scans.put_back'));
+    await waitFor(() => { expect(drawn).toHaveLength(3); });
+    expect(drawn[2]).toBe(drawn[0]);
+  });
+  it('stops saying that a file is being read once it is added', async () => {
+    await withPages();
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
   it('never shows an old picture for a page that was changed since', async () => {
     const waiting: ((address: string) => void)[] = [];
     show({ open: async (f) => ({ ok: true, pages: pagesOf(f.name, 1), close: () => undefined }), picture: () => new Promise((done) => { waiting.push(done); }) });
