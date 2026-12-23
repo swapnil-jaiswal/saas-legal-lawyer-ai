@@ -1,9 +1,12 @@
 // A seeded generator of multi-page papers compares this branch's docMask with a frozen copy of main's
 // docMask.ts (packages/core/test-support/docMask.main.ts). Per paper it checks, place by place, that no text main hid
-// is sent readable, no party gets another party's token, this branch does not refuse a paper main accepted unless the
-// name's words truly meet the page edges (page 1's body ends with the first words, a middle page holds only the next
-// words, the last body starts with the rest), and no text of a page main restores is dropped. Two papers always run
-// first: one that opens page 1 with a name's first word and one with a two-letter last name after a sentence stop.
+// is sent readable: every span main's tokens replaced, and every word inside such a span at its own character offset
+// on its page, is covered by a token of this branch; no party gets another party's token; this branch does not refuse a
+// paper main accepted unless the name's words truly meet the page edges (page 1's body ends with the first words, a
+// middle page holds only the next words, the last body starts with the rest); and on every page where main gives its
+// whole text back, this branch drops none of it either. Two papers always run first: one that opens page 1 with a
+// name's first word and one with a two-letter last name after a sentence stop. A second group of fixed papers compares
+// that same set of checks on the four- and five-page runs, the sentence stop after a cut and both papers above.
 // Invented names only.
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -340,6 +343,53 @@ const shortLastStopPaper = (random: () => number): Paper => {
   };
 };
 
+// Names that share words, with a run of four or five pages holding one word of a name on each page.
+const SHARED_RUNS: { names: string[]; words: string[] }[] = [
+  { names: ['Asha', 'Asha Rao', 'Rao Mehra Khan Suri'], words: ['Asha', 'Rao', 'Mehra', 'Khan', 'Suri'] },
+  { names: ['Asha', 'Asha Rao', 'Rao Mehra Khan'], words: ['Asha', 'Rao', 'Mehra', 'Khan'] },
+  { names: ['Asha Kumari Rao', 'Kumari Rao', 'Rao Mehra'], words: ['Asha', 'Kumari', 'Rao', 'Mehra'] },
+];
+
+const sharedRunPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const run = pick(SHARED_RUNS);
+  const pages = run.words.map((word, at) => {
+    if (at === 0) return pick(FIRST)(word);
+    if (at === run.words.length - 1) return pick(LAST)(word);
+    const roll = random();
+    if (roll < 0.5) return word;
+    if (roll < 0.75) return `${word}\n${pick(FURNITURE)}`;
+    return `${pick(FURNITURE)}\n${word}`;
+  });
+  return { kind: 'shared-run', names: run.names, pages };
+};
+
+// A name whose last word comes after a page cut and is followed there by a sentence stop: the stop is a sentence
+// stop, not an initial's own.
+const STOP_AFTER_CUT_NAMES = ['Mirel De', 'Mirel Li', 'Zorvan Quill Co', 'Zorvan K', 'मिरेल दे'];
+const STOP_FIRST = [
+  (words: string): string => `Notice went to ${words}`,
+  (words: string): string => `He met ${words}`,
+  (words: string): string => `The clerk said to ${words}`,
+  (words: string): string => `A notice went to ${words}`,
+];
+const STOP_TAIL = ['The court rose.', 'Then he left.', 'The order notes the date.', 'He said no more.'];
+const HINDI_STOP_FIRST = ['मिले', 'नोटिस मिली'];
+const HINDI_STOP_TAIL = ['अदालत उठी।', 'फिर वे चले गए।', 'आदेश दर्ज हुआ।'];
+
+const stopAfterCutPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(STOP_AFTER_CUT_NAMES);
+  const words = wordsOfName(name);
+  const last = words[words.length - 1] as string;
+  const before = words.slice(0, words.length - 1).join(' ');
+  if (name === 'मिरेल दे') {
+    const stop = random() < 0.5 ? '।' : '.';
+    return { kind: 'stop-after-cut', names: [name], pages: [`${pick(HINDI_STOP_FIRST)} ${before}`, `${last}${stop} ${pick(HINDI_STOP_TAIL)}`] };
+  }
+  return { kind: 'stop-after-cut', names: [name], pages: [pick(STOP_FIRST)(before), `${last}. ${pick(STOP_TAIL)}`] };
+};
+
 const hindiPaper = (random: () => number): Paper => {
   const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
   const name = pick(HINDI);
@@ -376,6 +426,41 @@ const specialPapers = (): Paper[] => [
   { kind: 'short-last-stop', names: ['Mirel Li'], pages: ['He met Mirel', 'Li. Then he left.'] },
 ];
 
+// Fixed papers: the four- and five-page runs with shared words, the sentence stop after a cut and both papers the
+// seeded loop always runs first, each compared place by place with main.
+const FIXED_PAPERS: Paper[] = [
+  {
+    kind: 'fixed-shared-run',
+    names: ['Asha', 'Asha Rao', 'Rao Mehra Khan Suri'],
+    pages: ['The clerk met Asha', 'Rao', 'Mehra', 'Khan', 'Suri came.'],
+  },
+  {
+    kind: 'fixed-shared-run',
+    names: ['Asha', 'Asha Rao', 'Rao Mehra Khan'],
+    pages: ['A notice was sent to Asha', 'Rao', 'Mehra', 'Khan was heard by the court.'],
+  },
+  { kind: 'fixed-stop-after-cut', names: ['Mirel De'], pages: ['Notice went to Mirel', 'De. The court rose.'] },
+  { kind: 'fixed-stop-after-cut', names: ['Mirel Li'], pages: ['He met Mirel', 'Li. Then he left.'] },
+  {
+    kind: 'fixed-stop-after-cut',
+    names: ['Zorvan Quill Co'],
+    pages: ['The clerk said to Zorvan Quill', 'Co. The court rose.'],
+  },
+  { kind: 'fixed-stop-after-cut', names: ['Zorvan K'], pages: ['The clerk said to Zorvan', 'K. The court rose.'] },
+  { kind: 'fixed-stop-after-cut', names: ['मिरेल दे'], pages: ['मिले मिरेल', 'दे। अदालत उठी।'] },
+  { kind: 'fixed-stop-after-cut', names: ['मिरेल दे'], pages: ['मिले मिरेल', 'दे. अदालत उठी।'] },
+  {
+    kind: 'fixed-first-word-start',
+    names: ['Sunita Kumar Singh'],
+    pages: [
+      'Sunita Traders supplied the goods on 4 May and the bill was paid in full by the buyer.',
+      'Annexure P-3\nKumar',
+      'Singh Stores received them.',
+    ],
+  },
+  { kind: 'fixed-short-last-stop', names: ['Mirel Li'], pages: ['He met Mirel', 'Li. Then he left.'] },
+];
+
 const paperAt = (index: number, random: () => number, cuts: { name: string; sizes: number[] }[]): Paper => {
   const specials = specialPapers();
   if (index < specials.length) return specials[index] as Paper;
@@ -384,17 +469,19 @@ const paperAt = (index: number, random: () => number, cuts: { name: string; size
     return buildPaper('cut', [cut.name], chunksOf(wordsOfName(cut.name), cut.sizes), random);
   }
   const roll = random();
-  if (roll < 0.24) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
-  if (roll < 0.34) return hindiPaper(random);
-  if (roll < 0.46) return sharedPaper(random);
-  if (roll < 0.54) return initialPaper(random);
-  if (roll < 0.61) return chancePaper(random);
-  if (roll < 0.71) return initialEdgePaper(random);
-  if (roll < 0.79) return standalonePaper(random);
-  if (roll < 0.84) return stopPaper(random);
-  if (roll < 0.88) return hyphenPaper(random);
-  if (roll < 0.94) return firstWordStartPaper(random);
-  if (roll < 0.97) return shortLastStopPaper(random);
+  if (roll < 0.22) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
+  if (roll < 0.31) return hindiPaper(random);
+  if (roll < 0.42) return sharedPaper(random);
+  if (roll < 0.5) return initialPaper(random);
+  if (roll < 0.56) return chancePaper(random);
+  if (roll < 0.65) return initialEdgePaper(random);
+  if (roll < 0.72) return standalonePaper(random);
+  if (roll < 0.77) return stopPaper(random);
+  if (roll < 0.81) return hyphenPaper(random);
+  if (roll < 0.86) return firstWordStartPaper(random);
+  if (roll < 0.89) return shortLastStopPaper(random);
+  if (roll < 0.94) return sharedRunPaper(random);
+  if (roll < 0.98) return stopAfterCutPaper(random);
   const first = LATIN[Math.floor(random() * LATIN.length)] as string;
   const second = LATIN[Math.floor(random() * LATIN.length)] as string;
   const names = first === second ? [first] : [first, second];
@@ -540,7 +627,12 @@ const runsOverPages = (name: string, pages: readonly string[]): boolean => {
   return false;
 };
 
-const checkPaper = (paper: Paper, index: number): Failure | null => {
+interface Stats {
+  pages: number;
+  mainExactPages: number;
+}
+
+const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null => {
   const map = mapOf(paper.names);
   const doc = docOf(paper.pages);
   const fresh = maskDocument(doc as never, map, []);
@@ -580,6 +672,28 @@ const checkPaper = (paper: Paper, index: number): Failure | null => {
           reported = true;
         }
         break;
+      }
+    }
+  }
+
+  // 1b. Every word main hid is still hidden at its own place: each word inside a span main's tokens replaced is covered
+  //     by a token of this branch's masking at the same character offsets on that page.
+  for (let at = 0; at < paper.pages.length; at += 1) {
+    const original = paper.pages[at] ?? '';
+    const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
+    const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
+    if (mainSpans === null || headSpans === null) continue;
+    for (const span of mainSpans) {
+      const core = coreOf(original, span);
+      if (core.end <= core.start) continue;
+      const held = original.slice(core.start, core.end);
+      for (const match of held.matchAll(WORD)) {
+        const start = core.start + (match.index ?? 0);
+        const end = start + match[0].length;
+        if (coveredBy(headSpans, start, end)) continue;
+        if (fresh.unmaskedHits.length > 0) continue;
+        checks.push('word-readable');
+        detail.push(`page ${String(at + 1)}: main hid the word "${match[0]}" at offset ${String(start)} and this branch sends it readable`);
       }
     }
   }
@@ -634,12 +748,17 @@ const checkPaper = (paper: Paper, index: number): Failure | null => {
     }
   }
 
-  // 4. Restore is never worse than main's: on every page main gives back its whole text, this branch drops none of it.
+  // 4. Restore is never worse than main's: on every page where main gives its whole text back (unmasking its masked
+  //    page answers every word of the original), this branch drops none of that page's text either. The count of
+  //    those pages is reported in the default run.
   for (let at = 0; at < paper.pages.length; at += 1) {
     const original = paper.pages[at] ?? '';
+    if (stats !== undefined) stats.pages += 1;
     const mainDropped = droppedTextOf(original, old.pages[at]?.text ?? '', old.map);
+    if (mainDropped !== null) continue;
+    if (stats !== undefined) stats.mainExactPages += 1;
     const headDropped = droppedTextOf(original, fresh.pages[at]?.text ?? '', fresh.map);
-    if (mainDropped === null && headDropped !== null) {
+    if (headDropped !== null) {
       checks.push('restore-worse');
       detail.push(`page ${String(at + 1)}: main restores "${headDropped}" and this branch drops it`);
       break;
@@ -650,8 +769,19 @@ const checkPaper = (paper: Paper, index: number): Failure | null => {
   return { ...paper, checks: [...new Set(checks)], detail, index } as Failure & { index: number };
 };
 
-const failureMarkdown = (failures: (Failure & { index?: number })[]): string => {
+const failureMarkdown = (failures: (Failure & { index?: number })[], stats?: Stats): string => {
   const lines: string[] = ['# Seeded comparison findings', ''];
+  if (stats !== undefined) {
+    const byCheck = new Map<string, number>();
+    for (const failure of failures) for (const check of failure.checks) byCheck.set(check, (byCheck.get(check) ?? 0) + 1);
+    lines.push(`Pages where main gives its whole text back: ${String(stats.mainExactPages)} of ${String(stats.pages)}.`);
+    lines.push('');
+    lines.push('Papers failing, by check:');
+    for (const [check, total] of [...byCheck].sort((left, right) => left[0].localeCompare(right[0]))) {
+      lines.push(`- ${check}: ${String(total)}`);
+    }
+    lines.push('');
+  }
   for (const failure of failures) {
     lines.push(`## Paper ${String(failure.index ?? 0)} (${failure.kind})`);
     lines.push('');
@@ -674,17 +804,38 @@ describe('a seeded comparison with main for names cut across pages', () => {
     const count = Number(process.env.PEL_SEED_N ?? '300');
     const random = seeded(20261223);
     const cuts = allCutPapers();
+    const stats: Stats = { pages: 0, mainExactPages: 0 };
     const failures: Failure[] = [];
     for (let index = 0; index < count; index += 1) {
       const paper = paperAt(index, random, cuts);
-      const failure = checkPaper(paper, index);
+      const failure = checkPaper(paper, index, stats);
       if (failure) {
         (failure as Failure & { index?: number }).index = index;
         failures.push(failure);
       }
     }
+    if (process.env.PEL_SEED_N === undefined) {
+      console.log(`pages where main gives its whole text back: ${String(stats.mainExactPages)} of ${String(stats.pages)}`);
+    }
     if (failures.length > 0 && process.env.PEL_SEED_DUMP) {
-      writeFileSync(process.env.PEL_SEED_DUMP, failureMarkdown(failures));
+      writeFileSync(process.env.PEL_SEED_DUMP, failureMarkdown(failures, stats));
+    }
+    expect(failures).toEqual([]);
+  });
+
+  // Fixed papers: the same checks on named inputs, compared place by place with main.
+  it('checks the fixed papers place by place against main', () => {
+    const stats: Stats = { pages: 0, mainExactPages: 0 };
+    const failures: Failure[] = [];
+    FIXED_PAPERS.forEach((paper, index) => {
+      const failure = checkPaper(paper, index, stats);
+      if (failure) {
+        (failure as Failure & { index?: number }).index = index;
+        failures.push(failure);
+      }
+    });
+    if (failures.length > 0 && process.env.PEL_SEED_DUMP) {
+      writeFileSync(process.env.PEL_SEED_DUMP, failureMarkdown(failures, stats));
     }
     expect(failures).toEqual([]);
   });

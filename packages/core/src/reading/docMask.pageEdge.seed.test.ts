@@ -1,8 +1,9 @@
-// A seeded table of ordinary three-page sets: the three-page guard must not refuse a paper whose pages merely hold
+// A seeded table of ordinary multi-page sets: the three-page guard must not refuse a paper whose pages merely hold
 // separate words of registered names and no registered name running over the pages. The old behaviour is computed
 // from a frozen copy of the main parent's docMask.ts. The sets also hold papers whose pages open with a name word,
-// papers where a registered name's words really do run over the three pages, and words of the other registered names
-// at the start and the end of the outer pages. Invented names, numbers and sentences only.
+// papers where a registered name's words really do run over the three pages, four- and five-page runs with one word
+// on each page, names that share words, a name whose last word is followed by a sentence stop after a cut, and words
+// of the other registered names at the start and the end of the outer pages. Invented names, numbers and sentences only.
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildMaskMapFromParties } from '../masking';
@@ -91,7 +92,61 @@ const ENDS = [
 
 const wordsOf = (name: string): string[] => name.split(' ').filter((word) => word.length > 0);
 
-type Pages = { kind: string; pages: string[] };
+type Pages = { kind: string; pages: string[]; names?: string[] };
+
+// Names that share words, held over four or five pages with one word of a name on each page.
+const SHARED = ['Asha Rao', 'Asha Kumari Rao', 'Rao Mehra Khan Suri'];
+const SHARED_WORDS = ['Asha', 'Rao', 'Mehra', 'Khan', 'Suri'];
+const RUN_FIRST = ['The clerk met', 'A notice was sent to', 'Counsel asked about'];
+const RUN_LAST = ['came.', 'was heard by the court.', 'said no more.'];
+
+const sharedRunPaper = (random: () => number): Pages => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const count = random() < 0.5 ? 4 : 5;
+  const words = SHARED_WORDS.slice(0, count);
+  const pages = words.map((word, at) => {
+    if (at === 0) return `${pick(RUN_FIRST)} ${word}`;
+    if (at === count - 1) return `${word} ${pick(RUN_LAST)}`;
+    return random() < 0.5 ? word : `${word}\n${pick(MIDDLE)(at + 2)}`;
+  });
+  return { kind: 'shared-run', names: SHARED, pages };
+};
+
+// A registered name of four or five words, one word on each page of a four- or five-page run.
+const LONG_WORDS = ['Sarn Rovan Kelm Quist', 'Pelin Marv Qosh Elam Sorv'];
+
+const longRunPaper = (random: () => number): Pages => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(LONG_WORDS);
+  const words = wordsOf(name);
+  const pages = words.map((word, at) => {
+    if (at === 0) return `${pick(RUN_FIRST)} ${word}`;
+    if (at === words.length - 1) return `${word} ${pick(RUN_LAST)}`;
+    return random() < 0.5 ? word : `${word}\n${pick(MIDDLE)(at + 2)}`;
+  });
+  return { kind: 'name-runs-over-pages-long', names: [name], pages };
+};
+
+// A name whose last word comes after a page cut and is followed there by a sentence stop.
+const STOP_CUT = ['Mirel De', 'Mirel Li', 'Zorvan Quill Co', 'Zorvan K', 'मिरेल दे'];
+const STOP_FIRST = ['Notice went to', 'He met', 'The clerk said to', 'A notice went to'];
+const STOP_TAIL = ['The court rose.', 'Then he left.', 'He said no more.'];
+const HINDI_FIRST = [(word: string): string => `मिले ${word}`, (word: string): string => `पत्र में ${word} का नाम था`];
+
+const stopAfterCutPaper = (random: () => number): Pages => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(STOP_CUT);
+  const words = wordsOf(name);
+  const last = words[words.length - 1] as string;
+  const before = words.slice(0, words.length - 1).join(' ');
+  if (name === 'मिरेल दे') {
+    return { kind: 'stop-after-cut', names: [name], pages: [pick(HINDI_FIRST)(before), `${last}। अदालत उठी।`] };
+  }
+  return {
+    kind: 'stop-after-cut', names: [name],
+    pages: [`${pick(STOP_FIRST)} ${before}`, `${last}. ${pick(STOP_TAIL)}`],
+  };
+};
 
 // One name word inside a sentence on each outer page, furniture on the middle page: no name runs over the pages.
 // Sometimes another registered name's word stands at the very start or end of an outer page.
@@ -160,14 +215,18 @@ describe('seeded ordinary three-page papers', () => {
       const count = 1 + Math.floor(random() * 4);
       const names = [...POOL].sort(() => random() - 0.5).slice(0, count);
       const roll = random();
-      const made = roll < 0.45 ? midPaper(names, random)
-        : roll < 0.75 ? openPaper(names, random)
-          : runPaper(names, random);
+      const made = roll < 0.36 ? midPaper(names, random)
+        : roll < 0.60 ? openPaper(names, random)
+          : roll < 0.76 ? runPaper(names, random)
+            : roll < 0.86 ? sharedRunPaper(random)
+              : roll < 0.94 ? longRunPaper(random)
+                : stopAfterCutPaper(random);
       const pages = made.pages;
-      const map = mapOf(names);
+      const paperNames = made.names ?? names;
+      const map = mapOf(paperNames);
       const fresh = maskDocument(docOf(pages) as never, map, []).unmaskedHits;
       const old = maskDocumentAtMainParent(docOf(pages) as never, map, []).unmaskedHits;
-      if (fresh.length > 0 && old.length === 0) offenders.push({ names, pages, fresh, old });
+      if (fresh.length > 0 && old.length === 0) offenders.push({ names: paperNames, pages, fresh, old });
     }
     if (offenders.length > 0 && process.env.PEL_SEED_DUMP) {
       writeFileSync(process.env.PEL_SEED_DUMP, JSON.stringify(offenders, null, 2));
