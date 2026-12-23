@@ -381,7 +381,9 @@ const indiaDateText = (untilMs: number, lang: 'en' | 'hi'): string => indiaDateO
 /** What the advocate asks for in one run. */
 interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadDocument; focus?: string }
 /** `stopped`: a limit stopped this reading, so a part of it is already saved on the draft under this id. */
-interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean }
+interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean
+  /** What was approved for this run, and the hidden words it was approved with: Go on compares against them. */
+  ticked: string | null; docHidden: readonly string[] }
 
 /** True when `ask` goes on with the last run under its own id. A stopped reading is saved on the draft, so only the
  *  very same request goes on with it: another task, focus or second paper is a reading of its own. */
@@ -956,6 +958,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const goingOn = goesOnWith(last, args)
     const docId = goingOn ? last.id : newUuid()
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: true, stopped: goingOn && last.stopped,
+      ticked: goingOn ? last.ticked : ticked, docHidden: goingOn ? last.docHidden : [...args.docHidden],
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     readingShared.update({ failed: true, retryDoc: args.doc })
@@ -1021,6 +1024,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
     // A stopped reading stays stopped until it is read in full, also when a try to go on fails in between.
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
+      ticked, docHidden,
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     const sentFlag = { sent: false }
@@ -1440,12 +1444,23 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const last = lastRun.current
     const live = currentDoc.current
     if (last === null || live === null || last.id !== recordId || live.id !== recordId) return
+    // A name changed or taken out of the register since the tick would go out unhidden: show the preview again.
+    // Words hidden later (with a follow-up question) only hide more, so the run's own list is compared.
+    const map = mapFor(live.doc, last.focus === undefined ? [] : [last.focus], undefined, last.refDoc)
+    if (map === null) return
+    if (prepareRun(map, live.doc, [...last.docHidden], last.refDoc, last.focus).ticked !== last.ticked) {
+      setFault(null)
+      showNotice(RUN_REGISTER_MOVED)
+      setOpen(true)
+      readingShared.update({ repreview: readingShared.get().repreview + 1 })
+      return
+    }
     // The very same run: the document object and task, second paper and focus of the stopped run, so sendRun keeps
     // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
     sendRun({ doc: live.doc, docHidden: [...live.docHidden], task: last.task,
       ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
       ...(last.focus === undefined ? {} : { focus: last.focus }) })
-  }, [canGoOn, sendRun])
+  }, [canGoOn, sendRun, mapFor, prepareRun, showNotice])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
     void buildReadingDocx(record.name, result, uiLang).then((blob) => {
