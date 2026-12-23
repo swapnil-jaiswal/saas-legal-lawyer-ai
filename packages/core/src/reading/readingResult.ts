@@ -78,6 +78,14 @@ const cut = (text: string, limit: number): string => {
   return text.slice(0, end)
 }
 
+/** A point's text within its limit. One that is over ends at a whole word with a mark, so it never reads as all of it. */
+const pointText = (text: string): string => {
+  if (text.length <= MAX_TEXT_CHARS) return text
+  const head = cut(text, MAX_TEXT_CHARS - 1)
+  const words = head.replace(/\s+\S*$/, '')
+  return words === head ? `${head}\u2026` : `${words} \u2026`
+}
+
 const isWholeNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
@@ -190,7 +198,7 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   if (typeof quote !== 'string' || quote.trim() === '') return null
   const ref = readPlace(raw)
   if (ref === null) return null
-  const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
+  const base: ReadingPoint = { heading: heading as PointHeading, text: pointText(text), ref,
     quote: readWireQuote(quote) }
   if (base.quote !== quote) wholeQuotes.set(base, quote)
   if (task !== 'review') return base
@@ -323,7 +331,7 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
     if (text === null || quote === null || !HEADINGS[task].includes(heading)) return null
     const ref = readRef(point.ref)
     if (ref === null) return null
-    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote: storedQuote(quote) }
+    const base: ReadingPoint = { heading, text: pointText(text), ref, quote: storedQuote(quote) }
     const whole = quote
     if (task !== 'review') return { point: base, whole, refFailed: false }
     if (damagedRefs.has(point)) return { point: base, whole, refFailed: true }
@@ -411,7 +419,7 @@ const readStoredPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null =
   if (typeof quote !== 'string' || quote.trim() === '') return null
   const ref = readRef(field(raw, 'ref'))
   if (ref === null) return null
-  const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
+  const base: ReadingPoint = { heading: heading as PointHeading, text: pointText(text), ref,
     quote: storedQuote(quote) }
   if (task !== 'review') return base
   const refAt = readRef(field(raw, 'refAt'))
