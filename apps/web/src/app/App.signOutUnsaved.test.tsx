@@ -36,7 +36,7 @@ vi.mock('./MatterWorkspace', async () => {
     MatterWorkspace: (p: P) => {
       const { edits, guard, choice } = unsaved.useUnsavedGuard(p.unsavedGuardRef as never);
       const registerFlush = p.registerFlush;
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
         if (registerFlush === undefined) return undefined;
         registerFlush(() => {
           const flushDraft = workspaceSpy.flush;

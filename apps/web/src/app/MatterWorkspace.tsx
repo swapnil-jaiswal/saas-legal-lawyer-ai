@@ -1056,7 +1056,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
   const registerFlush = p.registerFlush;
   const flushAutosave = autosave.flush;
-  useEffect(() => {
+  // Handed over in a layout effect: a passive one runs a moment after the draft shows, and a Sign out pressed in that
+  // moment would find no flush, take it for "no draft to save" and leave.
+  useLayoutEffect(() => {
     if (registerFlush === undefined) return undefined;
     registerFlush(() => flushAutosave(), () => ownSaved.current);
     return () => registerFlush(null);
