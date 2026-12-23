@@ -6,7 +6,7 @@
 // readable is reported, never quietly sent: this module decides which names leave the browser, so when in doubt it
 // refuses.
 import type { MaskMap } from '../masking'
-import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, numberSpellings } from '../masking'
+import { buildMaskMap, compareForm, findUnmasked, isCommonWord, mask, maskWithContext, namesOnly, numberSpellings } from '../masking'
 import { isPageLine, isPageNumberLine, isRunningTitle } from '../pageLines'
 import { utf8Bytes } from '../reserve'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES } from './contract'
@@ -85,6 +85,85 @@ const seamNameEnd = (): string => {
 }
 
 const MARK = /^\p{M}$/u
+
+// ---- The title or initials before the last words of a name over pages -------------------------------------------
+// A last page may begin with a title ("Dr. Rao") or up to two initials ("A. B. Rao") before the name's last words.
+// The titles are not listed again here: each word is tested against the masker's own list through namesOnly, so the
+// two readers always agree on what a title is. The title or initial stays beside the token, never inside it.
+const TITLE_PROBE_WORD = 'Zqswvprobe'
+const TITLE_PROBE_MAP: MaskMap = { entries: [{ original: TITLE_PROBE_WORD, token: '[[PARTY_1]]' }] }
+const titleWordCache = new Map<string, boolean>()
+const knownTitleWord = (word: string): boolean => {
+  const key = word.toLowerCase()
+  const held = titleWordCache.get(key)
+  if (held !== undefined) return held
+  const result = namesOnly(`${word} ${TITLE_PROBE_WORD}`, TITLE_PROBE_MAP)
+  titleWordCache.set(key, result)
+  return result
+}
+const TITLE_PREFIX = /^([\p{L}\p{M}]+)(\.?)(\s*)/u
+const INITIAL_PREFIX = /^[\p{L}]\p{M}*\.\s*/u
+
+/** A head match on the last page: the name's own words start at headAt (a title or initials may stand before them). */
+interface HeadMatch {
+  headAt: number
+  end: number
+  headText: string
+  prefixed: boolean
+}
+
+interface HeadPrefix { pos: number; prefixed: boolean }
+
+/**
+ * The positions where a name's head words may start at the start of a page body: after a short run of punctuation,
+ * after the known titles before the words and after up to two initials ("A. B.").
+ */
+const headPrefixes = (startText: string): HeadPrefix[] => {
+  const out: HeadPrefix[] = []
+  const seen = new Set<string>()
+  const walk = (pos: number, initials: number, prefixed: boolean): void => {
+    const key = `${String(pos)}:${String(initials)}:${prefixed ? 'p' : 'n'}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ pos, prefixed })
+    const title = TITLE_PREFIX.exec(startText.slice(pos))
+    if (title !== null) {
+      const word = title[1] as string
+      const dot = title[2] as string
+      const space = title[3] as string
+      if ((dot !== '' || space !== '') && knownTitleWord(word)) {
+        const next = pos + title[0].length
+        if (next > pos) walk(next, initials, true)
+      }
+    }
+    if (initials < 2) {
+      const initial = INITIAL_PREFIX.exec(startText.slice(pos))
+      if (initial !== null) {
+        const next = pos + initial[0].length
+        if (next > pos) walk(next, initials + 1, true)
+      }
+    }
+  }
+  for (let skip = 0; skip <= 12 && skip <= startText.length; skip += 1) {
+    if (skip > 0 && /\p{L}/u.test(startText[skip - 1] as string)) break
+    walk(skip, 0, false)
+  }
+  return out.sort((left, right) => left.pos - right.pos || Number(left.prefixed) - Number(right.prefixed))
+}
+
+/**
+ * Matches a name's head words at one of the allowed head positions; the head words themselves stay in the match and
+ * the title or initials stay outside the token.
+ */
+const readHead = (head: RegExp, startText: string, prefixes: readonly HeadPrefix[]): HeadMatch | null => {
+  for (const { pos, prefixed } of prefixes) {
+    const matched = head.exec(startText.slice(pos))
+    if (matched !== null) {
+      return { headAt: pos, end: pos + matched[0].length, headText: matched[0], prefixed }
+    }
+  }
+  return null
+}
 
 // A word the register itself writes with a stop ("Kavita K. एस."), so the stop is part of the name and belongs inside
 // the token rather than left beside it.
@@ -362,7 +441,7 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
         splits.push({
           tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
           mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}${midWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}$`, 'iu'),
-          head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+          head: new RegExp(`^${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
           token: entry.token, original: entry.original, midWord, midWords: midWords.length,
         })
       }
@@ -438,13 +517,14 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const endText = first.text.slice(0, leftWindow.end)
       const midText = middle.text.slice(midWindow.start, midWindow.end)
       const startText = last.text.slice(rightWindow.start)
-      const fits: { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: RegExpExecArray }[] = []
+      const prefixes = headPrefixes(startText)
+      const fits: { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: HeadMatch }[] = []
       for (const split of splits) {
         const tail = split.tail.exec(endText)
         if (tail === null) continue
         const mid = split.mid.exec(midText)
         if (mid === null) continue
-        const head = split.head.exec(startText)
+        const head = readHead(split.head, startText, prefixes)
         if (head === null) continue
         fits.push({ split, tail, mid, head })
       }
@@ -457,12 +537,12 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
         !stopsSentence(fit.tail[0]) || (fit.split.midWords === 1 && !anotherStarts(fit.split))
       const allowed = fits.filter((fit) => (uniqueOnly ? !anotherStarts(fit.split) : true)
         && sentenceOk(fit) && middleStopOk(fit.mid[0], fit.split.original)
-        && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
+        && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head.headText))
       const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
-          || other.head[0].length > fit.head[0].length)))
+          || other.head.end - other.head.headAt > fit.head.end - fit.head.headAt)))
       if (surviving.length !== 1) return false
-      const chosen = surviving[0] as { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: RegExpExecArray }
+      const chosen = surviving[0] as { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: HeadMatch }
       const { split, tail, mid, head } = chosen
       const tailAt = tail.index ?? 0
       let tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
@@ -478,7 +558,7 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       // word of the name, or when it holds only the initial and the next page starts an ordinary word rather than
       // another registered initial. An initial followed by another initial keeps its stop beside the token.
       const midWordCount = (mid[0].match(/[\p{L}\p{M}]+/gu) ?? []).length
-      const headFirst = /[\p{L}\p{M}]+/u.exec(head[0])?.[0] ?? ''
+      const headFirst = /[\p{L}\p{M}]+/u.exec(head.headText)?.[0] ?? ''
       if (midTrail > 0 && mid[0][mid[0].length - midTrail] === '.'
         && (midWordCount > 1 || !registerStopWords(map).has(headFirst.toLowerCase()))
         && initialStop(mid[0].slice(0, mid[0].length - midTrail), split.original)) {
@@ -486,13 +566,12 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       }
       const bFrom = midWindow.start + midAt + midLead
       const bTo = midWindow.start + midAt + mid[0].length - midTrail
-      const headLead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
-      const cFrom = rightWindow.start + headLead
+      const cFrom = rightWindow.start + head.headAt
       // An initial's own full stop at the start of the last page stays inside the token, never left beside it.
-      let cTo = rightWindow.start + head[0].length
-      if (startText[head[0].length] === '.' && initialStop(head[0], split.original)) cTo += 1
+      let cTo = rightWindow.start + head.end
+      if (startText[head.end] === '.' && initialStop(head.headText, split.original)) cTo += 1
       const before = endText.slice(Math.max(0, aFrom - 80), aFrom)
-      const after = startText.slice(head[0].length, head[0].length + 80)
+      const after = startText.slice(head.end, head.end + 80)
       const chosenToken = maskWithContext(split.original, map, before, after)
       const token = TOKEN.test(chosenToken) ? chosenToken : split.token
       const aTokens = edge.tokensOf(at)
@@ -547,9 +626,9 @@ const quadSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): QuadSplit[] => {
           splits.push({
             tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
             mid1: mid(mid1Words), mid2: mid(mid2Words),
-            // An initial (a letter and its stop) may stand before the last words on the last page and stays beside the
-            // token; the first group holds everything before the name's own words so the token starts at those words.
-            head: new RegExp(`^((?:[^\\p{L}]{0,12})(?:[\\p{L}]\\p{M}*\\.\\s*)?)${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+            // A title or up to two initials may stand before the last words on the last page and stays beside the
+            // token; readHead matches the name's own words and tells where they start.
+            head: new RegExp(`^${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
             token: entry.token, original: entry.original,
           })
         }
@@ -622,7 +701,8 @@ const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[],
       const mid1Text = p2.text.slice(mid1Window.start, mid1Window.end)
       const mid2Text = p3.text.slice(mid2Window.start, mid2Window.end)
       const startText = p4.text.slice(rightWindow.start)
-      const fits: { split: QuadSplit; tail: RegExpExecArray; mid1: RegExpExecArray; mid2: RegExpExecArray; head: RegExpExecArray }[] = []
+      const prefixes = headPrefixes(startText)
+      const fits: { split: QuadSplit; tail: RegExpExecArray; mid1: RegExpExecArray; mid2: RegExpExecArray; head: HeadMatch }[] = []
       for (const split of splits) {
         if (anotherFits(split, [i1, i2, i3, i4])) continue
         const tail = split.tail.exec(endText)
@@ -631,16 +711,17 @@ const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[],
         if (mid1 === null) continue
         const mid2 = split.mid2.exec(mid2Text)
         if (mid2 === null) continue
-        const head = split.head.exec(startText)
+        const head = readHead(split.head, startText, prefixes)
         if (head === null) continue
         fits.push({ split, tail, mid1, mid2, head })
       }
       const allowed = fits.filter((fit) => !stopsSentence(fit.tail[0])
         && middleStopOk(fit.mid1[0], fit.split.original) && middleStopOk(fit.mid2[0], fit.split.original)
-        && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
+        && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head.headText))
       const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid1[0].length > fit.mid1[0].length
-          || other.mid2[0].length > fit.mid2[0].length || other.head[0].length > fit.head[0].length)))
+          || other.mid2[0].length > fit.mid2[0].length
+          || other.head.end - other.head.headAt > fit.head.end - fit.head.headAt)))
       if (surviving.length !== 1) return false
       const { split, tail, mid1, mid2, head } = surviving[0] as typeof fits[number]
       const trailOf = (text: string, tokenAt: number, _tokens: TokenSpan[] | null): number => {
@@ -664,12 +745,11 @@ const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[],
       }
       const m1 = midSpan(mid1Window, mid1)
       const m2 = midSpan(mid2Window, mid2)
-      const headLead = (head[1] ?? '').length
-      const cFrom = rightWindow.start + headLead
-      let cTo = rightWindow.start + head[0].length
-      if (startText[head[0].length] === '.' && initialStop(head[0], split.original)) cTo += 1
+      const cFrom = rightWindow.start + head.headAt
+      let cTo = rightWindow.start + head.end
+      if (startText[head.end] === '.' && initialStop(head.headText, split.original)) cTo += 1
       const before = endText.slice(Math.max(0, aFrom - 80), aFrom)
-      const after = startText.slice(head[0].length, head[0].length + 80)
+      const after = startText.slice(head.end, head.end + 80)
       const chosenToken = maskWithContext(split.original, map, before, after)
       const token = TOKEN.test(chosenToken) ? chosenToken : split.token
       const replace = (page: MaskedPage, index: number, from: number, to: number): void => {
@@ -822,7 +902,7 @@ const tripleWatches = (map: MaskMap): { original: string; splits: TripleSplit[] 
         splits.push({
           tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
           mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,40}${midWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,40}$`, 'iu'),
-          head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+          head: new RegExp(`^${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
           token: entry.token, original: entry.original, midWord: midWords[0] as string, midWords: midWords.length,
         })
       }
@@ -859,6 +939,7 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
       const left = textOf(pages[at]).slice(firstWin.start, firstWin.end)
       const middle = textOf(pages[midIndex]).slice(midWin.start, midWin.end)
       const right = textOf(pages[lastIndex]).slice(lastWin.start, lastWin.end)
+      const rightPrefixes = headPrefixes(right)
       for (const watch of watches) {
         if (found.includes(watch.original)) continue
         for (const split of watch.splits) {
@@ -866,7 +947,7 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
           // The name's first words must end the first page's body; the name's last words must start the last one.
           const tail = split.tail.exec(left)
           if (tail === null) continue
-          const head = split.head.exec(right)
+          const head = readHead(split.head, right, rightPrefixes)
           if (head === null) continue
           const mid = split.mid.exec(middle)
           if (mid === null) continue
@@ -876,6 +957,64 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
           // read as the rest of this name.
           if (stopsSentence(tailText) && split.midWords > 1) continue
           found.push(watch.original)
+        }
+      }
+    }
+  }
+  return found
+}
+
+// A four-page run whose last page begins with a title or two initials is refused when it was not hidden with a token:
+// the names whose words end page 1, fill pages 2 and 3 (page furniture beside them) and start page 4 after the title
+// or initials are reported here, never sent readable. Only the papers whose last page starts with such a prefix are
+// read: a plain four-page run keeps the answer main gives where another registered name fits the same edge words.
+const quadsRead = (pages: readonly MaskedPage[], quads: readonly QuadSplit[], names: ReadonlySet<string>): string[] => {
+  const found: string[] = []
+  if (quads.length === 0) return found
+  const watches: { original: string; splits: QuadSplit[] }[] = []
+  const index = new Map<string, number>()
+  for (const split of quads) {
+    const held = index.get(split.original)
+    if (held !== undefined) {
+      (watches[held] as { original: string; splits: QuadSplit[] }).splits.push(split)
+    } else {
+      index.set(split.original, watches.length)
+      watches.push({ original: split.original, splits: [split] })
+    }
+  }
+  const windows: ((text: string) => { start: number; end: number })[] = [
+    (text) => bodyWindow(text),
+    (text) => bodyWindow2(text, names),
+  ]
+  for (const window of windows) {
+    for (let at = 0; at < pages.length; at += 1) {
+      if (textOf(pages[at]) === '') continue
+      const later: number[] = []
+      for (let next = at + 1; next < pages.length && later.length < 3; next += 1) {
+        if (textOf(pages[next]) !== '') later.push(next)
+      }
+      if (later.length < 3) break
+      const firstWin = window(textOf(pages[at]))
+      const mid1Win = window(textOf(pages[later[0] as number]))
+      const mid2Win = window(textOf(pages[later[1] as number]))
+      const lastWin = window(textOf(pages[later[2] as number]))
+      if (firstWin.end <= firstWin.start || mid1Win.end <= mid1Win.start
+        || mid2Win.end <= mid2Win.start || lastWin.end <= lastWin.start) continue
+      const left = textOf(pages[at]).slice(firstWin.start, firstWin.end)
+      const middle1 = textOf(pages[later[0] as number]).slice(mid1Win.start, mid1Win.end)
+      const middle2 = textOf(pages[later[1] as number]).slice(mid2Win.start, mid2Win.end)
+      const right = textOf(pages[later[2] as number]).slice(lastWin.start, lastWin.end)
+      const rightPrefixes = headPrefixes(right)
+      for (const watch of watches) {
+        if (found.includes(watch.original)) continue
+        for (const split of watch.splits) {
+          if (split.tail.exec(left) === null) continue
+          if (split.mid1.exec(middle1) === null) continue
+          if (split.mid2.exec(middle2) === null) continue
+          const head = readHead(split.head, right, rightPrefixes)
+          if (head === null || !head.prefixed) continue
+          found.push(watch.original)
+          break
         }
       }
     }
@@ -1410,6 +1549,7 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
       for (const hit of seamsRead(pages, full, names)) if (!out.includes(hit)) out.push(hit)
       if (runTriples) {
         for (const hit of triplesRead(pages, full, names)) if (!out.includes(hit)) out.push(hit)
+        for (const hit of quadsRead(pages, quads, names)) if (!out.includes(hit)) out.push(hit)
       }
       return out
     }
