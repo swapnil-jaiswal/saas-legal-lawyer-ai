@@ -107,8 +107,12 @@ export const escapeIcsText = (value: string): string =>
     .replace(/,/g, '\\,')
     .replace(/\r\n|\r|\n/g, '\\n')
 
-/** A part of a UID: the letters, digits and marks RFC 5545 allows, so no space or colon reaches the file. */
-const uidPart = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, '')
+/** A part of a UID: the letters, digits, dot, underscore and hyphen the old UID allowed stay as they were, and every
+ *  other character is encoded with an escape outside that set, so two ids never collapse and no old-safe spelling
+ *  can collide with an escaped one. */
+const uidPart = (value: string): string =>
+  Array.from(value, (char) =>
+    /^[A-Za-z0-9._-]$/.test(char) ? char : `~${char.codePointAt(0)?.toString(16) ?? '0'}~`).join('')
 
 /**
  * The identity of one event: the draft it belongs to and the date it falls on. It stays the same in both name modes,
@@ -119,13 +123,20 @@ export const calendarUid = (caseId: string, date: IsoDate): string =>
 
 /** The stamp RFC 5545 wants: the instant in UTC, seconds only. A value that is not one is refused. */
 const icsStamp = (stamp: IsoDateTime): string => {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(stamp)) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?Z$/.exec(stamp)
+  if (match === null) {
     throw new RangeError('a calendar file needs an ISO instant in UTC as its stamp')
   }
-  const at = new Date(stamp)
-  if (Number.isNaN(at.getTime())) throw new RangeError('a calendar file needs an ISO instant in UTC as its stamp')
-  return `${pad(at.getUTCFullYear(), 4)}${pad(at.getUTCMonth() + 1, 2)}${pad(at.getUTCDate(), 2)}`
-    + `T${pad(at.getUTCHours(), 2)}${pad(at.getUTCMinutes(), 2)}${pad(at.getUTCSeconds(), 2)}Z`
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as
+    [number, number, number, number, number, number]
+  const at = new Date(0)
+  at.setUTCFullYear(year, month - 1, day)
+  at.setUTCHours(hour, minute, second, 0)
+  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day
+    || at.getUTCHours() !== hour || at.getUTCMinutes() !== minute || at.getUTCSeconds() !== second) {
+    throw new RangeError('a calendar file needs an ISO instant in UTC as its stamp')
+  }
+  return `${pad(year, 4)}${pad(month, 2)}${pad(day, 2)}T${pad(hour, 2)}${pad(minute, 2)}${pad(second, 2)}Z`
 }
 
 /** The same date as a calendar value: 20261224. */

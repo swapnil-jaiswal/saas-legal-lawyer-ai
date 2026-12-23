@@ -478,17 +478,18 @@ describe('SpendTable: the total row', () => {
     ]);
   });
 
-  it('shows dashes on the total row when a figure is not a number, and the total row stays last', () => {
+  it('leaves out a row with a figure that is not a number from the total row, which stays last', () => {
     renderTable({
       rows: [
         row({ email: ADVOCATE, spentMicroUsd: Number.NaN, calls: Number.NaN, drafts: 1 }),
         row({ email: address('beta'), spentMicroUsd: 2_000_000, calls: 2, drafts: 2 }),
       ],
     });
+    // Decision: the total sums only the figures the cells show, and a cell shows a dash for a non-finite value.
     expect(cells(totalRow())).toEqual([
       'All advocates',
-      '—',
-      '—',
+      '$2.00',
+      '2',
       '3',
       '—',
       'Too early to say (3 of 5 drafts).',

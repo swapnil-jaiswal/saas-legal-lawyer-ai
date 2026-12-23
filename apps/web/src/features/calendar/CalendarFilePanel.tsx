@@ -109,7 +109,8 @@ export const CalendarFilePanel = ({
         // A store that cannot be read here keeps what the panel was given.
       }
     }
-    const chosen = currentItems.filter(ticked);
+    const caseIds = new Set(currentCases.map((item) => item.id));
+    const chosen = currentItems.filter((item) => caseIds.has(item.caseId) && ticked(item));
     if (chosen.length === 0) {
       setSaid('choose_one');
       return;

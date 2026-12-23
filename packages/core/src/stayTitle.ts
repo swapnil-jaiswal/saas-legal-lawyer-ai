@@ -55,25 +55,24 @@ const PLACEHOLDER_TOKEN = /\{\{\s*[a-z_]+\s*\}\}/g
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-const cleanLine = (line: string): string =>
-  line.length > MAX_STAY_TITLE_LINE_LENGTH ? line.slice(0, MAX_STAY_TITLE_LINE_LENGTH) : line
-
 /** Reads the stored lines tolerantly: a bad entry is dropped on its own, the rest is kept. Null when not a list. */
 export const parseStayTitleLines = (raw: unknown): string[] | null => {
   if (!Array.isArray(raw)) return null
   const lines: string[] = []
   for (const entry of raw) {
-    if (typeof entry !== 'string' || lines.length >= MAX_STAY_TITLE_LINES) continue
-    lines.push(cleanLine(entry))
+    if (typeof entry !== 'string' || entry.length > MAX_STAY_TITLE_LINE_LENGTH) continue
+    if (lines.length >= MAX_STAY_TITLE_LINES) continue
+    lines.push(entry)
   }
   return lines
 }
 
-/** Reads a stored override shape. Null when absent or damaged. */
+/** Reads a stored override shape. Null when absent, damaged or holding no usable line. */
 export const parseStayTitleOverride = (raw: unknown): string[] | null => {
   if (!isRecord(raw)) return null
   if (raw.kind !== STAY_TITLE_KIND || raw.version !== STAY_TITLE_VERSION) return null
-  return parseStayTitleLines(raw.lines)
+  const lines = parseStayTitleLines(raw.lines)
+  return lines === null || !lines.some((line) => line.trim() !== '') ? null : lines
 }
 
 /** One draft's override, read from the matter body's extension key. Null when absent or damaged. */
