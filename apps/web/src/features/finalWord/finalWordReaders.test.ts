@@ -34,6 +34,13 @@ describe('finalWordReaders', () => {
   it('reports a draft with a hidden name not put back instead of saying it could not be prepared', async () => {
     await expect(readDraftAsFile(inputFor(matterWith('The name [[PARTY_1]] stands here.')))).rejects.toThrow('hidden name');
   });
+  it('reports a damaged or unnumbered hidden form, and leaves an ordinary double bracket alone', async () => {
+    for (const form of ['[[PARTY_X]]', '[[PARTY]]', '[[PARTY_1A]]']) {
+      await expect(readDraftAsFile(inputFor(matterWith(`The name ${form} stands here.`)))).rejects.toThrow('hidden name');
+    }
+    const text = await readDraftAsFile(inputFor(matterWith('The form [[invented]] stands here.')));
+    expect(text).toContain('invented');
+  });
   it('reads the draft through its own Word file, one paragraph a line with its number, and downloads nothing', async () => {
     const url = vi.spyOn(URL, 'createObjectURL');
     const text = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 12.03.2030.', 'The fee was Rs. 5,00,000/-.')));
