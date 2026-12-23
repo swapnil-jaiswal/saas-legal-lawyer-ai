@@ -1,0 +1,143 @@
+import { inflateSync, deflateSync } from 'node:zlib'
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
+import { describe, expect, it, vi } from 'vitest'
+import { DEFAULT_OPTIONS, NO_EDITS } from '@arzi/core/scans/contract'
+import type { ChosenPage, GreyPlane, ScanOptions, ScanPage } from '@arzi/core/scans/contract'
+import { buildScanPdf } from './buildScanPdf'
+
+// A real one-pixel grey JPEG with bytes added after its end: pdf-lib reads its header, and the size can be chosen.
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==', 'base64')
+const jpegOf = (size: number): Uint8Array => { const out = new Uint8Array(Math.max(size, JPEG.length)); out.set(JPEG); return out }
+
+const LEGAL = 8.5 / 14
+const scanPage = (over: Partial<ScanPage> = {}): ScanPage => ({
+  id: 'a', fileName: 'invented.jpg', pageNumber: 1, pagesInFile: 1, kind: 'photo', aspect: LEGAL, nativeLongSide: 4200, hasText: false,
+  // Small pictures of the right shape: the size asked for is what the tests look at.
+  render: vi.fn(async (longSide: number): Promise<GreyPlane> => {
+    const height = Math.min(longSide, over.nativeLongSide ?? 4200)
+    const width = Math.round(height * (over.aspect ?? LEGAL))
+    return { width, height, data: new Uint8Array(width * height).fill(255) }
+  }),
+  ...over,
+})
+const chosen = (over: Partial<ScanPage> = {}, edits = NO_EDITS): ChosenPage => ({ page: scanPage(over), edits })
+const quiet = { onPage: () => undefined, isCancelled: () => false }
+const deps = {
+  encodeJpeg: vi.fn(async (_plane: GreyPlane, quality: number) => jpegOf(Math.round(quality * 100_000))),
+  deflate: async (bytes: Uint8Array) => new Uint8Array(deflateSync(bytes)),
+}
+const options = (over: Partial<ScanOptions> = {}): ScanOptions => ({ ...DEFAULT_OPTIONS, ...over })
+const made = async (pages: ChosenPage[], over: Partial<ScanOptions> = {}) => {
+  const result = await buildScanPdf(pages, options(over), quiet, deps)
+  if (!result.ok) throw new Error(result.reason)
+  return result
+}
+const imagesOf = (doc: PDFDocument): PDFRawStream[] => doc.context.enumerateIndirectObjects().map(([, object]) => object)
+  .filter((object): object is PDFRawStream => object instanceof PDFRawStream && object.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+
+describe('the finished PDF', () => {
+  it('has one page for each picture, on the chosen paper, in the given order', async () => {
+    const { bytes, facts } = await made([chosen(), chosen({ aspect: 1 / LEGAL })])
+    const doc = await PDFDocument.load(bytes)
+    expect(doc.getPages().map((p) => [Math.round(p.getWidth()), Math.round(p.getHeight())])).toEqual([[612, 1008], [1008, 612]])
+    expect(facts.bytes).toBe(bytes.length)
+    expect(facts.options).toEqual(options())
+  })
+  it('keeps a black and white page as one bit a pixel, readable back dot for dot', async () => {
+    const width = 16
+    const data = new Uint8Array(width * 26).fill(255)
+    data[0] = 0
+    const page = chosen({ aspect: 16 / 26, nativeLongSide: 26, render: async () => ({ width, height: 26, data }) })
+    const doc = await PDFDocument.load((await made([page])).bytes)
+    const [image] = imagesOf(doc)
+    expect(image!.dict.get(PDFName.of('BitsPerComponent'))?.toString()).toBe('1')
+    expect(image!.dict.get(PDFName.of('ColorSpace'))?.toString()).toBe('/DeviceGray')
+    expect(image!.dict.get(PDFName.of('Filter'))?.toString()).toBe('/FlateDecode')
+    const bits = inflateSync(image!.contents)
+    expect(bits.length).toBe(2 * 26)
+    expect(bits[0]).toBe(0b01111111)
+    expect(bits[1]).toBe(255)
+  })
+  it('writes no name of a file, no title and no maker of the advocate’s into the PDF', async () => {
+    const { bytes } = await made([chosen({ fileName: 'secret-client.jpg' })])
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+    expect(Buffer.from(bytes).toString('latin1')).not.toContain('secret-client')
+    expect(doc.getTitle()).toBeUndefined()
+    expect(doc.getAuthor()).toBeUndefined()
+  })
+  it('draws each picture once on its page', async () => {
+    const doc = await PDFDocument.load((await made([chosen(), chosen()])).bytes)
+    for (const page of doc.getPages()) {
+      const found = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict)
+      expect(found.keys()).toHaveLength(1)
+      expect(page.node.Contents() instanceof PDFArray || page.node.Contents() !== undefined).toBe(true)
+    }
+  })
+})
+
+describe('the resolution', () => {
+  it('asks for 300 dpi and reports it', async () => {
+    const one = chosen()
+    const { facts } = await made([one])
+    expect(one.page.render).toHaveBeenCalledExactlyOnceWith(4200)
+    expect(facts.pages[0]!.dpi).toBeCloseTo(300, 0)
+  })
+  it('reports a small picture as it is and never as 300', async () => {
+    expect((await made([chosen({ nativeLongSide: 2100 })])).facts.pages[0]!.dpi).toBeCloseTo(150, 0)
+  })
+  it('counts only the dots left after a cut', async () => {
+    // Half of the width and half of the height are gone, so the same shape stands on the same paper with half the dots.
+    const crop = { top: 0.25, right: 0.25, bottom: 0.25, left: 0.25 }
+    expect((await made([chosen({}, { ...NO_EDITS, crop })])).facts.pages[0]!.dpi).toBeCloseTo(150, 0)
+  })
+  it('says nothing about the dpi of a page that doesn’t tell it, and remembers its typed text', async () => {
+    const { facts } = await made([chosen({ kind: 'pdf', nativeLongSide: null, hasText: true })])
+    expect(facts.pages).toEqual([{ dpi: null, hadText: true }])
+  })
+})
+
+describe('the size limit with grey pages', () => {
+  it('uses the best quality when there is no limit', async () => {
+    const { bytes } = await made([chosen(), chosen()], { colour: 'grey' })
+    expect(bytes.length).toBeGreaterThan(160_000)
+  })
+  it('presses harder until the file is under the limit, and no harder than needed', async () => {
+    const pages = Array.from({ length: 20 }, () => chosen())
+    const { bytes } = await made(pages, { colour: 'grey', sizeLimitMb: 1.5 })
+    expect(bytes.length).toBeLessThanOrEqual(1_500_000)
+    expect(bytes.length).toBeGreaterThan(1_150_000)
+  })
+  it('still gives the file, with its true size, when the last step is over the limit', async () => {
+    const pages = Array.from({ length: 30 }, () => chosen())
+    const { bytes, facts } = await made(pages, { colour: 'grey', sizeLimitMb: 1 })
+    expect(bytes.length).toBeGreaterThan(1_000_000)
+    expect(bytes.length).toBeLessThan(1_300_000)
+    expect(facts.bytes).toBe(bytes.length)
+  })
+  it('never lowers the resolution for the limit and draws each page only once', async () => {
+    const one = chosen()
+    const { facts } = await made([one], { colour: 'grey', sizeLimitMb: 1 })
+    expect(facts.pages[0]!.dpi).toBeCloseTo(300, 0)
+    expect(one.page.render).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('stopping and failing', () => {
+  it('tells the place of each page and stops before the next one', async () => {
+    const places: number[] = []
+    const pages = [chosen(), chosen(), chosen()]
+    const result = await buildScanPdf(pages, options(), { onPage: (n) => { places.push(n) }, isCancelled: () => places.length >= 2 }, deps)
+    expect(result).toEqual({ ok: false, reason: 'cancelled' })
+    expect(places).toEqual([1, 2])
+    expect(pages[2]!.page.render).not.toHaveBeenCalled()
+  })
+  it('stops when the stop came during the last page', async () => {
+    let stop = false
+    const last = chosen({ render: async () => { stop = true; return { width: 8, height: 8, data: new Uint8Array(64) } } })
+    expect(await buildScanPdf([last], options(), { onPage: () => undefined, isCancelled: () => stop }, deps)).toEqual({ ok: false, reason: 'cancelled' })
+  })
+  it('names the page that failed', async () => {
+    const bad = chosen({ render: async () => { throw new Error('no memory') } })
+    expect(await buildScanPdf([chosen(), bad], options(), quiet, deps)).toEqual({ ok: false, reason: 'page_failed', page: 2 })
+  })
+})

@@ -1,5 +1,5 @@
-// The three small tools beside an open draft: the hearing sheet, the check of the final Word file and the questions for
-// the client. Each has a switch of its own, off by default, and then neither its button nor its panel is drawn. All of
+// The small tools beside an open draft: the hearing sheet, the check of the final Word file, the questions for the
+// client and the scans for filing. Each has a switch of its own, off by default, and then neither its button nor its panel is drawn. All of
 // them read the draft in this browser and write nothing.
 import { useEffect, useRef } from 'react';
 import type { FC } from 'react';
@@ -14,8 +14,10 @@ import { readDraftAsFile, readEditedFile } from '../features/finalWord/finalWord
 import { readFinalWordSetting } from '../features/finalWord/finalWordSetting';
 import { HearingSheetPanel } from '../features/hearingSheet/HearingSheetPanel';
 import { readHearingSheetSetting } from '../features/hearingSheet/hearingSheetSetting';
+import { ScansPanel } from '../features/scans/ScansPanel';
+import { readScansSetting } from '../features/scans/scansSetting';
 
-export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions';
+export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions' | 'scans';
 
 /** The tools that are switched on, in the order of the menu. */
 export const readDraftTools = (
@@ -24,6 +26,7 @@ export const readDraftTools = (
   ...(readHearingSheetSetting(env).enabled ? ['hearing_sheet' as const] : []),
   ...(readFinalWordSetting(env).enabled ? ['final_word' as const] : []),
   ...(readClientQuestionsSetting(env).enabled ? ['client_questions' as const] : []),
+  ...(readScansSetting(env).enabled ? ['scans' as const] : []),
 ];
 
 export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => (
@@ -49,6 +52,8 @@ export interface DraftToolPanelProps {
   steps: Parameters<RunExport>[1];
   /** The document of the draft the check compares with, when the draft has more than one. */
   documentLabel?: string;
+  /** Save one made PDF: the same browser download the Word file uses. */
+  savePdf(fileName: string, bytes: Uint8Array): void;
   onClose(): void;
 }
 
@@ -74,6 +79,8 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
           }} />;
       case 'client_questions':
         return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
+      case 'scans':
+        return <ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} />;
     }
   };
   return <div ref={place} tabIndex={-1} data-testid="draft-tool" style={{ outline: 'none', margin: '0 0 16px' }}>{panel()}</div>;

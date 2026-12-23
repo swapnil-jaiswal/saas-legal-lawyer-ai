@@ -3142,6 +3142,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
+          savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
           onClose={() => {
             setDraftTool(null);
             // The keyboard goes back to the menu button that led here.

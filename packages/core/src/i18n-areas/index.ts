@@ -80,6 +80,7 @@ import { newPaperWords } from './new_paper'
 import { caseRegisterWords } from './case_register'
 import { clientQuestionsWords } from './client_questions'
 import { finalWordWords } from './final_word'
+import { scansWords } from './scans'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -161,5 +162,6 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   client_questions: clientQuestionsWords,
   hearing_sheet: hearingSheetWords,
   final_word: finalWordWords,
+  scans: scansWords,
   reference_papers: referencePapersWords,
 }

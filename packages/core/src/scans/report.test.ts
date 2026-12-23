@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_OPTIONS } from './contract'
+import type { PageFacts, ScanOptions, ScanPdfFacts } from './contract'
+import { scanFileName, scanReport } from './report'
+import { translate } from '../i18n'
+
+const page = (dpi: number | null, hadText = false): PageFacts => ({ dpi, hadText })
+const facts = (pages: PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ScanPdfFacts =>
+  ({ bytes, pages, options: { ...DEFAULT_OPTIONS, ...options } })
+const line = (f: ScanPdfFacts, key: string) => scanReport(f).find((one) => one.key === key)
+const said = (f: ScanPdfFacts): string[] => scanReport(f).map((one) => translate('en', one.key, one.params))
+
+describe('the size line', () => {
+  it('says how the file stands to the limit', () => {
+    expect(line(facts([page(300)], { sizeLimitMb: 20 }), 'scans.report.size_under')).toEqual({ key: 'scans.report.size_under', params: { size: '18', limit: '20' }, met: true })
+    expect(line(facts([page(300)], { sizeLimitMb: 5 }), 'scans.report.size_over')?.met).toBe(false)
+  })
+  it('counts a file of exactly the limit as under it', () => {
+    expect(line(facts([page(300)], { sizeLimitMb: 18 }), 'scans.report.size_under')?.met).toBe(true)
+  })
+  it('never shows a file over the limit with the same number as the limit', () => {
+    expect(line(facts([page(300)], { sizeLimitMb: 20 }, 20_000_001), 'scans.report.size_over')?.params).toEqual({ size: '20.1', limit: '20' })
+  })
+  it('never shows a small file as 0 MB', () => {
+    expect(line(facts([page(300)], {}, 900), 'scans.report.size_no_limit')?.params).toEqual({ size: '0.1' })
+  })
+  it('says plainly that no limit was given and judges nothing', () => {
+    expect(line(facts([page(300)]), 'scans.report.size_no_limit')?.met).toBeNull()
+  })
+})
+
+describe('the resolution lines', () => {
+  it('passes when every page has 300 dpi, a rounding apart', () => {
+    expect(line(facts([page(300), page(299.6)]), 'scans.report.dpi_ok')?.met).toBe(true)
+  })
+  it('names one page under 300 dpi, and several', () => {
+    expect(said(facts([page(300), page(180)]))).toContain('Page 2 is likely under 300 dpi. Scan it again if you can.')
+    expect(said(facts([page(150), page(300), page(180)]))).toContain('Pages 1, 3 are likely under 300 dpi. Scan them again if you can.')
+    expect(line(facts([page(150)]), 'scans.report.low_page')?.met).toBe(false)
+    expect(line(facts([page(150)]), 'scans.report.dpi_ok')).toBeUndefined()
+  })
+  it('shortens a run of pages', () => {
+    expect(said(facts([page(100), page(100), page(100), page(300), page(100)]))).toContain('Pages 1-3, 5 are likely under 300 dpi. Scan them again if you can.')
+  })
+  it('does not pass or fail a page whose own detail is not known', () => {
+    const f = facts([page(300), page(null)])
+    expect(line(f, 'scans.report.dpi_unknown_page')).toEqual({ key: 'scans.report.dpi_unknown_page', params: { pages: '2' }, met: null })
+    expect(line(f, 'scans.report.dpi_ok')).toBeUndefined()
+    expect(line(facts([page(null), page(null)]), 'scans.report.dpi_unknown_pages')?.params).toEqual({ pages: '1-2' })
+  })
+})
+
+describe('the plain notes', () => {
+  it('always says that the text cannot be searched, where bookmarks come from and that the court rule must be checked', () => {
+    const keys = scanReport(facts([page(300)])).map((one) => one.key)
+    for (const key of ['scans.report.not_searchable', 'scans.report.bookmarks', 'scans.report.check_rule']) expect(keys).toContain(key)
+  })
+  it('names pages whose typed text became a picture', () => {
+    expect(line(facts([page(300), page(null, true)]), 'scans.report.typed_page')).toEqual({ key: 'scans.report.typed_page', params: { pages: '2' }, met: false })
+    expect(line(facts([page(null, true), page(null, true)]), 'scans.report.typed_pages')?.params).toEqual({ pages: '1-2' })
+  })
+  it('names the colour and the paper', () => {
+    const keys = scanReport(facts([page(300)], { colour: 'grey', paper: 'a4' })).map((one) => one.key)
+    expect(keys).toContain('scans.report.colour_grey')
+    expect(keys).toContain('scans.report.paper_a4')
+  })
+  it('has English and Hindi words for every line', () => {
+    const all = [facts([page(100), page(null, true)], { sizeLimitMb: 1 }), facts([page(300)], { colour: 'grey', paper: 'a4', sizeLimitMb: 20 }), facts([page(100, true), page(1, true), page(null), page(null)])]
+    for (const one of all.flatMap(scanReport)) for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, one.key, one.params)
+      expect(words).not.toContain(one.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+  })
+})
+
+describe('the file name', () => {
+  it('comes from the name of the draft', () => {
+    expect(scanFileName('Invented Writ: Asha / State')).toBe('invented-writ-asha-state-scans.pdf')
+    expect(scanFileName('आविष्कृत याचिका')).toBe('scans.pdf')
+    expect(scanFileName('')).toBe('scans.pdf')
+    expect(scanFileName('a'.repeat(300)).length).toBeLessThanOrEqual(80)
+  })
+})
