@@ -79,4 +79,13 @@ describe('a quotation that runs over the end of a page', () => {
     expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'dent in the matter')).toBe(false)
     expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'dent in the matter before the court')).toBe(false)
   })
+
+  it.each([
+    ['The question came before the High Court', 'held that the suit was barred.', 'before the High Court held that the suit'],
+    ['The appeal was filed by the State', 'of Marwana against the order.', 'filed by the State of Marwana against'],
+    ['The notice was served upon the Petitioner', 'and no reply was sent.', 'upon the Petitioner and no reply was sent'],
+    ['The offence alleged is non-', 'bailable and grave in nature.', 'offence alleged is non-bailable and grave'],
+  ])('finds a true quotation over the page end after a capital or a hyphen: %s', (first, second, quote) => {
+    expect(quoteIsOnPage(docOf(page(1, first), page(2, second)), { kind: 'page', n: 1 }, quote)).toBe(true)
+  })
 })

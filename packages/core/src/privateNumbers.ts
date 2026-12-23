@@ -216,10 +216,10 @@ const scanText = (text: string, keepRanges: readonly { start: number; end: numbe
       const occurrence: Occurrence = { start: segStart, end: segEnd, original, key, groups: [...segment] };
       // A number beside a colon is read only with a cue word or a card or Aadhaar shape, so ordinary times and
       // labels such as Para:12 or 12:30 stay as typed.
-      if (after === ':' || prev === ':') {
-        if (!shapeEvidence(occurrence, text) && !cueBefore(text, segStart)) return;
-      }
-      runs.push(key);
+      // Such a number is hidden for itself only: it never makes a shorter hidden number inside its digits readable.
+      const besideColon = after === ':' || prev === ':';
+      if (besideColon && !shapeEvidence(occurrence, text) && !cueBefore(text, segStart)) return;
+      if (!besideColon) runs.push(key);
       if (total > MAX_DIGITS) return;
       occurrences.push(occurrence);
     };
@@ -343,6 +343,15 @@ const candidateKeys = (digits: string): string[] => {
   return keys;
 };
 
+/** The ten digits of a telephone stored with its prefix, read as the mask reads them; null for any other number. */
+const phoneBehindPrefix = (key: string, spellings: Iterable<string>): string | null => {
+  if (key.length === 11 && key.startsWith('0')) return key.slice(1);
+  if (key.length === 14 && key.startsWith('0091')) return key.slice(4);
+  if (key.length !== 12 || !/^91[6-9]/u.test(key)) return null;
+  for (const spelling of spellings) if (/^[9९][1१][^0-9०-९]/u.test(spelling)) return key.slice(2);
+  return null;
+};
+
 /** Runs already hidden by an entry of the map, so the scan never cuts into one of them. */
 const protectedRangesOf = (text: string, entries: readonly MaskEntry[]): Span[] => {
   const ranges: Span[] = [];
@@ -423,6 +432,13 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
 
   const hiddenKeys = new Set<string>();
   for (const key of evidenceKeys) if (!contained.has(key)) hiddenKeys.add(key);
+  // The mask reads a telephone with and without its prefix, so the ten digits behind a hidden prefix are the same
+  // number to it. Every spelling of those ten digits needs an entry too, or it would come back with the prefix.
+  const keysOfPhone = new Map<string, string[]>();
+  for (const key of hiddenKeys) {
+    const phone = phoneBehindPrefix(key, spellingsByKey.get(key) ?? []);
+    if (phone !== null) keysOfPhone.set(phone, [...(keysOfPhone.get(phone) ?? []), key]);
+  }
   // Every other spelling the mask would match across separators gets an entry of its own, so a restore is exact.
   for (const [text, keep] of textRuns) {
     const insideKeep = (start: number, end: number): boolean =>
@@ -433,14 +449,18 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
       const start = match.index ?? 0;
       const end = start + raw.length;
       if (insideKeep(start, end)) continue;
-      for (const key of candidateKeys(digitKey(raw))) {
-        if (!hiddenKeys.has(key)) continue;
-        let spellings = spellingsByKey.get(key);
-        if (spellings === undefined) {
-          spellings = new Set<string>();
+      // The mask ends a number at a slash, a full stop or a bracket too, so "98.../2020" holds a spelling of its own.
+      const pieces = new Set([raw, ...raw.split(/\s*[/.()]+\s*/u)]);
+      // A plus sign before the country code belongs to the number the mask replaces.
+      if (text[start - 1] === '+') for (const piece of [...pieces].filter((each) => raw.startsWith(each))) pieces.add(`+${piece}`);
+      for (const piece of pieces) {
+        const direct = candidateKeys(digitKey(piece));
+        for (const key of new Set([...direct, ...direct.flatMap((each) => keysOfPhone.get(each) ?? [])])) {
+          if (!hiddenKeys.has(key)) continue;
+          const spellings = spellingsByKey.get(key) ?? new Set<string>();
+          spellings.add(piece);
           spellingsByKey.set(key, spellings);
         }
-        spellings.add(raw);
       }
     }
   }
@@ -450,6 +470,7 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
     if (!hiddenKeys.has(key)) continue;
     for (const original of spellings) {
       if (existingOriginals.has(original)) continue;
+      existingOriginals.add(original);
       next += 1;
       added.push({ original, token: `[[PARTY_${String(next)}]]`, hidden: true });
     }
