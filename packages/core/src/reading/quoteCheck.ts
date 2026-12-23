@@ -93,14 +93,21 @@ const runsOverTheEnd = (pages: readonly unknown[], n: number, wanted: string): b
   const next = pageAtRef(pages, 'page', n + 1)
   const here = pageAtRef(pages, 'page', n)
   if (next === null || here === null) return false
-  const before = normaliseForMatch(seamText(here.text, ''))
-  const after = normaliseForMatch(seamText('', next.text))
-  const joined = `${before} ${after}`
-  const edge = before.length
-  let at = joined.indexOf(wanted)
-  while (at !== -1) {
-    if (at < edge && at + wanted.length > edge) return true
-    at = joined.indexOf(wanted, at + 1)
+  const leftRaw = seamText(here.text, '')
+  const rightRaw = seamText('', next.text)
+  const edge = normaliseForMatch(leftRaw).length
+  // A page break is not always a word break: the page can end inside a word with or without a line-end hyphen.
+  const candidates = [
+    normaliseForMatch(seamText(here.text, next.text)),
+    normaliseForMatch(`${leftRaw.slice(0, -1)}${rightRaw.slice(1)}`),
+    `${normaliseForMatch(leftRaw)} ${normaliseForMatch(rightRaw)}`,
+  ]
+  for (const joined of candidates) {
+    let at = joined.indexOf(wanted)
+    while (at !== -1) {
+      if (at < edge && at + wanted.length > edge) return true
+      at = joined.indexOf(wanted, at + 1)
+    }
   }
   return false
 }
