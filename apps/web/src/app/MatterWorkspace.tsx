@@ -95,6 +95,9 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
+import { ChequeDatesBox } from '../features/chequeDates/ChequeDatesBox';
+import { readChequeDatesSetting } from '../features/chequeDates/chequeDatesSetting';
+import { chequeDates } from '@arzi/core/cheque/rules';
 import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
 import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
 import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
@@ -1807,6 +1810,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, liveDay, definition.limitationCheck)),
     [definition, matter.dateValues, liveDay]);
 
+  // Dates under section 138: only beside the notice they belong to, and only when the switch is on.
+  const chequeBoxOn = definition?.id === 'notice_ni_138' && readChequeDatesSetting().enabled;
+
   const onDateValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
   }, [edit, matter]);
@@ -2903,7 +2909,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>
-              <DateFieldsPanel t={t} view={dateView} onChange={onDateValue} />
+              {/* With the box below, the line that the app works out no limitation would be untrue; the box has its own warning. */}
+              <DateFieldsPanel t={t} view={chequeBoxOn ? { ...dateView, showLimitationNotice: false } : dateView} onChange={onDateValue} />
+              {chequeBoxOn ? (
+                <ChequeDatesBox t={t} lang={uiLang} values={matter.dateValues ?? {}} today={liveDay} stamp={now()} draftId={draftId}
+                  rules={chequeDates} onChange={onDateValue} />
+              ) : null}
             </section>
           )}
           {definition === null ? null : (

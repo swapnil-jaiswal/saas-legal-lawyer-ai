@@ -230,7 +230,7 @@ describe('copying a day', () => {
     const copy = vi.fn(async (_text: string) => undefined);
     renderBox({ copy });
     fireEvent.click(screen.getByRole('button', { name: `${en('cheque.copy')} (${en('cheque.step.present')})` }));
-    await waitFor(() => { expect(screen.getByRole('status')).toHaveTextContent(en('cheque.copied')); });
+    await waitFor(() => { expect(screen.getByRole('status')).toHaveTextContent(/^Copied: \d+ \w+ \d{4}\.$/); });
     expect(copy).toHaveBeenCalledWith(dateInWords('2027-01-15', 'en'));
   });
 
@@ -253,7 +253,7 @@ describe('copying a day', () => {
     setClipboard({ writeText });
     renderBox();
     fireEvent.click(screen.getByRole('button', { name: `${en('cheque.copy')} (${en('cheque.step.present')})` }));
-    await waitFor(() => { expect(screen.getByRole('status')).toHaveTextContent(en('cheque.copied')); });
+    await waitFor(() => { expect(screen.getByRole('status')).toHaveTextContent(/^Copied: \d+ \w+ \d{4}\.$/); });
     expect(writeText).toHaveBeenCalledWith(dateInWords('2027-01-15', 'en'));
   });
 });

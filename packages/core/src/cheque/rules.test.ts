@@ -107,8 +107,13 @@ describe('sending the notice', () => {
     expect(row.counted).toMatchObject({ fromKey: 'return_memo_date', from: '2026-12-01', returnMemoUsed: true })
   })
   it('compares the notice date with the last day', () => {
-    expect(step({ ...memo, notice_date: '2026-12-31' }, LATE, 'notice')).toMatchObject({ status: 'done_in_time', doneOn: '2026-12-31' })
-    expect(step({ ...memo, notice_date: '2027-01-01' }, LATE, 'notice').status).toBe('done_late')
+    expect(step({ ...memo, notice_date: '2026-12-31' }, '2027-01-05', 'notice')).toMatchObject({ status: 'done_in_time', doneOn: '2026-12-31' })
+    expect(step({ ...memo, notice_date: '2027-01-01' }, '2027-01-05', 'notice').status).toBe('done_late')
+  })
+  it('does not call a notice dated after today sent', () => {
+    const row = step({ ...memo, notice_date: '2026-12-30' }, LATE, 'notice')
+    expect(row).toMatchObject({ day: '2026-12-31', status: 'ahead', doneOn: null })
+    expect(chequeDates({ ...memo, notice_date: '2026-12-30' }, LATE).problems).toEqual([])
   })
   it('follows each setting', () => {
     const base = CHEQUE_DATE_SETTINGS
@@ -137,6 +142,13 @@ describe('missing and wrong dates', () => {
     ])
     expect(view.steps.every((row) => row.counted === null && row.safeDay === null && !row.sunday && row.doneOn === null)).toBe(true)
     expect(view.problems).toEqual([])
+  })
+  it('refuses a year that can only be a slip of the keyboard', () => {
+    for (const typed of ['0026-10-15', '9999-12-31']) {
+      const view = chequeDates({ cheque_date: typed }, LATE)
+      expect(view.problems).toEqual([{ key: 'cheque_date', problem: 'not_a_date' }])
+      expect(view.steps[0]).toMatchObject({ day: null, needs: 'cheque_date' })
+    }
   })
   it('does not stand the notice date in for a missing day of receipt', () => {
     expect(step({ return_memo_date: '2026-11-01', notice_date: '2026-11-10' }, LATE, 'pay')).toMatchObject({ day: null, needs: 'notice_received_date' })

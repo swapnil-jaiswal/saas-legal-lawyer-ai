@@ -17,7 +17,8 @@ import './chequeDates.css';
 /** The file the calendar button saves. It names the matter by no word, as the calendar file does. */
 const CALENDAR_FILE_NAME = 'section-138-dates.ics';
 
-type Said = 'copied' | 'copy_failed' | 'calendar_saved';
+// What the last press did. A copy names its date, so a second copy is read out too.
+type Said = { key: 'copied'; date: string } | { key: 'copy_failed' | 'calendar_saved' };
 
 export interface ChequeDatesBoxProps {
   t: T;
@@ -131,9 +132,9 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   const copyDay = async (day: IsoDate): Promise<void> => {
     try {
       await copy(words(day));
-      setSaid('copied');
+      setSaid({ key: 'copied', date: words(day) });
     } catch {
-      setSaid('copy_failed');
+      setSaid({ key: 'copy_failed' });
     }
   };
 
@@ -141,7 +142,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     const text = buildCalendar(plan.cases, plan.items, 'case_reference', stamp, 'day_before_9am');
     if (text === '') return;
     save(CALENDAR_FILE_NAME, text);
-    setSaid('calendar_saved');
+    setSaid({ key: 'calendar_saved' });
   };
 
   return (
@@ -164,7 +165,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
               className="cheque__input"
               value={value}
               aria-describedby={dateBoxDescribedBy(inputId, value, problem === undefined ? null : messageId)}
-              onChange={(event) => onChange(key, event.target.value)}
+              onChange={(event) => { setSaid(null); onChange(key, event.target.value); }}
             />
             <DateWords id={inputId} value={value} />
             {key === 'notice_received_date' ? <p className="cheque__note">{t('cheque.refused_note')}</p> : null}
@@ -219,7 +220,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
         })}
       </ol>
 
-      <p role="status" aria-live="polite" className="cheque__live">{said === null ? '' : t(`cheque.${said}`)}</p>
+      <p role="status" aria-live="polite" className="cheque__live">{said === null ? '' : t(`cheque.${said.key}`, 'date' in said ? { date: said.date } : {})}</p>
 
       {plan.items.length === 0 ? null : (
         <button type="button" className="cheque__calendar" onClick={press}>{t('cheque.calendar')}</button>

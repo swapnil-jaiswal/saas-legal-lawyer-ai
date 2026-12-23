@@ -49,6 +49,10 @@ const ORDER: readonly ChequeDateKey[] = ['cheque_date', 'presentation_date', 're
 const NOT_FUTURE: readonly ChequeDateKey[] = ['presentation_date', 'return_memo_date', 'bank_information_date',
   'notice_received_date']
 
+// A year outside these is a slip of the keyboard (0026 for 2026), and no day is counted from it.
+const FIRST_YEAR = '1900'
+const END_YEAR = '2200'
+
 const typedOf = (values: ChequeDateValues, key: ChequeDateKey): string => (values[key] ?? '').trim()
 
 // Only a date with no problem is kept, so an unusable date is never used anywhere.
@@ -60,7 +64,7 @@ const readDates = (values: ChequeDateValues, today: IsoDate):
     const typed = typedOf(values, key)
     if (typed === '') return
     const earlier = ORDER.slice(0, index).reverse().find((k) => dates[k] !== undefined)
-    if (!isIsoDate(typed)) problems.push({ key, problem: 'not_a_date' })
+    if (!isIsoDate(typed) || typed < FIRST_YEAR || typed >= END_YEAR) problems.push({ key, problem: 'not_a_date' })
     else if (NOT_FUTURE.includes(key) && typed > today) problems.push({ key, problem: 'after_today' })
     else if (earlier !== undefined && typed < (dates[earlier] ?? '')) problems.push({ key, problem: 'before_earlier_step', than: earlier })
     else dates[key] = typed
@@ -116,7 +120,9 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   steps.push(row('notice', noticeDay, noticeNeeds,
     from === undefined ? null
       : counted(from.key, from.date, counts ? null : from.date, counts ? from.date : addDays(from.date, 1), false, from.memo),
-    settings.noticeMustBe === 'sent' ? (dates.notice_date ?? null) : (dates.notice_received_date ?? null)))
+    settings.noticeMustBe === 'received' ? (dates.notice_received_date ?? null)
+      // A notice dated later than today can't have been sent yet, so its date shows nothing done.
+      : dates.notice_date !== undefined && dates.notice_date <= today ? dates.notice_date : null))
 
   // Pay: 15 days from the day of receipt, which is left out (s.138 proviso (c)).
   // Complaint: the cause of action is the day after the 15 days end and the month runs from it (s.142(1)(b)).

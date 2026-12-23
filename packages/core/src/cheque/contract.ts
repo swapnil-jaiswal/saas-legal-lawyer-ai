@@ -44,7 +44,7 @@ export type ChequeStepId = 'present' | 'notice' | 'pay' | 'complaint_from' | 'co
 
 /**
  * Why a typed date can't be used. A row that rests on such a date shows no day at all.
- * - not_a_date: not a real calendar date.
+ * - not_a_date: not a real calendar date, or a year before 1900 or after 2199 (a slip of the keyboard).
  * - after_today: the bank's information, the return memo, the presentation or the receipt can't be in the future.
  *   The date on the cheque and the date of the notice may be.
  * - before_earlier_step: earlier than the date of the step it must follow (named in `than`).
