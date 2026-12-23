@@ -382,7 +382,7 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       }
       const out: { occs: Occurrence[]; skeleton: string; sig: string }[] = []
       for (const occs of byLine.values()) {
-        if (occs.length < 2) continue
+        if (occs.length === 0) continue
         occs.sort((a, b) => a.pos - b.pos)
         const skeleton = skeletonOf(occs)
         if (skeleton === null) continue
@@ -390,30 +390,53 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       }
       return out
     }
-    const keyOf = (line: { skeleton: string; sig: string }): string =>
-      `${line.skeleton}\u0002${line.sig.split('\u0000').sort().join('\u0000')}`
-    // Lines with the same words and the same values pair by the order of their values.
-    const pool = new Map<string, Map<string, Occurrence[][]>>()
-    for (const line of linesOf(draft)) {
-      const key = keyOf(line)
-      let bySig = pool.get(key)
-      if (!bySig) { bySig = new Map(); pool.set(key, bySig) }
-      const same = bySig.get(line.sig)
-      if (same) same.push(line.occs)
-      else bySig.set(line.sig, [line.occs])
-    }
-    for (const line of linesOf(edited)) {
-      const bySig = pool.get(keyOf(line))
-      if (!bySig) continue
-      let picked: Occurrence[] | undefined
-      for (const [sig, list] of bySig) {
-        if (sig === line.sig || list.length === 0) continue
-        picked = list.pop()
-        break
+    // Lines that hold the same words pair by their skeleton; a permutation of the same values is a swap.
+    const bySkeleton = (list: Occurrence[]): Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]> => {
+      const map = new Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]>()
+      for (const line of linesOf(list)) {
+        const group_ = map.get(line.skeleton)
+        if (group_) group_.push(line)
+        else map.set(line.skeleton, [line])
       }
-      if (!picked) continue
-      for (const one of picked) found.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: true })
-      for (const one of line.occs) found.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: true })
+      return map
+    }
+    const draftLines = bySkeleton(draft)
+    const editedLines = bySkeleton(edited)
+    const pairs: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }[] = []
+    for (const [skeleton, theirLines] of editedLines) {
+      const mineLines = draftLines.get(skeleton)
+      if (!mineLines) continue
+      const mineLeft = [...mineLines]
+      const theirLeft = [...theirLines]
+      // Lines whose values stand in the same order are unchanged; leave them paired off.
+      for (let i = mineLeft.length - 1; i >= 0; i -= 1) {
+        const at = theirLeft.findIndex((line) => line.sig === mineLeft[i]!.sig)
+        if (at === -1) continue
+        mineLeft.splice(i, 1)
+        theirLeft.splice(at, 1)
+      }
+      if (mineLeft.length === 0 || mineLeft.length !== theirLeft.length) continue
+      for (let at = 0; at < mineLeft.length; at += 1) {
+        pairs.push({ mine: mineLeft[at]!, theirs: theirLeft[at]! })
+      }
+    }
+    if (pairs.length === 0) continue
+    const keysOf = (pick: (pair: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }) => { occs: Occurrence[] }): string[] =>
+      pairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
+    const mineKeys = keysOf((pair) => pair.mine)
+    const theirKeys = keysOf((pair) => pair.theirs)
+    if (mineKeys.length !== theirKeys.length || mineKeys.some((key, at) => key !== theirKeys[at])) continue
+    for (const { mine, theirs } of pairs) {
+      for (let pos = 0; pos < Math.max(mine.occs.length, theirs.occs.length); pos += 1) {
+        const mineOcc = mine.occs[pos]
+        const theirOcc = theirs.occs[pos]
+        if (mineOcc && (!theirOcc || mineOcc.key !== theirOcc.key)) {
+          found.push({ kind, change: 'gone', words: mineOcc.words, line: mineOcc.text, elsewhere: true })
+        }
+        if (theirOcc && (!mineOcc || mineOcc.key !== theirOcc.key)) {
+          found.push({ kind, change: 'added', words: theirOcc.words, line: theirOcc.text, elsewhere: true })
+        }
+      }
     }
   }
   return found
