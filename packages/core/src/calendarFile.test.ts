@@ -70,6 +70,7 @@ describe('escapeIcsText', () => {
     expect(escapeIcsText('a\\b')).toBe('a\\\\b');
     expect(escapeIcsText('a, b; c')).toBe('a\\, b\\; c');
     expect(escapeIcsText('one\ntwo')).toBe('one\\ntwo');
+    expect(escapeIcsText('one\rtwo')).toBe('one\\ntwo');
     expect(escapeIcsText('one\r\ntwo')).toBe('one\\ntwo');
     expect(escapeIcsText('a\\,b')).toBe('a\\\\\\,b');
     expect(escapeIcsText('plain words')).toBe('plain words');
@@ -153,6 +154,18 @@ describe('buildCalendar', () => {
     );
     expect(lines(text).filter((line) => line.startsWith('BEGIN:VEVENT'))).toHaveLength(1);
     expect(lines(text)).toContain('DTSTART;VALUE=DATE:20261224');
+  });
+
+  it('keeps one event when the same date is chosen twice for one case', () => {
+    const text = buildCalendar([CASE], [one('2026-12-24'), one('2026-12-24', 'next_date')], 'case_reference', STAMP);
+    expect(lines(text).filter((line) => line === 'BEGIN:VEVENT')).toHaveLength(1);
+    expect(lines(text).filter((line) => line.startsWith('DTSTART'))).toEqual(['DTSTART;VALUE=DATE:20261224']);
+  });
+
+  it('leaves out the court when it is only spaces', () => {
+    const blank: CalendarCase = { ...CASE, court: '   ' };
+    const text = buildCalendar([blank], [one('2026-12-24')], 'case_reference', STAMP);
+    expect(lines(text)).toContain('DESCRIPTION:Hearing');
   });
 
   it('is empty when there is nothing to save', () => {

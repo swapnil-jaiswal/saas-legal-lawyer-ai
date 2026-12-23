@@ -152,6 +152,28 @@ describe('resolveExportRefs', () => {
     expect(r.text).not.toMatch(/\{\{|\}\}/)
   })
 
+  it('resolves a paragraph id that contains a hyphen', () => {
+    const r = resolveExportRefs('See {{para:f-1}}.', new Map([['f-1', '12']]), AUTH)
+    expect(r.text).toBe('See 12.')
+    expect(r.missingRefs).toEqual([])
+  })
+
+  it('prints a paragraph label exactly as the map gives it, whatever its letter case', () => {
+    const r = resolveExportRefs('See {{para:q-2}}.', new Map([['q-2', 'para 3(b)']]), AUTH)
+    expect(r.text).toBe('See para 3(b).')
+  })
+
+  it('prints one whole placeholder longer than twelve characters as one blank with no brace left', () => {
+    const r = resolveExportRefs('Dated {{a_very_long_unknown_placeholder_name}} here.', LABELS, AUTH)
+    expect(r.text).toBe(`Dated ${BLANK_DETAIL} here.`)
+    expect(r.damaged).toEqual(['{{\u2026}}'])
+  })
+
+  it('lists a missing paragraph id once when it is referenced twice', () => {
+    const r = resolveExportRefs('{{para:zz}} and {{para:zz}}', LABELS, AUTH)
+    expect(r.missingRefs).toEqual(['zz'])
+  })
+
   it('does not mutate the labels or the authority list', () => {
     const labels = new Map(LABELS); const list = structuredClone(AUTH)
     resolveExportRefs('{{para:f1}} {{para:zz}} {{cite:a1#p1}} {{cite:zz#q}}', labels, list)
