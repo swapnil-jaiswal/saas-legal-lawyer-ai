@@ -75,6 +75,9 @@ const metadataFor = (record: CaseRecord) => ({
   appProperties: { caseFile: record.id },
 });
 
+/** A Drive file that was read in full and holds no case record. Reading it again will not help. */
+export class DamagedCaseFile extends Error {}
+
 export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
   const doFetch = d.fetchImpl ?? fetch;
   const signal = d.signal;
@@ -194,10 +197,17 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
     // A file that is gone is not an error: another device removed it, and it holds nothing to keep.
     if (response.status === 404) return null;
     if (!response.ok) throw await failure('downloadCase', response);
-    const body: unknown = await response.json();
+    // A cut-off answer is a failed read; whole text that is no JSON, or no case record, is a damaged file.
+    const text = await response.text();
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
     // The message names the file id only: the body may hold client words and is never quoted.
     const record = readCaseRecord(body);
-    if (record === null) throw new Error(`Drive file ${fileId} does not hold a case record`);
+    if (record === null) throw new DamagedCaseFile(`Drive file ${fileId} does not hold a case record`);
     return record;
   };
 

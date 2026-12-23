@@ -4,6 +4,7 @@ import { caseRecordOf, entryOf, versionOf } from '@arzi/core/caseFixtures';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import { DriveAccountError } from '../contract';
 import type { CaseDriveApi, CaseStore } from '../contractCaseRegister';
+import { DamagedCaseFile } from './caseDrive';
 import { syncCases } from './caseSync';
 
 const memory = (...records: CaseRecord[]): CaseStore => {
@@ -65,5 +66,21 @@ describe('syncCases: a file that is not this case, or a refused or stopped Drive
     expect(idsOf(await store.get('d1'))).toEqual(['e1']);
     expect(drive.uploadCase).not.toHaveBeenCalled();
     expect(drive.removeCase).not.toHaveBeenCalled();
+  });
+
+  it('a damaged Drive file does not stop this device from uploading its own entries', async () => {
+    const store = memory(holding('e1'));
+    const { drive } = folder(holding('e2'));
+    drive.downloadCase.mockRejectedValueOnce(new DamagedCaseFile('Drive file f0 does not hold a case record'));
+    expect(await syncCases(store, drive)).toMatchObject({ uploaded: 1, failed: 1 });
+    expect(drive.uploadCase).toHaveBeenCalledTimes(1);
+  });
+
+  it('a file that could not be read this time still stops the case, so nothing is uploaded over it', async () => {
+    const store = memory(holding('e1'));
+    const { drive } = folder(holding('e2'));
+    drive.downloadCase.mockRejectedValueOnce(new Error('Network'));
+    expect(await syncCases(store, drive)).toMatchObject({ uploaded: 0, failed: 1 });
+    expect(drive.uploadCase).not.toHaveBeenCalled();
   });
 });
