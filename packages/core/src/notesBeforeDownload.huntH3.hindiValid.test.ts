@@ -56,6 +56,9 @@ describe('notesBeforeDownload: a Hindi sentence on a thing still running', () =>
       'लाइसेंस 12.03.2026 तक वैध था।',
       'याची ने दिनांक 12.03.2026 तक वैध लाइसेंस के नवीनीकरण का आवेदन किया।',
       'पट्टा 12.03.2026 तक वैध नहीं है।',
+      'दिनांक 12.03.2021 से 15.03.2021 तक की रोक अवैध है।',
+      'लाइसेंस का निलंबन 12.03.2026 तक अवैध है।',
+      'रोक आदेश 12.03.2026 तक प्रभावी है या नहीं, यह ज्ञात नहीं।',
     ]) {
       const paper = paperWith(sentence)
       const notes = notesBeforeDownload({ matter: paper, document: 'petition', template: null, left: [] })

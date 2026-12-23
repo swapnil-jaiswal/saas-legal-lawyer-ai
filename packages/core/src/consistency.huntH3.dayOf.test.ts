@@ -40,6 +40,15 @@ describe('findContradictions: a date written as the day of a month', () => {
   it('leaves the day of signing in a verification alone', () => {
     expect(kinds('Verified at Zqnagar on this 12th day of June, 2026.')).toEqual([])
     expect(kinds('Verified at Zqnagar on This 12 day of June 2026.')).toEqual([])
+    expect(kinds('Verified at Zqnagar on this the 12th day of June, 2026.')).toEqual([])
+    expect(kinds('Solemnly affirmed on the 12th day of June, 2026.')).toEqual([])
+    expect(kinds('Sworn at Zqnagar. The order dated 15th day of April 2021 was passed.')).toEqual(['date_not_in_chronology'])
+  })
+
+  it('reads no month-first date in the number of a letter or a case', () => {
+    for (const word of ['No.', 'Nos.', 'No.:', 'No. A-', 'Ref.', 'Memo', 'Case Crime No.', 'पत्रांक', 'पत्र सं.', 'पत्र सं०', 'क्रमांक']) {
+      expect(kinds(`Vide ${word} 12/25/2021 the order was passed.`), word).toEqual([])
+    }
   })
 
   it('does not read "5 of May 2021" as a calendar date', () => {

@@ -71,13 +71,16 @@ const HINDI_DAY_MONTH_YEAR = new RegExp(
   `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:(?:सन्|सन|ईस्वी|ई\\.)\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 // A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
-const NUMBER_WORD_BEFORE = /(?:\bno\b\.?|\bnumber\b|\bletter\b|क्रमांक|संख्या)[\s.-]*$/iu
+const NUMBER_WORD_BEFORE = /(?:\bnos?\b|\bnumbers?\b|\bletter\b|\bref\b|\bmemo\b|\bcrime\b|क्रमांक|पत्रांक|संख्या|सं[.०0])[\s.:-]*(?:[A-Z]-\s*)?$/iu
 
 const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
   const before = text.slice(0, match.index)
   const after = text.slice(match.index + match[0].length)
   return !NUMBER_WORD_BEFORE.test(before) && !before.endsWith('/') && !after.startsWith('/')
 }
+
+// The words before the day of signing: "on this the", or a verification, affirmation or oath earlier in the sentence.
+const DAY_OF_SIGNING = /\bthis(?:\s+the)?\s*$|\b(?:verified|affirmed|sworn)\b[^.;\u0964]{0,120}$/iu
 
 interface DateReader { re: RegExp; read(match: RegExpExecArray, text: string): [number, number, number] | null }
 
@@ -88,7 +91,7 @@ const DATE_READERS: readonly DateReader[] = [
   { re: /\b(\d{1,2})(?:(?:st|nd|rd|th)(?:\s+(?:day\s+)?of)?|\s+day(?:\s+of)?)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021; "of" only after an ordinal or "day"
     read: (match, text) => {
       // "Verified on this 12th day of June, 2026" is the day of signing, not a date of the facts.
-      if (/\bday\b/.test(match[0]) && /\bthis\s*$/i.test(text.slice(0, match.index))) return null
+      if (/\bday\b/.test(match[0]) && DAY_OF_SIGNING.test(text.slice(0, match.index))) return null
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
     } },
