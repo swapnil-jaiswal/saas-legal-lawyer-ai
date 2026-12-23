@@ -34,7 +34,7 @@ Coming soon. This is switched off for now.
 
 In the "Brief" stage, open "Questions about the case". The panel "Questions this document type asks" asks for the provision, the pending case and whether the person added is making the application. The pending case is required. It asks whether that person is added as a petitioner or as a respondent, and that answer is required. It also asks how the person is connected with the case, and why the case cannot be decided fully without this person.
 
-**What it prints.** The cause title, then the Application, then the Prayer in its own numbered run, then the "Affidavit in support". The verification and the advocate's block close the paper.
+**What it prints.** The cause title, with the person to be added named under the other parties, then the Application, then the Prayer in its own numbered run, then the "Affidavit in support". The verification and the advocate's block close the paper.
 
 **What you must check yourself.** That the person named is the right person, and that the side is right: petitioner or respondent. The reasons for needing this person, against the record. The provision the application is filed under, which is yours to fill in. The affidavit is sworn, so check every paragraph before you sign.
 
@@ -62,7 +62,7 @@ Coming soon. This is switched off for now.
 
 The dates are the date the counter affidavit was received, which is optional, and the "Date of filing", which is required.
 
-**What it prints.** The cause title. Then comes a reply to the preliminary submissions, which prints only when that section has text. Then comes the para-wise reply to the counter affidavit, which is required.
+**What it prints.** The cause title. Then comes a reply to the preliminary submissions, which prints only when that section has text. Then comes the para-wise reply to the counter affidavit, which is required. The opening words of the affidavit name the deponent.
 
 The numbers run on through both narrative sections, so the verification can name one paragraph. The "Verification" and the advocate's block close the paper.
 

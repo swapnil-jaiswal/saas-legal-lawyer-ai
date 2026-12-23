@@ -30,11 +30,11 @@ Under How this was counted, each day shows the date the count started from, and 
 
 Coming soon. This is switched off for now.
 
-A row that is held back still shows its day. The words Do not rely on this day stand under it. The rows that can be held are the pay row, the first day to file a complaint and the last day to file a complaint. Those rows rest on the earlier steps, so they are held while an earlier step is in doubt.
+A row that is held back shows no day and has no copy button. The words Do not rely on this day stand in its place. The rows most often held are the pay row, the first day to file a complaint and the last day to file a complaint. Those rows rest on the earlier steps, so they are held while an earlier step is in doubt.
 
-The sentence says why the row is held. It reads Do not rely on this day when an earlier step was late. In the other three cases it reads Do not rely on this day yet. Those cases are a date that needs correcting, an earlier step that may be late, and an earlier step that is not shown as done in time.
+The sentence says why the row is held. It reads Do not rely on this day when an earlier step was late. In the other four cases it reads Do not rely on this day yet. Those cases are a date that needs correcting, an earlier step that may be late, an earlier step that is not shown as done in time, and earlier dates that you have not typed yet.
 
-The rows for presenting the cheque and for sending the notice keep their own days.
+The rows for presenting the cheque and for sending the notice keep their days in most cases. Each is held only when a date it rests on conflicts with another date, such as a presentation before the date on the cheque.
 
 ## When a date cannot be used
 
@@ -44,7 +44,7 @@ A date that is not a real date is not used, and neither is a date before the ste
 
 The pay and complaint rows are held while a date cannot be used. A line above the rows says that one of the dates cannot be used. A row that needs a date you have not typed shows a line asking you to type or correct it.
 
-Correct the date and the rows return to normal. The date of the notice received is the one exception. If it cannot be used, only the pay and complaint rows lose their day.
+Correct the date and the days come back.
 
 If the notice was refused or came back unclaimed, the courts look at the facts to decide the day of receipt. Type the day you rely on. The box does not work it out.
 
@@ -58,7 +58,7 @@ Press the calendar button under the rows. It saves one file, named section-138-d
 
 The file has one event for each step whose day has not come. It has a second event for the aim day of a step, while that aim day has not come either.
 
-It has no event for a step already done, or for a day already past. It has no event for a pay or complaint day while the box holds that day. It has no event for the notice once a received date on or before the last day to send the notice has been typed. The event names are in English, whatever the screen language.
+It has no event for a step already done, or for a day already past. It has no event for a day while the box holds it back. It has no event for the notice once a received date on or before the last day to send the notice has been typed. The event names are in English, whatever the screen language.
 
 If you correct a date later, save the file again. The box tells you to delete the old events yourself.
 
