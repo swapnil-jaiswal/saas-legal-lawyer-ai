@@ -55,7 +55,8 @@
   color: var(--muted, #5a5448);
 }
 
-.scans__notice {
+.scans__notice,
+.scans__removed {
   margin: 0 0 8px;
   display: flex;
   flex-wrap: wrap;
