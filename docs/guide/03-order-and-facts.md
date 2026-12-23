@@ -30,7 +30,7 @@ If both boxes are filled and the words name another day, the row shows "The date
 
 ## Bringing the text in from a file
 
-With "Choose a file" chosen, "Import text" stands under the order box. It reads a Word file, a text file or a PDF. The panel says "Accepted types: .txt, .docx, .pdf.".
+With "Choose a file" chosen, "Import text" stands under the order box. It reads a Word file, a text file or a PDF. The accepted types are .txt, .docx and .pdf.
 
 1. Paste the text into "Paste text" and press "Import pasted text". Blank space on its own is not imported.
 2. Or press "Choose a file" and pick the file. A Word file, a text file or a PDF is read in this browser.

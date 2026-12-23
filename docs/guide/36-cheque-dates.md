@@ -34,7 +34,7 @@ The words Do not rely on this day replace the day on a row that is held back. Th
 
 The sentence says why the row is held. It reads Do not rely on this day when an earlier step was late. In the other three cases it reads Do not rely on this day yet. Those cases are a date that needs correcting, an earlier step that may be late, and an earlier step that is not shown as done in time.
 
-The present row and the notice row keep their own days.
+The rows for presenting the cheque and for sending the notice keep their own days.
 
 ## When a date cannot be used
 
