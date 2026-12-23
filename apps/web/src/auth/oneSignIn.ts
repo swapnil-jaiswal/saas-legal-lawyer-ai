@@ -963,7 +963,9 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       return;
     }
     const remembered = readRemembered();
-    const wantChoose = o.choose === true || signedOutHere || (remembered !== null && remembered.kind === 'choose');
+    const wantChoose =
+      o.choose === true || signedOutHere || noticeState === 'not_allowed'
+      || (remembered !== null && remembered.kind === 'choose');
     const kind: RedirectKind = wantChoose ? 'choose' : pendingConsent ? 'consent' : 'normal';
     // login_hint carries the account id (sub), never the email. A choose request needs Google's account list.
     const hint =

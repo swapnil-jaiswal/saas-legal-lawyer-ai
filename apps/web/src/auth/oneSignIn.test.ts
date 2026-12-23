@@ -904,6 +904,18 @@ describe('oneSignIn: begin', () => {
     expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'consent', accountHint: 'sub-0001' });
   });
 
+  it('uses choose without a hint after a renewal was not allowed, so another account can be picked', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(true);
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: false, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+  });
+
   it('reports storage_blocked, tells state listeners and leaves the page usable when start rejects', async () => {
     const h = await signedInHarness();
     const stateCb = vi.fn();
