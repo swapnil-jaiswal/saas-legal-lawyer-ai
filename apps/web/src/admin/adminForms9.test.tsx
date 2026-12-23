@@ -1,5 +1,5 @@
 // Review rv-af8 fixes (admin-forms-9): a no-answer renewal that carried no plan does not mention the plan change
-// (M2); the Requests-for-more list's Renew on an unknown answer (503, the unreadable 200 as 503, network, 429) says
+// (M2); the Requests-for-more list's Renew on an unknown answer (503, the unreadable 200 as 503, network) says
 // the renewal may have gone through and retry is safe, never that it did not go through (M1); LimitForm's reset
 // confirm returns focus to "Back to the default", its own opener, on Escape and Cancel (L1). Invented data only.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -229,7 +229,6 @@ describe('admin-forms-9 M1: the requests list says a renewal may have gone throu
     ['503 upstream_unavailable', { ok: false as const, kind: 'refused' as const, status: 503, code: 'upstream_unavailable' as const }],
     ['503 upstream_error (an unreadable answer)', { ok: false as const, kind: 'refused' as const, status: 503, code: 'upstream_error' as const }],
     ['network', { ok: false as const, kind: 'network' as const }],
-    ['429', { ok: false as const, kind: 'refused' as const, status: 429, code: 'rate_limited' as const }],
   ])('(a) a %s answer says the renewal may have gone through, never did not go through, and the kept id returns repeat', async (_name, answer) => {
     let calls = 0;
     const { later, renewPeriod } = listLater(() => {
@@ -250,6 +249,28 @@ describe('admin-forms-9 M1: the requests list says a renewal may have gone throu
     const ids = renewPeriod.mock.calls.map((call) => ((call as unknown[])[0] as { idempotencyId: string }).idempotencyId);
     expect(ids[1]).toBe(ids[0]);
     expect(await screen.findByText('The earlier renewal had gone through.')).toBeInTheDocument();
+  });
+
+  // Decision (admin-forms-10): a 429 turned this press away, so the list never says it may have gone through.
+  it('(b) a 429 answer says there were too many changes, and the kept id is sent again', async () => {
+    let calls = 0;
+    const { later, renewPeriod } = listLater(() => {
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve({ ok: false as const, kind: 'refused' as const, status: 429, code: 'rate_limited' as const })
+        : ok({ result: 'renewed', before: null, after: periodOf(1) });
+    });
+    render(<AdminApp client={appClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    await screen.findByRole('heading', { name: 'Requests for more (1)' });
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${ASKER}` }));
+    const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    expect(await screen.findByText('Too many changes in a short time. Try again later.')).toBeInTheDocument();
+    expect(screen.queryByText(/may have gone through|did not go through/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
+    const ids = renewPeriod.mock.calls.map((call) => ((call as unknown[])[0] as { idempotencyId: string }).idempotencyId);
+    expect(ids[1]).toBe(ids[0]);
   });
 
   it('has the requests-list unknown message in the catalogue in English and Hindi', () => {

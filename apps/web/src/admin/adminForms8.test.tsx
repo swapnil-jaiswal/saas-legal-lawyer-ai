@@ -1,4 +1,4 @@
-// Review rev-forms7 fixes (admin-forms-8): an unanswered renewal (network, 503, 429) says no answer came and the
+// Review rev-forms7 fixes (admin-forms-8): an unanswered renewal (network, 503) says no answer came and the
 // renewal may have gone through, with the chosen values still in Renew with changes; "not applied" is said only
 // after a definite refusal such as 409 (M1). The latest refused plan chosen in the reopened form replaces the older
 // held plan, on Try again and on Cancel then Renew with changes, and the older plan is never offered or sent (M2).
@@ -176,7 +176,6 @@ describe('admin-forms-8 M1: an unanswered renewal says no answer came and may ha
 
   it.each([
     ['503', { ok: false as const, kind: 'refused' as const, status: 503, code: 'upstream_error' as const }],
-    ['429', { ok: false as const, kind: 'refused' as const, status: 429, code: 'rate_limited' as const }],
   ])('(b) a %s answer says the renewal may have gone through, not that it did not', async (_name, answer) => {
     const { renewPeriod, card } = await reachReopenedForm((call) => (
       call === 3 ? Promise.resolve(answer) : ok({ result: 'repeat', before: null, after: periodOf(2) })
@@ -186,6 +185,22 @@ describe('admin-forms-8 M1: an unanswered renewal says no answer came and may ha
     expect(await screen.findByText(UNCONFIRMED_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(/did not go through/)).toBeNull();
     expect(screen.queryByText(/was not applied/)).toBeNull();
+  });
+
+  // Decision (admin-forms-10): a 429 is a definite answer to this press, so nothing "may have gone through"; the kept
+  // id still makes the next press the same change.
+  it('(b) a 429 answer says there were too many changes, and the next press keeps the id', async () => {
+    const { renewPeriod, card } = await reachReopenedForm((call) => (call === 3
+      ? Promise.resolve({ ok: false as const, kind: 'refused' as const, status: 429, code: 'rate_limited' as const })
+      : ok({ result: 'renewed', before: null, after: periodOf(2) })
+    ));
+    await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
+    expect(await screen.findByText('Too many changes in a short time. Wait a while, then try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/may have gone through|did not go through|was not applied/)).toBeNull();
+    await userEvent.click(within(await cardOf()).getByRole('button', { name: 'Renew with these values' }));
+    await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(4));
+    const ids = renewPeriod.mock.calls.map((call) => ((call as unknown[])[0] as { idempotencyId: string }).idempotencyId);
+    expect(ids[3]).toBe(ids[2]);
   });
 
   it('has the unconfirmed message in the catalogue in English and Hindi', () => {

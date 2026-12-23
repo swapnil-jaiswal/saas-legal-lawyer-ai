@@ -68,15 +68,20 @@ const keepsId = (res: Exclude<AdminCall<unknown>, { ok: true }>): boolean =>
 const capsFailureText = (answer: AdminCall<unknown>): string =>
   (!answer.ok && answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.');
 
-/** True when the renewal's outcome is unknown: no answer came at all, or the relay answered 503 or 429. */
+/** True when the renewal's outcome is unknown: no answer came at all, or the relay answered 503. */
 const uncertainAnswer = (answer: AdminCall<unknown>): boolean => !answer.ok
-  && (answer.kind === 'network' || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429)));
+  && (answer.kind === 'network' || (answer.kind === 'refused' && answer.status === 503));
+
+/** True for a 429: the relay turned this press away before doing anything. Its id is still kept, and an earlier press
+ *  under the same id may have gone through, so the words are only that there were too many changes. */
+const turnedAway = (answer: AdminCall<unknown>): boolean => !answer.ok && answer.kind === 'refused' && answer.status === 429;
 
 /** The message for a renewal press that was not applied. A definite refusal (409, another refused code) with a kept
  *  plan says the plan change was not applied; an unanswered press says the renewal may have gone through and retry
  *  is safe, and only that the values are still in Renew with changes. The plan-change clause appears only when the
  *  press actually carried the plan (planSent), never for a plain Renew while a refused plan is held. */
 const renewalFailureText = (answer: AdminCall<unknown>, held: boolean, planSent: boolean): string => {
+  if (turnedAway(answer)) return capsFailureText(answer);
   if (uncertainAnswer(answer)) {
     if (!held) return capsFailureText(answer);
     return translate('en', planSent ? 'admin.renew.plan_change_unknown' : 'admin.renew.unknown_no_plan');

@@ -447,10 +447,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     else if (isRenew && open.get(email)?.id === sentId) open.set(email, { key, id: sentId, seenN, inFlight: false });
     // 409 on a renewal is the allowance having changed since the page was read (the relay's one conflict code).
     const changed = isRenew && answer.kind === 'refused' && answer.status === 409;
-    // A renewal with an unknown outcome (no answer, 503 including an unreadable 200, or 429) may have gone through:
-    // the id is kept, so the words say a retry is safe and never that the renewal did not go through.
+    // A renewal with an unknown outcome (no answer, or 503 including an unreadable 200) may have gone through: the id
+    // is kept, so the words say a retry is safe and never that the renewal did not go through. A 429 keeps the id too,
+    // but the relay turned that press away, so its own words are shown.
     const renewalUnknown = isRenew && (answer.kind === 'network'
-      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429)));
+      || (answer.kind === 'refused' && answer.status === 503));
     const msg = changed
       ? 'This allowance has changed since the page was read. Refresh and look again.'
       : renewalUnknown ? translate('en', 'admin.renew.list_unknown')
