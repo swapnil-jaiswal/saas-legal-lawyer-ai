@@ -1368,6 +1368,10 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
     return true;
   };
   const typedOf = (party: Pick<Party, 'name' | 'aliases'>): string[] => [party.name, ...party.aliases].map((raw) => raw ?? '');
+  // A party with no name adds no name entry or placeholder of its own, but every non-blank alias it still holds is
+  // masked under the number its row holds in the register, exactly as for a named party. add() drops a blank string,
+  // so a blank name adds nothing while an alias beside it still hides. The row keeps its place in the register order,
+  // so the token of every party after it is the number the register shows beside its row.
   // The main name of every party comes first: unmask puts back the first entry of a token, and another name worked out
   // from one party's field never takes the name of another party.
   // Two parties with one main name ("Union of India through ...") stay apart where the text gives the whole field.
@@ -1375,7 +1379,9 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   real.forEach((party, index) => {
     if (!add(mainOf(party), tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
   });
-  real.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
+  real.forEach((party, index) => {
+    for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1));
+  });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
   let next = real.length + 1;
   for (const raw of [...real.flatMap(typedOf).flatMap(relativesIn), ...real.flatMap(typedOf).flatMap(throughIn),

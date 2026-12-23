@@ -21,6 +21,7 @@ const hook = vi.hoisted(() => ({
     confirmations: [],
   },
   flush: vi.fn(async (): Promise<unknown> => true),
+  dropPending: vi.fn(),
   edit: vi.fn(),
   editWith: vi.fn(),
   reload: vi.fn(async () => undefined),
@@ -38,6 +39,7 @@ vi.mock('./useMatterAutosave', () => ({
     edit: hook.edit,
     editWith: hook.editWith,
     flush: hook.flush,
+    dropPending: hook.dropPending,
     reload: hook.reload,
     dismissNotice: hook.dismissNotice,
   }),
@@ -122,11 +124,12 @@ beforeEach(() => {
   resetSpeech();
   window.localStorage.clear();
   window.localStorage.setItem('arzi.dictation.notice', 'seen');
-  hook.flush.mockReset();
-  hook.flush.mockImplementation(async () => true);
-  hook.edit.mockReset();
-  hook.editWith.mockReset();
-});
+  hook.flush.mockReset()
+  hook.flush.mockImplementation(async () => true)
+  hook.dropPending.mockReset()
+  hook.edit.mockReset()
+  hook.editWith.mockReset()
+})
 
 afterEach(() => {
   cleanup();
@@ -158,6 +161,8 @@ describe('MatterWorkspace Close retry after "Close anyway"', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(hook.flush).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(DICTATION_QUESTION)).toBeNull();
+    // A plain Close never drops the unsaved change, even after the dictation question was answered.
+    expect(hook.dropPending).not.toHaveBeenCalled();
 
     // The discard chosen with "Close anyway" still holds: the dictated words never entered the draft.
     expect(JSON.stringify(hook.edit.mock.calls)).not.toContain(DICTATED);
@@ -197,6 +202,12 @@ describe('MatterWorkspace Close retry after "Close anyway"', () => {
     // The old answer does not carry over: the microphone stops and the dictation question is asked.
     fireEvent.click(screen.getByRole('button', { name: 'Close without saving the last change' }));
     await expectQuestionNotClosed(onClose);
+    expect(hook.dropPending).not.toHaveBeenCalled();
+
+    // Answering the dictation question for "Close without saving" drops the unsaved change and closes.
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(hook.dropPending).toHaveBeenCalledTimes(1);
   });
 
   it('asks on Try again when new speech starts after Close anyway and the refused save', async () => {

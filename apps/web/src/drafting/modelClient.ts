@@ -71,7 +71,7 @@ export const createModelClient: CreateModelClient = ({ baseUrl, getIdToken, fetc
       try {
         token = getIdToken();
       } catch {
-        return refused(0, 'network', 'Could not read the sign-in token');
+        return refused(0, 'unauthenticated', 'Could not read the sign-in token');
       }
       // Without a token the relay would refuse anyway, so nothing is sent.
       if (token === null || token === '') {

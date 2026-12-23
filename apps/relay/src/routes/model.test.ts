@@ -7,6 +7,7 @@ import type { Env } from '../env'
 import type { AnthropicOutcome, AuthorizeResult, ClaimResult, HandleModel, ModelConfig, ModelRouteDeps, PromptName,
   PromptRecord, Reservation, UsageLedger } from '../signatures'
 import { handleModel as impl } from './model'
+import { isNotTallied } from '../admin/tally'
 
 const handleModel: HandleModel = impl
 
@@ -133,9 +134,13 @@ describe('handleModel: before the call', () => {
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
-  it('a rejected claim is 503 upstream_unavailable and calls nothing', async () => {
+  it('a rejected claim is 502 upstream_error (cannot tell) and calls nothing', async () => {
+    // Decision: the claim may have been recorded before it failed, so the code must not promise nothing counted.
     const s = setup({ claim: new Error('do down') }); const r = await run(s)
-    expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_unavailable'); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
+    expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error'); expect(s.deps.callAnthropic).not.toHaveBeenCalled()
+    // The ledger claim failed, so the answer adds no tally request to the ledger.
+    const res = await handleModel(req(bodies.draft_section), env, s.deps)
+    expect(isNotTallied(res)).toBe(true)
   })
 
   it('a null ledger is 503 and calls nothing', async () => {
@@ -282,6 +287,40 @@ describe('handleModel: settlement', () => {
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed'); expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
+  it.each([[429, 'unknown'], [529, 'usage'], [429, 'usage']] as const)(
+    'a busy %i answer with billing %s is 503 upstream_busy, never upstream_unavailable', async (status, billing) => {
+      // Decision: upstream_unavailable says nothing was billed; a busy answer that may have billed is busy and unknown.
+      const outcome: AnthropicOutcome = billing === 'usage'
+        ? { ok: false, kind: 'http_error', status, retryable: true, billing: 'usage', usage: { inputTokens: 7, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status, retryable: true, billing: 'unknown' }
+      const s = setup({ outcome })
+      const r = await run(s)
+      expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_busy')
+      expect(s.ledger.release).not.toHaveBeenCalled()
+    })
+
+  it.each([[401, 'none', 503, 'not_configured'], [403, 'unknown', 502, 'upstream_error'],
+    [402, 'usage', 502, 'upstream_error'], [404, 'none', 503, 'not_configured']] as const)(
+    'a settings status %i with billing %s is %i %s', async (status, billing, answered, code) => {
+      const outcome = (billing === 'usage'
+        ? { ok: false, kind: 'http_error', status, retryable: false, billing: 'usage', usage: { inputTokens: 7, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status, retryable: false, billing }) as unknown as AnthropicOutcome
+      const s = setup({ outcome })
+      const r = await run(s)
+      expect(r.status).toBe(answered); expect(r.json.error?.code).toBe(code)
+    })
+
+  it.each([['none', 503, 'not_configured'], ['unknown', 502, 'upstream_error'], ['usage', 502, 'upstream_error']] as const)(
+    'an ownerAction failure with billing %s is %i %s', async (billing, answered, code) => {
+      const outcome = (billing === 'usage'
+        ? { ok: false, kind: 'http_error', status: 429, retryable: false, billing: 'usage', ownerAction: true,
+          usage: { inputTokens: 7, outputTokens: 0 } }
+        : { ok: false, kind: 'http_error', status: 429, retryable: false, billing, ownerAction: true }) as unknown as AnthropicOutcome
+      const s = setup({ outcome })
+      const r = await run(s)
+      expect(r.status).toBe(answered); expect(r.json.error?.code).toBe(code)
+    })
+
   it('a cut-off answer settles at its cost with the place given back, and is 200 with truncated', async () => {
     // max_tokens truncation is billed, but no draft was drafted: the money stays, the draft's place goes back.
     const s = setup({ outcome: { ...success, truncated: true } })
@@ -358,7 +397,8 @@ describe('handleModel: settlement', () => {
     expect(s.ledger.release).toHaveBeenCalledWith((await res1(s).value).reservation); expect(s.ledger.settle).not.toHaveBeenCalled()
   })
 
-  it('an HTTP error from the adapter settles in full, never releases', async () => {
+  it('an HTTP error from the adapter settles in full, never releases, and says cannot tell', async () => {
+    // Decision: a 529 with unknown billing may have been billed, so the code is upstream_busy (cannot tell), not 503.
     const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
     expect((await run(s)).status).toBe(503)
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')

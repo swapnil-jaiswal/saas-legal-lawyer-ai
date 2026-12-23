@@ -32,6 +32,7 @@ import { messageFor } from '@arzi/core/messages'
 import type { LimitReachedBody } from '@arzi/core/limits'
 import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import { docPromptName, isDocRequest } from '../docPrompts'
+import { markNotTallied } from '../admin/tally'
 import type { AnthropicCall, ClaimResult, HandleModel, ModelConfig, ModelRouteDeps, PromptName,
   PromptRecord } from '../signatures'
 import { resolveModel } from '../modelsConfig'
@@ -436,7 +437,9 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     claimed = await ledger.claim(signedIn.account, signedIn.month,
       { kind: 'draft', matterId: request.matterId, maxCostMicroUsd, paper }, signedIn.limits)
   } catch {
-    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+    // The claim may have been recorded before it failed, so the app cannot tell whether a draft was counted.
+    // The ledger is the service that just failed, so this answer must not add a tally request to it.
+    return markNotTallied(fail(deps, 'upstream_error', MESSAGES.upstreamError))
   }
   if (!claimed.ok) {
     if (claimed.reason === 'limit_reached') {
@@ -541,12 +544,26 @@ export const handleModel: HandleModel = async (req, env, deps) => {
       : { event: 'model_call_failed', task: request.task, model, provider, kind: outcome.kind, status: outcome.status }
     // eslint-disable-next-line no-console -- the one line the owner can read when the live model call fails
     console.error(JSON.stringify(logged))
-    // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key.
-    if (outcome.ownerAction === true) return fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
+    // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key only
+    // when the provider proved nothing was billed; a failure that may have counted cannot say nothing was set up.
+    if (outcome.ownerAction === true) {
+      return outcome.billing === 'none'
+        ? fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
+        : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+    }
     if (outcome.kind === 'timeout') return fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
     if (outcome.kind === 'http_error' && outcome.status !== null) {
-      if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
-      if (BUSY_STATUSES.has(outcome.status)) return fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+      if (SETTINGS_STATUSES.has(outcome.status)) {
+        return outcome.billing === 'none'
+          ? fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
+          : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+      }
+      if (BUSY_STATUSES.has(outcome.status)) {
+        // upstream_unavailable promises nothing was billed; a busy answer that may have billed cannot say so.
+        return outcome.billing === 'none'
+          ? fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+          : fail(deps, 'upstream_busy', MESSAGES.modelBusy)
+      }
     }
     return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }

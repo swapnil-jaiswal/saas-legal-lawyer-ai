@@ -131,6 +131,10 @@ export interface DictationBarProviderProps {
   draftKey: string
   /** The tab on screen, when the caller knows it: a change while idle clears the target. */
   tab?: string
+  /** True while the draft view is in front. The first-use notice closes and nothing starts while it is folded. */
+  inFront?: boolean
+  /** True while a draft switch's save is pending: only a recorder already recording is kept while it waits. */
+  switchSavingNow?: boolean
   onShowTarget?(tab: string | undefined, boxKey: string): void
   recoveredParts?: readonly RecoveredFailedPart[]
   /** Late bar text kept by the outer provider for this bar key; read into the bar once when it mounts (OP M2). */
@@ -140,6 +144,8 @@ export interface DictationBarProviderProps {
   onFailedKept?(parts: RecoveredFailedPart[]): void
   /** Called with the text and the account that recorded it, captured at start (OP L3). */
   onLateText?(text: string, accountKey?: string): void
+  /** Called when a new recording starts (asking for the microphone or recording). */
+  onListening?(): void
   /** Filled with the guard's answer and stop for the outer provider's draft guard. */
   pendingRef: RefObject<(() => boolean) | null>
   stopRef: RefObject<(() => void) | null>
@@ -323,6 +329,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   fetchImpl,
   accountKey,
   tab,
+  inFront = true,
+  switchSavingNow,
   onShowTarget,
   recoveredParts,
   pendingText,
@@ -330,6 +338,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   onRecoveredTaken,
   onFailedKept,
   onLateText,
+  onListening,
   pendingRef,
   stopRef,
   discardKeyRef,
@@ -421,6 +430,15 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const dictRef = useRef(dict)
   dictRef.current = dict
 
+  // The outer provider hears about every new recording start, so a bounded sign-out waiting on a save can be
+  // called off instead of signing out in the middle of a new recording.
+  const wasListeningRef = useRef(false)
+  const listeningNow = dict.state === 'asking' || dict.state === 'recording'
+  useEffect(() => {
+    if (listeningNow && !wasListeningRef.current) onListening?.()
+    wasListeningRef.current = listeningNow
+  }, [listeningNow, onListening])
+
   // ---- state ----------------------------------------------------------------------------------------------
   const [text, setTextState] = useState('')
   const textRef = useRef('')
@@ -461,6 +479,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const gapAnchorsRef = useRef(new Map<number, number>())
   const tabRef = useRef(tab)
   tabRef.current = tab
+  const inFrontRef = useRef(inFront)
+  inFrontRef.current = inFront
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
   const uiLangRef = useRef(uiLang)
@@ -770,13 +790,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   useEffect(() => clearRevealPending, [clearRevealPending])
   useEffect(() => clearInsertExpiry, [clearInsertExpiry])
 
-  // The notice never stays open while dictation is switched off.
+  // The first-use notice closes while dictation is switched off or the draft is not in front, as it always has.
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !inFront) {
       noticeOpenRef.current = false
       setNoticeOpen(false)
     }
-  }, [enabled])
+  }, [enabled, inFront])
 
   // ---- phases ---------------------------------------------------------------------------------------------
   const hasContent =
@@ -982,6 +1002,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // ---- actions --------------------------------------------------------------------------------------------
   const beginStart = useCallback((): void => {
     if (!enabledRef.current) return
+    // No recorder starts while the draft is not shown, even during a pending switch save.
+    if (!inFrontRef.current) return
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     const state = dictRef.current.state
@@ -1008,6 +1030,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // SB M4: an ordinary start is refused while the notice is open, whatever the stored seen flag now says.
   const start = useCallback((): void => {
     if (!enabledRef.current) return
+    if (!inFrontRef.current) return
     if (targetRef.current === null) return
     if (noticeOpenRef.current) return
     const state = dictRef.current.state
@@ -1021,6 +1044,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [beginStart])
 
   const acceptNotice = useCallback((): void => {
+    // Continue does nothing while the draft is not shown: it neither starts a recorder nor remembers the notice.
+    if (!inFrontRef.current) return
     noticeAcceptedRef.current = true
     rememberNoticeOnDevice()
     noticeOpenRef.current = false
@@ -1037,6 +1062,16 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const state = dictRef.current.state
     if (state === 'asking' || state === 'recording') void dictRef.current.stop()
   }, [])
+
+  // The draft view is no longer the one in front, or the draft has closed: the recording stops at once, as the Stop
+  // button does, and the bar keeps every word already in it. During a switch save only a recorder already recording
+  // is kept, so the late guard can ask before leaving; a start still asking for the microphone (or in any other
+  // state) stops as soon as the draft is not shown, so the microphone never goes live behind the Drafts list.
+  useEffect(() => {
+    if (inFront) return
+    if (switchSavingNow && dict.state === 'recording') return
+    stop()
+  }, [inFront, switchSavingNow, dict.state, stop])
 
   const discard = useCallback((): void => {
     setTooLongError(null)

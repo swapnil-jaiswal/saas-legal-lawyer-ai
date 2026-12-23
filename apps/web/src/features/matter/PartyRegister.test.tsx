@@ -332,9 +332,30 @@ describe('PartyRegister', () => {
     expect(within(items()[1]!).queryByText(/Other person/)).not.toBeInTheDocument();
   });
 
-  // Review 15: focus in Name only while adding. A party added and left without a name is an old party once its sheet
-  // closes: Edit opens it with the focus on the sheet, not in the name.
+  // Review 15: focus in Name only while adding. A nameless row already stored in a draft is an old party: Edit opens
+  // it with the focus on the sheet, not in the name. (A new party closed without a name now leaves no row at all, so
+  // the stored nameless row is the one a draft from an earlier build holds.)
   it('does not put the focus in Name when an old party with an empty name is opened with Edit', async () => {
+    const storedBlank: Party = { id: 'n0', role: 'other_person', order: 3, name: '', aliases: [], description: '',
+      roleChosen: false };
+    const Harness = () => {
+      const [parties, setParties] = useState<Party[]>([zorvan, mirel, storedBlank]);
+      return <PartyRegister parties={parties} onChange={setParties} />;
+    };
+    render(<Harness />);
+    // The stored blank row is shown as a row of its own, with the role still waiting.
+    expect(items()).toHaveLength(3);
+    expect(within(items()[2]!).getByText('Role not chosen')).toBeInTheDocument();
+
+    await userEvent.click(within(items()[2]!).getByRole('button', { name: 'Edit' }));
+    const box = await screen.findByRole('dialog', { name: 'New party' });
+    const name = within(box).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveValue('');
+    expect(name).not.toHaveFocus();
+    expect(document.activeElement).not.toBe(name);
+  });
+
+  it('records the decision that closing a new party without a name leaves no row', async () => {
     const Harness = () => {
       const [parties, setParties] = useState<Party[]>([zorvan, mirel]);
       return <PartyRegister parties={parties} onChange={setParties} />;
@@ -343,15 +364,11 @@ describe('PartyRegister', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add party' }));
     const added = await screen.findByRole('dialog', { name: 'New party' });
     expect(within(added).getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    // Cancel means no row: closing the sheet with no name typed drops the row Add made.
     await userEvent.click(within(added).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    await userEvent.click(within(items()[2]!).getByRole('button', { name: 'Edit' }));
-    const box = await screen.findByRole('dialog', { name: 'New party' });
-    const name = within(box).getByRole('textbox', { name: 'Name' });
-    expect(name).toHaveValue('');
-    expect(name).not.toHaveFocus();
-    expect(document.activeElement).not.toBe(name);
+    expect(items()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Add party' })).toHaveFocus();
   });
 
   it('opens the sheet on the new party after Add, with focus in Name', async () => {

@@ -202,6 +202,36 @@ describe('AdminApp: later sections', () => {
     await waitFor(() => expect(reopened).toHaveValue(STORED));
   });
 
+  // Review B5: an older errors/announcement answer must not overwrite a newer one.
+  it('an older errors answer arriving late does not overwrite the newer errors and announcement', async () => {
+    const c = makeClient();
+    let answerFirst: (value: AdminCall<AdminErrorsResponse>) => void = () => undefined;
+    let answerSecond: (value: AdminCall<AdminErrorsResponse>) => void = () => undefined;
+    const errors = vi.fn()
+      .mockImplementationOnce((): Promise<AdminCall<AdminErrorsResponse>> => new Promise((done) => { answerFirst = done; }))
+      .mockImplementationOnce((): Promise<AdminCall<AdminErrorsResponse>> => new Promise((done) => { answerSecond = done; }));
+    const l = makeLater({ errors });
+    render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} laterClient={l} />);
+    expect(await screen.findByText('Reading the current announcement…')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(errors).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      answerSecond({ ok: true, value: { days: [{ day: '2030-01-15', counts: { internal: 7 } }],
+        announcement: { text: NEW_TEXT } } });
+    });
+    expect(await screen.findByText('internal × 7')).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Announcement' })).toHaveValue(NEW_TEXT);
+
+    await act(async () => {
+      answerFirst({ ok: true, value: ERRORS_ANNOUNCED });
+    });
+    await waitFor(() => expect(screen.queryByText('internal × 2')).toBeNull());
+    expect(screen.getByText('internal × 7')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Announcement' })).toHaveValue(NEW_TEXT);
+    expect(screen.queryByText(ANNOUNCED_TEXT)).toBeNull();
+  });
+
   it('without the later client renders no Errors section, no Announcement form and asks for nothing', async () => {
     const c = makeClient();
     render(<AdminApp client={c} now={NOW_FN} onSignOut={vi.fn()} />);

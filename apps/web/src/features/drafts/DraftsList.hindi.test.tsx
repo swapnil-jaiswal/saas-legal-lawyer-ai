@@ -129,8 +129,10 @@ describe('DraftsList in Hindi', () => {
 // The screen keeps the typed note and the row it belongs to when the interface language changes under it.
 const Harness = ({ lang }: { lang: UiLang }) => {
   const [rows, setRows] = useState<DraftMeta[]>([meta()]);
-  const update = (id: string, patch: MetaPatch) =>
+  const update = async (id: string, patch: MetaPatch): Promise<boolean> => {
     setRows((all) => all.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    return true;
+  };
   return (
     <UiLangProvider value={lang}>
       <DraftsList drafts={rows} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={update} statuses={statuses} />

@@ -2,7 +2,7 @@
 // limits form (a change; back to the default sends null), the past allowances and the counter reset. The fakes are
 // the later client alone; the drawer's own words and controls are real.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
 import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
@@ -468,5 +468,43 @@ describe('AdvocateDrawer: allowance wiring', () => {
     const form = (await screen.findByRole('heading', { name: 'Safety limits' })).closest('.caps-form') as HTMLElement;
     expect(within(form).getByText(LARGEST_UNKNOWN_EN)).toBeInTheDocument();
     expect(within(form).queryByText(WARN_BELOW_LARGEST_CALL)).toBeNull();
+  });
+
+  // Review B2 / Fable LOW3: a Retry of a counter reset sent while a Refresh is on its way re-stamps its kept id,
+  // so that Refresh's answer does not drop it and a third send still carries the same id.
+  it('a Retry of a reset sent during a Refresh keeps its id on the third send', async () => {
+    let finishRetry: (value: AdminCall<unknown>) => void = () => undefined;
+    const retryAnswer = new Promise<AdminCall<unknown>>((done) => { finishRetry = done; });
+    const { later } = makeLater();
+    const resetCounter = vi.fn()
+      .mockReturnValueOnce(Promise.resolve({ ok: false as const, kind: 'network' as const }))
+      .mockReturnValueOnce(retryAnswer)
+      .mockReturnValueOnce(Promise.resolve({ ok: false as const, kind: 'network' as const }));
+    later.resetCounter = resetCounter as never;
+    const pending = createPendingStore();
+    renderDrawer(later, ROW, { pending });
+    await userEvent.click(await screen.findByRole('radio', { name: 'Drafts in one day' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Reset counter' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm reset counter' }))
+      .getByRole('button', { name: 'Yes, reset' }));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    const firstId = (resetCounter.mock.calls[0]?.[0] as { idempotencyId: string }).idempotencyId;
+
+    // A Refresh is sent now (its mark is taken). Then Retry is pressed while its answer is pending.
+    const mark = pending.mark();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(resetCounter).toHaveBeenCalledTimes(2));
+
+    // The Refresh answers with its mark: the Retry's id was re-stamped after the mark and stays.
+    pending.settleBefore(mark);
+    await act(async () => {
+      finishRetry({ ok: false as const, kind: 'network' as const });
+      await retryAnswer;
+    });
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(resetCounter).toHaveBeenCalledTimes(3));
+    const thirdId = (resetCounter.mock.calls[2]?.[0] as { idempotencyId: string }).idempotencyId;
+    expect(thirdId).toBe(firstId);
   });
 });

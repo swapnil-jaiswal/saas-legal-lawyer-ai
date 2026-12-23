@@ -54,7 +54,9 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
 export const toPromptMatter: ToPromptMatterFn = (m) => {
-  const parties = [...m.parties].sort((a, b) => a.order - b.order)
+  // A party row with no name is left out of the sent register: an empty party tells the model nothing and there is no
+  // name to read. Its non-blank aliases are still masked from the full register before the request is built.
+  const parties = [...m.parties].sort((a, b) => a.order - b.order).filter((p) => p.name.trim() !== '')
   return {
     parties: parties.map((p) => (isHiddenWord(p)
       ? { name: p.name, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }

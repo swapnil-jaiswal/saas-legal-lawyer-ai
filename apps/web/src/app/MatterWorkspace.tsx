@@ -49,7 +49,7 @@ import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
 import { definitionFor } from '@arzi/core/buildDocument';
-import type { DocTypeDefinition } from '@arzi/core/doctype';
+import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
@@ -229,6 +229,11 @@ const highestOrder = (parties: readonly Party[]): number =>
 const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
   [...real, ...hidden.map((party, index) => ({ ...party, order: highestOrder(real) + index + 1 }))];
 
+/** The draft's id and the versions a record of it was stored with, as this workspace last stored them. */
+export interface OwnSavedVersions { id: string; versions: Record<string, number> }
+const sameVersions = (a: Record<string, number>, b: Record<string, number>): boolean =>
+  Object.keys({ ...a, ...b }).every((key) => a[key] !== undefined && a[key] === b[key]);
+
 export interface MatterWorkspaceProps {
   draftId: string;
   store: DraftStore;
@@ -262,6 +267,12 @@ export interface MatterWorkspaceProps {
   ikConnected?: boolean;
   /** /v1/me's dictation block. Absent (an older relay) means off. */
   dictation?: DictationStatus;
+  /** True while this draft view is the one in front. Absent: in front (a workspace opened on its own). */
+  inFront?: boolean;
+  /** True while a draft switch's save is pending: the still-mounted draft is treated as in front by dictation. */
+  switchSaving?: () => boolean;
+  /** Tells the dictation provider when a switch save ends, so it re-renders without the app's state. */
+  subscribeSwitchSaving?: (listener: () => void) => () => void;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
@@ -289,6 +300,8 @@ export interface MatterWorkspaceProps {
   openNonce?: number;
   /** Controls drawn in the "Draft actions" menu of the draft header. */
   headerActions?: ReactNode;
+  /** F1: starts a new paper from this case, opening the form on the suggestion's type. Absent: plain suggestions. */
+  onStartPaper?(id: DocTypeId): void;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
   onMenuClosed?(): void;
   /** The list the draft was opened from, where its Back returns (Due or Drafts). Absent: Drafts, as before. */
@@ -297,7 +310,7 @@ export interface MatterWorkspaceProps {
    * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
    */
-  registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  registerFlush?: (flush: (() => Promise<boolean>) | null, saved?: () => OwnSavedVersions | null) => void;
   /**
    * The app's own ref for this draft's dictation guard: the provider fills it and the app asks it before
    * replacing the open draft, as this screen's Close does. Absent: the workspace keeps its own ref.
@@ -762,7 +775,8 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
 
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
-  const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose }
+  const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose,
+    inFront = true, switchSaving, subscribeSwitchSaving }
     = p;
   // The one Indian day this workspace reads: the app's live day when it is passed (it moves at midnight even while
   // the draft stays open), else the day of `now`. Every "after today" check and every today's date follows it.
@@ -830,6 +844,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
   const [closeDictation, setCloseDictation] = useState(false);
+  // Set when that question was opened by "Close without saving", so its "Close anyway" drops the unsaved change.
+  const dropOnClose = useRef(false);
   const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
   const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
   // "Show <box>" in the single Dictate button's header: open the stage, and on the Brief the step, the target box
@@ -960,6 +976,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const { onStored } = p;
   const onStoredRef = useRef(onStored);
   useEffect(() => { onStoredRef.current = onStored; }, [onStored]);
+  // The versions of the last record this workspace stored for this draft, body or meta. Read by the drafts list before a
+  // delete, so this tab's own save is not taken for another change.
+  const ownSaved = useRef<OwnSavedVersions | null>(null);
   // The entries of the list a stored body holds, read by the module that owns their shape. Any body, of any build, is
   // safe here: a damaged field reads as no diary, and nothing is written for one that holds none.
   const diaryOf = (body: Record<string, unknown>): readonly DiaryEntry[] => readDiary(body.diary);
@@ -1001,8 +1020,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             patch.nextDateFrom = diary.nextDateFrom;
           }
           if (Object.keys(patch).length === 0) return;
-          const stored = await store.replaceIf(targetId, { ...fresh.meta.versions },
-            { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
+          const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) };
+          const held = ownSaved.current;
+          const stored = await store.replaceIf(targetId, { ...fresh.meta.versions }, next);
+          // Only a write over the versions this tab last stored is its own. A record another tab saved meanwhile is
+          // not vouched for here, so the next delete is checked against the older versions and refused.
+          if (stored && held !== null && held.id === targetId && sameVersions(held.versions, fresh.meta.versions)) {
+            ownSaved.current = { id: targetId, versions: { ...next.meta.versions } };
+          }
           // A refused write means the record moved on under us: the next round reads it again and patches that one.
           // Otherwise a round follows only when a change landed while this write ran.
           if (stored && !metaAgain.current) return;
@@ -1019,10 +1044,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The time of the last stored change, shown by the save badge on the clock in India. The record's own stamp
   // covers a draft opened after an earlier save; every write this workspace makes moves it through onSaved.
   const [storedAt, setStoredAt] = useState<string | null>(initial.meta.updatedAt ?? null);
+  const initialId = initial.meta.id;
   const noteSaved = useCallback((written: DraftRecord): void => {
     setStoredAt(written.meta.updatedAt ?? null);
+    if (written.meta.id === initialId) ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
-  }, [patchMeta]);
+  }, [patchMeta, initialId]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
   const matter = autosave.matter;
 
@@ -1031,7 +1058,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const flushAutosave = autosave.flush;
   useEffect(() => {
     if (registerFlush === undefined) return undefined;
-    registerFlush(() => flushAutosave());
+    registerFlush(() => flushAutosave(), () => ownSaved.current);
     return () => registerFlush(null);
   }, [registerFlush, flushAutosave]);
 
@@ -1324,6 +1351,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change. A document
   // stored before paper size was kept has no stored size: it stays on A4, never the new legal default.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
+  // The paper writes are numbered and counted like the margin writes, so a stored size read that began before or during
+  // a paper write cannot put the older size back. Paper and margins never hold each other up.
+  const paperWriteSeq = useRef(0);
+  const paperPending = useRef(0);
   // The margin overrides live in DraftMeta beside the paper, in inches, one per document (petition and stay each have
   // their own); a draft saved with the one shared value reads it for both. No entry means the court default.
   const initialMargins = (): MarginStore => ({
@@ -1380,6 +1411,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         }
         return next;
       });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [store, initial.meta.id, p.storedVersions]);
+  // A paper size stored by another tab or device is taken up here, as the margins are. A record with no stored size
+  // stays on A4. Taking up only shows the store, so it never writes.
+  useEffect(() => {
+    if (p.storedVersions === undefined) return undefined;
+    let cancelled = false;
+    const seqAtStart = paperWriteSeq.current;
+    void store.get(initial.meta.id).then((record) => {
+      if (cancelled || record === null || record.meta.deleted) return;
+      // A paper choice made or still being written after this read began is newer than this record.
+      if (paperPending.current > 0 || paperWriteSeq.current !== seqAtStart) return;
+      setPaperSize(record.meta.paperSize ?? 'A4');
     }).catch(() => undefined);
     return () => {
       cancelled = true;
@@ -1695,16 +1742,35 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
   // the autosave for the same versions.
   const writePaperSize = useCallback((paper: PaperSize): void => {
+    // The write takes its number and counts as pending before it waits, so a stored size read that starts now is held back.
+    paperWriteSeq.current += 1;
+    const seq = paperWriteSeq.current;
+    paperPending.current += 1;
     void (async (): Promise<void> => {
-      await autosave.flush();
+      let landed = false;
       try {
+        await autosave.flush();
         const id = autosave.recordId();
         const fresh = await store.get(id);
-        if (fresh === null || fresh.meta.deleted) return;
-        const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
-        await store.replaceIf(id, { ...fresh.meta.versions }, next);
+        if (fresh !== null && !fresh.meta.deleted) {
+          const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
+          landed = await store.replaceIf(id, { ...fresh.meta.versions }, next);
+          // This tab's own save: Delete right after a paper change is checked against the versions this tab stored.
+          if (landed) ownSaved.current = { id, versions: { ...next.meta.versions } };
+        }
       } catch {
         // A refused paper write leaves the draft as it was; autosave rebases the next edit onto fresh.
+      } finally {
+        paperPending.current -= 1;
+      }
+      if (landed || paperWriteSeq.current !== seq) return;
+      // A refused or failed write ends on the size the store really holds, never on one that was not saved.
+      try {
+        const stored = await store.get(autosave.recordId());
+        if (stored === null || stored.meta.deleted || paperWriteSeq.current !== seq) return;
+        setPaperSize(stored.meta.paperSize ?? 'A4');
+      } catch {
+        // A store that cannot be read keeps the size on the screen; the next take up reads it again.
       }
     })();
   }, [autosave, store, deviceId, now]);
@@ -1713,7 +1779,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // effective page-settings margins again. Writes are serialized, a refused replaceIf is retried on the newest
   // record, and a write that cannot be stored shows a plain alert instead of losing the typed margins silently.
   const marginWriter = useMemo(
-    () => createMarginWriter({ store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now }),
+    () => createMarginWriter({
+      store, recordId: autosave.recordId, flush: autosave.flush, deviceId, now,
+      // A successful margin write is this tab's own save, so Delete right after it is not refused once.
+      onSaved: (written) => { ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } }; },
+    }),
     [store, autosave.recordId, autosave.flush, deviceId, now],
   );
   // Download waits for a margin save that is still running, then uses what really landed. rawOnExport ref always
@@ -2261,6 +2331,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
   const close = useCallback((): void => {
+    // A plain Close never drops the unsaved change; a drop left over from an earlier "Close without saving" is cleared.
+    dropOnClose.current = false;
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
@@ -2277,11 +2349,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
+      dropOnClose.current = true;
       setCloseDictation(true);
       return;
     }
+    autosave.dropPending();
     onClose();
-  }, [dictationGuard, onClose]);
+  }, [autosave, dictationGuard, onClose]);
 
   const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
     en: {
@@ -2309,12 +2383,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       if (presses.current === 0) setCheckBusy(false);
     });
   }, [authorities]);
+  // The check that opening the tab starts is not a press here, so the hook's flag is the one that covers every run.
+  const checkRunning = checkBusy || authorities.checksBusy;
 
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
   // copy. Otherwise it gives the time of the last stored change, on the clock in India.
-  const saveState: SaveState = autosave.notice !== null || autosave.conflictCopyId !== null || unreadable ? 'not_saved'
-    : autosave.saving || autosave.pending ? 'saving' : 'saved';
+  const saveState: SaveState = autosave.notice !== null || unreadable ? 'not_saved'
+    : autosave.saving || autosave.pending ? 'saving' : autosave.copyUnsaved ? 'not_saved' : 'saved';
   const savedAt = indianTime(storedAt, uiLang);
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const conflictNoteRef = useRef<HTMLParagraphElement | null>(null);
@@ -2492,6 +2568,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [goStage, requestReveal]);
   const openQuestionCount = matter.questions.filter((question) => question.status === 'open').length
     + matterContradictions.length;
+  // The next court date the overview shows: the newest stored meta, with the live diary applied the same way the save
+  // applies it, so a hearing added or removed while the draft is open shows at once. A hand-set date is kept as it is.
+  const overviewNextDate = useMemo<string | null>(() => {
+    const patch = nextDatePatch(
+      { nextDate: calendarMeta.nextDate, nextDateFrom: calendarMeta.nextDateFrom }, diaryEntries);
+    return patch === null ? (calendarMeta.nextDate ?? null) : patch.nextDate;
+  }, [calendarMeta, diaryEntries]);
   const focusFactId = firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
@@ -2505,7 +2588,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           typeName={headerType}
           court={headerCourt}
           partiesLine={partiesLine}
-          nextDate={initial.meta.nextDate ?? null}
+          nextDate={overviewNextDate}
           sectionsDrafted={sectionsDrafted}
           sectionsTotal={docSections.length}
           empty={emptyDraft}
@@ -2876,6 +2959,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       fetchImpl={guardedFetch}
       guardRef={dictationGuard}
       tab={stage}
+      inFront={inFront}
+      switchSaving={switchSaving}
+      {...(subscribeSwitchSaving === undefined ? {} : { subscribeSwitchSaving })}
       onShowTarget={showDictationTarget}
     >
     <div style={sectionStyle}>
@@ -2890,7 +2976,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           </span>
         )}>
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
-        <DictationToolbar />
+        <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
       </DraftHeader>
 
@@ -2919,10 +3005,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div role="alert" style={noticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
           <div style={barStyle}>
-            <button type="button" onClick={() => { setCloseDictation(false); }}>{closeWords.goBack}</button>
+            <button type="button" onClick={() => { dropOnClose.current = false; setCloseDictation(false); }}>{closeWords.goBack}</button>
             <button type="button" onClick={() => {
               dictationGuard.current?.discardPending();
               setCloseDictation(false);
+              if (dropOnClose.current) {
+                dropOnClose.current = false;
+                autosave.dropPending();
+              }
               flushAndClose();
             }}>{closeWords.closeAnyway}</button>
           </div>
@@ -3167,7 +3257,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             </div>
           ) : null}
           <div style={barStyle}>
-            <button type="button" onClick={runChecksNow} disabled={checkBusy}>{t('workspace.check_citations')}</button>
+            <button type="button" onClick={runChecksNow} disabled={checkRunning}>{t('workspace.check_citations')}</button>
           </div>
           <CitationCheckPanel
             checks={authorities.checks}
@@ -3256,7 +3346,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             </>
           )}
 
-          <DocSuggestions docTypeId={docType} matter={matter} />
+          <DocSuggestions docTypeId={docType} matter={matter}
+            {...(p.onStartPaper === undefined ? {} : { onStartPaper: p.onStartPaper })} />
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
 

@@ -68,7 +68,7 @@ const Host = ({ maskMap, relay }: { maskMap: MaskMap; relay: ReturnType<typeof f
     <>
       <ReadingPanel t={t} open={reading.open} onToggle={reading.onToggle} maxPages={reading.maxPages}
         readFile={reading.readFile} preview={reading.preview} onRun={reading.onRun} busy={reading.busy} />
-      {reading.noticeKey === 'reading.run_failed'
+      {(reading.noticeKey === 'reading.run_failed' || reading.fault !== null)
         ? <button type="button" onClick={reading.retryNotice}>try-again</button>
         : null}
     </>

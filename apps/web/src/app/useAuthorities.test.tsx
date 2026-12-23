@@ -402,6 +402,36 @@ describe('useAuthorities: one press at a time (point 2)', () => {
     expect(runner).toHaveBeenCalledTimes(2);
     expect(runner.mock.calls[1]?.[0]).toMatchObject({ only: [keys[1]], support: true });
   });
+
+  // LOW 32: the already-running line speaks for every run still going. One of two overlapping runs ending must not
+  // clear it while the other still runs; only when the last one ends does it go.
+  it('keeps the already-running line until the last of two overlapping runs has ended', async () => {
+    const m = matter(`${paragraphText} Again {{cite:a1#p1}}.`, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const first = deferred<CitationCheck[]>();
+    const second = deferred<CitationCheck[]>();
+    let call = 0;
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => {
+      call += 1;
+      return call === 1 ? first.promise : second.promise;
+    });
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    const keys = h.result.current.occurrences.map((occurrence) => occurrence.key);
+    expect(keys).toHaveLength(2);
+    // Two single-key support runs on different keys: each takes its own slot, so both run at once.
+    act(() => { void h.result.current.checkSupport(keys[0]!); });
+    act(() => { void h.result.current.checkSupport(keys[1]!); });
+    expect(runner).toHaveBeenCalledTimes(2);
+    // A third press repeats a key that is in flight: it is refused and says so.
+    await act(async () => { await h.result.current.checkSupport(keys[0]!); });
+    expect(h.result.current.checksError).toMatch(/already running/);
+    // The first run ends while the second still runs: the line is still true.
+    await act(async () => { first.resolve([]); });
+    expect(h.result.current.checksError).toMatch(/already running/);
+    // The last run ends: now the line goes.
+    await act(async () => { second.resolve([]); });
+    expect(h.result.current.checksError).toBeNull();
+  });
 });
 
 describe('useAuthorities: a free run keeps what was paid for (point 3)', () => {

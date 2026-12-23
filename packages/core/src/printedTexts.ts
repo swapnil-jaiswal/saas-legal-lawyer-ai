@@ -97,10 +97,13 @@ export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = 
 // the advocate confirmed. A row the model proposed carries the passage it was read from (its quote) and waits for that
 // confirmation: until then it reaches no page, and the readers of printed texts do not read it either, so the checks
 // and the file never disagree. A proposed row the advocate typed carries no passage from a source, so it is their own
-// entry and it prints as it always did. A row whose status is anything but 'proposed', a row stored with no status at
-// all included, prints as before: nothing is worked out about it, and no row a file printed before is lost.
+// entry and it prints as it always did. A row carried from an earlier paper (carriedFrom 'earlier_paper') is always
+// waiting for confirmation again, so it never prints while it is still 'proposed': the advocate confirms it in the new
+// paper first. A row whose status is anything but 'proposed', a row stored with no status at all included, prints as
+// before: nothing is worked out about it, and no row a file printed before is lost.
 export const chronologyPrints = (entry: ChronologyEntry): boolean =>
-  entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model');
+  entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
+    && entry.carriedFrom !== 'earlier_paper');
 
 /** The rows of the list of dates one document prints, in the order the matter holds them. */
 export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>

@@ -24,20 +24,34 @@ export interface PendingStore {
   settle(key: string): void;
   /** Refresh read the overview again. */
   settleAll(): void;
+  /** A mark for a Refresh sent at this moment: only ids kept before this mark are dropped by settleBefore. */
+  mark(): number;
+  /** A Refresh that was sent with this mark has been applied: drops only the ids kept before it, so an id kept
+   *  while that Refresh was on its way (after it was sent) stays. */
+  settleBefore(mark: number): void;
 }
 
 export const createPendingStore = (): PendingStore => {
-  const ids = new Map<string, string>();
+  // Each kept id carries the order in which it was kept, so a Refresh drops only the ids recorded before it was sent.
+  const ids = new Map<string, { id: string; at: number }>();
+  let clock = 0;
   return {
-    get: (key) => ids.get(key) ?? null,
+    get: (key) => ids.get(key)?.id ?? null,
     keep: (key, id) => {
-      ids.set(key, id);
+      clock += 1;
+      ids.set(key, { id, at: clock });
     },
     settle: (key) => {
       ids.delete(key);
     },
     settleAll: () => {
       ids.clear();
+    },
+    mark: () => clock,
+    settleBefore: (mark) => {
+      for (const [key, entry] of ids) {
+        if (entry.at <= mark) ids.delete(key);
+      }
     },
   };
 };

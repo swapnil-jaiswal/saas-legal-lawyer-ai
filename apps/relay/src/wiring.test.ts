@@ -589,11 +589,13 @@ describe.each(ENTRIES)('Indian Kanoon lookups through the whole path (%s)', (_na
     expect(paid(w)).toEqual([])
   })
 
-  it('a claim whose answer is lost is not claimed again and nothing is looked up', async () => {
+  it('a claim whose answer is lost is 502 upstream_error and nothing is looked up', async () => {
+    // Decision: the claim answer may have been lost after it counted, so the code must not say upstream_unavailable.
     const w = makeWorld()
     w.ledgerNs.failing.add('claimIk')
     const res = await call(req('/v1/ik/search', { token: await idToken(), body: IK_BODIES.search }), w)
-    expect(res.status).toBe(503)
+    expect(res.status).toBe(502)
+    expect(await errorCode(res)).toBe('upstream_error')
     expect(count(w.ledgerNs.ops, 'claimIk')).toBe(1)
     expect(paid(w)).toEqual([])
   })
@@ -748,12 +750,13 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     expect(paid(w)).toEqual([])
   })
 
-  it('a claim whose answer is lost is 503 and no model is called', async () => {
+  it('a claim whose answer is lost is 502 upstream_error and no model is called', async () => {
+    // Decision: the claim answer may have been lost after it counted, so the code must not say upstream_unavailable.
     const w = makeWorld()
     w.ledgerNs.failing.add('claim')
     const res = await call(req('/v1/model', { token: await idToken(), body: extractBody() }), w)
-    expect(res.status).toBe(503)
-    expect(await errorCode(res)).toBe('upstream_unavailable')
+    expect(res.status).toBe(502)
+    expect(await errorCode(res)).toBe('upstream_error')
     expect(count(w.ledgerNs.ops, 'claim')).toBe(1)
     expect(paid(w)).toEqual([])
   })

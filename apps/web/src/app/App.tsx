@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
-import { decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -17,6 +17,14 @@ import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import type { DocTypeId } from '@arzi/core/doctype';
+import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
+import { parseMatterBody } from '@arzi/core/matterOps';
+import { carryOffers } from '@arzi/core/newPaper';
+import type { CarryOffer } from '@arzi/core/newPaperTypes';
+import { realParties } from '@arzi/core/hiddenWords';
+import type { CarryChoice, CarryListProps, NewDraftCarry, PaperForm } from '../contractNewPaper';
+import { startPaper } from './startPaper';
 import type {
   DraftStore,
   GoogleAuth,
@@ -65,11 +73,12 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
-import { MatterWorkspace } from './MatterWorkspace';
+import { MatterWorkspace, type OwnSavedVersions } from './MatterWorkspace';
 import { ADDRESS_TABS, stageOfTab, type Stage } from './stages';
 import { ContinueCard, continueCardButtonStyle } from '../features/drafts/ContinueCard';
 import { useNavHistory } from './navHistory';
@@ -95,6 +104,7 @@ import type { AllowanceView, LimitKind, LimitStop } from '@arzi/core/limits';
 import { AllowanceBanner } from './AllowanceBanner';
 import type { AllowanceRequest, AllowanceState } from './AllowanceBanner';
 import { subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
+import { subscribeAutosaveLost, subscribeAutosaveSaved } from './useMatterAutosave';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -187,6 +197,54 @@ const dictationLeaveWords: Record<UiLang, { text: string; goBack: string; closeA
     closeAnyway: 'फिर भी बंद करें',
   },
 };
+const signOutAnywayWords: Record<UiLang, string> = {
+  en: 'Sign out anyway',
+  hi: 'फिर भी साइन आउट करें',
+};
+// The draft open for editing could not be read. The same English line as the catalogue's workspace.load_failed, so Hindi shows.
+const OPEN_DRAFT_UNREADABLE = 'This draft could not be read. Try again.';
+// The open draft's record is gone (deleted here or elsewhere). It gets its own line through the catalogue's
+// workspace.draft_missing, so English and Hindi both read plainly; a failed read keeps the line above.
+const OPEN_DRAFT_MISSING = 'This draft is no longer here.';
+// The title of a draft as a backup note quotes it: the advocate's own words in quotes, or the catalogued line for
+// a draft with no name. The joining word comes from the catalogue too.
+const namedDraftTitles = (titles: readonly string[], t: T): string => {
+  const named = titles.map((title) => (title.trim() === '' ? t('backup.draft_without_title') : `"${title.trim()}"`));
+  return (named.length === 0 ? [t('backup.draft_without_title')] : named).join(t('backup.titles_and'));
+};
+// The sentence for a lost change: a draft with no title gets its own line rather than "the draft a draft with no name".
+const lostChangeWords = (title: string, t: T): string => {
+  const trimmed = title.trim();
+  return trimmed === ''
+    ? t('frame.last_change_lost_no_title')
+    : t('frame.last_change_lost', { title: `"${trimmed}"` });
+};
+
+// A change lost after its draft closed, kept per account in memory so a sign-out does not hide it from the same
+// account's next sign-in in this tab. Only the draft id and title are held here, never a word of the draft.
+interface LostChange {
+  draftId: string;
+  title: string;
+}
+type LostChanges = Record<string, LostChange[]>;
+
+const addLostChange = (all: LostChanges, sub: string, change: LostChange): LostChanges => {
+  const list = all[sub] ?? [];
+  if (list.some((entry) => entry.draftId === change.draftId)) {
+    return { ...all, [sub]: list.map((entry) => (entry.draftId === change.draftId ? change : entry)) };
+  }
+  return { ...all, [sub]: [...list, change] };
+};
+
+const clearLostChange = (all: LostChanges, sub: string, draftId: string): LostChanges => {
+  const list = all[sub];
+  if (list === undefined || !list.some((entry) => entry.draftId === draftId)) return all;
+  const left = list.filter((entry) => entry.draftId !== draftId);
+  if (left.length > 0) return { ...all, [sub]: left };
+  const rest = { ...all };
+  delete rest[sub];
+  return rest;
+};
 const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
@@ -198,6 +256,14 @@ const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
   family: definition.family,
 }));
 
+// F1: the party roles the chosen document type names, in its order, then "other person".
+const rolesForDocType = (docType: DocTypeId | undefined): readonly PartyRole[] => {
+  const id = docType ?? DOC_TYPE_CHOICES[0]?.id;
+  const definition = ALL_DEFINITIONS.find((one) => one.id === id);
+  const roles: PartyRole[] = definition === undefined ? [] : definition.parties.map((side) => side.role);
+  return roles.includes('other_person') ? roles : [...roles, 'other_person'];
+};
+
 /** How long the page must have been hidden before coming back to it asks /v1/me for the day's seconds again. */
 export const DICTATION_VISIBILITY_REFRESH_MS = 5 * 60 * 1000;
 /** A second past the UTC day change, so the day read is the new day and not the old one. */
@@ -205,6 +271,8 @@ const UTC_DAY_MARGIN_MS = 1000;
 // The longest delay setTimeout takes without wrapping in some engines; a deadline further away is scheduled in steps.
 const MAX_TIMER_DELAY_MS = 2147483647;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long "Sign out anyway" waits for a last save before it signs out on a store that never answers. */
+const SIGN_OUT_FLUSH_LIMIT_MS = 5000;
 
 /** Milliseconds from `at` to the next midnight UTC, never negative. */
 export const msUntilNextUtcDay = (at: IsoDateTime): number => {
@@ -607,6 +675,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
   // nothing typed into it and no request it has running is lost when a view comes in front of it.
   const [draftInFront, setDraftInFront] = useState(false);
+  // The sequence number of the draft switch whose save is still on its way, or 0. Kept in a ref so noting that a
+  // switch save is pending never re-renders the app: the dictation bar asks for it when speech starts, and it stops
+  // naming the current switch on success, failure and refusal, so the old draft is treated as in front only while
+  // the save waits and never changes the routing or which draft is shown. The dictation consumers subscribe to the
+  // small store below, which tells only them when a save ends (stored, refused or replaced), so the end of a save
+  // re-renders them by itself without a state change in the app.
+  const switchSaveSeqRef = useRef(0);
   // Counts the presses that bring the draft to the front: each one starts at the top of it, with the focus on its name.
   const [frontSignal, setFrontSignal] = useState(0);
   // The question that deletes the open draft. It is a question, not a step: nothing is deleted until it is answered.
@@ -637,6 +712,54 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Every new screen takes its words through this, so the same code reads in English or Hindi.
   const t = useCallback<T>((key, params) => translate(uiLang, key, params), [uiLang]);
+
+  // "New paper from this case" (F1): one form opened over the workspace with the tick list of the open draft.
+  interface NewPaperFlow {
+    token: number;
+    sourceId: string;
+    sourceTitle: string;
+    offers: readonly CarryOffer[];
+    parties: CarryListProps['parties'];
+    docType?: DocTypeId;
+    sourceLanguage: 'en' | 'hi';
+    accountKey: string;
+    generation: number;
+    store: DraftStore;
+  }
+  const [newPaperFlow, setNewPaperFlow] = useState<NewPaperFlow | null>(null);
+  const [newPaperBusy, setNewPaperBusy] = useState(false);
+  const [newPaperError, setNewPaperError] = useState<string | null>(null);
+  const [newPaperNotice, setNewPaperNotice] = useState<string | null>(null);
+  const newPaperSeq = useRef(0);
+  const newPaperBusyRef = useRef(false);
+  const newPaperFlowRef = useRef<NewPaperFlow | null>(null);
+  newPaperFlowRef.current = newPaperFlow;
+  const liveOwnerRef = useRef<{ store: DraftStore | null; generation: number | null; sub: string | null }>(
+    { store: null, generation: null, sub: null });
+
+  // The input passed to useDrafts.createDraft, shared by the ordinary form and the starting body of F1: the type's
+  // default set of page values, the advocate's paper pick and today's numerals, exactly as a new draft takes them.
+  const draftInputFor = useCallback((input: PaperForm, startBody?: MatterBodyV1): NewDraftInput => {
+    const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
+    const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+    const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
+      ? null
+      : defaultPageSetFor(pageLibrary, docType);
+    const copy = set === null ? undefined : draftSettingsFromSet(set);
+    const settings = copy === undefined || input.ownPaper === undefined
+      ? copy
+      : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+    return {
+      title: input.title,
+      paperSize: input.paperSize,
+      ...(input.docType === undefined ? {} : { docType: input.docType }),
+      ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
+      draftLanguage: input.draftLanguage ?? draftLanguage,
+      draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
+      ...(settings === undefined ? {} : { pageSettings: settings }),
+      ...(startBody === undefined ? {} : { startBody }),
+    };
+  }, [draftLanguage, devanagariNumerals, pageLibrary]);
 
   // One local day for the whole screen, read again at local midnight and on every return to the window. The tracker,
   // the week, the due list and the draft list all take their day from here, so no two of them can say different days.
@@ -695,9 +818,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The open draft's own flush, handed here by MatterWorkspace while it is mounted. Absent: no draft is open to save.
   const flushDraftRef = useRef<(() => Promise<boolean>) | null>(null);
-  const registerFlush = useCallback((flush: (() => Promise<boolean>) | null): void => {
+  const ownSavedDraftRef = useRef<(() => OwnSavedVersions | null) | null>(null);
+  const registerFlush = useCallback((flush: (() => Promise<boolean>) | null, saved?: () => OwnSavedVersions | null): void => {
     flushDraftRef.current = flush;
+    ownSavedDraftRef.current = saved ?? null;
   }, []);
+  const ownSavedOpenDraft = useCallback((): OwnSavedVersions | null => ownSavedDraftRef.current?.() ?? null, []);
   const flushOpenDraft = useCallback(async (): Promise<boolean> => {
     const flush = flushDraftRef.current;
     if (flush === null) return true;
@@ -708,11 +834,80 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
   }, []);
 
+  // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it,
+  // and before the page leaves for Google, for signing in again or for signing out.
+  const dictationGuard = useRef<DictationDraftGuard | null>(null);
+  // Dictation still recording or waiting when the page is about to leave: the microphone stops and the same question
+  // Close asks stands in the page until the advocate answers it.
+  const [leaveAsk, setLeaveAsk] = useState<{ kind: 'closeAnyway' | 'signOut'; proceed: () => void;
+    onNotSaved?: () => void; allowUnsaved?: boolean } | null>(null);
+  // Sign out could not save the open draft: the advocate stays signed in, with Go back and Sign out anyway offered.
+  const [signOutNotSaved, setSignOutNotSaved] = useState(false);
+  // "Sign out anyway" is racing the last save against its time limit: the line says so while the wait runs.
+  const [signOutWaiting, setSignOutWaiting] = useState(false);
+  // Calls off a bounded sign-out save still waiting, when the advocate asks again, goes back or starts dictating.
+  const cancelSignOutWaitRef = useRef<(() => void) | null>(null);
+  // The bounded retries after the draft closed all failed: the app-level notice tells the advocate so, kept per
+  // account in memory so sign-out does not hide it from the same account's next sign-in in this tab.
+  const [lostChanges, setLostChanges] = useState<LostChanges>({});
+  const askDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
+    onNotSaved?: () => void, allowUnsaved = false): boolean => {
+    // A new sign-out question calls off any bounded sign-out still waiting on an earlier answer.
+    if (kind === 'signOut') cancelSignOutWaitRef.current?.()
+    const guard = dictationGuard.current;
+    if (guard === null || !guard.hasPending()) return false;
+    guard.stopRecording();
+    setLeaveAsk({ kind, proceed, onNotSaved, ...(allowUnsaved ? { allowUnsaved: true } : {}) });
+    return true;
+  }, []);
+  const checkDictationLeave = useCallback((kind: 'closeAnyway' | 'signOut', proceed: () => void,
+    onNotSaved?: () => void): void => {
+    if (!askDictationLeave(kind, proceed, onNotSaved)) proceed();
+  }, [askDictationLeave]);
+  const guardDriveLeave = useCallback((go: () => void, onNotSaved: () => void): boolean =>
+    askDictationLeave('closeAnyway', go, onNotSaved), [askDictationLeave]);
+  // A changed account starts with no question left from the one before it. A lost-change notice is kept per account
+  // in memory and shown on the next sign-in of the same account in this tab, so it is not cleared here.
+  useEffect(() => {
+    cancelSignOutWaitRef.current?.();
+    setLeaveAsk(null);
+    setSignOutNotSaved(false);
+    setSignOutWaiting(false);
+  }, [session?.sub]);
+  // Leaving the screen calls off a bounded sign-out still waiting, so its timer and dictation listener never outlive it.
+  useEffect(() => () => {
+    cancelSignOutWaitRef.current?.();
+  }, []);
+
+  // Closing or reloading the tab while dictated words are still waiting: the browser asks first, as Close does.
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      const guard = dictationGuard.current;
+      if (guard === null || !guard.hasPending()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  // The store each account's drafts list opened, kept after sign-out so a late failed-save report after the
+  // workspace unmounted is still tied to the account it belonged to. The owner is taken from the key the store was
+  // opened with, never from the session at report time: a direct A-to-B switch clears the session later than it
+  // changes, so pairing a stale account with the new session would show A's draft title to B.
+  const storeOwnerRef = useRef<Map<DraftStore, string>>(new Map());
+  const openedStoreKeyRef = useRef<string | null>(null);
+  const ownedAccountRef = useRef<Account | null>(null);
+  const openStoreOwned = useCallback((key: string): Promise<DraftStore> => {
+    openedStoreKeyRef.current = key;
+    return openStore(key);
+  }, [openStore]);
+
   const drafts = useDrafts({
     // No store, no device id and no sync session before the relay has approved the account.
     accountKey: approved ? (session?.sub ?? null) : null,
     email: session?.email ?? null,
-    openStore,
+    openStore: openStoreOwned,
     deviceIdFor,
     startSync,
     now,
@@ -721,8 +916,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // Drive saving starts by itself only after approval, only in redirect mode, and only with the Drive grant held.
     autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
     flushOpenDraft,
+    guardLeave: guardDriveLeave,
+    ownSavedOpenDraft,
   });
-  const { account, reload, isOpen } = drafts;
+  const { account, reload, isOpen, open: setOpenId } = drafts;
+
+  // The sign-out not-saved notice belongs to the open draft: once the draft is closed it has nothing left to say.
+  useEffect(() => {
+    if (drafts.openId === null) setSignOutNotSaved(false);
+  }, [drafts.openId]);
 
   // Indian Kanoon data already on this device: a draft that holds an authority added from the service. Their terms ask
   // for a credit only where their data is used, so a stored authority is the second way to know the service is in use,
@@ -768,18 +970,27 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     let cancelled = false;
     const store = account.store;
+    // The draft could not be read or is missing: each says so in its own line, and the open id is cleared, so a
+    // second press on the same draft reads it again. A late answer for a draft that is no longer open changes nothing.
+    const closeWith = (notice: string): void => {
+      if (cancelled || !isOpen(store)) return;
+      setEditingRecord(null);
+      setRestoreNotice(notice);
+      setOpenId(null);
+    };
     void store
       .get(openId)
       .then((record) => {
-        if (!cancelled && isOpen(store)) setEditingRecord(record);
+        if (cancelled || !isOpen(store)) return;
+        if (record === null || record === undefined || record.meta.deleted) return closeWith(OPEN_DRAFT_MISSING);
+        setEditingRecord(record);
+        setRestoreNotice((notice) => (notice === OPEN_DRAFT_UNREADABLE || notice === OPEN_DRAFT_MISSING ? null : notice));
       })
-      .catch(() => {
-        // A store that cannot be read keeps the workspace closed; the list shows its own notice.
-      });
+      .catch(() => closeWith(OPEN_DRAFT_UNREADABLE));
     return () => {
       cancelled = true;
     };
-  }, [openId, account, isOpen]);
+  }, [openId, account, isOpen, setOpenId]);
 
   // Sign-in: start Google once, then follow every change it reports.
   useEffect(() => {
@@ -848,6 +1059,52 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub]);
   const subNowRef = useRef(sessionSub);
   subNowRef.current = sessionSub;
+  const accountNowRef = useRef(account);
+  accountNowRef.current = account;
+  // The account object is born after the store opened for its key: record the owner once per opened account from
+  // that key, so a later session change cannot relabel the store that is still installed.
+  useEffect(() => {
+    if (account === null || ownedAccountRef.current === account) return;
+    ownedAccountRef.current = account;
+    const key = openedStoreKeyRef.current;
+    if (key !== null) storeOwnerRef.current.set(account.store, key);
+  }, [account]);
+  // A later save that lands, or the last failed retry after an unmount, is reported for the store and draft it was
+  // about: only that account hears it. The subscription stays mounted while signed out, so a loss reported after
+  // sign-out is kept per account in memory and shown on the next sign-in of the same account in this tab. The saved
+  // event carries the draft id so only a save of that draft clears its notice; no draft text travels with either.
+  useEffect(() => {
+    const subOf = (store: DraftStore): string | null => storeOwnerRef.current.get(store) ?? null;
+    const stopSaved = subscribeAutosaveSaved((event) => {
+      const sub = subOf(event.store);
+      if (sub === null) return;
+      if (subNowRef.current === sub && accountNowRef.current?.store === event.store) setSignOutNotSaved(false);
+      setLostChanges((all) => clearLostChange(all, sub, event.draftId));
+    });
+    const stopLost = subscribeAutosaveLost((event) => {
+      const sub = subOf(event.store);
+      if (sub === null) return;
+      setLostChanges((all) => addLostChange(all, sub, { draftId: event.draftId, title: event.title }));
+    });
+    return () => {
+      stopSaved();
+      stopLost();
+    };
+  }, []);
+  liveOwnerRef.current = {
+    store: drafts.account?.store ?? null,
+    generation: drafts.account?.generation ?? null,
+    sub: sessionSub,
+  };
+  // A new sign-in or sign-out closes the new-paper form and drops any answer still on its way.
+  useEffect(() => {
+    newPaperSeq.current += 1;
+    newPaperBusyRef.current = false;
+    setNewPaperBusy(false);
+    setNewPaperFlow(null);
+    setNewPaperError(null);
+    setNewPaperNotice(null);
+  }, [sessionSub, drafts.account?.generation]);
   const moreSeq = useRef(0);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
@@ -878,9 +1135,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         : { ...current, stops: [] }));
     });
   }, [sessionSub]);
-  // Another draft opened (or the open one closed) ends the visit the refused section belonged to.
+  // Another draft opened (or the open one closed) ends the visit the refused section belonged to, and drops any
+  // new-paper sentence that belonged to the draft just left.
   useEffect(() => {
+    newPaperSeq.current += 1;
     setLastStop(null);
+    setNewPaperNotice(null);
   }, [openVisitDraftId]);
   const bannerStop = lastStop ?? allowance?.stops[0] ?? null;
   const bannerStopKey = bannerStop === null ? null : `${bannerStop.limit}:${bannerStop.untilMs ?? 'null'}`;
@@ -1125,11 +1385,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub, refreshMe]);
 
   const retry = useCallback((): void => {
+    // The usage notice only asks the relay again; an open draft and its words are never touched. A store
+    // that failed to open is the one storage retried here, because the relay check cannot open it.
+    if (usageError !== null) {
+      setUsageError(null);
+      setReloadToken((token) => token + 1);
+      if (drafts.account === null) drafts.retry();
+      return;
+    }
     setUsageError(null);
     setRestoreNotice(null);
     setReloadToken((token) => token + 1);
     drafts.retry();
-  }, [drafts]);
+  }, [drafts, usageError]);
 
   // The way back from a check that could not run: the relay is asked again, and nothing
   // else of the account is touched.
@@ -1138,7 +1406,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setReloadToken((token) => token + 1);
   }, []);
 
-  const signOut = useCallback((): void => {
+  const signOutNow = useCallback((): void => {
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
     // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
     clearStoredWords();
@@ -1161,14 +1429,25 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       oneSignIn.begin({ drive });
       return;
     }
-    void flushOpenDraft().then((saved) => {
-      if (!saved) {
-        setSignInAgainFailed(true);
-        return;
-      }
-      oneSignIn.begin({ drive });
-    });
-  }, [oneSignIn, drafts.openId, flushOpenDraft]);
+    const leave = (): void => {
+      void flushOpenDraft().then((saved) => {
+        if (!saved) {
+          setSignInAgainFailed(true);
+          return;
+        }
+        // Dictation started while the save was pending stops and asks the same question before the page goes. Its
+        // "Close anyway" runs this whole leave again: the draft is saved once more before the page goes.
+        const late = dictationGuard.current;
+        if (late !== null && late.hasPending()) {
+          late.stopRecording();
+          setLeaveAsk({ kind: 'closeAnyway', proceed: leave, onNotSaved: () => setSignInAgainFailed(true) });
+          return;
+        }
+        oneSignIn.begin({ drive });
+      });
+    };
+    checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
+  }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave]);
 
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
@@ -1187,18 +1466,49 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records,
-        defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } }, password);
+      const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records,
+        defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } };
+      // The export screen says the file is ready only after the same check the import makes of it: a file that
+      // restore would refuse is never announced as ready. The file keeps each draft as it is, without the A4
+      // default the import fills in for an old draft that has no paperSize, so a later import still says A4 was
+      // used. Only a date that is not a real date is cleared to null here, and the export screen names that draft.
+      const checked = checkBackupPayload(payload);
+      const drafts: DraftRecord[] = [];
+      const clearedTitles: string[] = [];
+      for (const draft of records) {
+        const meta = draft.meta as unknown as Record<string, unknown>;
+        const dueBad = badStoredDate(meta.dueDate);
+        const nextBad = badStoredDate(meta.nextDate);
+        if (!dueBad && !nextBad) {
+          drafts.push(draft);
+          continue;
+        }
+        // A tombstone keeps its cleared date in the file too, but the note names only drafts the advocate still has.
+        if (!draft.meta.deleted) clearedTitles.push(draft.meta.title);
+        drafts.push({
+          ...draft,
+          meta: {
+            ...draft.meta,
+            ...(dueBad ? { dueDate: null } : {}),
+            ...(nextBad ? { nextDate: null } : {}),
+          },
+        } as DraftRecord);
+      }
+      const file = await encryptBackup({ ...checked, drafts }, password);
       // The same check once more: the encryption takes long enough for the account to change.
       if (!isOpen(store)) throw new Error('The account changed');
+      // Only a date left out of this file is announced: a clean export leaves an earlier restore notice in place.
+      if (clearedTitles.length > 0) {
+        setRestoreNotice(t('backup.export_date_left_out_note', { titles: namedDraftTitles(clearedTitles, t) }));
+      }
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
-    [account, isOpen, now],
+    [account, isOpen, now, t],
   );
 
   const importBackup = useCallback(
     async (file: File, password: string): Promise<{
-      imported: number; conflictCopies: number; defaultPaperTitles?: string[];
+      imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[];
     }> => {
       if (account === null) throw new Error('No account is open');
       const store = account.store;
@@ -1233,7 +1543,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
+        // A restore of the account that was left reports no failure on the next account's screen either.
+        failed: isOpen(store) ? outcome.failed : 0,
         ...(outcome.defaultPaperTitles === undefined ? {} : { defaultPaperTitles: outcome.defaultPaperTitles }),
+        ...(outcome.clearedDateTitles === undefined ? {} : { clearedDateTitles: outcome.clearedDateTitles }),
+        // Like the failure above, a removal is named only while its own account is still open.
+        ...(isOpen(store) && outcome.removedTitles !== undefined ? { removedTitles: outcome.removedTitles } : {}),
       };
     },
     [account, isOpen, now, newId, reload],
@@ -1271,8 +1586,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (id !== glanceRef.current) glanceRef.current = null;
     openDraftId(id);
   }, [openDraftId]);
-  // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
-  const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
   // The stage asked for with that draft: a list press asks for Brief, Back or Forward for its own place's stage.
@@ -1286,6 +1599,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const pendingGlanceRef = useRef<boolean | undefined>(undefined);
   // Counts the asks to show a draft: an awaited flush answers the latest ask only.
   const switchSeq = useRef(0);
+  const switchSaving = useCallback((): boolean => (
+    switchSaveSeqRef.current !== 0 && switchSaveSeqRef.current === switchSeq.current
+  ), []);
+  // The dictation provider's own subscription to the switch save: its subscribers re-render when a save ends
+  // (stored, refused or replaced by a newer switch), so the recording kept behind the list stops at the end of
+  // the save without the app's routing state changing.
+  const switchSavingListenersRef = useRef<Set<() => void>>(new Set());
+  const subscribeSwitchSaving = useCallback((listener: () => void): (() => void) => {
+    switchSavingListenersRef.current.add(listener);
+    return () => {
+      switchSavingListenersRef.current.delete(listener);
+    };
+  }, []);
+  const notifySwitchSaving = useCallback((): void => {
+    for (const listener of [...switchSavingListenersRef.current]) listener();
+  }, []);
   // The account and the open draft a queued history question belongs to (finding 5, review 2): a queued question is
   // dropped when either changes before it runs, so it never asks for another account or draft.
   const askSessionRef = useRef(sessionSub);
@@ -1315,6 +1644,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pendingOpenerRef.current = null;
     pendingGhostRef.current = null;
     pendingOpenByRef.current = 'list';
+    setLeaveAsk(null);
     // A held address never outlives the draft it was held for.
     heldRef.current = null;
     setHeldPlace(null);
@@ -1416,6 +1746,102 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return true;
   }, [endHold]);
 
+  // The one bounded sign-out save: it shows the signing-out state, races the open draft's flush against the limit
+  // and calls onDone with the answer (or a timeout), unless the wait was called off first or the account changed.
+  const startSignOutWait = useCallback((onDone: (saved: boolean, timedOut: boolean) => void): void => {
+    cancelSignOutWaitRef.current?.();
+    const signOutSub = subNowRef.current;
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopListening: (() => void) | null = null;
+    const clearWait = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (stopListening !== null) stopListening();
+      stopListening = null;
+      setSignOutWaiting(false);
+    };
+    const cancel = (): void => {
+      if (finished) return;
+      finished = true;
+      clearWait();
+      if (cancelSignOutWaitRef.current === cancel) cancelSignOutWaitRef.current = null;
+    };
+    cancelSignOutWaitRef.current = cancel;
+    setSignOutWaiting(true);
+    // A new recording takes the page back: sign-out never runs in the middle of it.
+    const guard = dictationGuard.current;
+    if (guard !== null) stopListening = guard.onStart(cancel);
+    const finish = (saved: boolean, timedOut: boolean): void => {
+      if (finished) return;
+      finished = true;
+      clearWait();
+      if (cancelSignOutWaitRef.current === cancel) cancelSignOutWaitRef.current = null;
+      // A different account (or none) is signed in now: its sign-out is not ours to run.
+      if (signOutSub === null || subNowRef.current !== signOutSub) return;
+      onDone(saved, timedOut);
+    };
+    timer = setTimeout(() => finish(false, true), SIGN_OUT_FLUSH_LIMIT_MS);
+    void flushOpenDraft().then((saved) => finish(saved, false), () => finish(false, false));
+  }, [flushOpenDraft]);
+
+  // Saves the open draft and signs out only when the save answered true within the limit. A failed or unanswered
+  // save stays signed in with the not-saved notice, from which "Sign out anyway" tries once more and then signs out
+  // even when it still cannot be saved. Speech started while the save waited stops and asks the sign-out question,
+  // whose answer runs this whole leave again.
+  const signOutLeaveRef = useRef<() => void>(() => undefined);
+  const signOutLeave = useCallback((): void => {
+    startSignOutWait((saved) => {
+      if (!saved) {
+        setSignOutNotSaved(true);
+        return;
+      }
+      const late = dictationGuard.current;
+      if (late !== null && late.hasPending()) {
+        late.stopRecording();
+        setLeaveAsk({ kind: 'signOut', proceed: () => signOutLeaveRef.current(),
+          onNotSaved: () => setSignOutNotSaved(true) });
+        return;
+      }
+      signOutNow();
+    });
+  }, [startSignOutWait, signOutNow]);
+  signOutLeaveRef.current = signOutLeave;
+
+  // "Sign out anyway" on the not-saved notice: a save is tried once more, but the press signs out even when that
+  // still fails (the notice already said the last change is not saved). A save that never settles (a stalled
+  // database) must not block sign-out on a shared computer, so the wait is bounded and then signs out. Dictation
+  // started after the notice appeared is asked about first, and its own "Sign out anyway" then signs out without a
+  // further save standing in the way.
+  const signOutAnyway = useCallback((): void => {
+    setSignOutNotSaved(false);
+    startSignOutWait(() => {
+      const late = dictationGuard.current;
+      if (late !== null && late.hasPending()) {
+        late.stopRecording();
+        setLeaveAsk({ kind: 'signOut', allowUnsaved: true, proceed: signOutNow,
+          onNotSaved: () => setSignOutNotSaved(true) });
+        return;
+      }
+      signOutNow();
+    });
+  }, [startSignOutWait, signOutNow]);
+
+  // Sign out with an open draft asks the same questions as its Close: unfinished edits first, then dictation waiting
+  // (with its own "Sign out anyway" choice), and saves the open draft before leaving. Forced sign-outs never come
+  // here. A pending bounded wait is called off first thing, so Keep editing or a new press never leaves it running.
+  const signOut = useCallback((): void => {
+    cancelSignOutWaitRef.current?.();
+    setSignOutNotSaved(false);
+    if (drafts.openId === null) {
+      signOutNow();
+      return;
+    }
+    askUnsaved(() => {
+      checkDictationLeave('signOut', () => signOutLeave(), () => setSignOutNotSaved(true));
+    }, () => undefined);
+  }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow, signOutLeave]);
+
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
   // if dictation is still waiting, the microphone stops and the page asks first, remembering the target draft and its
@@ -1480,14 +1906,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           if (by === 'place') navHandleRef.current?.returnToShown();
           return;
         }
+        switchSaveSeqRef.current = seq;
         void flushOpenDraft().then((stored) => {
-          if (seq !== switchSeq.current) return;
+          if (seq !== switchSeq.current) {
+            notifySwitchSaving();
+            return;
+          }
+          switchSaveSeqRef.current = 0;
           if (!stored) {
             // The current draft and place stay; the browser goes back to the entry of the place still shown. A press
             // in a list says on screen why nothing opened.
             endHold(true);
             if (by === 'place') navHandleRef.current?.returnToShown();
             else setListPressRefused(true);
+            notifySwitchSaving();
             return;
           }
           // Speech may have started while the save was pending and the old workspace was still on screen: the guard
@@ -1505,16 +1937,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingReplaceRef.current = replaceAddress;
             setPendingOpenId(id);
             if (by === 'place') navHandleRef.current?.returnToShown();
+            notifySwitchSaving();
             return;
           }
           show();
+          notifySwitchSaving();
         });
       };
       // Another draft abandons the open one: unfinished edits are answered first, then dictation, then the flush. The
       // same draft pressed again in a list (or its Continue) starts it over on its first step, so it asks too.
       askUnsaved(run, () => undefined, by, accepted);
     },
-    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold],
+    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold, notifySwitchSaving],
   );
 
   // The stage a draft was last on: in this session first, else the one kept on this device, else Brief. Never read
@@ -1631,13 +2065,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
   useEffect(() => {
-    if (pendingOpenId !== null) goBackButtonRef.current?.focus();
-  }, [pendingOpenId]);
+    if (pendingOpenId !== null || leaveAsk !== null) goBackButtonRef.current?.focus();
+  }, [pendingOpenId, leaveAsk]);
+
+  // "Close anyway" or "Sign out anyway" saves the open draft first and drops the dictated words the question was
+  // about only once the flush answered true. For a sign-out the advocate's answer already accepted dropping those
+  // words: they go now and the leave runs the same bounded sign-out save as a plain Sign out, which shows the
+  // not-saved notice on a failed or unanswered save instead of signing out.
+  const answerLeave = useCallback((): void => {
+    const ask = leaveAsk;
+    if (ask === null) return;
+    setLeaveAsk(null);
+    if (ask.kind === 'signOut') {
+      dictationGuard.current?.discardPending();
+      ask.proceed();
+      return;
+    }
+    void flushOpenDraft().then((saved) => {
+      if (!saved && ask.allowUnsaved !== true) {
+        ask.onNotSaved?.();
+        return;
+      }
+      dictationGuard.current?.discardPending();
+      ask.proceed();
+    });
+  }, [leaveAsk, flushOpenDraft]);
 
   // Closing a draft puts the list it was opened from in front (Due or Drafts): the status row and that list are what
   // the advocate works from next.
   const closeDraft = useCallback((): void => {
     switchSeq.current += 1;
+    newPaperSeq.current += 1;
     setDeleteAsking(false);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -1646,6 +2104,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     void reload();
     setView(backToRef.current);
     setBackTo('drafts');
+    setNewPaperNotice(null);
     returnFocusToOpener.current = true;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -1944,6 +2403,153 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
 
+  // "New paper from this case" (F1): flush the open draft, read the stored source, offer its rows and open the form
+  // over the workspace. Every failure shows a sentence: not_saved when the flush fails, not_found when the record is
+  // missing or deleted, and not_readable when the store, the body or the offers cannot be read.
+  const openNewPaper = useCallback(async (docType?: DocTypeId): Promise<void> => {
+    const current = drafts.account;
+    const sourceId = openRecord?.meta.id ?? null;
+    if (current === null || sourceId === null || sessionSub === null) return;
+    const seq = ++newPaperSeq.current;
+    setNewPaperNotice(null);
+    // The open draft must stay the source through every await: switching or closing it drops this open request.
+    const stillOnSource = (): boolean => seq === newPaperSeq.current && openVisitDraftRef.current === sourceId;
+    let saved: boolean;
+    try {
+      saved = await flushOpenDraft();
+    } catch {
+      saved = false;
+    }
+    if (!stillOnSource()) return;
+    const liveAfterFlush = liveOwnerRef.current;
+    if (liveAfterFlush.store !== current.store || liveAfterFlush.generation !== current.generation
+      || liveAfterFlush.sub !== sessionSub) return;
+    if (!saved) {
+      setNewPaperNotice(t('new_paper.error.not_saved'));
+      return;
+    }
+    let rec: DraftRecord | null;
+    try {
+      rec = await current.store.get(sourceId);
+    } catch {
+      if (!stillOnSource()) return;
+      setNewPaperNotice(t('new_paper.error.not_readable'));
+      return;
+    }
+    if (!stillOnSource()) return;
+    const live = liveOwnerRef.current;
+    if (live.store !== current.store || live.generation !== current.generation || live.sub !== sessionSub) return;
+    if (rec === null || rec.meta.deleted) {
+      setNewPaperNotice(t('new_paper.error.not_found'));
+      return;
+    }
+    const parsed = parseMatterBody(rec.body);
+    if (!parsed.ok) {
+      setNewPaperNotice(t('new_paper.error.not_readable'));
+      return;
+    }
+    const matter = parsed.matter;
+    let offers: CarryOffer[];
+    try {
+      offers = carryOffers(matter);
+    } catch {
+      setNewPaperNotice(t('new_paper.error.not_readable'));
+      return;
+    }
+    if (!stillOnSource()) return;
+    newPaperBusyRef.current = false;
+    setNewPaperBusy(false);
+    setNewPaperError(null);
+    setNewPaperNotice(null);
+    setNewPaperFlow({
+      token: seq,
+      sourceId,
+      sourceTitle: rec.meta.title,
+      offers,
+      parties: realParties(matter.parties).map((party) => ({
+        id: party.id, name: party.name, role: party.role, roleChosen: party.roleChosen,
+      })),
+      ...(docType === undefined ? {} : { docType }),
+      sourceLanguage: matter.draftLanguage === 'hi' ? 'hi' : 'en',
+      accountKey: sessionSub,
+      generation: current.generation,
+      store: current.store,
+    });
+  }, [drafts.account, openRecord, sessionSub, flushOpenDraft, t]);
+
+  const closeNewPaper = useCallback((): void => {
+    newPaperSeq.current += 1;
+    newPaperBusyRef.current = false;
+    setNewPaperBusy(false);
+    setNewPaperFlow(null);
+    setNewPaperError(null);
+    setNewPaperNotice(null);
+  }, []);
+
+  // One press of Create: flush the source through the existing registerFlush, read the stored source, build the body
+  // and write the new draft. Two quick presses make one draft; an answer after leaving or an account change is dropped.
+  const startNewPaper = (flow: NewPaperFlow, form: PaperForm, choice: CarryChoice): void => {
+    if (newPaperBusyRef.current) return;
+    const live = liveOwnerRef.current;
+    if (live.store !== flow.store || live.generation !== flow.generation || live.sub !== flow.accountKey) return;
+    newPaperBusyRef.current = true;
+    setNewPaperBusy(true);
+    setNewPaperError(null);
+    const ownerStillOn = (): boolean => {
+      const now = liveOwnerRef.current;
+      return newPaperSeq.current === flow.token
+        && newPaperFlowRef.current?.token === flow.token
+        && now.store === flow.store && now.generation === flow.generation && now.sub === flow.accountKey;
+    };
+    // At Create the form must carry the parties it showed, and only while Parties is ticked: if the source's party
+    // ids, names, roles or roleChosen changed since the form opened, the read marks it and create refuses with the
+    // parties_changed sentence. When Parties is unticked a party change does not refuse Create.
+    let partyChanged = false;
+    const partySig = (list: NewPaperFlow['parties']): string =>
+      list.map((party) => [party.id, party.name, party.role,
+        party.roleChosen === false ? '0' : '-'].join('\u0000'))
+        .sort().join('\u0001');
+    const deps = {
+      flush: (): Promise<boolean> => flushOpenDraft(),
+      read: async (): Promise<DraftRecord | null> => {
+        const record = await flow.store.get(flow.sourceId);
+        if (record !== null && !record.meta.deleted) {
+          const parsed = parseMatterBody(record.body);
+          if (parsed.ok && choice.picks.parties) {
+            const shown = partySig(flow.parties);
+            const now = partySig(realParties(parsed.matter.parties));
+            partyChanged = shown !== now;
+          }
+        }
+        return record;
+      },
+      create: (formNow: PaperForm, startBody: MatterBodyV1): Promise<string | null> => {
+        if (!ownerStillOn() || partyChanged) return Promise.resolve(null);
+        return drafts.createDraft(draftInputFor(formNow, startBody));
+      },
+    };
+    void startPaper(form, choice, deps).then((result) => {
+      if (!ownerStillOn()) return;
+      newPaperBusyRef.current = false;
+      setNewPaperBusy(false);
+      if (result.ok) {
+        setNewPaperFlow(null);
+        setNewPaperError(null);
+        setCreatedId(null);
+        setCreatedId(result.id);
+      } else {
+        setNewPaperError(t(result.reason === 'not_created' && partyChanged
+          ? 'new_paper.error.parties_changed'
+          : `new_paper.error.${result.reason}`));
+      }
+    }).catch(() => {
+      if (!ownerStillOn()) return;
+      newPaperBusyRef.current = false;
+      setNewPaperBusy(false);
+      setNewPaperError(t('new_paper.error.not_created'));
+    });
+  };
+
   // Below 640 px: the phone frame, where Settings carries Sign out (item 8). jsdom without matchMedia is not a phone.
   const phoneFrame = useWide(PHONE_QUERY);
 
@@ -2091,11 +2697,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           navHandleRef.current?.syncAddress();
           return;
         }
+        switchSaveSeqRef.current = seq;
         void flushOpenDraft().then((stored) => {
-          if (seq !== switchSeq.current) return;
+          if (seq !== switchSeq.current) {
+            notifySwitchSaving();
+            return;
+          }
+          switchSaveSeqRef.current = 0;
           if (!stored) {
             endHold(true);
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           // Dictation started during the save is asked about before the workspace is closed and unmounted.
@@ -2111,9 +2723,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingReplaceRef.current = false;
             setPendingOpenId(targetId);
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           run();
+          notifySwitchSaving();
         });
       };
       askUnsaved(leave, () => undefined, 'place');
@@ -2142,7 +2756,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (nextStage !== stageNowRef.current) askUnsaved(sameDraft, () => undefined, 'place');
     else sameDraft();
   }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
-    endHold]);
+    endHold, notifySwitchSaving]);
   // Whether the unsaved-words question holds the place shown: Forward onto a closed sheet's entry is then the app's to
   // refuse, as any other second move is (review 27).
   const questionHolds = useCallback((): boolean => unsavedGuard.current?.isAsking() === true, []);
@@ -2191,10 +2805,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           navHandleRef.current?.syncAddress();
           return;
         }
+        switchSaveSeqRef.current = seq;
         void flushOpenDraft().then((stored) => {
-          if (seq !== switchSeq.current) return;
+          if (seq !== switchSeq.current) {
+            notifySwitchSaving();
+            return;
+          }
+          switchSaveSeqRef.current = 0;
           if (!stored) {
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           // Dictation started during the save is asked about before the workspace is closed and unmounted.
@@ -2208,9 +2828,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pendingReplaceRef.current = false;
             setPendingOpenId(id);
             navHandleRef.current?.syncAddress();
+            notifySwitchSaving();
             return;
           }
           run();
+          notifySwitchSaving();
         });
       };
       askUnsaved(leave, () => { navHandleRef.current?.syncAddress(); });
@@ -2218,7 +2840,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     setView('drafts');
     switchToDraft(id, nextStage, null, 'place', (pendingPlace.tab ?? '') !== nextStage);
-  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved]);
+  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
+    notifySwitchSaving]);
 
   // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading. The form
   // stays mounted, hidden while closed, so a half-typed title is kept; opening it puts the focus on the title field.
@@ -2297,20 +2920,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return <AccountGate gate={gate === 'unreachable' ? 'unreachable' : 'checking'} onRetry={checkAgain} />;
   }
 
+  const lostHere = sessionSub === null ? [] : (lostChanges[sessionSub] ?? []);
   const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
   const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
+  const dismissLost = (draftId: string): void => {
+    if (sessionSub === null) return;
+    setLostChanges((all) => clearLostChange(all, sessionSub, draftId));
+  };
   const banner =
-    notice === null ? undefined : (
-      <p className="app-banner" role="status">
-        {showInLang(t, notice)}{' '}
-        {noticeRetryable ? (
-          <button type="button" onClick={retry}>
-            {t('workspace.try_again')}
-          </button>
-        ) : null}
-      </p>
+    notice === null && lostHere.length === 0 ? undefined : (
+      <>
+        {notice === null ? null : (
+          <p className="app-banner" role="status">
+            {showInLang(t, notice)}{' '}
+            {noticeRetryable ? (
+              <button type="button" onClick={retry}>
+                {t('workspace.try_again')}
+              </button>
+            ) : null}
+          </p>
+        )}
+        {lostHere.map((lost) => (
+          <p key={lost.draftId} className="app-banner" role="status">
+            {lostChangeWords(lost.title, t)}{' '}
+            <button type="button" onClick={() => dismissLost(lost.draftId)}>
+              {t('interview.dismiss')}
+            </button>
+          </p>
+        ))}
+      </>
     );
   // The change the advocate typed for a draft that is gone, kept where it can be copied.
   const unsaved = drafts.unsaved;
@@ -2382,9 +3022,21 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </button>
       </div>
     ) : (
-      <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
-        {t('drafts.delete_this')}
-      </button>
+      <>
+        <button
+          type="button"
+          className="btn-quiet"
+          onClick={() => {
+            setDeleteAsking(false);
+            void openNewPaper();
+          }}
+        >
+          {t('new_paper.open')}
+        </button>
+        <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+          {t('drafts.delete_this')}
+        </button>
+      </>
     );
   // The controlled tab and the header actions are the shared contract of the workspace header; the spread keeps this
   // file building against the base before that piece lands too.
@@ -2396,6 +3048,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // cleared too. The workspace calls this optional prop; it is passed through this spread until the workspace has it.
     onMenuClosed: () => { setDeleteAsking(false); },
     backTo,
+    onStartPaper: (id: DocTypeId) => { void openNewPaper(id); },
   };
   // The switch beside the fields of the draft is handed down only while the draft is in front. A view in front of it
   // shows the one on the settings screen instead, so the page never holds two boxes that say the same state, and a
@@ -2429,6 +3082,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         {...(dictation === undefined ? {} : { dictation })}
+        inFront={draftShown}
+        switchSaving={switchSaving}
+        subscribeSwitchSaving={subscribeSwitchSaving}
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
@@ -2440,11 +3096,43 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // typed word and a running request are still there when the advocate comes back to it. Deleting is in the header.
   const draftPage =
     openRecord === null ? null : (
-      <div ref={draftPageRef} hidden={!draftShown}>
+      <div ref={draftPageRef} hidden={!draftShown}
+        inert={signOutWaiting || undefined} aria-busy={signOutWaiting || undefined}>
         {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
         {workspaceView}
       </div>
     );
+
+  // F1: the form opened from the menu or a suggestion, with the tick list filled from the stored source draft.
+  const newPaperCarry: NewDraftCarry | null = newPaperFlow === null ? null : {
+    sourceTitle: newPaperFlow.sourceTitle,
+    offers: newPaperFlow.offers,
+    parties: newPaperFlow.parties,
+    rolesFor: rolesForDocType,
+    busy: newPaperBusy,
+    error: newPaperError,
+    onCreate: (form, choice) => { startNewPaper(newPaperFlow, form, choice); },
+  };
+  const newPaperForm = newPaperFlow === null || newPaperCarry === null ? null : (
+    <NewDraftForm
+      key={`new-paper-${newPaperFlow.token}`}
+      defaultDraftLanguage={newPaperFlow.sourceLanguage}
+      onCreate={() => undefined}
+      open
+      onClose={closeNewPaper}
+      docTypeChoices={DOC_TYPE_CHOICES}
+      defaultDocType={newPaperFlow.docType ?? DOC_TYPE_CHOICES[0]?.id}
+      setPaperFor={(docType, templateId) => {
+        const court = templateId ?? DEFAULT_COURT_TEMPLATE_ID;
+        const set = docType === undefined || court !== DEFAULT_COURT_TEMPLATE_ID
+          ? null
+          : defaultPageSetFor(pageLibrary, docType);
+        return set === null ? null : { paper: set.values.paper, setName: set.name };
+      }}
+      t={t}
+      carry={newPaperCarry}
+    />
+  );
 
   // The bar at the top that says the draft is still open while a view is in front of it, with the one press that
   // brings it back. It is not the drafts view and not the draft: it is the way between them.
@@ -2598,30 +3286,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
               // starts with a copy of the default set of page values of its document type, when one is named.
               onCreate={(input) => {
-                const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
-                // A set saved as the default can only have been checked against the Lucknow standard, so it starts a
-                // draft of that court alone and never lays its margins, font or spacing over another court template.
-                const chosenCourt = input.templateId ?? DEFAULT_COURT_TEMPLATE_ID;
-                const set = docType === undefined || chosenCourt !== DEFAULT_COURT_TEMPLATE_ID
-                  ? null
-                  : defaultPageSetFor(pageLibrary, docType);
-                const copy = set === null ? undefined : draftSettingsFromSet(set);
-                // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
-                // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
-                const settings = copy === undefined || input.ownPaper === undefined
-                  ? copy
-                  : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
                 setNewDraftOpen(false);
                 setCreatedId(null);
-                return drafts.createDraft({
-                  title: input.title,
-                  paperSize: input.paperSize,
-                  ...(input.docType === undefined ? {} : { docType: input.docType }),
-                  ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
-                  draftLanguage: input.draftLanguage ?? draftLanguage,
-                  draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
-                  ...(settings === undefined ? {} : { pageSettings: settings }),
-                }).then((id) => { setCreatedId(id); });
+                return drafts.createDraft(draftInputFor(input)).then((id) => { setCreatedId(id); });
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.
@@ -2755,6 +3422,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         documentOpen={draftShown} />
       {signInAgainBar}
       {stillOpenBar}
+      {newPaperNotice === null ? null : (
+        <div className="app-banner" role="alert">
+          <span>{newPaperNotice}</span>{' '}
+          <button type="button" className="btn-quiet" onClick={() => setNewPaperNotice(null)}>
+            {t('interview.dismiss')}
+          </button>
+        </div>
+      )}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
       {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
       {pendingOpenId === null ? null : (
@@ -2770,12 +3445,56 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           </div>
         </div>
       )}
+      {/* Dictation still waiting while the page leaves for Sign in again, Connect Google Drive or Sign out. */}
+      {leaveAsk === null ? null : (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
+          <div style={dictationBarStyle}>
+            <button type="button" ref={goBackButtonRef} onClick={() => {
+              cancelSignOutWaitRef.current?.();
+              setLeaveAsk(null);
+            }}>
+              {pendingOpenWords.goBack}
+            </button>
+            <button type="button" onClick={answerLeave}>
+              {leaveAsk.kind === 'signOut'
+                ? (signOutAnywayWords[uiLang] ?? signOutAnywayWords.en)
+                : pendingOpenWords.closeAnyway}
+            </button>
+          </div>
+        </div>
+      )}
+      {/* The open draft could not be saved, so Sign out stayed signed in. "Sign out anyway" tries once more and
+          then signs out even when the save still fails. */}
+      {signOutNotSaved ? (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{t('frame.sign_out.unsaved')}</p>
+          <div style={dictationBarStyle}>
+            <button
+              type="button"
+              onClick={() => {
+                cancelSignOutWaitRef.current?.();
+                setSignOutNotSaved(false);
+              }}
+            >
+              {pendingOpenWords.goBack}
+            </button>
+            <button type="button" onClick={signOutAnyway}>
+              {signOutAnywayWords[uiLang] ?? signOutAnywayWords.en}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {signOutWaiting ? (
+        <p className="app-banner" role="status">{t('frame.sign_out.signing_out')}</p>
+      ) : null}
       {unsavedField}
       <div hidden={draftShown}>
         {body}
         {statusRow}
       </div>
       {draftPage}
+      {newPaperForm}
       {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:
           the relay says the service is set up, or a draft on this device already holds an authority from it. */}
       {ikConnected === true || storedIkData ? (

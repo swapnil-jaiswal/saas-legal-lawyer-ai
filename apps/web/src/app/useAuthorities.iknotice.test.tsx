@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { relayFault } from '@arzi/core/relayFaults';
 import type { AuthoritiesOptions } from './useAuthorities';
 import { useAuthorities } from './useAuthorities';
 import type { CallResult, ChecksCore, IkClient, OutgoingBody } from '../contract';
@@ -109,5 +110,16 @@ describe('useAuthorities: the connection is learned, never bought', () => {
     await act(async () => { await view.result.current.search('dismissal without notice', 0); });
     await waitFor(() => expect(view.result.current.checksError).toBeNull());
     expect(view.result.current.ikNotConnected).toBe(false);
+  });
+
+  it('a search stopped before sending returns a not-counted code, not network', async () => {
+    // Decision: nothing left the browser, so the fault must not say the app cannot tell whether a search was used.
+    const controller = new AbortController();
+    controller.abort();
+    const { view, ik } = setup({ signal: controller.signal, ikConnected: true });
+    const answer = await view.result.current.search('dismissal without notice', 0);
+    expect(answer).toMatchObject({ ok: false, code: 'unauthenticated' });
+    if (!answer.ok) expect(relayFault('ik', answer.code).counted).toBe('not_counted');
+    expect(ik.search).not.toHaveBeenCalled();
   });
 });

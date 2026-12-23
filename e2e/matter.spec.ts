@@ -261,7 +261,28 @@ test('a blank party row does not open the review, and typing keeps spaces in spe
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
-  // A blank party row: with the row still nameless the review stays closed and says why.
+  // Decision (f6a0ff19, 0ecadef6): closing a new party while every field is still blank drops the row, so the
+  // register gains no row and the review stays closed and says why.
+  const rows = page.locator('li.party-row');
+  await expect(rows).toHaveCount(0);
+  await openStep(page, 'The order and the facts');
+  await expect(review).toBeDisabled();
+  await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
+  // Decision (f6a0ff19): a stored party whose name is cleared keeps its row, and that nameless row still does not
+  // open the review.
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await expect(sheet).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).last().fill('');
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).not.toContainText(NAME_A);
   await openStep(page, 'The order and the facts');
   await expect(review).toBeDisabled();
   await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();

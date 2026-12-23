@@ -15,6 +15,8 @@ export interface MarginWriterDeps {
   flush(): Promise<boolean>;
   deviceId: DeviceId;
   now(): IsoDateTime;
+  /** Called after a write lands, with the record as stored, so the tab's own save is known to the delete check. */
+  onSaved?(record: DraftRecord): void;
 }
 
 export interface MarginWriteResult {
@@ -56,6 +58,7 @@ export const createMarginWriter = (deps: MarginWriterDeps): MarginWriter => {
             ...(stored.marginsByDoc === undefined ? {} : { marginsByDoc: stored.marginsByDoc }) };
           const nextRecord: DraftRecord = { ...fresh, meta: bumpVersion(meta, deps.deviceId, deps.now()) };
           if (await deps.store.replaceIf(id, { ...fresh.meta.versions }, nextRecord)) {
+            deps.onSaved?.(nextRecord);
             return { saved: true, record: nextRecord };
           }
         } catch {

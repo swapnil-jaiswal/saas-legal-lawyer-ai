@@ -90,7 +90,7 @@ export const createIkClient: CreateIkClient = ({ baseUrl, getIdToken, fetchImpl 
       token = getIdToken();
     } catch {
       // A token refresh that throws is a client problem, not an HTTP status.
-      return failure(0, 'network', 'Could not read the sign-in token', true);
+      return failure(0, 'unauthenticated', 'Could not read the sign-in token', false);
     }
     // Every IK route is signed in: without a token no request is made at all.
     if (token === null || token === '') return failure(0, 'unauthenticated', 'Not signed in', false);

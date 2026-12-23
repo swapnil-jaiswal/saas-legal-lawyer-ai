@@ -354,12 +354,14 @@ describe('createDriveApi with the session abort signal', () => {
     expect(workCalls(fetchImpl)).toHaveLength(0);
   });
 
-  it('gives the signal to fetch and dispatches nothing once it is aborted', async () => {
+  it('gives fetch its own request signal and dispatches nothing once the session signal is aborted', async () => {
     const fetchImpl = driveFetch(() => json(fileResource('f2')));
     const controller = new AbortController();
     const drive = withSignal(fetchImpl, controller.signal);
     await drive.upload(record);
-    expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    // The request signal is linked to the session signal, so a sign-out still stops a request in flight.
+    expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(fetchImpl.mock.calls[0]?.[1]?.signal).not.toBe(controller.signal);
     const served = allCalls(fetchImpl).length;
     controller.abort();
     for (const [, run] of everyOp(drive)) await expect(run()).rejects.toThrow(/stopped/);

@@ -641,6 +641,8 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
       keep: (key, id) => { kept.push(key); base.keep(key, id); },
       settle: (key) => { base.settle(key); },
       settleAll: () => { base.settleAll(); },
+      mark: () => base.mark(),
+      settleBefore: (mark) => { base.settleBefore(mark); },
     };
     const setNote = vi.fn()
       .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const })
@@ -750,6 +752,8 @@ describe('AdvocateDrawer: the advocate note (PR 2a)', () => {
       keep: (key, id) => { keptKeys.push(key); base.keep(key, id); },
       settle: (key) => { base.settle(key); },
       settleAll: () => { base.settleAll(); },
+      mark: () => base.mark(),
+      settleBefore: (mark) => { base.settleBefore(mark); },
     };
     const first = deferred<AdminCall<AdminSetNoteResponse>>();
     const second = deferred<AdminCall<AdminSetNoteResponse>>();

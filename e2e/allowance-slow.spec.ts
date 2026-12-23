@@ -551,13 +551,13 @@ for (const lang of ['en', 'hi'] as const) {
       current = typed;
     }
 
-    // Once the right way: Try again on the failure banner with a good answer shows the banner, and the draft opens
-    // again with the words typed during the bad answers.
+    // Once the right way: Try again on the failure banner with a good answer asks the relay again, keeps the open
+    // draft and its words, and shows the open-draft banner.
     world.setMe({ status: 200, json: meBody(RULE_ON) });
     await page.getByRole('button', { name: t(lang, 'workspace.try_again'), exact: true }).click({ timeout: ACTION_MS });
     await expect(page.getByText(t(lang, 'workspace.app.usage_unavailable')).first()).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByRole('region', { name: t(lang, 'allowance.title') })).toBeVisible({ timeout: 10_000 });
-    await expectScreenClean(page, lang, { banner: BANNER_CLOSED }, `after Try again (${lang})`);
+    await expectScreenClean(page, lang, { banner: BANNER_OPEN }, `after Try again (${lang})`);
     await reopenDraftLocalized(page, lang, title);
     await openOrderStep(page, lang);
     await expect(page.getByLabel(t(lang, 'facts.bare_facts'))).toHaveValue(current);

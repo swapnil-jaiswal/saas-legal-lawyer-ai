@@ -24,6 +24,8 @@ import './dictationBar.css'
 export interface DictationToolbarProps {
   /** Tests only: accepted and ignored; the header button always renders when the bar has state. */
   force?: boolean
+  /** True while the draft view is the one in front. The shortcut does nothing while another view is in front. */
+  inFront?: boolean
 }
 
 const isMac = (): boolean => {
@@ -36,8 +38,10 @@ const isMac = (): boolean => {
 
 const NUDGE_MS = 4000
 
-export const DictationToolbar: FC<DictationToolbarProps> = () => {
+export const DictationToolbar: FC<DictationToolbarProps> = ({ inFront = true }) => {
   const bar = useDictationBar()
+  const inFrontRef = useRef(inFront)
+  inFrontRef.current = inFront
   const firstUse = useDictationFirstUseNotice()
   const t = useT()
   const noticeOpen = firstUse !== null && firstUse.open
@@ -90,6 +94,9 @@ export const DictationToolbar: FC<DictationToolbarProps> = () => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!visibleRef.current) return
+      // The shortcut is for the draft view only: it does nothing while another view is in front, even during a
+      // pending switch save.
+      if (!inFrontRef.current) return
       // Nothing starts or stops while dictation is switched off.
       if (!enabledRef.current) return
       // SB M4: the shortcut ignores the open first-use notice; only Continue there starts the microphone.
