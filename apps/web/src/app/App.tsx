@@ -1597,7 +1597,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setRestoreNotice(null);
 
       // A bad password or a file that is not a backup throws before anything is written.
-      const payload = await decryptBackup(JSON.parse(await file.text()), password);
+      let parsedFile: unknown;
+      try {
+        parsedFile = JSON.parse(await file.text());
+      } catch {
+        // A file whose bytes are not JSON at all is not an Arzi backup; give it the same code the
+        // decrypt path uses so the panel names the file instead of sending the advocate to the password.
+        const error = new Error('backup contents are not readable') as Error & { code: string };
+        error.code = 'bad_format';
+        throw error;
+      }
+      const payload = await decryptBackup(parsedFile, password);
       // Decryption takes long enough for the account to change. No restore and no settings change for an account
       // that was left.
       if (!isOpen(store)) throw new Error('The account changed');
