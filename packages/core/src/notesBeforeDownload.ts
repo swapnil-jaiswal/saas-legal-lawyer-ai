@@ -23,6 +23,7 @@ import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
 import { PRINTED_ROLES, AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
   printedChronology, printedTexts, sectionsOf } from './printedTexts'
+import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
@@ -150,6 +151,8 @@ const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecA
 
 /** Every full date a text holds, in the order it stands in the text, longest written form first and never twice. */
 const writtenDates = (text: string): WrittenDate[] => {
+  // Every form of a date this file reads holds a digit; a text with none holds no date, and folding it is wasted.
+  if (!/[0-9\u0966-\u096F]/u.test(text)) return []
   const folded = fold(text)
   const found: WrittenDate[] = []
   for (const source of SOURCES) {
@@ -299,19 +302,19 @@ const impugnedTexts = (m: MatterBodyV1): string[] => {
 // template prints two columns of one row.
 interface Place { place: string; sectionId: string; itemId: string; texts: string[] }
 
-const placesOf = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Place[] => {
+const placesOf = (printed: readonly PrintedText[]): Place[] => {
   const out: Place[] = []
   const at = new Map<string, Place>()
-  for (const printed of printedTexts(m, document, template)) {
-    const id = `${printed.sectionId}\u001f${printed.itemId}`
+  for (const one of printed) {
+    const id = `${one.sectionId}\u001f${one.itemId}`
     const held = at.get(id)
     if (held !== undefined) {
-      held.texts.push(printed.text)
+      held.texts.push(one.text)
       continue
     }
-    const one = { place: printed.place, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] }
-    at.set(id, one)
-    out.push(one)
+    const place = { place: one.place, sectionId: one.sectionId, itemId: one.itemId, texts: [one.text] }
+    at.set(id, place)
+    out.push(place)
   }
   return out
 }
@@ -339,8 +342,9 @@ const partNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplat
   return out
 }
 
-const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
-  const places = placesOf(m, document, template)
+const referenceNotes = (m: MatterBodyV1, document: DocumentId,
+  printed: readonly PrintedText[]): Draft[] => {
+  const places = placesOf(printed)
   // A row of the list of dates is read as one sentence of its own: its date and its event together name the order it
   // speaks of. The facts and the impugned order are read as well, because a reference in the grounds is defined there.
   // The date of a row is the one the file prints (chronologyDateText): a row dated only in the calendar dates its
@@ -354,10 +358,10 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
     for (const text of place.texts) {
       const plain = asciiDigits(text)
       const numbered = ANY_DIGIT.test(plain) || datesOf(text).length > 0
+      // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
+      if (numbered) continue
       for (const family of FAMILIES) {
         if (!family.phrase.test(plain)) continue
-        // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
-        if (numbered) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
@@ -371,19 +375,19 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   return out
 }
 
-const dateFormNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+const dateFormNotes = (document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
   const seen = new Map<string, { form: DateForm; place: string }>()
   const out: Draft[] = []
-  for (const printed of printedTexts(m, document, template)) {
-    for (const span of writtenDates(printed.text)) {
+  for (const one of printed) {
+    for (const span of writtenDates(one.text)) {
       const held = seen.get(span.date)
       if (held === undefined) {
-        seen.set(span.date, { form: span.form, place: printed.place })
+        seen.set(span.date, { form: span.form, place: one.place })
         continue
       }
       if (held.form === span.form) continue
-      out.push(noteOf(document, 'date_two_forms', printed.place, printed.sectionId, printed.itemId,
-        `${held.form}|${span.form}`, printed.text))
+      out.push(noteOf(document, 'date_two_forms', one.place, one.sectionId, one.itemId,
+        `${held.form}|${span.form}`, one.text))
     }
   }
   return out
@@ -401,7 +405,8 @@ const rowDate = (entry: ChronologyEntry): string | null => {
 
 const chronologyText = (entry: ChronologyEntry): string => `${entry.dateText ?? ''}\u001f${entry.event ?? ''}`
 
-const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const typed = m.caseDetails?.date
   const filing = typeof typed === 'string' ? readWrittenDate(typed) : null
@@ -431,41 +436,42 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   if (filing === null) return out
   // A sentence of the paper that puts a hearing or an order after the filing date, and a licence, a lease or a stay
   // said to run till a day that is already past, are dates that cannot be right in a paper filed on that day.
-  for (const printed of printedTexts(m, document, template)) {
-    for (const sentence of sentencesOf(printed.text)) {
-      const plain = asciiDigits(sentence)
+  for (const one of printed) {
+    for (const sentence of sentencesOf(one.text)) {
       const dates = datesOf(sentence)
       if (dates.length === 0) continue
+      const plain = asciiDigits(sentence)
       const allAfter = dates.every((date) => date > filing)
       // Its last day is before the filing date only when every date the sentence names is before it: a sentence that
       // also gives the day the licence or lease began, or any later day, does not say a thing has run out.
       const allBefore = dates.every((date) => date < filing)
       if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain)) {
-        out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
-          'hearing_after_filing', printed.text))
+        out.push(noteOf(document, 'date_order', one.place, one.sectionId, one.itemId,
+          'hearing_after_filing', one.text))
         continue
       }
       const stillValid = STILL_VALID.test(plain)
         || (HINDI_TILL_DATE.test(plain) && HINDI_STILL_VALID.test(plain))
       if (allBefore && stillValid && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
-        out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
-          'valid_ended', printed.text))
+        out.push(noteOf(document, 'date_order', one.place, one.sectionId, one.itemId,
+          'valid_ended', one.text))
       }
     }
   }
   return out
 }
 
-const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+const partyNotes = (m: MatterBodyV1, document: DocumentId,
+  printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
   const petitioners = register.filter((party) => party.role === 'petitioner' && party.name.trim() !== '')
   const one = petitioners.length === 1
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
-  const printedNames = new Set(printedTexts(m, document, template)
-    .map((printed) => printed.itemId).filter((id) => partyIds.has(id)))
-  const places = placesOf(m, document, template)
+  const printedNames = new Set(printed
+    .map((entry) => entry.itemId).filter((id) => partyIds.has(id)))
+  const places = placesOf(printed)
   for (const place of places) {
     for (const text of place.texts) {
       // The party count is spoken about in the paper's prose, so a name stands no place for it.
@@ -522,12 +528,14 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   // A body damaged by hand is no reason to fail: nothing is read from a shape this file cannot read, and the download
   // goes on exactly as it did before.
   if (!readable(m)) return []
+  // The printed text of every part is built once for the whole list, not once in each reader.
+  const printed = printedTexts(m, input.document, input.template)
   return [
     ...partNotes(m, input.document, input.template),
-    ...referenceNotes(m, input.document, input.template),
-    ...dateFormNotes(m, input.document, input.template),
-    ...dateOrderNotes(m, input.document, input.template),
-    ...partyNotes(m, input.document, input.template),
+    ...referenceNotes(m, input.document, printed),
+    ...dateFormNotes(input.document, printed),
+    ...dateOrderNotes(m, input.document, input.template, printed),
+    ...partyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
   ]
 }

@@ -311,7 +311,7 @@ function maskManualCitations(text: string, list: readonly Authority[], manual: R
 // The places the citations item reports: where the download still stops, and where a self-check is the only reason
 // it no longer does. A place named as covered is one that would have stopped the file but for the self-check, so the
 // panel says "checked by you, not by the app" only about a citation the advocate's own record carried.
-function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+function citationReport(m: MatterBodyV1, printed: readonly PrintedText[],
   selfChecked: readonly string[]): { blocking: string[]; covered: string[] } {
   const list = m.authorities.map((entry) => entry.authority);
   const allow = m.earlierProceedingRefs;
@@ -322,7 +322,6 @@ function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTe
   const add = (places: string[], place: string): void => {
     if (!places.includes(place)) places.push(place);
   };
-  const printed = printedTexts(m, document, template);
   // Which copy of its id each printed paragraph is, and how many copies that section prints of each id. A copy is
   // counted by what the file prints and in the order it prints: a paragraph with no text prints nothing and takes no
   // place, and the workspace numbers copies by the same rule, so the two sides of the place can never disagree.
@@ -396,8 +395,8 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
 // a paragraph whose section the template does not number. One line per section names where it stands. A broken
 // reference to a missing or non-printing paragraph blocks the download under this row; a reference to a paragraph that
 // prints without a number, or in another document, stays an advisory as before.
-function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null):
-  { lines: string[]; blocking: boolean } {
+function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  printed: readonly PrintedText[]): { lines: string[]; blocking: boolean } {
   if (template === null) return { lines: [], blocking: false };
   // The same labels the screen shows and the file prints.
   const labels = paragraphLabels(m, document, template.numbering);
@@ -413,7 +412,6 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
       if (hasVisibleText(paragraph.text)) printing.add(paragraph.id);
     }
   }
-  const printed = printedTexts(m, document, template);
   const counts = new Map<string, number>();
   let blocking = false;
   for (const one of printed) {
@@ -433,13 +431,13 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
 // Places where a party token would print as it stands. The register makes no difference: nothing in the export puts a
 // name back into a token, so a token the register does know would print as "PARTY_1" just as one it does not know
 // would. Either way a name is missing from the page, so this blocks and the detail says where.
-function tokenPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+function tokenPlaces(printed: readonly PrintedText[]): string[] {
   const places: string[] = [];
-  for (const printed of printedTexts(m, document, template)) {
+  for (const one of printed) {
     // Read twice: as the page has it, and as stored. A token split by a character that prints nothing is one token to
     // the reader, and a token written with a space inside its name is one token to the register.
-    const found = [...readings(printed.text), printed.text].flatMap((text) => findPrintedTokens(text));
-    if (found.length > 0 && !places.includes(printed.place)) places.push(printed.place);
+    const found = [...readings(one.text), one.text].flatMap((text) => findPrintedTokens(text));
+    if (found.length > 0 && !places.includes(one.place)) places.push(one.place);
   }
   return places;
 }
@@ -479,12 +477,12 @@ const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
 
 // Places where the page would carry a placeholder the advocate did not write: a citation the app took out, or a marker
 // the export cannot settle, which prints as a blank line. One line per place and kind, in document order.
-function placeholderPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+function placeholderPlaces(printed: readonly PrintedText[]): string[] {
   const lines: string[] = [];
-  for (const printed of printedTexts(m, document, template)) {
-    const options = printed.refsResolved === false ? { refsSettled: false } : undefined;
-    for (const kind of readings(printed.text).flatMap((text) => leftoverPlaceholders(text, options))) {
-      const line = `${printed.place}: ${PLACEHOLDER_TEXT[kind]}`;
+  for (const one of printed) {
+    const options = one.refsResolved === false ? { refsSettled: false } : undefined;
+    for (const kind of readings(one.text).flatMap((text) => leftoverPlaceholders(text, options))) {
+      const line = `${one.place}: ${PLACEHOLDER_TEXT[kind]}`;
       if (!lines.includes(line)) lines.push(line);
     }
   }
@@ -503,7 +501,8 @@ function unconfirmedDates(m: MatterBodyV1, document: DocumentId, template: Court
 // The dates this document kind asks the advocate for that the printed text does not hold in any written form. The
 // detail names the type's own labels for those fields, never a date and never matter text: nothing is computed from a
 // date here, and the app prints none of its own.
-function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  printed: readonly PrintedText[]): string[] {
   const definition = definitionFor(document);
   if (definition === null || template === null || definition.dateFields.length === 0) return [];
   const entered: { label: string; date: string }[] = [];
@@ -513,8 +512,8 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
     if (value !== '' && isIsoDate(value)) entered.push({ label: field.label, date: value });
   }
   if (entered.length === 0) return [];
-  const printed = printedTexts(m, document, template).map((one) => one.text).join('\n');
-  return entered.filter((field) => !holdsWrittenDate(printed, field.date)).map((field) => field.label);
+  const text = printed.map((one) => one.text).join('\n');
+  return entered.filter((field) => !holdsWrittenDate(text, field.date)).map((field) => field.label);
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only. Every
@@ -624,20 +623,24 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   }
   const verifications = verificationGaps(input.matter, document, definition, input.template);
   const verificationNumbers = counterAffidavitVerificationWarnings(input.matter, document, input.template);
+  // The printed text of every part is built once per gate, not once in each check below.
+  let printedCache: PrintedText[] | null = null;
+  const printed = (): readonly PrintedText[] =>
+    (printedCache ??= printedTexts(input.matter, document, input.template));
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
   // personally lifts the block in a paragraph only, and the item then says where it stands.
-  const citations = citationReport(input.matter, document, input.template, input.selfCheckedCitations ?? []);
+  const citations = citationReport(input.matter, printed(), input.selfCheckedCitations ?? []);
   const annexures = annexureGaps(input.annexures);
   const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
   const partyRoles = partyRoleRepairs(input.matter);
-  const refs = missingReferences(input.matter, document, input.template);
-  const tokens = tokenPlaces(input.matter, document, input.template);
-  const placeholders = placeholderPlaces(input.matter, document, input.template);
+  const refs = missingReferences(input.matter, document, input.template, printed());
+  const tokens = tokenPlaces(printed());
+  const placeholders = placeholderPlaces(printed());
   const leftOut = unconfirmedDates(input.matter, document, input.template);
-  const unprintedDates = datesNotPrinted(input.matter, document, input.template);
+  const unprintedDates = datesNotPrinted(input.matter, document, input.template, printed());
   // A citation taken out while drafting leaves an open question on the Questions tab; nothing left in the text
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>

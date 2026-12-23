@@ -82,7 +82,21 @@ interface PlainText {
   readonly ends: readonly number[];
 }
 
+const asciiOnly = (text: string): boolean => {
+  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 0x7F) return false;
+  return true;
+};
 const plainTextOf = (text: string): PlainText => {
+  // Plain ASCII folds to itself: no character decomposes, no joiner or Devanagari digit is dropped.
+  if (asciiOnly(text)) {
+    const starts = new Array<number>(text.length);
+    const ends = new Array<number>(text.length);
+    for (let at = 0; at < text.length; at += 1) {
+      starts[at] = at;
+      ends[at] = at + 1;
+    }
+    return { plain: text, starts, ends };
+  }
   let plain = '';
   const starts: number[] = [];
   const ends: number[] = [];
@@ -190,15 +204,21 @@ const nameKey = (name: string): string => compareForm(name).replace(/\s+/g, ' ')
 const holdsWord = (target: string, key: string): boolean => key !== '' &&
   new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegExp(key).replace(/ /gu, '\\s+')}(?![\\p{L}\\p{M}])`, 'u').test(target);
 
-const heldName = (targetKey: string, name: string): boolean => {
+const heldName = (drawn: Drawn, name: string): boolean => {
   const key = nameKey(name);
   if (key === '') return true;
-  if (holdsWord(targetKey, key)) return true;
-  // A draft may carry only the last word of a name it was given in full ('Ramesh Kumar' as 'Kumar'): that is the name
-  // still said, so it is no line.
-  const words = key.split(' ').filter((word) => word.length >= 4);
-  const last = words[words.length - 1] ?? '';
-  return words.length > 1 && words.some((word) => holdsWord(targetKey, word)) && holdsWord(targetKey, last);
+  const kept = drawn.nameHeld.get(key);
+  if (kept !== undefined) return kept;
+  let held = holdsWord(drawn.nameKey, key);
+  if (!held) {
+    // A draft may carry only the last word of a name it was given in full ('Ramesh Kumar' as 'Kumar'): that is the name
+    // still said, so it is no line.
+    const words = key.split(' ').filter((word) => word.length >= 4);
+    const last = words[words.length - 1] ?? '';
+    held = words.length > 1 && words.some((word) => holdsWord(drawn.nameKey, word)) && holdsWord(drawn.nameKey, last);
+  }
+  drawn.nameHeld.set(key, held);
+  return held;
 };
 
 // One capitalised word in the middle of a sentence that is plainly a place and not a legal word, a month, a title or
@@ -255,14 +275,14 @@ const suggestionsOf = (text: string): { places: string[]; names: string[] } => {
   return made
 }
 
-const namesIn = (text: string, held: readonly string[]): Found[] => {
+const namesIn = (text: string, heldKeys: ReadonlySet<string>): Found[] => {
   const suggested = suggestionsOf(text)
   const found: Found[] = [];
   const seen = new Set<string>();
   const push = (kind: DetailKind, name: string, at: number): void => {
     const key = nameKey(name);
     if (key === '' || seen.has(`${kind}|${key}`)) return;
-    if (held.some((other) => nameKey(other) === key)) return;
+    if (heldKeys.has(key)) return;
     seen.add(`${kind}|${key}`);
     found.push({ kind, detail: collapse(name), at, key: `${kind}|${key}`, from: around(text, at, name.length) });
   };
@@ -495,8 +515,8 @@ const readValue = (plain: string, tokens: readonly RawToken[], from: number): { 
 
 interface StatedNumber { label: string; value: string; at: number }
 
-const numbersIn = (text: string): StatedNumber[] => {
-  const map = plainTextOf(text);
+const numbersIn = (text: string, given?: PlainText): StatedNumber[] => {
+  const map = given ?? plainTextOf(text);
   const plain = map.plain;
   const tokens = rawTokens(plain);
   const found: StatedNumber[] = [];
@@ -624,10 +644,11 @@ const numberKey = (value: string): string => canonicalNumber(value).text;
 
 // ---- the check ------------------------------------------------------------------------------------------------------
 
-interface Source { id: string | null; text: string; fingerprint: string }
+interface Source { id: string | null; text: string }
 
-const sourceOf = (id: string | null, text: string): Source =>
-  ({ id, text, fingerprint: sha256Hex(collapse(text)).slice(0, 16) });
+const sourceOf = (id: string | null, text: string): Source => ({ id, text });
+// The fingerprint of a fact, made only when a detail of it is reported or a dismissal has to be read against it.
+const fingerprintOf = (text: string): string => sha256Hex(collapse(text)).slice(0, 16);
 
 // The details of one text that the draft does not hold, in the order the text states them.
 const gapsOf = (source: Source, drawn: Drawn): Found[] => {
@@ -653,15 +674,15 @@ const gapsOf = (source: Source, drawn: Drawn): Found[] => {
     push('amount', written.detail, `amount|${String(sum.value)}`, written.at);
   }
 
-  for (const number of numbersIn(source.text)) {
+  for (const number of numbersIn(source.text, map)) {
     const key = numberKey(number.value);
     if (!drawn.numberChecks.has(key)) drawn.numberChecks.set(key, numberHeld(drawn.plain, number.value));
     if (drawn.numberChecks.get(key) === true) continue;
     push('number', `${number.label} ${number.value}`.trim(), `number|${key}`, number.at);
   }
 
-  for (const name of namesIn(source.text, drawn.heldNames)) {
-    if (heldName(drawn.nameKey, name.detail)) continue;
+  for (const name of namesIn(source.text, drawn.heldKeys)) {
+    if (heldName(drawn, name.detail)) continue;
     push(name.kind, name.detail, name.key, name.at);
   }
 
@@ -673,7 +694,8 @@ interface Drawn {
   sums: Set<number>;
   plain: string;
   nameKey: string;
-  heldNames: readonly string[];
+  nameHeld: Map<string, boolean>;
+  heldKeys: ReadonlySet<string>;
   numberChecks: Map<string, boolean>;
 }
 
@@ -690,7 +712,8 @@ const drawnFrom = (input: DetailCheckInput): Drawn => {
     sums,
     plain: plainForReading(parts.join(' ')),
     nameKey: parts.map((part) => nameKey(part)).join(' '),
-    heldNames: input.heldNames ?? [],
+    nameHeld: new Map<string, boolean>(),
+    heldKeys: new Set((input.heldNames ?? []).map((name) => nameKey(name))),
     numberChecks: new Map<string, boolean>(),
   };
 };
@@ -720,14 +743,16 @@ export const detailGaps = (input: DetailCheckInput): DetailGap[] => {
   const gaps: DetailGap[] = [];
   const taken = new Set<string>();
   for (const source of sources) {
+    let fingerprint: string | null = null;
+    const prints = (): string => (fingerprint ??= fingerprintOf(source.text));
     for (const found of gapsOf(source, drawn)) {
       // The same detail from two sources is one line, and the first source is the one it is said to come from: the
       // facts are read before the notes, so a detail a confirmed fact holds is quoted from that fact.
       if (taken.has(found.key)) continue;
-      if (hidden.has(`${found.key}@${source.fingerprint}`)) continue;
+      if (hidden.size > 0 && hidden.has(`${found.key}@${prints()}`)) continue;
       taken.add(found.key);
       gaps.push({ key: found.key, kind: found.kind, detail: found.detail, from: found.from,
-        factId: source.id, fingerprint: source.fingerprint });
+        factId: source.id, fingerprint: prints() });
     }
   }
   const rank = (kind: DetailKind): number => DETAIL_KIND_ORDER.indexOf(kind);
