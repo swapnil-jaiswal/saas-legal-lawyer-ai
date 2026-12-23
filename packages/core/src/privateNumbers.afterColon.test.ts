@@ -5,7 +5,7 @@ import { withPrivateNumbersHidden } from './privateNumbers';
 // Invented data only.
 const mapOf = () => buildMaskMap(['Zorvan Quillfeather']);
 
-describe('a long private number right after a colon', () => {
+describe('reads numbers beside a colon', () => {
   it('hides an account number after a colon and restores it exactly', () => {
     const text = 'Account:123456789012 was noted.';
     const map = withPrivateNumbersHidden(mapOf(), [text]);
@@ -29,7 +29,7 @@ describe('a long private number right after a colon', () => {
     }
   });
 
-  it('keeps a currency amount beside a colon as typed', () => {
+  it('hides card and Aadhaar shaped numbers after a currency word beside a colon and restores them exactly', () => {
     const texts = [
       'Rs.:1234 5678 9012 was paid.',
       'Rs.:1234-5678-9012 was paid.',
@@ -39,7 +39,11 @@ describe('a long private number right after a colon', () => {
       'Rs :1234 5678 9012 was paid.',
     ];
     const map = withPrivateNumbersHidden(mapOf(), texts);
-    for (const text of texts) expect(mask(text, map), text).toBe(text);
+    for (const text of texts) {
+      const out = mask(text, map);
+      expect(out, text).not.toMatch(/1234|4111/);
+      expect(unmask(out, map), text).toBe(text);
+    }
   });
 
   it('leaves ordinary numbers near a colon as typed', () => {
