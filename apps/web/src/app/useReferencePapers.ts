@@ -51,6 +51,8 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   }
   const [scope, setScope] = useState({ draftId, enabled })
   const [texts, setTexts] = useState<Texts>(new Map())
+  // How many replacements were chosen for each paper: a file read late never takes the place of one chosen after it.
+  const picks = useRef(new Map<string, number>())
   const [reading, setReading] = useState<string[]>([])
   const [notices, setNotices] = useState<PaperNotice[]>([])
   // False after unmount, so that a reading which ends later writes nothing. Set true again when StrictMode re-runs the effect.
@@ -140,6 +142,8 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   const replace = async (key: string, file: File): Promise<void> => {
     const mine = session.current
     if (!mine.enabled) return
+    const pick = (picks.current.get(key) ?? 0) + 1
+    picks.current.set(key, pick)
     setReading((prev) => [...prev, file.name])
     const outcome = await readOne(file, mine)
     if (outcome === null) {
@@ -147,6 +151,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       return
     }
     setReading(removeOne(file.name))
+    if (picks.current.get(key) !== pick) return
     if (!outcome.ok) {
       note(refusal(file.name, outcome))
       return
