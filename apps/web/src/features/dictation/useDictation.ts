@@ -66,6 +66,8 @@ export interface DictationPart {
   state: 'sending' | 'done' | 'failed';
   text: string;
   error?: DictationErrorKind;
+  /** True when a failed part still has sound that Retry can send. Absent on fakes and finished parts. */
+  retryable?: boolean;
   /** Time from the start of this recording, in milliseconds. */
   startMs: number;
   endMs: number;
@@ -308,7 +310,12 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           text: segment.state === 'done' ? segment.text : '',
           startMs: segment.startMs,
           endMs: segment.endMs,
-          ...(segment.state === 'failed' && segment.error !== undefined ? { error: segment.error } : {}),
+          ...(segment.state === 'failed'
+            ? {
+                retryable: segment.piece !== null && isRetryableError(segment.error),
+                ...(segment.error !== undefined ? { error: segment.error } : {}),
+              }
+            : {}),
         })),
     );
     setFailedCount(failed);
@@ -828,6 +835,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         (segment) =>
           !segment.removed &&
           segment.state === 'failed' &&
+          segment.piece !== null &&
           segment.error !== 'piece_charged' &&
           segment.error !== 'part_too_long' &&
           (id === undefined || segment.id === id),

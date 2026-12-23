@@ -824,7 +824,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   useEffect(() => {
     // Lock only a real target: restored bar text after a remount has no target yet, so focusing a box picks one.
     lockedRef.current =
-      (phase === 'listening' || phase === 'writing' || phase === 'review' || phase === 'paused') &&
+      (phase === 'listening' || phase === 'writing' || phase === 'review') &&
       targetRef.current !== null
   }, [phase, target])
 
@@ -855,7 +855,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
           id: part.id,
           startMs: part.startMs ?? 0,
           endMs: part.endMs ?? 0,
-          retryable: isRetryable(part.error),
+          retryable: part.retryable ?? isRetryable(part.error),
         })),
     [parts],
   )

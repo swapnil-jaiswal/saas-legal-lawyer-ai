@@ -137,9 +137,11 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ inFront = true }) 
   const secondsLeftToday = Math.max(0, Math.floor(bar.secondsLeftToday))
   const minutesLeft = Math.floor(secondsLeftToday / 60)
   const minutesLine =
-    secondsLeftToday < 60
-      ? t('dictation.less_than_a_minute')
-      : t(minutesLeft === 1 ? 'dictation.minutes_left_one' : 'dictation.minutes_left', { minutes: minutesLeft })
+    secondsLeftToday === 0
+      ? t('dictation.minutes_left', { minutes: 0 })
+      : secondsLeftToday < 60
+        ? t('dictation.less_than_a_minute')
+        : t(minutesLeft === 1 ? 'dictation.minutes_left_one' : 'dictation.minutes_left', { minutes: minutesLeft })
 
   const target = bar.target
   // DS L5: an empty target label falls back to "this box".

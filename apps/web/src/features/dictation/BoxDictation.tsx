@@ -209,9 +209,11 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   recoveredRef.current = recovered
   const accountRef = useRef(accountKey)
   const draftRef = useRef(draftKey)
-  // The account of this very render, so a late reply from a previous account is refused before any effect runs.
+  // The account and draft of this very render, so a late reply from a previous account or a closed draft is refused.
   const currentAccountRef = useRef(accountKey)
   currentAccountRef.current = accountKey
+  const currentDraftRef = useRef(draftKey)
+  currentDraftRef.current = draftKey
   const keptRef = useRef(kept)
   keptRef.current = kept
 
@@ -238,6 +240,8 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       appendPending: (key, text, label, cursor) => {
         if (text.trim() === '') return
         if (accountOfKey(key) !== currentAccountRef.current) return
+        const draftOfKey = key.slice(key.indexOf('\u0000') + 1, key.lastIndexOf('\u0000'))
+        if (draftOfKey !== currentDraftRef.current) return
         setKept((previous) => {
           const old = previous[key]
           if (old === undefined) return { ...previous, [key]: { text, label, cursor } }
@@ -256,8 +260,9 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       },
       keepRecovered: (key, parts) => {
         if (parts.length === 0) return
-        if (accountOfKey(key) !== currentAccountRef.current) {
-          // A signed-out or previous account's speech is never kept.
+        const draftOfKey = key.slice(key.indexOf('\u0000') + 1, key.lastIndexOf('\u0000'))
+        if (accountOfKey(key) !== currentAccountRef.current || draftOfKey !== currentDraftRef.current) {
+          // A signed-out, previous account's or closed draft's speech is never kept.
           for (const part of parts) part.piece.bytes.fill(0)
           return
         }
