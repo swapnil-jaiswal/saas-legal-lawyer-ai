@@ -201,7 +201,9 @@ describe('createAdminPage', () => {
     expect(String(url)).toBe('https://relay.example/v1/admin/sign-out');
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-abc');
-    await vi.waitFor(() => expect(page.snapshot()).toEqual({ token: null, gone: false, notice: null }));
+    // The snapshot is already this before the 404 is handled: let the answer arrive first, then look again.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(page.snapshot()).toEqual({ token: null, gone: false, notice: null });
   });
 });
 
