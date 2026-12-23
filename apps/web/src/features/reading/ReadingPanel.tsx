@@ -6,9 +6,10 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
-import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import type { MaskMap } from '@arzi/core/masking'
 import { previewMask } from '@arzi/core/masking'
+import { utf8Bytes } from '@arzi/core/reserve'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
@@ -348,13 +349,18 @@ export function ReadingPanel({
   const unread: readonly PlaceRef[] = doc === null ? [] : doc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
   const refUnread: readonly PlaceRef[] = refDoc === null ? []
     : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
-  const overLimit = doc !== null && doc.pages.length > maxPages
-  const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
+  // The page allowance counts pages: a Word or text file has paragraphs, which are not pages.
+  const pageCountOf = (one: ReadDocument): number => one.pages.filter((page) => page.ref?.kind === 'page').length
+  const mainPageCount = doc === null ? 0 : pageCountOf(doc)
+  const overLimit = doc !== null && mainPageCount > maxPages
+  const refOverLimit = task === 'review' && refDoc !== null && pageCountOf(refDoc) > maxPages
   // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
   // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
-  // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
+  // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client
+  // uses: the client caps both its characters and its UTF-8 bytes, so Hindi text can pass the one and fail the other.
   const refTooLong = refShown !== null
-    && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
+    && (refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
+      || refShown.pages.reduce((total, page) => total + utf8Bytes(page.text), 0) > READING_PART_MAX_BYTES)
   const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
   const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
   // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
@@ -577,7 +583,7 @@ export function ReadingPanel({
             </p>
           ) : null}
           {overLimit ? (
-            <p className="callout callout--danger" style={alertStyle}>{t('reading.over_limit', { pages: doc.pages.length, max: maxPages })}</p>
+            <p className="callout callout--danger" style={alertStyle}>{t('reading.over_limit', { pages: mainPageCount, max: maxPages })}</p>
           ) : null}
 
           <div style={fieldStyle} role="group" aria-labelledby={ids.task}>
@@ -673,7 +679,7 @@ export function ReadingPanel({
                   ) : null}
                   {refOverLimit ? (
                     <p className="callout callout--danger" style={alertStyle}>
-                      {t('reading.over_limit', { pages: refDoc.pages.length, max: maxPages })}
+                      {t('reading.over_limit', { pages: pageCountOf(refDoc), max: maxPages })}
                     </p>
                   ) : null}
                   {refTooLong ? (
