@@ -145,7 +145,7 @@ describe('black and white', () => {
     const p = made(600, 840, (x, y) => (x % 40 < 6 ? 0 : y % 20 < 2 ? 185 : 235))
     const out = toBlackWhite(p)
     expect(blackInside(out, (x, y) => x % 40 >= 6 && y % 20 < 2)).toBeGreaterThan(0.95)
-    expect(blackInside(out, (x, y) => x % 40 < 6)).toBeGreaterThan(0.98)
+    expect(blackInside(out, (x, _y) => x % 40 < 6)).toBeGreaterThan(0.98)
     expect(blackInside(out, (x, y) => x % 40 >= 6 && y % 20 >= 2)).toBeLessThan(0.005)
   })
 
@@ -306,17 +306,16 @@ describe('black and white on real papers and marks', () => {
       }
       return { width: w, height: h, data: out }
     }
-    const time = (fn: (p: GreyPlane) => GreyPlane): number => {
-      let best = Infinity
-      for (let run = 0; run < 2; run += 1) {
-        const start = performance.now()
-        fn(p)
-        best = Math.min(best, performance.now() - start)
-      }
-      return best
+    let before = Infinity
+    let now = Infinity
+    for (let run = 0; run < 3; run += 1) {
+      let start = performance.now()
+      earlier(p)
+      before = Math.min(before, performance.now() - start)
+      start = performance.now()
+      toBlackWhite(p)
+      now = Math.min(now, performance.now() - start)
     }
-    const before = time(earlier)
-    const now = time(toBlackWhite)
     expect(now).toBeLessThanOrEqual(before * 1.5)
   })
 })
