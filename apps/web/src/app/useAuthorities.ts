@@ -1377,7 +1377,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (stopped()) return;
       editWith((current) => ({
         ...current,
-        authorities: current.authorities.map((entry) => entry.authority.id !== authorityId ? entry : {
+        // The same words marked already are one passage, so a second press of Mark adds nothing.
+        authorities: current.authorities.map((entry) => entry.authority.id !== authorityId
+          || entry.passages.some((p) => p.start === start && p.end === end && p.sha256 === sha256) ? entry : {
           ...entry,
           passages: [...entry.passages, { id, start, end, sha256 }],
         }),
