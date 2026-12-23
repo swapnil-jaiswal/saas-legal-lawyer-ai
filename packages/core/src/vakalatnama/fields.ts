@@ -1,0 +1,88 @@
+// The typed particulars of the vakalatnama, kept in the draft's fieldValues under FIELD_PREFIX so they save and sync
+// with the draft. A field never stored starts from the draft; a field stored blank stays blank.
+import type { MatterBodyV1, Party, PartyRole } from '../matter'
+import { isHiddenWord } from '../hiddenWords'
+import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
+  type WriteVakalatnamaFieldFn } from './contract'
+
+const ROLE_ORDER: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent']
+const TICKS: ReadonlySet<string> = new Set(['settle', 'money', 'witness'])
+// A document type a respondent files: its counsel appears for the respondents by default.
+const RESPONDENT_FILED: ReadonlySet<string> = new Set(['counter_affidavit'])
+const RESPONDENT_COUNSEL = /respondent|प्रतिवादी/i
+
+const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
+
+/** The parties who can sign: petitioners, respondents, then proforma respondents, each in register order. */
+export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
+  ROLE_ORDER.flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
+
+// The parties who start ticked: the petitioners, or the respondents when the advocate appears for them.
+const startingClients = (matter: MatterBodyV1): string[] => {
+  const forRespondents = RESPONDENT_FILED.has(matter.docTypeId ?? '')
+    || RESPONDENT_COUNSEL.test(matter.caseDetails?.counselFor ?? '')
+  return vakalatnamaClients(matter)
+    .filter((p) => (forRespondents ? p.role !== 'petitioner' : p.role === 'petitioner'))
+    .map((p) => p.id)
+}
+
+const trimmedOr = (value: string | undefined): string => (value ?? '').trim()
+
+// A real calendar date in YYYY-MM-DD form; anything else reads as blank.
+const isRealDate = (text: string): boolean => {
+  const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  if (found === null) return false
+  const year = Number(found[1])
+  const month = Number(found[2])
+  const day = Number(found[3])
+  const at = new Date(Date.UTC(year, month - 1, day))
+  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day
+}
+
+export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
+  const stored = matter.fieldValues ?? {}
+  const held = (key: keyof VakalatnamaFields): string | null => {
+    const value = stored[`${FIELD_PREFIX}${key}`]
+    return typeof value === 'string' ? value : null
+  }
+  const d = matter.caseDetails ?? {}
+  const clientsHeld = held('clients')
+  const clients = clientsHeld === null ? startingClients(matter)
+    : (() => {
+      const ids = new Set(clientsHeld.split('\n').map((id) => id.trim()))
+      return vakalatnamaClients(matter).filter((p) => ids.has(p.id)).map((p) => p.id)
+    })()
+  const dateHeld = held('date')
+  return {
+    clients,
+    advocates: held('advocates') ?? [d.advocateName, d.advocateEnrolment].map(trimmedOr).filter((s) => s !== '').join(', '),
+    address: held('address') ?? '',
+    mobile: held('mobile') ?? '',
+    email: held('email') ?? '',
+    signatory: held('signatory') ?? '',
+    place: held('place') ?? trimmedOr(d.place),
+    date: dateHeld !== null && isRealDate(dateHeld) ? dateHeld : '',
+    settle: stored[`${FIELD_PREFIX}settle`] === 'yes',
+    money: stored[`${FIELD_PREFIX}money`] === 'yes',
+    witness: stored[`${FIELD_PREFIX}witness`] === 'yes',
+  }
+}
+
+export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, value) => {
+  const text = key === 'clients' ? (value as readonly string[]).join('\n')
+    : TICKS.has(key) ? (value === true ? 'yes' : 'no')
+      : String(value)
+  return { ...(matter.fieldValues ?? {}), [`${FIELD_PREFIX}${key}`]: text }
+}
+
+export const vakalatnamaGaps: VakalatnamaGapsFn = (_matter, fields) => {
+  const gaps: VakalatnamaGap[] = []
+  if (fields.clients.length === 0) gaps.push('clients')
+  if (fields.advocates.trim() === '') gaps.push('advocates')
+  if (fields.address.trim() === '') gaps.push('address')
+  if (fields.mobile.trim() === '') gaps.push('mobile')
+  if (fields.place.trim() === '') gaps.push('place')
+  if (fields.date === '') gaps.push('date')
+  return gaps
+}
