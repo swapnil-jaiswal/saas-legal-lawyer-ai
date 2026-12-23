@@ -1,4 +1,4 @@
-// Go on sends text the advocate approved.
+// Go on sends text the advocate approved; a send stopped by a moved register keeps the document's one id.
 // Real hook and real client. Invented names and paragraphs only.
 import { useState } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -16,7 +16,7 @@ const SENTENCE = `${NAME} says the tenant denied the claim. `
 
 let clock = '2026-01-02T03:04:05.000Z'
 
-// Three pages, one part each.
+// Three pages, more than one part.
 const doc: ReadDocument = {
   name: 'long-document.pdf', source: 'pdf',
   pages: [1, 2, 3].map((n) => ({ ref: { kind: 'page' as const, n }, status: 'read' as const,
@@ -48,7 +48,7 @@ const fakeRelay = (stopAt: number | null) => {
   return { fetchImpl, sent }
 }
 
-const setup = (fetchImpl: typeof fetch) => {
+const setup = (fetchImpl: typeof fetch, registerIsCurrent?: () => Promise<boolean>) => {
   let next = 0
   return renderHook(({ names }: { names: string[] }) => {
     const [readings, setReadings] = useState<ReadingRecord[]>([])
@@ -56,6 +56,7 @@ const setup = (fetchImpl: typeof fetch) => {
       relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl,
       maskMap: buildMaskMap(names), readings, onReadings: setReadings, now: () => clock,
       newUuid: () => IDS[next++] ?? `${next}`,
+      ...(registerIsCurrent === undefined ? {} : { registerIsCurrent }),
     })
     return { reading, readings }
   }, { initialProps: { names: [NAME] } })
@@ -83,5 +84,26 @@ describe('Go on after a name left the register', () => {
     expect(relay.sent.slice(before)).toEqual([])
     expect(h.result.current.reading.open).toBe(true)
     expect(readingShared.get().repreview).toBe(1)
+  })
+})
+
+describe('a send stopped by a register that moved', () => {
+  it('keeps the same docId on the next Confirm, so one document is not counted twice', async () => {
+    const relay = fakeRelay(null)
+    let checks = 0
+    // Part 1 passes the check; the register has moved before part 2; later it is current again.
+    const h = setup(relay.fetchImpl, async () => ++checks !== 2)
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(readingShared.get().repreview).toBe(1))
+    expect(relay.sent).toHaveLength(1)
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    expect(readingShared.get().retryDoc).toBe(doc)
+
+    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    expect(new Set(relay.sent.map((body) => body.docId))).toEqual(new Set([IDS[0]]))
+    // The part already paid for is not sent again.
+    expect(relay.sent.filter((body) => body.task === 'reading_summary').map((body) => body.part?.index))
+      .toEqual([0, 1])
   })
 })

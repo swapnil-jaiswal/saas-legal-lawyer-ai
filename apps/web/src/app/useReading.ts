@@ -1059,7 +1059,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
           setFault(null)
           showNotice(RUN_REGISTER_MOVED)
           setOpen(true)
-          readingShared.update({ repreview: readingShared.get().repreview + 1 })
+          // An earlier part may already be counted: the next Confirm of this document keeps its one id, also on
+          // the month's last unit.
+          if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
+          readingShared.update({ retryDoc: args.doc, repreview: readingShared.get().repreview + 1 })
           return
         }
         if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
