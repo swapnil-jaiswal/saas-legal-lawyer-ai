@@ -22,7 +22,17 @@ export const GiveView: FC<GiveViewProps> = ({ host, paper, guard, onClose }) => 
   if (held !== null && held !== 'missing' && !held.deleted
     && (lastRecord.current === null || lastRecord.current.id === held.id)) lastRecord.current = held;
   const record = lastRecord.current;
-  if (record === null) return null;
+  // Nothing held and no record: still loading, or the register can't be read, which says so with a way to try again.
+  if (record === null) {
+    const unread = held === null && host.state.error !== null ? host.state.error : null;
+    if (unread === null && held !== 'missing') return null;
+    return (
+      <>
+        <p role="alert">{held === 'missing' ? host.t('case_register.missing') : unread}</p>
+        <button type="button" onClick={() => host.reload()}>{host.t('case_register.read_again')}</button>
+      </>
+    );
+  }
 
   const offers = offersFromPaper(paper.matter).filter((offer) => offer.link === null);
   const lookAlikesOf = (offer: PaperOffer): CaseEntry[] => {

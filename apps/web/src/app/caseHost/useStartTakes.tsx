@@ -138,7 +138,18 @@ export const useStartTakes = ({ host, source }: { host: CaseHost | undefined; so
     return result.matter;
   };
 
-  const slot: ReactNode = replacing === null ? null : <TakeList t={replacing.host.t} rows={drawn} value={ticks}
+  // A paper in a case whose register could not be read says so, and does not copy its facts without links in silence.
+  const unreadHost = host !== undefined && source !== null && caseId !== null && record === null && host.state.error !== null
+    ? host : null;
+  const unreadSlot: ReactNode = unreadHost === null ? null : (
+    <div>
+      <p role="alert">{unreadHost.t('case_register.start_unread')}</p>
+      <button type="button" style={{ minHeight: 44 }} onClick={() => unreadHost.reload()}>
+        {unreadHost.t('case_register.read_again')}
+      </button>
+    </div>
+  );
+  const slot: ReactNode = replacing === null ? unreadSlot : <TakeList t={replacing.host.t} rows={drawn} value={ticks}
     lastSyncedAt={replacing.host.state.lastSyncedAt} heldOrder={null} notYet={notYet} onChange={onChange}
     onAddAndTake={onAddAndTake} changed={base.changed} />;
   return { slot, replacesPlainTicks: replacing !== null, apply, error: base.error };

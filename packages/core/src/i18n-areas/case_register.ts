@@ -156,6 +156,23 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.error.no_standing': { en: 'Choose a standing.', hi: 'स्थिति चुनें।' },
   'case_register.error.no_source': { en: 'Say where this comes from.', hi: 'बताएँ कि यह कहाँ से है।' },
   'case_register.error.no_by_whom': { en: 'Say by whom and where.', hi: 'बताएँ कि किसने और कहाँ।' },
+  // translator: check
+  'case_register.not_restored_off': {
+    en: 'This backup also holds a case register. It was not restored, because the case register is switched off. Keep the backup file.',
+    hi: 'इस बैकअप में मुकदमे का रजिस्टर भी है। रजिस्टर बंद है, इसलिए उसे वापस नहीं लाया गया। बैकअप फ़ाइल सँभालकर रखें।',
+  },
+  // translator: check
+  'case_register.not_freed': {
+    en: 'The case was deleted. Papers that could not be changed and still name it: {count}. Open each one to join or start another case.',
+    hi: 'मुकदमा हटा दिया गया। जो काग़ज़ बदले नहीं जा सके और अब भी इसे दिखाते हैं: {count}। दूसरा मुकदमा चुनने या शुरू करने के लिए हर एक को खोलें।',
+  },
+  // translator: check
+  'case_register.start_unread': {
+    en: 'The case register could not be read. What you tick will be copied without links to it.',
+    hi: 'मुकदमे का रजिस्टर पढ़ा नहीं जा सका। आप जो चुनेंगे वह उससे जुड़े बिना कॉपी होगा।',
+  },
+  // translator: check
+  'case_register.read_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
   'case_register.restored': {
     en: 'Restored {count} case registers from the backup',
     hi: 'बैकअप से {count} मुकदमों के रजिस्टर वापस लाए गए',

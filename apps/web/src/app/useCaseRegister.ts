@@ -1,6 +1,6 @@
 // Wiring: the store, the sync and the writes of the case register. Contract: ../contractCaseRegister.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { papersOfCase } from '@arzi/core/caseMembership';
+import { caseOf } from '@arzi/core/newPaperCase';
 import { translate } from '@arzi/core/i18n';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
@@ -219,6 +219,9 @@ export const useCaseRegister = (input: {
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [openSeq, setOpenSeq] = useState(0);
   const [refreshSeq, setRefreshSeq] = useState(0);
+  // The session whose store could not be opened, and a count that opens it again when the advocate presses Try again.
+  const openFailed = useRef<Session | null>(null);
+  const [reopenSeq, setReopenSeq] = useState(0);
 
   const errorText = useCallback((slot: ErrorSlot): string => translate(langRef.current, ERROR_KEYS[slot]), []);
 
@@ -294,6 +297,7 @@ export const useCaseRegister = (input: {
       } catch {
         settle(null);
         if (alive) {
+          openFailed.current = session;
           setView((prev) => prev !== null && prev.accountKey === session.key
             ? { ...prev, openError: errorText('read') }
             : prev);
@@ -327,7 +331,7 @@ export const useCaseRegister = (input: {
         return next;
       });
     };
-  }, [deps, accountKey, errorText, settleWaiters, track]);
+  }, [deps, accountKey, reopenSeq, errorText, settleWaiters, track]);
 
   // Reads the open case's record from the ready store, again when the case changes or a sync has merged data.
   useEffect(() => {
@@ -513,10 +517,12 @@ export const useCaseRegister = (input: {
     };
   }, [deps, accountKey, email, openSeq, errorText, startRun, cancelSync]);
 
+  // Every draft that names the case, those taken out, deleted or conflict copies too: the paper list marks each of them
+  // and offers Undo for one taken out. Whoever needs the live papers only asks papersOfCase.
   const papers = useMemo<readonly DraftRecord[]>(() => {
     if (deps === undefined || accountKey === null || caseId === null) return [];
     try {
-      return papersOfCase(caseId, drafts);
+      return drafts.filter((draft) => caseOf(draft) === caseId);
     } catch {
       return [];
     }
@@ -613,7 +619,13 @@ export const useCaseRegister = (input: {
     }
   }, [deps, accountKey, caseId, renderedReady, renderedSeq, errorText, track, startRun]);
 
-  const reload = useCallback((): void => { setRefreshSeq((value) => value + 1); }, []);
+  const reload = useCallback((): void => {
+    // A store that never opened has nothing to read, so it is opened again.
+    if (openFailed.current !== null && openFailed.current === sessionRef.current) {
+      openFailed.current = null;
+      setReopenSeq((value) => value + 1);
+    } else setRefreshSeq((value) => value + 1);
+  }, []);
 
   const off = deps === undefined || accountKey === null;
   const session = sessionRef.current;
