@@ -1105,7 +1105,7 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
         const ranges = factStated.flatMap((fact) =>
           fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range] : [])
         if (ranges.length === 0) return !range.sure
-        return ranges.some((held) => (held.sure || range.short || held.next === range.next)
+        return ranges.some((held) => (held.sure || range.short || (held.next !== '' && held.next === range.next))
           && held.years.every((year, index) => year === range.years[index]))
       }
       const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null
