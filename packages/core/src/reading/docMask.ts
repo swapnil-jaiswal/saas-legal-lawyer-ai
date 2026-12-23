@@ -328,6 +328,9 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
 const SENTENCE_STOP = /[.।॥]/u
 const stopsSentence = (tail: string): boolean =>
   SENTENCE_STOP.test(/[^\p{L}\p{M}\p{N}]+$/u.exec(tail)?.[0] ?? '')
+// A sentence stop between the words matched on one page: punctuation after the last word is not inside the name.
+const stopsInsideName = (matched: string): boolean =>
+  SENTENCE_STOP.test(matched.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[^\p{L}\p{N}]+$/u, ''))
 
 /** Hides a name whose words end one page, fill a one-word middle page and begin the next page, all with its token.
  *  The narrow splits are tried first; the wide splits (the allowance the join once had) only when the narrow ones
@@ -382,9 +385,12 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       }
       if (fits.length === 0) return false
       // The wide pass joins only a name no other registered name can be mistaken for at the middle word.
+      // A fit whose own words carry a sentence stop inside one page is not joined over: a shorter registered name
+      // that fits on one side of the stop takes the join, and when none fits the pages are left to the guard.
       const allowed = fits.filter((fit) => (uniqueOnly
-        ? !anotherStarts(fit.split)
-        : !stopsSentence(fit.tail[0]) || !anotherStarts(fit.split)))
+        ? !anotherStarts(fit.split) && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0])
+        : (!stopsSentence(fit.tail[0]) || !anotherStarts(fit.split))
+          && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0])))
       const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
           || other.head[0].length > fit.head[0].length)))
@@ -509,6 +515,9 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySe
 // This is the guard for the three-page joins the narrow fit and the sentence stop decline: a name it still reads is
 // refused, never sent readable. The middle page holds only a word of the name (page furniture beside it is fine),
 // so its whole body is read; the first page contributes its last SEAM_WINDOW characters and the last page its first.
+// Between the words of the name only non-letter, non-mark characters are allowed, and every word keeps its own
+// edges: text on one page does not lend its letters to a word on another page.
+const TRIPLE_READ_GAP = '[^\\p{L}\\p{M}]{0,80}'
 const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySet<string>): string[] => {
   const found: string[] = []
   const seen = new Set<string>()
@@ -521,7 +530,8 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
     seen.add(key)
     watches.push({
       original: entry.original,
-      regex: new RegExp(`${HEAD_EDGE_PLAIN}${words.map(seamWord).join(SEAM_SLACK)}${seamNameEnd()}`, 'iu'),
+      regex: new RegExp(words.map((word, index) => `${HEAD_EDGE_PLAIN}${seamWord(word)}${index === words.length - 1
+        ? seamNameEnd() : TAIL_EDGE_PLAIN}`).join(TRIPLE_READ_GAP), 'iu'),
     })
   }
   if (watches.length === 0) return []
@@ -877,6 +887,12 @@ const edgeFits = (entries: readonly LongerEntry[], side: 'leftToken' | 'rightTok
   return fits
 }
 
+/** True when the candidate words begin another registered name that is longer than they are: that other name may run
+ *  on over the next page, so the words are left for the seam guard rather than read as part of this join. */
+const startsAnotherName = (entries: readonly LongerEntry[], token: string, words: readonly string[]): boolean =>
+  words.length > 0 && entries.some((entry) => entry.token !== token && entry.words.length > words.length
+    && words.every((word, index) => entry.words[index] === word))
+
 /** Replaces a short name's token at one page edge and the rest of a longer name at the next page edge by the longer
  *  name's token. Only the words the token really replaced are read, from the original page text, and only when they
  *  with the raw words beside them make exactly one longer registered name. */
@@ -915,6 +931,7 @@ const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: Mas
         && item.token === token)
       if (span !== undefined) {
         const fits = edgeFits(entries, 'leftToken', joinWords(span.words), startCandidates(rightSlice))
+          .filter((fit) => !startsAnotherName(entries, fit.token, joinWords(fit.candidate.text)))
         if (fits.length === 1) {
           const fit = fits[0] as { token: string; candidate: RawCandidate }
           replace(left, at, tokenAt, tokenAt + token.length, fit.token)
@@ -933,6 +950,7 @@ const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: Mas
         && item.end === tokenAt + token.length && item.token === token)
       if (span !== undefined) {
         const fits = edgeFits(entries, 'rightToken', joinWords(span.words), endCandidates(leftSlice))
+          .filter((fit) => !startsAnotherName(entries, fit.token, joinWords(fit.candidate.text)))
         if (fits.length === 1) {
           const fit = fits[0] as { token: string; candidate: RawCandidate }
           replace(left, at, leftWin.start + fit.candidate.start, leftWin.start + fit.candidate.end, fit.token)

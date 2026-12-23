@@ -93,6 +93,74 @@ describe('a sentence full stop before a different registered name across three p
   });
 });
 
+describe('a three-page read needs whole register names, not register words scattered on the pages', () => {
+  it('does not refuse a registered name whose words stand apart on different pages', () => {
+    const map = mapOf(['State of Haryana']);
+    const pages = [
+      'Reply was filed by counsel for the State.',
+      'Annexure P-3',
+      'Copy of the order of the High Court of Punjab and Haryana',
+    ];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual(pages);
+  });
+
+  it('does not refuse a two-word registered name whose words stand on two pages with other text between', () => {
+    const map = mapOf(['Ramesh Lal']);
+    const pages = [
+      'Statement of Ramesh was recorded.',
+      'Annexure P-3',
+      'Shri Jawaharlal was heard.',
+    ];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual(pages);
+  });
+
+  it('does not read the last s of another word as an initial of a registered name', () => {
+    const map = mapOf(['Venkatesh S.']);
+    const pages = [
+      'The clerk met Venkatesh',
+      'Annexure P-3',
+      'the documents were filed.',
+    ];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual(pages);
+  });
+});
+
+describe('a sentence stop inside a longer name across three pages when a shorter name fits', () => {
+  it('hides the shorter registered name instead of giving all three pages to the longer name', () => {
+    const map = mapOf(['Polkar Rao Dev', 'Asrin Polkar Rao Dev']);
+    const pages = ['The clerk met Asrin. Polkar', 'Rao', 'Dev was heard.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual([]);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met Asrin. [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] was heard.',
+    ]);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+    expect(unmask(out.pages[0]?.text ?? '', out.map)).toBe('The clerk met Asrin. Polkar Rao Dev');
+  });
+});
+
+describe('a CRLF page end with a shorter name and the beginning of another registered name', () => {
+  it('refuses the name that still runs from the second page into the third', () => {
+    const map = mapOf(['Dev', 'Kamal Rao Yadav', 'Dev Kamal Rao']);
+    const pages = ['The clerk met Dev\r\n', 'Kamal Rao ______________', 'Yadav was heard.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toContain('Kamal Rao Yadav');
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]\r\n',
+      'Kamal Rao ______________',
+      'Yadav was heard.',
+    ]);
+  });
+});
+
 describe('a lone registered name across three pages', () => {
   it('hides a name with twelve dots on the middle page', () => {
     const map = mapOf(['Asrin Dev Polkar']);
