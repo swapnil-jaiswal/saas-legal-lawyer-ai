@@ -86,3 +86,21 @@ describe('SelfCheckForm', () => {
     expect(englishLeft(container, [CITE, 'Grounds, paragraph 2', /\d{4}-\d{2}-\d{2}/])).toEqual([]);
   });
 });
+
+describe('SelfCheckForm, another citation chosen while it is open', () => {
+  it('carries nothing over: no tick, no place and no page from the citation before', async () => {
+    const p = props();
+    const view = render(<SelfCheckForm {...p} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('radio', { name: w('s2cite.form.where.book') }));
+    await user.type(screen.getByLabelText(w('s2cite.form.reference')), 'page 41');
+    await user.click(screen.getByRole('checkbox', { name: w('s2cite.form.affirm') }));
+    // The workspace keeps the form mounted and hands it the other citation.
+    view.rerender(<SelfCheckForm {...p} citation={['(2032)', '1', 'ZQX', '7'].join(' ')} />);
+    expect(screen.getByRole('checkbox', { name: w('s2cite.form.affirm') })).not.toBeChecked();
+    expect(screen.getByLabelText(w('s2cite.form.reference'))).toHaveValue('');
+    expect(screen.getByRole('radio', { name: w('s2cite.form.where.book') })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: w('s2cite.form.save') }));
+    expect(p.onRecord).not.toHaveBeenCalled();
+  });
+});

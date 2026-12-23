@@ -81,7 +81,13 @@ const primaryStyle: CSSProperties = {
 };
 const secondaryStyle: CSSProperties = { ...primaryStyle, flex: '0 1 auto' };
 
-export const SelfCheckForm = ({ citation, place, today, onRecord, onCancel }: SelfCheckFormProps) => {
+// One form per citation. The workspace keeps the form on screen when another citation is chosen, so the fields are
+// keyed by what the form is about: a tick or a page given for one citation is never carried over to another.
+export const SelfCheckForm = (props: SelfCheckFormProps) => (
+  <SelfCheckFields key={JSON.stringify([props.citation, props.place])} {...props} />
+);
+
+const SelfCheckFields = ({ citation, place, today, onRecord, onCancel }: SelfCheckFormProps) => {
   const t = useS2T();
   const id = useId();
 
