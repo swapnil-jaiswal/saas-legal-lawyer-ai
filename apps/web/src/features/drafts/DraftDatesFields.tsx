@@ -115,7 +115,7 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   type PlainField = 'status' | 'urgent' | 'orderNote';
   const plainQueues = useRef<Record<PlainField, {
     busy: boolean;
-    pending: { patch: DraftDatesPatch; onFail: () => void } | null;
+    pending: { patch: DraftDatesPatch; onFail: () => void; send: typeof onChange } | null;
   }>>({
     status: { busy: false, pending: null },
     urgent: { busy: false, pending: null },
@@ -124,23 +124,23 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   const sendPlain = (field: PlainField, patch: DraftDatesPatch, onFail: () => void): void => {
     const queue = plainQueues.current[field];
     if (queue.busy) {
-      queue.pending = { patch, onFail };
+      queue.pending = { patch, onFail, send: onChange };
       return;
     }
     queue.busy = true;
-    const go = (nextPatch: DraftDatesPatch, nextFail: () => void): void => {
+    const go = (nextPatch: DraftDatesPatch, nextFail: () => void, send: typeof onChange): void => {
       const settle = (ok: boolean | void): void => {
-        if (!mountedRef.current) return;
-        if (ok === false) nextFail();
+        if (ok === false && mountedRef.current) nextFail();
+        // Words still waiting are sent also when the form was closed in between.
         const waiting = queue.pending;
         queue.pending = null;
         if (waiting !== null) {
-          go(waiting.patch, waiting.onFail);
+          go(waiting.patch, waiting.onFail, waiting.send);
           return;
         }
         queue.busy = false;
       };
-      const result = onChange(nextPatch);
+      const result = send(nextPatch);
       if (result !== null && typeof result === 'object'
         && typeof (result as PromiseLike<unknown>).then === 'function') {
         void Promise.resolve(result as PromiseLike<unknown>).then(
@@ -151,13 +151,14 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
         settle(result as boolean | void);
       }
     };
-    go(patch, onFail);
+    go(patch, onFail, onChange);
   };
 
-  // Values changed from outside the form (a stored write settling, another tab, Discard) show in the boxes.
-  useEffect(() => { setStatusValue(values.status); }, [values.status]);
-  useEffect(() => { setUrgentValue(values.urgent); }, [values.urgent]);
-  useEffect(() => { setNoteValue(values.orderNote); }, [values.orderNote]);
+  // Values changed from outside the form (a stored write settling, another tab, Discard) show in the boxes, but
+  // never while a change of that field is on its way: the stored value of an earlier save must not replace newer words.
+  useEffect(() => { if (!plainQueues.current.status.busy) setStatusValue(values.status); }, [values.status]);
+  useEffect(() => { if (!plainQueues.current.urgent.busy) setUrgentValue(values.urgent); }, [values.urgent]);
+  useEffect(() => { if (!plainQueues.current.orderNote.busy) setNoteValue(values.orderNote); }, [values.orderNote]);
 
   // A saved date that changes from outside the box (another draft, a discard, a settled save) shows in the box.
   // While the box holds text of its own, only the echo of the exact value it sent is adopted, and only when the

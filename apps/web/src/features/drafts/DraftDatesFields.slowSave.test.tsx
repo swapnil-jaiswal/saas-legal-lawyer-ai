@@ -55,4 +55,37 @@ describe('DraftDatesFields with a slow save', () => {
     await act(async () => { pending[0]!(false); });
     expect(note).toHaveValue('');
   });
+
+  it('keeps the newer words when the stored value of an earlier save arrives while the next save runs', async () => {
+    const settle: ((ok: boolean) => void)[] = [];
+    const onChange = vi.fn((_patch: DraftDatesPatch) => new Promise<boolean>((resolve) => { settle.push(resolve); }));
+    const form = (v: DraftDatesValues) => <DraftDatesFields fieldId="f" values={v} statuses={STATUSES} onChange={onChange} t={t} />;
+    const { rerender } = render(form(values));
+    const note = screen.getByLabelText('drafts.field.note');
+    await userEvent.type(note, 'abc');
+    await act(async () => { settle[0]!(true); });
+    rerender(form({ ...values, orderNote: 'a' }));
+    expect(note).toHaveValue('abc');
+    await userEvent.type(note, 'd');
+    await act(async () => { settle[1]!(true); });
+    rerender(form({ ...values, orderNote: 'abc' }));
+    expect(note).toHaveValue('abcd');
+    expect(onChange).toHaveBeenLastCalledWith({ orderNote: 'abcd' });
+    await act(async () => { settle[2]!(true); });
+    rerender(form({ ...values, orderNote: 'abcd' }));
+    expect(note).toHaveValue('abcd');
+    // Nothing is on its way any more: a value from outside the form shows again.
+    rerender(form({ ...values, orderNote: 'from another tab' }));
+    expect(note).toHaveValue('from another tab');
+  });
+
+  it('sends the last words typed when the form is closed while a save runs', async () => {
+    const settle: ((ok: boolean) => void)[] = [];
+    const onChange = vi.fn((_patch: DraftDatesPatch) => new Promise<boolean>((resolve) => { settle.push(resolve); }));
+    const { unmount } = render(<DraftDatesFields fieldId="f" values={values} statuses={STATUSES} onChange={onChange} t={t} />);
+    await userEvent.type(screen.getByLabelText('drafts.field.note'), 'abc');
+    unmount();
+    await act(async () => { settle[0]!(true); });
+    expect(onChange).toHaveBeenLastCalledWith({ orderNote: 'abc' });
+  });
 });
