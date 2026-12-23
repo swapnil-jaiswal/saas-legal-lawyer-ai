@@ -36,4 +36,21 @@ describe('findContradictions: a numeric date only the month-first reading holds'
   it('flags 04/16/2021 as a date the chronology does not hold', () => {
     expect(kinds('The order dated 04/16/2021 was passed.')).toEqual(['date_not_in_chronology'])
   })
+
+  it('does not read a case number as a month-first date', () => {
+    for (const text of [
+      'Vide letter no. 12/25/2021 the order was passed.',
+      'Vide letter No. 12/25/2021 the order was passed.',
+      'Vide letter number 12/25/2021 the order was passed.',
+      'Vide letter 12/25/2021 the order was passed.',
+      'आदेश क्रमांक 12/25/2021 के अंतर्गत पारित हुआ।',
+      'आदेश संख्या 12/25/2021 के अंतर्गत पारित हुआ।',
+      'The order in file 12/25/2021/3 was passed.',
+      'The order in file 5/12/25/2021 was passed.',
+    ]) expect({ text, kinds: kinds(text) }).toEqual({ text, kinds: [] })
+  })
+
+  it('still reads a day-first date after a number word', () => {
+    expect(kinds('Vide letter no. 12/03/2021 the order was passed.')).toEqual(['date_not_in_chronology'])
+  })
 })

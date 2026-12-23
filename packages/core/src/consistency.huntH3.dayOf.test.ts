@@ -36,4 +36,9 @@ describe('findContradictions: a date written as the day of a month', () => {
   it('accepts the same day written with the day of the month and a comma before the year', () => {
     expect(kinds('The order dated this 12th day of April, 2021 was passed.')).toEqual([])
   })
+
+  it('does not read "5 of May 2021" as a calendar date', () => {
+    expect(kinds('In para 5 of May 2021 affidavit.')).toEqual([])
+    expect(kinds('In para 15 of May 2021 affidavit.')).toEqual([])
+  })
 })
