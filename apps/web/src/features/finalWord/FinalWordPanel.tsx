@@ -35,9 +35,9 @@ const excerpt = (line: string, words: string): string => {
 };
 
 /** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
-const sentenceKey = (finding: FinalWordFinding): string => {
+const sentenceKey = (finding: FinalWordFinding, asked: (line: string, words: string) => boolean): string => {
   if (finding.kind === 'blank') return 'final_word.blank';
-  if (finding.kind === 'reference') return referenceIsQuestion(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
+  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
   if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
   return `final_word.${finding.kind}_${finding.change}`;
 };
@@ -51,7 +51,19 @@ interface ResultProps {
   t: T;
 }
 
-const ResultView: FC<ResultProps> = ({ report, t }) => (
+const ResultView: FC<ResultProps> = ({ report, t }) => {
+  // Each line is read once per distinct reference, so a long line with many references is not read again for each.
+  const questions = new Map<string, boolean>();
+  const asked = (line: string, words: string): boolean => {
+    const key = `${line}\u0000${words}`;
+    let answer = questions.get(key);
+    if (answer === undefined) {
+      answer = referenceIsQuestion(line, words);
+      questions.set(key, answer);
+    }
+    return answer;
+  };
+  return (
   <>
     {report.unlike && <p role="alert" className="callout callout--danger">{t('final_word.unlike')}</p>}
     {report.findings.length > 0 && (
@@ -59,7 +71,7 @@ const ResultView: FC<ResultProps> = ({ report, t }) => (
         {report.findings.map((finding, index) => (
           <li key={index} className="final-word__item">
             <p>
-              <strong>{t(sentenceKey(finding), { words: finding.words })}</strong>{' '}
+              <strong>{t(sentenceKey(finding, asked), { words: finding.words })}</strong>{' '}
               <span className="muted">{t(placeKey(finding))}</span>
             </p>
             <blockquote>{excerpt(finding.line, finding.words)}</blockquote>
@@ -69,7 +81,8 @@ const ResultView: FC<ResultProps> = ({ report, t }) => (
     )}
     {!report.referencesChecked && <p className="muted">{t('final_word.references_unchecked')}</p>}
   </>
-);
+  );
+};
 
 export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, onClose }) => {
   const t = useT();

@@ -9,7 +9,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.compares_with': { en: 'This file is set beside the draft document “{name}”.', hi: 'यह फ़ाइल मसौदे के दस्तावेज़ “{name}” से मिलाई जाती है।' },
   // translator: check
-  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते।' },
+  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed. Headers and footers are not read.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते। शीर्षक और फ़ुटर नहीं पढ़े जाते।' },
   // translator: check
   'final_word.file': { en: 'Word file (.docx)', hi: 'Word फ़ाइल (.docx)' },
   // translator: check

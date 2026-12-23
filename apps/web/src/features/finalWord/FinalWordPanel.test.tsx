@@ -140,6 +140,20 @@ describe('FinalWordPanel', () => {
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
   });
+  it('reads one line once for a thousand references on it', async () => {
+    const line = `4. ${'para 99 '.repeat(1000)}`;
+    show({ file: `${DRAFT}\n${line}` });
+    const started = performance.now();
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (1000)' })).toBeInTheDocument();
+    const elapsed = Math.round(performance.now() - started);
+    console.log(`FinalWordPanel with 1,000 references on one line: ${elapsed} ms`);
+    expect(elapsed).toBeLessThan(1000);
+  }, 30000);
+  it('says in its limits that headers and footers are not read', () => {
+    show();
+    expect(screen.getByText(/Headers and footers are not read/)).toBeInTheDocument();
+  });
   it('announces the result and its count in a live region after reading', async () => {
     show();
     choose(docx());
