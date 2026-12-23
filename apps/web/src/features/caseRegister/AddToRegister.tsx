@@ -32,7 +32,7 @@ const lookWords = (entry: CaseEntry): string => {
   return `${state.version.id}:${state.version.content.text}`;
 };
 const lookKey = (looks: readonly CaseEntry[]): string => looks.map((entry) => `${entry.id}:${lookWords(entry)}`).join(',');
-const typedWords = (c: Choice): boolean => c.who !== '' || c.where !== '';
+const typedWords = (c: Choice): boolean => c.standing !== 'ours' && (c.who !== '' || c.where !== '');
 
 /** The choice as it stands for this offer. A tick, standing and look-alike choice made on other words go; typed words stay. */
 const choiceFor = (all: Record<string, Choice>, offer: Offer): Choice => {
@@ -88,7 +88,9 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     const asOn = 'as' in next ? lookKey(lookAlikesOf(offer)) : null;
     setPicks((all) => {
       const c = choiceFor(all, offer);
-      return { ...all, [offer.itemId]: { ...c, ...next, asOn: asOn ?? c.asOn, shown: offer } };
+      // By whom and where belong to a standing other than 'ours', so going back to 'ours' clears them.
+      const cleared = next.standing === 'ours' ? { who: '', where: '' } : {};
+      return { ...all, [offer.itemId]: { ...c, ...next, ...cleared, asOn: asOn ?? c.asOn, shown: offer } };
     });
   };
 
@@ -190,7 +192,7 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
                 onChange={(e) => change(offer, { standing: e.target.value as Standing })}>
                 {STANDINGS.map((s) => <option key={s} value={s}>{t(`case_register.standing.${s}`)}</option>)}
               </select>
-              {c.standing === 'ours' && c.who === '' ? null : (
+              {c.standing === 'ours' ? null : (
                 <>
                   <label htmlFor={`${ids}-who`}>{t('case_register.field.who')}</label>
                   <input id={`${ids}-who`} type="text" value={c.who}

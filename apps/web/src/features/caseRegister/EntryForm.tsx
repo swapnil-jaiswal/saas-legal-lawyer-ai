@@ -6,7 +6,9 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 import type { EntryInput, EntryProblem } from '@arzi/core/caseEntries';
+import { CASE_ENTRIES_MAX, CASE_VERSIONS_MAX } from '@arzi/core/caseTypes';
 import type { EntryContent, EntrySource, OrderFinality, OrderState, Standing, VersionReason } from '@arzi/core/caseTypes';
+import { dateInWordsBy } from '@arzi/core/dateWords';
 import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import type { EntryFormProps } from '../../contractCaseRegister';
 import './EntryForm.css';
@@ -20,12 +22,19 @@ const ORDER_STATES: OrderState[] = ['in_force', 'stayed', 'modified', 'set_aside
 const UNSAVED_ID = 'caseRegister:entry';
 // Problems with a sentence of their own; the rest share the generic save message.
 const PROBLEM_KEY: Partial<Record<EntryProblem, string>> = {
+  empty: 'case_register.error.empty',
   no_standing: 'case_register.error.no_standing',
   no_source: 'case_register.error.no_source',
   no_by_whom: 'case_register.error.no_by_whom',
+  no_reason: 'case_register.error.no_reason',
+  unknown_entry: 'case_register.error.unknown_entry',
+  other_kind: 'case_register.error.other_kind',
+  deleted: 'case_register.error.deleted',
   in_conflict: 'case_register.conflict',
   unreadable: 'case_register.unreadable',
 };
+/** How many entries and how many versions of the open entry the case holds now, for the limit sentences. */
+export interface EntryCounts { entries: number; versions: number }
 
 interface Fields {
   kind: Kind; text: string; asOn: string; date: string; court: string; reference: string
@@ -66,7 +75,7 @@ const Row = ({ id, label, children }: { id: string; label: string; children: Rea
   </div>
 );
 
-export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, namesIn, onSave, onCancel }) => {
+export const EntryForm: FC<EntryFormProps & { counts?: EntryCounts }> = ({ t, kind, initial, problem, counts, namesIn, onSave, onCancel }) => {
   const base = useId();
   // This form's own key for the guard, so a closed form's late answer cannot take another form's entry away.
   const entryId = `${UNSAVED_ID}:${base}`;
@@ -109,9 +118,11 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
   };
 
   // The date as the paper wrote it, for example "early January", stays while the date itself is not changed.
+  // A date entered here or changed is kept in words in the interface language, never as the raw stored date.
   const dateWords = (v: Fields): string => {
     const held = initial?.content;
-    return held?.kind === 'date' && v.date === (held.date ?? '') ? held.dateText : v.date;
+    if (held?.kind === 'date' && v.date === (held.date ?? '')) return held.dateText;
+    return v.date === '' ? '' : dateInWordsBy(v.date, t) ?? v.date;
   };
   const build = (v: Fields): EntryInput => {
     const content: EntryContent = v.kind === 'fact'
@@ -120,7 +131,11 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
         ? { kind: 'date', text: v.text, date: v.date || null, dateText: dateWords(v), asOn: v.asOn || null }
         : { kind: 'order', text: v.text, court: v.court, date: v.date || null, reference: v.reference,
             finality: v.finality, state: v.state };
-    const source: EntrySource | null = v.document.trim() !== ''
+    // Any typed source word makes a typed source, so a paragraph, page or date typed without a document is refused
+    // (the core refuses a blank document) and never dropped while the form closes as saved.
+    const typedSource = v.document.trim() !== '' || v.paragraph.trim() !== '' || v.page.trim() !== ''
+      || v.sourceDate !== '';
+    const source: EntrySource | null = typedSource
       ? { kind: 'typed', document: v.document, paragraph: v.paragraph, page: v.page,
           date: v.sourceDate || null }
       : initial?.source?.kind === 'paper' ? initial.source : null;
@@ -204,9 +219,14 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
   } : null, t(kind === 'new' ? 'case_register.new_entry' : 'case_register.new_version'));
 
   const needsBy = f.standing === 'admitted' || f.standing === 'other_side_says';
-  const problemText = problem !== null
-    ? t(PROBLEM_KEY[problem] ?? 'case_register.error.not_saved')
-    : refused ? t('case_register.error.not_saved') : null;
+  const problemText = problem === 'entry_limit'
+    ? t('case_register.error.entry_limit', { max: CASE_ENTRIES_MAX, count: counts?.entries ?? CASE_ENTRIES_MAX })
+    : problem === 'version_limit'
+      ? t('case_register.error.version_limit',
+        { max: CASE_VERSIONS_MAX, count: counts?.versions ?? CASE_VERSIONS_MAX })
+      : problem !== null
+        ? t(PROBLEM_KEY[problem] ?? 'case_register.error.not_saved')
+        : refused ? t('case_register.error.not_saved') : null;
 
   return (
     <form className="case-entry" noValidate onSubmit={e => { e.preventDefault(); submit(); }}>
@@ -289,11 +309,13 @@ export const EntryForm: FC<EntryFormProps> = ({ t, kind, initial, problem, names
       </Row>
       {kind === 'version' && (
         <Row id={`${base}-reason`} label={t('case_register.field.reason')}>
-          <select id={`${base}-reason`} value={f.reason}
+          <select id={`${base}-reason`} value={f.reason} required aria-required="true"
+            aria-describedby={`${base}-reason-needed`}
             onChange={e => set({ reason: e.target.value as VersionReason | '' })}>
             <option value="" />
             {REASONS.map(r => <option key={r} value={r}>{t(`case_register.reason.${r}`)}</option>)}
           </select>
+          <p id={`${base}-reason-needed`} className="case-entry-hint">{t('case_register.reason_needed')}</p>
         </Row>
       )}
       {offer && (

@@ -48,7 +48,16 @@ export const FlagList: FC<FlagListProps> = ({ t, flags, filed, onChoose, onOpenR
   const [asking, setAsking] = useState<string | null>(null);
   // The question that replaces the button, so the focus is not lost when the button goes.
   const question = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (asking !== null) question.current?.focus(); }, [asking]);
+  // The "Take out" buttons by flag, so cancelling the question puts the focus back on the one it came from.
+  const takeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const backTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (asking !== null) { question.current?.focus(); return; }
+    const key = backTo.current;
+    if (key === null) return;
+    backTo.current = null;
+    takeButtons.current.get(key)?.focus();
+  }, [asking]);
   // A press is held off for a short gap, so a double press does the thing once and a refused answer does not leave the button dead.
   const taken = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
@@ -129,7 +138,7 @@ export const FlagList: FC<FlagListProps> = ({ t, flags, filed, onChoose, onOpenR
               </fieldset>
             ) : !filed && asking === key ? (
               <div ref={question} tabIndex={-1} role="group" aria-label={t('case_register.flag.take_out')} style={row}>
-                <button type="button" onClick={() => setAsking(null)}>{t('case_register.cancel')}</button>
+                <button type="button" onClick={() => { backTo.current = key; setAsking(null); }}>{t('case_register.cancel')}</button>
                 <button
                   type="button"
                   onClick={(e) => fire(`${key}:take_out`, e, () => { setAsking(null); onChoose(flag, 'take_out'); })}
@@ -143,6 +152,9 @@ export const FlagList: FC<FlagListProps> = ({ t, flags, filed, onChoose, onOpenR
                   <button
                     key={choice}
                     type="button"
+                    ref={choice === 'take_out' ? (el) => {
+                      if (el) takeButtons.current.set(key, el); else takeButtons.current.delete(key);
+                    } : undefined}
                     onClick={(e) => {
                       // Taking a fact out is asked for first, and only a single press opens the question.
                       if (choice === 'take_out') { if (e.detail <= 1) setAsking(key); return; }

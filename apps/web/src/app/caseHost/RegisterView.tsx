@@ -36,6 +36,14 @@ const conflictVersions = (record: CaseRecord | null, entryId: string | null): Ca
   return state.kind === 'conflict' ? state.versions : null;
 };
 
+/** One of the conflicting versions as the form starts from it, so settling keeps the entry's kind and words. */
+const conflictingInput = (record: CaseRecord | null, entryId: string): EntryInput | null => {
+  const versions = conflictVersions(record, entryId);
+  if (versions === null || versions.length === 0) return null;
+  const first = versions[0]!;
+  return { content: first.content, standing: first.standing, by: first.by, source: first.source };
+};
+
 /** The version in force, as the form starts from it. */
 const inForce = (record: CaseRecord, entryId: string): EntryInput | null => {
   const entry = record.entries.find((one) => one.id === entryId);
@@ -81,6 +89,12 @@ export const RegisterView: FC<RegisterViewProps & {
   if (caseRecord !== null && (opened === null || caseRecord.id === opened.caseId)) lastRecord.current = caseRecord;
   const formRecord = lastRecord.current;
   const conflict = conflictVersions(caseRecord, conflictEntry);
+  // The counts of the case the form was opened for, for the entry and version limit sentences.
+  const counts = formRecord === null ? undefined : {
+    entries: formRecord.entries.length,
+    versions: opened !== null && opened.mode !== 'new'
+      ? formRecord.entries.find((one) => one.id === opened.entryId)?.versions.length ?? 0 : 0,
+  };
 
   // The conflict closes once the record no longer holds it, unless a form is open.
   useEffect(() => {
@@ -240,7 +254,9 @@ export const RegisterView: FC<RegisterViewProps & {
             key={keyOf(opened)}
             t={host.t}
             kind={opened.mode === 'new' ? 'new' : 'version'}
-            initial={opened.mode === 'version' ? inForce(formRecord, opened.entryId) : null}
+            initial={opened.mode === 'version' ? inForce(formRecord, opened.entryId)
+              : opened.mode === 'settle' ? conflictingInput(formRecord, opened.entryId) : null}
+            counts={counts}
             problem={problem}
             namesIn={(texts) => namesToOffer(texts, formRecord.people)}
             onSave={(input, reason, names) => save(opened, input, reason, names)}

@@ -153,6 +153,26 @@ export const caseRegisterWords: UiCatalogue = {
     en: 'A case holds at most {max} entries. This one has {count}.',
     hi: 'एक मुकदमे में अधिकतम {max} प्रविष्टियाँ हो सकती हैं। इसमें {count} हैं।',
   },
+  'case_register.error.empty': { en: 'Write the words of the entry.', hi: 'प्रविष्टि के शब्द लिखें।' },
+  'case_register.error.no_reason': { en: 'Choose a reason for the change.', hi: 'बदलाव का कारण चुनें।' },
+  'case_register.error.version_limit': {
+    en: 'An entry holds at most {max} versions. This one has {count}.',
+    hi: 'एक प्रविष्टि में अधिकतम {max} रूप हो सकते हैं। इसमें {count} हैं।',
+  },
+  // translator: check
+  'case_register.error.unknown_entry': { en: 'This entry is no longer in the register.', hi: 'यह प्रविष्टि अब रजिस्टर में नहीं है।' },
+  // translator: check
+  'case_register.error.other_kind': {
+    en: 'This change is for a different kind of entry.',
+    hi: 'यह बदलाव दूसरी तरह की प्रविष्टि का है।',
+  },
+  // translator: check
+  'case_register.error.deleted': { en: 'This case was deleted.', hi: 'यह मुकदमा मिटाया गया है।' },
+  // translator: check
+  'case_register.reason_needed': {
+    en: 'A reason is needed to save a change.',
+    hi: 'बदलाव सहेजने के लिए कारण ज़रूरी है।',
+  },
   'case_register.error.no_standing': { en: 'Choose a standing.', hi: 'स्थिति चुनें।' },
   'case_register.error.no_source': { en: 'Say where this comes from.', hi: 'बताएँ कि यह कहाँ से है।' },
   'case_register.error.no_by_whom': { en: 'Say by whom and where.', hi: 'बताएँ कि किसने और कहाँ।' },
