@@ -28,9 +28,11 @@ export const CHEQUE_DATE_SETTINGS: ChequeDateSettings = {
 
 /**
  * The periods. Present: proviso (a) to s.138 with the RBI circular of 4 November 2011. Notice: proviso (b).
+ * A cheque dated before NEW_VALIDITY_FROM keeps the six months of proviso (a) itself (presentMonthsBefore).
  * Pay: proviso (c). Complaint: s.142(1)(b), one month from the day the cause of action arises.
  */
-export const CHEQUE_PERIODS = { presentMonths: 3, noticeDays: 30, payDays: 15, complaintMonths: 1 } as const
+export const NEW_VALIDITY_FROM: IsoDate = '2012-04-01'
+export const CHEQUE_PERIODS = { presentMonths: 3, presentMonthsBefore: 6, noticeDays: 30, payDays: 15, complaintMonths: 1 } as const
 
 /** The keys in matter.dateValues. The first four are the notice's own date fields; the last two belong to this box. */
 export type ChequeDateKey = 'cheque_date' | 'presentation_date' | 'return_memo_date' | 'notice_date'
@@ -60,9 +62,12 @@ export interface ChequeDateProblem {
  * - ahead: today is on or before the last safe day (or the last day when there is no safe day).
  * - near: after the last safe day and on or before the last day.
  * - passed: today is after the last day and no typed date shows that the step was done.
+ * - disputed: today is after `day` and on or before `disputedUntil` (see there). done_disputed: the typed date is.
+ * - closed: only on complaint_from, once the last day to complain (and its disputedUntil) has passed.
  * - done_in_time, done_late: a typed date shows when the step was done (present and notice only).
  */
 export type ChequeStepStatus = 'missing' | 'ahead' | 'near' | 'passed' | 'done_in_time' | 'done_late'
+  | 'disputed' | 'done_disputed' | 'closed'
 
 export interface ChequeStep {
   id: ChequeStepId
@@ -89,10 +94,39 @@ export interface ChequeStep {
   } | null
   /** The typed date that shows the step was done, else null. */
   doneOn: IsoDate | null
+  /**
+   * A month counted from the last day of a short month (28 February, 30 April, 30 September) can be read as ending on
+   * the same day number (`day`) or on the last day of the later month. This is that later day, or null when both
+   * readings give one day. LAWYER TO CONFIRM which one holds; until then a day between the two is never called late.
+   * Only on present and complaint_by.
+   */
+  disputedUntil: IsoDate | null
   /** True when `day` is a Sunday (the screen then mentions s.10 of the General Clauses Act on the complaint row). */
   sunday: boolean
 }
 
-export interface ChequeDatesView { steps: readonly ChequeStep[]; problems: readonly ChequeDateProblem[] }
+/**
+ * Why the pay and complaint rows can't be relied on, the worst first:
+ * - late: the cheque was presented late, or the notice was sent late.
+ * - maybe_late: the notice is late only if counted from the return memo (the information date is blank), or the
+ *   cheque was presented on a disputed day (disputedUntil).
+ * - not_shown: the last day to present or to send the notice has passed and no typed date shows it was done. A typed
+ *   receipt on or before the notice's last day shows that the notice was sent in time.
+ */
+export type ChequeHold = 'late' | 'maybe_late' | 'not_shown'
+
+/** A typed date that is used, with something to check first. */
+export type ChequeWarning =
+  /** The bank's information (an SMS, say) is dated before the return memo. It is accepted and counted from. */
+  | 'information_before_memo'
+  /** The notice is dated later than today and after its last day. */
+  | 'notice_planned_late'
+
+export interface ChequeDatesView {
+  steps: readonly ChequeStep[]
+  problems: readonly ChequeDateProblem[]
+  hold: ChequeHold | null
+  warnings: readonly ChequeWarning[]
+}
 
 export type ChequeDatesFn = (values: ChequeDateValues, today: IsoDate, settings?: ChequeDateSettings) => ChequeDatesView
