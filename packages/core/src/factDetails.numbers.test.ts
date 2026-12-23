@@ -119,6 +119,9 @@ const PAIRS: readonly Pair[] = [
   { name: 'writ dotted draft', facts: 'Case No. WP-123/2026.', draft: 'W.P. No. 123/2026.', same: true },
   { name: 'letter number changed', facts: 'Letter No. 123/2026.', draft: 'Letter No. 123/2027.', same: false },
   { name: 'FIR with spaces between number and year', facts: 'FIR No. 12/2026.', draft: 'FIR No. 12 2026.', same: true },
+  { name: 'Hindi number word with a zero in facts', facts: 'खसरा नं० 123 है।', draft: 'खसरा 123 है।', same: true },
+  { name: 'Hindi number word with an ASCII zero', facts: 'खसरा नं0 123 है।', draft: 'खसरा 123 है।', same: true },
+  { name: 'Hindi kramank word with a zero', facts: 'FIR क्र० 45 दर्ज है।', draft: 'FIR 45 दर्ज है।', same: true },
 ];
 
 const numberGaps = (facts: string, draft: string) =>

@@ -4,7 +4,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InterviewAnswer } from '@arzi/core/matter';
-import type { InterviewProps } from '../../contract';
 import { Interview } from './Interview';
 
 const WIDE_MATCH_MEDIA = ((query: string): MediaQueryList => ({

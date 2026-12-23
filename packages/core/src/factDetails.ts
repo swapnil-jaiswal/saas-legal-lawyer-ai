@@ -418,7 +418,7 @@ const readValue = (plain: string, tokens: readonly RawToken[], from: number): { 
     const token = tokens[i]!;
     if (token.start - from > 30) return null;
     const key = wordKey(token.raw);
-    if (!hasDigit(token.raw) && LEAD_WORDS.has(key)) {
+    if (LEAD_WORDS.has(key)) {
       i += 1;
       skipped += 1;
       continue;
