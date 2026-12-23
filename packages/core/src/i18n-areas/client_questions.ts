@@ -10,10 +10,11 @@ export const clientQuestionsWords: UiCatalogue = {
   'client_questions.choose': { en: 'Open questions of this draft', hi: 'इस मसौदे के खुले प्रश्न' },
   // translator: check
   'client_questions.for_you': { en: 'More for you than for your client', hi: 'मुवक्किल से अधिक आपके लिए' },
+  // The Hindi text waits for a check by a native speaker.
   // translator: check
   'client_questions.stand_in': {
-    en: 'A name is missing in this question, so it will not go into the message. You can edit the question to put the name in.',
-    hi: 'इस प्रश्न में एक नाम छूटा हुआ है, इसलिए यह संदेश में नहीं जाएगा। नाम डालने के लिए आप प्रश्न को संपादित कर सकते हैं।',
+    en: 'A name is missing in this question, so it will not go into the message.',
+    hi: 'इस प्रश्न में एक नाम छूटा हुआ है, इसलिए यह संदेश में नहीं जाएगा।',
   },
   // translator: check
   'client_questions.tick_one': { en: 'Tick at least one question.', hi: 'कम से कम एक प्रश्न चुनें।' },

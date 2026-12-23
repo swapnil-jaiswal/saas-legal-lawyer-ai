@@ -199,6 +199,20 @@ describe('after the join of the fixes', () => {
     expect(presses).toBe(3)
   })
 
+  it('stops with no file when Stop is pressed while the PDF is put together', async () => {
+    let checks = 0;
+    const result = await buildScanPdf([chosen()], options(),
+      { onPage: () => undefined, isCancelled: () => { checks += 1; return checks > 3; } }, deps);
+    expect(result).toEqual({ ok: false, reason: 'cancelled' });
+  });
+
+  it('stops with no file when Stop is pressed while the lowered PDF is put together', async () => {
+    let checks = 0;
+    const result = await buildScanPdf([chosen(), chosen()], options({ colour: 'grey', sizeLimitMb: 0.15 }),
+      { onPage: () => undefined, isCancelled: () => { checks += 1; return checks > 10; } }, deps);
+    expect(result).toEqual({ ok: false, reason: 'cancelled' });
+  });
+
   it('stops when Stop is pressed during the last page of a lower quality pass, and reports that pass', async () => {
     const places: number[] = []
     let presses = 0
