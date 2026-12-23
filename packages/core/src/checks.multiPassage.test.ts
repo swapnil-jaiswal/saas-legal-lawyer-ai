@@ -57,6 +57,17 @@ const LANGUAGES: readonly Language[] = [
 
 const quote = (open: string, close: string, words: string): string => `${open}${words}${close}`;
 
+describe('an unclosed quotation when its passage could not be read', () => {
+  it('stays a doubt, not a definite difference', () => {
+    const verdict = evaluateQuotations(
+      [{ text: '"notice is required', inner: 'notice is required', start: 0, end: 20, words: 3, single: false,
+        unclosed: true }],
+      [null], false, compareQuotation);
+    expect(verdict.quotation).toBe('not_checked');
+    expect(verdict.doubt).toBe(true);
+  });
+});
+
 describe('a sentence with two marked passages compares every quotation with both passages', () => {
   const rightCases: { name: string; text: string; passages: readonly string[]; expect: 'exact' | 'doubt' }[] = [];
   const wrongCases: { name: string; text: string; passages: readonly string[] }[] = [];
