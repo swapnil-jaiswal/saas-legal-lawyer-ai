@@ -137,6 +137,7 @@ const previousWordIsDevanagariInitial = (text: string, wordStart: number): boole
 // Nouns of court Hindi the ordinary-word list does not hold. They are kept here and not there, because that list also
 // decides which words are offered as names.
 const HINDI_SENTENCE_NOUNS: ReadonlySet<string> = new Set([
+  'सबूत', 'कार्रवाई', 'बेटे',
   'दोष', 'दोषी', 'हुक्म', 'पेश', 'पेशी', 'दलील', 'दलीलें', 'जुर्म', 'जुर्माना', 'सज़ा', 'सजा', 'गवाही', 'बयान', 'बहस', 'फैसला',
   'फ़ैसला', 'मुकदमा', 'मुक़दमा', 'अर्ज़ी', 'अर्जी', 'दावा', 'दस्तावेज़', 'दस्तावेज', 'तारीख', 'तारीख़', 'नोटिस', 'आदेश', 'ज़मानत',
   'जमानत', 'गिरफ्तारी', 'गिरफ़्तारी', 'कब्ज़ा', 'कब्जा', 'क़ब्ज़ा', 'किराया', 'रसीद', 'शपथपत्र', 'वकालतनामा', 'सुनवाई',
