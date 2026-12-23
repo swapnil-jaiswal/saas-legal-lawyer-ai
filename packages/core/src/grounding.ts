@@ -370,10 +370,6 @@ const YEAR_RANGE_AFTER_DATE = new RegExp(
   + '|[-–—]\\s*(\\d{4}|\\d{2}))'
   + '(?![0-9])(?![./-]\\d)',
 )
-// Two digits at the end of a range are a year only where the clause can go on after them: it ends there, or a verb
-// or a linking word follows ('2030-31 is noted', '2030-31 and 2035-36'). A word that a day or a count takes with it
-// ('30 June', '21 workers') makes the two digits a day or a count, so a dash before it names no range.
-const SHORT_RANGE_AFTER = /^(?:\s*(?:$|[;)\]\n।]|[.,:!?](?!\s*\d))|\s+(?:is|are|was|were|be|been|being|has|have|had|does|do|did|will|shall|would|can|could|may|might|must|and|or|to|of|in|for|on|at|by|with|from|under|as|that|which|who|the|a|an|it|this|these|those|both|only|not|also|respectively|applies|apply|applied|falls|relates|refers|ran|runs|run|covers|covered|cover|stands|stood|stand|remains|remained|remain|extends|extended|extend|continues|continued|continue|ends|ended|begins|began|starts|started|lasts|lasted|held|holds|hold|है|हैं|था|थी|थे|से|तक|को|का|की|के|में|और|तथा)\b)/i
 // The last year a range match names, and whether it was written in two digits.
 const shortYearsEnd = (match: RegExpExecArray): boolean => {
   const digits = /(\d+)$/.exec(match[0])?.[1]
@@ -383,36 +379,43 @@ const shortYearsEnd = (match: RegExpExecArray): boolean => {
 // is a verb and no month ('2030-31 may be extended').
 const MONTH_WORD = `(?:${MONTH_PATTERN}|${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{M}])`
 const DAY_AFTER = new RegExp(`^(?:(?:st|nd|rd|th)(?!\\p{L})|\\s+${MONTH_WORD})`, 'iu')
-// A second number that counts something after a linking word makes both numbers counts ('2020-21 and 22 workers'); a
-// date there does not ('2030-32 and 15 April 2033').
-const COUNT_AFTER = new RegExp(`^\\s*(?:,|and|or|to|और|तथा|या|से)\\s*\\d{1,3}\\s+(?!${MONTH_WORD})\\p{L}`, 'iu')
-// 'of the' or 'of them' after a bare two digits names a count of people ('to 22 of the workmen'), not a year. A range
-// written in four-digit years ('2020-21 of the lease') is still a year range.
-const OF_COUNT_AFTER = /^\s+of\s+(?:the|them|his|her|their|these|those|whom)(?![\p{L}\p{M}])/iu
+// Two digits after a dated year are its range's end ('2030-31 mentioned above') unless they surely count something:
+// only then is no range read. So a word in no list leaves a range, and a wrong year is never let through. They count
+// when the word after them is something counted ('2020-21 workers'), a plural that goes on with its verb or its clause
+// ('-21 carpenters were engaged'), or 'of them' and 'of the workmen'. After a linking word a second count makes both
+// numbers counts ('2020-21 and 22 workers').
+const COUNTED = '(?:(?:work|labour|tenant|occup|employ|own|hold|buy|sell|lawy|offic|memb|farm|teach|driv|lend|strang|retain|leaseh)\\p{L}*(?:ers|ees|ants|ors)'
+  + '|\\p{L}*(?:men|women|people|children)|workers|labourers|tenants|persons|witnesses|heirs|accused|advocates|villagers'
+  + '|students|families|houses|shops|flats|plots|rooms|days|weeks|months|hours|hearings|notices|letters|documents|cheques|bags|acres'
+  + '|कामगार|कर्मचारी|कर्मचारियों|मजदूर|मज़दूर|मजदूरों|मज़दूरों|श्रमिक|श्रमिकों|व्यक्ति|व्यक्तियों|लोग|लोगों|गवाह|गवाहों|किरायेदार|किरायेदारों|वारिस|ग्रामीण|छात्र|दिन|दिनों|माह|सप्ताह|घंटे|मकान|दुकानें|नोटिस|पत्र|चेक)(?![\\p{L}\\p{M}])'
+const PLURAL_GOES_ON = '\\p{L}{2,}s\\s+(?:were|are|have|had|who|whose|whom)(?!\\p{L})'
+const COUNT_AFTER = new RegExp(`^\\s+(?:(?:${COUNTED}|${PLURAL_GOES_ON})|of\\s+(?:them|whom)(?!\\p{L})|of\\s+(?:the|his|her|their|these|those)\\s+${COUNTED})`, 'iu')
+const SECOND_COUNT_AFTER = new RegExp(`^\\s*(?:,|and|or|to|और|तथा|या|से)\\s*\\d{1,3}(?=\\s)(.*)$`, 'isu')
+const countsSomething = (after: string): boolean => {
+  if (COUNT_AFTER.test(after)) return true
+  const second = SECOND_COUNT_AFTER.exec(after)
+  return second !== null && COUNT_AFTER.test(second[1] ?? '')
+}
+// Whether a text writes these words, on their own and not after a dash, whatever its spaces and capitals.
+const holdsWords = (text: string, words: string): boolean => {
+  const read = ` ${collapse(plainForReading(text)).toLowerCase()} `
+  return new RegExp(`(?<![\\p{L}\\p{N}./–—-])${words}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(read)
+}
 interface YearRange {
   years: number[]
-  // False where the words after a two-digit end do not settle whether it is a year or a count.
-  sure: boolean
-  // The end is written in two digits, and the word that follows it.
-  short: boolean
-  next: string
+  // The end and the word after it as written, when the end has two digits ('31 mentioned').
+  tail: string | null
 }
-const NO_RANGE: YearRange = { years: [], sure: false, short: false, next: '' }
+const NO_RANGE: YearRange = { years: [], tail: null }
 const rangeAfter = (text: string, end: number, year: number): YearRange => {
   if (year < 1000) return NO_RANGE
   const match = YEAR_RANGE_AFTER_DATE.exec(text.slice(end, end + 24))
   if (match === null) return NO_RANGE
-  const after = text.slice(end + match[0].length, end + match[0].length + 40).replace(/(?<!\p{L})may(?!\p{L})/gu, 'can')
+  const after = text.slice(end + match[0].length, end + match[0].length + 60).replace(/(?<!\p{L})may(?!\p{L})/gu, 'can')
   const short = shortYearsEnd(match)
-  if (short && DAY_AFTER.test(after)) return NO_RANGE
-  const yearStart = match[2] !== undefined || match[3] !== undefined
-  return {
-    years: rangeYearsOf(match, year),
-    sure: !short || (SHORT_RANGE_AFTER.test(after) && !COUNT_AFTER.test(after)
-      && (yearStart || !OF_COUNT_AFTER.test(after))),
-    short,
-    next: (/^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1] ?? '').toLowerCase(),
-  }
+  if (short && (DAY_AFTER.test(after) || countsSomething(after))) return NO_RANGE
+  const next = /^\s+([\p{L}\p{M}]+)/u.exec(after)?.[1]
+  return { years: rangeYearsOf(match, year), tail: short && next !== undefined ? `${match[0].slice(-2)} ${next.toLowerCase()}` : null }
 }
 const rangeYearsOf = (match: RegExpExecArray, year: number): number[] => {
   if (match[1] !== undefined) {
@@ -1103,15 +1106,14 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
       // A range a paragraph states is compared with the range carried by the same cited fact that carries that date;
       // a year mentioned by another date in a cited fact does not carry the range.
-      // Two digits that may be a count are one unless a cited fact states a range for that date. A fact whose own two
-      // digits may be a count ('2020-21 workers') holds the same two digits, or the full year before the same word.
+      // A range no fact states is held only when a fact writes its two digits and the next word too ('21 carpenters').
       const rangeHeld = (date: ParsedDate, range: YearRange): boolean => {
         if (range.years.length === 0) return true
         const ranges = factStated.flatMap((fact) =>
           fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range] : [])
-        if (ranges.length === 0) return !range.sure
-        return ranges.some((held) => (held.sure || range.short || (held.next !== '' && held.next === range.next))
-          && held.years.every((year, index) => year === range.years[index]))
+        if (ranges.length > 0) return ranges.some((held) => held.years.every((year, index) => year === range.years[index]))
+        const { tail } = range
+        return tail !== null && factTexts.some((text) => holdsWords(text, tail))
       }
       const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null
         ? !(isReferenceTriple(written) && factRefs.has(written))
