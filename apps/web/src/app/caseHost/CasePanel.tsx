@@ -40,13 +40,15 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const back = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   // Opening the panel moves the focus into it, on its first control, so a keyboard user is not left on the button behind.
-  // Closing it gives the focus back to the button that opened it, which stays on the page.
+  // Closing it gives the focus back to the button that opened it.
   useEffect(() => {
     if (open) {
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
       back.current?.focus();
     } else if (opener.current !== null) {
-      opener.current.focus();
+      // The menu closes as it opens the panel, so its entry is gone: the focus then goes to the menu's own button.
+      const kept = opener.current !== document.body && opener.current.isConnected;
+      (kept ? opener.current : document.querySelector<HTMLElement>('.draft-header__more > button'))?.focus();
       opener.current = null;
     }
   }, [open]);
