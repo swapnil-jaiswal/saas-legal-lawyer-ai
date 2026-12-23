@@ -199,7 +199,7 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
     if (!response.ok) throw await failure('downloadCase', response);
     // A cut-off answer is a failed read; whole text that is no JSON, or no case record, is a damaged file.
     const text = await response.text();
-    let body: unknown = null;
+    let body: unknown;
     try {
       body = JSON.parse(text);
     } catch {
