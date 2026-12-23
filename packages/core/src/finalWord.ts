@@ -30,8 +30,9 @@ const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्त�
 const OWN_PAPER_EN = /\b(?:this|the\s+(?:present|instant|aforesaid|above))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b/i
 const BEFORE_PAPER_EN = new RegExp(`((?:\\b(?:in|at|from|under|of|per|to|by|on)\\s+|\\b(?:the|said|impugned|that|his|her|their|its)\\s+))((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
 const OWN_KIND_BEFORE = new RegExp(`^(?:${OWN_PAPER_BEFORE})$`, 'i')
-// Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply".
-const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned)\b|['’]s\b/iu
+// Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply",
+// or an application or petition of another kind: "the interim application", "the execution petition".
+const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned|interim|stay|amendment|execution|earlier|previous|prior|former|original|separate|fresh|interlocutory|main)\b|['’]s\b/iu
 // True when the words before a paragraph reference name another paper, not this paper itself.
 const beforeNamesOtherPaper = (before: string): boolean => {
   const hit = BEFORE_PAPER_EN.exec(before)
@@ -40,7 +41,21 @@ const beforeNamesOtherPaper = (before: string): boolean => {
   return PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
 }
 // The same after the reference in Hindi, as in "पैरा 9 आरोप पत्र में", unless it is this paper's own paper.
-const AFTER_HI = /^(?!.*(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|लिखित\s+कथन|कागज़|कागज|पत्र|कथन))[^।;]{0,25}(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/u
+const AFTER_HI_PAPER = /(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/gu
+// The cue right before the paper word that names it as this paper itself, as in "इस शपथपत्र में".
+const AFTER_HI_OWN = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}$/u
+// True when the words after a Hindi paragraph reference name another paper in the same sentence. The cue for this paper
+// counts only right before that paper word: "पैरा 99 आदेश में नहीं है। यह इस पत्र में है।" is the order's paragraph.
+const afterNamesOtherPaperHi = (after: string): boolean => {
+  const stop = after.search(/[।;]/u)
+  const window = stop === -1 ? after : after.slice(0, stop)
+  for (const hit of window.matchAll(AFTER_HI_PAPER)) {
+    const at = hit.index ?? 0
+    if (at > 25) break
+    if (!AFTER_HI_OWN.test(window.slice(0, at))) return true
+  }
+  return false
+}
 // A cue that the same sentence is about this paper itself, not a cited judgment.
 const OWN_SENTENCE = /\b(?:this|the\s+(?:present|instant|aforesaid))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|लिखित\s+कथन|कागज़|कागज|पत्र|कथन)/iu
 // A word that points back to an earlier part of the sentence; inside a cited judgment's sentence it points to the judgment.
@@ -285,7 +300,7 @@ const sentenceAround = (text: string, at: number, end: number): Span => {
 // or the sentence leaves it open ('open').
 const standingOf = (safe: string, at: number, end: number, citations: readonly { start: number; end: number }[]): 'own' | 'other' | 'open' => {
   const after = safe.slice(end)
-  if (AFTER_JUDGMENT.test(after) || AFTER_HI.test(after)) return 'other'
+  if (AFTER_JUDGMENT.test(after) || afterNamesOtherPaperHi(after)) return 'other'
   const before = safe.slice(Math.max(0, at - 70), at)
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
   if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeNamesOtherPaper(before))) return 'other'

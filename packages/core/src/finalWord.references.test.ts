@@ -208,4 +208,23 @@ describe('paragraph numbers of cited judgments and other papers', () => {
     }
     expect(refs(HI, '४. पैरा 99 उनके शपथपत्र में नहीं है।')).toEqual([])
   })
+  it('leaves alone a paragraph of another application or petition named by its kind', () => {
+    for (const line of [
+      '4. In the interim application, para 99 is denied.',
+      '4. In the stay application, para 99 is denied.',
+      '4. In the amendment petition, para 99 is denied.',
+      '4. As stated in the execution application, para 99 is denied.',
+    ]) {
+      expect(refs(EN, line), line).toEqual([])
+    }
+  })
+  it('leaves the paragraph of an order named in Hindi when another sentence on the line names this paper', () => {
+    for (const line of [
+      '४. पैरा 99 आदेश में नहीं है। यह इस पत्र में स्पष्ट है।',
+      '४. पैरा 99 आदेश में नहीं है, यह इस पत्र में स्पष्ट है।',
+      '४. पैरा 99 शपथपत्र में नहीं है और इस कागज़ में भी नहीं है।',
+    ]) {
+      expect(refs(HI, line), line).toEqual([])
+    }
+  })
 })

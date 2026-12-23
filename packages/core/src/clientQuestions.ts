@@ -18,8 +18,9 @@ export const EXTRACT_NOTICES = {
 } as const
 const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
 // A stand-in for a hidden name means nothing to the client. Only the app's own token word, [[PARTY_<n>]], and the
-// damaged forms of it (missing or extra brackets), not short bracketed capitals such as [FIR] or [IO].
-const STAND_IN = /\[{0,2}PARTY[ \t\u00A0]*_[ \t\u00A0]*\d+\]{0,2}/u
+// damaged forms of it (missing or extra brackets, a lost number or letter), not short bracketed capitals such as [FIR]
+// or [IO], and not PARTY_ inside a longer word such as THIRDPARTY_2.
+const STAND_IN = /\[{0,2}(?<![A-Za-z])PARTY[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9]*\]{0,2}/u
 /** True when the words still hold a stand-in for a hidden name, which the client cannot read. */
 export const holdsStandIn = (text: string): boolean => STAND_IN.test(text)
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)

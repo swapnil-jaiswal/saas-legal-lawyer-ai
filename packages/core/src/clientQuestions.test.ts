@@ -35,6 +35,12 @@ describe('clientQuestions', () => {
     const ok = clientQuestions([ask('f0', 'Was the [FIR] registered before the notice?'), ask('b', 'Was a receipt given?')])
     expect(clientQuestionText(ok, ['f0', 'b'], 'Please answer:')).toBe('Please answer:\n\n1. Was the [FIR] registered before the notice?\n2. Was a receipt given?')
   })
+  it('flags a damaged PARTY stand-in without a number, and leaves PARTY_ inside a longer word ordinary', () => {
+    const damaged = ['Did [[PARTY_]] sign?', 'Did [[PARTY_X]] sign?']
+    expect(clientQuestions(damaged.map((text, i) => ask(`d${i}`, text))).map((one) => one.suggested)).toEqual([false, false])
+    const ordinary = ['Is THIRDPARTY_2 a party?', 'Has the THIRDPARTY_2 record been sealed?']
+    expect(clientQuestions(ordinary.map((text, i) => ask(`o${i}`, text))).map((one) => one.suggested)).toEqual([true, true])
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])
