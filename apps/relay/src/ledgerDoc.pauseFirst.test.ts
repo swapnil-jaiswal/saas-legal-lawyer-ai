@@ -29,4 +29,19 @@ describe('pause before stored limits on the document claim', () => {
     expect(result).toMatchObject({ ok: false, reason: 'service_paused' })
     expect(writes.size).toBe(0)
   })
+
+  it('a paused drafting claim answers service_paused when the stored usage is damaged', () => {
+    const data = new Map<string, unknown>()
+    data.set('admin:pause', { drafting: true, ik: false, dictation: false })
+    data.set('usage:2026-03:sub-0001', 'damaged')
+    const op: Extract<DocLedgerOp, { op: 'claimDoc' }> = {
+      op: 'claimDoc', account: A, month: M,
+      need: { docId: DOC, purpose: 'read', maxCostMicroUsd: 100 }, limits, reservationId: 'd1', nowMs: 1000,
+    }
+    const values = new Map<string, unknown>()
+    for (const key of docLedgerKeys(op)) if (data.has(key)) values.set(key, data.get(key))
+    const { result, writes } = applyDocLedgerOp(values, op)
+    expect(result).toMatchObject({ ok: false, reason: 'service_paused' })
+    expect(writes.size).toBe(0)
+  })
 })

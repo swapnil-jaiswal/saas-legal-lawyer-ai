@@ -107,9 +107,12 @@ export const escapeIcsText = (value: string): string =>
     .replace(/,/g, '\\,')
     .replace(/\r\n|\r|\n/g, '\\n')
 
-/** A part of a UID: the letters and digits RFC 5545 allows, with every other character encoded so two ids never collapse. */
+/** A part of a UID: the letters, digits, dot, underscore and hyphen the old UID allowed stay as they were, and every
+ *  other character is encoded with an escape outside that set, so two ids never collapse and no old-safe spelling
+ *  can collide with an escaped one. */
 const uidPart = (value: string): string =>
-  Array.from(value, (char) => (/^[A-Za-z0-9]$/.test(char) ? char : `_${char.codePointAt(0)?.toString(16) ?? '0'}_`)).join('')
+  Array.from(value, (char) =>
+    /^[A-Za-z0-9._-]$/.test(char) ? char : `~${char.codePointAt(0)?.toString(16) ?? '0'}~`).join('')
 
 /**
  * The identity of one event: the draft it belongs to and the date it falls on. It stays the same in both name modes,

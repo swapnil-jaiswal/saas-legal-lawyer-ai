@@ -72,7 +72,7 @@ export const parseStayTitleOverride = (raw: unknown): string[] | null => {
   if (!isRecord(raw)) return null
   if (raw.kind !== STAY_TITLE_KIND || raw.version !== STAY_TITLE_VERSION) return null
   const lines = parseStayTitleLines(raw.lines)
-  return lines === null || lines.length === 0 ? null : lines
+  return lines === null || !lines.some((line) => line.trim() !== '') ? null : lines
 }
 
 /** One draft's override, read from the matter body's extension key. Null when absent or damaged. */

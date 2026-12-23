@@ -28,6 +28,7 @@ import { advPlanKey } from './ledgerAdvPlan'
 import { planOf } from '@arzi/core/period'
 import { markDayUsed, spendOnClaim, spendOnRelease, spendOnSettle } from './ledgerSpendBy'
 import { READING_MAX_PARTS } from '@arzi/core/reading/contract'
+import { emptyUsage } from '@arzi/core/quota'
 import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
 import {
   isAmount,
@@ -236,6 +237,15 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   const docId = requireDocId(need.docId)
   const purpose = requirePurpose(need.purpose)
   const max = requireAmount(need.maxCostMicroUsd)
+  // The pause is decided before every other refusal and writes nothing. It also comes before the stored values
+  // (usage, spend, document record, the month's bonus and the account's override) are read, so a damaged value
+  // cannot refuse a paused service with anything but service_paused.
+  if (pausedFor(values, 'drafting')) {
+    return {
+      result: { ok: false, reason: 'service_paused', followUpsUsed: 0, record: emptyUsage(month) },
+      writes: new Map(),
+    }
+  }
   const usage = readUsage(values, account, month)
   const spend = readSpend(values, month)
   const before = readDoc(values, account, month, docId)
@@ -261,10 +271,6 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
     writes: new Map(),
   })
 
-  // The pause is decided before every other refusal and writes nothing. It also comes before the stored limits
-  // (the month's bonus and the account's override) are read, so a damaged value cannot refuse a paused service
-  // with anything but service_paused.
-  if (pausedFor(values, 'drafting')) return refuse('service_paused')
   // Admin page v1 (P1): the month's bonus, read with the other stored values.
   // Admin page LATER (AL-1): a stored override replaces the per-account base limits, the bonus is added on top.
   const bonus = readMonthBonus(values, account, month)
