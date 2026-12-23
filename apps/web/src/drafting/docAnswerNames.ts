@@ -5,11 +5,13 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, findUnmasked, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { withHindiTitleHidden } from './hindiTitleNames';
 import { citeMarks, malformedMarks } from '../features/sections/citeGuard';
 
 // Words that name a statute or a forum, never a person. A capitalised run holding one stays in clear only when every
@@ -265,9 +267,34 @@ const JUDICIAL_TITLE_WORDS: ReadonlySet<string> = new Set(['judge', 'justice']);
 const isJudicialTitle = (title: string): boolean => JUDICIAL_TITLE_WORDS.has(normalWord(title));
 // A word standing before a run that names the run as a person: a title or a relation word is evidence even when the
 // name itself is also a public-body, statute or forum alias ("Mr Rera", "Judge Dehat", "Justice Nagar Nigam").
-const TITLE_BEFORE = new RegExp(
+export const TITLE_BEFORE = new RegExp(
   `(?<![\\p{L}\\p{M}])(${TITLE_WORD}|its\\s+proprietor|its\\s+partner|through\\s+its|son\\s+of|daughter\\s+of|wife\\s+of`
   + '|husband\\s+of|widow\\s+of|father\\s+of|mother\\s+of|s\\/o|w\\/o|d\\/o)\\.?[ \\t]+$', 'iu');
+// TITLE_BEFORE matches only at the end of its input, and its longest alternative is shorter than 32 characters. So
+// the words before one position are looked for in the run of spaces and tabs that ends there and the 64 characters
+// before that run, never in the whole prefix of the text: the answer is the same and a long text costs one window.
+const TITLE_WINDOW = 64;
+const TITLE_WINDOW_EDGE = /[\p{L}\p{M}]/u;
+const ANY_SPACE = /\s/u;
+export const titleBeforeAt = (text: string, at: number): RegExpExecArray | null => {
+  let start = at;
+  while (start > 0 && (text[start - 1] === ' ' || text[start - 1] === '\t')) start -= 1;
+  if (start === at) return null;
+  let from = Math.max(0, start - TITLE_WINDOW);
+  // A two-word title ("through its", "son of") may hold any whitespace, line breaks too. When the window would
+  // begin inside that whitespace, step back over the whole run and keep a window before it, so the first word is read.
+  if (from > 0 && ANY_SPACE.test(text[from] as string)) {
+    while (from > 0 && ANY_SPACE.test(text[from - 1] as string)) from -= 1;
+    from = Math.max(0, from - TITLE_WINDOW);
+  }
+  // A window never begins inside a word: it steps back to the word's first letter, so a title is read whole.
+  while (from > 0 && TITLE_WINDOW_EDGE.test(text[from - 1] as string) && TITLE_WINDOW_EDGE.test(text[from] as string)) from -= 1;
+  const match = TITLE_BEFORE.exec(text.slice(from, at));
+  if (match === null) return null;
+  // A match that starts at the window's left edge is whole only when no letter stands before the window.
+  if (match.index === 0 && from > 0 && TITLE_WINDOW_EDGE.test(text[from - 1] ?? '')) return null;
+  return match;
+};
 // A court or forum follows a Judge/Justice title as often as a person's name does ("Principal Judge Family Court
 // Agra", "Judge Motor Accident Claims Tribunal"). A phrase with one of these head words, every word known and none
 // also a name, is the forum and no person. The head word list is the court/forum vocabulary of the lists above.
@@ -429,7 +456,7 @@ const personNameRuns = (text: string): string[] => {
     const runKeys = run.trim().split(/\s+/u).map(normalWord).filter((key) => key !== '');
     let allJudicial = true;
     for (const match of found) {
-      const titleMatch = TITLE_BEFORE.exec(text.slice(0, match.index ?? 0));
+      const titleMatch = titleBeforeAt(text, match.index ?? 0);
       if (titleMatch === null) return null;
       if (!isJudicialTitle(titleMatch[1] ?? '')) { allJudicial = false; continue; }
       // The run may be the modifier of a following forum head word ("Judge Small Causes Court"): together they
@@ -684,24 +711,176 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
 /**
  * The register's map with every free text of one BUILT request hidden: every string the relay receives (walked from
  * the request object itself, excluding app-generated keys, ids and enum values) is scanned for unregistered person
- * names and phone-like numbers, plus the suit number. The same map is used to unmask the reply, so a saved draft
- * restores exactly.
+ * names and phone-like numbers, plus the suit number. This is the map before the added entries below.
  */
-export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
   const texts = requestFreeTexts(request);
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
 /**
+ * The request map with the added entries beside the entries of withRequestHiddenBase: Devanagari names after Hindi
+ * titles and long numbers. Each pass returns a new map; the same map masks the body and unmasks the reply, so a saved
+ * draft restores exactly.
+ */
+export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
+  request: unknown): MaskMap => {
+  const texts = requestFreeTexts(request);
+  const base = withRequestHiddenBase(map, definition, matter, request);
+  return withAddedEntries(base, texts, request);
+};
+
+/** The base map with the added passes, kept to the added entries that keep both conditions of withAddedEntriesKept. */
+const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unknown): MaskMap =>
+  withAddedEntriesKept(base, withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts), texts, subject);
+
+/** True when the final check of the outgoing body would find a name still readable with this map. */
+const checkRefuses = (subject: unknown, map: MaskMap): boolean => {
+  const json = JSON.stringify(maskDeep(subject, map));
+  return typeof json === 'string' && findUnmasked(json, map).length > 0;
+};
+
+const entryKey = (entry: MaskEntry): string => `${entry.original}\u0000${entry.token}`;
+const TOKEN_IN_TEXT = /\[\[[A-Z]+_\d+\]\]/gu;
+
+/**
+ * The stretches of a text that a map hides, as [start, end) pairs: the masked text is read as the text's own runs
+ * between tokens, each found in order in the text, and every stretch between two runs is hidden.
+ */
+const hiddenStretches = (text: string, map: MaskMap): (readonly [number, number])[] => {
+  const masked = mask(text, map);
+  if (masked === text) return [];
+  const runs = masked.split(TOKEN_IN_TEXT);
+  const stretches: (readonly [number, number])[] = [];
+  let from = 0;
+  runs.forEach((run, index) => {
+    const at = run === '' ? from : text.indexOf(run, from);
+    const start = at < 0 ? from : at;
+    if (index > 0 && start > from) stretches.push([from, start]);
+    from = at < 0 ? from : start + run.length;
+  });
+  if (runs.length > 1 && from < text.length && runs[runs.length - 1] === '') stretches.push([from, text.length]);
+  return stretches;
+};
+
+/** The places (not spaces) inside the given stretches of a text. */
+const placesIn = (text: string, stretches: readonly (readonly [number, number])[]): Set<number> => {
+  const places = new Set<number>();
+  for (const [start, end] of stretches) for (let i = start; i < end; i += 1) if (!/\s/u.test(text.charAt(i))) places.add(i);
+  return places;
+};
+
+/** By text, the stretches the base map hides in which the given map leaves a place readable. The base stretches are
+ *  read once by the caller and passed in. */
+const placesLeftReadable = (texts: readonly string[], base: MaskMap, map: MaskMap,
+  baseStretches?: readonly (readonly [number, number])[][]): Map<number, (readonly [number, number])[]> => {
+  const out = new Map<number, (readonly [number, number])[]>();
+  texts.forEach((text, index) => {
+    const before = baseStretches === undefined ? hiddenStretches(text, base) : baseStretches[index] ?? [];
+    if (before.length === 0) return;
+    const after = placesIn(text, hiddenStretches(text, map));
+    const open = before.filter((stretch) => [...placesIn(text, [stretch])].some((place) => !after.has(place)));
+    if (open.length > 0) out.set(index, open);
+  });
+  return out;
+};
+
+/** The added entries whose own spelling stands in a text over one of the given stretches. */
+const entriesOver = (added: readonly MaskEntry[], texts: readonly string[],
+  stretches: Map<number, (readonly [number, number])[]>): Set<string> => {
+  const found = new Set<string>();
+  for (const [index, list] of stretches) {
+    const text = texts[index] ?? '';
+    for (const entry of added) {
+      if (entry.original === '' || found.has(entryKey(entry))) continue;
+      for (let at = text.indexOf(entry.original); at !== -1; at = text.indexOf(entry.original, at + 1)) {
+        const end = at + entry.original.length;
+        if (list.some(([start, stop]) => at < stop && end > start)) {
+          found.add(entryKey(entry));
+          break;
+        }
+      }
+    }
+  }
+  return found;
+};
+
+/**
+ * The full map kept to the added entries that keep two conditions: every place of the texts that the base map hides
+ * is still hidden, and the final check refuses nothing it does not refuse with the base map. Added entries over a
+ * place left readable are dropped (all of them when none is found there); then, when the check refuses with the
+ * added entries and not without them, they are tried in groups, halving a group the check refuses. When nothing has
+ * to be dropped this costs one reading of the places and one check.
+ */
+export const withAddedEntriesKept = (base: MaskMap, full: MaskMap, texts: readonly string[], subject: unknown): MaskMap => {
+  const baseKeys = new Set(base.entries.map(entryKey));
+  const added = full.entries.filter((entry) => !baseKeys.has(entryKey(entry)));
+  if (added.length === 0) return full;
+  const mapOf = (keys: ReadonlySet<string>): MaskMap =>
+    ({ ...full, entries: full.entries.filter((entry) => baseKeys.has(entryKey(entry)) || keys.has(entryKey(entry))) });
+
+  // The stretches the base map hides are read once; the checks that follow reuse them. A check that was made for
+  // one set of entries is kept for the same set, so a set is checked once.
+  const baseStretches = texts.map((text) => hiddenStretches(text, base));
+  const keySignature = (keys: ReadonlySet<string>): string => [...keys].sort().join('\u0001');
+  const leftSizes = new Map<string, number>();
+  const placesLeft = (keys: ReadonlySet<string>): Map<number, (readonly [number, number])[]> => {
+    const signature = keySignature(keys);
+    const known = leftSizes.get(signature);
+    if (known === 0) return new Map();
+    const left = placesLeftReadable(texts, base, mapOf(keys), baseStretches);
+    leftSizes.set(signature, left.size);
+    return left;
+  };
+  const refusals = new Map<string, boolean>();
+  const refuses = (keys: ReadonlySet<string>): boolean => {
+    const signature = keySignature(keys);
+    const known = refusals.get(signature);
+    if (known !== undefined) return known;
+    const refused = checkRefuses(subject, mapOf(keys));
+    refusals.set(signature, refused);
+    return refused;
+  };
+
+  let keys = new Set(added.map(entryKey));
+  for (let round = 0; round < 4 && keys.size > 0; round += 1) {
+    const left = placesLeft(keys);
+    if (left.size === 0) break;
+    const over = entriesOver(added.filter((entry) => keys.has(entryKey(entry))), texts, left);
+    keys = over.size === 0 || round === 3 ? new Set() : new Set([...keys].filter((key) => !over.has(key)));
+  }
+  if (keys.size > 0 && placesLeft(keys).size > 0) keys = new Set();
+
+  const candidates = added.filter((entry) => keys.has(entryKey(entry)));
+  if (candidates.length === 0) return mapOf(new Set());
+  if (!refuses(keys) || refuses(baseKeys)) return mapOf(keys);
+  const kept = new Set<string>();
+  const tryGroup = (group: readonly MaskEntry[]): void => {
+    if (group.length === 0) return;
+    const trial = new Set([...kept, ...group.map(entryKey)]);
+    if (!refuses(trial) && placesLeft(trial).size === 0) {
+      for (const entry of group) kept.add(entryKey(entry));
+      return;
+    }
+    if (group.length === 1) return;
+    const half = Math.ceil(group.length / 2);
+    tryGroup(group.slice(0, half));
+    tryGroup(group.slice(half));
+  };
+  tryGroup(candidates);
+  return mapOf(kept);
+};
+
+/**
  * The register's map with every free text the outgoing prompt body carries hidden. When the built request is known
  * it is walked directly (withRequestHidden), so every field sent is covered; otherwise the toPromptMatter view is read.
+ * Both ways keep the added entries by the same rule, so a preview and a send of one request use one map.
  */
 export const withOutgoingHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
-  instruction: string | null = null, request?: unknown): MaskMap =>
-  request !== undefined
-    ? withRequestHidden(map, definition, matter, request)
-    : (() => {
-      const texts = outgoingFreeTexts(definition, matter, instruction);
-      return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
-    })();
+  instruction: string | null = null, request?: unknown): MaskMap => {
+  if (request !== undefined) return withRequestHidden(map, definition, matter, request);
+  const texts = outgoingFreeTexts(definition, matter, instruction);
+  const base = hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, undefined, matter));
+  return withAddedEntries(base, texts, texts);
+};

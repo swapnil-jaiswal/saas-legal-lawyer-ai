@@ -160,6 +160,129 @@ export const compareForm = (text: string): string => keyOf(text);
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
+// A fold of a text to the characters one kind of pattern looks for, one character per code point, with case folded
+// for letters and the Devanagari digits read as ASCII for digits. Every pattern the masker and the guard build holds
+// the letters of the name it matches in that order, or the digits of a number, with joiners, separators or other
+// characters possibly between them; this fold keeps a position map so the work of one entry is done only where its
+// characters can stand, not over the whole text.
+type FoldMode = 'letter' | 'digit';
+const squeezeOf = (text: string, mode: FoldMode): { text: string; starts: number[]; ends: number[] } => {
+  let out = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let at = 0;
+  while (at < text.length) {
+    const code = text.codePointAt(at) as number;
+    const char = String.fromCodePoint(code);
+    const width = char.length;
+    const ascii = code >= 0x966 && code <= 0x96f ? String.fromCharCode(code - 0x966 + 0x30) : null;
+    const folded = mode === 'letter' ? char.toLowerCase() : (ascii ?? char);
+    for (const piece of Array.from(folded)) {
+      const keep = mode === 'letter' ? /^\p{L}$/u.test(piece) : /^\p{N}$/u.test(piece);
+      if (keep) {
+        for (let unit = 0; unit < piece.length; unit += 1) {
+          out += piece.charAt(unit);
+          starts.push(at);
+          ends.push(at + width);
+        }
+      }
+    }
+    at += width;
+  }
+  return { text: out, starts, ends };
+};
+const lettersOfKey = (text: string): string => squeezeOf(text, 'letter').text;
+const digitsOfKey = (text: string): string => squeezeOf(text, 'digit').text;
+interface Needle { mode: FoldMode; text: string }
+const needlesOf = (text: string): Needle[] => {
+  const needles: Needle[] = [];
+  const letters = lettersOfKey(text);
+  if (letters !== '') needles.push({ mode: 'letter', text: letters });
+  const digits = digitsOfKey(text);
+  if (digits !== '') needles.push({ mode: 'digit', text: digits });
+  return needles;
+};
+const GRAM = 4;
+const gramIndexFor = (squeezed: string, wanted: ReadonlySet<string>): Map<string, number[]> => {
+  const map = new Map<string, number[]>();
+  for (let at = 0; at + GRAM <= squeezed.length; at += 1) {
+    const gram = squeezed.slice(at, at + GRAM);
+    if (!wanted.has(gram)) continue;
+    const list = map.get(gram);
+    if (list === undefined) map.set(gram, [at]);
+    else list.push(at);
+  }
+  return map;
+};
+const occurrencesOf = (squeezed: string, needle: string,
+  grams: Map<string, number[]> | null): number[] => {
+  const found: number[] = [];
+  if (needle === '') return found;
+  if (grams === null || needle.length < GRAM) {
+    let at = squeezed.indexOf(needle);
+    while (at !== -1) {
+      found.push(at);
+      at = squeezed.indexOf(needle, at + 1);
+    }
+    return found;
+  }
+  const positions = grams.get(needle.slice(0, GRAM));
+  if (positions === undefined) return found;
+  for (const at of positions) if (squeezed.startsWith(needle, at)) found.push(at);
+  return found;
+};
+const prefers = (wanted: Set<string>, needles: readonly Needle[]): void => {
+  for (const { text } of needles) if (text.length >= GRAM) wanted.add(text.slice(0, GRAM));
+};
+// A pattern is tried only on a window around the place its letters stand, wide enough for the longest spelling the
+// pattern holds. A match is used only when it overlaps that place and stands clear of the window's cut edges, so the
+// lookbehind and lookahead see the same characters as in the whole text.
+const WINDOW_EDGE = 16;
+const matchesAround = (haystack: string, source: RegExp, start: number, end: number,
+  margin: number): { from: number; to: number }[] => {
+  const sliceStart = Math.max(0, start - margin);
+  const sliceEnd = Math.min(haystack.length, end + margin);
+  const slice = haystack.slice(sliceStart, sliceEnd);
+  const found: { from: number; to: number }[] = [];
+  const flags = source.flags.includes('g') ? source.flags : `${source.flags}g`;
+  for (const match of slice.matchAll(new RegExp(source.source, flags))) {
+    const from = (match.index ?? 0) + sliceStart;
+    const to = from + match[0].length;
+    if (to === from) continue;
+    if (sliceStart > 0 && from < sliceStart + WINDOW_EDGE) continue;
+    if (sliceEnd < haystack.length && to > sliceEnd - WINDOW_EDGE) continue;
+    if (!(from < end && to > start)) continue;
+    found.push({ from, to });
+  }
+  return found;
+};
+
+// The regex flags "iu" fold more code points together than toLowerCase() does: an entry or a text holding one of these
+// code points can be found by the whole-text pattern and missed by a needle folded with toLowerCase(), so such an
+// entry or text is searched whole. The ASCII letters S and s are left out on purpose: toLowerCase() already folds them
+// together, and the code points they fold with apart from that (U+017F long s, U+1E9B, U+1E60, U+1E61) are in the set,
+// so a pair that the two foldings treat differently always holds one listed code point on the entry's or the text's
+// side. Listing S and s would send every English text to the slow whole-text search.
+const REGEX_FOLD_DIFFERS = new Set<number>([
+  0x00b5, 0x017f, 0x0345, 0x0390, 0x0392, 0x0395, 0x0398, 0x0399, 0x039a, 0x039c, 0x03a0, 0x03a1,
+  0x03a3, 0x03a6, 0x03b0, 0x03b2, 0x03b5, 0x03b8, 0x03b9, 0x03ba, 0x03bc, 0x03c0, 0x03c1, 0x03c2, 0x03c3, 0x03c6,
+  0x03d0, 0x03d1, 0x03d5, 0x03d6, 0x03f0, 0x03f1, 0x03f4, 0x03f5, 0x0412, 0x0414, 0x041e, 0x0421, 0x0422, 0x042a,
+  0x0432, 0x0434, 0x043e, 0x0441, 0x0442, 0x044a, 0x0462, 0x0463, 0x1c80, 0x1c81, 0x1c82, 0x1c83, 0x1c84, 0x1c85,
+  0x1c86, 0x1c87, 0x1c88, 0x1e60, 0x1e61, 0x1e9b, 0x1fbe, 0x1fd3, 0x1fe3, 0xa64a, 0xa64b, 0xfb05, 0xfb06,
+]);
+const foldsApart = (text: string): boolean => {
+  for (const char of text) if (REGEX_FOLD_DIFFERS.has(char.codePointAt(0) as number)) return true;
+  return false;
+};
+// Superscript, circled and other numeric forms outside the decimal digits: a numeric needle drops them while the
+// squeezed text keeps them.
+const OTHER_NUMBER = /\p{No}/u;
+// The one-pass search looks at a window of at least 600 characters around a needle occurrence and keeps matches clear
+// of the window's cut edges, so a run this long of characters that are not letters, marks or numbers (spaces, hyphens,
+// dots, joiners, anything a name's words may be split by) can leave a match outside it.
+const LONG_GAP = /[^\p{L}\p{M}\p{N}]{500,}/u;
+const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMBER.test(text) || LONG_GAP.test(text);
+
 // Joiners may sit between any two characters of a word: the pattern allows them, the key ignores them.
 // The guard is looser still: every invisible character may sit between the letters of a name's word, because on
 // screen the word reads whole and a name split that way is a name in the text.
@@ -225,7 +348,7 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { regex: RegExp; token: string }
+interface HiddenPattern { source: string; token: string; needles: Needle[]; margin: number; wholeText: boolean }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
@@ -383,7 +506,9 @@ const buildMatcher = (map: MaskMap): Matcher => {
       const digits = numericDigitsOf(original);
       const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
-      hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
+      hidden.push({ key, source, token: entry.token, weight,
+        needles: digits === null ? needlesOf(original) : [{ mode: 'digit', text: digits.slice(-6) }],
+        margin: Math.max(600, original.length * 8 + 100), wholeText: needsWholeText(original) });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -646,13 +771,52 @@ const replaceNames = (text: string, matcher: Matcher,
       }
       return false;
     };
-    for (const { regex, token } of matcher.hidden) {
-      for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
-        const from = match.index ?? 0;
-        const to = from + match[0].length;
+    const wanted: Record<FoldMode, Set<string>> = { letter: new Set(), digit: new Set() };
+    for (const { needles } of matcher.hidden) for (const needle of needles) prefers(wanted[needle.mode], [needle]);
+    const squeezedBy: Record<FoldMode, { text: string; starts: number[]; ends: number[] } | null> =
+      { letter: null, digit: null };
+    const gramsBy: Record<FoldMode, Map<string, number[]> | null> = { letter: null, digit: null };
+    const squeezedFor = (mode: FoldMode): { text: string; starts: number[]; ends: number[] } => {
+      if (squeezedBy[mode] === null) squeezedBy[mode] = squeezeOf(shadow.text, mode);
+      return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
+    };
+    const textWhole = needsWholeText(shadow.text);
+    for (const { source, token, needles, margin, wholeText } of matcher.hidden) {
+      const spans: { from: number; to: number }[] = [];
+      if (wholeText || needles.length === 0 || textWhole) {
+        for (const match of shadow.text.matchAll(new RegExp(source, 'giu'))) {
+          const from = match.index ?? 0;
+          const to = from + match[0].length;
+          if (to === from) continue;
+          spans.push({ from, to });
+        }
+      } else {
+        const found = new Set<string>();
+        const pattern = new RegExp(source, 'giu');
+        for (const needle of needles) {
+          const squeezed = squeezedFor(needle.mode);
+          if (gramsBy[needle.mode] === null) gramsBy[needle.mode] = gramIndexFor(squeezed.text, wanted[needle.mode]);
+          for (const at of occurrencesOf(squeezed.text, needle.text, gramsBy[needle.mode])) {
+            const start = squeezed.starts[at] as number;
+            const end = squeezed.ends[at + needle.text.length - 1] as number;
+            for (const span of matchesAround(shadow.text, pattern, start, end, margin)) {
+              const id = `${String(span.from)}:${String(span.to)}`;
+              if (found.has(id)) continue;
+              found.add(id);
+              spans.push(span);
+            }
+          }
+        }
+        spans.sort((a, b) => a.from - b.from || b.to - a.to);
+      }
+      let lastEnd = 0;
+      for (const { from, to } of spans) {
+        if (from < lastEnd) continue;
+        lastEnd = to;
         if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
-        laid.push({ from, to, token: matcher.exact.get(collapse(match[0])) ?? matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
+        const raw = shadow.text.slice(from, to);
+        laid.push({ from, to, token: matcher.exact.get(collapse(raw)) ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
       }
     }
     if (laid.length > 0) {
@@ -771,7 +935,9 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
-  const hits: string[] = [];
+  interface Item { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
+    margin: number; patterns: RegExp[] | null; wholeText: boolean }
+  const items: Item[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
     const original = collapse(entry.original);
@@ -786,12 +952,72 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
     // A hidden number is also looked for in any other spacing; what was looked for before stays looked for.
     const hiddenDigits = entry.hidden === true ? numericDigitsOf(original) : null;
-    const sources = [...(hiddenDigits === null ? [] : [numericPattern(hiddenDigits, original)]), ...spellings.flatMap((name) =>
-      (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
-    const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
-    if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
+    const needles: Needle[] = [];
+    const seenNeedle = new Set<string>();
+    const addNeedle = (needle: Needle): void => {
+      const id = `${needle.mode}:${needle.text}`;
+      if (needle.text === '' || seenNeedle.has(id)) return;
+      seenNeedle.add(id);
+      needles.push(needle);
+    };
+    for (const name of spellings) for (const needle of needlesOf(name)) addNeedle(needle);
+    if (hiddenDigits !== null) {
+      const digits = digitsOfKey(hiddenDigits).slice(-6);
+      if (digits !== '') addNeedle({ mode: 'digit', text: digits });
+    }
+    items.push({ original, raw: entry.original, spellings, hiddenDigits, needles,
+      margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: needsWholeText(original) });
   }
-  return hits;
+  const patternsOf = (item: Item): RegExp[] => {
+    if (item.patterns !== null) return item.patterns;
+    const sources = [...(item.hiddenDigits === null ? [] : [numericPattern(item.hiddenDigits, item.original)]),
+      ...item.spellings.flatMap((name) => (/^\p{N}/u.test(name)
+        ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
+    item.patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
+    return item.patterns;
+  };
+  const wanted: Record<FoldMode, Set<string>> = { letter: new Set(), digit: new Set() };
+  for (const item of items) for (const needle of item.needles) prefers(wanted[needle.mode], [needle]);
+  const found = new Set<Item>();
+  for (const reading of readings) {
+    const squeezedBy: Record<FoldMode, { text: string; starts: number[]; ends: number[] } | null> =
+      { letter: null, digit: null };
+    const gramsBy: Record<FoldMode, Map<string, number[]> | null> = { letter: null, digit: null };
+    const squeezedFor = (mode: FoldMode): { text: string; starts: number[]; ends: number[] } => {
+      if (squeezedBy[mode] === null) squeezedBy[mode] = squeezeOf(reading, mode);
+      return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
+    };
+    const readingWhole = needsWholeText(reading);
+    for (const item of items) {
+      if (found.has(item)) continue;
+      const patterns = (): RegExp[] => patternsOf(item);
+      if (item.needles.length === 0 || item.wholeText || readingWhole) {
+        if (patterns().some((pattern) => pattern.test(reading))) found.add(item);
+        continue;
+      }
+      let hit = false;
+      for (const needle of item.needles) {
+        if (needle.text.length < GRAM) {
+          if (patterns().some((pattern) => pattern.test(reading))) hit = true;
+          if (hit) break;
+          continue;
+        }
+        const squeezed = squeezedFor(needle.mode);
+        if (gramsBy[needle.mode] === null) gramsBy[needle.mode] = gramIndexFor(squeezed.text, wanted[needle.mode]);
+        for (const at of occurrencesOf(squeezed.text, needle.text, gramsBy[needle.mode])) {
+          const start = squeezed.starts[at] as number;
+          const end = squeezed.ends[at + needle.text.length - 1] as number;
+          if (patterns().some((pattern) => matchesAround(reading, pattern, start, end, item.margin).length > 0)) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) break;
+      }
+      if (hit) found.add(item);
+    }
+  }
+  return items.filter((item) => found.has(item)).map((item) => item.raw);
 };
 
 // What a token leaves behind when only the typed words are read: a word no name holds, so no name is read across it.
@@ -859,8 +1085,9 @@ const partlyRead = (name: string, text: string, hidden: ReadonlySet<string>): bo
 const besideHidden = (text: string, map: MaskMap): string[] => {
   const names: MaskMap = { entries: map.entries.filter((entry) => entry.hidden !== true) };
   const phrases = new Map<string, string>();
+  const present = new Set([...text.matchAll(TOKEN_REFERENCE)].map((match) => match[0]));
   for (const entry of map.entries) {
-    if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !text.includes(entry.token)) continue;
+    if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !present.has(entry.token)) continue;
     // A name the phrase holds whole stays a token in it; any other part of the phrase is read again.
     phrases.set(entry.token, mask(entry.original, names));
   }
@@ -895,7 +1122,9 @@ const brokenHidden = (text: string, map: MaskMap): string[] => {
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
-    byToken.set(entry.token, [...(byToken.get(entry.token) ?? []), original]);
+    const listed = byToken.get(entry.token);
+    if (listed === undefined) byToken.set(entry.token, [original]);
+    else listed.push(original);
     const key = keyOf(original);
     if (entry.hidden !== true || !key.includes(' ') || phrases.has(key)) continue;
     phrases.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
