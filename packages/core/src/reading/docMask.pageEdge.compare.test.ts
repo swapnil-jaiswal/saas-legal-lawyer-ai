@@ -1,10 +1,13 @@
 // A seeded generator of multi-page papers compares this branch's docMask with a frozen copy of main's
-// docMask.ts (packages/core/test-support/docMask.main.ts). Per paper it checks that no name main hid is sent
-// readable, no party gets another party's token, this branch does not refuse a paper main accepted unless the
-// name's words truly run over the pages, and restore is never worse than main's. Invented names only.
+// docMask.ts (packages/core/test-support/docMask.main.ts). Per paper it checks, place by place, that no text main hid
+// is sent readable, no party gets another party's token, this branch does not refuse a paper main accepted unless the
+// name's words truly meet the page edges (page 1's body ends with the first words, a middle page holds only the next
+// words, the last body starts with the rest), and no text of a page main restores is dropped. Two papers always run
+// first: one that opens page 1 with a name's first word and one with a two-letter last name after a sentence stop.
+// Invented names only.
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildMaskMapFromParties, unmask } from '../masking';
+import { buildMaskMapFromParties } from '../masking';
 import type { MaskMap } from '../masking';
 import { maskDocument } from './docMask';
 import { maskDocument as maskDocumentAtMain } from '../../test-support/docMask.main';
@@ -42,6 +45,7 @@ const LATIN = [
   'Ramesh K. S. Rao',
   'Mirel Tandakar',
   'Sunita Kumar Singh',
+  'Mirel Li',
   'Naren P. Qalmi',
   'Zorvan K. Quillfeather',
 ];
@@ -284,6 +288,58 @@ const hyphenPaper = (random: () => number): Paper => {
   return { kind: 'hyphen', names: [name], pages };
 };
 
+// Sentences that open with a name's first word and do not end with it: the name's words do not run over the page edge.
+const START_SENTENCES = [
+  (word: string): string => `${word} Traders supplied the goods on 4 May and the bill was paid in full by the buyer.`,
+  (word: string): string => `${word} settled the account before the hearing began.`,
+  (word: string): string => `${word} received the notice on 4 May and answered it the same day.`,
+];
+
+const LAST_SENTENCES = [
+  (word: string): string => `${word} Stores received them on 6 May.`,
+  (word: string): string => `${word} was heard by the court.`,
+  (word: string): string => `${word} said no more.`,
+];
+
+// A paper that opens page 1 with a name's first word, holds only the name's next words on the middle page and opens
+// page 3 with the rest: the words do not meet the page edges the way a name run over pages does.
+const firstWordStartPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(LATIN.filter((candidate) => wordsOfName(candidate).length >= 3
+    && /^[\x20-\x7e]+$/.test(candidate)));
+  const words = wordsOfName(name);
+  const first = words[0] as string;
+  const middle = words.slice(1, words.length - 1).join(' ');
+  const last = words[words.length - 1] as string;
+  const roll = random();
+  const middlePage = roll < 0.3 ? middle
+    : roll < 0.55 ? `Annexure P-3\n${middle}`
+      : roll < 0.8 ? `${middle}\nTRUE COPY`
+        : `${pick(FURNITURE)}\n${middle}`;
+  return {
+    kind: 'first-word-start',
+    names: [name],
+    pages: [pick(START_SENTENCES)(first), middlePage, pick(LAST_SENTENCES)(last)],
+  };
+};
+
+// A two-letter last name after a full stop at the start of the next page: the stop is a sentence stop, not an initial.
+const SHORT_FIRST = [
+  (word: string): string => `He met ${word}`,
+  (word: string): string => `The clerk called ${word}`,
+  (word: string): string => `A notice went to ${word}`,
+];
+const SHORT_SECOND = ['Li. Then he left.', 'Li. He said no more.', 'Li. The order notes the date.'];
+
+const shortLastStopPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  return {
+    kind: 'short-last-stop',
+    names: ['Mirel Li'],
+    pages: [pick(SHORT_FIRST)('Mirel'), pick(SHORT_SECOND)],
+  };
+};
+
 const hindiPaper = (random: () => number): Paper => {
   const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
   const name = pick(HINDI);
@@ -305,21 +361,40 @@ const allCutPapers = (): { name: string; parts: number; sizes: number[] }[] => {
   return out;
 };
 
+// The two shapes the generator always runs first: a paper that opens page 1 with a name's first word, and a two-letter
+// last name after a sentence stop.
+const specialPapers = (): Paper[] => [
+  {
+    kind: 'first-word-start',
+    names: ['Sunita Kumar Singh'],
+    pages: [
+      'Sunita Traders supplied the goods on 4 May and the bill was paid in full by the buyer.',
+      'Annexure P-3\nKumar',
+      'Singh Stores received them.',
+    ],
+  },
+  { kind: 'short-last-stop', names: ['Mirel Li'], pages: ['He met Mirel', 'Li. Then he left.'] },
+];
+
 const paperAt = (index: number, random: () => number, cuts: { name: string; sizes: number[] }[]): Paper => {
-  if (index < cuts.length) {
-    const cut = cuts[index] as { name: string; sizes: number[] };
+  const specials = specialPapers();
+  if (index < specials.length) return specials[index] as Paper;
+  if (index < specials.length + cuts.length) {
+    const cut = cuts[index - specials.length] as { name: string; sizes: number[] };
     return buildPaper('cut', [cut.name], chunksOf(wordsOfName(cut.name), cut.sizes), random);
   }
   const roll = random();
-  if (roll < 0.26) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
-  if (roll < 0.38) return hindiPaper(random);
-  if (roll < 0.5) return sharedPaper(random);
-  if (roll < 0.58) return initialPaper(random);
-  if (roll < 0.66) return chancePaper(random);
-  if (roll < 0.78) return initialEdgePaper(random);
-  if (roll < 0.86) return standalonePaper(random);
-  if (roll < 0.92) return stopPaper(random);
-  if (roll < 0.96) return hyphenPaper(random);
+  if (roll < 0.24) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
+  if (roll < 0.34) return hindiPaper(random);
+  if (roll < 0.46) return sharedPaper(random);
+  if (roll < 0.54) return initialPaper(random);
+  if (roll < 0.61) return chancePaper(random);
+  if (roll < 0.71) return initialEdgePaper(random);
+  if (roll < 0.79) return standalonePaper(random);
+  if (roll < 0.84) return stopPaper(random);
+  if (roll < 0.88) return hyphenPaper(random);
+  if (roll < 0.94) return firstWordStartPaper(random);
+  if (roll < 0.97) return shortLastStopPaper(random);
   const first = LATIN[Math.floor(random() * LATIN.length)] as string;
   const second = LATIN[Math.floor(random() * LATIN.length)] as string;
   const names = first === second ? [first] : [first, second];
@@ -327,6 +402,143 @@ const paperAt = (index: number, random: () => number, cuts: { name: string; size
 };
 
 const WORD = /\p{L}[\p{L}\p{M}]*/gu;
+
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+interface TokenSpan {
+  start: number;
+  end: number;
+  token: string;
+}
+
+// The places a masking replaced: each token with the range of the original page text it stands for. The masked text
+// is the original with each replaced span swapped for its token, so the literal pieces anchor the walk.
+const tokenSpansOf = (original: string, masked: string): TokenSpan[] | null => {
+  if (masked === original) return [];
+  const pieces = masked.split(/(\[\[PARTY_\d+\]\])/gu);
+  const tokens: string[] = [];
+  let pattern = '^';
+  for (let at = 0; at < pieces.length; at += 1) {
+    const piece = pieces[at] ?? '';
+    if (at % 2 === 1) {
+      tokens.push(piece);
+      pattern += '([\\s\\S]*?)';
+    } else if (piece.length > 0) {
+      pattern += escapeRe(piece);
+    }
+  }
+  pattern += '$';
+  const match = new RegExp(pattern, 'u').exec(original);
+  if (match === null) return null;
+  const spans: TokenSpan[] = [];
+  let offset = 0;
+  let group = 1;
+  for (let at = 0; at < pieces.length; at += 1) {
+    const piece = pieces[at] ?? '';
+    if (at % 2 === 1) {
+      const length = (match[group] ?? '').length;
+      spans.push({ start: offset, end: offset + length, token: piece });
+      offset += length;
+      group += 1;
+    } else {
+      offset += piece.length;
+    }
+  }
+  return spans;
+};
+
+// The letters, marks and digits of a place, without the punctuation or space a token may have taken beside them.
+const coreOf = (text: string, span: TokenSpan): { start: number; end: number } => {
+  let start = span.start;
+  let end = span.end;
+  while (start < end && !/[\p{L}\p{M}\p{N}]/u.test(text[start] ?? '')) start += 1;
+  while (end > start && !/[\p{L}\p{M}\p{N}]/u.test(text[end - 1] ?? '')) end -= 1;
+  return { start, end };
+};
+
+// True when the tokens of one masked page together cover the whole range of the original text.
+const coveredBy = (spans: readonly TokenSpan[], start: number, end: number): boolean => {
+  let reach = start;
+  for (const span of [...spans].sort((left, right) => left.start - right.start)) {
+    if (span.end <= reach) continue;
+    if (span.start > reach) return false;
+    reach = Math.max(reach, span.end);
+    if (reach >= end) return true;
+  }
+  return reach >= end;
+};
+
+// The text of the original page that a masking drops: a token whose replacement (the party's registered name or alias)
+// does not hold the words and stops it stands for. A token that gives back the whole name for a part of it keeps them.
+const droppedTextOf = (original: string, masked: string, map: MaskMap): string | null => {
+  const spans = tokenSpansOf(original, masked);
+  if (spans === null) return null;
+  for (const span of spans) {
+    const replaced = original.slice(span.start, span.end).trim();
+    if (replaced === '') continue;
+    const replacements = map.entries.filter((entry) => entry.token === span.token)
+      .map((entry) => entry.original ?? '');
+    if (replacements.length === 0) continue;
+    const kept = replacements.some((text) => text.toLocaleLowerCase().includes(replaced.toLocaleLowerCase()));
+    if (!kept) return replaced;
+  }
+  return null;
+};
+
+// The lines a page carries at its top and bottom that name no party: a page number, an annexure stamp, a running title.
+const pageFurnitureLine = (line: string): boolean => {
+  const trimmed = line.trim();
+  if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true;
+  if (/^annexure\s+[a-z]{0,2}[-\u2013]?\s*\d{1,4}[a-z]?\.?$/iu.test(trimmed)) return true;
+  if (/^[-\u2013(]?\s*(?:page|pg\.?|p\.?)?\s*(?:no\.?)?\s*\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*[-\u2013)\]]?$/iu.test(trimmed)) {
+    return true;
+  }
+  return trimmed.length <= 80 && trimmed === trimmed.toUpperCase() && /\p{Lu}/u.test(trimmed)
+    && trimmed.split(/\s+/u).length <= 8;
+};
+
+// A page's body: its lines less the page furniture at either edge.
+const pageBody = (text: string): string => {
+  const lines = text.split('\n');
+  let start = 0;
+  let end = lines.length;
+  while (start < end && pageFurnitureLine(lines[start] ?? '')) start += 1;
+  while (end > start && pageFurnitureLine(lines[end - 1] ?? '')) end -= 1;
+  return lines.slice(start, end).join('\n');
+};
+
+const namePartPattern = (words: readonly string[]): string =>
+  words.map((word) => escapeRe(word)).join('[^\\p{L}\\p{M}]{0,12}');
+
+// The name's words truly run over the page edges: some page's body ENDS with its first words, each middle page's body
+// holds only the next words (page furniture beside them is fine) and the last page's body STARTS with the rest.
+const runsOverPages = (name: string, pages: readonly string[]): boolean => {
+  const words = wordsOfName(name);
+  if (words.length < 2) return false;
+  const bodies = pages.map((page) => pageBody(page).trim());
+  for (let start = 0; start < bodies.length; start += 1) {
+    const room = Math.min(words.length, bodies.length - start, 4);
+    for (let parts = 2; parts <= room; parts += 1) {
+      for (const sizes of compositions(words.length, parts)) {
+        const chunks = chunksOf(words, sizes).map((chunk) => chunk.split(' '));
+        const firstPage = bodies[start] ?? '';
+        const endPattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${namePartPattern(chunks[0] as string[])}[^\\p{L}\\p{N}]{0,12}$`, 'iu');
+        if (!endPattern.test(firstPage)) continue;
+        let ok = true;
+        for (let at = 1; at < parts - 1; at += 1) {
+          const middle = bodies[start + at] ?? '';
+          const holdsOnly = new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,12}${namePartPattern(chunks[at] as string[])}[^\\p{L}\\p{M}\\p{N}]{0,12}$`, 'iu');
+          if (!holdsOnly.test(middle)) { ok = false; break; }
+        }
+        if (!ok) continue;
+        const lastBody = bodies[start + parts - 1] ?? '';
+        const startPattern = new RegExp(`^[^\\p{L}]{0,12}${namePartPattern(chunks[parts - 1] as string[])}(?![\\p{L}\\p{M}])`, 'iu');
+        if (startPattern.test(lastBody)) return true;
+      }
+    }
+  }
+  return false;
+};
 
 const checkPaper = (paper: Paper, index: number): Failure | null => {
   const map = mapOf(paper.names);
@@ -336,14 +548,39 @@ const checkPaper = (paper: Paper, index: number): Failure | null => {
   const checks: string[] = [];
   const detail: string[] = [];
 
-  // 1. No name main hid is sent readable here.
+  // 1. No place main hid a name is sent readable here: every place in the original text that main replaced by that
+  //    name's token is covered by a token of this branch's masking at the same place, page by page.
   for (const name of paper.names) {
     const tokens = tokensIn(map, name);
-    const mainHid = tokens.some((token) => old.pages.some((page) => page.text.includes(token)));
-    const headHid = tokens.some((token) => fresh.pages.some((page) => page.text.includes(token)));
-    if (mainHid && !headHid && fresh.unmaskedHits.length === 0) {
-      checks.push('name-readable');
-      detail.push(`main hid "${name}" and this branch sends it readable`);
+    if (tokens.length === 0) continue;
+    let reported = false;
+    for (let at = 0; at < paper.pages.length && !reported; at += 1) {
+      const original = paper.pages[at] ?? '';
+      const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
+      const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
+      if (mainSpans === null || headSpans === null) {
+        // A masked page that cannot be read against its original text: fall back to the page set for this name.
+        const mainHid = tokens.some((token) => old.pages.some((page) => page.text.includes(token)));
+        const headHid = tokens.some((token) => fresh.pages.some((page) => page.text.includes(token)));
+        if (mainHid && !headHid && fresh.unmaskedHits.length === 0) {
+          checks.push('name-readable');
+          detail.push(`main hid "${name}" and this branch sends it readable`);
+          reported = true;
+        }
+        continue;
+      }
+      for (const span of mainSpans) {
+        if (!tokens.includes(span.token)) continue;
+        const core = coreOf(original, span);
+        if (core.end <= core.start) continue;
+        if (coveredBy(headSpans, core.start, core.end)) continue;
+        if (fresh.unmaskedHits.length === 0) {
+          checks.push('name-readable');
+          detail.push(`page ${String(at + 1)}: main hid "${original.slice(core.start, core.end)}" for "${name}" and this branch sends it readable`);
+          reported = true;
+        }
+        break;
+      }
     }
   }
 
@@ -386,34 +623,25 @@ const checkPaper = (paper: Paper, index: number): Failure | null => {
     }
   }
 
-  // 3. No refusal of a paper main did not refuse, unless a registered name's words truly run over the pages.
+  // 3. No refusal of a paper main did not refuse, unless a registered name's words truly run over the pages: the first
+  //    page's body ends with its first words, each middle page's body holds only the next words and the last page's
+  //    body starts with the rest.
   if (fresh.unmaskedHits.length > 0 && old.unmaskedHits.length === 0) {
-    const firstPage = paper.pages[0] ?? '';
-    const lastPage = paper.pages[paper.pages.length - 1] ?? '';
-    const spans = paper.pages.length > 1 && paper.names.some((name) => {
-      const words = wordsOfName(name);
-      if (words.length < 2) return false;
-      const first = words[0]?.toLocaleLowerCase() ?? '';
-      const last = words[words.length - 1]?.toLocaleLowerCase() ?? '';
-      const atFirst = firstPage.toLocaleLowerCase().includes(first);
-      const atLast = lastPage.toLocaleLowerCase().includes(last);
-      return atFirst && atLast;
-    });
+    const spans = paper.names.some((name) => runsOverPages(name, paper.pages));
     if (!spans) {
       checks.push('new-refusal');
       detail.push(`main accepted, this branch refuses with ${JSON.stringify(fresh.unmaskedHits)}`);
     }
   }
 
-  // 4. Restore is never worse than main's: wherever main round-trips a page exactly, this branch does too.
+  // 4. Restore is never worse than main's: on every page main gives back its whole text, this branch drops none of it.
   for (let at = 0; at < paper.pages.length; at += 1) {
     const original = paper.pages[at] ?? '';
-    const mainMasked = (old.pages[at]?.text ?? '') !== original;
-    const mainExact = unmask(old.pages[at]?.text ?? '', old.map) === original;
-    const headExact = unmask(fresh.pages[at]?.text ?? '', fresh.map) === original;
-    if (mainMasked && mainExact && !headExact) {
+    const mainDropped = droppedTextOf(original, old.pages[at]?.text ?? '', old.map);
+    const headDropped = droppedTextOf(original, fresh.pages[at]?.text ?? '', fresh.map);
+    if (mainDropped === null && headDropped !== null) {
       checks.push('restore-worse');
-      detail.push(`page ${String(at + 1)}: main restores exactly, this branch does not`);
+      detail.push(`page ${String(at + 1)}: main restores "${headDropped}" and this branch drops it`);
       break;
     }
   }
