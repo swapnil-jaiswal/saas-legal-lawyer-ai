@@ -17,7 +17,7 @@ const parties: Party[] = [
   { id: 'p3', role: 'proforma_respondent', order: 3, name: 'Invented Proforma', aliases: [], description: '' },
 ];
 const EMPTY: VakalatnamaFields = {
-  clients: [], advocates: '', address: '', mobile: '', email: '', signatory: '', place: '', date: '',
+  clients: [], advocates: '', address: '', mobile: '', email: '', signatory: '', signatoryFor: '', place: '', date: '',
   settle: false, money: false, witness: false,
 };
 const matter: MatterBodyV1 = emptyMatter();

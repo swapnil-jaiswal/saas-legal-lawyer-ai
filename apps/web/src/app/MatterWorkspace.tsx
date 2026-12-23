@@ -165,7 +165,7 @@ import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
-import { DraftToolButtons, DraftToolPanel, readDraftTools } from './DraftTools';
+import { DraftToolButtons, DraftToolPanel, draftToolsFor, readDraftTools } from './DraftTools';
 import type { DraftTool } from './DraftTools';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
@@ -1088,7 +1088,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const { caseHost, onCasePaper } = p;
   const [caseOpen, setCaseOpen] = useState(false);
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
-  const draftTools = useMemo(() => p.draftTools ?? readDraftTools(), [p.draftTools]);
+  const draftTools = useMemo(() => draftToolsFor(p.draftTools ?? readDraftTools(), matter.docTypeId), [p.draftTools, matter.docTypeId]);
   const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
   // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
   // until it is closed. The number counts the times it was asked for; 0 is closed.

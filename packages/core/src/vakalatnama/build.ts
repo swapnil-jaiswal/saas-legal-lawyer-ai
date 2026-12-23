@@ -54,21 +54,19 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
   const chosen = vakalatnamaClients(m).filter((p) => fields.clients.includes(p.id))
-  const count = Math.max(chosen.length, 1)
+  const signatory = fields.signatory.trim()
   const described = (p: Party): string => [p.name, p.parentage ?? '', p.address ?? '']
     .map((s) => s.trim()).filter((s) => s !== '').join(', ')
-  const listed = chosen.length > 1
-    ? chosen.map((p, at) => `(${numeral(at + 1)}) ${described(p)}`) : chosen.map(described)
+  // The one client the signatory signs for, when that client is ticked. The signatory is printed for that client only.
+  const signer = signatory === '' ? undefined : chosen.find((p) => p.id === fields.signatoryFor)
+  const signedThrough = (text: string): string => fill(W.through, { who: text, signatory })
+  const listed = chosen.map((p, at) => {
+    const text = chosen.length > 1 ? `(${numeral(at + 1)}) ${described(p)}` : described(p)
+    return p.id === signer?.id ? signedThrough(text) : text
+  })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
-  const signatory = fields.signatory.trim()
-  const who = signatory === '' ? clientsText : fill(W.through, { who: clientsText, signatory })
 
-  // The side the clients stand on: one side, or both (the parties). A person to be added is on neither side yet.
-  const joining = chosen.length > 0 && chosen.every((p) => p.role === 'other_person')
-  const roles = new Set(chosen.map((p) => (p.role === 'petitioner' ? 'petitioner' : 'respondent')))
-  const side: 'petitioner' | 'respondent' | 'parties' = roles.size > 1 ? 'parties'
-    : roles.has('respondent') ? 'respondent' : 'petitioner'
-  const role: 'petitioner' | 'respondent' = side === 'respondent' ? 'respondent' : 'petitioner'
+  // Each group of the clients names its own side: petitioner(s), respondent(s), then the person(s) to be added.
   // A document type names its sides in its own words only when they differ from the petition's: "Petitioner" on a
   // petition keeps the plural the template gives.
   const namedSide = (r: 'petitioner' | 'respondent'): string | undefined => {
@@ -76,33 +74,30 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     return named === undefined || sameEnglishLabel(named, r === 'petitioner' ? 'Petitioner' : 'Respondent')
       ? undefined : named
   }
-  const definedSide = namedSide(role)
-  const sideCount = (r: 'petitioner' | 'respondent'): number =>
-    chosen.filter((p) => (p.role === 'petitioner') === (r === 'petitioner')).length
+  const groupOf = (r: 'petitioner' | 'respondent' | 'added'): Party[] => chosen.filter((p) => (r === 'added' ? p.role === 'other_person'
+    : r === 'petitioner' ? p.role === 'petitioner' : p.role !== 'petitioner' && p.role !== 'other_person'))
   const hindiSide = (r: 'petitioner' | 'respondent', n: number, label?: string): string => {
     const word = (label === undefined ? null : hindiPartyLabel(label)) ?? hindiRoleLabel(r) ?? r
     return partyLabel(word.includes('(') ? word : `${word}(गण)`, n)
   }
-  const sideText = (): string => {
-    if (joining) return count > 1 ? W.joiningMany : W.joiningOne
-    if (hindi) {
-      return side === 'parties'
-        ? (['petitioner', 'respondent'] as const).map((r) => hindiSide(r, sideCount(r), namedSide(r))).join(W.and)
-        : hindiSide(role, count, definedSide)
-    }
-    if (side === 'parties') return 'the parties'
-    if (definedSide !== undefined) {
+  const sideText = (): string => joinList((['petitioner', 'respondent', 'added'] as const).flatMap((r) => {
+    const n = groupOf(r).length
+    if (n === 0) return []
+    if (r === 'added') return [n > 1 ? W.joiningMany : W.joiningOne]
+    if (hindi) return [hindiSide(r, n, namedSide(r))]
+    const defined = namedSide(r)
+    if (defined !== undefined) {
       // A definition's own word carries no plural mark: "appellants", "opposite parties".
-      const word = stripLead(definedSide).toLowerCase()
-      return `the ${count === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`
+      const word = stripLead(defined).toLowerCase()
+      return [`the ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`]
     }
-    return `the ${partyLabel(role === 'petitioner' ? 'petitioner(s)' : 'respondent(s)', count)}`
-  }
+    return [`the ${partyLabel(r === 'petitioner' ? 'petitioner(s)' : 'respondent(s)', n)}`]
+  }), W.and)
 
   const advocateList = fields.advocates.split('\n').map((s) => s.trim()).filter((s) => s !== '')
   const advocates = advocateList.length === 0 ? BLANK_DETAIL : joinList(advocateList, W.and)
   const appoint = fill(chosen.length > 1 ? W.appointMany : W.appointOne,
-    { who, side: sideText(), advocates })
+    { who: clientsText, side: sideText(), advocates })
 
   const place = fields.place.trim() === '' ? BLANK_DETAIL : fields.place.trim()
   const date = fields.date.trim() === '' ? BLANK_DETAIL
@@ -117,9 +112,9 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     paragraph(fill(W.signedAt, { place, date })),
   ]
   // A client who signs gets a line and the name under it; with no client named, one blank line to fill in by hand.
-  const signers = chosen.length === 0 ? [BLANK_DETAIL] : chosen.map((p) => p.name.trim())
-  // One client that signs through a person: the line names both, so the hand and the office match.
-  if (chosen.length === 1 && signatory !== '') signers[0] = fill(W.through, { who: signers[0] ?? '', signatory })
+  // The client the signatory signs for has the signatory on that line too, so the hand and the office match.
+  const signers = chosen.length === 0 ? [BLANK_DETAIL]
+    : chosen.map((p) => (p.id === signer?.id ? signedThrough(p.name.trim()) : p.name.trim()))
   for (const name of signers) {
     blocks.push(paragraph(`${W.clientSigns}: ${SIGN_LINE}`, { keep: true }), paragraph(name))
   }

@@ -33,7 +33,7 @@ const W = VAKALATNAMA_WORDING
 describe('the fields', () => {
   it('start from the draft: every named petitioner in register order, the advocate, the place and no date or extra power', () => {
     expect(readVakalatnamaFields(matter())).toEqual({ clients: ['p2', 'p1'], advocates: 'Invented Advocate Mira, UP 0000/2020', address: '',
-      mobile: '', email: '', signatory: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false })
+      mobile: '', email: '', signatory: '', signatoryFor: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false })
   })
   it('start with the respondents when the advocate appears for them', () => {
     expect(readVakalatnamaFields(matter({ caseDetails: { counselFor: 'Respondent No. 1' } })).clients).toEqual(['r1'])
@@ -89,12 +89,13 @@ describe('the paper', () => {
     expect(all).toContain(W.en.closingMany)
   })
   it('names the side of a respondent and the person who signs for an office', () => {
-    const all = lines(build(matter(), { clients: ['r1'], signatory: 'Invented Secretary Tara' })).join('\n')
+    const all = lines(build(matter(), { clients: ['r1'], signatory: 'Invented Secretary Tara', signatoryFor: 'r1' })).join('\n')
     expect(all).toContain('I, Invented Board of Clerks, through Invented Secretary Tara, the respondent in the above case')
   })
-  it('names no side when the clients stand on both sides', () => {
+  it('names each side on its own when the clients stand on both sides', () => {
     const all = lines(build(matter(), { clients: ['p1', 'r1'] })).join('\n')
-    expect(all).toContain('the parties in the above case')
+    expect(all).toContain('the petitioner and the respondent in the above case')
+    expect(all).not.toContain('the parties')
   })
   it('numbers the powers in one run and prints an extra power only when it is ticked', () => {
     const plain = lines(build(matter()))
@@ -156,7 +157,7 @@ describe('a person to be added', () => {
     expect(readVakalatnamaFields({ ...joinMatter, caseDetails: { counselFor: 'Respondent' } }).clients).toEqual(['r1'])
   })
   it('is named as such, with the person who signs for them under the line', () => {
-    const doc = build(joinMatter, { clients: ['n1'], signatory: 'Invented Trustee Om' })
+    const doc = build(joinMatter, { clients: ['n1'], signatory: 'Invented Trustee Om', signatoryFor: 'n1' })
     expect(lines(doc).join('\n')).toContain('I, Invented Trust, through Invented Trustee Om, the person to be added as a party in the above case')
     expect(lines(doc).filter((line) => line === 'Invented Trust, through Invented Trustee Om')).toHaveLength(1)
     expect(doc.title).toBe(W.en.heading)

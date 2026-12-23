@@ -5,6 +5,8 @@
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import type { FC } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocTypeId } from '@arzi/core/doctype';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { buildPart } from '@arzi/core/parts';
 import type { IsoDate } from '@arzi/core/types';
 import { buildVakalatnama } from '@arzi/core/vakalatnama/build';
@@ -51,8 +53,14 @@ export const saveVakalatnama = async (matter: MatterBodyV1, input: Parameters<Ru
   const answer = await runExport({ ...input, fileName: `${input.fileName.replace(/\.docx$/i, '')} vakalatnama.docx` }, { ...steps,
     gate: () => ({ canExport: true, items: [], blockedBy: [] }),
     buildDocument: (build) => buildVakalatnama({ ...build, matter }, readVakalatnamaFields(matter), buildPart) });
-  return answer.ok ? 'saved' : 'failed';
+  if (answer.ok) return 'saved';
+  // The refusal the ordinary export gives for a name that was never put back: said in its own words, not as "failed".
+  return answer.reason === 'gate_blocked' && answer.blockedBy.includes('token_unknown') ? 'hidden_name' : 'failed';
 };
+
+/** The tools a draft of this type is offered. A legal notice is no petition or application: it gets no vakalatnama. */
+export const draftToolsFor = (tools: readonly DraftTool[], docTypeId: DocTypeId | undefined): readonly DraftTool[] =>
+  definitionFor(docTypeId ?? 'petition')?.family === 'notice' ? tools.filter((tool) => tool !== 'vakalatnama') : tools;
 
 /** The tools that are switched on, in the order of the menu. */
 export const readDraftTools = (

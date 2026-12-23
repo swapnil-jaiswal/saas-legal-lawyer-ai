@@ -1,6 +1,7 @@
 // The typed particulars of the vakalatnama, kept in the draft's fieldValues under FIELD_PREFIX so they save and sync
 // with the draft. A field never stored starts from the draft; a field stored blank stays blank.
 import type { MatterBodyV1, Party, PartyRole } from '../matter'
+import { docAnswerOf } from '../docAnswers'
 import { isHiddenWord } from '../hiddenWords'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
   type WriteVakalatnamaFieldFn } from './contract'
@@ -12,6 +13,13 @@ const RESPONDENT_FILED: ReadonlySet<string> = new Set(['counter_affidavit', 'int
 // The two sides as an advocate may word them in "counsel for". The side named first is the one appeared for.
 const RESPONDENT_COUNSEL = /respondent|opposite\s+part|defendant|non[\s-]*applicant|प्रतिवादी|प्रत्यर्थी|विपक्ष|अनावेदक/i
 const PETITIONER_COUNSEL = /petitioner|appellant|applicant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|आवेदक|वादी/i
+// Two papers read "counsel for" by the side named only: "applicant" there does not mean the petitioner.
+const SIDE_ONLY_TYPES: ReadonlySet<string> = new Set(['interim_order_application', 'other_party_application'])
+const SIDE_ONLY_RESPONDENT = /respondent|opposite\s+party|defendant|प्रतिवादी|प्रत्यर्थी|विपक्ष/i
+const SIDE_ONLY_PETITIONER = /petitioner|appellant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|वादी/i
+const APPLICANT_COUNSEL = /applicant|आवेदक/i
+// A yes to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
+const YES_ANSWER = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])/iu
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
@@ -23,16 +31,35 @@ const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !==
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
   (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
 
-// The parties who start ticked: the petitioners, or the respondents when the advocate appears for them.
-const startingClients = (matter: MatterBodyV1): string[] => {
+type StartingSide = 'petitioner' | 'respondent' | 'added'
+
+// The side the clients start on. A side the advocate typed wins; the type of the paper answers when neither is named.
+// In the two papers that read "counsel for" by side only, a person to be added starts ticked when the question
+// made_by_new_party was answered yes, or when counsel for says "applicant" and a person to be added is named.
+const startingSide = (matter: MatterBodyV1): StartingSide => {
+  const docType = matter.docTypeId ?? ''
+  const sideOnly = SIDE_ONLY_TYPES.has(docType)
   const counselFor = matter.caseDetails?.counselFor ?? ''
-  const respondentAt = counselFor.search(RESPONDENT_COUNSEL)
-  const petitionerAt = counselFor.search(PETITIONER_COUNSEL)
-  // A side the advocate typed wins; the type of the paper only answers when neither is named.
-  const forRespondents = respondentAt === -1 && petitionerAt === -1 ? RESPONDENT_FILED.has(matter.docTypeId ?? '')
-    : respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt)
+  const respondentAt = counselFor.search(sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL)
+  const petitionerAt = counselFor.search(sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL)
+  if (respondentAt !== -1 || petitionerAt !== -1) {
+    return respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt) ? 'respondent' : 'petitioner'
+  }
+  if (docType === 'other_party_application') {
+    const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
+    const madeByNewParty = answer === true || (typeof answer === 'string' && YES_ANSWER.test(answer))
+    const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(p))
+    return madeByNewParty || (APPLICANT_COUNSEL.test(counselFor) && namedAdded) ? 'added' : 'petitioner'
+  }
+  return RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner'
+}
+
+// The parties who start ticked: the petitioners, the respondents, or the person to be added (see startingSide).
+const startingClients = (matter: MatterBodyV1): string[] => {
+  const side = startingSide(matter)
   return vakalatnamaClients(matter)
-    .filter((p) => (forRespondents ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
+    .filter((p) => (side === 'added' ? p.role === 'other_person'
+      : side === 'respondent' ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
     .map((p) => p.id)
 }
 
@@ -66,6 +93,11 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
       return vakalatnamaClients(matter).filter((p) => ids.has(p.id)).map((p) => p.id)
     })()
   const dateHeld = held('date')
+  // The signatory's client stays only while that client is ticked. A blank stored value starts as nothing stored, so a
+  // single ticked client is the one who signs for the signatory.
+  const signerHeld = (held('signatoryFor') ?? '').trim()
+  const signatoryFor = signerHeld === '' ? (clients.length === 1 ? (clients[0] ?? '') : '')
+    : clients.includes(signerHeld) ? signerHeld : ''
   return {
     clients,
     advocates: held('advocates') ?? [d.advocateName, d.advocateEnrolment].map(trimmedOr).filter((s) => s !== '').join(', '),
@@ -73,6 +105,7 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
     mobile: held('mobile') ?? '',
     email: held('email') ?? '',
     signatory: held('signatory') ?? '',
+    signatoryFor,
     place: held('place') ?? trimmedOr(d.place),
     date: dateHeld !== null && isRealDate(dateHeld) ? dateHeld : '',
     settle: stored[`${FIELD_PREFIX}settle`] === 'yes',
@@ -96,5 +129,6 @@ export const vakalatnamaGaps: VakalatnamaGapsFn = (_matter, fields) => {
   if (fields.mobile.trim() === '') gaps.push('mobile')
   if (fields.place.trim() === '') gaps.push('place')
   if (fields.date === '') gaps.push('date')
+  if (fields.signatory.trim() !== '' && fields.clients.length > 0 && fields.signatoryFor === '') gaps.push('signatory_for')
   return gaps
 }

@@ -44,7 +44,7 @@ describe('the vakalatnama tool', () => {
   it('asks for a court template first, and refuses a file that would print a hidden name’s token', async () => {
     const d = steps();
     expect(await saveVakalatnama(matter(), null, d as unknown as Steps)).toBe('no_template');
-    expect(await saveVakalatnama(matter('{{PARTY_1}}'), input(matter('{{PARTY_1}}')), d as unknown as Steps)).toBe('failed');
+    expect(await saveVakalatnama(matter('{{PARTY_1}}'), input(matter('{{PARTY_1}}')), d as unknown as Steps)).toBe('hidden_name');
     expect(d.save).not.toHaveBeenCalled();
   });
 });

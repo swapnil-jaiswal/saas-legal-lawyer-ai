@@ -1,6 +1,6 @@
 // The vakalatnama panel: the parties who sign, the advocate, the powers and the download of one page. Every change is
 // written to the draft at once, so nothing typed is lost. What the paper prints is decided by the core, not here.
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import type {
@@ -22,7 +22,7 @@ export interface VakalatnamaCore {
   clients: (matter: MatterBodyV1) => Party[];
 }
 
-export type VakalatnamaSaveResult = 'saved' | 'no_template' | 'failed';
+export type VakalatnamaSaveResult = 'saved' | 'no_template' | 'failed' | 'hidden_name';
 
 export interface VakalatnamaPanelProps {
   t: T;
@@ -37,6 +37,7 @@ const STATUS_KEY: Record<VakalatnamaSaveResult, string> = {
   saved: 'vakalatnama.downloaded',
   no_template: 'vakalatnama.no_template',
   failed: 'vakalatnama.failed',
+  hidden_name: 'vakalatnama.hidden_name',
 };
 
 const GAP_KEY: Record<VakalatnamaGap, string> = {
@@ -46,6 +47,15 @@ const GAP_KEY: Record<VakalatnamaGap, string> = {
   mobile: 'vakalatnama.gap.mobile',
   place: 'vakalatnama.gap.place',
   date: 'vakalatnama.gap.date',
+  signatory_for: 'vakalatnama.signatory_for_gap',
+};
+
+// The role after each name in the tick list, in the screen language. A role with no word here shows none.
+const ROLE_KEY: Partial<Record<Party['role'], string>> = {
+  petitioner: 'workspace.role.petitioner',
+  respondent: 'workspace.role.respondent',
+  proforma_respondent: 'workspace.role.proforma_respondent',
+  other_person: 'vakalatnama.role.other_person',
 };
 
 export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
@@ -81,6 +91,9 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
   };
 
   const titleId = `${prefix}-title`;
+  // The signatory's client is asked for when more than one client is ticked, or none is chosen yet.
+  const signForId = `${prefix}-signatory-for`;
+  const askSignFor = fields.signatory.trim() !== '' && (fields.clients.length > 1 || fields.signatoryFor === '');
   const textField = (key: 'address' | 'mobile' | 'email' | 'signatory' | 'place', labelKey: string, hintKey?: string) => {
     const id = `${prefix}-${key}`;
     const hintId = `${id}-hint`;
@@ -101,7 +114,9 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
   };
 
   const dateId = `${prefix}-date`;
-  const blanksText = blanks.map((blank) => t(GAP_KEY[blank])).join(', ');
+  // The signatory sentence is said on its own below the list: it is not a blank line.
+  const printedBlanks = blanks.filter((blank) => blank !== 'signatory_for');
+  const blanksText = printedBlanks.map((blank) => t(GAP_KEY[blank])).join(', ');
   const settleHintId = `${prefix}-settle-hint`;
 
   return (
@@ -116,11 +131,17 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
           <p className="vakal__hint">{t('vakalatnama.no_parties')}</p>
         ) : parties.map((party) => {
           const ticked = fields.clients.includes(party.id);
+          const roleKey = ROLE_KEY[party.role];
+          const roleId = `${prefix}-role-${party.id}`;
           return (
-            <label key={party.id} className="vakal__check">
-              <input type="checkbox" checked={ticked} onChange={() => toggleClient(party.id, ticked)} />
-              <span>{party.name}</span>
-            </label>
+            <Fragment key={party.id}>
+              <label className="vakal__check">
+                <input type="checkbox" checked={ticked} aria-describedby={roleKey === undefined ? undefined : roleId}
+                  onChange={() => toggleClient(party.id, ticked)} />
+                <span>{party.name}</span>
+              </label>
+              {roleKey === undefined ? null : <span id={roleId} className="vakal__hint">{`(${t(roleKey)})`}</span>}
+            </Fragment>
           );
         })}
       </fieldset>
@@ -140,6 +161,18 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
       {textField('mobile', 'vakalatnama.mobile')}
       {textField('email', 'vakalatnama.email')}
       {textField('signatory', 'vakalatnama.signatory', 'vakalatnama.signatory_hint')}
+      {askSignFor ? (
+        <div className="vakal__field">
+          <label className="vakal__label" htmlFor={signForId}>{t('vakalatnama.signatory_for')}</label>
+          <select id={signForId} className="vakal__input" value={fields.signatoryFor}
+            onChange={(event) => set('signatoryFor', event.target.value)}>
+            <option value="" />
+            {parties.filter((party) => fields.clients.includes(party.id)).map((party) => (
+              <option key={party.id} value={party.id}>{party.name}</option>
+            ))}
+          </select>
+        </div>
+      ) : null}
 
       <div className="vakal__field">
         <label className="vakal__label" htmlFor={dateId}>{t('vakalatnama.date')}</label>
@@ -179,7 +212,8 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
       </label>
 
       <p role="note" className="vakal__note">{t('vakalatnama.stamps')}</p>
-      {blanks.length === 0 ? null : <p className="vakal__hint">{t('vakalatnama.gaps', { list: blanksText })}</p>}
+      {printedBlanks.length === 0 ? null : <p className="vakal__hint">{t('vakalatnama.gaps', { list: blanksText })}</p>}
+      {blanks.includes('signatory_for') ? <p className="vakal__hint">{t(GAP_KEY.signatory_for)}</p> : null}
 
       <div className="vakal__actions">
         <button type="button" className="vakal__button" disabled={saving} onClick={() => { void downloadPaper(); }}>

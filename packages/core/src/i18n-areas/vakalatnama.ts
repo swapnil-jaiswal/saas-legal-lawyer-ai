@@ -7,7 +7,7 @@ export const vakalatnamaWords: UiCatalogue = {
   // translator: check
   'vakalatnama.intro': {
     en: 'Arzi fills in this short paper from the draft: the cause title, the parties and the advocate. Read it before your client signs.',
-    hi: 'Arzi इस छोटे काग़ज़ को मसौदे से भरता है: वाद शीर्षक, पक्षकार और अधिवक्ता। मुवक्किल के हस्ताक्षर से पहले इसे पढ़ लें।',
+    hi: 'Arzi इस छोटे काग़ज़ को मसौदे से भरता है: मामले का शीर्षक, पक्षकार और अधिवक्ता। मुवक्किल के हस्ताक्षर से पहले इसे पढ़ लें।',
   },
   // translator: check
   'vakalatnama.unconfirmed': {
@@ -31,13 +31,22 @@ export const vakalatnamaWords: UiCatalogue = {
   // translator: check
   'vakalatnama.signatory_hint': { en: 'Name and designation', hi: 'नाम और पदनाम' },
   // translator: check
+  'vakalatnama.signatory_for': { en: 'Who does this person sign for?', hi: 'यह व्यक्ति किसकी ओर से हस्ताक्षर करेगा?' },
+  // translator: check
+  'vakalatnama.signatory_for_gap': {
+    en: 'Choose who this person signs for. Until then the name is not printed.',
+    hi: 'चुनें कि यह व्यक्ति किसकी ओर से हस्ताक्षर करेगा। तब तक नाम नहीं छपेगा।',
+  },
+  // translator: check
+  'vakalatnama.role.other_person': { en: 'person to be added', hi: 'जोड़े जाने वाला व्यक्ति' },
+  // translator: check
   'vakalatnama.place': { en: 'Place', hi: 'स्थान' },
   // translator: check
   'vakalatnama.date': { en: 'Date', hi: 'दिनांक' },
   // translator: check
   'vakalatnama.powers_legend': { en: 'Extra powers (off unless you tick them)', hi: 'अतिरिक्त अधिकार (चिह्नित करने पर ही लागू)' },
   // translator: check
-  'vakalatnama.settle': { en: 'Settle, compromise or withdraw the case', hi: 'वाद में समझौता करना, राजीनामा करना या वाद वापस लेना' },
+  'vakalatnama.settle': { en: 'Settle, compromise or withdraw the case', hi: 'मामले में समझौता करना, राजीनामा करना या मामला वापस लेना' },
   // translator: check
   'vakalatnama.settle_hint': {
     en: "Take the client's clear instructions before you use this power.",
@@ -74,6 +83,12 @@ export const vakalatnamaWords: UiCatalogue = {
   'vakalatnama.no_template': { en: 'Choose a court template for this draft first.', hi: 'इस मसौदे के लिए पहले न्यायालय का साँचा चुनें।' },
   // translator: check
   'vakalatnama.failed': { en: 'The file could not be made. Try again.', hi: 'फ़ाइल नहीं बन सकी। फिर से प्रयास करें।' },
+  // The same sentence the ordinary export gives for a name that was never put back (messages.ts, messagesHi.ts).
+  // translator: check
+  'vakalatnama.hidden_name': {
+    en: 'A masked name was never put back, so its token would print. Write the name out in that place, then export again.',
+    hi: 'एक छिपाया गया नाम वापस नहीं रखा गया, इसलिए उसका संकेत छप जाएगा। उस स्थान पर नाम लिखें, फिर दोबारा निर्यात करें।',
+  },
   // translator: check
   'vakalatnama.close': { en: 'Close', hi: 'बंद करें' },
 }

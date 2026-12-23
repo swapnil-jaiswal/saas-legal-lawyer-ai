@@ -19,6 +19,8 @@ export interface VakalatnamaFields {
   email: string
   /** The person who signs for a company or an office, with the designation. Blank for a person who signs alone. */
   signatory: string
+  /** The one client the signatory signs for, or '' when none is chosen. Only a ticked client is held. */
+  signatoryFor: string
   place: string
   /** A real calendar date (YYYY-MM-DD) or '' for a blank to fill in by hand. */
   date: string
@@ -37,8 +39,11 @@ export type ReadVakalatnamaFieldsFn = (matter: MatterBodyV1) => VakalatnamaField
 export type WriteVakalatnamaFieldFn = <K extends keyof VakalatnamaFields>(matter: MatterBodyV1, key: K,
   value: VakalatnamaFields[K]) => Record<string, string>
 
-/** What is still blank. The paper can be saved all the same: a blank prints as a line to fill in by hand. */
-export type VakalatnamaGap = 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date'
+/**
+ * What is still blank. The paper can be saved all the same: a blank prints as a line to fill in by hand. 'signatory_for'
+ * is no blank line: a signatory with no client chosen prints nothing, so the panel says so in a sentence of its own.
+ */
+export type VakalatnamaGap = 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for'
 export type VakalatnamaGapsFn = (matter: MatterBodyV1, fields: VakalatnamaFields) => VakalatnamaGap[]
 
 export type BuildVakalatnamaFn = (build: Parameters<BuildCaseDocumentFn>[0], fields: VakalatnamaFields,
