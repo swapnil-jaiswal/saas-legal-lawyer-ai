@@ -530,6 +530,12 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       }
       if (joined.ok) {
         dropPending(store, docId, task, signature)
+        // A join that came back empty, or was cut, gives less than the parts did. Every part was read whole, so their
+        // own points are shown instead: the advocate is never told nothing was found, nor left with half the list.
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        if (points.length > 0 && (joined.truncated || readingOutputState(task, joined.output) === 'empty')) {
+          return { ok: true, output: { points }, truncated: joined.truncated }
+        }
         return joined
       }
       // Every part finished and was paid for: keep them, so Try again sends only the join with the same docId.
