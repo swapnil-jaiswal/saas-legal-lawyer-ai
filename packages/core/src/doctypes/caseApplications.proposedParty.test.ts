@@ -62,13 +62,32 @@ describe('the impleadment cause title', () => {
     expect(cause).toContain('1. Invented Board of Clerks')
     expect(cause).toContain('…Respondent(s)')
     expect(cause).toContain('1. Invented Trust')
-    expect(cause).toContain('Person to be added')
+    // decision (point 8a): the proposed party label has the leading ellipsis of the other side labels.
+    expect(cause).toContain('…Person to be added')
   })
 
   it('prints the person to be added under the Hindi proposed party label in a Hindi draft', () => {
     const cause = causeTexts(build(matter('hi')))
     expect(cause).toContain('1. Invented Trust')
-    expect(cause).toContain('जोड़े जाने वाला व्यक्ति')
+    // decision (point 8a): one person is the singular Hindi label.
+    expect(cause).toContain('…जोड़ा जाने वाला व्यक्ति')
     expect(cause.join('\n')).not.toContain('Person to be added')
+  })
+
+  it.each([
+    ['en', ['…Person to be added', '…Persons to be added']],
+    ['hi', ['…जोड़ा जाने वाला व्यक्ति', '…जोड़े जाने वाले व्यक्ति']],
+  ] as const)('labels one and two added persons in %s with a leading ellipsis and the plural form', (lang, labels) => {
+    const one = build(matter(lang))
+    expect(causeTexts(one)).toContain(labels[0])
+    const two = build({ ...matter(lang), parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Invented Vaidehi', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 1, name: 'Invented Board of Clerks', aliases: [], description: '' },
+      { id: 'n1', role: 'other_person', order: 2, name: 'Invented Trust', aliases: [], description: '' },
+      { id: 'n2', role: 'other_person', order: 3, name: 'Invented Society', aliases: [], description: '' },
+    ] })
+    const cause = causeTexts(two)
+    expect(cause).toContain(labels[1])
+    expect(cause).not.toContain(labels[0])
   })
 })

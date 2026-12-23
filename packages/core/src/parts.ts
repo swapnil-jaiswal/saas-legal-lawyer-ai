@@ -191,7 +191,12 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const sidesHindi = hindiDraft && languageRoles.length > 0
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
   const sideLabel = (role: SideRole): string => {
-    if (role === 'otherPerson') return translate(hindiDraft ? 'hi' : 'en', 'doctype.side.other_person');
+    if (role === 'otherPerson') {
+      const more = register.otherPerson.filter((p) => p.name.trim() !== '').length > 1
+      const word = translate(hindiDraft ? 'hi' : 'en',
+        more ? 'doctype.side.other_person_plural' : 'doctype.side.other_person')
+      return `\u2026${word}`
+    }
     if (sidesHindi) {
       const held = hindiSides.get(role);
       if (held !== undefined) return held as string;

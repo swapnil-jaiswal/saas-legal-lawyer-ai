@@ -49,14 +49,16 @@ describe('one role word throughout the vakalatnama', () => {
     expect(openingOf(doc)).not.toContain('the plaintiff')
   })
 
-  it('names a Hindi suit वादी and प्रतिवादी in cause title and sentence, never याचिकाकर्ता', () => {
+  it('names a Hindi replication with the draft’s own Plaintiff and Defendant labels, never याचिकाकर्ता', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'replication', draftLanguage: 'hi', parties: [P1, R1] }
     const doc = build(m, { clients: ['p1'] }, 'replication')
-    expect(causeOf(doc)).toContain('वादी')
+    // decision (point 7): the draft's own cause title prints Plaintiff and Defendant in a Hindi replication.
+    expect(causeOf(doc)).toContain('Plaintiff')
+    expect(causeOf(doc)).toContain('Defendant')
     expect(causeOf(doc)).not.toContain('याचिकाकर्ता')
-    expect(openingOf(doc)).toContain('वादी')
+    expect(openingOf(doc)).toContain('Plaintiff')
     expect(openingOf(doc)).not.toContain('याचिकाकर्ता')
-    expect(causeOf(doc)).not.toMatch(/Petitioner|Respondent|Plaintiff|Defendant|Applicant|Opposite party/)
+    expect(causeOf(doc)).not.toMatch(/Petitioner|Respondent|Applicant|Opposite party/)
   })
 
   it('names a Hindi bail application आवेदक and प्रत्यर्थी in cause title and sentence, never याचिकाकर्ता', () => {
