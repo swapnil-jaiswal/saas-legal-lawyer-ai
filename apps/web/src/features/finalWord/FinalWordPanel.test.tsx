@@ -254,6 +254,25 @@ describe('FinalWordPanel', () => {
     choose(docx());
     await waitFor(() => expect(readDraft).toHaveBeenCalledTimes(2));
   });
+  it('reads the draft once when five redraws change nothing, and clears on a real draft change', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const readDraft = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const onClose = vi.fn();
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraft} draftKey="d1" onClose={onClose} />);
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    const before = readDraft.mock.calls.length;
+    for (let i = 0; i < 5; i += 1) {
+      rerender(<FinalWordPanel readFile={readFile} readDraft={vi.fn(async (): Promise<DraftRead> => readDraft())} draftKey="d1" onClose={onClose} />);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+    expect(readDraft.mock.calls.length - before).toBeLessThanOrEqual(1);
+    expect(screen.getByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    const changed = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    rerender(<FinalWordPanel readFile={readFile} readDraft={changed} draftKey="d2" onClose={onClose} />);
+    await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
+    expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
+  });
   it('closes by its button', () => {
     const { onClose } = show();
     fireEvent.click(screen.getByRole('button', { name: 'Close the check' }));

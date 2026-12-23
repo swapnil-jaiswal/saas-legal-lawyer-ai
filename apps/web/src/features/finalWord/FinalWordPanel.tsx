@@ -20,6 +20,8 @@ export interface FinalWordPanelProps {
   readDraft(): Promise<DraftRead>;
   /** The document of the draft the file is set beside, when the draft has more than one. */
   comparedWith?: string;
+  /** A stable key for the draft text: the draft is read again only when it changes, not on every redraw. */
+  draftKey?: string;
   onClose(): void;
 }
 
@@ -85,7 +87,7 @@ const ResultView: FC<ResultProps> = ({ report, t }) => {
   );
 };
 
-export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, onClose }) => {
+export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, draftKey, onClose }) => {
   const t = useT();
   const id = useId();
   const [reading, setReading] = useState(false);
@@ -103,6 +105,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   readDraftNow.current = readDraft;
   /** The draft text the shown report or failure was made from. */
   const checkedDraft = useRef<string | null>(null);
+  /** Without a key the reader itself is watched, so every new reader counts as a possible change. */
+  const watchedDraft = draftKey === undefined ? readDraft : draftKey;
 
   useEffect(() => {
     alive.current = true;
@@ -122,7 +126,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     shown.current = false;
   }, [comparedWith]);
 
-  // The draft itself changed only when its words changed, not when the screen redrew and made a new reader.
+  // The draft itself changed only when its key (or, without one, its reader) changed, not when the screen redrew.
   useEffect(() => {
     if (checkedDraft.current === null) return;
     let live = true;
@@ -147,7 +151,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     return () => {
       live = false;
     };
-  }, [readDraft, comparedWith]);
+  }, [watchedDraft, comparedWith]);
 
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
