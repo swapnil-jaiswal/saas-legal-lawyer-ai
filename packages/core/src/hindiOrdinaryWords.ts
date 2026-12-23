@@ -377,6 +377,7 @@ const ORDINARY_ADDITIONS = `
   परखती परखते परखने तौलता तौलती तौलते तौलने तौलें गिनता गिनती गिनते गिनने चुनता चुनती चुनते चुनने चुनाव चुनावों
   हटाता हटाती हटाते हटाने हटना हटता हटती हटते हटने लौटाना लौटाता लौटाती लौटाते लौटाने लौटता लौटती लौटते लौटने
   सुनाना सुनाता सुनाती सुनाते सुनाने बनाना बनाता बनाती बनाते बनाने कराना कराता कराती कराते कराने
+  राम राज ज़मीन जमीन संबंध सम्बन्ध
 `;
 
 // Words of the older lists that are also a person's name, surname, caste or community title or an honorific: they are
@@ -441,6 +442,7 @@ const ALSO_A_NAME: ReadonlySet<string> = new Set(`
 माता दान सेवा सेवक निवास उत्सव पर्व भविष्य स्मरण संसार हवा मोटे मोटा बड़े बड़ा बड़ी छोटी छोटा सूखा मीठा मीठे पहाड़ जंगल सिपाही
 दरोगा अरब शुक्र शनि जान साथी दादा मामा चाचा उचित नवम नवमी पंचमी एकादशी पूर्णमासी चरण भूमिका संकेत अंश वाणी ध्वनि सार स्वर
 विराम किसान सिद्ध समाधान सदा नायब अपेक्षा संहिता स्वीकृति स्वेच्छा गंभीर दुनिया महँगा माँगे योग्य वसीयत संपत्ति
+राम राज
 `.trim().split(/\s+/u).map(foldKey));
 
 /** True when an ordinary word is a person's name too, so it may stand in a name beside another name word. */
@@ -452,9 +454,49 @@ export const isOrdinaryWordAndName = (word: string): boolean =>
 const MOSTLY_A_NAME: ReadonlySet<string> = new Set(`
 गुप्त मान आकाश दर्शन नील पद्म पन्ना गिरी सोम भक्ति निष्ठा आस्था अक्षत मंजूर मंज़ूर लेखा मक्खन इंदराज इंदिराज दोषी
 घाटे संकेत वाणी ध्वनि पंचम उत्सव समाधान नायब मुंशी अरब
-गुरु मंगल
+गुरु मंगल राम राज
 `.trim().split(/\s+/u).map(foldKey));
+
+// Words that joined the ordinary list for hiding names only. After a short form such as "के." they still read as the
+// next part of a name, as in release 1.19.0: a cut before "राज कुमार" would drop the "not" of the sentence.
+const NEVER_STARTS_A_SENTENCE: ReadonlySet<string> = new Set(['राम', 'राज'].map(foldKey));
+
+/** True when the word is an ordinary Hindi word that may start a sentence after a short form with a stop. */
+export const isOrdinarySentenceStart = (word: string): boolean =>
+  isOrdinaryHindiWord(word) && !NEVER_STARTS_A_SENTENCE.has(foldKey(word));
 
 /** True when a word that is ordinary as well as a name is mostly met as a name. */
 export const isMostlyName = (word: string): boolean =>
   typeof word === 'string' && word !== '' && MOSTLY_A_NAME.has(foldKey(word));
+
+// Words that are ordinary words and also a person's own name word, so a hidden person's name keeps them (दिया,
+// कुमारी, देवी); they hide where the person stands and stay readable in the fixed expressions below.
+const SOFT_NAME_EXTRA: ReadonlySet<string> = new Set(['दिया', 'दी', 'कुमारी', 'देवी'].map(foldKey));
+
+// Ordinary Hindi words that are common Indian names too (lotus, ocean, light, servant, ray ...), which the older name
+// lists hold as names only. A single Devanagari word of this kind is hidden only where the sentence gives it as a
+// person, never as an ordinary word of court papers.
+const ORDINARY_NAME_WORDS: ReadonlySet<string> = new Set(`
+कमल कमला सागर पाल दास किरण पवन चंदन पूजा
+`.trim().split(/\s+/u).map(foldKey));
+
+/** True when an ordinary Hindi word is also a name word, so a single Devanagari word needs a name context. */
+export const isOrdinaryWordAlsoName = (word: string): boolean => {
+  if (typeof word !== 'string' || word === '') return false;
+  const key = foldKey(word);
+  return SOFT_NAME_EXTRA.has(key) || ORDINARY_NAME_WORDS.has(key) || ALSO_A_NAME.has(key) || isOrdinaryHindiWord(word);
+};
+
+/** True when an ordinary Hindi word may be a person's own name word (राम, राज, दिया, कुमारी). */
+export const isOrdinaryNameWord = (word: string): boolean => {
+  if (typeof word !== 'string' || word === '') return false;
+  const key = foldKey(word);
+  return SOFT_NAME_EXTRA.has(key) || (isOrdinaryHindiWord(word) && ALSO_A_NAME.has(key));
+};
+
+// Fixed expressions that keep a word which is also a name readable: राम नवमी is a festival, राज का मामला a matter
+// of the State, not the person राम प्रसाद or राज कुमार. Kept short and in both scripts.
+export const HINDI_FIXED_EXPRESSIONS: readonly string[] = [
+  'राम नवमी', 'राम लीला', 'राम राम', 'राम का नाम', 'राज का मामला', 'राज दरबार',
+  'Ram Navami', 'Ram Leela', 'Ram Ram', 'Raj ka mamla', 'Raj ka maamla',
+];

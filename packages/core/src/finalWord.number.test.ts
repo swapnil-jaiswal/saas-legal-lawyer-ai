@@ -33,6 +33,13 @@ describe('a number is named when the file gains or loses it', () => {
   })
 })
 
+describe('a Hindi amount is named as the file writes it', () => {
+  it('keeps the Devanagari digits of a changed amount', () => {
+    const findings = checkFinalWord('1. शुल्क रु. ५,००,०००/- दिया गया।', '1. शुल्क रु. ६,००,०००/- दिया गया।').findings
+    expect(findings.map((one) => one.words)).toEqual(['रु. ५,००,०००/-', 'रु. ६,००,०००/-'])
+  })
+})
+
 describe('a paragraph that only moved, or was renumbered, gives no finding', () => {
   it.each([
     ['English moved', DRAFT, text('2. The petitioner paid Rs. 5,00,000/- as the fee.', '1. The shop was sealed on 12.03.2030.',

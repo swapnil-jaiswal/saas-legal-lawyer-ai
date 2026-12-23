@@ -128,6 +128,15 @@ describe('CitationCheckPanel', () => {
     expect(item().getByText(/\[\[PARTY_1\]\] was not heard/)).toBeInTheDocument();
   });
 
+  it('works out the support preview only when it is opened or a check is pressed', async () => {
+    const support = vi.fn(() => ({ ok: true as const, text: '{"task":"support_check","proposition":"[[PARTY_1]] was not heard"}' }));
+    setup({ onCheckSupport: vi.fn(), onCheckAll: vi.fn(), supportPreview: support });
+    expect(support).not.toHaveBeenCalled();
+    await userEvent.click(item().getByText('See what is sent'));
+    expect(support).toHaveBeenCalled();
+    expect(item().getByText(/\[\[PARTY_1\]\] was not heard/)).toBeInTheDocument();
+  });
+
   it('says why support was not checked when the judgment may not be sent to the model', () => {
     setup({ checks: [{ ...check, support: 'not_checked', supportOutcome: 'not_run',
       supportReason: 'The terms do not allow sending this passage to the model, so support was not checked.' }] });

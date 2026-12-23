@@ -161,8 +161,10 @@ const lineText = (line: Line, t: T): string => ('key' in line ? t(line.key) : sh
 
 /** A refused query: the remove-names instruction for an unmasked name, else the relay's refusal in the advocate's
  *  words. The relay's own message is English and speaks to the owner, so it is never shown. */
-const searchErrorLine = (answer: SearchError): Line | RelayFault =>
-  answer.code === 'unmasked_name' ? { key: 'authorities.search.remove_names' } : relayFault('ik', answer.code);
+const searchErrorLine = (answer: SearchError, blocked: readonly string[]): Line | RelayFault =>
+  answer.code === 'unmasked_name'
+    ? (blocked.includes(answer.message) ? { text: answer.message } : { key: 'authorities.search.remove_names' })
+    : relayFault('ik', answer.code);
 
 /** A refused link lookup: the relay's code when it sent one, else the panel's own line for that press. */
 const linkErrorLine = (answer: { message: string; code?: string }): Line | RelayFault =>
@@ -231,24 +233,30 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const wasManualOpen = useRef(false);
   const [manualError, setManualError] = useState<string | null>(null);
 
+  // Each search takes a ticket; only the latest one's answer is shown, so an older answer that arrives later never
+  // overwrites a newer query's results.
+  const searchSeq = useRef(0);
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
+    const seq = searchSeq.current + 1;
+    searchSeq.current = seq;
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
     try {
       const answer = confirmed === undefined ? await onSearch(text, wantedPage)
         : await onSearch(text, wantedPage, confirmed);
+      if (seq !== searchSeq.current) return;
       if (answer.ok) {
         setResults(answer.data);
         setPage(wantedPage);
         if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
       } else {
-        setSearchError(searchErrorLine(answer));
+        setSearchError(searchErrorLine(answer, [t('case_register.missing'), t('case_register.send_unread')]));
       }
     } catch {
-      setSearchError({ key: 'authorities.search.failed' });
+      if (seq === searchSeq.current) setSearchError({ key: 'authorities.search.failed' });
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   };
 

@@ -17,9 +17,13 @@ export const EXTRACT_NOTICES = {
   cutOff: 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?',
 } as const
 const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
-// A stand-in for a hidden name means nothing to the client.
-const STAND_IN = /\[\[?[A-Z][A-Z_]*\d*\]?\]/u
-const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || STAND_IN.test(text)
+// A stand-in for a hidden name means nothing to the client. Only the app's own token word, [[PARTY_<n>]], and the
+// damaged forms of it (missing or extra brackets, a lost number or letter), not short bracketed capitals such as [FIR]
+// or [IO], and not PARTY_ inside a longer word such as THIRDPARTY_2.
+const STAND_IN = /\[{0,2}(?<![A-Za-z])PARTY[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9]*\]{0,2}/u
+/** True when the words still hold a stand-in for a hidden name, which the client cannot read. */
+export const holdsStandIn = (text: string): boolean => STAND_IN.test(text)
+const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
 
 const questionKey = (text: string): string =>
   text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.]$/u, '').trim()
@@ -51,10 +55,12 @@ export const clientQuestions = (questions: readonly Question[]): ClientQuestion[
   return [...found.values()]
 }
 
-/** The opening line, then the chosen questions numbered from 1, one a line. '' when none is chosen. */
+/** The opening line, then the chosen questions numbered from 1, one a line. '' when none is chosen.
+ * A question that still holds a stand-in for a name is left out: the client could not answer it. */
 export const clientQuestionText = (questions: readonly ClientQuestion[], chosen: readonly string[], opening: string): string => {
   const picked = new Set(chosen)
-  const lines = questions.filter((one) => picked.has(one.id)).map((one, index) => `${index + 1}. ${one.text}`)
+  const lines = questions.filter((one) => picked.has(one.id) && !holdsStandIn(one.text))
+    .map((one, index) => `${index + 1}. ${one.text}`)
   if (lines.length === 0) return ''
   const first = typeof opening === 'string' ? opening.trim() : ''
   return first === '' ? lines.join('\n') : `${first}\n\n${lines.join('\n')}`

@@ -120,6 +120,16 @@ const BLOCK_MIN = 4
 /** Strokes this much darker than the patch they stand in, over this share of it, make the patch a shadow. */
 const DARKER_SHARE = 0.8
 const SHADOW_TEXT_SHARE = 0.02
+/** Falling light is followed in cells of this many pixels of the ground, so the grain of a camera evens out. */
+const CELL = 3
+/** From one cell to the next but one, falling light loses less than this share. The edge of a solid mark loses more. */
+const EDGE_SHARE = 0.22
+/** The light side of such an edge is still lit paper: it keeps at least this share of the cell beside it. */
+const LIT_SHARE = 0.85
+/** In falling light the grain of a camera is strong beside the dark paper: writing stands out by this many times the grain. */
+const GRAIN_TIMES = 4.5
+/** A photo inside the page has rougher changes than a camera's grain, which stays under this many levels. */
+const GRAIN_MOST = 8
 /** No paper anywhere on the page: an all-dark page stays dark. */
 const PAPERLESS_BELOW = 100
 
@@ -227,12 +237,125 @@ const readGround = (plane: GreyPlane): Ground => {
   return { scale, width, height, small, under, stroke, block, cols, rows, means, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
 }
 
+interface Shade {
+  cols: number
+  cells: Uint8Array
+  /** Grain in falling light stays under this many levels, so anything darker by more is writing. */
+  levels: number
+}
+
+/** The spread of the grain from the counted differences of pixels two apart. The middle one, so writing doesn't raise it. */
+const middleGrain = (counts: Uint32Array, all: number): number => {
+  let middle = 0
+  for (let seen = counts[0]!; seen < all / 2; seen += counts[middle]!) middle += 1
+  // Half the differences of two normal values are under 0.95 of their spread.
+  return middle / 0.95
+}
+
+/** The usual size of the grain in falling light. */
+const grainOf = (plane: GreyPlane, ground: Ground, cols: number, cells: Uint8Array): number => {
+  const counts = new Uint32Array(256)
+  let all = 0
+  for (let y = 0; y < plane.height; y += 3) {
+    const cellRow = (((y / ground.scale) | 0) / CELL | 0) * cols
+    for (let x = 0; x + 2 < plane.width; x += 3) {
+      if (cells[cellRow + (((x / ground.scale) | 0) / CELL | 0)] !== 1) continue
+      const at = y * plane.width + x
+      counts[Math.abs(plane.data[at]! - plane.data[at + 2]!)]! += 1
+      all += 1
+    }
+  }
+  return middleGrain(counts, all)
+}
+
+/**
+ * The cells of dark paper in light that falls off towards an edge of the page, or null when there are none. The walk
+ * starts on paper and never crosses the sharp edge of a mark. It counts only where it reaches an edge of the page, so a
+ * seal that is unevenly inked or out of focus stays a mark.
+ */
+const fallingLight = (plane: GreyPlane, ground: Ground): Shade | null => {
+  const { width, height, under, block, paper } = ground
+  const cols = Math.ceil(width / CELL)
+  const rows = Math.ceil(height / CELL)
+  const tone = new Float32Array(cols * rows)
+  // 1 is paper, 2 is darker than paper, 3 is dark enough to be taken for a solid mark.
+  const kind = new Uint8Array(cols * rows)
+  let anyDark = false
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      let sum = 0
+      let n = 0
+      for (let yy = y * CELL; yy < Math.min(height, (y + 1) * CELL); yy += 1) {
+        for (let xx = x * CELL; xx < Math.min(width, (x + 1) * CELL); xx += 1) { sum += under[yy * width + xx]!; n += 1 }
+      }
+      const at = y * cols + x
+      const mean = sum / n
+      const sheet = paper[((y * CELL / block) | 0) * ground.cols + ((x * CELL / block) | 0)]!
+      tone[at] = mean
+      kind[at] = mean >= sheet * PALE_SHARE ? 1 : mean >= sheet * SOLID_SHARE ? 2 : 3
+      if (kind[at] === 3) anyDark = true
+    }
+  }
+  if (!anyDark) return null
+  const besides = (at: number, look: (to: number) => void): void => {
+    const x = at % cols
+    if (x > 0) look(at - 1)
+    if (x < cols - 1) look(at + 1)
+    if (at >= cols) look(at - cols)
+    if (at + cols < tone.length) look(at + cols)
+  }
+  const edge = new Uint8Array(cols * rows)
+  const sharp = (a: number, b: number): boolean => Math.abs(tone[a]! - tone[b]!) > Math.max(tone[a]!, tone[b]!) * EDGE_SHARE
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      const at = y * cols + x
+      if (sharp(x > 0 ? at - 1 : at, x < cols - 1 ? at + 1 : at) || sharp(y > 0 ? at - cols : at, y < rows - 1 ? at + cols : at)) edge[at] = 1
+    }
+  }
+  const reached = new Uint8Array(cols * rows)
+  const walk: number[] = []
+  for (let at = 0; at < kind.length; at += 1) if (kind[at] === 1 && edge[at] === 0) { reached[at] = 1; walk.push(at) }
+  for (let next = 0; next < walk.length; next += 1) {
+    besides(walk[next]!, (to) => { if (reached[to] === 0 && edge[to] === 0) { reached[to] = 1; walk.push(to) } })
+  }
+  // Only darker paper that runs on to an edge of the page counts.
+  const cells = new Uint8Array(cols * rows)
+  let any = false
+  for (const start of walk) {
+    if (kind[start] === 1 || cells[start] !== 0) continue
+    const members = [start]
+    cells[start] = 2
+    for (let next = 0; next < members.length; next += 1) {
+      besides(members[next]!, (to) => { if (reached[to] === 1 && kind[to] !== 1 && cells[to] === 0) { cells[to] = 2; members.push(to) } })
+    }
+    const falls = members.some((at) => kind[at] === 3)
+      && members.some((at) => at < cols || at >= cols * (rows - 1) || at % cols === 0 || at % cols === cols - 1)
+    if (!falls) continue
+    any = true
+    for (const at of members) cells[at] = 1
+  }
+  if (!any) return null
+  for (let at = 0; at < cells.length; at += 1) if (cells[at] === 2) cells[at] = 0
+  // The lit side of a mark's edge, and a cell that grain alone made an edge, belong to the paper around them.
+  for (let round = 0; round < 2; round += 1) {
+    const lit: number[] = []
+    for (let at = 0; at < cells.length; at += 1) {
+      if (cells[at] !== 0 || kind[at] !== 3) continue
+      let paperBeside = false
+      besides(at, (to) => { if (cells[to] === 1 && tone[at]! >= tone[to]! * LIT_SHARE) paperBeside = true })
+      if (paperBeside) lit.push(at)
+    }
+    for (const at of lit) cells[at] = 1
+  }
+  return { cols, cells, levels: Math.max(WRITING_LEVELS, GRAIN_TIMES * grainOf(plane, ground, cols, cells)) }
+}
+
 /**
  * The blocks whose dark patch is a shadow over writing: only the writing in them is kept. A solid seal over words and a
  * photo look the same in grey. A shadow falls in from an edge of the page, so a patch that touches none is counted in
- * `inside`, in pixels, for the report.
+ * `inside`, in pixels, for the report. Paper in falling light is no patch at all.
  */
-const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; inside: number } => {
+const shadowBlocks = (plane: GreyPlane, ground: Ground, shade: Shade | null): { shadow: Uint8Array; inside: number } => {
   const { cols, rows, paper, scale, under, width } = ground
   const size = ground.block * scale
   const shadow = new Uint8Array(cols * rows)
@@ -255,8 +378,10 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
     const bx = at % cols
     const by = (at / cols) | 0
     // A quick look at the ground first: under writing alone it is paper, so most blocks end here.
-    const middle = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, bx * ground.block + (ground.block >> 1))]!
-    if (middle < cut) { patch[at] = 1; any = true }
+    const my = Math.min(ground.height - 1, by * ground.block + (ground.block >> 1))
+    const mx = Math.min(width - 1, bx * ground.block + (ground.block >> 1))
+    const lit = shade !== null && shade.cells[((my / CELL) | 0) * shade.cols + ((mx / CELL) | 0)] === 1
+    if (under[my * width + mx]! < cut && !lit) { patch[at] = 1; any = true }
   }
   if (!any) return { shadow, inside }
   for (let start = 0; start < patch.length; start += 1) {
@@ -274,10 +399,22 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
     }
     let all = 0
     let strokes = 0
+    // A fifth of a very dark tone is only a few levels, so the grain inside a dark seal would pass for writing. A clean
+    // scan has no grain, and nothing changes for it.
+    const counts = new Uint32Array(256)
+    let pairs = 0
+    for (const at of members) {
+      eachPixel(at, (v, i) => {
+        if (i % plane.width + 2 >= plane.width) return
+        counts[Math.abs(v - plane.data[i + 2]!)]! += 1
+        pairs += 1
+      })
+    }
+    const grain = GRAIN_TIMES * Math.min(GRAIN_MOST, middleGrain(counts, pairs))
     for (const at of members) {
       const by = (at / cols) | 0
       const tone = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, (at % cols) * ground.block + (ground.block >> 1))]!
-      eachPixel(at, (v, _i, writing) => { all += 1; if (writing && v < tone * DARKER_SHARE) strokes += 1 })
+      eachPixel(at, (v, _i, writing) => { all += 1; if (writing && v < tone * DARKER_SHARE && tone - v >= grain) strokes += 1 })
     }
     if (strokes / all < SHADOW_TEXT_SHARE) continue
     const atEdge = members.some((at) => at < cols || at >= cols * (rows - 1) || at % cols === 0 || at % cols === cols - 1)
@@ -337,7 +474,8 @@ export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
   const out = new Uint8Array(width * height)
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return { width, height, data: out }
-  const { shadow } = shadowBlocks(plane, ground)
+  const shade = fallingLight(plane, ground)
+  const { shadow } = shadowBlocks(plane, ground, shade)
   const { scale, block, cols, rows, paper, under } = ground
   const size = block * scale
   // The paper is smoothed between the middles of the blocks. In a shadow over writing nothing is a solid mark.
@@ -353,13 +491,15 @@ export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
     }
     const underRow = ((y / scale) | 0) * ground.width
     const row = y * width
+    const shadeRow = shade === null ? 0 : (((y / scale) | 0) / CELL | 0) * shade.cols
     for (let bx = 0; bx < cols; bx += 1) {
       const solid = shadow[here + bx] === 1 ? -1 : cutOf[bx]!
       const end = Math.min(width, (bx + 1) * size)
       for (let x = bx * size; x < end; x += 1) {
         const v = data[row + x]!
         const g = under[underRow + (scale === 2 ? x >> 1 : x)]!
-        out[row + x] = v < solid || (v < g * WRITING_SHARE && g - v >= WRITING_LEVELS) ? 0 : 255
+        const lit = shade !== null && shade.cells[shadeRow + (((x / scale) | 0) / CELL | 0)] === 1
+        out[row + x] = (v < solid && !lit) || (v < g * WRITING_SHARE && g - v >= (lit ? shade.levels : WRITING_LEVELS)) ? 0 : 255
       }
     }
   }
@@ -382,6 +522,7 @@ const LOST_MIN_RUN = 32
 export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return 0
+  const shade = fallingLight(plane, ground)
   const { width, height, small, under, scale, block, cols, paper, stroke } = ground
   const flipped = small.map((v) => 255 - v)
   const over = closing(flipped, width, height, stroke)
@@ -407,7 +548,10 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x
       const v = small[i]!
-      if (v < under[i]! * FAINT_SHARE && under[i]! - v >= FAINT_LEVELS && !kept(x, y)) { faint[i] = 1; faintAll += 1 }
+      const lit = shade !== null && shade.cells[((y / CELL) | 0) * shade.cols + ((x / CELL) | 0)] === 1
+      // The half-size picture holds about half the grain.
+      const faintest = lit ? Math.max(FAINT_LEVELS, shade.levels / scale) : FAINT_LEVELS
+      if (v < under[i]! * FAINT_SHARE && under[i]! - v >= faintest && !kept(x, y)) { faint[i] = 1; faintAll += 1 }
       const tone = 255 - over[i]!
       const sheet = paper[((y / block) | 0) * cols + ((x / block) | 0)]!
       if (tone > sheet * SOLID_SHARE && tone < sheet * PALE_SHARE && v * WRITING_SHARE > tone
@@ -445,5 +589,5 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
     }
     return total
   }
-  return joined(faint, false) + joined(letters, true) + paleStamps(ground) + shadowBlocks(plane, ground).inside
+  return joined(faint, false) + joined(letters, true) + paleStamps(ground) + shadowBlocks(plane, ground, shade).inside
 }

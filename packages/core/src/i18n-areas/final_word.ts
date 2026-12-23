@@ -21,6 +21,8 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.too_large': { en: 'This file is over the 20 MB limit. Choose a smaller Word file.', hi: 'यह फ़ाइल 20 MB की सीमा से बड़ी है। छोटी Word फ़ाइल चुनें।' },
   // translator: check
+  'final_word.locked': { en: 'This file is locked with a password. Save a copy without the password and choose that.', hi: 'यह फ़ाइल पासवर्ड से बंद है। बिना पासवर्ड की प्रति सहेजें और उसे चुनें।' },
+  // translator: check
   'final_word.no_template': { en: 'This draft has no valid court template, so its own file cannot be prepared to compare with.', hi: 'इस मसौदे का कोई मान्य न्यायालय टेम्पलेट नहीं है, इसलिए तुलना के लिए इसकी अपनी फ़ाइल तैयार नहीं हो सकती।' },
   // translator: check
   'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
@@ -56,6 +58,8 @@ export const finalWordWords: UiCatalogue = {
   'final_word.blank': { en: 'Blank left to fill: {words}', hi: 'भरने के लिए छूटी जगह: {words}' },
   // translator: check
   'final_word.reference': { en: 'No paragraph with this number: {words}', hi: 'इस संख्या का कोई पैरा नहीं है: {words}' },
+  // translator: check
+  'final_word.reference_question': { en: 'Is this paragraph in this paper? {words}', hi: 'क्या यह पैरा इसी दस्तावेज़ का है? {words}' },
   // translator: check
   'final_word.in_draft': { en: 'In the draft', hi: 'मसौदे में' },
   // translator: check

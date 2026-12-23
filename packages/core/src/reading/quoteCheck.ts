@@ -83,6 +83,38 @@ const normalisedPageText = (page: object, text: string): string => {
   return normalised
 }
 
+// A page break is a word break unless a hyphen at the line end joins the word. The bodies are joined with one space
+// then, so two words on either side stay two words and a quotation that runs them together is refused. When the last
+// word has a capital and the next page starts in lower case, the page end may also have cut a name ("As" / "ha"), so
+// the text joined with nothing is a second reading. A hyphen may be the word's own ("non-" / "bailable"), so the text
+// that keeps it is a second reading too.
+const HYPHEN_AT_END = /[\p{Ll}\p{Lo}\p{M}][-\u2010][ \t]*(?![\s\S])/u
+const LETTER_AFTER_BREAK = /^[ \t]*[\p{Ll}\p{Lo}\p{M}]/u
+const LAST_WORD = /[\p{L}\p{M}]+(?=[^\p{L}\p{M}]*$)/u
+const CAPITAL_START = /^[\p{Lu}\p{Lt}]/u
+const LOWER_LETTER_START = /^[ \t]*[\p{Ll}]/u
+
+// The body of this page and the body of the next as one text, and the index where the next page's body begins in it,
+// measured on that same joined text, for each way the seam can be read. Everything is normalised body by body, so the
+// seam index is exact.
+const seamReadings = (left: string, right: string): { joined: string; edge: number }[] => {
+  const here = normaliseForMatch(left)
+  const next = normaliseForMatch(right)
+  if (HYPHEN_AT_END.test(left) && LETTER_AFTER_BREAK.test(right) && here.endsWith('-')) {
+    return [
+      { joined: `${here.slice(0, -1)}${next}`, edge: here.length - 1 },
+      { joined: `${here}${next}`, edge: here.length },
+    ]
+  }
+  const tail = LAST_WORD.exec(left)
+  const lastWord = tail === null ? '' : tail[0]
+  const apart = { joined: `${here} ${next}`, edge: here.length + 1 }
+  if (CAPITAL_START.test(lastWord) && LOWER_LETTER_START.test(right)) {
+    return [apart, { joined: `${here}${next}`, edge: here.length }]
+  }
+  return [apart]
+}
+
 /**
  * A passage that runs over the end of the page it names: the body of that page and the body of the page after it, as
  * one text, with the page numbers and running titles between them left out. True only when the match itself crosses
@@ -93,16 +125,14 @@ const runsOverTheEnd = (pages: readonly unknown[], n: number, wanted: string): b
   const next = pageAtRef(pages, 'page', n + 1)
   const here = pageAtRef(pages, 'page', n)
   if (next === null || here === null) return false
-  const before = normaliseForMatch(seamText(here.text, ''))
-  const after = normaliseForMatch(seamText('', next.text))
-  const joined = `${before} ${after}`
-  const edge = before.length
-  let at = joined.indexOf(wanted)
-  while (at !== -1) {
-    if (at < edge && at + wanted.length > edge) return true
-    at = joined.indexOf(wanted, at + 1)
-  }
-  return false
+  return seamReadings(seamText(here.text, '').slice(0, -1), seamText('', next.text).slice(1)).some(({ joined, edge }) => {
+    let at = joined.indexOf(wanted)
+    while (at !== -1) {
+      if (at < edge && at + wanted.length > edge) return true
+      at = joined.indexOf(wanted, at + 1)
+    }
+    return false
+  })
 }
 
 // The one length rule of a quote, measured on its normalised text: padding it with spaces or quotes does not make a

@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { FC } from 'react';
 import type { Question } from '@arzi/core/matter';
-import { clientQuestionText, clientQuestions } from '@arzi/core/clientQuestions';
+import { clientQuestionText, clientQuestions, holdsStandIn } from '@arzi/core/clientQuestions';
 import type { ClientQuestion } from '@arzi/core/clientQuestions';
 import { useT } from '../../i18n/language';
 import './clientQuestions.css';
@@ -58,19 +58,23 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
             <legend>{t('client_questions.choose')}</legend>
             {list.map((one, index) => {
               const noteId = `${baseId}-note-${index}`;
+              // A question that still holds a stand-in for a name cannot go into the message; the note says so.
+              const named = holdsStandIn(one.text);
+              const note = named ? t('client_questions.stand_in') : one.suggested ? null : t('client_questions.for_you');
               return (
                 <div className="client-questions__choice" key={one.id}>
                   <label className="client-questions__label">
                     <input
                       type="checkbox"
                       checked={isTicked(one)}
+                      disabled={named}
                       onChange={(event) => setTicks((prev) => ({ ...prev, [one.id]: event.target.checked }))}
-                      aria-describedby={one.suggested ? undefined : noteId}
+                      aria-describedby={note === null ? undefined : noteId}
                     />
                     <span>{one.text}</span>
                   </label>
-                  {one.suggested ? null : (
-                    <span id={noteId} className="muted client-questions__note">{t('client_questions.for_you')}</span>
+                  {note === null ? null : (
+                    <span id={noteId} className="muted client-questions__note">{note}</span>
                   )}
                 </div>
               );
@@ -97,6 +101,10 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
               </div>
             </>
           )}
+
+          {list.length > 0 && message === '' && list.some((one) => !holdsStandIn(one.text)) ? (
+            <p className="muted">{t('client_questions.tick_one')}</p>
+          ) : null}
 
           <button
             type="button"

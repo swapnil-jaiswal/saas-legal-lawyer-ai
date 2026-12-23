@@ -97,6 +97,49 @@ describe('FinalWordPanel', () => {
     expect(alert).toHaveTextContent('This file is over the 20 MB limit.');
     expect(alert).not.toHaveTextContent('Save it again');
   });
+  it('says a protected file is locked with a password', async () => {
+    show({ refusal: { refusal: 'password' } });
+    choose(docx());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This file is locked with a password.');
+    expect(alert).not.toHaveTextContent('Save it again');
+  });
+  it('compares an empty Word file and warns that it does not look like this draft', async () => {
+    show({ file: '' });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This file does not look like this draft.');
+  });
+  it('clears the report when the draft document it was compared with changes', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const readDraft = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const onClose = vi.fn();
+    const props = { readFile, readDraft, comparedWith: 'Stay application', onClose };
+    const { rerender } = render(<FinalWordPanel {...props} />);
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    rerender(<FinalWordPanel {...props} comparedWith="Affidavit" />);
+    await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
+  });
+  it('announces the result and its count in a live region after reading', async () => {
+    show();
+    choose(docx());
+    const heading = await screen.findByRole('heading', { name: 'Look at these places (3)' });
+    expect(screen.getByRole('status')).toContainElement(heading);
+  });
+  it('asks about a paragraph reference the sentence leaves open', async () => {
+    const cited = [2031, 'SCC', 'OnLine', 'All', 9001].join(' ');
+    show({ file: `${DRAFT}\n4. The rule in ${cited} applies, as the facts of para 99 show.` });
+    choose(docx());
+    expect(await screen.findByText('Is this paragraph in this paper? para 99')).toBeInTheDocument();
+  });
+  it('shows a Hindi amount inside a long paragraph, centred where it stands', async () => {
+    const long = (amount: string) => `1. ${'शब्द '.repeat(120)}शुल्क ${amount} दिया गया।`;
+    show({ draft: long('रु. ५,००,०००/-'), file: long('रु. ६,००,०००/-') });
+    choose(docx());
+    const added = await screen.findByText('Amount not in the draft: रु. ६,००,०००/-');
+    const row = added.closest('li')!;
+    expect(within(row).getByRole('blockquote')).toHaveTextContent('रु. ६,००,०००/-');
+  });
   it('names a missing court template as the reason the draft cannot be prepared', async () => {
     show({ draftRefusal: { refusal: 'no_template' } });
     choose(docx());

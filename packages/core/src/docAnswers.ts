@@ -132,6 +132,9 @@ export const titleVariantTextFor = (definition: DocTypeDefinition, variant: DocT
  */
 export const variantHeadingFor = (definition: DocTypeDefinition, answers: DocAnswers | undefined,
   sectionId: string, language: TitleLanguage = 'en'): string | null => {
+  // A type that prints its own title heading already names the paper above the table: the variant there must not
+  // rename the body section as well, or the same title prints twice with the table between them.
+  if (definition.titleHeading === true) return null;
   if (definition.sections[0]?.key !== sectionId) return null;
   const variant = matchingTitleVariant(definition, answers);
   return variant === null ? null : titleVariantTextFor(definition, variant, language);

@@ -15,6 +15,10 @@ import { createOneSignIn } from './auth/oneSignIn';
 import { safeStorage } from './auth/safeStorage';
 import { createRelayClient } from './lib/relayClient';
 import { openDraftStore } from './storage/draftStore';
+import { openCaseStore } from './storage/caseStore';
+import { createCaseDriveApi } from './sync/caseDrive';
+import { readCaseRegisterSetting } from './app/caseRegisterSetting';
+import type { CaseRegisterDeps } from './contractCaseRegister';
 import { requestPersistentStorage } from './storage/persist';
 import { createSyncSession } from './app/syncSession';
 import { createDriveApi } from './sync/drive';
@@ -169,6 +173,36 @@ if (!configResult.ok) {
   const deviceIdFor = (accountKey: string, storeIsEmpty: boolean): DeviceId =>
     getDeviceId(local, accountKey, newId, storeIsEmpty);
 
+  // The case register opens only when its build switch is on. Off: nothing of it is built, opened, synced or read.
+  const caseRegister: CaseRegisterDeps | undefined = readCaseRegisterSetting().enabled
+    ? {
+        openStore: openCaseStore,
+        openDrive: (loginHint) => {
+          const tokens: DriveTokenSource = auth.mode() === 'redirect'
+            ? auth.driveTokens()
+            : createDriveTokenSource({
+                clientId: config.googleClientId,
+                loginHint,
+                getGoogle: () => (globalThis as { google?: unknown }).google,
+                nowMs: () => Date.now(),
+              });
+          const session = new AbortController();
+          const drive = createCaseDriveApi({
+            getAccessToken: () => tokens.getAccessToken(),
+            expectedEmail: loginHint,
+            signal: session.signal,
+          });
+          return {
+            drive,
+            revoke: () => {
+              session.abort();
+              tokens.revoke();
+            },
+          };
+        },
+      }
+    : undefined;
+
   // Template data. Stage 2 ships the default template only; a draft whose templateId is
   // unknown (or absent) is shown in it, and no template value is written in a component.
   const workspace: AppWorkspace = {
@@ -191,6 +225,7 @@ if (!configResult.ok) {
       newId={newId}
       requestPersistence={requestPersistentStorage}
       workspace={workspace}
+      {...(caseRegister === undefined ? {} : { caseRegister })}
     />,
   );
 }

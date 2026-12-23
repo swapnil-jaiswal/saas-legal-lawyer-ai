@@ -13,7 +13,7 @@ export interface CarryChoice { picks: CarryPicks; roles: ConfirmedRoles; rolesCo
 /** The ticks the offers start with, no role changed and nothing confirmed. Used again when the document type changes. */
 export type FirstCarryChoiceFn = (offers: readonly CarryOffer[]) => CarryChoice;
 /** True when Create may go on: the parties are not ticked, or the roles are confirmed. */
-export type CarryChoiceReadyFn = (choice: CarryChoice) => boolean;
+export type CarryChoiceReadyFn = (choice: CarryChoice, parties?: CarryListProps['parties']) => boolean;
 
 // features/newPaper/CarryList.tsx: shown inside NewDraftForm. Controlled, and it calls nothing but onChange.
 export interface CarryListProps {

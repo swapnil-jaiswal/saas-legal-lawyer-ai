@@ -94,6 +94,15 @@ describe('diffWords', () => {
     expect(diff.removedWords).toBe(1)
   })
 
+  it('counts an amount with an inner comma and a citation with inner dots each as one word', () => {
+    const amount = diffWords('The fee was Rs. 500.', 'The fee was Rs. 1,000.')
+    expect(amount.addedWords).toBe(1)
+    expect(amount.removedWords).toBe(1)
+    const citation = diffWords('The order was passed.', 'The order was passed. See A.I.R.')
+    expect(citation.addedWords).toBe(2)
+    expect(citation.removedWords).toBe(0)
+  })
+
   it('counts the words of a text the way the comparison does', () => {
     expect(wordCount('The order was passed.')).toBe(4)
     expect(wordCount('आदेश का पालन नहीं हुआ।')).toBe(5)

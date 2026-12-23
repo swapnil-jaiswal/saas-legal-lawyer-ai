@@ -81,6 +81,31 @@ export const takeParagraphIntoSection = (
   const takenIds = new Set(paragraphs.map((held) => held.id))
   const id = takenIds.has(paragraph.id) ? newId() : paragraph.id
   const taken: Paragraph = { id, text: paragraph.text, factIds: [...paragraph.factIds], basis: paragraph.basis }
-  return appendRevision(m, sectionId, [...paragraphs, taken],
+  if (paragraph.editedBy !== undefined) taken.editedBy = paragraph.editedBy
+  if (paragraph.editedAt !== undefined) taken.editedAt = paragraph.editedAt
+  const appended = appendRevision(m, sectionId, [...paragraphs, taken],
     { instruction: null, model: null, promptVersion: null, at: meta.at })
+  return withEditedMarks(appended, sectionId, [...paragraphs, taken])
+}
+
+// appendRevision builds the new revision from the four fields it always writes, so the edited mark an advocate's
+// paragraph carries is put back here on every paragraph of the new revision that held one.
+const withEditedMarks = (m: MatterBodyV1, sectionId: SectionId, sources: readonly Paragraph[]): MatterBodyV1 => {
+  const draft = m.sections[sectionId]
+  const last = draft?.revisions.at(-1)
+  if (draft === undefined || last === undefined) return m
+  const byId = new Map<string, Paragraph>()
+  for (const source of sources) byId.set(source.id, source)
+  const paragraphs = last.paragraphs.map((p) => {
+    const source = byId.get(p.id)
+    if (source === undefined) return p
+    const kept: Paragraph = { ...p }
+    if (source.editedBy !== undefined) kept.editedBy = source.editedBy
+    if (source.editedAt !== undefined) kept.editedAt = source.editedAt
+    return kept
+  })
+  return {
+    ...m,
+    sections: { ...m.sections, [sectionId]: { ...draft, revisions: [...draft.revisions.slice(0, -1), { ...last, paragraphs }] } },
+  }
 }

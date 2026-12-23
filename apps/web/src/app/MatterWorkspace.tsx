@@ -54,6 +54,8 @@ import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
+import { readCaseLink } from '@arzi/core/newPaperCase';
+import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
@@ -64,6 +66,7 @@ import { listOfDates, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import type { MaskMap } from '@arzi/core/masking';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -77,6 +80,7 @@ import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
 import { extractMaskMap, extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
+import { guardLinkedRequest } from '../drafting/caseGuardRequest';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
 import { runChecks } from '../authorities/runChecks';
@@ -95,6 +99,9 @@ import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
+import { ChequeDatesBox } from '../features/chequeDates/ChequeDatesBox';
+import { readChequeDatesSetting } from '../features/chequeDates/chequeDatesSetting';
+import { chequeDates } from '@arzi/core/cheque/rules';
 import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
 import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
 import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
@@ -162,7 +169,7 @@ import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
-import { DraftToolButtons, DraftToolPanel, readDraftTools } from './DraftTools';
+import { DraftToolButtons, DraftToolPanel, draftToolsFor, readDraftTools } from './DraftTools';
 import type { DraftTool } from './DraftTools';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
@@ -343,6 +350,8 @@ export interface MatterWorkspaceProps {
   unsavedGuardRef?: RefObject<UnsavedGuardHandle | null>;
   /** The case register of this draft. Absent: the switch is off and nothing of it is drawn. */
   caseHost?: OpenCaseHost;
+  /** True while the case register's switch is on, also before the host exists (still loading). */
+  caseRegisterOn?: boolean;
   /** Told the open paper as the register sees it, again after each change, while the app asks for it. */
   onCasePaper?: (paper: HostPaper | null) => void;
 }
@@ -869,6 +878,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Whether the advocate pressed the check: the result itself is always read from the matter as it stands now.
   const [contradictionsAsked, setContradictionsAsked] = useState(false);
   const [previewStale, setPreviewStale] = useState(false);
+  const [casePreviewNote, setCasePreviewNote] = useState<string | null>(null);
+  const [casePreviewBlocked, setCasePreviewBlocked] = useState(false);
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
   const [closeDictation, setCloseDictation] = useState(false);
@@ -1085,14 +1096,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const { caseHost, onCasePaper } = p;
   const [caseOpen, setCaseOpen] = useState(false);
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
-  const draftTools = useMemo(() => p.draftTools ?? readDraftTools(), [p.draftTools]);
+  const draftTools = useMemo(() => draftToolsFor(p.draftTools ?? readDraftTools(), matter.docTypeId), [p.draftTools, matter.docTypeId]);
   const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
+  // Counts the times a tool was asked for, so choosing the same tool again from the menu takes the reader back to it.
+  const [draftToolAsked, setDraftToolAsked] = useState(0);
   // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
   // until it is closed. The number counts the times it was asked for; 0 is closed.
   const [scansAsked, setScansAsked] = useState(0);
   const openDraftTool = (tool: DraftTool) => {
     if (tool === 'scans') setScansAsked((n) => n + 1);
-    else setDraftTool(tool);
+    else {
+      setDraftTool(tool);
+      setDraftToolAsked((n) => n + 1);
+    }
   };
   const caseFiled = caseHost?.filed ?? false;
   const caseOn = caseHost !== undefined;
@@ -1103,6 +1119,32 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   useEffect(() => { onCasePaper?.(casePaper); }, [onCasePaper, casePaper]);
   useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
   const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
+  // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
+  const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
+  // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
+  // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
+  const caseSwitchOn = p.caseRegisterOn === true || caseHost !== undefined || readCaseRegisterSetting().enabled;
+  const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
+    && typeof caseRecord === 'object';
+  const casePeople = caseSwitchOn && caseLink !== null && caseRecordReady ? caseRecord.people : null;
+  // Linked to a case whose host or record is loading, missing or unreadable: nothing is sent.
+  const caseBlockedMessage = caseSwitchOn && caseLink !== null && !caseRecordReady
+    ? translate(uiLang, caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
+    : null;
+  const applyGuardedMatter = useCallback((guarded: MatterBodyV1, base: MatterBodyV1): boolean =>
+    editCasePaper((current) => {
+      if (current === base) return guarded;
+      const known = new Set(current.parties.map((party) => party.id));
+      // A hidden word the paper already holds under that name is never added twice: two roads may guard the same
+      // press before the first save has drawn again.
+      const hiddenNames = new Set(current.parties.filter((party) => party.hidden === true)
+        .flatMap((party) => [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])])
+        .map((name) => compareForm(typeof name === 'string' ? name : '')));
+      const added = guarded.parties.filter((party) => party.hidden === true && !known.has(party.id)
+        && !hiddenNames.has(compareForm(party.name)));
+      if (added.length === 0) return current;
+      return { ...current, parties: [...current.parties, ...added] };
+    }), [editCasePaper]);
   // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
   // own state is passed as it is, so an unread or missing record holds the download back with the reason.
   const registerBlocks = useMemo(() => (caseRecord === undefined ? undefined
@@ -1540,6 +1582,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     signal,
     unsaved: edits,
     keptStore: keptInstructionStore,
+    people: casePeople,
+    caseBlockedMessage,
+    applyGuardedMatter,
   });
 
   const authorities = useAuthorities({
@@ -1559,6 +1604,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     // The local checks run when the tab opens; the paid one only on a press. Close or an account change stops both.
     active: stage === 'authorities',
     signal,
+    people: casePeople,
+    caseBlockedMessage,
+    applyGuardedMatter,
   });
   // A marked passage is resolved by authority and passage id: a first draft has no citation to look it up by.
   passageLookup.current = authorities;
@@ -1593,11 +1641,25 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // so nothing about a draft's screen changes for anyone who never reads a document. A stored readings list is read
   // through sanitizeReadings, so a damaged entry is dropped and never stops the draft opening.
   const storedReadings = useMemo(() => readingsOf(matter), [matter]);
+  const readingMatterRef = useRef(matter);
+  readingMatterRef.current = matter;
+  const guardReadingTexts = useCallback((texts: readonly string[]): MaskMap | null => {
+    if (caseBlockedMessage !== null || casePeople === null) return null;
+    const current = readingMatterRef.current;
+    const guarded = guardLinkedRequest({ matter: current, people: casePeople, build: () => texts, newId });
+    if (guarded.added.length > 0 && !applyGuardedMatter(guarded.matter, current)) return null;
+    return buildMaskMapFromParties(guarded.matter.parties);
+    // The party register is a dependency: a change of parties renews the preview, while the newest matter is read
+    // from the ref at call time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caseBlockedMessage, casePeople, matter.parties, newId, applyGuardedMatter]);
   const reading = useReading({
     relayBaseUrl,
     getIdToken: () => binding.token(),
     fetchImpl: guardedFetch,
     maskMap,
+    ...(casePeople === null ? {} : { guardTexts: guardReadingTexts }),
+    caseBlockedMessage,
     registerIsCurrent: (names) => registerIsCurrent.current(names),
     readings: storedReadings,
     onReadings: (change) => editMatter.current((current) =>
@@ -1683,10 +1745,43 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The extraction's own text, put together by the very function the request uses, so the sheet's exact text is the
   // text that is sent (trimmed, an empty part left out).
   const maskSource = useMemo(() => extractText(matter), [matter]);
+  // A paper with a case register link: the sheet shows the extraction text masked with the case register's names
+  // too, and a name the guard adds is saved through the paper's own autosave, so later drafting agrees with it.
+  const guardedMaskMatter = useMemo(() => {
+    if (!previewOpen || casePeople === null) return null;
+    return guardLinkedRequest({ matter, people: casePeople, build: () => ({ maskedText: maskSource }), newId });
+  }, [previewOpen, casePeople, matter, maskSource, newId]);
+  useEffect(() => {
+    if (!previewOpen) {
+      setCasePreviewNote(null);
+      setCasePreviewBlocked(false);
+      return;
+    }
+    if (caseBlockedMessage !== null) {
+      setCasePreviewBlocked(true);
+      setCasePreviewNote(caseBlockedMessage);
+      return;
+    }
+    if (guardedMaskMatter === null || guardedMaskMatter.added.length === 0) {
+      setCasePreviewBlocked(false);
+      return;
+    }
+    if (!applyGuardedMatter(guardedMaskMatter.matter, matter)) {
+      setCasePreviewBlocked(true);
+      setCasePreviewNote(translate(uiLang, 'case_register.name_not_saved'));
+      return;
+    }
+    setCasePreviewBlocked(false);
+    setCasePreviewNote(translate(uiLang, 'case_register.name_added', { names: guardedMaskMatter.added.join(', ') }));
+  }, [previewOpen, caseBlockedMessage, guardedMaskMatter, matter, applyGuardedMatter, uiLang]);
   // While the sheet is open it masks with the extraction's own map, unregistered names and numbers included; closed,
   // the text is not scanned on every key typed.
+  const previewRegisterMatter = guardedMaskMatter?.matter ?? matter;
+  const previewRegisterMap = useMemo(() => buildMaskMapFromParties(previewRegisterMatter.parties),
+    [previewRegisterMatter]);
   const preview = useMemo(() => previewMask(maskSource,
-    previewOpen ? extractMaskMap(matter, maskMap, maskDeep) : maskMap), [maskSource, maskMap, previewOpen, matter]);
+    previewOpen ? extractMaskMap(previewRegisterMatter, previewRegisterMap, maskDeep) : maskMap),
+    [maskSource, previewRegisterMatter, previewRegisterMap, previewOpen, maskMap]);
   const suggestedNotInRegister = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     // A capitalised run is the name check's own reading; a Devanagari run is read beside it, because a name typed with
@@ -1807,6 +1902,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, liveDay, definition.limitationCheck)),
     [definition, matter.dateValues, liveDay]);
 
+  // Dates under section 138: only beside the notice they belong to, and only when the switch is on.
+  const chequeBoxOn = definition?.id === 'notice_ni_138' && readChequeDatesSetting().enabled;
+
   const onDateValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
   }, [edit, matter]);
@@ -1816,6 +1914,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const onAppealFieldValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, fieldValues: { ...(matter.fieldValues ?? {}), [key]: value } });
   }, [edit, matter]);
+
+  // The vakalatnama's own particulars, which hand back the whole of fieldValues.
+  const onFieldValues = useCallback((next: Record<string, string>): void => { edit({ ...matter, fieldValues: next }); }, [edit, matter]);
 
   // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
   // the autosave for the same versions.
@@ -2903,7 +3004,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>
-              <DateFieldsPanel t={t} view={dateView} onChange={onDateValue} />
+              {/* With the box below, the line that the app works out no limitation would be untrue; the box has its own warning. */}
+              <DateFieldsPanel t={t} view={chequeBoxOn ? { ...dateView, showLimitationNotice: false } : dateView} onChange={onDateValue} />
+              {chequeBoxOn ? (
+                <ChequeDatesBox t={t} lang={uiLang} values={matter.dateValues ?? {}} today={liveDay} stamp={now()} draftId={draftId}
+                  rules={chequeDates} onChange={onDateValue} />
+              ) : null}
             </section>
           )}
           {definition === null ? null : (
@@ -3147,10 +3253,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
-          draftInput={rawExporter.draftInput} steps={rawExporter.steps}
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
-          asked={tool === 'scans' ? scansAsked : undefined}
+          asked={tool === 'scans' ? scansAsked : draftToolAsked}
           onClose={() => {
             if (tool === 'scans') setScansAsked(0);
             else setDraftTool(null);
@@ -3585,6 +3691,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       <SideSheet open={previewOpen} title={t('polish_q5.sheet_title')} onClose={() => setPreviewOpen(false)}
         width={640} closeLabel={t('stagesix_parties.close')}>
+        {casePreviewNote === null ? null : (
+          <p role={casePreviewBlocked ? 'alert' : 'status'} className="callout callout--info">{casePreviewNote}</p>
+        )}
         <MaskPreview
           preview={preview}
           suggestedNotInRegister={suggestedNotInRegister}
@@ -3598,7 +3707,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           holdsWord={holdsWord}
           heldWord={sendWordHeld}
           onHeldWord={(word) => setHeldSendWord({ account: accountKey, word })}
-          onConfirm={() => { setHeldSendWord({ account: accountKey, word: '' }); setPreviewOpen(false); runExtraction(); }}
+          onConfirm={() => {
+            if (casePreviewBlocked) return;
+            setHeldSendWord({ account: accountKey, word: '' }); setPreviewOpen(false); runExtraction();
+          }}
           onCancel={() => setPreviewOpen(false)}
           onAddName={onAddName}
           onRefresh={() => setPreviewStale(false)}

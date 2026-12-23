@@ -91,6 +91,34 @@ describe('resolveExportRefs', () => {
     expect(r.text).toBe('one two three four five')
   })
 
+  it('turns a half paragraph marker into one blank with no brace left', () => {
+    const half = resolveExportRefs('The order was passed. {{para:a}', new Map(), [])
+    expect(half.text).toBe(`The order was passed. ${BLANK_DETAIL}`)
+    expect(half.text).not.toMatch(/[{}]/)
+    expect(half.damaged).toEqual(['{{\u2026}}'])
+  })
+
+  it('resolves a paragraph marker inside extra braces and reports the extra braces', () => {
+    const nested = resolveExportRefs('The order was passed. {{{para:a}}}', new Map([['a', '12']]), [])
+    expect(nested.text).toBe('The order was passed. 12')
+    expect(nested.damaged.length).toBeGreaterThan(0)
+  })
+
+  it('resolves a marker with two extra closing braces and reports the damage', () => {
+    const r = resolveExportRefs('A {{para:a}}}} B', new Map([['a', '12']]), [])
+    expect(r.text).toBe('A 12 B')
+    expect(r.damaged).toEqual(['{{\u2026}}'])
+  })
+
+  it('leaves no brace when two or more extra braces wrap a marker', () => {
+    for (const input of ['A {{{{para:a}}}} B', 'A {{{{para:a}} B']) {
+      const r = resolveExportRefs(input, new Map([['a', '12']]), [])
+      expect(r.text, input).not.toMatch(/[{}]/)
+      expect([`A ${BLANK_DETAIL} B`, 'A 12 B'], input).toContain(r.text)
+      expect(r.damaged.length, input).toBeGreaterThan(0)
+    }
+  })
+
   it('damaged text next to a good reference still gets its blank and its report', () => {
     const r = resolveExportRefs('Para {{para:f1}} and {{para: and [[note]]', LABELS, AUTH)
     expect(r.text).toContain('Para Z-4')

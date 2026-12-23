@@ -54,6 +54,15 @@ describe('kept instructions store', () => {
     expect(map.size).toBe(0);
   });
 
+  it('keeps a section key named __proto__', () => {
+    const { storage } = memory();
+    const store = createKeptInstructionStore('acct-1', storage);
+    const words: Record<string, string> = {};
+    Object.defineProperty(words, '__proto__', { value: 'Make it shorter', enumerable: true });
+    expect(store.save('d1', words)).toBe(true);
+    expect(store.load('d1')).toEqual({ ['__proto__']: 'Make it shorter' });
+  });
+
   it('reads a broken or foreign value as nothing kept', () => {
     const { storage } = memory();
     const store = createKeptInstructionStore('acct-1', storage);

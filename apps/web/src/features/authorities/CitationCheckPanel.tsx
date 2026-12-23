@@ -76,10 +76,10 @@ const detailLine = (lang: 'en' | 'hi', detail: DifferingDetail): string => {
     : `${label} differs. You typed ${typed}. The judgment has ${found}.`;
 };
 
-const detailNames = (lang: 'en' | 'hi', fields: readonly DifferingDetail['field'][]): string => {
+const detailNames = (t: T, lang: 'en' | 'hi', fields: readonly DifferingDetail['field'][]): string => {
   const labels = fields.map((field) => DETAIL_FIELD[lang][field]);
   if (labels.length <= 1) return labels.join('');
-  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1] ?? ''}`;
+  return `${labels.slice(0, -1).join(', ')}${t('citations.list_and')}${labels[labels.length - 1] ?? ''}`;
 };
 
 const itemStyle: CSSProperties = {
@@ -162,17 +162,27 @@ const sentStyle: CSSProperties = {
   maxWidth: '100%',
 };
 
-/** The exact masked body a support check would send, shown only when the advocate asks. */
-const SupportSent = ({ preview }: { preview: SupportPreview }) => {
+/** The exact masked body a support check would send, worked out only when the advocate asks to see it or presses
+ *  the check: it may save a name the case register guard adds to the paper, never part of rendering a screen. */
+const SupportSent = ({ load, rowKey, ask }: { load: (key: string) => SupportPreview; rowKey: string; ask: number }) => {
   const t = useT();
-  return preview.ok ? (
+  const [preview, setPreview] = useState<SupportPreview | null>(null);
+  const asked = useRef(ask);
+  useEffect(() => {
+    if (ask === asked.current) return;
+    asked.current = ask;
+    setPreview(load(rowKey));
+  }, [ask, load, rowKey]);
+  return (
     <details style={noteStyle}>
-      <summary style={{ cursor: 'pointer' }}>{t('citations.see_sent')}</summary>
-      {/* The masked body itself is data sent to the model: never translated. */}
-      <pre style={sentStyle}>{preview.text}</pre>
+      <summary style={{ cursor: 'pointer' }} onClick={() => setPreview(load(rowKey))}>{t('citations.see_sent')}</summary>
+      {preview === null ? null : preview.ok ? (
+        /* The masked body itself is data sent to the model: never translated. */
+        <pre style={sentStyle}>{preview.text}</pre>
+      ) : (
+        <p style={hintStyle}>{showInLang(t, preview.message)}</p>
+      )}
     </details>
-  ) : (
-    <p style={hintStyle}>{showInLang(t, preview.message)}</p>
   );
 };
 
@@ -241,6 +251,10 @@ export const CitationCheckPanel = ({
   const t: T = useT();
   const lang = useUiLang();
   const tableCaptionId = useId();
+  // Bumped for each press of a check, so that row's sent preview is worked out only then.
+  const [previewAsked, setPreviewAsked] = useState<Readonly<Record<string, number>>>({});
+  const askPreview = (key: string): void =>
+    setPreviewAsked((previous) => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }));
   // A tick belongs to the exact proposition it was given on: changing the text leaves the old string behind and the
   // tick is no longer current.
   const [tickedSupport, setTickedSupport] = useState<Record<string, string>>({});
@@ -292,7 +306,10 @@ export const CitationCheckPanel = ({
 
       {onCheckAll !== undefined ? (
         <div style={buttonRowStyle}>
-          <button type="button" onClick={onCheckAll} disabled={busy || supportBusy === true}>
+          <button type="button" onClick={() => {
+            for (const check of checks) askPreview(check.occurrence.key);
+            onCheckAll();
+          }} disabled={busy || supportBusy === true}>
             {t('polish_q.check_all_citations')}
           </button>
         </div>
@@ -410,8 +427,8 @@ export const CitationCheckPanel = ({
                 {details.length === 0 && check.identity === 'details_differ' && check.differingFields.length > 0 ? (
                   <p className="muted" style={hintStyle}>
                     {lang === 'hi'
-                      ? `ये ब्यौरा अलग हैं: ${detailNames(lang, check.differingFields)}।`
-                      : `These details differ: ${detailNames(lang, check.differingFields)}.`}
+                      ? `ये ब्यौरा अलग हैं: ${detailNames(t, lang, check.differingFields)}।`
+                      : `These details differ: ${detailNames(t, lang, check.differingFields)}.`}
                   </p>
                 ) : null}
 
@@ -504,6 +521,7 @@ export const CitationCheckPanel = ({
                     <button
                       type="button"
                       onClick={() => {
+                        askPreview(key);
                         if (held !== null) {
                           if (!ticked || ticket === null) return;
                           onCheckSupport(key, ticket);
@@ -519,7 +537,7 @@ export const CitationCheckPanel = ({
                 </div>
 
                 {supportPreview === undefined ? null : (
-                  <SupportSent preview={supportPreview(key)} />
+                  <SupportSent load={supportPreview} rowKey={key} ask={previewAsked[key] ?? 0} />
                 )}
               </li>
             );

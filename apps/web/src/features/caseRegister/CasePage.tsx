@@ -15,7 +15,8 @@ import './CasePage.css';
 // The state of a paper that has never been in a case: in, with no item links.
 const NO_STATE: CasePaperState = { version: 1, state: 'in', links: [] };
 
-export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, onOpenPaper, onWritePaperState }) => {
+export const CasePage: FC<CasePageProps & { onReload?(): void }> = ({ t, state, now, deviceId, newId, onOpenPaper,
+  onWritePaperState, onReload }) => {
   // The presses that were not saved, by key, so a stored answer for one paper never hides a refusal of another.
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   const waiting = useRef(new Set<string>());
@@ -81,6 +82,9 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
         ? <p>{t('case_register.last_synced', { when: stampDay(state.lastSyncedAt, t) })}</p>
         : null}
       {state.error !== null ? <p role="alert">{state.error}</p> : null}
+      {record === null && state.error !== null && onReload !== undefined
+        ? <button type="button" onClick={() => onReload()}>{t('case_register.read_again')}</button>
+        : null}
       {refused.size > 0 ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
       {caseRecord === null ? null : (
         <PaperList

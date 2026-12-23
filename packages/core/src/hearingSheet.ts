@@ -38,8 +38,9 @@ export const shownDate = (date: IsoDate | null): string => (date === null ? '' :
 
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
-// The day of a row: its date, or the day its written words name in full ("12.03.2030"). The words are never changed.
-export const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(row.date) ?? isoDate(readWrittenDate(asciiDigits(textOf(row.dateText))))
+// The day of a row: the day its written words name in full ("12.03.2030") when they can be read as a date, because
+// those are the words the sheet prints; the picker date only when no words are written or they cannot be read.
+export const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(readWrittenDate(asciiDigits(textOf(row.dateText)))) ?? isoDate(row.date)
 
 // Dated rows first, oldest to newest; a row without a date last. Equal dates keep the order they are held in.
 const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {
@@ -140,8 +141,10 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   if (caseNumber === '') missing.push('case_number')
   if (nextDate === null) missing.push('next_date')
   if (lastOrder === null) missing.push('last_order')
-  // Named as missing only when the draft holds none, not when the advocate ticked none.
-  if (candidates.length === 0) missing.push('dates')
+  // Named as missing when the draft has rows but none of them can be shown (no readable date), or when it holds none.
+  // An advocate who unticked every dated row is not told the draft lacks dates.
+  const anyDated = candidates.some((row) => rowDay(row) !== null)
+  if (dates.length === 0 && !anyDated) missing.push('dates')
   if (relief === '') missing.push('relief')
 
   return {

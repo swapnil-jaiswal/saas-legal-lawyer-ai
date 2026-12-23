@@ -78,6 +78,15 @@ describe('a damaged record holding the newest words', () => {
     await untouched(draft('d1', { dueDate: '2026-02-31' }));
   });
 
+  it('is left where it is when the Drive copy holds only ids and links the app fills in itself', async () => {
+    const empty = { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] };
+    await untouched(draft('d1', {}, { ...empty, caseLink: { root: 'd1', sourceDraftId: 'd1' } }));
+    await untouched(draft('d1', {}, { ...empty, caseRegister: { version: 1, state: 'in', links: [{
+      itemKind: 'fact', itemId: 'f1', entryId: 'e1', versionId: 'v1', words: { kind: 'fact', text: 'placeholder' },
+      direction: 'taken', at: NOW, decision: null, declined: null,
+    }] } }));
+  });
+
   const withMeta = (meta: object) => ({ schemaVersion: 1, meta: { title: 'Invented damaged', ...meta }, body: { text: 'newest words' } });
 
   it('is left where it is when the Drive copy is older, by its versions or else by its date', async () => {
@@ -121,6 +130,14 @@ describe('a damaged record holding the newest words', () => {
   it('is left where it is beside an empty Hindi draft, and when it is a deletion mark', async () => {
     await untouched(draft('d1', {}, { kind: 'matter', version: 1, draftLanguage: 'hi', draftNumerals: 'latin', bareFacts: '' }));
     await untouched(draft('d1'), { schemaVersion: 1, meta: { title: 'Invented damaged', deleted: true }, body: { text: 'w' } });
+  });
+
+  it('gives way to a copy that has seen its deletion and was restored elsewhere', async () => {
+    const mark = { schemaVersion: 1, meta: { title: 'Invented damaged', deleted: true, versions: { devA: 2 } }, body: { text: 'w' } };
+    const h = await setUp([['d1', mark]], [['d1', draft('d1', { versions: { devA: 2, devC: 1 }, revision: 3 })]]);
+    await h.sync();
+    expect((await h.store.all()).map((one) => one.meta.id)).toEqual(['d1']);
+    expect(await h.named()).toEqual(['unreadable:d1']);
   });
 
   it('keeps ids with a colon apart and names two damaged records', async () => {

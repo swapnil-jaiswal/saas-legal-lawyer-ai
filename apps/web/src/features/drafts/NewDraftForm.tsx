@@ -309,7 +309,7 @@ export const NewDraftForm = ({
     const court = showCourt && courtTemplate !== DEFAULT_COURT_TEMPLATE_ID ? { templateId: courtTemplate } : {};
     if (carry !== undefined) {
       // While the parties come along, Create waits for "the roles are right for this paper".
-      if (carryChoice === null || !carryChoiceReady(carryChoice)) {
+      if (carryChoice === null || !carryChoiceReady(carryChoice, carry.parties)) {
         setShowRolesRequired(true);
         return;
       }
@@ -446,7 +446,7 @@ export const NewDraftForm = ({
               value={carryChoice}
               onChange={(next) => {
                 setCarryChoice(next);
-                if (carryChoiceReady(next)) setShowRolesRequired(false);
+                if (carryChoiceReady(next, carry.parties)) setShowRolesRequired(false);
               }}
               showRolesRequired={showRolesRequired}
             />

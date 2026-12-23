@@ -16,6 +16,7 @@ import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templ
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
+import { readNewPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
@@ -53,7 +54,7 @@ import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
 import type { OneSignIn, OneSignInScreenProps } from '../contractAuth';
-import { DamagedDrafts } from '../features/drafts/DamagedDrafts';
+import { DamagedAccountProvider, DamagedDrafts, trackDamagedAccount } from '../features/drafts/DamagedDrafts';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { useDueDatesPending } from '../features/drafts/dueDatesPending';
@@ -260,7 +261,9 @@ const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overf
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
-const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
+// A paper on trial is offered only where the switch for the new papers is on; a draft of it opens either way.
+const NEW_PAPERS_ON = readNewPapersSetting().enabled;
+const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.filter((one) => one.trial !== true || NEW_PAPERS_ON).map((definition) => ({
   id: definition.id,
   title: definition.title,
   confirmed: definition.confirmed,
@@ -282,6 +285,7 @@ const UTC_DAY_MARGIN_MS = 1000;
 // The longest delay setTimeout takes without wrapping in some engines; a deadline further away is scheduled in steps.
 const MAX_TIMER_DELAY_MS = 2147483647;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const NO_UNREADABLE: UnreadableDraft[] = [];
 /** How long "Sign out anyway" waits for a last save before it signs out on a store that never answers. */
 const SIGN_OUT_FLUSH_LIMIT_MS = 5000;
 
@@ -526,6 +530,25 @@ const focusWorkspaceIfLost = (): void => {
   heading.focus();
 };
 
+/**
+ * State that belongs to the signed-in account. The sub is kept beside the value and read only while it is the
+ * current sub, so a new account reads its own starting value on the first render, never the previous account's.
+ */
+function useAccountState<T>(sub: string | null, initial: T): [T, (next: T | ((current: T) => T)) => void] {
+  const [held, setHeld] = useState<{ sub: string | null; value: T }>({ sub, value: initial });
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  const value = held.sub === sub ? held.value : initial;
+  const set = useCallback((next: T | ((current: T) => T)): void => {
+    setHeld((previous) => {
+      const current = previous.sub === sub ? previous.value : initialRef.current;
+      const resolved = typeof next === 'function' ? (next as (current: T) => T)(current) : next;
+      return previous.sub === sub && Object.is(previous.value, resolved) ? previous : { sub, value: resolved };
+    });
+  }, [sub]);
+  return [value, set];
+}
+
 export function App(p: AppProps) {
   // The interface language is a display choice this browser keeps; loading and saving it are the store's own job.
   const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
@@ -608,6 +631,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
+  // Another account never sees the numbers or the notices of the one before it: every per-account value below is
+  // kept with this sub and read only while it matches.
+  const sessionSub = session?.sub ?? null;
   const [gateState, setGateState] = useState<GateState | null>(null);
   // The last finished /v1/me answer about the reference papers switch, and the account it was for.
   const [papersSwitch, setPapersSwitch] = useState<KnownPapersSwitch | null>(null);
@@ -615,27 +641,27 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [initAttempt, setInitAttempt] = useState(0);
   // Bumped when the one-button auth reports that needsSignIn(), driveGranted() or notice() may have changed.
   const [, setOneStateTick] = useState(0);
-  const [signInAgainFailed, setSignInAgainFailed] = useState(false);
+  const [signInAgainFailed, setSignInAgainFailed] = useAccountState(sessionSub, false);
 
   const oneSignIn = isOneSignIn(auth) ? auth : null;
   const redirectMode = oneSignIn !== null && oneSignIn.mode() === 'redirect';
 
-  const [usage, setUsage] = useState<UsageSnapshot | null>(null);
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [usageError, setUsageError] = useState<string | null>(null);
+  const [usage, setUsage] = useAccountState<UsageSnapshot | null>(sessionSub, null);
+  const [usageLoading, setUsageLoading] = useAccountState(sessionSub, false);
+  const [usageError, setUsageError] = useAccountState<string | null>(sessionSub, null);
   // What /v1/me said about Indian Kanoon: true set up, false not, null not known (an older relay sends no field). It is
   // passed to the open draft, so the Authorities tab offers a search or says it cannot without spending one to ask.
-  const [ikConnected, setIkConnected] = useState<boolean | null>(null);
+  const [ikConnected, setIkConnected] = useAccountState<boolean | null>(sessionSub, null);
   // /v1/me's dictation block. Missing in an older relay's answer: undefined, read as off.
-  const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
+  const [dictation, setDictation] = useAccountState<DictationStatus | undefined>(sessionSub, undefined);
   // /v1/me's announcement line (admin on and one set). Absent: undefined, and nothing is shown.
-  const [announcement, setAnnouncement] = useState<{ id: string; text: string } | undefined>(undefined);
+  const [announcement, setAnnouncement] = useAccountState<{ id: string; text: string } | undefined>(sessionSub, undefined);
   // /v1/me's drafting allowance. Absent or damaged: null, and the page is exactly as it was before it existed.
-  const [allowance, setAllowance] = useState<AllowanceView | null>(null);
+  const [allowance, setAllowance] = useAccountState<AllowanceView | null>(sessionSub, null);
   // The last limit that stopped a section, until the account changes or a newer stop arrives.
-  const [lastStop, setLastStop] = useState<LimitStop | null>(null);
+  const [lastStop, setLastStop] = useAccountState<LimitStop | null>(sessionSub, null);
   // The answer to Request more: none, sending, sent or failed.
-  const [moreRequest, setMoreRequest] = useState<AllowanceRequest>('none');
+  const [moreRequest, setMoreRequest] = useAccountState<AllowanceRequest>(sessionSub, 'none');
   const relayWorkspace = p.workspace;
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -655,7 +681,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
       return response;
     },
-    [workspaceFetch],
+    [workspaceFetch, setDictation],
   );
 
   const [view, setView] = useState<View>('due');
@@ -683,9 +709,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [newDraftOpen, setNewDraftOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
-  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useAccountState<string | null>(sessionSub, null);
   // Drafts the last backup file left out because they could not be read; null when that could not be checked.
-  const [exportUnreadable, setExportUnreadable] = useState<UnreadableDraft[] | null>([]);
+  const [exportUnreadable, setExportUnreadable] = useAccountState<UnreadableDraft[] | null>(sessionSub, NO_UNREADABLE);
 
   // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
   // nothing typed into it and no request it has running is lost when a view comes in front of it.
@@ -1005,7 +1031,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return () => {
       cancelled = true;
     };
-  }, [openId, account, isOpen, setOpenId]);
+  }, [openId, account, isOpen, setOpenId, setRestoreNotice]);
 
   // Sign-in: start Google once, then follow every change it reports.
   useEffect(() => {
@@ -1064,8 +1090,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return () => window.removeEventListener('online', onOnline);
   }, [initAgain]);
 
-  // Another account never sees the numbers or the notices of the one before it.
-  const sessionSub = session?.sub ?? null;
   // The fact texts kept to speed up typing never outlive the signed-in advocate: every way a session ends or changes
   // (the Sign out button, an expired token answered 401, a sign-out in another tab, an account switch) changes the
   // sub, and the cache is emptied in this one place.
@@ -1119,7 +1143,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setNewPaperFlow(null);
     setNewPaperError(null);
     setNewPaperNotice(null);
-  }, [sessionSub, drafts.account?.generation]);
+  }, [sessionSub, drafts.account?.generation, setLastStop]);
   const moreSeq = useRef(0);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
@@ -1136,7 +1160,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       lastStopMeSeq.current = meAskSeq.current;
       setLastStop(stop);
     });
-  }, [sessionSub]);
+  }, [sessionSub, setLastStop]);
   // A later section of the open draft drafted or revised successfully: the stop it got past is gone.
   useEffect(() => {
     if (sessionSub === null) return undefined;
@@ -1149,14 +1173,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         ? current
         : { ...current, stops: [] }));
     });
-  }, [sessionSub]);
+  }, [sessionSub, setLastStop, setAllowance]);
   // Another draft opened (or the open one closed) ends the visit the refused section belonged to, and drops any
   // new-paper sentence that belonged to the draft just left.
   useEffect(() => {
     newPaperSeq.current += 1;
     setLastStop(null);
     setNewPaperNotice(null);
-  }, [openVisitDraftId]);
+  }, [openVisitDraftId, setLastStop]);
   const bannerStop = lastStop ?? allowance?.stops[0] ?? null;
   const bannerStopKey = bannerStop === null ? null : `${bannerStop.limit}:${bannerStop.untilMs ?? 'null'}`;
   const bannerStopKeyRef = useRef<string | null>(bannerStopKey);
@@ -1165,7 +1189,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // A request still sending is left alone so its one answer is never cut off.
   useEffect(() => {
     setMoreRequest((request) => (request === 'sent' ? 'none' : request));
-  }, [bannerStopKey]);
+  }, [bannerStopKey, setMoreRequest]);
   // A stop whose time has passed goes away: one timer, set again for the next deadline or in steps for one further
   // away than setTimeout allows, and taken away with the screen.
   useEffect(() => {
@@ -1207,16 +1231,27 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [lastStop, allowance]);
+  }, [lastStop, allowance, setLastStop, setAllowance]);
+  // Another account never sees the answers of the one before it: the usage and allowance, the stop and its request,
+  // the restore note, and what /v1/me said about Indian Kanoon, dictation, the announcement and the reference papers
+  // are cleared until the new account's own answer arrives. A lost-change notice is kept per account in memory and
+  // shown on the next sign-in of the same account in this tab, so it is not cleared here.
   useEffect(() => {
     moreSeq.current += 1;
+    trackDamagedAccount(sessionSub);
     setUsage(null);
     setAllowance(null);
     setLastStop(null);
     setMoreRequest('none');
     setRestoreNotice(null);
     setSignInAgainFailed(false);
-  }, [sessionSub]);
+    setIkConnected(null);
+    setDictation(undefined);
+    setAnnouncement(undefined);
+    setPapersSwitch(null);
+    setExportUnreadable([]);
+  }, [sessionSub, setUsage, setAllowance, setLastStop, setMoreRequest, setRestoreNotice, setSignInAgainFailed,
+    setIkConnected, setDictation, setAnnouncement, setExportUnreadable]);
 
   // Personal dictation words belong to the signed-in account: a real switch clears any other account's words,
   // sign-out clears them below, and a session that merely expires keeps them for the same account's return.
@@ -1312,7 +1347,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return () => {
       cancelled = true;
     };
-  }, [sessionSub, relay, auth, approval, reloadToken]);
+  }, [sessionSub, relay, auth, approval, reloadToken, setUsage, setUsageLoading, setUsageError, setIkConnected,
+    setDictation, setAnnouncement, setAllowance, setLastStop]);
 
   // After a relay call the usage meter is re-read. This never reopens the account or the
   // draft: a check or a draft must not be interrupted by its own refresh.
@@ -1367,7 +1403,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
       finish(parseMoreRequestResponse(body) === null ? 'failed' : 'sent');
     }, () => finish('failed'));
-  }, [lastStop, allowance, relayWorkspace, bannerStopKey]);
+  }, [lastStop, allowance, relayWorkspace, bannerStopKey, setMoreRequest]);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
   // again so the minutes line starts the new day without a reload. The timer is set again for the next day.
@@ -1418,14 +1454,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setRestoreNotice(null);
     setReloadToken((token) => token + 1);
     drafts.retry();
-  }, [drafts, usageError]);
+  }, [drafts, usageError, setUsageError, setRestoreNotice]);
 
   // The way back from a check that could not run: the relay is asked again, and nothing
   // else of the account is touched.
   const checkAgain = useCallback((): void => {
     setUsageError(null);
     setReloadToken((token) => token + 1);
-  }, []);
+  }, [setUsageError]);
 
   const signOutNow = useCallback((): void => {
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
@@ -1468,7 +1504,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
     };
     checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
-  }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave]);
+  }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave, setSignInAgainFailed]);
 
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
@@ -1545,7 +1581,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setExportUnreadable(unreadable);
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
-    [account, isOpen, now, t, withCases],
+    [account, isOpen, now, t, withCases, setRestoreNotice, setExportUnreadable],
   );
 
   // The case host of the open draft as it stands now: the backup import reads the register of the open draft again
@@ -1613,7 +1649,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         ...(isOpen(store) && outcome.removedTitles !== undefined ? { removedTitles: outcome.removedTitles } : {}),
       };
     },
-    [account, isOpen, now, newId, reload, withCases, t],
+    [account, isOpen, now, newId, reload, withCases, t, setRestoreNotice],
   );
 
   const askForPersistence = useCallback((): void => {
@@ -3172,6 +3208,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
         {...(caseHost === undefined ? {} : { caseHost })}
+        {...(p.caseRegister === undefined ? {} : { caseRegisterOn: true })}
         {...(caseHost === undefined || newPaperFlow === null ? {} : { onCasePaper: setCasePaper })}
         {...workspaceExtras}
       />
@@ -3491,6 +3528,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const layoutExtra = { currentKind: draftShown ? ('true' as const) : ('page' as const) };
 
   return (
+    <DamagedAccountProvider accountKey={sessionSub}>
     <AppLayout
       email={session.email}
       nav={NAV.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
@@ -3597,5 +3635,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </p>
       ) : null}
     </AppLayout>
+    </DamagedAccountProvider>
   );
 }

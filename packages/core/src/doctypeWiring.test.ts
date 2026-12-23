@@ -16,11 +16,13 @@ const def = (id: string) => {
 }
 
 describe('the shipped definitions', () => {
-  it('all load, nineteen of them, with unique ids', () => {
+  it('all load, twenty-three of them, with unique ids', () => {
     const r = buildRegistry(ALL_DEFINITIONS)
     expect(r.rejected).toEqual([])
-    // Base definitions plus counter_affidavit (q1), interim_relief_application (q2) and injunction_application.
-    expect(r.definitions).toHaveLength(19)
+    // Base definitions plus counter_affidavit (q1), interim_relief_application (q2), injunction_application and the
+    // two case applications (other_party_application, interim_order_application) and the writ rejoinder affidavit,
+    // and the bail application (criminal_application).
+    expect(r.definitions).toHaveLength(23)
   })
 
   it('give back the v1 catalogue and the v1 required sections', () => {

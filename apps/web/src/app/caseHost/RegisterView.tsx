@@ -251,6 +251,7 @@ export const RegisterView: FC<RegisterViewProps & {
         newId={host.newId}
         onOpenPaper={host.openPaper}
         onWritePaperState={onWritePaperState}
+        onReload={() => { host.reload(); }}
       />
       {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}
       {opened !== null && formRecord !== null ? (

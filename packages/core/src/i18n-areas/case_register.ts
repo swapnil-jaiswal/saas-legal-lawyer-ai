@@ -238,4 +238,19 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.take_into_paper': { en: 'Put these into this paper', hi: 'इन्हें इस मसौदे में डालें' },
   // translator: check
   'case_register.back_to_paper': { en: 'Back to this paper', hi: 'इस मसौदे पर वापस' },
+  // translator: check
+  'case_register.send_unread': {
+    en: 'The register of this case is still loading or could not be read, so nothing was sent. Try again.',
+    hi: 'इस मुकदमे का रजिस्टर अभी पढ़ा जा रहा है या पढ़ा नहीं जा सका, इसलिए कुछ नहीं भेजा गया। फिर कोशिश करें।',
+  },
+  // translator: check
+  'case_register.name_added': {
+    en: 'A name from the case register was added to the hidden words of this paper: {names}',
+    hi: 'मुकदमे के रजिस्टर का एक नाम इस मसौदे के छिपे शब्दों में जोड़ा गया: {names}',
+  },
+  // translator: check
+  'case_register.name_not_saved': {
+    en: 'A name from the case register could not be added to the hidden words of this paper, so nothing was sent. Try again.',
+    hi: 'मुकदमे के रजिस्टर का एक नाम इस मसौदे के छिपे शब्दों में नहीं जोड़ा जा सका, इसलिए कुछ नहीं भेजा गया। फिर कोशिश करें।',
+  },
 }

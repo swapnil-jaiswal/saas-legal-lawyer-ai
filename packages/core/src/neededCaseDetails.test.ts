@@ -1,4 +1,4 @@
-// Which case details each document type needs in its file: every one of the 19 shipped types, the one type whose
+// Which case details each document type needs in its file: every one of the 20 shipped types, the one type whose
 // cause-title questions answer the court and suit number, and an unknown type. Invented values only.
 import { describe, expect, it } from 'vitest'
 import { ALL_DEFINITIONS } from './doctypes'
@@ -8,8 +8,8 @@ import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from './neededCaseDet
 const ALL_FIELDS = DETAIL_LABELS.map(({ field }) => field)
 
 describe('neededCaseDetailsFor', () => {
-  it('covers all 19 document types', () => {
-    expect(ALL_DEFINITIONS).toHaveLength(19)
+  it('covers all 23 document types', () => {
+    expect(ALL_DEFINITIONS).toHaveLength(23)
   })
 
   it('asks for every detail except court, bench and case number only when the type asks them as cause-title questions', () => {

@@ -133,6 +133,16 @@ describe('callOpenAI reply', () => {
       usage: { inputTokens: 1_200, outputTokens: 3_400 } })
   })
 
+  it('incomplete at max_output_tokens with readable JSON but no usage is bad_response and marked cut off', async () => {
+    const { deps } = setup(json(200, {
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+      output: [message([outText('{"a":"x"}')])],
+    }))
+    const o = failed(await callOpenAI(call(), deps))
+    expect(o).toMatchObject({ kind: 'bad_response', status: 200, billing: 'unknown', cutoff: true })
+  })
+
   it('incomplete at max_output_tokens with only thinking is billed bad_response and marked cut off', async () => {
     const { deps } = setup(json(200, reply({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
       output: [reasoning] })))

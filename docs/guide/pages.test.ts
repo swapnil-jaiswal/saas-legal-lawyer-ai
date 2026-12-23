@@ -989,6 +989,29 @@ export const PAGES: readonly PageSpec[] = [
       'Sections resting on replaced words',
     ],
   },
+  {
+    file: '35-new-papers.md',
+    subject: 'the new papers',
+    mustSay: ['Coming soon. This is switched off for now.', 'has not yet confirmed', 'impleadment', 'vakalatnama'],
+    mustQuote: [
+      'Create and open draft',
+      'Other document types',
+      'Document type',
+      'Questions about the case',
+      'Questions this document type asks',
+      'Affidavit in support',
+      'Verification',
+      'Date of filing',
+      'Applicant',
+      'Opposite party',
+    ],
+  },
+  {
+    file: '36-cheque-dates.md',
+    subject: 'the cheque dates',
+    mustSay: ['Coming soon. This is switched off for now.', 'has not yet confirmed', 'Do not rely on this day', 'calendar file'],
+    mustQuote: ['Brief', 'Court and counsel', 'Dates this document type asks for', 'Download Word file', 'Check and download'],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -998,7 +1021,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(34);
+    expect(PAGES).toHaveLength(36);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 

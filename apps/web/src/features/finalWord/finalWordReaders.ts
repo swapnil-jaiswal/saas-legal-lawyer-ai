@@ -8,17 +8,23 @@ type ExportInput = Parameters<RunExport>[0];
 
 const textOf = async (bytes: Uint8Array): Promise<string | null> => {
   const read = await readFinalWordText({ fileName: 'file.docx', mime: null, bytes, pasted: null });
-  return read.messageKey === 'imported' ? read.text : null;
+  // A valid Word file with an empty body is read as empty text, so the comparison can say it does not look like the draft.
+  return read.messageKey === 'imported' || read.messageKey === 'empty' ? read.text : null;
 };
 
-/** Why the picked file was not read: over the import limit, or no words came out of it. */
-export type EditedRead = { text: string } | { refusal: 'too_large' | 'not_read' };
+const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0];
+const startsWithOle = (bytes: Uint8Array): boolean =>
+  bytes.length >= OLE_MAGIC.length && OLE_MAGIC.every((byte, i) => bytes[i] === byte);
+
+/** Why the picked file was not read: over the import limit, locked by a password, or no words came out of it. */
+export type EditedRead = { text: string } | { refusal: 'too_large' | 'password' | 'not_read' };
 
 /** The words of the file the advocate picked, or the reason it was not read. */
 export const readEditedFile = async (file: File): Promise<EditedRead> => {
   const picked = await readPickedFile(file);
   if ('tooLarge' in picked) return { refusal: 'too_large' };
   if (picked.bytes === null) return { refusal: 'not_read' };
+  if (startsWithOle(picked.bytes)) return { refusal: 'password' };
   const text = await textOf(picked.bytes);
   return text === null ? { refusal: 'not_read' } : { text };
 };

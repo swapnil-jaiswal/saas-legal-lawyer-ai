@@ -9,7 +9,7 @@
 // session's id token, over the same relay client and the same fetch the rest of the workspace uses. Limits for the
 // file (pagesPerDocument, followUpWarnRemaining) come from /v1/me, never from a guess.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MaskMap } from '@arzi/core/masking'
+import type { MaskEntry, MaskMap } from '@arzi/core/masking'
 import { compareForm, previewMask, visibleNameParts } from '@arzi/core/masking'
 import { maskDocument, maskQuestion, planParts, questionMap, surnameWords } from '@arzi/core/reading/docMask'
 import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
@@ -181,6 +181,10 @@ export interface UseReadingOptions {
   readFile?: ReadDocumentFile
   /** The kept-parts store this hook owns. A test may pass one to observe what is kept across a sign-out. */
   pending?: ReadingPendingStore
+  /** Guards the texts about to leave with the case register names; null: do not send. */
+  guardTexts?(texts: readonly string[]): MaskMap | null
+  /** Plain message shown instead of sending while the linked case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null
 }
 
 export interface ReadingController {
@@ -209,8 +213,8 @@ export interface ReadingController {
   /** How many questions left before the screen warns, from /v1/me. */
   warnAt: number
   readFile(file: File): Promise<ReadOutcome>
-  preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[]; unmaskedHits: string[];
-    surnameWords: string[]; maskMap: MaskMap }
+  preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap, extraTexts?: readonly string[]): {
+    pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap }
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
     focus?: string }): void
   /** False when the question was refused and not taken, so the box keeps the typed words. */
@@ -469,8 +473,55 @@ const noteFileName = (name: string): string => {
   return `${stem === '' ? 'reading' : stem}.docx`
 }
 
+const PARTY_TOKEN = /^\[\[PARTY_(\d+)\]\]$/
+
+/** The page texts of a document that go to the guard: every read page text, in page order. */
+const docTexts = (doc: ReadDocument | null | undefined): string[] =>
+  doc !== null && doc !== undefined && Array.isArray(doc.pages)
+    ? doc.pages.map((page) => (typeof page?.text === 'string' ? page.text : ''))
+    : []
+
+/** The chained map: every entry of the map in use, then the guard's new names, numbered past its highest token. An
+ *  original already in the map keeps its token, so a chained second paper masks exactly as before and a guard name
+ *  never takes the number of a party already there. */
+const chainMaskMap = (base: MaskMap, added: MaskMap): MaskMap => {
+  const entries: MaskEntry[] = []
+  const held = new Set<string>()
+  let highest = 0
+  for (const entry of Array.isArray(base.entries) ? base.entries : []) {
+    if (entry === null || typeof entry !== 'object' || typeof entry.original !== 'string') continue
+    const key = compareForm(entry.original)
+    if (key !== '') held.add(key)
+    entries.push(entry)
+    const match = typeof entry.token === 'string' ? PARTY_TOKEN.exec(entry.token) : null
+    if (match !== null) {
+      const number = Number(match[1])
+      if (Number.isFinite(number) && number > highest) highest = number
+    }
+  }
+  let next = highest + 1
+  for (const entry of Array.isArray(added.entries) ? added.entries : []) {
+    if (entry === null || typeof entry !== 'object' || typeof entry.original !== 'string') continue
+    const key = compareForm(entry.original)
+    if (key === '' || held.has(key)) continue
+    held.add(key)
+    const match = typeof entry.token === 'string' ? PARTY_TOKEN.exec(entry.token) : null
+    if (match === null) {
+      entries.push(entry)
+      continue
+    }
+    entries.push({ ...entry, token: `[[PARTY_${String(next)}]]` })
+    next += 1
+  }
+  return { entries }
+}
+
 export const useReading = (o: UseReadingOptions): ReadingController => {
   const { relayBaseUrl, getIdToken, fetchImpl, maskMap, readings, onReadings, onRelayCall, language } = o
+  const guardTextsRef = useRef(o.guardTexts)
+  guardTextsRef.current = o.guardTexts
+  const guardTextsOption = o.guardTexts
+  const caseBlocked = o.caseBlockedMessage ?? null
   // The register of the newest render, for a callback handed out earlier and called after the register changed.
   const maskMapRef = useRef(maskMap)
   maskMapRef.current = maskMap
@@ -491,6 +542,20 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
   }, [getIdToken])
   const readDocument: ReadDocumentFile = o.readFile ?? readDocumentFile
+
+  const mapFor = useCallback((doc: ReadDocument, extra: readonly string[] = [], baseMap?: MaskMap,
+    refDoc?: ReadDocument | null): MaskMap | null => {
+    // The chained map in use (the base map of a second paper, else the register's own), exactly as before when there
+    // is no case register guard. With the guard, its new names are added to that map and no token of it moves. Every
+    // text of the request goes through the guard first: both papers, the focus and the question.
+    const base = baseMap ?? maskMapRef.current
+    const guard = guardTextsRef.current
+    if (guard === undefined) return base
+    const texts: string[] = [...docTexts(doc), ...docTexts(refDoc), ...extra.filter((text) => text !== '')]
+    const guarded = guard(texts)
+    if (guarded === null) return null
+    return chainMaskMap(base, guarded)
+  }, [])
 
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -514,6 +579,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [uiLang])
   // N5: the relay's refusal in the advocate's words, cleared by the next run or question.
   const [fault, setFault] = useState<RelayFault | null>(null)
+  // The case record of a linked paper cannot be read or is loading: every press says why it is held back.
+  const showBlocked = useCallback((): void => {
+    setFault(null)
+    showNotice(caseBlocked)
+  }, [caseBlocked, showNotice])
   // The cost notice before a document of more than 50 pages is read, and the run it will send once accepted.
   const [costNotice, setCostNotice] = useState<Omit<CostNoticeProps, 'onGoOn' | 'onCancel'> | null>(null)
   const pendingCost = useRef<{ doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
@@ -792,22 +862,35 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
   }, [relayBaseUrl, getIdToken, fetchImpl])
 
-  const preview = useCallback((doc: ReadDocument, docHidden: string[], baseMap?: MaskMap): { pages: MaskedPage[];
-    unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap } => {
+  const preview = useCallback((doc: ReadDocument, docHidden: string[], baseMap?: MaskMap,
+    extraTexts?: readonly string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[];
+      maskMap: MaskMap } => {
     // The second paper is masked from the first paper's extended map when one is given, exactly as the send masks it.
-    const masked = snapshotDocument(baseMap ?? maskMap, doc, docHidden)
+    // The texts of the other parts of the request (second paper, focus) go through the guard with this one, so the
+    // map the preview shows is the map the send uses.
+    const base = baseMap ?? maskMap
+    let guarded: MaskMap | null = base
+    if (guardTextsOption !== undefined) {
+      const texts = [...docTexts(doc), ...(Array.isArray(extraTexts)
+        ? extraTexts.filter((text) => typeof text === 'string' && text !== '') : [])]
+      const added = guardTextsOption(texts)
+      guarded = added === null ? null : chainMaskMap(base, added)
+    }
+    if (guarded === null) return { pages: [], unmaskedHits: [], surnameWords: [], maskMap: base }
+    const masked = snapshotDocument(guarded, doc, docHidden)
     // The surnames that still stand alone: listed beside the preview, never hidden by themselves. The map that masks
     // them goes with the preview, so its own number warnings read hidden words too.
     return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords,
       maskMap: masked.maskMap }
-  }, [maskMap])
+  }, [maskMap, guardTextsOption])
 
-  /** The snapshot of this document and its warnings, masked once for send and for Try again. With a second paper of
-   *  a review, one snapshot covers both papers, because the one tick in the panel covered both. A summary's focus is
-   *  part of the same snapshot: its masked text, doubtful words, visible name parts and number warnings. */
-  const prepareRun = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument,
+  /** The snapshot of this document and its warnings, from a map that already went through the guard, masked once for
+   *  send and for Try again. With a second paper of a review, one snapshot covers both papers, because the one tick
+   *  in the panel covered both. A summary's focus is part of the same snapshot: its masked text, doubtful words,
+   *  visible name parts and number warnings. */
+  const prepareRun = useCallback((guarded: MaskMap, doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument,
     focus?: string): PreparedRun => {
-    const main = documentSnapshotWith(maskMapRef.current, doc, docHidden)
+    const main = documentSnapshotWith(guarded, doc, docHidden)
     const asked = typeof focus === 'string' ? focus.trim() : ''
     if (main === null) return { main: null, ref: null, refDoc, focus: asked, ticked: null }
     let ticked: string | null = main.signature
@@ -832,7 +915,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
    * tick.
    */
   const snapshotFor = useCallback((live: LiveReading, asked: string, docHidden: string[]): AskSnapshot => {
-    const map = maskMapRef.current
+    const map = mapFor(live.doc, [asked], undefined) ?? maskMapRef.current
     const qs = questionStateFor(map, asked, docHidden)
     const current = documentSnapshotWith(map, live.doc, docHidden)
     const stillApproved = live.approved !== null && current !== null && current.signature === live.approved
@@ -845,7 +928,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
     const pagesSig = stillApproved ? 'approved' : (current === null ? 'unavailable' : current.signature)
     return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
-  }, [])
+  }, [mapFor])
 
   /** A signed-out press refuses before any masking: the same outcome runReading would give for want of a token, with
    *  the kept parts untouched. The notice, fault, failed flag and retry document are what today's refusal leaves. */
@@ -858,10 +941,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // A ticked snapshot already held for the very same request still stands while the pages and map are unchanged;
     // a changed page means the old tick no longer stands, and Try again asks for a fresh one. Nothing is masked here.
     const prior = lastAction.current
+    const inputMap = mapFor(args.doc, focus === undefined ? [] : [focus], undefined, reference) ?? maskMapRef.current
     const sameInput = prior !== null && prior.kind === 'run' && prior.doc === args.doc && prior.task === args.task
       && sameHidden(prior.docHidden, args.docHidden) && (prior.refDoc ?? undefined) === (reference ?? undefined)
       && prior.focus === focus && prior.tickedKey !== null
-      && prior.tickedKey === maskInputKey(args.doc, maskMapRef.current, args.docHidden)
+      && prior.tickedKey === maskInputKey(args.doc, inputMap, args.docHidden)
     const ticked = sameInput ? prior.ticked : null
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
       tickedKey: sameInput ? prior.tickedKey : null,
@@ -878,7 +962,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setFault(relayFault('reading', 'unauthenticated'))
     onRelayCall?.()
     loadLimits()
-  }, [loadLimits, newUuid, onRelayCall, showNotice])
+  }, [loadLimits, mapFor, newUuid, onRelayCall, showNotice])
 
   const sendRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
     refDoc?: ReadDocument; focus?: string }, preparedRun?: PreparedRun | null): void => {
@@ -887,6 +971,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
     const focus = args.task === 'summary' && typeof args.focus === 'string' && args.focus.trim() !== ''
       ? args.focus.trim() : undefined
+    if (caseBlocked !== null) { showBlocked(); return }
     // Signed out: refuse at once, before any masking, and leave the kept parts as they are.
     let token: string | null
     try {
@@ -898,19 +983,21 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       refuseSignedOutRun(args, reference, focus)
       return
     }
+    // Both papers, the focus and nothing else: every text that leaves goes through the guard before the map is used.
+    const map = mapFor(args.doc, focus === undefined ? [] : [focus], undefined, reference)
+    if (map === null) return
     busyRef.current = true
     setBusy(true)
     showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
-    const map = maskMapRef.current
     // One mask of the document per press: reuse the snapshot made for approval (or the one Try again just checked)
     // only while the pages, map, hidden words, focus and second paper are still the same; a change masks afresh.
     let prepared = preparedRun ?? null
     if (prepared !== null && !runMatchesPrepared(prepared, args.doc, args.docHidden, reference, focus, map)) {
       prepared = null
     }
-    if (prepared === null) prepared = prepareRun(args.doc, args.docHidden, reference, focus)
+    if (prepared === null) prepared = prepareRun(map, args.doc, args.docHidden, reference, focus)
     // The first paper's own pages and warnings are what a later follow-up compares its page approval with; the focus
     // is part of the ticked run snapshot only, so Try again compares like with like. The ticked snapshot covers both
     // papers of a review when there is a second one.
@@ -1024,7 +1111,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       loadLimits()
     })
   }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, prepareRun,
-    refuseSignedOutRun, showNotice, stopNotice])
+    refuseSignedOutRun, showNotice, stopNotice, caseBlocked, mapFor, showBlocked])
 
   const onCostGoOn = useCallback((): void => {
     const pending = pendingCost.current
@@ -1041,6 +1128,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
     refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null): void => {
+    if (caseBlocked !== null) { showBlocked(); return }
     if (busyRef.current) return
     // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
     pendingCost.current = null
@@ -1096,7 +1184,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       sendRun(args, prepared)
     })
-  }, [requestEstimate, estimatePlanOf, sendRun, showNotice, currentToken, refuseSignedOutRun])
+  }, [requestEstimate, estimatePlanOf, sendRun, showNotice, currentToken, refuseSignedOutRun, caseBlocked, showBlocked])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -1104,7 +1192,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // question is sent once they choose. Whatever text left the browser is the text the screen shows.
   const askNow = useCallback((live: LiveReading, record: ReadingRecord, asked: string,
     docHidden: string[]): void => {
-    const map = maskMapRef.current
+    if (caseBlocked !== null) { showBlocked(); return }
+    const map = mapFor(live.doc, [asked], undefined)
+    if (map === null) return
     const checked = snapshotFor(live, asked, docHidden).signature
     // The pages just approved at this send or tick stay approved for the next unchanged question.
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
@@ -1179,7 +1269,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       loadLimits()
     })
-  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice])
+  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice,
+    caseBlocked, mapFor, showBlocked])
 
   const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean) => void>(() => undefined)
@@ -1218,6 +1309,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   openPreviewRef.current = openAskPreview
 
   const onAsk = useCallback((question: string, recordId: string): boolean => {
+    if (caseBlocked !== null) { showBlocked(); return false }
     if (busyRef.current) return false
     const asked = question.trim()
     if (asked === '') return false
@@ -1240,7 +1332,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     askFlow.sent(record.id, null)
     askNow(live, record, asked, docHidden)
     return true
-  }, [snapshotFor, openAskPreview, askNow, showNotice])
+  }, [snapshotFor, openAskPreview, askNow, showNotice, caseBlocked, showBlocked])
 
   const onCopy = useCallback((text: string): void => {
     // A browser that refuses the clipboard changes nothing on the screen.
@@ -1251,6 +1343,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // document keeps its id, so the month is still charged one unit for it. The text that would leave now must be the
   // very text that was previewed and ticked; when it is not, nothing is sent and the fresh preview is shown.
   const retryNotice = useCallback((): void => {
+    if (caseBlocked !== null) { showBlocked(); return }
     const last = lastAction.current
     setFault(null)
     showNotice(null)
@@ -1283,12 +1376,15 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         && sameHidden(selection.docHidden, last.docHidden))
       const runArgs = doc === null ? null : { doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }),
         ...(focus === undefined ? {} : { focus }) }
+      // Every text of the request goes through the guard before the map is used: the same map a send would use.
+      const guarded = unchanged && doc !== null
+        ? mapFor(doc, focus === undefined ? [] : [focus], undefined, refDoc) : null
       // Signed out: refuse at once, before any masking, with the same outcome as Run; the kept parts stay. A page or
       // register changed since the tick means the old tick no longer stands, so the fresh preview is shown instead.
       if (currentToken() === null) {
         const inputSame = unchanged && runArgs !== null && doc !== null && last.ticked !== null
-          && last.tickedKey !== null
-          && last.tickedKey === maskInputKey(doc, maskMapRef.current, docHidden)
+          && last.tickedKey !== null && guarded !== null
+          && last.tickedKey === maskInputKey(doc, guarded, docHidden)
         if (inputSame && runArgs !== null) {
           onRun(runArgs)
           return
@@ -1297,7 +1393,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         readingShared.update({ repreview: readingShared.get().repreview + 1 })
         return
       }
-      const now = unchanged && doc !== null ? prepareRun(doc, docHidden, refDoc, focus) : null
+      const now = unchanged && doc !== null && guarded !== null
+        ? prepareRun(guarded, doc, docHidden, refDoc, focus) : null
       if (unchanged && runArgs !== null && now !== null && now.ticked !== null && now.ticked === last.ticked) {
         onRun(runArgs, now)
         return
@@ -1315,7 +1412,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     openAskPreview(record.id, live, last.asked, docHidden, true)
-  }, [onRun, askNow, openAskPreview, prepareRun, currentToken, snapshotFor, showNotice])
+  }, [onRun, askNow, openAskPreview, prepareRun, currentToken, snapshotFor, showNotice, caseBlocked, mapFor,
+    showBlocked])
 
   // PLAN3 3c: Go on is offered only while the hook still holds the stopped run itself: the kept parts in this hook,
   // the same document still in memory under the same docId, and the stopped result on this draft. A reload, or

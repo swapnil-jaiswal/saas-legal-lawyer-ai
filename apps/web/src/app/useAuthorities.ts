@@ -82,6 +82,9 @@ import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldT
 import type { HeldText } from '../features/authorities/heldText';
 import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
 import { withRequestHidden } from '../drafting/docAnswerNames';
+import { guardLinkedRequest } from '../drafting/caseGuardRequest';
+import { useT } from '../i18n/language';
+import type { CasePerson } from '@arzi/core/caseTypes';
 import { allParagraphs } from './matterBody';
 
 export type ViewerStatus = 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
@@ -117,6 +120,12 @@ export interface AuthoritiesOptions {
   signal?: AbortSignal;
   /** True while the Authorities tab is open; the local checks run once when it opens. */
   active?: boolean;
+  /** People of the open case register. Null or absent: requests are byte for byte as before. */
+  people?: readonly CasePerson[] | null;
+  /** Plain message shown instead of sending while the linked case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null;
+  /** Saves a guarded matter's added hidden parties through the paper's autosave. False: nothing could be added. */
+  applyGuardedMatter?(guarded: MatterBodyV1, base: MatterBodyV1): boolean;
 }
 
 export interface Authorities {
@@ -313,6 +322,10 @@ const revisionKeyOf = (matter: MatterBodyV1, paragraphId: string): string => {
 
 export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const { matterId, matter, ik, model, build, core, runChecksFn, cache, now, newId, editWith, refreshMe } = o;
+  const people = o.people ?? null;
+  const caseBlockedMessage = o.caseBlockedMessage ?? null;
+  const applyGuardedMatter = o.applyGuardedMatter;
+  const t = useT();
 
   const [attribution, setAttribution] = useState<IkAttribution | null>(null);
   const [runRows, setRunRows] = useState<RunRows>({ rows: [], prints: new Map() });
@@ -1147,12 +1160,23 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [passageOf]);
 
   const search = useCallback(async (query: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>> => {
+    if (caseBlockedMessage !== null) {
+      setChecksError(caseBlockedMessage);
+      return { ok: false, status: 0, code: 'unmasked_name', message: caseBlockedMessage, retryable: false };
+    }
     // A query that still shows part of a name or a number goes only after the tick for exactly that text and warning set.
     const held = holdOfText(query);
     if (held !== null && confirmed !== heldTicket(held, [query])) {
       return { ok: false, status: 0, code: 'unmasked_name', message: '', retryable: false };
     }
-    const built = build('search', { query, page }, map);
+    // Linked paper: a hidden person of the case record standing in the query is refused the same way and in the same
+    // words as a party's name, by the same builder, so nothing of the name reaches the service.
+    let searchMap = map;
+    if (people !== null) {
+      const guarded = guardLinkedRequest({ matter, people, build: () => ({ query }), newId });
+      if (guarded.added.length > 0) searchMap = core.buildMaskMapFromParties(guarded.matter.parties);
+    }
+    const built = build('search', { query, page }, searchMap);
     if (!built.ok) {
       return { ok: false, status: 0, code: built.code, message: built.message, retryable: false };
     }
@@ -1176,7 +1200,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     } catch {
       return { ok: false, status: 0, code: 'network', message: 'The search could not be made. Try again.', retryable: true };
     }
-  }, [build, ik, map, refreshMe, stopped, holdOfText]);
+  }, [build, ik, map, refreshMe, stopped, holdOfText, caseBlockedMessage, people, matter, newId, core]);
 
   const searchHold = useCallback((query: string): HeldText | null => holdOfText(query), [holdOfText]);
 
@@ -1445,6 +1469,10 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (!stopped()) setChecksError(ALREADY_RUNNING);
       return;
     }
+    if (support && caseBlockedMessage !== null) {
+      setChecksError(caseBlockedMessage);
+      return;
+    }
     for (const slot of slots) inFlight.current.add(slot);
     // The run that took the slots owns the busy flags: it sets them here and clears them in its own finally, so a
     // press refused above leaves the flags of the run that is still going alone.
@@ -1495,8 +1523,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           return reply;
         },
       };
-      const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets } as Parameters<RunChecks>[0],
-        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal,
+      const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets, people,
+        applyGuardedMatter,
+        onGuardedNames: (names) => { setChecksError(t('case_register.name_added', { names: names.join(', ') })); },
+        onGuardFailed: () => { setChecksError(t('case_register.name_not_saved')); },
+      } as Parameters<RunChecks>[0],
+        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal, newId,
           liveMatter: () => matterRef.current } as Parameters<RunChecks>[1]);
       if (stopped()) return;
       // A check held only when its passage arrived during this run is named with the others Check all skipped.
@@ -1571,7 +1603,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       }
     }
   }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText,
-    noteTerms, noteLookupMeta, stopped]);
+    noteTerms, noteLookupMeta, stopped, people, caseBlockedMessage, newId, applyGuardedMatter, t]);
 
   /** The tab's own checks: local only, no paid call. */
   const runChecksNow = useCallback(async (): Promise<void> => {
@@ -1622,6 +1654,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
 
   /** The exact masked body a support check would send for this occurrence. */
   const supportPreview = useCallback((key: string): SupportPreview => {
+    if (caseBlockedMessage !== null) return { ok: false, message: caseBlockedMessage };
     const found = passageOf(key);
     if (found === null) return { ok: false, message: PREVIEW_FAILED };
     // A body the terms forbid sending is never offered as the one that would go: the same rule as the check itself.
@@ -1632,11 +1665,20 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const request: SupportCheckRequest = { task: 'support_check', matterId,
       requestId: `preview-${occurrenceStart(key)}`, proposition: core.propositionFor(paragraph.text, occurrenceStart(key)),
       passage };
+    const guarded = guardLinkedRequest({ matter, people, build: () => request, newId });
+    if (guarded.added.length > 0) {
+      if (applyGuardedMatter === undefined || !applyGuardedMatter(guarded.matter, matter)) {
+        return { ok: false, message: t('case_register.name_not_saved') };
+      }
+      setChecksError(t('case_register.name_added', { names: guarded.added.join(', ') }));
+    }
     // The same walk as the check itself, so the preview is the exact masked body that would go.
-    const requestMap = withRequestHidden(map, null, matter, request);
-    const body = build('model', request, requestMap);
+    const guardedMap = core.buildMaskMapFromParties(guarded.matter.parties);
+    const requestMap = withRequestHidden(guardedMap, null, guarded.matter, guarded.request);
+    const body = build('model', guarded.request, requestMap);
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };
-  }, [passageOf, matter, matterId, occurrenceParagraph, occurrenceStart, passageText, core, build, map, permissionsFor]);
+  }, [passageOf, matter, matterId, occurrenceParagraph, occurrenceStart, passageText, core, build, permissionsFor,
+    people, newId, caseBlockedMessage, applyGuardedMatter, t]);
 
   const onRecheck = useCallback((key: string, confirmed?: string): void => {
     void checkSupport(key, confirmed);

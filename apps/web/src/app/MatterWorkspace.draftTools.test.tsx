@@ -111,6 +111,18 @@ describe('the small tools of an open draft', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('takes the reader back to a tool chosen again from the menu, for every tool', async () => {
+    await mount(ALL);
+    const sheet = await openTool('Hearing sheet');
+    expect(sheet).toHaveFocus();
+    (document.activeElement as HTMLElement).blur();
+    expect(await openTool('Hearing sheet')).toHaveFocus();
+    const questions = await openTool('Questions for my client');
+    expect(questions).toHaveFocus();
+    (document.activeElement as HTMLElement).blur();
+    expect(await openTool('Questions for my client')).toHaveFocus();
+  });
+
   it('sets the chosen Word file beside the file this draft would print now, and downloads nothing', async () => {
     const file = await editedFile();
     const createUrl = vi.fn(() => 'blob:x');

@@ -29,8 +29,9 @@ const INTERVIEW_KEYS: readonly InterviewKey[] = ['territorial_jurisdiction', 'ma
 // Ranges from export.ts, written out here because only types cross the contract boundary.
 const STANDARD_PART_IDS: readonly StandardPartId[] = ['index', 'cause_title', 'memo_of_parties', 'earlier_proceedings',
   'alternative_remedy', 'advocate_block', 'verification_block', 'stay_title']
-const SLOT_KINDS = ['part', 'model', 'list_of_dates', 'earlier_proceedings', 'alternative_remedy'] as const
+const SLOT_KINDS = ['part', 'model', 'list_of_dates', 'earlier_proceedings', 'alternative_remedy', 'answers_table'] as const
 const COMPONENTS = ['index', 'memoOfParties'] as const
+const ANSWER_ROW_KINDS: readonly ('heading' | 'answer')[] = ['heading', 'answer']
 // The styles formatNumber in numbering.ts formats; only types cross the contract boundary, so they are written out here.
 const NUMBER_STYLES: readonly NumberStyle[] = ['arabic', 'upper_alpha', 'lower_alpha', 'lower_roman']
 // A definition is data, so a key may arrive from JSON with one of these names. They are never sections.
@@ -41,6 +42,11 @@ const fault = (path: string, why: string): string => `invalid doctype: ${path} (
 
 function strField(out: string[], path: string, v: unknown): void {
   if (!isStr(v)) out.push(fault(path, 'not a string'))
+}
+
+function textField(out: string[], path: string, v: unknown): void {
+  if (!isStr(v)) out.push(fault(path, 'not a string'))
+  else if (v.trim() === '') out.push(fault(path, 'empty'))
 }
 
 function boolField(out: string[], path: string, v: unknown): void {
@@ -118,13 +124,18 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   }
 
   const layout = raw.layout
+  let answersSlots = 0
   if (!Array.isArray(layout)) out.push(fault('layout', 'not a list'))
   else {
     layout.forEach((slot, i) => {
       const p = at('layout', i)
       if (!isObj(slot)) { out.push(fault(p, 'not a slot')); return }
       oneOf(out, at(p, 'kind'), slot.kind, SLOT_KINDS)
-      if (slot.kind === 'part') {
+      if (slot.kind === 'answers_table') {
+        // The table is printed once, so the slot may stand once.
+        answersSlots += 1
+        if (answersSlots > 1) out.push(fault(p, 'repeated slot'))
+      } else if (slot.kind === 'part') {
         oneOf(out, at(p, 'part'), slot.part, STANDARD_PART_IDS)
         if (slot.sectionId !== null && keyField(out, at(p, 'sectionId'), slot.sectionId)
             && !hasSection(slot.sectionId as SectionKey)) {
@@ -240,6 +251,7 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
 
   boolField(out, 'limitationCheck', raw.limitationCheck)
   if (raw.titleHeading !== undefined) boolField(out, 'titleHeading', raw.titleHeading)
+  if (raw.trial !== undefined && raw.trial !== true) out.push('invalid doctype: trial (must be true)')
   if (raw.causeTitleQuestions !== undefined) {
     if (!isObj(raw.causeTitleQuestions)) out.push(fault('causeTitleQuestions', 'not an object'))
     else {
@@ -252,6 +264,32 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       }
     }
   }
+
+  // The slot and the table need each other: the slot prints the rows and rows with no slot would print nowhere.
+  const answersTable = raw.answersTable
+  if (answersTable !== undefined) {
+    if (!isObj(answersTable)) out.push(fault('answersTable', 'not an object'))
+    else if (!Array.isArray(answersTable.rows)) out.push(fault('answersTable.rows', 'not a list'))
+    else {
+      const rows = answersTable.rows
+      if (rows.length < 1 || rows.length > 40) out.push(fault('answersTable.rows', 'needs 1 to 40 rows'))
+      const asked = new Set<string>()
+      rows.forEach((row, i) => {
+        const p = at('answersTable.rows', i)
+        if (!isObj(row)) { out.push(fault(p, 'not a row')); return }
+        oneOf(out, at(p, 'kind'), row.kind, ANSWER_ROW_KINDS)
+        textField(out, at(p, 'label'), row.label)
+        textField(out, at(p, 'labelHi'), row.labelHi)
+        if (row.kind !== 'answer' || !keyField(out, at(p, 'question'), row.question)) return
+        const key = row.question as string
+        if (!questionKeys.has(key)) out.push(fault(at(p, 'question'), 'unknown question'))
+        else if (asked.has(key)) out.push(fault(at(p, 'question'), 'repeated question'))
+        else asked.add(key)
+      })
+    }
+  }
+  if (answersTable !== undefined && answersSlots === 0) out.push(fault('answersTable', 'no answers slot'))
+  if (answersTable === undefined && answersSlots > 0) out.push(fault('layout', 'no answers table'))
 
   const numbering = raw.numbering
   if (!isObj(numbering)) out.push(fault('numbering', 'not an object'))
@@ -273,10 +311,15 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
 }
 
 export const validateDefinition: ValidateDefinitionFn = (raw: unknown) => {
-  const errors = check(raw, null)
-  if (errors.length > 0) return { ok: false, errors }
-  // A copy, so a caller that edits the result never edits the data it was given.
-  return { ok: true, definition: structuredClone(raw) as DocTypeDefinition }
+  try {
+    const errors = check(raw, null)
+    if (errors.length > 0) return { ok: false, errors }
+    // A copy, so a caller that edits the result never edits the data it was given.
+    return { ok: true, definition: structuredClone(raw) as DocTypeDefinition }
+  } catch {
+    // A throwing getter or a value that cannot be copied is bad data like any other, never a crash.
+    return { ok: false, errors: [fault('root', 'unreadable')] }
+  }
 }
 
 /** The faults only a parent definition can settle: a key reused from the parent, a reference the parent answers. */
@@ -367,6 +410,8 @@ export const resolveSlots: ResolveSlotsFn = (definition: DocTypeDefinition): Res
         return { kind: 'earlier_proceedings' }
       case 'alternative_remedy':
         return { kind: 'alternative_remedy' }
+      case 'answers_table':
+        return { kind: 'answers_table' }
     }
   })
 }

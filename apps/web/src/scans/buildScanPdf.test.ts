@@ -198,4 +198,20 @@ describe('after the join of the fixes', () => {
     expect(result).toEqual({ ok: false, reason: 'cancelled' })
     expect(presses).toBe(3)
   })
+
+  it('stops when Stop is pressed during the last page of a lower quality pass, and reports that pass', async () => {
+    const places: number[] = []
+    let presses = 0
+    let stop = false
+    const slow = { ...deps, encodeJpeg: async (_plane: GreyPlane, quality: number) => {
+      presses += 1
+      if (presses === 4) stop = true
+      return jpegOf(Math.round(quality * 1_000_000))
+    } }
+    const result = await buildScanPdf([chosen(), chosen()], options({ colour: 'grey', sizeLimitMb: 0.5 }),
+      { onPage: (n) => { places.push(n) }, isCancelled: () => stop }, slow)
+    expect(result).toEqual({ ok: false, reason: 'cancelled' })
+    expect(presses).toBe(4)
+    expect(places).toEqual([1, 2, 1, 2])
+  })
 })

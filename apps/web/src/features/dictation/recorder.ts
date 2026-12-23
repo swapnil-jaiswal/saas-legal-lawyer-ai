@@ -476,6 +476,9 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       if (event.data !== undefined && event.data !== null) session.chunks.push(event.data);
     };
     recorder.onerror = () => {
+      // Only the recorder that is running may end the recording: a late error from a piece already cut, or from one
+      // already stopped, acts on nothing (rvrel4 item 4). A piece already finished is still delivered once.
+      if (session.stopped || active !== session) return;
       options.onError?.('failed');
       void stopInternal('stopped');
     };

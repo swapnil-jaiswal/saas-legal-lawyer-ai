@@ -13,6 +13,7 @@ import type { ComponentType } from 'react';
 import type { AuthoritiesPanelProps, CallResult } from '../../contract';
 import type { IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
+import { translate } from '@arzi/core/i18n';
 
 const modPath = './AuthoritiesPanel';
 const { AuthoritiesPanel } = (await import(/* @vite-ignore */ modPath)) as { AuthoritiesPanel: ComponentType<AuthoritiesPanelProps> };
@@ -118,6 +119,16 @@ describe('AuthoritiesPanel', () => {
       ({ ok: false, status: 0, code: 'unmasked_name', message: 'refused', retryable: false })) });
     await search('Zorvan Quillfeather transfer');
     expect(await screen.findByRole('alert')).toHaveTextContent('Remove party names from the search');
+  });
+
+  it('shows the case blocked message instead of the remove-names line when the record is not ready', async () => {
+    const blocked = translate('en', 'case_register.send_unread');
+    setup({ onSearch: vi.fn(async (): Promise<CallResult<IkSearchResponse>> =>
+      ({ ok: false, status: 0, code: 'unmasked_name', message: blocked, retryable: false })) });
+    await search('transfer');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(blocked);
+    expect(alert).not.toHaveTextContent('Remove party names from the search');
   });
 
   it('shows the message for an invalid link', async () => {

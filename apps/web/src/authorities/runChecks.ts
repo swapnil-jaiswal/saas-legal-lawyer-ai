@@ -29,6 +29,7 @@ import { revisionInForce } from '@arzi/core/sections';
 import { unmaskDeep } from '@arzi/core/masking';
 import type { RunChecks } from '../contract';
 import { withRequestHidden } from '../drafting/docAnswerNames';
+import { guardLinkedRequest } from '../drafting/caseGuardRequest';
 import { supportHeldTicket } from '../features/authorities/heldText';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
@@ -59,6 +60,7 @@ const NEVER_CHECKED = 'not_checked' as const;
 /** No permission is reported as its own reason, never as a failed lookup. */
 const NO_MODEL_PERMISSION = 'The service permissions do not allow sending this passage to the model, so support was not checked.';
 const BODY_REFUSED = 'The claim could not be prepared to send, so support was not checked.';
+const NAME_NOT_SAVED = 'A name from the case register could not be added to the hidden words of this paper, so nothing was sent. Try again.';
 const CHANGED_PASSAGE = 'The passage has changed since it was marked, so support was not checked.';
 /** An answer that does not belong to this check, or that was cut off, leaves the row unchecked with a retry. */
 const CUT_OFF_ANSWER = 'The answer was cut off before it was complete, so support was not checked. Check support again.';
@@ -278,51 +280,76 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       // passage, against the register and the mask map as they stand NOW, not the snapshot taken at the press. A claim
       // or passage that still shows part of a name or a number goes only with a valid tick for these present words.
       const liveMatter = deps.liveMatter?.() ?? input.matter;
-      const liveMap = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
-      const guarded = supportHeldTicket(proposition, passage, liveMap, liveMatter.parties);
       if (JSON.stringify(liveMatter.parties) !== JSON.stringify(input.matter.parties)) {
         // The register changed while this check waited, here or on another device. What would go out now is not what the
         // advocate saw at the press, so nothing is sent, not even masked the new way: they press once more.
+        const liveBefore = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
+        const guarded = supportHeldTicket(proposition, passage, liveBefore, liveMatter.parties);
         supportOutcome = 'not_run';
         supportReason = guarded === null ? CHANGED_SUPPORT_REASON : HELD_SUPPORT_REASON;
-      } else if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
-        supportOutcome = 'not_run';
-        supportReason = HELD_SUPPORT_REASON;
       } else {
-        const request: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
+        const requestBase: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
           requestId: `check-${stamp}-${index}`, proposition, passage };
-        // Walk the built request for unregistered names and numbers in the drafted claim; the judgment passage is
-        // published text and stays out, as authorities do. The same map unmasks the reply.
-        const requestMap = withRequestHidden(liveMap, null, liveMatter, request);
-        const body = deps.build('model', request, requestMap);
-        if (!body.ok) {
-          supportReason = BODY_REFUSED;
-        } else {
-          const answer = await deps.model.call(body.body);
-          if (stopped()) return rows;
-          if (!answer.ok) {
-            supportOutcome = 'lookup_failed';
-            // The refusal becomes a plain reason of our own, in English, because a row carries English and the panel
-            // shows it to this reader in their language. The relay's message is never read, never shown and never kept.
-            supportReason = s2CiteWords[supportFailureKey(answer)]?.en ?? null;
-          } else if (answer.data.truncated !== false) {
-            // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
-            supportOutcome = 'lookup_failed';
-            supportReason = CUT_OFF_ANSWER;
-          } else if (answer.data.task !== request.task || answer.data.requestId !== request.requestId) {
-            // An answer to another request says nothing about this claim, whatever it holds.
-            supportOutcome = 'lookup_failed';
-            supportReason = OTHER_ANSWER;
+        const caseGuarded = guardLinkedRequest({ matter: liveMatter, people: input.people ?? null,
+          build: () => requestBase, newId: deps.newId ?? (() => crypto.randomUUID()) });
+        const sendMatter = caseGuarded.matter;
+        const saveAdded = input.applyGuardedMatter ?? deps.applyGuardedMatter;
+        const reportAdded = input.onGuardedNames ?? deps.onGuardedNames;
+        const reportFailed = input.onGuardFailed ?? deps.onGuardFailed;
+        let saved = true;
+        if (caseGuarded.added.length > 0) {
+          if (saveAdded === undefined || !saveAdded(sendMatter, liveMatter)) {
+            saved = false;
+            supportOutcome = 'not_run';
+            supportReason = NAME_NOT_SAVED;
+            reportFailed?.();
           } else {
-            const output = deps.core.parseSupportOutput(answer.data.output);
-            if (output) {
-              const named = unmaskDeep(output, requestMap);
-              supportOutcome = named.verdict;
-              supportReason = named.reason;
-              support = output.verdict === 'supports' ? 'supported'
-                : output.verdict === 'does_not_support' ? 'unsupported' : NEVER_CHECKED;
+            reportAdded?.(caseGuarded.added);
+          }
+        }
+        const liveMap = deps.liveMatter === undefined && sendMatter === liveMatter
+          ? map : deps.core.buildMaskMapFromParties(sendMatter.parties);
+        const guarded = supportHeldTicket(proposition, passage, liveMap, sendMatter.parties);
+        if (!saved) {
+          // The added name could not be saved on the paper, so nothing is sent behind the lawyer's back.
+        } else if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
+          supportOutcome = 'not_run';
+          supportReason = HELD_SUPPORT_REASON;
+        } else {
+          const request = caseGuarded.request;
+          // Walk the built request for unregistered names and numbers in the drafted claim; the judgment passage is
+          // published text and stays out, as authorities do. The same map unmasks the reply.
+          const requestMap = withRequestHidden(liveMap, null, sendMatter, request);
+          const body = deps.build('model', request, requestMap);
+          if (!body.ok) {
+            supportReason = BODY_REFUSED;
+          } else {
+            const answer = await deps.model.call(body.body);
+            if (stopped()) return rows;
+            if (!answer.ok) {
+              supportOutcome = 'lookup_failed';
+              // The refusal becomes a plain reason of our own, in English, because a row carries English and the panel
+              // shows it to this reader in their language. The relay's message is never read, never shown and never kept.
+              supportReason = s2CiteWords[supportFailureKey(answer)]?.en ?? null;
+            } else if (answer.data.truncated !== false) {
+              // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
+              supportOutcome = 'lookup_failed';
+              supportReason = CUT_OFF_ANSWER;
+            } else if (answer.data.task !== request.task || answer.data.requestId !== request.requestId) {
+              // An answer to another request says nothing about this claim, whatever it holds.
+              supportOutcome = 'lookup_failed';
+              supportReason = OTHER_ANSWER;
             } else {
-              supportReason = BODY_REFUSED;
+              const output = deps.core.parseSupportOutput(answer.data.output);
+              if (output) {
+                const named = unmaskDeep(output, requestMap);
+                supportOutcome = named.verdict;
+                supportReason = named.reason;
+                support = output.verdict === 'supports' ? 'supported'
+                  : output.verdict === 'does_not_support' ? 'unsupported' : NEVER_CHECKED;
+              } else {
+                supportReason = BODY_REFUSED;
+              }
             }
           }
         }

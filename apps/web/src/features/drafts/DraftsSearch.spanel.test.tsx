@@ -4,11 +4,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DraftsSearch } from './DraftsSearch';
+import { clearDamagedSaved } from './DamagedDrafts';
 
 const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
 let files: Array<{ name: string; blob: Blob }> = [];
 let blobs: Blob[] = [];
 beforeEach(() => {
+  clearDamagedSaved();
   files = [];
   blobs = [];
   URL.createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:fake'; });

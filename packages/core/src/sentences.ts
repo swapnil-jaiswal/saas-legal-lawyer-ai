@@ -1,4 +1,4 @@
-import { isOrdinaryHindiWord } from './hindiOrdinaryWords'
+import { isOrdinarySentenceStart } from './hindiOrdinaryWords'
 
 // ONE sentence-end rule for the core: the proposition shown for a citation, the quotation check and the self-check
 // all cut sentences here with the same stop scan and the same marker attribution, so they can never disagree about
@@ -184,7 +184,7 @@ const nextWordIsDevanagariName = (text: string, at: number): boolean => {
   const next = text.slice(i, j)
   const firstCode = next.charCodeAt(0)
   if (firstCode < 0x0900 || firstCode > 0x097F) return false
-  return !isOrdinaryHindiWord(next) && !HINDI_SENTENCE_NOUNS.has(next)
+  return !isOrdinarySentenceStart(next) && !HINDI_SENTENCE_NOUNS.has(next)
 }
 
 // The words after a title short form that show the short form truly continues ("App. No.", "Add. Sessions Judge",

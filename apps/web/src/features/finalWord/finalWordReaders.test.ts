@@ -6,6 +6,7 @@ import type { MatterBodyV1, Paragraph } from '@arzi/core/matter';
 import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import { readDraftAsFile, readEditedFile } from './finalWordReaders';
+import { writeZipStore } from '../../export/zip';
 
 const NOW = '2030-12-12T10:00:00.000Z';
 const parsed = parseCourtTemplate(COURT_TEMPLATE_DATA[0]);
@@ -52,6 +53,15 @@ describe('finalWordReaders', () => {
   });
   it('answers the refusal for a file that is no Word file', async () => {
     expect(await readEditedFile(new File(['plain words'], 'edited.docx'))).toEqual({ refusal: 'not_read' });
+  });
+  it('reads a valid Word file with an empty body as empty text, for the comparison to judge', async () => {
+    const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>';
+    const zip = writeZipStore([{ name: 'word/document.xml', data: new TextEncoder().encode(xml) }]);
+    expect(await readEditedFile(new File([Uint8Array.from(zip)], 'empty-invented.docx'))).toEqual({ text: '' });
+  });
+  it('says a locked Word file is protected by a password, not to save it again', async () => {
+    const ole = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    expect(await readEditedFile(new File([ole], 'locked-invented.docx'))).toEqual({ refusal: 'password' });
   });
   it('names the size limit for a file over it, and reads nothing', async () => {
     const big = { name: 'big.docx', type: '', size: 20 * 1024 * 1024 + 1, arrayBuffer: vi.fn() } as unknown as File;
