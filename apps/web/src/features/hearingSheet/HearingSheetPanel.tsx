@@ -2,7 +2,7 @@
 // here is saved or sent. The sheet is React text only, so a word of the draft never runs as markup.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { choosableDates, hearingSheet, hearingSheetText } from '@arzi/core/hearingSheet';
+import { choosableDates, hearingSheet, hearingSheetText, rowDay, shownDate } from '@arzi/core/hearingSheet';
 import type { HearingSheetT } from '@arzi/core/hearingSheet';
 import { HEARING_DATES_MAX } from '@arzi/core/hearingSheetTypes';
 import type { HearingSheetInput } from '@arzi/core/hearingSheetTypes';
@@ -94,7 +94,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
         <legend>{t('hearing_sheet.choose', { count: HEARING_DATES_MAX })}</legend>
         {rows.map((row) => {
           const ticked = shownIds.includes(row.id);
-          const label = dateOf(textOf(row.dateText), textOf(row.event));
+          const label = dateOf(textOf(row.dateText) || shownDate(rowDay(row)), textOf(row.event));
           return (
             <label key={row.id}>
               <input
@@ -188,8 +188,4 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
       </article>
     </section>
   );
-}
-
-function shownDate(date: IsoDate | null): string {
-  return date === null ? '' : `${date.slice(8, 10)}.${date.slice(5, 7)}.${date.slice(0, 4)}`;
 }

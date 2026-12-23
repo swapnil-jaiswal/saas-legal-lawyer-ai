@@ -34,12 +34,12 @@ const isoDate = (value: unknown): IsoDate | null => {
 }
 
 /** dd.mm.yyyy, read from the string itself. */
-const shownDate = (date: IsoDate | null): string => (date === null ? '' : `${date.slice(8, 10)}.${date.slice(5, 7)}.${date.slice(0, 4)}`)
+export const shownDate = (date: IsoDate | null): string => (date === null ? '' : `${date.slice(8, 10)}.${date.slice(5, 7)}.${date.slice(0, 4)}`)
 
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
 // The day of a row: its date, or the day its written words name in full ("12.03.2030"). The words are never changed.
-const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(row.date) ?? isoDate(readWrittenDate(asciiDigits(textOf(row.dateText))))
+export const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(row.date) ?? isoDate(readWrittenDate(asciiDigits(textOf(row.dateText))))
 
 // Dated rows first, oldest to newest; a row without a date last. Equal dates keep the order they are held in.
 const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {

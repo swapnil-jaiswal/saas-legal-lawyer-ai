@@ -77,6 +77,11 @@ it('takes the mark off when the panel goes away while printing, and closes on Cl
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+it('shows the day in the date chooser for a row dated only by the date picker', () => {
+  const dated = { ...emptyMatter(), chronology: [{ ...row(1), date: '2030-03-01', dateText: '' }] };
+  render(panel({ matter: dated }));
+  expect(box(/01\.03\.2030: Event 1/)).toBeTruthy();
+});
 it('shows words of the draft as text and never as markup', () => {
   render(panel({ title: '<b>Bold</b>' }));
   expect(within(sheet()).getByText('<b>Bold</b>')).toBeTruthy();
