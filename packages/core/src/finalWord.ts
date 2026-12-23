@@ -682,24 +682,34 @@ const COMMON_LINES = 50
 const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   if (draftNorms.length === 0) return false
   const editedSet = new Set(editedNorms)
-  const index = new Map<string, number[]>()
-  editedNorms.forEach((line, at) => {
-    for (const word of words(line)) {
-      const list = index.get(word)
-      if (list) list.push(at)
-      else index.set(word, [at])
-    }
-  })
-  // A word that stands on too many lines cannot pair two lines; it is dropped from the index.
-  for (const [word, list] of index) {
-    if (list.length > COMMON_LINES) index.delete(word)
-  }
   let stands = 0
+  const rest: string[] = []
   for (const line of draftNorms) {
     if (line !== '' && editedSet.has(line)) {
-      stands++
-      continue
+      stands += 1
+      if (stands * 10 >= draftNorms.length * 3) return false
+    } else {
+      rest.push(line)
     }
+  }
+  if (rest.length === 0) return stands * 10 < draftNorms.length * 3
+  const editedAt = editedNorms.map((line) => words(line))
+  const allWords = new Map<string, number[]>()
+  editedAt.forEach((list, at) => {
+    for (const word of list) {
+      const found = allWords.get(word)
+      if (found) found.push(at)
+      else allWords.set(word, [at])
+    }
+  })
+  // A word that stands on too many lines cannot pair two lines; it is dropped only when pairing large files.
+  const skipCommon = editedNorms.length > 1000
+  const index = new Map<string, number[]>()
+  for (const [word, list] of allWords) {
+    if (skipCommon && list.length > COMMON_LINES) continue
+    index.set(word, list)
+  }
+  for (const line of rest) {
     const own = words(line)
     if (own.length === 0) continue
     const hits = new Map<number, number>()
@@ -710,7 +720,7 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     }
     let best = 0
     for (const count of hits.values()) if (count > best) best = count
-    if (best * 10 >= own.length * 7) stands++
+    if (best * 10 >= own.length * 7) stands += 1
   }
   return stands * 10 < draftNorms.length * 3
 }
