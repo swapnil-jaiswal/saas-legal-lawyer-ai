@@ -343,9 +343,9 @@ const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyM
 
 interface Naming { sectionId: SectionId; paragraphs: readonly Paragraph[] }
 
-const currentParagraphs = (m: MatterBodyV1): Naming[] => {
+const currentParagraphs = (m: MatterBodyV1, sectionIds: readonly string[] = SECTION_ORDER): Naming[] => {
   const drafted: Naming[] = []
-  for (const sectionId of SECTION_ORDER) {
+  for (const sectionId of sectionIds as readonly SectionId[]) {
     const draft: SectionDraft | undefined = m.sections[sectionId]
     if (draft === undefined) continue
     const revision = revisionInForce(draft) ?? draft.revisions[draft.revisions.length - 1]
@@ -362,7 +362,9 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   const drafted = currentParagraphs(m)
   const knownDates = chronologyDates(m)
   const knownParagraphs = new Set<string>()
-  for (const section of drafted) {
+  // Every section of the document counts here, also one the check does not compare: the verification of a counter
+  // affidavit refers to paragraphs of its preliminary submissions and its para-wise reply.
+  for (const section of currentParagraphs(m, Object.keys(m.sections))) {
     for (const paragraph of section.paragraphs) knownParagraphs.add(paragraph.id)
   }
   const labels = annexureLabels(m, template)
