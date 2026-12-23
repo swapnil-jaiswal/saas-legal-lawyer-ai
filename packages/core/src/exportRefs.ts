@@ -114,10 +114,11 @@ export const resolveExportRefs: ResolveExportRefsFn = (
   const citations: CitationRender[] = [];
   const extraBraces: string[] = [];
 
-  // One pass, so paragraph labels and citations are replaced in the order they appear in the text. A marker wrapped
-  // in one more brace on either side is settled as the marker it holds, and the brace is reported as damage.
+  // One pass, so paragraph labels and citations are replaced in the order they appear in the text. A marker with
+  // extra braces on either side is settled as the marker it holds; every extra brace is taken with it and reported
+  // as damage, so no brace is left beside the printed label or citation.
   const resolved = text.replace(
-    new RegExp(`\\{?(?:${MARKER_SOURCE})\\}?`, 'g'),
+    new RegExp(`(?<!\\{)\\{*(?:${MARKER_SOURCE})\\}*`, 'g'),
     (marker: string, paraId: string | undefined, authorityId: string | undefined, passageId: string | undefined): string => {
       if (marker.startsWith('{{{') || marker.endsWith('}}}')) extraBraces.push(TOKEN_SHAPE);
       if (paraId !== undefined) {
