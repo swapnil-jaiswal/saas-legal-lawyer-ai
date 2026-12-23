@@ -1207,6 +1207,49 @@ describe('useDictation', () => {
     expect(host.stop).toHaveBeenCalled();
   });
 
+  it('stays paused when a pending start answers after the balance has reached zero', async () => {
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const makeDeps = (seconds: number): UseDictationDeps => ({
+      createRecorder: host.createRecorder,
+      client: { send: vi.fn(async () => ok('part', 50)), sendAll: vi.fn(async () => []) },
+      secondsLeftToday: seconds,
+      timers: timers.timers,
+    });
+    let resolveStart: () => void = () => undefined;
+    host.setStart(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    let seconds = 2;
+    const { result, rerender } = renderHook(({ value }) => useDictation(makeDeps(value)), {
+      initialProps: { value: seconds },
+    });
+    let starting: Promise<void> = Promise.resolve();
+    act(() => {
+      starting = result.current.start();
+    });
+    expect(result.current.state).toBe('asking');
+    seconds = 0;
+    rerender({ value: seconds });
+    await act(async () => {
+      await flush();
+    });
+    expect(result.current.state).toBe('paused');
+    expect(result.current.secondsLeft).toBe(0);
+    expect(host.stop).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveStart();
+      await starting;
+      await flush();
+    });
+    // The day stays paused: a late answer to the microphone prompt does not bring the recorder back.
+    expect(result.current.state).toBe('paused');
+    expect(result.current.secondsLeft).toBe(0);
+  });
+
   it('reports every authoritative balance from a relay answer', async () => {
     const onSecondsLeft = vi.fn();
     const host = makeRecorderHost();

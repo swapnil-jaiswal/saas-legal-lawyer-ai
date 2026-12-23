@@ -761,8 +761,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         setPhaseSafe('error');
         return;
       }
-      if (generationRef.current !== generation) {
-        // Stopped, halted or discarded while the microphone was being asked for: the recorder is already stopped.
+      if (generationRef.current !== generation || forcedPausedRef.current) {
+        // Stopped, halted, discarded or paused for the day while the microphone was being asked for: the recorder
+        // is already stopped, and a late answer to the prompt does not bring it back.
         return;
       }
       setPhaseSafe('recording');

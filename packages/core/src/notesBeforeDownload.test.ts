@@ -321,6 +321,50 @@ describe('notesBeforeDownload: Devanagari digits in a written date', () => {
     expect(note?.place).toBe('List of dates, row 1')
     expect(note?.detail).toBe('list_after_filing')
   })
+
+  it('reads no date out of a number whose leading digit is in another script', () => {
+    const paper = matter({ sections: completeSections({
+      facts: section('facts', [para('f-1', 'The order of 2 April 2021 is challenged.'),
+        para('f-2', 'The order dated ১2.04.2021 was passed.')]),
+    }) })
+    expect(notes(paper).filter((one) => one.kind === 'date_two_forms')).toEqual([])
+    const hearing = matter({ sections: completeSections({
+      facts: section('facts', [para('f-1', 'The order dated 12 April 2021 was passed.'),
+        para('f-2', 'The hearing was held on ১1.06.2030.')]),
+    }) })
+    expect(notes(hearing).filter((one) => one.kind === 'date_order')).toEqual([])
+  })
+
+  it('reads a written date that carries a Hindi era word', () => {
+    const paper = matter({ caseDetails: { ...DETAILS, date: '१ जून सन् २०२६' },
+      sections: completeSections({
+        facts: section('facts', [para('f-1', 'The order dated 12 April 2021 was passed.'),
+          para('f-2', 'The hearing was held on १५.०१.२०३०.')]),
+      }) })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.detail).toBe('hearing_after_filing')
+  })
+
+  it('notes the same date in two forms where one form is written in Devanagari digits', () => {
+    const paper = matter({ sections: completeSections({
+      facts: section('facts', [para('f-1', 'The order dated 12.04.2021 was passed.'),
+        para('f-2', 'The order of १२ अप्रैल २०२१ is challenged.')]),
+    }), chronology: [] })
+    const note = notes(paper).find((one) => one.kind === 'date_two_forms')
+    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.detail).toBe('numbers|names')
+  })
+
+  it('notes a list of dates row out of order when the rows are written in Devanagari digits', () => {
+    const paper = matter({ caseDetails: { ...DETAILS, date: '1 June 2031' }, chronology: [
+      row('c-1', '2030-01-15', '१५.०१.२०३०', 'The order was passed.'),
+      row('c-2', '2030-01-10', '१०.०१.२०३०', 'The licence was issued.'),
+    ] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 2')
+    expect(note?.detail).toBe('list_out_of_order')
+  })
 })
 
 describe('notesBeforeDownload: one petitioner and the word petitioners', () => {
