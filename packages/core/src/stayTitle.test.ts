@@ -70,9 +70,9 @@ describe('stay title override: reading and storing one draft\'s lines', () => {
       .toEqual(['Zq', 'Second'])
   })
 
-  it('keeps an empty line list as an override of its own', () => {
+  it('reads an override with no usable lines as no override', () => {
     const m = withStayTitleOverride(matter(), [])
-    expect(readStayTitleOverride(m)?.lines).toEqual([])
+    expect(readStayTitleOverride(m)).toBeNull()
     expect(sameStayTitleLines([], ['a'])).toBe(false)
     expect(sameStayTitleLines(['a', 'b'], ['a', 'b'])).toBe(true)
   })
@@ -194,15 +194,15 @@ describe('stay title override: laying the lines over the template', () => {
     expect(built.warnings).toContainEqual({ code: 'placeholder_missing', detail: '{{invented_thing}}' })
   })
 
-  it('caps stored lines at the documented limits', () => {
+  it('caps stored lines at the documented limits and drops a line over the length', () => {
     const long = 'x'.repeat(400)
     const many = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`)
     const stored = parseStayTitleOverride({ kind: 'arzi-stay-title', version: 1, lines: [long, ...many] })
     expect(stored).not.toBeNull()
-    expect(stored?.[0]).toHaveLength(300)
+    expect(stored?.[0]).toBe('line 1')
     expect(stored).toHaveLength(40)
     const saved = readStayTitleOverride(withStayTitleOverride(matter(), [long, ...many]))
     expect(saved?.lines).toHaveLength(40)
-    expect(saved?.lines[0]).toHaveLength(300)
+    expect(saved?.lines[0]).toBe('line 1')
   })
 })

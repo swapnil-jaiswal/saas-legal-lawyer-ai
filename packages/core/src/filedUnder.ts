@@ -30,9 +30,8 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
   const defaultAnswer = trimmedText(question?.defaultAnswer)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
-  if (typeof saved === 'string' && hasVisibleText(saved)) return saved.trim()
-  // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
-  if (typeof saved === 'string' && defaultAnswer !== '') return ''
+  // A newer saved answer, including a cleared one, wins over older answers and the default.
+  if (typeof saved === 'string') return trimmedText(saved)
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
