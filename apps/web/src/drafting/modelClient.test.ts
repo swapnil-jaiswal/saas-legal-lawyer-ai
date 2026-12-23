@@ -94,6 +94,15 @@ describe('createModelClient', () => {
     }
   });
 
+  it('returns a refusal instead of rejecting when the answer body cannot be read', async () => {
+    const response = { ok: true, status: 200, statusText: 'OK',
+      text: () => Promise.reject(new TypeError('body stream failed')) } as unknown as Response;
+    const client = createModelClient({ baseUrl: 'https://relay.example', getIdToken: () => 'id-token-1',
+      fetchImpl: vi.fn(async () => response) as unknown as typeof fetch });
+    const r = await client.call(body);
+    expect(r).toMatchObject({ ok: false, status: 200 });
+  });
+
   it('a rejected fetch is network', async () => {
     const r = await setup(async () => { throw new TypeError('Failed to fetch https://relay.example/v1/model'); }).client.call(body);
     expect(r).toMatchObject({ ok: false, code: 'network' });

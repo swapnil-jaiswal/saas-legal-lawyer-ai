@@ -14,6 +14,9 @@ export const guardMatterOf = (matter: MatterBodyV1): MatterBodyV1 => {
   const body = matter as unknown as Record<string, unknown>;
   if (readCaseLink(body.caseLink) === null) return matter;
   if (paperStateOf(body) !== null) return matter;
+  // A caseRegister that is present but unreadable or newer than this app reads as no state, and replacing it with the
+  // empty default would lose its links. Only a matter that truly holds none gets the default.
+  if (body.caseRegister !== undefined && body.caseRegister !== null) return matter;
   return withPaperState(matter as never, { ...EMPTY_STATE, links: [] }) as unknown as MatterBodyV1;
 };
 

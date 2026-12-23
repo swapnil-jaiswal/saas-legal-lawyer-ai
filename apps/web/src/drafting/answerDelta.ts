@@ -8,7 +8,7 @@ import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, Sec
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { toPromptMatter } from '@arzi/core/sections';
+import { revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -124,11 +124,28 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  * therefore marks the answer stale, where before the section read as current and could be approved over a date it was
  * never judged against.
  */
-const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined): string =>
-  JSON.stringify(toPromptMatter(withDateFacts(m, definitionFor(docType ?? m.docTypeId ?? ''))));
+const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: ModelSectionId): string => {
+  const spec = SECTION_CATALOGUE.find((row) => row.id === sectionId);
+  const context = (spec?.contextFrom ?? []).flatMap((id) => {
+    const rev = revisionInForce(m.sections[id]);
+    if (rev === null) return [];
+    return [{ sectionId: id, paragraphs: rev.paragraphs.map((p) => ({
+      id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })) }];
+  });
+  const authorities = m.authorities.filter((entry) => entry.passages.length > 0).map((entry) => ({
+    id: entry.authority.id, title: entry.authority.title, citation: entry.authority.citation,
+    passages: entry.passages.map((p) => ({ id: p.id, sha256: p.sha256 })),
+  }));
+  return JSON.stringify({
+    matter: toPromptMatter(withDateFacts(m, definitionFor(docType ?? m.docTypeId ?? ''))),
+    language: m.draftLanguage === 'hi' ? 'hi' : null,
+    context,
+    authorities,
+  });
+};
 
-const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocTypeId | undefined): boolean =>
-  promptView(sent, docType) !== promptView(current, docType);
+const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocTypeId | undefined,
+  sectionId: ModelSectionId): boolean => promptView(sent, docType, sectionId) !== promptView(current, docType, sectionId);
 
 /**
  * The newest section draft with the answer's new revision added.
@@ -165,7 +182,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
 
   const rev = highestRev(existing) + 1;
   const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
-    || inputsMoved(sent, current, docType);
+    || inputsMoved(sent, current, docType, sectionId);
   const draft: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',
