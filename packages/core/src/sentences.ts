@@ -173,7 +173,7 @@ const SENTENCE_OPENERS: ReadonlySet<string> = new Set([
   'accordingly', 'both', 'all', 'each', 'every', 'any', 'some', 'his', 'her', 'its', 'their', 'our',
   'my', 'your', 'you', 'what', 'who', 'which', 'here', 'now', 'then', 'later', 'so', 'yet', 'once', 'until', 'under', 'upon',
   'during', 'despite', 'although', 'though', 'because', 'only', 'even', 'also', 'such', 'same', 'other', 'another', 'several',
-  'many', 'most', 'few', 'more', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'first', 'second',
+  'many', 'most', 'few', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'first', 'second',
   'third', 'nobody', 'everyone', 'subsequently', 'consequently', 'finally', 'admittedly', 'meanwhile', 'heard', 'perused', 'having',
   'notice', 'notices', 'summons', 'arguments', 'counsel', 'witness', 'witnesses', 'evidence', 'bail', 'charge', 'charges', 'order',
   'orders', 'judgment', 'court', 'petitioner', 'petitioners', 'respondent', 'respondents', 'accused', 'appellant', 'applicant',

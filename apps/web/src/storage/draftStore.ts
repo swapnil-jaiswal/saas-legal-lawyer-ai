@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { DeviceId, DraftRecord } from '@arzi/core/types';
 import { repairDraft } from '@arzi/core/draftRepair';
-import type { DraftStore, OpenDraftStore } from '../contract';
+import { UnreadableDraftError, type DraftStore, type OpenDraftStore } from '../contract';
 
 /** The single object store in a draft database. */
 interface DraftDb extends DBSchema {
@@ -148,7 +148,11 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
 
     async get(id) {
       const record = await withTx('readonly', (tx) => tx.store.get(id));
-      return record ? readable(record) : null;
+      if (!record) return null;
+      const read = readable(record);
+      // Not null: a caller that is told there is no draft here would store another copy of it.
+      if (read === null) throw new UnreadableDraftError();
+      return read;
     },
 
     async put(record) {

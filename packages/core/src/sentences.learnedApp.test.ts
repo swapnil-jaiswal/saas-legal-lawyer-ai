@@ -8,7 +8,7 @@ it.each(['Notice was issued.', 'Two witnesses were present.', 'Several witnesses
       .toEqual(['The State was represented by the learned APP.', second])
   })
 
-it.each(['It is not the case of the learned APP. Quill that notice was given.', 'It is not the case of the learned APP. A. K. Quill that notice was given.'])(
+it.each(['It is not the case of the learned APP. Quill that notice was given.', 'The learned APP. More, however, does not dispute the notice.', 'It is not the case of the learned APP. A. K. Quill that notice was given.'])(
   'keeps "%s" whole', (text) => {
     expect(splitSentences(text)).toEqual([text])
   })

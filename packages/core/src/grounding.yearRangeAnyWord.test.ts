@@ -15,6 +15,8 @@ it.each([
   ['The order is dated 12.03.2030.', 'The period 12.03.2030-31 of the order.'],
   ['The order is dated 12.03.2030.', 'The period 12.03.2030-31 and 15 more.'],
   ['The period 12.03.2030-31 noted in the order.', 'The period 12.03.2030-2032 is noted.'],
+  ['The lease ran 01.04.2019-24.', 'For 01.04.2019-25 rents were paid.'],
+  ['The notice is dated 12.03.2020. Ex. 25 is the receipt.', 'The period 12.03.2020-25 is admitted.'],
   ['आदेश दिनांक १२.०३.२०३० का है।', 'अवधि १२.०३.२०३०-३१ हुई।'],
 ])('refuses, by "%s", "%s"', (fact, text) => {
   expect(dropped(fact, text)).toEqual(['unsupported_date'])
@@ -26,7 +28,7 @@ it.each([
   ['The period 12.03.2030-31 glimmers.', 'The period 12.03.2030 to 31 is noted.'],
   ['अवधि १२.०३.२०३०-३१ हुई।', 'अवधि १२.०३.२०३०-२०३१ है।'],
   ['The order is dated 15 March 2020.', 'The order dated 15 March 2020-21 carpenters were engaged.'],
-  ['The order is dated 15 March 2020. It names 21 quillwrights.', 'The order of 15 March 2020-21 quillwrights named.'],
+  ['The notice is dated 12.03.2020.', 'On 12.03.2020-22 defendants appeared.'],
   ['आदेश दिनांक १२.०३.२०३० का है।', 'आदेश दिनांक १२.०३.२०३०-३१ मजदूर लगे।'],
 ])('keeps, by "%s", "%s"', (fact, text) => {
   expect(dropped(fact, text)).toEqual([])

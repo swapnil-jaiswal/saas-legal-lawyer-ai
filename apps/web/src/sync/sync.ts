@@ -9,7 +9,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import { clearBadDraftDates, isIsoDateTime } from '@arzi/core/drafts';
 import { repairDraft } from '@arzi/core/draftRepair';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
-import { DriveAccountError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
+import { DriveAccountError, UnreadableDraftError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
 
 /** A Drive file and the record it held when this run downloaded it. */
 interface DownloadedFile {
@@ -300,7 +300,16 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     // The copies this run already stored for this draft: the retry must not store one of them again.
     const stored: DraftRecord[] = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const rawLocal = await store.get(id);
+      let rawLocal: DraftRecord | null;
+      try {
+        rawLocal = await store.get(id);
+      } catch (err) {
+        if (!(err instanceof UnreadableDraftError)) throw err;
+        // The record on this device cannot be read, so nothing is merged with it or stored beside it, and the other
+        // drafts sync as usual.
+        if (!aborted()) skipped.push(id);
+        return null;
+      }
       const expected = versionsOf(rawLocal);
       // The restore marker is local-only: merge and comparison see the ordinary record, and a write stores it
       // without the marker, so one sync uses it and the draft is ordinary again.

@@ -7,6 +7,7 @@ import { checkBackupPayload } from '@arzi/core/backup';
 import { REPAIRED_VERSION_KEY } from '@arzi/core/draftRepair';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { DraftStore } from '../contract';
+import { UnreadableDraftError } from '../contract';
 import { openDraftStore } from './draftStore';
 
 const NOW = '2026-12-12T10:00:00.000Z';
@@ -96,7 +97,7 @@ describe('a stored record without readable details', () => {
     await seed('bad', damaged);
     expect((await store.list()).map((meta) => meta.id)).toEqual(['good']);
     expect((await store.all()).map((record) => record.meta.id)).toEqual(['good']);
-    expect(await store.get('bad')).toBeNull();
+    await expect(store.get('bad')).rejects.toThrow(UnreadableDraftError);
     expect(await store.replaceIf('bad', null, draft('bad', {}))).toBe(false);
     expect(await store.replaceIf('bad', { devA: 1 }, draft('bad', {}))).toBe(false);
     expect(await store.remove('bad', { devA: 1 }, 'devA', '2030-01-01T00:00:00.000Z')).toBe(false);

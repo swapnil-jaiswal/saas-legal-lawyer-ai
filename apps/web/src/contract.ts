@@ -44,6 +44,14 @@ export type CreateGoogleAuth = (d: { loadScript(src: string): Promise<void>; now
 // remove, in one transaction too, writes a tombstone (deleted true, versions bumped on `device`, updatedAt = now) only
 // when the stored versions equal `expected`, the versions the advocate saw, and returns true. It returns false and
 // writes nothing otherwise, so an edit made elsewhere is never deleted unseen. A missing id or a tombstone: true, no write.
+// list and all leave out a stored record whose details cannot be read (no meta, or no id in it), so the other drafts
+// open; get throws UnreadableDraftError for it, and no write replaces or removes it.
+export class UnreadableDraftError extends Error {
+  constructor() {
+    super('This stored draft cannot be read');
+    this.name = 'UnreadableDraftError';
+  }
+}
 export interface DraftStore { list(): Promise<DraftMeta[]>; get(id: string): Promise<DraftRecord | null>; put(r: DraftRecord): Promise<void>;
   replaceIf(id: string, expected: Record<string, number> | null, next: DraftRecord): Promise<boolean>;
   remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]> }

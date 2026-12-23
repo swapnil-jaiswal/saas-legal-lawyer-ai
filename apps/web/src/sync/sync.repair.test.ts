@@ -1,5 +1,6 @@
 // A draft file on Drive with a damaged detail (improvement 3) is repaired before it is merged: the sync finishes, the
 // words are kept, and the Drive file that held the damage is replaced. Made-up names only.
+import { openDB } from 'idb';
 import { describe, expect, it, vi } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { REPAIRED_VERSION_KEY } from '@arzi/core/draftRepair';
@@ -74,5 +75,22 @@ describe('a Drive file with a damaged detail', () => {
     const report = await syncDrafts(store, drive, mergeDrafts, () => NOW, newId, { deviceId: 'devA' });
     expect(report.conflictCopies).toEqual([]);
     expect((await store.all()).map((record) => record.meta.title)).toEqual(['Untitled draft']);
+  });
+});
+
+describe('a record on this device whose details cannot be read', () => {
+  it('is left as it is, makes no copies run after run, and the other drafts still sync', async () => {
+    const key = `sync-unreadable-${Date.now()}-${keys++}`;
+    const store = await openDraftStore(key);
+    const damaged = { schemaVersion: 1, meta: null, body: { text: 'words on this device' } };
+    await (await openDB(`arzi-${key}`, 1)).put('drafts', damaged, 'd1');
+    await store.put(rec({ id: 'other' }));
+    const { drive, files } = driveWith(rec({ versions: { devA: 2 }, revision: 2 }, 'one text'), rec({ versions: { devC: 2 }, revision: 2 }, 'another text'));
+    for (let run = 0; run < 3; run += 1) {
+      await expect(syncDrafts(store, drive, mergeDrafts, () => NOW, newId, { deviceId: 'devB' })).rejects.toThrow(/skipped/);
+    }
+    expect((await store.all()).map((record) => record.meta.id)).toEqual(['other']);
+    expect([...files.values()].map((record) => record.meta.id).sort()).toEqual(['d1', 'd1', 'other']);
+    expect(await (await openDB(`arzi-${key}`, 1)).get('drafts', 'd1')).toEqual(damaged);
   });
 });
