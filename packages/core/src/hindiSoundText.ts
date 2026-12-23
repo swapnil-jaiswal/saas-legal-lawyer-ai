@@ -176,8 +176,16 @@ const DOMAIN_ENDINGS: ReadonlySet<string> = new Set([
   'uk', 'us', 'au', 'ca', 'eu', 'ai', 'tv', 'ru', 'ly', 'gl', 'shop', 'top', 'link', 'click', 'bank', 'cc', 'tk',
   'gg', 'live', 'store', 'cloud', 'travel',
 ])
-const isAddressWord = (word: string): boolean =>
-  ADDRESS_WORD.test(word) || (DOMAIN_WORD.test(word) && DOMAIN_ENDINGS.has(word.slice(word.lastIndexOf('.') + 1).toLowerCase()))
+const bareDomain = (word: string): string => {
+  const pathAt = word.search(/[/?#]/)
+  const head = pathAt < 0 ? word : word.slice(0, pathAt)
+  return head.replace(/[.,;:!?()[\]{}<>"'’”“…·•*]+$/u, '')
+}
+const isAddressWord = (word: string): boolean => {
+  if (ADDRESS_WORD.test(word)) return true
+  const bare = bareDomain(word)
+  return DOMAIN_WORD.test(bare) && DOMAIN_ENDINGS.has(bare.slice(bare.lastIndexOf('.') + 1).toLowerCase())
+}
 
 export const convertHindiSound: ConvertHindiSoundFn = (text, options) => {
   if (typeof text !== 'string' || text === '') return ''
@@ -326,7 +334,7 @@ export const hindiSoundCommit = (
     const typedHere = index >= start && wordEnd <= end
     // A word typed just before existing text (or a line break) is not ended by the text after it: only a space,
     // punctuation or leaving the field ends it.
-    const ended = final || (wordEnd !== field.length && wordEnd !== place)
+    const ended = final || (wordEnd !== field.length && (place < index || place > wordEnd))
     if (typedHere && isAddressWord(word)) {
       // An address typed one key at a time stays exactly as typed, from its first letter to its last.
       emit(word, index, word.length)

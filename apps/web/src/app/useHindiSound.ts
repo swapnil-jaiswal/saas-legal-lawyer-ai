@@ -177,6 +177,21 @@ const typedStep = (
   ) {
     return { base: state.base, runStart: state.runStart, runEnd: state.runEnd + inserted }
   }
+  // A letter replaced inside the run (or a composed word the phone reopens) keeps the run alive when everything
+  // outside the typed span is unchanged.
+  if (state !== undefined && inserted > 0) {
+    const oldEnd = state.value.length - (text.length - caret)
+    if (
+      runStart >= state.runStart &&
+      runStart <= oldEnd &&
+      oldEnd <= state.runEnd &&
+      caret >= runStart &&
+      text.slice(0, runStart) === state.value.slice(0, runStart) &&
+      text.slice(caret) === state.value.slice(oldEnd)
+    ) {
+      return { base: state.base, runStart: state.runStart, runEnd: state.runEnd + caret - oldEnd }
+    }
+  }
   return { base: text.slice(0, runStart) + text.slice(caret), runStart, runEnd: caret }
 }
 
@@ -306,7 +321,9 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
         const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
         stateOf.current.set(
           field,
-          final === true ? freshState(step.text, place) : { value: step.text, base, runStart, runEnd: place },
+          final === true
+            ? freshState(step.text, place)
+            : { value: step.text, base, runStart, runEnd: step.text.length - (text.length - runEnd) },
         )
         undoOf.current.set(field, {
           before: text,

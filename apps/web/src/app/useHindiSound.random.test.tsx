@@ -200,13 +200,31 @@ const runOne = (rng: () => number): void => {
       // A composed word, as a phone keyboard sends it.
       place(f)
       insertComposed(f, pick(WORDS) + (rng() < 0.5 ? ' ' : ''))
-    } else if (roll < 0.978) {
+    } else if (roll < 0.972) {
       // A letter corrected inside the word just typed.
       const pos = Math.max(0, (el.selectionStart ?? len) - 1 - int(Math.min(3, len)))
       f.caret = pos
       el.setSelectionRange(pos, pos)
       insert(f, TYPED.charAt(int(TYPED.length)), true)
+    } else if (roll < 0.982) {
+      // A letter replaced inside the word just typed.
+      if (len > 0) {
+        place(f)
+        const pos = Math.max(0, Math.min((el.selectionStart ?? len) - 1 - int(Math.min(3, len)), len - 1))
+        f.caret = pos
+        el.setSelectionRange(pos, Math.min(pos + 1, len))
+        insert(f, TYPED.charAt(int(TYPED.length)), true)
+      }
     } else if (roll < 0.99) {
+      // A space put inside a word.
+      if (len > 0) {
+        place(f)
+        const pos = Math.max(0, Math.min((el.selectionStart ?? len) - 1 - int(Math.min(4, len)), len))
+        f.caret = pos
+        el.setSelectionRange(pos, pos)
+        insert(f, ' ', true)
+      }
+    } else if (roll < 0.995) {
       // A key typed at another place in the same field.
       f.caret = int(len + 1)
       place(f)

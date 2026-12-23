@@ -239,8 +239,36 @@ const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,:](?!\\s*\\d)
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
-// '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year.
-const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?`
+// '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year. A two-digit year
+// that opens a longer grouped figure ('12 March 25,000') is not a year.
+const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2})(?!\\d|,\\d))?`
+const ENGLISH_GAP = `(\\s*,\\s*|\\s+of\\s+|\\s+)`
+
+// The words that may follow a date whose year is cut short to three digits: such a word shows the number is a year
+// ('12 March 202 by the officer', '१२ मार्च २०२ को') and not a count or another number.
+const DATE_FOLLOWING_WORDS = new Set([
+  'by', 'at', 'the', 'on', 'in', 'of', 'to', 'for', 'from', 'with', 'and', 'or',
+  'was', 'were', 'is', 'are', 'has', 'have', 'had',
+  'को', 'का', 'की', 'के', 'में', 'से', 'पर', 'तक', 'ने', 'द्वारा', 'बाद',
+])
+
+// True when the digits written after a date are a year cut short (three digits) or run on into more digits, not a
+// plain number, sum, case number or count. `separator` is what stood between the date and the digits, `after` what
+// follows the digits.
+const malformedYearDigits = (digits: string, separator: string, after: string): boolean => {
+  if (digits.length === 3) {
+    if (after.startsWith('/')) return false
+    const word = /^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1]?.toLowerCase() ?? ''
+    return word === '' ? true : DATE_FOLLOWING_WORDS.has(word)
+  }
+  if (digits.length >= 5) {
+    if (after.startsWith('/')) return false
+    if (separator.includes(',')) return false
+    if (/^\s*[\p{L}\p{M}]/u.test(after)) return false
+    return /^(?:1[89]\d{2}|20\d{2}|21\d{2})\d+$/.test(digits)
+  }
+  return false
+}
 
 const DATE_SOURCES: readonly DateSource[] = [
   // 2031-07-01, with or without a time and zone after it, and 2031-7-1: a month or a day written with one digit is the
@@ -257,10 +285,15 @@ const DATE_SOURCES: readonly DateSource[] = [
   // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. A triple with a
   // four-digit year is a calendar date whatever word stands before it ('order 15.03.2031'); the exception for a
   // clause number stays only for a triple without one ('clause 3.2.11').
-  { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/g,
+  { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{3}|\d{2})(?!\d)/g,
     read: (m, text) => {
-      if ((m[3] ?? '').length !== 4 && isReferenceNumber(text, m.index)) return undefined
-      const year = fullYear(m[3] ?? '')
+      const rawYear = m[3] ?? ''
+      if (rawYear.length === 3) {
+        if (isReferenceNumber(text, m.index)) return undefined
+        return malformedYearDigits(rawYear, '', text.slice(m.index + m[0].length)) ? null : undefined
+      }
+      if (rawYear.length !== 4 && isReferenceNumber(text, m.index)) return undefined
+      const year = fullYear(rawYear)
       return CALENDAR(Number(m[1]), Number(m[2]), year) ?? CALENDAR(Number(m[2]), Number(m[1]), year)
     } },
   // 15th day of March, 2031 / 15th of March,2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
@@ -281,7 +314,7 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
   // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose.
-  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2})\\b`, 'gi'),
+  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{4}|\\d{2})(?!\\d|,\\d)`, 'gi'),
     read: (m) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
@@ -289,6 +322,15 @@ const DATE_SOURCES: readonly DateSource[] = [
       const joined = separator.includes(',') || /of/i.test(separator)
       if (year.length === 2 && !joined) return undefined
       return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(year))
+    } },
+  // March 202: a year cut short to three digits is no date at all. A case number or a count is not a year.
+  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{3})(?!\\d)`, 'gi'),
+    read: (m, text) => {
+      const name = m[1] ?? ''
+      const separator = m[2] ?? ''
+      const digits = m[3] ?? ''
+      if (!monthWord(name, true, false)) return undefined
+      return malformedYearDigits(digits, separator, text.slice(m.index + m[0].length)) ? null : undefined
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
@@ -300,6 +342,9 @@ const DATE_SOURCES: readonly DateSource[] = [
   // अक्टूबर 2026 / अक्टूबर, 2026, with no day.
   { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
     read: (m) => CALENDAR(null, hindiMonth(m[1]), Number(m[2])) },
+  // मार्च २०२: a Hindi month followed by a year cut short to three digits is no date at all.
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}(\\d{3})${HINDI_EDGE_AFTER}`, 'gu'),
+    read: (m, text) => malformedYearDigits(m[2] ?? '', '', text.slice(m.index + m[0].length)) ? null : undefined },
 ]
 
 // A month name with a year that no reader could read is unsupported, never invisible. The gap between the two may
@@ -339,10 +384,9 @@ export const statedDates = (raw: string): StatedDate[] => {
     // A year written with three digits or more than four was cut off by the reader, so it is no date without a year.
     const written = collapse(text.slice(span.start, span.end))
     const tail = text.slice(span.end)
-    const digitsAfter = /^[\s,]*(\d+)/.exec(tail)
+    const digitsAfter = /^([\s,]*)(\d+)/.exec(tail)
     const malformedYear = date !== null && date.year === null && digitsAfter !== null
-      && (digitsAfter[1]!.length > 4 || (digitsAfter[1]!.length === 3
-        && !/^\s*[\p{L}\p{M}]/u.test(tail.slice(digitsAfter[0].length))))
+      && malformedYearDigits(digitsAfter[2]!, digitsAfter[1]!, tail.slice(digitsAfter[0].length))
     stated.push({ date: date !== null && (HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) || malformedYear)
       ? null : date, written })
   }
@@ -492,6 +536,8 @@ const keyed = (rows: readonly (readonly [string, number])[]): Map<string, number
 
 const WORD_NUMBER = keyed(WORD_NUMBERS)
 const SCALE_WORD = keyed(SCALE_WORDS)
+// 'Arab' and 'Kharab' in Latin letters are ordinary words too, so they scale a figure only beside money.
+const LATIN_ARAB_SCALE = new Set(['arab', 'arabs', 'kharab', 'kharabs'])
 
 // The words that join one number word to the next inside a phrase: 'one hundred and twenty five'.
 const JOIN_WORDS: ReadonlySet<string> = new Set(['and', 'और'])
@@ -738,6 +784,11 @@ const amountSpans = (text: string, tokens: readonly Token[]): AmountSpan[] => {
     if (first === undefined || last === undefined) continue
     const before = markBefore(text, tokens, group.first)
     const after = markAfter(text, tokens, group.last)
+    const currencyMark = (token: Token | undefined): boolean =>
+      token !== undefined && token.kind === 'money' && token.text !== '/-'
+    const latinArab = tokens.slice(group.first, group.last + 1)
+      .some((token) => token.kind === 'word' && LATIN_ARAB_SCALE.has(lowerWord(token.text)))
+    if (latinArab && !currencyMark(before) && !currencyMark(after)) continue
     const marked = before !== undefined || after !== undefined
     // A sum in words is a sum with a scale word or a money word at it; a lone 'one' or 'five' is ordinary prose.
     if (!group.digits && !group.scale && !marked) continue
