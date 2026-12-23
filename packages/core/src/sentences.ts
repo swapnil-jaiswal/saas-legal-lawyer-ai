@@ -342,6 +342,8 @@ function quotationSpans(text: string): QuotationSpan[] {
         opening = true
       }
     }
+    // A mark before two digits and an s is a decade ("'90s", "’90s"), not a quotation that opens on a number.
+    if (opening && kind === 's' && /^[0-9]{2}s(?![\p{L}\p{N}])/u.test(text.slice(i + width, i + width + 4))) opening = false
     if (opening) {
       stack.push({ kind, open: i })
     } else if (closing) {
