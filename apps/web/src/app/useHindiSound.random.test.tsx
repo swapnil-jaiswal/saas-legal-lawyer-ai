@@ -126,6 +126,24 @@ const runOne = (rng: () => number): void => {
     }
     f.caret = at
   }
+  /** A whole word composed by a phone keyboard: compositionstart, the input with its data, compositionend. */
+  const insertComposed = (f: Field, text: string): void => {
+    oldValue = f.el.value
+    const start = f.el.selectionStart ?? f.caret
+    const end = f.el.selectionEnd ?? start
+    noteRemoval(f, start, end)
+    f.el.value = oldValue.slice(0, start) + text + oldValue.slice(end)
+    f.el.setSelectionRange(start + text.length, start + text.length)
+    fireEvent.compositionStart(f.el)
+    fireEvent.input(f.el, { inputType: 'insertCompositionText', data: text, isComposing: true })
+    fireEvent.compositionEnd(f.el, { data: text })
+    fireEvent.input(f.el, { inputType: 'insertFromComposition', data: text })
+    f.caret = f.el.selectionStart ?? start + text.length
+  }
+  const pressUndo = (f: Field): void => {
+    fireEvent.keyDown(f.el, { key: 'z', ctrlKey: true })
+    f.caret = f.el.selectionStart ?? f.caret
+  }
 
   const steps = 8 + int(10)
   for (let step = 0; step < steps; step += 1) {
@@ -167,22 +185,40 @@ const runOne = (rng: () => number): void => {
         fireEvent.input(el, { inputType: 'deleteContentForward' })
         f.caret = el.selectionStart ?? at
       }
-    } else if (roll < 0.9) {
+    } else if (roll < 0.86) {
       // A click: move the caret, sometimes into the middle of the old text.
       f.caret = int(len + 1)
       el.setSelectionRange(f.caret, f.caret)
-    } else if (roll < 0.97) {
+    } else if (roll < 0.93) {
       // A selection, which the next typing step replaces.
       const start = int(len + 1)
       const end = start + int(len - start + 1)
       f.caret = start
       el.setSelectionRange(start, end)
       if (rng() < 0.5) insert(f, pick(WORDS) + ' ', true)
-    } else {
+    } else if (roll < 0.96) {
+      // A composed word, as a phone keyboard sends it.
+      place(f)
+      insertComposed(f, pick(WORDS) + (rng() < 0.5 ? ' ' : ''))
+    } else if (roll < 0.978) {
+      // A letter corrected inside the word just typed.
+      const pos = Math.max(0, (el.selectionStart ?? len) - 1 - int(Math.min(3, len)))
+      f.caret = pos
+      el.setSelectionRange(pos, pos)
+      insert(f, TYPED.charAt(int(TYPED.length)), true)
+    } else if (roll < 0.99) {
       // A key typed at another place in the same field.
       f.caret = int(len + 1)
       place(f)
       insert(f, TYPED.charAt(int(TYPED.length)), true)
+    } else {
+      // Undo after typing in another place: a word typed elsewhere, the undo, then leaving the field.
+      f.caret = int(len + 1)
+      place(f)
+      insert(f, pick(WORDS) + (rng() < 0.5 ? ' ' : ''), true)
+      pressUndo(f)
+      check('undo')
+      focus(1 - focused)
     }
     check(`seed step ${step}`)
   }
