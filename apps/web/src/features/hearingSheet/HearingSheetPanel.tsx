@@ -2,7 +2,7 @@
 // here is saved or sent. The sheet is React text only, so a word of the draft never runs as markup.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { choosableDates, hearingSheet, hearingSheetText, rowDay, shownDate } from '@arzi/core/hearingSheet';
+import { choosableDates, hearingSheet, hearingSheetText, rowDay, shownDate, shownText } from '@arzi/core/hearingSheet';
 import type { HearingSheetT } from '@arzi/core/hearingSheet';
 import { HEARING_DATES_MAX } from '@arzi/core/hearingSheetTypes';
 import type { HearingSheetInput } from '@arzi/core/hearingSheetTypes';
@@ -136,7 +136,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
             <>
               <dt>{t('hearing_sheet.last_order')}</dt>
               {lastOrderMeta !== '' && <dd>{lastOrderMeta}</dd>}
-              {sheet.lastOrder.text !== '' && <dd>{sheet.lastOrder.text}</dd>}
+              {sheet.lastOrder.text !== '' && <dd>{shownText(sheet.lastOrder.text, t)}</dd>}
             </>
           )}
           {sheet.impugned !== null && (
@@ -146,8 +146,8 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
             </>
           )}
         </dl>
-        {sheet.relief !== '' && (<><h3>{t('hearing_sheet.relief')}</h3><p>{sheet.relief}</p></>)}
-        {sheet.interim !== '' && (<><h3>{t('hearing_sheet.interim')}</h3><p>{sheet.interim}</p></>)}
+        {sheet.relief !== '' && (<><h3>{t('hearing_sheet.relief')}</h3><p>{shownText(sheet.relief, t)}</p></>)}
+        {sheet.interim !== '' && (<><h3>{t('hearing_sheet.interim')}</h3><p>{shownText(sheet.interim, t)}</p></>)}
         {sheet.dates.length > 0 && (
           <>
             <h3>{t('hearing_sheet.dates')}</h3>

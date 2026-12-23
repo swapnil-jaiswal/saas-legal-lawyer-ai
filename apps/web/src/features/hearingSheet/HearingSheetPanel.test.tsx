@@ -119,6 +119,18 @@ it('shows an edit made while the sheet is open and keeps the chooser in step', (
   expect(screen.getByRole('checkbox', { name: /Event 7/ })).toBeTruthy();
   expect(within(sheet()).getByText(/Event 7/)).toBeTruthy();
 });
+it('puts a hidden name back in the relief, or shows the line in each language when it cannot', () => {
+  const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Asha Verma', aliases: [], description: '' }];
+  const restored: MatterBodyV1 = { ...matter, parties, reliefSought: 'Quash the order against [[PARTY_1]].' };
+  const { rerender } = render(panel({ matter: restored }));
+  expect(within(sheet()).getByText('Quash the order against Asha Verma.')).toBeTruthy();
+  const lost: MatterBodyV1 = { ...matter, parties, reliefSought: 'Quash the order against [[PARTY_9]].' };
+  rerender(panel({ matter: lost }));
+  expect(within(sheet()).queryByText(/\[\[PARTY_9\]\]/)).toBeNull();
+  expect(within(sheet()).getByText('A hidden name could not be put back')).toBeTruthy();
+  rerender(panel({ matter: lost, t: (key: string, params?: Record<string, string | number>) => translate('hi', key, params) }));
+  expect(screen.getByText('छिपाया गया नाम वापस नहीं रखा जा सका')).toBeTruthy();
+});
 it('renders an empty draft with every missing item and no invented words', () => {
   const bare: MatterBodyV1 = { ...emptyMatter() };
   render(panel({ matter: bare, nextDate: null, orderNote: '', title: '', courtName: '' }));

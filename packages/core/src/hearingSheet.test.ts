@@ -4,7 +4,7 @@ import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingSheetInput } from './hearingSheetTypes'
 import { translate } from './i18n'
 import { emptyMatter } from './matterOps'
-import type { ChronologyEntry, MatterBodyV1, Party } from './matter'
+import type { Annexure, ChronologyEntry, MatterBodyV1, Party, SectionDraft, SectionId } from './matter'
 
 const row = (id: string, date: string | null, over: Partial<ChronologyEntry> = {}): ChronologyEntry => ({ id, date, dateText: date ?? 'In March',
   event: `Event ${id}`, factIds: [], annexureId: null, quote: null, status: 'confirmed', ...over })
@@ -160,5 +160,148 @@ describe('hearingSheet repairs', () => {
     const hi = hearingSheetText(sheet, (key, params) => translate('hi', key, params))
     expect(hi).toContain('इस मसौदे में नहीं: मुकदमा संख्या, अगली तारीख, पिछला आदेश, मुख्य तारीखें, माँगी गई राहत')
     expect(hi).not.toContain('नहीं है')
+  })
+})
+
+const sec = (sectionId: SectionId, texts: string[], rev = 1): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: rev, staleBecause: null,
+  revisions: [{ rev, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+    paragraphs: texts.map((text, at) => ({ id: `${sectionId}-${String(at + 1)}`, text, factIds: [], basis: null })) }],
+})
+const en = (key: string, params?: Record<string, string | number>): string => translate('en', key, params)
+const hiT = (key: string, params?: Record<string, string | number>): string => translate('hi', key, params)
+
+describe('hearingSheet round two', () => {
+  it('shows the prayer in force as the paper prints it, long or short, and names relief missing only when none exists', () => {
+    const long = [
+      `Quash the invented order ${'with every consequential direction '.repeat(12)}`.trim(),
+      'A second prayer paragraph asking for costs.',
+      'A third paragraph asking for any other relief.',
+    ]
+    const sheet = hearingSheet(input({ reliefSought: 'Old typed relief.', sections: { prayer: sec('prayer', long) } }))
+    expect(sheet.relief).toBe(long.join('\n'))
+    expect(sheet.missing).not.toContain('relief')
+    // Only the revision in force is printed; an older stored revision never stands in for a missing pointer.
+    const stored: SectionDraft = { ...sec('prayer', ['Old revision.']), currentRev: 2,
+      revisions: [...sec('prayer', ['Old revision.']).revisions,
+        { ...sec('prayer', ['Approved revision.']).revisions[0]!, rev: 2 }] }
+    expect(hearingSheet(input({ sections: { prayer: stored } })).relief).toBe('Approved revision.')
+    // The interim prayer is the interim relief in force.
+    const both = { prayer: sec('prayer', ['Main prayer.']), interim_prayer: sec('interim_prayer', ['Stay the sale until the next date.']) }
+    expect(hearingSheet(input({ sections: both }))).toMatchObject({ relief: 'Main prayer.', interim: 'Stay the sale until the next date.' })
+    // An approved empty prayer is no prayer, and with nothing typed relief is missing.
+    expect(hearingSheet(input({ sections: { prayer: sec('prayer', ['   ']) } })).missing).toContain('relief')
+  })
+  it('names a named party without a role as missing that role, and prints the person to be added', () => {
+    const parties = [
+      party('p1', 'petitioner', 'Asha Verma'),
+      party('p2', 'petitioner', 'Bina Undecided', { roleChosen: false }),
+      party('p3', 'other_person', 'Rohan To Add', { order: 3 }),
+      party('p4', 'other_person', 'Hidden Add', { hidden: true, order: 4 }),
+    ]
+    const sheet = hearingSheet(input({ parties }))
+    expect(sheet.sides).toEqual({ first: ['Asha Verma'], second: ['Rohan To Add'] })
+    expect(sheet.missing).toContain('party_role' as never)
+    expect(hearingSheetText(sheet, en)).toContain('Party role')
+  })
+  it('takes the later createdAt for two diary entries of the same day, whatever order they are stored in', () => {
+    const later = entry('b', '2030-04-04', 'Evening: stay granted.', { createdAt: '2031-01-02T00:00:00.000Z' })
+    const earlier = entry('a', '2030-04-04', 'Morning: adjourned.', { createdAt: '2031-01-01T00:00:00.000Z' })
+    expect(hearingSheet(input({ diary: [earlier, later] })).lastOrder).toMatchObject({ date: '2030-04-04', text: 'Evening: stay granted.' })
+    expect(hearingSheet(input({ diary: [later, earlier] })).lastOrder).toMatchObject({ date: '2030-04-04', text: 'Evening: stay granted.' })
+  })
+  it('never lets an undated diary note beat the draft’s own order note', () => {
+    const diary = [entry('4', null, 'Undated diary note.', { createdAt: '2031-05-01T00:00:00.000Z' })]
+    expect(hearingSheet(input({ diary }, { orderNote: 'The draft note.' })).lastOrder).toEqual({ date: null, text: 'The draft note.', court: '' })
+    // With no draft note the undated entry is all there is, so it still stands.
+    expect(hearingSheet(input({ diary })).lastOrder).toMatchObject({ date: null, text: 'Undated diary note.' })
+  })
+  it('puts a hidden name back in a relief or order, or says plainly that it could not', () => {
+    const parties = [party('p1', 'petitioner', 'Asha Verma'), party('p2', 'respondent', 'Bhanu Rao'), party('p3', 'respondent', 'Chand Iqbal')]
+    expect(hearingSheet(input({ parties, reliefSought: 'Quash the order against [[PARTY_3]].' })).relief).toBe('Quash the order against Chand Iqbal.')
+    expect(hearingSheet(input({ parties, stay: { sought: true, interimRelief: 'Stay against [[PARTY_2]].' } })).interim).toBe('Stay against Bhanu Rao.')
+    expect(hearingSheet(input({ parties, diary: [entry('1', '2030-03-01', '[[PARTY_2]] shall file a reply.')] })).lastOrder?.text)
+      .toBe('Bhanu Rao shall file a reply.')
+    const lost = hearingSheet(input({ parties, reliefSought: 'Quash the order against [[PARTY_9]].',
+      diary: [entry('1', '2030-03-01', '[[PARTY_9]] shall file a reply.')] }))
+    expect(lost.relief).not.toContain('[[PARTY_9]]')
+    expect(lost.lastOrder?.text).not.toContain('[[PARTY_9]]')
+    expect(hearingSheetText(lost, en)).toContain('A hidden name could not be put back')
+    expect(hearingSheetText(lost, hiT)).toContain('छिपाया गया नाम वापस नहीं रखा जा सका')
+  })
+  it('builds an invented full petition in English and Hindi and checks every line of the sheet', () => {
+    const parties: Party[] = [
+      party('p1', 'petitioner', 'Asha Verma', { order: 1 }),
+      party('p2', 'petitioner', 'Dev Verma', { order: 2 }),
+      party('p3', 'respondent', 'Bhanu Rao', { order: 3 }),
+      party('p4', 'respondent', 'Chand Iqbal', { order: 4 }),
+      party('p5', 'proforma_respondent', 'Ela Sen', { order: 5 }),
+      party('p6', 'other_person', 'Farid Add', { order: 6 }),
+    ]
+    const annexures: Annexure[] = [
+      { id: 'x1', label: 'P-1', description: 'Notice dated 1 March 2030', date: null, attached: true, scanned: false },
+      { id: 'x2', label: '', description: 'Order dated 2 April 2030', date: null, attached: true, scanned: false },
+    ]
+    const chronology: ChronologyEntry[] = [
+      row('c1', '2030-03-01', { dateText: '1 March 2030', event: 'Notice served on Asha Verma.', annexureId: 'x1' }),
+      row('c2', '2030-04-02', { dateText: '2 April 2030', event: 'Impugned order passed.', annexureId: 'x2' }),
+    ]
+    const authorities = [
+      { authority: { id: 'a1', ikDocId: '', title: 'Asha v. Bhanu', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
+        source: 'search', addedAt: '', identity: 'pending', passages: [],
+        manualConfirmation: { authorityId: 'a1', paragraphNumber: '7', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } },
+    ] as never[]
+    const diary = [entry('d1', '2030-05-05', 'Time granted to file a reply.', { courtOrJudge: 'Court 4', createdAt: '2030-05-05T10:00:00.000Z' })]
+    const matter = {
+      parties, annexures, chronology, authorities, diary,
+      reliefSought: '',
+      stay: { sought: true, interimRelief: '' },
+      caseDetails: { caseNumber: 'WP 12 of 2031', court: 'Invented High Court', counselFor: 'the petitioner' },
+      impugnedOrder: { text: 'Long order words.', date: '2030-04-02', authority: 'Invented Office', reference: 'R-9' },
+      sections: {
+        prayer: sec('prayer', ['Quash the impugned order.', 'Direct the respondent to restore the service.']),
+        interim_prayer: sec('interim_prayer', ['Stay the operation of the impugned order until the next date.']),
+      },
+    }
+    const sheet = hearingSheet(input(matter as never, { title: 'Writ Petition No. 12 of 2031', nextDate: '2031-05-05' }))
+    expect(sheet.missing).toEqual([])
+    const enText = hearingSheetText(sheet, en)
+    for (const line of [
+      'Writ Petition No. 12 of 2031',
+      'Asha Verma, Dev Verma versus Bhanu Rao, Chand Iqbal, Ela Sen, Farid Add',
+      'Court: Invented High Court',
+      'Case number: WP 12 of 2031',
+      'Counsel for: the petitioner',
+      'Next date: 05.05.2031',
+      'Last order: 05.05.2030, Court 4, Time granted to file a reply.',
+      'Impugned order: 02.04.2030, Invented Office, R-9',
+      'Quash the impugned order.\nDirect the respondent to restore the service.',
+      'Stay the operation of the impugned order until the next date.',
+      '1 March 2030: Notice served on Asha Verma. (P-1)',
+      '2 April 2030: Impugned order passed. (Annexure 2)',
+      'P-1: Notice dated 1 March 2030',
+      'Annexure 2: Order dated 2 April 2030',
+      'Asha v. Bhanu, Invented Reports 1, paragraph 7',
+    ]) expect(enText).toContain(line)
+    expect(enText).not.toContain('Not in this draft')
+    const hiText = hearingSheetText(sheet, hiT)
+    for (const line of [
+      'न्यायालय: Invented High Court',
+      'मुकदमा संख्या: WP 12 of 2031',
+      'किसकी ओर से अधिवक्ता: the petitioner',
+      'अगली तारीख: 05.05.2031',
+      'पिछला आदेश: 05.05.2030, Court 4, Time granted to file a reply.',
+      'आक्षेपित आदेश: 02.04.2030, Invented Office, R-9',
+      'माँगी गई राहत',
+      'Quash the impugned order.\nDirect the respondent to restore the service.',
+      'अंतरिम राहत',
+      'Stay the operation of the impugned order until the next date.',
+      'मुख्य तारीखें',
+      'संलग्नक',
+      'निर्णय',
+      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7',
+      'बनाम',
+    ]) expect(hiText).toContain(line)
+    expect(hiText).not.toContain('इस मसौदे में नहीं')
   })
 })
