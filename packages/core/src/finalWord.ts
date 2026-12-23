@@ -9,9 +9,9 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
 // fill; a longer rule is a separator of signs.
-const BLANK = /_{3,}|\.{4,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]{0,3}\]|\[[●•]\]|(?<![\p{L}\p{N}-])-{6,9}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
+const BLANK = /_{2,}|\.{3,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]*(?:[Dd]ate|[Ii]nsert[ \u00A0]+[Dd]ate|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*[Dd]ate[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])[xX]{4,}(?![\p{L}\p{N}])|\{\{/gu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
-const SHORT_DASH = /^-{6,9}$/u
+const SHORT_DASH = /^-{4,9}$/u
 // A label of a signing line: only its blank is not reported. Any other labelled blank ("Sum claimed: ____") is.
 const SIGNING_LABEL = /^(?:place|date|signature|signed|advocate(?:\s+for\s+(?:the\s+)?[\p{L}]+)?|हस्ताक्षर|स्थान|दिनांक|याचिकाकर्ता\s+के\s+अधिवक्ता)$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
@@ -460,6 +460,17 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   return findings
 }
 
+// An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
+const isQuotedEllipsis = (line: string, at: number, end: number): boolean => {
+  const hit = line.slice(at, end)
+  if (!/^(?:\.\.\.|…)$/u.test(hit)) return false
+  const before = line.slice(0, at)
+  const quotes = (before.match(/["“”]/g) ?? []).length
+  if (quotes % 2 === 1 && /["“”]/.test(line.slice(end))) return true
+  const window = line.slice(Math.max(0, at - 40), at)
+  return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b[^.;]{0,20}$/iu.test(window)
+}
+
 const blanksIn = (line: string): FinalWordFinding[] => {
   if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
@@ -484,6 +495,7 @@ const blanksIn = (line: string): FinalWordFinding[] => {
   return hits
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter((hit) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
+    .filter((hit) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
     .map((hit) => ({ kind: 'blank', words: hit[0], line }))
 }
 
