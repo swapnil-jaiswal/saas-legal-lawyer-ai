@@ -19,6 +19,10 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.not_read': { en: 'This file could not be read. Save it again in Word as .docx and choose it again.', hi: 'यह फ़ाइल पढ़ी नहीं जा सकी। इसे Word में फिर से .docx के रूप में सहेजें और दोबारा चुनें।' },
   // translator: check
+  'final_word.too_large': { en: 'This file is over the 20 MB limit. Choose a smaller Word file.', hi: 'यह फ़ाइल 20 MB की सीमा से बड़ी है। छोटी Word फ़ाइल चुनें।' },
+  // translator: check
+  'final_word.no_template': { en: 'This draft has no valid court template, so its own file cannot be prepared to compare with.', hi: 'इस मसौदे का कोई मान्य न्यायालय टेम्पलेट नहीं है, इसलिए तुलना के लिए इसकी अपनी फ़ाइल तैयार नहीं हो सकती।' },
+  // translator: check
   'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
   // translator: check
   'final_word.unlike': { en: 'This file does not look like this draft. Check that you chose the right file.', hi: 'यह फ़ाइल इस मसौदे जैसी नहीं लगती। देख लें कि आपने सही फ़ाइल चुनी है।' },

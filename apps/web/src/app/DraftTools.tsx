@@ -68,7 +68,9 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
         return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} onClose={p.onClose}
           readDraft={async () => {
             const input = p.draftInput();
-            return input === null ? null : readDraftAsFile(input, p.steps);
+            if (input === null) return { refusal: 'no_template' as const };
+            const text = await readDraftAsFile(input, p.steps);
+            return text === null ? { refusal: 'not_read' as const } : { text };
           }} />;
       case 'client_questions':
         return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
