@@ -1,4 +1,4 @@
-// P1-4 HOOK. When the switch comes back on, the alert for a file dropped by the switch goes; the other alerts stay.
+// P1-4 HOOK. When the switch comes back on, the alert for a file dropped by the switch stays until it is cleared.
 // Every option is made once, outside the render (worker rule 13).
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -25,7 +25,7 @@ const held = () => {
 }
 
 describe('useReferencePapers switch back on', () => {
-  it('clears the switched-off alert when the switch is back on, and keeps the other alerts', async () => {
+  it('keeps the switched-off alert when the switch is back on, with the other alerts', async () => {
     const { readPaperFile, ready, send } = held()
     let next = 900
     const newUuid = (): string => uuid(next++)
@@ -41,7 +41,8 @@ describe('useReferencePapers switch back on', () => {
     rerender({ enabled: false })
     await act(async () => { send('a.pdf'); await adding })
     rerender({ enabled: true })
-    expect(result.current.notices).toEqual([{ kind: 'refused', name: 'x.pdf', reason: 'damaged' }])
+    expect(result.current.notices).toEqual([{ kind: 'refused', name: 'x.pdf', reason: 'damaged' },
+      { kind: 'switched_off', name: 'a.pdf' }])
     expect(onEntries).not.toHaveBeenCalled()
   })
 })

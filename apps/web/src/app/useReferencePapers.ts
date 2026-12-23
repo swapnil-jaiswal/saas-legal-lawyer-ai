@@ -62,12 +62,10 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   if (scope.draftId !== draftId || scope.enabled !== enabled) {
     setScope({ draftId, enabled })
     setReading([])
+    // A draft change clears the alerts. A switch change keeps them, so the advocate sees which file was dropped.
     if (scope.draftId !== draftId) {
       setTexts(new Map())
       setNotices([])
-    } else if (enabled) {
-      // Switched back on: the alert for a file dropped by the switch is over. Other alerts stay.
-      setNotices((prev) => prev.filter((one) => one.kind !== 'switched_off'))
     }
   }
 
@@ -76,6 +74,9 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   const droppedBySwitch = (mine: Session): boolean =>
     mounted.current && session.current !== mine && session.current.draftId === mine.draftId
   const note = (one: PaperNotice): void => setNotices((prev) => [...prev, one])
+  // A file of this name was read and kept, so the alert that it was dropped by the switch is over.
+  const dropSwitchedOff = (name: string): void =>
+    setNotices((prev) => prev.filter((one) => one.kind !== 'switched_off' || one.name !== name))
   const keepTexts = (key: string, fingerprint: string, found: UnitTexts): void =>
     setTexts((prev) => new Map(prev).set(key, { fingerprint, found }))
   const dropTexts = (key: string): void => setTexts((prev) => {
@@ -127,6 +128,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
         if (found.reason === 'same_file') note({ kind: 'same_file', name: file.name, existing: nameOf(known.current.list, found.key) })
         continue
       }
+      dropSwitchedOff(file.name)
       keepTexts(outcome.paper.id, outcome.paper.fingerprint, outcome.texts)
       write((list) => {
         const next = addPaper(list, outcome.paper)
@@ -156,6 +158,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       return
     }
     mine.pending.delete(key)
+    dropSwitchedOff(file.name)
     keepTexts(key, outcome.paper.fingerprint, outcome.texts)
     write((list) => {
       const next = replacePaper(list, key, outcome.paper)
@@ -191,6 +194,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       note({ kind: 'read_differently', name: file.name, key })
       return
     }
+    dropSwitchedOff(file.name)
     keepTexts(key, outcome.paper.fingerprint, outcome.texts)
   }
 

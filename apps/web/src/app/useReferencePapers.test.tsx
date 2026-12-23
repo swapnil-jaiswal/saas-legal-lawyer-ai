@@ -181,7 +181,7 @@ describe('useReferencePapers', () => {
 
   // M2 repair (fable): a file being read when only the switch flips is not dropped without a word: every chosen
   // file not added is named in a notice, which goes when the switch is back on (see useReferencePapers.switchOn.test.tsx).
-  it('names every chosen file dropped when the switch flips off during the read, and clears them once the switch is on', async () => {
+  it('names every chosen file dropped when the switch flips off during the read, and keeps them once the switch is on', async () => {
     const { reader, ready, send } = held()
     const { result, rerender, writes } = setUp([], reader)
     let adding: Promise<void> = Promise.resolve()
@@ -192,10 +192,11 @@ describe('useReferencePapers', () => {
     await act(async () => { send('a.pdf'); await adding })
     expect(writes).not.toHaveBeenCalled()
     rerender({ draftId: 'one', enabled: true })
-    expect(result.current.notices).toEqual([])
+    expect(result.current.notices).toEqual([{ kind: 'switched_off', name: 'a.pdf' }, { kind: 'switched_off', name: 'b.pdf' },
+      { kind: 'switched_off', name: 'c.pdf' }])
   })
 
-  it('clears the names of a replacement or a choice again dropped when the switch flips off during the read', async () => {
+  it('keeps the names of a replacement or a choice again dropped when the switch flips off during the read', async () => {
     const { reader, ready, send } = held()
     const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
     const { result, rerender, writes } = setUp([entry(a)], reader)
@@ -205,7 +206,7 @@ describe('useReferencePapers', () => {
     rerender({ draftId: 'one', enabled: false })
     await act(async () => { send('b.pdf'); await replacing })
     rerender({ draftId: 'one', enabled: true })
-    expect(result.current.notices).toEqual([])
+    expect(result.current.notices).toEqual([{ kind: 'switched_off', name: 'b.pdf' }])
     rerender({ draftId: 'one', enabled: false })
     rerender({ draftId: 'one', enabled: true })
     let choosing: Promise<void> = Promise.resolve()
@@ -214,7 +215,7 @@ describe('useReferencePapers', () => {
     rerender({ draftId: 'one', enabled: false })
     await act(async () => { send('a.pdf'); await choosing })
     rerender({ draftId: 'one', enabled: true })
-    expect(result.current.notices).toEqual([])
+    expect(result.current.notices).toEqual([{ kind: 'switched_off', name: 'b.pdf' }, { kind: 'switched_off', name: 'a.pdf' }])
     expect(writes).not.toHaveBeenCalled()
   })
 
