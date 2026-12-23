@@ -65,6 +65,13 @@ describe('FinalWordPanel', () => {
     expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
+  it('says a file too long to compare was not checked, never that nothing was found', async () => {
+    show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This file is too long to compare here, so nothing was checked.');
+    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/does not look like this draft/)).not.toBeInTheDocument();
+  });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {
     show({ file: 'An invented lease.\nThe rent is due.' });
     choose(docx());

@@ -153,6 +153,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       return fail('final_word.not_read');
     }
     if (!fresh()) return;
+    if (next.tooLong === true) return fail('final_word.too_long');
     setReading(false);
     setReport(next);
     shown.current = true;
