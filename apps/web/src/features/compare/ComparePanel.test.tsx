@@ -114,6 +114,20 @@ describe('ComparePanel', () => {
     expect(await screen.findByText(/The paragraph was added to the draft as a new revision/)).toBeInTheDocument()
   })
 
+  it('keeps the keyboard on the paragraph once its button goes, and says so in a status that was already there', async () => {
+    render(<ComparePanel {...props({
+      store: store([record('d1', TITLE, draftMatter), record('c1', `${TITLE}${CONFLICT_COPY_SUFFIX}`, copyMatter)]),
+    })} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /A conflict copy of this draft/ }))
+    const status = screen.getByRole('status')
+    const take = screen.getByRole('button', { name: 'Take this paragraph into the draft' })
+    const row = take.closest('li')
+    take.focus()
+    fireEvent.click(take)
+    expect(row).toHaveFocus()
+    expect(status).toHaveTextContent('The paragraph was added to the draft as a new revision')
+  })
+
   it('says a paragraph was taken only once the workspace has taken it, after it asked first', async () => {
     let taken: (() => void) | undefined
     const onTakeParagraph = vi.fn((_s: unknown, _p: unknown, onTaken?: () => void) => { taken = onTaken; return false })
