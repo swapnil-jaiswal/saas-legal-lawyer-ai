@@ -51,6 +51,27 @@ describe('clientQuestions', () => {
     expect(clientQuestionText(list, ['a', 'b', 'c'], 'Please answer:'))
       .toBe('Please answer:\n\n1. Was the [A] signed?\n2. Was the [FIR] registered before the notice?')
   })
+  it('stops a numbered stand-in in any spelling and leaves party words ordinary', () => {
+    const ordinary = ['Is PARTY_WISE a party?', 'Is party wise a party?', 'Is partywise a party?']
+    for (const text of ordinary) {
+      const list = clientQuestions([ask('o', text)])
+      expect(list.map((one) => one.suggested)).toEqual([true])
+      expect(clientQuestionText(list, ['o'], 'Please answer:')).toBe(`Please answer:\n\n1. ${text}`)
+    }
+    const standIns = ['Did PARTY_3 sign?', 'Did Party_3 sign?', 'Did PARTY 3 sign?', 'Did [[PARTY 3]] sign?',
+      'Did party-3 sign?', 'Did [[Party_3]] sign?']
+    for (const text of standIns) {
+      const list = clientQuestions([ask('s', text)])
+      expect(list.map((one) => one.suggested)).toEqual([false])
+      expect(clientQuestionText(list, ['s'], 'Please answer:')).toBe('')
+    }
+  })
+  it('leaves a bare PARTY_ and a bracketed PARTY_A as fact questions', () => {
+    const list = clientQuestions([ask('a', 'Put the PARTY_ code in the form.'), ask('b', 'Was [PARTY_A] signed?')])
+    expect(list.map((one) => one.suggested)).toEqual([true, true])
+    expect(clientQuestionText(list, ['a', 'b'], 'Please answer:'))
+      .toBe('Please answer:\n\n1. Put the PARTY_ code in the form.\n2. Was [PARTY_A] signed?')
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])
