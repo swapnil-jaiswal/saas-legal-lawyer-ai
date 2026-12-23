@@ -178,6 +178,14 @@ export const ComparePanel = ({
     return revisionInForce(copy.matter.sections[section.id])?.paragraphs.find((paragraph) => paragraph.id === id)
   }
 
+  // The texts the draft already holds in the revision in force: the same rule taking a paragraph reads, so a
+  // paragraph of the copy the draft already holds is never offered for taking.
+  const draftTexts = useMemo((): ReadonlySet<string> => {
+    if (section === undefined) return new Set<string>()
+    const paragraphs = revisionInForce(matter.sections[section.id])?.paragraphs ?? []
+    return new Set(paragraphs.map((paragraph) => paragraph.text))
+  }, [section, matter])
+
   const take = (paragraph: Paragraph): void => {
     if (section === undefined) return
     if (onTakeParagraph(section.id, paragraph, () => setTaken(true)) !== false) setTaken(true)
@@ -274,7 +282,7 @@ export const ComparePanel = ({
                 {diff === null ? null : (
                   <>
                     <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
-                    <Paragraphs t={t} paragraphs={diff} onTake={null} copyParagraph={copyParagraph} />
+                    <Paragraphs t={t} paragraphs={diff} onTake={null} copyParagraph={copyParagraph} heldTexts={draftTexts} />
                   </>
                 )}
               </>
@@ -302,7 +310,7 @@ export const ComparePanel = ({
               ) : (
                 <>
                   <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
-                  <Paragraphs t={t} paragraphs={diff} onTake={take} copyParagraph={copyParagraph} />
+                  <Paragraphs t={t} paragraphs={diff} onTake={take} copyParagraph={copyParagraph} heldTexts={draftTexts} />
                 </>
               )}
             </>
@@ -319,17 +327,23 @@ interface ParagraphsProps {
   /** null on the revision screen: nothing there can be taken into the draft. */
   onTake: ((paragraph: Paragraph) => void) | null
   copyParagraph(id: string): Paragraph | undefined
+  /** The texts the draft's revision in force holds, which taking compares by. */
+  heldTexts: ReadonlySet<string>
 }
 
-const Paragraphs = ({ t, paragraphs, onTake, copyParagraph }: ParagraphsProps) => (
+const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: ParagraphsProps) => (
   <ul style={paragraphListStyle}>
     {paragraphs.map((paragraph, index) => {
       const fromCopy = onTake === null ? undefined : copyParagraph(paragraph.id)
-      const alreadyInDraft = paragraph.change === 'same'
+      // A paragraph whose very text the draft holds under another place is not taken again: taking it changes
+      // nothing, so no button is offered for it.
+      const noChange = paragraph.change === 'same'
+      const alreadyInDraft = noChange
+        || (fromCopy !== undefined && heldTexts.has(fromCopy.text))
       return (
         <li key={`${paragraph.id}-${index}`} style={paragraphStyle}>
           <Runs runs={paragraph.words} />
-          {alreadyInDraft ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
+          {noChange ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
           {onTake === null || fromCopy === undefined ? null : alreadyInDraft ? (
             <p className="muted" style={noteStyle}>{word(t, 'compare.in_draft')}</p>
           ) : (
