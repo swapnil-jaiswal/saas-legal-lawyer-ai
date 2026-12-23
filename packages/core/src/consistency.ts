@@ -41,7 +41,9 @@ const monthNumber = (word: string): number | null => MONTH_NAMES[word.toLowerCas
 const normaliseDate = (year: number, month: number, day: number): string | null => {
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
   if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  const utc = new Date(Date.UTC(year, month - 1, day))
+  // setUTCFullYear, because Date.UTC reads the years 0 to 99 as 1900 to 1999: 0050 is year 50.
+  const utc = new Date(0)
+  utc.setUTCFullYear(year, month - 1, day)
   if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) return null
   const pad = (value: number, width: number): string => String(value).padStart(width, '0')
   return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`
@@ -205,7 +207,7 @@ const annexureLabels = (m: MatterBodyV1, template: CourtTemplate): AnnexureLabel
   }
   const [head = '', ...rest] = pattern.split('{n}')
   const tail = rest.join('')
-  const source = escapeRegex(head).replace(/\s+$/, '') + '\\s*([A-Za-z0-9]+)'
+  const source = escapeRegex(head).replace(/\s+$/, '') + '\\s*([A-Za-z0-9\\u0966-\\u096F]+)'
     + escapeRegex(tail).replace(/^\s+/, '')
   return { numerals, matcher: new RegExp(source, 'gi') }
 }
@@ -214,7 +216,7 @@ const firstUnknownLabel = (text: string, labels: AnnexureLabels): string | null 
   labels.matcher.lastIndex = 0
   for (let match = labels.matcher.exec(text); match !== null; match = labels.matcher.exec(text)) {
     const written = match[1] ?? ''
-    if (!labels.numerals.has(written.toLowerCase())) return collapse(match[0])
+    if (!labels.numerals.has(plain(written).toLowerCase())) return collapse(match[0])
   }
   return null
 }
