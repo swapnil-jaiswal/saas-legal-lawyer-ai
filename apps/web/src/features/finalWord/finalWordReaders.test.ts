@@ -31,6 +31,9 @@ const inputFor = (matter: MatterBodyV1): Parameters<typeof readDraftAsFile>[0] =
 };
 
 describe('finalWordReaders', () => {
+  it('reports a draft with a hidden name not put back instead of saying it could not be prepared', async () => {
+    await expect(readDraftAsFile(inputFor(matterWith('The name [[PARTY_1]] stands here.')))).rejects.toThrow('hidden name');
+  });
   it('reads the draft through its own Word file, one paragraph a line with its number, and downloads nothing', async () => {
     const url = vi.spyOn(URL, 'createObjectURL');
     const text = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 12.03.2030.', 'The fee was Rs. 5,00,000/-.')));

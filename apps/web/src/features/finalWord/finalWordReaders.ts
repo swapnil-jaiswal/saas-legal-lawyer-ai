@@ -153,6 +153,11 @@ const oleRefusal = (bytes: Uint8Array): 'old_doc' | 'password' => {
 /** Why the picked file was not read: over the import limit, locked by a password, an old .doc file, or no words came out of it. */
 export type EditedRead = { text: string } | { refusal: 'too_large' | 'password' | 'old_doc' | 'not_read' };
 
+/** Raised when the draft's own file cannot be made because a hidden name was never put back. */
+export class HiddenNameInDraft extends Error {
+  constructor() { super('hidden name'); }
+}
+
 /** The words of the file the advocate picked, or the reason it was not read. */
 export const readEditedFile = async (file: File): Promise<EditedRead> => {
   const picked = await readPickedFile(file);
@@ -177,5 +182,9 @@ export const readDraftAsFile = async (
     gate: () => ({ canExport: true, items: [], blockedBy: [] }),
     save: (file) => { made.bytes = file.bytes; },
   });
-  return outcome.ok && made.bytes !== null ? textOf(made.bytes) : null;
+  if (!outcome.ok) {
+    if (outcome.reason === 'gate_blocked' && outcome.blockedBy.includes('token_unknown')) throw new HiddenNameInDraft();
+    return null;
+  }
+  return made.bytes !== null ? textOf(made.bytes) : null;
 };

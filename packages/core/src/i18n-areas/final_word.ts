@@ -30,6 +30,9 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
   // The Hindi text waits for a check by a native speaker.
+  // The Hindi text waits for a check by a native speaker.
+  // translator: check
+  'final_word.hidden_name': { en: 'A masked name in the draft was never put back, so the draft cannot be prepared. Write the name out in that place and check again.', hi: 'मसौदे में एक छिपाया गया नाम वापस नहीं रखा गया, इसलिए मसौदा तैयार नहीं हो सकता। उस स्थान पर नाम लिखें और दोबारा जाँचें।' },
   // translator: check
   'final_word.check_again': { en: 'The draft changed. Check the file again.', hi: 'मसौदा बदल गया है। फ़ाइल को दोबारा जाँचें।' },
   // translator: check

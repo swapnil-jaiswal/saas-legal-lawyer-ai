@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinalWordPanel } from './FinalWordPanel';
 import type { DraftRead } from './FinalWordPanel';
+import { HiddenNameInDraft } from './finalWordReaders';
 import type { EditedRead } from './finalWordReaders';
 import { readFinalWordSetting } from './finalWordSetting';
 
@@ -118,6 +119,15 @@ describe('FinalWordPanel', () => {
     expect(alert).toHaveTextContent('This is an old .doc file. Open it in Word, save it as .docx and choose it again.');
     expect(alert).not.toHaveTextContent('Choose a file that ends in .docx.');
     expect(readFile).toHaveBeenCalledTimes(1);
+  });
+  it('says in plain words that a hidden name in the draft was not put back, not Try again', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const readDraft = vi.fn(async (): Promise<DraftRead> => { throw new HiddenNameInDraft(); });
+    render(<FinalWordPanel readFile={readFile} readDraft={readDraft} onClose={vi.fn()} />);
+    choose(docx());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('A masked name in the draft was never put back');
+    expect(alert).not.toHaveTextContent('Try again');
   });
   it('compares an empty Word file and warns that it does not look like this draft', async () => {
     show({ file: '' });

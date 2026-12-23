@@ -6,6 +6,7 @@ import { checkFinalWord, referenceIsQuestion } from '@arzi/core/finalWord';
 import type { FinalWordFinding, FinalWordReport } from '@arzi/core/finalWordTypes';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
+import { HiddenNameInDraft } from './finalWordReaders';
 import type { EditedRead } from './finalWordReaders';
 import './finalWord.css';
 
@@ -138,7 +139,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     let draft: DraftRead;
     try {
       draft = await readDraft();
-    } catch {
+    } catch (error) {
+      if (error instanceof HiddenNameInDraft) return fail('final_word.hidden_name');
       draft = null;
     }
     if (!fresh()) return;
