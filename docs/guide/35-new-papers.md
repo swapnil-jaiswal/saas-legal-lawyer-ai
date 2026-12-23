@@ -20,7 +20,7 @@ Type the advocates, one on each line. Type your address for service and your mob
 
 Tick an extra power only if the client has given clear instructions. The two extra powers are to settle, compromise or withdraw the case, and to receive money for the client. You can also add a line for a witness.
 
-**What it prints.** The paper prints a fixed set of powers as numbered paragraphs, then any extra power you ticked. It prints a signature line for each advocate. A blank field prints as a blank line that you fill in by hand. A company or office signatory is not printed until you choose whom that person signs for.
+**What it prints.** The paper prints a fixed set of powers as numbered paragraphs, then any extra power you ticked. It prints a signature line for each advocate. If the client's name, the advocates, the address, the mobile number, the place or the date is blank, a blank line prints for you to fill in by hand. A blank e-mail address is left out. A company or office signatory is not printed until you choose whom that person signs for.
 
 **What you must check yourself.** The court fee, the advocates' welfare stamp and any roll number the court asks for. The app does not add them. Check the powers against the client's instructions, and check the advocates' names and address. If a masked name was never put back, the file is not made. Write the name out in that place first.
 
@@ -30,9 +30,9 @@ Coming soon. This is switched off for now.
 
 **What it is for.** An application in a pending writ petition to add a person to the case as a party. The paper's title is Application for impleadment.
 
-**What the app asks.** Open a new draft with "Create and open draft", choose "Other document types", and then choose the paper in "Document type". The parties are Petitioner, Respondent and Person to be added.
+**What the app asks.** For a new draft, choose "Other document types", choose the paper in "Document type" and press "Create and open draft". The parties are Petitioner, Respondent and Person to be added.
 
-In the "Brief" stage, open "Questions about the case". The panel "Questions this document type asks" asks for the provision, the pending case and whether the person added is making the application. It asks whether that person is added as a petitioner or as a respondent, and that answer is required. It also asks how the person is connected with the case, and why the case cannot be decided fully without this person.
+In the "Brief" stage, open "Questions about the case". The panel "Questions this document type asks" asks for the provision, the pending case and whether the person added is making the application. The pending case is required. It asks whether that person is added as a petitioner or as a respondent, and that answer is required. It also asks how the person is connected with the case, and why the case cannot be decided fully without this person.
 
 **What it prints.** The cause title, then the Application, then the Prayer in its own numbered run, then the "Affidavit in support". The verification and the advocate's block close the paper.
 
@@ -44,7 +44,7 @@ Coming soon. This is switched off for now.
 
 **What it is for.** An application in a pending writ petition to vacate or change an interim order. The paper's title is Application to vacate the interim order. The parties are Petitioner and Respondent.
 
-**What the app asks.** In the "Brief" stage, under "Questions about the case", the app asks which pending case this is filed in. It asks what the interim order says, which is required. It asks whether copies of the petition and its papers were given to you before the order, and whether you were heard before the order was made.
+**What the app asks.** In the "Brief" stage, under "Questions about the case", the app asks which pending case this is filed in, which is required. It asks what the interim order says, which is required. It asks whether copies of the petition and its papers were given to you before the order, and whether you were heard before the order was made.
 
 It also asks why the order should be vacated or changed, and what harm the order causes while it stands. The same stage asks for the date of the interim order, which is required. It also asks for the date a copy of this application was given to the other side, which is optional.
 
@@ -62,7 +62,7 @@ Coming soon. This is switched off for now.
 
 The dates are the date the counter affidavit was received, which is optional, and the "Date of filing", which is required.
 
-**What it prints.** The cause title. Then comes a reply to the preliminary submissions, which prints only when you have typed some. Then comes the para-wise reply to the counter affidavit, which is required.
+**What it prints.** The cause title. Then comes a reply to the preliminary submissions, which prints only when that section has text. Then comes the para-wise reply to the counter affidavit, which is required.
 
 The numbers run on through both narrative sections, so the verification can name one paragraph. The "Verification" and the advocate's block close the paper.
 
@@ -79,6 +79,8 @@ Coming soon. This is switched off for now.
 The rest cover the FIR number and date, the police station, the district and the State, and the sections invoked. They cover the maximum punishment, the date of arrest and the custody undergone. If there was no arrest, write that there was none. The rest cover the stage of the trial, the witnesses cited and examined, and other criminal cases.
 
 They also cover earlier bail applications and any other bail application pending for the FIR. They cover any non-bailable warrant, any proclamation, and any co-accused who has been given bail. The last questions ask why bail should be granted, and who swears the affidavit and how that person is related to the applicant.
+
+Seven answers are required. They are which application this is, the FIR number and date, the police station with the district and State, the sections invoked, the other criminal cases, the earlier bail applications and any pending one.
 
 **What it prints.** The cause title, then a table of particulars built from your answers. The table has six parts: case details, custody, status of the trial, criminal antecedents, bail applications and coercive processes.
 

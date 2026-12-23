@@ -10,7 +10,7 @@ A lawyer has not yet confirmed these rules. They cover how the days are counted,
 
 Coming soon. This is switched off for now.
 
-The box takes the dates you type. They are the date on the cheque, the date it was presented, the date of the return memo and the date of the notice. Two more dates are optional: the date the bank's information was received, and the date the drawer received the notice.
+The box takes the dates you type. They are the date on the cheque, the date it was presented, the date of the return memo and the date of the notice. The date it was presented is optional. So are two more: the date the bank's information was received, and the date the drawer received the notice.
 
 From these it shows the days below, each with its last day.
 
@@ -20,17 +20,17 @@ The last day to send the notice is 30 days from the bank's information that the 
 
 The last day for the drawer to pay is 15 days from the day the notice was received. The first day to file a complaint is the day after those 15 days end. The last day to file a complaint is one month from the cause of action.
 
-A period that starts from a date leaves that date out, so the first day counted is the next day. A month with no such day uses its last day. If a day falls on a Sunday, the box says so.
+A period that starts from a date leaves that date out, so the first day counted is the next day. A month with no such day uses its last day. If the last day to send the notice or to file the complaint falls on a Sunday, the box says so. It does not say so for the other days.
 
 The box also shows an aim day three days before the last day to send the notice, and three days before the last day to file a complaint. It shows an aim day only while that step is still ahead.
 
-Under the heading how this was counted, each day shows the date the count started from, and any day that was left out.
+Under How this was counted, each day shows the date the count started from, and any day that was left out.
 
 ## Do not rely on this day
 
 Coming soon. This is switched off for now.
 
-The words Do not rely on this day replace the day on a row that is held back. The rows that can be held are the pay row, the first day to file a complaint and the last day to file a complaint. Those rows rest on the earlier steps, so they are held while an earlier step is in doubt.
+A row that is held back still shows its day. The words Do not rely on this day stand under it. The rows that can be held are the pay row, the first day to file a complaint and the last day to file a complaint. Those rows rest on the earlier steps, so they are held while an earlier step is in doubt.
 
 The sentence says why the row is held. It reads Do not rely on this day when an earlier step was late. In the other three cases it reads Do not rely on this day yet. Those cases are a date that needs correcting, an earlier step that may be late, and an earlier step that is not shown as done in time.
 
@@ -40,15 +40,15 @@ The rows for presenting the cheque and for sending the notice keep their own day
 
 Coming soon. This is switched off for now.
 
-A date that is not a real date is not used. A date after today is not used either, and neither is a date before the step it follows. The box puts a line under that date and says what is wrong with it.
+A date that is not a real date is not used, and neither is a date before the step it follows. A date after today is not used for the presentation, the return memo, the bank's information or the notice received. The box says what is wrong. It says so under its own two date fields, or in a list below them for the other dates.
 
 The pay and complaint rows are held while a date cannot be used. A line above the rows says that one of the dates cannot be used. A row that needs a date you have not typed shows a line asking you to type or correct it.
 
-Correct the date and the days come back. The date of the notice received is the one exception. If it cannot be used, only the pay and complaint rows lose their day.
+Correct the date and the rows return to normal. The date of the notice received is the one exception. If it cannot be used, only the pay and complaint rows lose their day.
 
 If the notice was refused or came back unclaimed, the courts look at the facts to decide the day of receipt. Type the day you rely on. The box does not work it out.
 
-The box also warns when the notice is dated after its last day. It says to send the notice earlier.
+The date of the notice may be after today, for a notice not yet sent. If it is also after the last day to send the notice, the box warns you. It says to send the notice earlier. If that last day has passed, it says to check the dates.
 
 ## The calendar file
 
@@ -66,7 +66,7 @@ If you correct a date later, save the file again. The box tells you to delete th
 
 Coming soon. This is switched off for now.
 
-It does not send the notice, file a complaint, make a payment or contact a bank or a court. The only thing that leaves the box is the calendar file, saved to your disk.
+It does not send the notice, file a complaint, make a payment or contact a bank or a court. What leaves the box is the calendar file, saved to your disk, and any date you copy.
 
 It does not change the text of the draft. It does not copy a date unless you press the copy button for that date.
 
