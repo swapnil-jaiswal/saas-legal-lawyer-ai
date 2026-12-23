@@ -233,6 +233,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   // to this reading by its id, so a second reading of the same draft never shows them.
   const flow = useSyncExternalStore(askFlow.subscribe, askFlow.get)
   const pendingAsk = flow.pendingFor === record.id ? flow.pending : null
+  const onItsWay = flow.asking?.recordId === record.id ? flow.asking.question : null
   const sentQuestion = flow.sentFor === record.id ? flow.sent : null
   const shared = useSyncExternalStore(readingShared.subscribe, readingShared.get)
   const pendingVisible = pendingAsk?.visibleParts ?? []
@@ -267,14 +268,15 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   }
 
   // A question that was taken stands in the box again while its preview waits, so it can be reworded, and when it
-  // brought no answer (the call failed). It leaves the box while it is on its way. Words typed since are never
+  // brought no answer (the call failed). It leaves the box while it is on its way; another question that is sent once
+  // more by Try again leaves the box alone. Words typed since are never
   // replaced, and a box the advocate cleared stays clear.
   useEffect(() => {
     const own = askedNow.current
     if (own === null) return
-    const answered = results.length > own.results
+    const answered = results.slice(own.results).some((result) => result.question === own.text)
     if (answered) askedNow.current = null
-    if (answered || busy) {
+    if (answered || onItsWay === own.text) {
       own.going = true
       if (question !== own.text) return
       own.back = false
@@ -284,7 +286,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
       own.back = true
       if (question === '') setQuestion(own.text)
     }
-  }, [busy, pendingAsk, results.length, question])
+  }, [onItsWay, pendingAsk, results, question])
 
   return (
     <div style={pageStyle}>

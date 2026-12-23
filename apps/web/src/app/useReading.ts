@@ -1201,6 +1201,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
     setBusy(true)
+    askFlow.asking({ recordId: record.id, question: asked })
     showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
@@ -1267,6 +1268,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       }
     }).finally(() => {
       busyRef.current = false
+      askFlow.asking(null)
       setBusy(false)
       loadLimits()
     })
