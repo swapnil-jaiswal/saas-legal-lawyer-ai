@@ -14,6 +14,9 @@ export const guardMatterOf = (matter: MatterBodyV1): MatterBodyV1 => {
   const body = matter as unknown as Record<string, unknown>;
   if (readCaseLink(body.caseLink) === null) return matter;
   if (paperStateOf(body) !== null) return matter;
+  // A caseRegister that is present but unreadable or newer than this app reads as no state, and replacing it with the
+  // empty default would lose its links. Only a matter that truly holds none gets the default.
+  if (body.caseRegister !== undefined && body.caseRegister !== null) return matter;
   return withPaperState(matter as never, { ...EMPTY_STATE, links: [] }) as unknown as MatterBodyV1;
 };
 
@@ -23,7 +26,21 @@ export const guardLinkedRequest = <R>(i: {
   matter: MatterBodyV1; people: readonly CasePerson[] | null; build(matter: MatterBodyV1): R; newId(): string;
 }): { matter: MatterBodyV1; request: R; added: string[] } => {
   const held = guardMatterOf(i.matter);
-  if (held === i.matter) return guardRequest(i);
-  const guarded = guardRequest({ ...i, matter: held });
-  return guarded.added.length === 0 ? { ...guarded, matter: i.matter } : guarded;
+  if (held !== i.matter) {
+    const guarded = guardRequest({ ...i, matter: held });
+    return guarded.added.length === 0 ? { ...guarded, matter: i.matter } : guarded;
+  }
+  const body = i.matter as unknown as Record<string, unknown>;
+  if (readCaseLink(body.caseLink) === null || paperStateOf(body) !== null) return guardRequest(i);
+  // A linked paper whose stored register is unreadable or newer keeps that register exactly as it is. The guard runs
+  // over a working copy holding the empty default state, and only the parties it changed come back, so the case's
+  // hidden people are still hidden while the stored links stay as stored.
+  const working = withPaperState(i.matter as never, { ...EMPTY_STATE, links: [] }) as unknown as MatterBodyV1;
+  const guarded = guardRequest({ ...i, matter: working });
+  if (guarded.added.length === 0) return { matter: i.matter, request: i.build(i.matter), added: [] };
+  const matter = {
+    ...(i.matter as unknown as Record<string, unknown>),
+    parties: (guarded.matter as unknown as Record<string, unknown>).parties,
+  } as unknown as MatterBodyV1;
+  return { matter, request: i.build(matter), added: guarded.added };
 };

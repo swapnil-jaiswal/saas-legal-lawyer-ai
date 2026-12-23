@@ -91,7 +91,13 @@ export const createModelClient: CreateModelClient = ({ baseUrl, getIdToken, fetc
         return refused(0, 'network', 'Could not reach the relay', true);
       }
 
-      const parsed = await readJson(response);
+      let parsed: unknown;
+      try {
+        parsed = await readJson(response);
+      } catch {
+        // The answer body broke off while it was read; the call still answers with a refusal.
+        return refused(response.status, 'internal', 'The relay sent an answer the client could not read');
+      }
       if (response.ok) {
         if (!isModelResponse(parsed)) {
           return refused(response.status, 'invalid_output', 'The relay sent an answer the client could not read');

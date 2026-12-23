@@ -152,8 +152,10 @@ describe('Hindi print words', () => {
     expect(hindiHeading('APPLICATION FOR INTERIM RELIEF', 'stay_application')).toBeNull()
     expect(hindiHeading('APPLICATION FOR INTERIM RELIEF', 'stay_application', 'Application for stay')).toBeNull()
     expect(hindiHeading('Brief facts', 'brief_facts')).toBe(translate('hi', 'sections.title.brief_facts'))
-    // Two catalogue keys hold the same heading: no choice is made here, so the English stays.
-    expect(hindiHeading('Para-wise reply to the writ petition', 'para_wise_reply')).toBeNull()
+    // Two catalogue keys hold the same heading and the same Hindi: that Hindi prints, so a Hindi counter affidavit
+    // keeps its para-wise heading in Hindi.
+    expect(hindiHeading('Para-wise reply to the writ petition', 'para_wise_reply'))
+      .toBe(translate('hi', 'sections.title.para_wise_reply'))
     expect(hindiHeading('MEMO OF PARTIES')).toBeNull()
   })
 
@@ -280,7 +282,9 @@ describe('Hindi buildDocument', () => {
     second_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
     fafo: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     special_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    counter_affidavit: ['प्रारंभिक प्रस्तुतियाँ', 'Para-wise reply to the writ petition', 'सत्यापन'],
+    // Decision: two catalogue entries hold the same Hindi for the para-wise heading, so a Hindi counter affidavit
+    // prints that Hindi heading.
+    counter_affidavit: ['प्रारंभिक प्रस्तुतियाँ', 'रिट याचिका का पैरा-वार उत्तर', 'सत्यापन'],
     writ_rejoinder_affidavit: ['Rejoinder affidavit', 'प्रारंभिक प्रस्तुतियों का उत्तर',
       'प्रति शपथपत्र का पैरा-वार उत्तर', 'सत्यापन'],
   }

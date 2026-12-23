@@ -15,6 +15,12 @@ describe('stage 6 address and stage ids', () => {
     expect(stageOfTab('nonsense')).toBeNull();
   });
 
+  it('answers null for prototype keys', () => {
+    expect(stageOfTab('constructor')).toBeNull();
+    expect(stageOfTab('toString')).toBeNull();
+    expect(stageOfTab('__proto__')).toBeNull();
+  });
+
   it('reads an old address and a new one alike', () => {
     const views = ['due', 'drafts'];
     expect(hashToPlace('#/draft/d1/sections', views, ADDRESS_TABS)?.tab).toBe('sections');

@@ -205,19 +205,23 @@ const scanText = (text: string, keepRanges: readonly { start: number; end: numbe
       const segStart = first.start;
       const segEnd = last.end;
       const after = text[segEnd];
-      if (after === '/' || after === '\\' || after === '_' || after === ':') return;
+      if (after === '/' || after === '\\' || after === '_') return;
       if ((after === '.' || after === ',') && isDigitChar(text[segEnd + 1] ?? '')) return;
       if (isWordChar(after)) return;
-      if (segStart > 0) {
-        const prev = text[segStart - 1] as string;
-        if (prev === '.' || prev === '/' || prev === '\\' || prev === ':') return;
-      }
+      const prev = segStart > 0 ? (text[segStart - 1] as string) : '';
+      if (prev === '.' || prev === '/' || prev === '\\') return;
       const original = text.slice(segStart, segEnd);
       if (isDateList(original)) return;
       const key = digitKey(original);
+      const occurrence: Occurrence = { start: segStart, end: segEnd, original, key, groups: [...segment] };
+      // A number beside a colon is read only with a cue word or a card or Aadhaar shape, so ordinary times and
+      // labels such as Para:12 or 12:30 stay as typed.
+      if (after === ':' || prev === ':') {
+        if (!shapeEvidence(occurrence, text) && !cueBefore(text, segStart)) return;
+      }
       runs.push(key);
       if (total > MAX_DIGITS) return;
-      occurrences.push({ start: segStart, end: segEnd, original, key, groups: [...segment] });
+      occurrences.push(occurrence);
     };
     // A run already hidden elsewhere is one unit, so this scan never cuts into it; every other block is its own unit.
     const unitsOf = (blocks: readonly Group[]): Group[][] => {
