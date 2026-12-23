@@ -1,0 +1,129 @@
+/* The name screens of the case register. Laptop first; a phone keeps every control inside the screen and at least
+   44 px high. */
+.case-names {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.case-names p,
+.case-names h3,
+.case-names h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.case-names__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.case-names__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.case-names__row > :first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* One question: a word or a place, with its sentences and its choices. */
+.case-names__item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-sizing: border-box;
+}
+
+.case-names__item--open {
+  border-color: var(--warn-line);
+}
+
+.case-names__legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.case-names__sentence {
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.case-names__mark {
+  padding: 0 2px;
+  color: inherit;
+  background: var(--mark);
+}
+
+.case-names__choices,
+.case-names__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.case-names__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.case-names__choice input {
+  flex: none;
+}
+
+.case-names__field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.case-names__field input {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.case-names button {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .case-names__choices {
+    display: grid;
+    gap: 0;
+  }
+
+  .case-names__actions button {
+    flex: 1 1 100%;
+  }
+}

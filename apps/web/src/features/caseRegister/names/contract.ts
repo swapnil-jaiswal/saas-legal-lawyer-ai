@@ -49,7 +49,8 @@ export type RowAnswer = 'hide' | 'leave';
 export interface AskRow {
   id: string
   word: string
-  /** Longer words that begin with the word; the row is about these and not about the word itself. */
+  /** Longer words that begin with `word`, which is hidden already. When there are any, the row asks about these and
+   *  not about the word itself, and its heading names them. Empty for a word that stands alone. */
   joined: readonly string[]
   /** The hidden people the word may stand for: one, or more when they share it. */
   people: readonly string[]

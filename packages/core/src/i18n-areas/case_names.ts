@@ -85,7 +85,10 @@ export const caseNamesWords: UiCatalogue = {
     en: '{name}, whose name is shown openly, also uses this word.',
     hi: '{name} का नाम खुला दिखता है और उसमें भी यह शब्द है।',
   },
-  'case_names.ask.joined': { en: 'Longer words that begin with it: {words}', hi: 'इससे शुरू होने वाले बड़े शब्द: {words}' },
+  'case_names.ask.joined': {
+    en: 'A longer word that begins with {word}, which you chose to hide.',
+    hi: '{word} से शुरू होने वाला बड़ा शब्द; {word} को छिपाना आपने चुना है।',
+  },
   'case_names.ask.again': {
     en: 'You answered this before. A sentence is new or has changed, so please answer again.',
     hi: 'आप इसका जवाब दे चुके हैं। कोई वाक्य नया है या बदल गया है, इसलिए कृपया फिर जवाब दें।',

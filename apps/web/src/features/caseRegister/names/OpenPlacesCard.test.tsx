@@ -10,10 +10,9 @@ import { OpenPlacesCard } from './OpenPlacesCard';
 
 const own: OpenPlace = { id: 'x1', where: 'Facts, item 3', piece: { text: 'Mirel Tandakar came home.', marks: [[0, 14]] }, own: true, answer: null };
 const other: OpenPlace = { id: 'x2', where: 'Read document, page 2', piece: { text: 'Heard Mirel.', marks: [[6, 11]] }, own: false, answer: null };
-const setup = (over: Partial<OpenPlacesCardProps> = {}) => {
-  const props = { t, places: [own, other], busy: false, onAnswer: vi.fn(), onContinue: vi.fn(), onCancel: vi.fn(), ...over };
-  const view = render(<OpenPlacesCard {...props} />);
-  return { ...props, ...view };
+const setup = (over: Partial<Pick<OpenPlacesCardProps, 'places' | 'busy'>> = {}) => {
+  const spies = { onAnswer: vi.fn(), onContinue: vi.fn(), onCancel: vi.fn() };
+  return { ...spies, ...render(<OpenPlacesCard t={t} places={[own, other]} busy={false} {...spies} {...over} />) };
 };
 const group = (where: string) => screen.getByRole('group', { name: `What to do with this place: ${where}` });
 const choices = (where: string) => within(group(where)).getAllByRole('radio').map((one) => (one as HTMLInputElement).labels?.[0]?.textContent);

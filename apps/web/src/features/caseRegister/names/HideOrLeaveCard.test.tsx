@@ -12,10 +12,9 @@ import { HideOrLeaveCard } from './HideOrLeaveCard';
 const row = (over: Partial<AskRow> = {}): AskRow => ({ id: 'r1', word: 'Mirel', joined: [], people: ['Mirel Tandakar'], alsoVisible: null,
   sentences: [{ text: 'Mirel came home.', marks: [[0, 5]] }], answer: null, askedAgain: false, ...over });
 const second = row({ id: 'r2', word: 'Vayalor', people: ['Kestrin Vayalor'], sentences: [{ text: 'The Vayalor road.', marks: [[4, 11]] }] });
-const setup = (over: Partial<HideOrLeaveCardProps> = {}) => {
-  const props = { t, rows: [row(), second], busy: false, onAnswer: vi.fn(), onContinue: vi.fn(), onCancel: vi.fn(), ...over };
-  const view = render(<HideOrLeaveCard {...props} />);
-  return { ...props, ...view };
+const setup = (over: Partial<Pick<HideOrLeaveCardProps, 'rows' | 'busy'>> = {}) => {
+  const spies = { onAnswer: vi.fn(), onContinue: vi.fn(), onCancel: vi.fn() };
+  return { ...spies, ...render(<HideOrLeaveCard t={t} rows={[row(), second]} busy={false} {...spies} {...over} />) };
 };
 const group = (word: string) => screen.getByRole('group', { name: `Hide or leave ${word}?` });
 const press = (word: string, name: string) => fireEvent.click(within(group(word)).getByRole('radio', { name }));
@@ -65,7 +64,8 @@ it('says whose word it is, when names share it, when an open party uses it, whic
   expect(screen.getByText('May stand for Mirel Tandakar')).toBeInTheDocument();
   expect(screen.getByText('More than one name has this word: Kestrin Vayalor and Orlen Vayalor')).toBeInTheDocument();
   expect(screen.getByText('Vayalor Traders, whose name is shown openly, also uses this word.')).toBeInTheDocument();
-  expect(screen.getByText('Longer words that begin with it: Vayalorpur, Vayalorwala')).toBeInTheDocument();
+  expect(screen.getByText('A longer word that begins with Vayalor, which you chose to hide.')).toBeInTheDocument();
+  expect(group('Vayalorpur, Vayalorwala')).toBeInTheDocument();
   expect(screen.getAllByText(/^You answered this before/)).toHaveLength(1);
 });
 it('takes no answer and does not go on while the host works, but can always be left', () => {
