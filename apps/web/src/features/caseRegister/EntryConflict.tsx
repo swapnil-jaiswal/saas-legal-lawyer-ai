@@ -5,6 +5,7 @@ import type { CSSProperties, FC } from 'react';
 import type { CaseVersion } from '@arzi/core/caseTypes';
 import type { EntryConflictProps } from '../../contractCaseRegister';
 import type { T } from '../../contractNext';
+import { stampDay } from './stampDay';
 
 export interface VersionRow { label: string; value: string }
 
@@ -85,7 +86,7 @@ export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, thisDeviceI
             </dl>
             <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>{deviceOf(t, version, thisDeviceId)}</p>
             <p style={{ margin: 0, fontSize: 'var(--small-text, 13px)' }}>
-              {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
+              {t('case_register.approved_on', { date: stampDay(version.approvedAt) })}
             </p>
             <button type="button" style={buttonStyle}
               onClick={() => press(sideKey, () => onPick(version))}>

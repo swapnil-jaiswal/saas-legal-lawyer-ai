@@ -9,6 +9,7 @@ import { paperStateOf } from '@arzi/core/caseMembership';
 import type { CasePaperState, CaseRecord, CaseStamp, FiledMark } from '@arzi/core/caseTypes';
 import type { CasePageProps } from '../../contractCaseRegister';
 import { PaperList } from './PaperList';
+import { stampDay } from './stampDay';
 import './CasePage.css';
 
 // The state of a paper that has never been in a case: in, with no item links.
@@ -77,7 +78,7 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
       {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
       {record !== null && record !== 'missing' && record.deleted ? <p role="status">{t('case_register.deleted')}</p> : null}
       {state.lastSyncedAt !== null
-        ? <p>{t('case_register.last_synced', { when: state.lastSyncedAt.slice(0, 10) })}</p>
+        ? <p>{t('case_register.last_synced', { when: stampDay(state.lastSyncedAt) })}</p>
         : null}
       {state.error !== null ? <p role="alert">{state.error}</p> : null}
       {refused.size > 0 ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}

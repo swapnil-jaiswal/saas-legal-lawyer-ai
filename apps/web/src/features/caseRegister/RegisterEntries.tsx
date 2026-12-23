@@ -8,6 +8,7 @@ import type { CaseEntry, CaseVersion } from '@arzi/core/caseTypes';
 import type { RegisterEntriesProps } from '../../contractCaseRegister';
 import type { T } from '../../contractNext';
 import { PRESS_GAP_MS, deviceOf, versionRows } from './EntryConflict';
+import { stampDay } from './stampDay';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 12, maxWidth: '100%' };
 const cardStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borderRadius: 6, padding: 12, minWidth: 0,
@@ -68,7 +69,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion; thisDeviceId: st
       </dl>
       <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>{deviceOf(t, version, thisDeviceId)}</p>
       <p style={{ margin: 0, fontSize: 'var(--small-text, 13px)' }}>
-        {t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })}
+        {t('case_register.approved_on', { date: stampDay(version.approvedAt) })}
       </p>
       {earlier.length > 0 && (
         <details style={{ marginTop: 8, fontSize: 'var(--small-text, 13px)' }}>
@@ -79,7 +80,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion; thisDeviceId: st
                 <p style={{ margin: 0 }}>{old.content.text}</p>
                 <p style={{ margin: 0, color: 'var(--ink-soft)' }}>{deviceOf(t, old, thisDeviceId)}</p>
                 <p style={{ margin: 0, color: 'var(--ink-soft)' }}>
-                  {t('case_register.approved_on', { date: old.approvedAt.slice(0, 10) })}
+                  {t('case_register.approved_on', { date: stampDay(old.approvedAt) })}
                 </p>
               </li>
             ))}

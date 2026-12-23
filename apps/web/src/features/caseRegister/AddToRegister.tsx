@@ -7,6 +7,7 @@ import type { CaseEntry, Standing } from '@arzi/core/caseTypes';
 import { entryState } from '@arzi/core/caseState';
 import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import type { AddItem, AddToRegisterProps } from '../../contractCaseRegister';
+import { stampDay } from './stampDay';
 import './addToRegister.css';
 
 const STANDINGS: readonly Standing[] = ['ours', 'admitted', 'other_side_says', 'disputed'];
@@ -53,7 +54,7 @@ const detailOf = (entry: CaseEntry, t: AddToRegisterProps['t']): string => {
   if (version === undefined) return entry.id;
   const source = version.source.kind === 'paper' ? t('case_register.source_paper', { title: version.source.title })
     : version.source.document;
-  return `${version.content.text} (${source}. ${t('case_register.approved_on', { date: version.approvedAt.slice(0, 10) })})`;
+  return `${version.content.text} (${source}. ${t('case_register.approved_on', { date: stampDay(version.approvedAt) })})`;
 };
 
 /** The entry a look-alike choice names, or null when the choice does not match one of the look-alikes shown. */
