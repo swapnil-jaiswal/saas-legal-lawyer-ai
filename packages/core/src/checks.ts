@@ -374,15 +374,15 @@ const CONTINUATION_AFTER_QUOTE: ReadonlySet<string> = new Set([
   'impose', 'imposes', 'reject', 'rejects', 'dismiss', 'dismisses', 'accept', 'accepts', 'admit',
   'admits', 'deny', 'denies', 'prove', 'proves', 'establish', 'establishes', 'contradict',
   'contradicts', 'vary', 'varies', 'differ', 'differs', 'affect', 'affects', 'govern', 'governs',
-  'extend', 'extends', 'restrict', 'restricts',
+  'extend', 'extends', 'restrict', 'restricts', 'means', 'holds', 'finds', 'reads', 'shows', 'covers', 'falls',
 ])
 
 // Words that are a verb after a closed quotation ("'binds the parties' means that both are liable") and a noun or an
 // adjective after a possessive ("the tenants' notes"). They carry the sentence on only before one of the words below.
 const VERB_OR_NOUN_AFTER_QUOTE: ReadonlySet<string> = new Set([
-  'notes', 'note', 'record', 'records', 'states', 'uses', 'use', 'needs', 'need', 'shows', 'show', 'finds', 'find',
-  'calls', 'call', 'holds', 'reads', 'means', 'deal', 'deals', 'fall', 'falls', 'change', 'changes', 'limit', 'limits',
-  'cover', 'covers', 'support', 'supports', 'grant', 'grants', 'mention', 'mentions', 'own', 'further', 'many', 'few',
+  'notes', 'note', 'record', 'records', 'states', 'uses', 'use', 'needs', 'need', 'show', 'find',
+  'calls', 'call', 'deal', 'deals', 'fall', 'change', 'changes', 'limit', 'limits',
+  'cover', 'support', 'supports', 'grant', 'grants', 'mention', 'mentions', 'own', 'further', 'many', 'few',
   'other', 'past', 'back',
 ])
 const AFTER_A_VERB: ReadonlySet<string> = new Set([

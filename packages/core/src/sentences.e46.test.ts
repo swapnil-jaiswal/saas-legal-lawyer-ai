@@ -71,7 +71,8 @@ describe('a plural possessive beside a quotation that ends in s', () => {
       expect(indexDraftQuotations(`He referred to 'the tenants' ${rest} ${M}.`).spans.map((span) => span.unclosed)).toEqual([true]);
     },
   );
-  it.each(['means that both', 'holds the field', 'states a rule', 'shows how it', 'supports the view', 'covers this case', 'notes that both'])(
+  it.each(['means that both', 'holds the field', 'states a rule', 'shows how it', 'supports the view', 'covers this case', 'notes that both',
+    'means service on any one of them', 'means, in effect, that both are liable', 'holds good even today', 'covers daughters also'])(
     "a verb after the closed quotation: 'binds the parties' %s", (rest) => {
       for (const quoted of ["'binds the parties'", '\u2018binds the parties\u2019']) {
         expect(indexDraftQuotations(`The words ${quoted} ${rest} ${M}.`).spans.map((span) => [span.text, span.unclosed]))
