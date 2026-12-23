@@ -76,7 +76,7 @@ interface DateReader { re: RegExp; read(match: RegExpExecArray): [number, number
 const DATE_READERS: readonly DateReader[] = [
   { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, // 2021-03-12
     read: (match) => [numberAt(match, 1), numberAt(match, 2), numberAt(match, 3)] },
-  { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021
+  { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+|of\s+)?([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021
     read: (match) => {
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
