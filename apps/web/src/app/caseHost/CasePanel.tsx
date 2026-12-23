@@ -30,10 +30,12 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const [giving, setGiving] = useState(false);
   // An open entry form keeps its view, whatever a sync brings: a case deleted elsewhere must not take typed words along.
   const [writing, setWriting] = useState(false);
-  // Papers that could not be freed when the case was deleted. The notice goes with the panel, a joined case, or another paper.
-  const [notFreed, setNotFreed] = useState(0);
-  useEffect(() => { if (!open) setNotFreed(0); }, [open]);
-  useEffect(() => { setNotFreed(0); }, [paper.draftId]);
+  // Papers that could not be freed when the case of this draft was deleted. The notice goes with the panel, a joined
+  // case, or another paper; a delete that ends late speaks only for the draft it began in.
+  const [left, setLeft] = useState<{ draftId: string; count: number } | null>(null);
+  useEffect(() => { if (!open) setLeft(null); }, [open]);
+  useEffect(() => { setLeft(null); }, [paper.draftId]);
+  const notFreed = left !== null && left.draftId === paper.draftId ? left.count : 0;
   const register = useRef<HTMLDivElement | null>(null);
   const { t } = host;
   const { record, error } = host.state;
@@ -65,7 +67,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
           {error === null ? null : <p role="alert">{error}</p>}
           {host.caseId === null || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
           <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
-            onJoined={() => { setNotFreed(0); setGiving(true); }} onClose={onClose} />
+            onJoined={() => { setLeft(null); setGiving(true); }} onClose={onClose} />
         </>
       ) : giving ? (
         <GiveView key={paper.draftId} host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />
@@ -78,7 +80,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
             onOpenRegister={() => { register.current?.scrollIntoView?.({ block: 'start' }); register.current?.focus(); }} />
           <div ref={register} tabIndex={-1}>
             <RegisterView key={paper.draftId} host={host} paper={paper} guard={guard}
-              onDeleted={(count) => { if (count === 0) onClose(); else setNotFreed(count); }} onForm={setWriting} />
+              onDeleted={(count) => { if (count === 0) onClose(); else setLeft({ draftId: paper.draftId, count }); }} onForm={setWriting} />
           </div>
         </>
       )}

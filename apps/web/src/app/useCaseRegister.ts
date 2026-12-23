@@ -219,6 +219,9 @@ export const useCaseRegister = (input: {
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [openSeq, setOpenSeq] = useState(0);
   const [refreshSeq, setRefreshSeq] = useState(0);
+  // The session whose store could not be opened, and a count that opens it again when the advocate presses Try again.
+  const openFailed = useRef<Session | null>(null);
+  const [reopenSeq, setReopenSeq] = useState(0);
 
   const errorText = useCallback((slot: ErrorSlot): string => translate(langRef.current, ERROR_KEYS[slot]), []);
 
@@ -294,6 +297,7 @@ export const useCaseRegister = (input: {
       } catch {
         settle(null);
         if (alive) {
+          openFailed.current = session;
           setView((prev) => prev !== null && prev.accountKey === session.key
             ? { ...prev, openError: errorText('read') }
             : prev);
@@ -327,7 +331,7 @@ export const useCaseRegister = (input: {
         return next;
       });
     };
-  }, [deps, accountKey, errorText, settleWaiters, track]);
+  }, [deps, accountKey, reopenSeq, errorText, settleWaiters, track]);
 
   // Reads the open case's record from the ready store, again when the case changes or a sync has merged data.
   useEffect(() => {
@@ -615,7 +619,13 @@ export const useCaseRegister = (input: {
     }
   }, [deps, accountKey, caseId, renderedReady, renderedSeq, errorText, track, startRun]);
 
-  const reload = useCallback((): void => { setRefreshSeq((value) => value + 1); }, []);
+  const reload = useCallback((): void => {
+    // A store that never opened has nothing to read, so it is opened again.
+    if (openFailed.current !== null && openFailed.current === sessionRef.current) {
+      openFailed.current = null;
+      setReopenSeq((value) => value + 1);
+    } else setRefreshSeq((value) => value + 1);
+  }, []);
 
   const off = deps === undefined || accountKey === null;
   const session = sessionRef.current;
