@@ -400,8 +400,10 @@ interface YearRange {
   years: number[]
   // The two digits surely count something, so only a range the fact states for the same date speaks against them.
   counted: boolean
+  // The end is written in two digits.
+  short: boolean
 }
-const NO_RANGE: YearRange = { years: [], counted: false }
+const NO_RANGE: YearRange = { years: [], counted: false, short: false }
 const rangeAfter = (text: string, end: number, year: number): YearRange => {
   if (year < 1000) return NO_RANGE
   const match = YEAR_RANGE_AFTER_DATE.exec(text.slice(end, end + 24))
@@ -409,7 +411,7 @@ const rangeAfter = (text: string, end: number, year: number): YearRange => {
   const after = text.slice(end + match[0].length, end + match[0].length + 60).replace(/(?<!\p{L})may(?!\p{L})/gu, 'can')
   const short = shortYearsEnd(match)
   if (short && DAY_AFTER.test(after)) return NO_RANGE
-  return { years: rangeYearsOf(match, year), counted: short && countsSomething(after) }
+  return { years: rangeYearsOf(match, year), counted: short && countsSomething(after), short }
 }
 const rangeYearsOf = (match: RegExpExecArray, year: number): number[] => {
   if (match[1] !== undefined) {
@@ -1100,13 +1102,14 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
       // A range a paragraph states is compared with the range carried by the same cited fact that carries that date;
       // a year mentioned by another date in a cited fact does not carry the range.
-      // A fact whose two digits surely count something states no range, and a paragraph's own count needs none.
+      // A fact whose two digits surely count something states no range, but it still holds the same two digits ('2019-20
+      // returns were filed' and '2019-20 are on record'). A paragraph's own count needs no range.
       const rangeHeld = (date: ParsedDate, range: YearRange): boolean => {
         if (range.years.length === 0) return true
         const ranges = factStated.flatMap((fact) =>
-          fact.date !== null && fact.range.years.length > 0 && !fact.range.counted && holdsDate([fact.date], date) ? [fact.range] : [])
-        return ranges.length === 0 ? range.counted
-          : ranges.some((held) => held.years.every((year, index) => year === range.years[index]))
+          fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range] : [])
+        return ranges.some((held) => (!held.counted || range.short) && held.years.every((year, index) => year === range.years[index]))
+          || (range.counted && ranges.every((held) => held.counted))
       }
       const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null
         ? !(isReferenceTriple(written) && factRefs.has(written))

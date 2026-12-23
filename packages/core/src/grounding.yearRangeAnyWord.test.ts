@@ -28,6 +28,8 @@ it.each([
   ['The period 12.03.2030-31 glimmers.', 'The period 12.03.2030 to 31 is noted.'],
   ['अवधि १२.०३.२०३०-३१ हुई।', 'अवधि १२.०३.२०३०-२०३१ है।'],
   ['The order is dated 15 March 2020.', 'The order dated 15 March 2020-21 carpenters were engaged.'],
+  ['For 01.04.2019-20 returns were filed.', 'Returns for 01.04.2019-20 are on record.'],
+  ['The period 01.04.2019-20 notices were issued.', 'In the period 01.04.2019-20 the notices issued.'],
   ['The notice is dated 12.03.2020.', 'On 12.03.2020-22 defendants appeared.'],
   ['आदेश दिनांक १२.०३.२०३० का है।', 'आदेश दिनांक १२.०३.२०३०-३१ मजदूर लगे।'],
 ])('keeps, by "%s", "%s"', (fact, text) => {
