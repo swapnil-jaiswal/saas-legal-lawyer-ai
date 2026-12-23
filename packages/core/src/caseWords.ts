@@ -414,61 +414,82 @@ export const devanagariWordsOfName = (raw: string): string[] => {
   return out
 }
 
-// ---- Preloaded Devanagari aliases of a hidden person ------------------------------------------------------------
-// A word carries only its few most likely readings, never the whole cross product, and a single Devanagari word that is
-// an ordinary Hindi word (राम, राज, ज़मीन, संबंध) is never preloaded: "राम नवमी" and "राज का मामला" are not names. A
-// multi-word Devanagari reading of the full name is always preloaded, so a paper that names the person in Hindi hides
-// the full name even when its words alone are ordinary.
-const MAX_WORD_READINGS = 4
-const MAX_PHRASE_READINGS = 4
-const MAX_SCRIPT_PRELOAD = 8
-const latinWordReadings = (word: string): string[] => {
-  if (!LATIN_WORD.test(word)) return []
-  return devanagariSpellingsOf(word).slice(0, MAX_WORD_READINGS)
+// ---- Devanagari aliases of a hidden person --------------------------------------------------------------------
+// Every Devanagari reading a name can be written with is carried when the person is named in the texts: the readings
+// of each word of the name, and a full Hindi phrase reading when a word of the phrase is an ordinary Hindi word and
+// so is never a single alias of its own (राम नवमी stays readable, राम प्रसाद hides whole).
+const wordReadings = (word: string): string[] => {
+  if (LATIN_WORD.test(word)) return devanagariSpellingsOf(word)
+  if (DEVANAGARI.test(word)) return scriptVariantsOf(word).filter((variant) => isStandaloneNameWord(variant))
+  return []
 }
-const MAX_PRELOAD_READINGS = 8
-const singlePreloadReadings = (word: string): string[] => {
-  if (DEVANAGARI.test(word)) {
-    return scriptVariantsOf(word).filter((variant) => isStandaloneNameWord(variant))
-      .filter((variant) => !isOrdinaryHindiWord(variant)).slice(0, MAX_SCRIPT_PRELOAD)
-  }
-  const bases = latinWordReadings(word)
-  const out = [...bases]
-  // The nukta and anusvara spellings of each likely reading come along, so a paper that writes ज़ोरवन for Zorvan
-  // still hides it; only these few, never the whole 128-word cross product.
-  for (const base of bases) {
-    for (const variant of scriptVariantsOf(base)) {
-      if (out.length >= MAX_PRELOAD_READINGS) break
-      if (isStandaloneNameWord(variant) && !out.includes(variant)) out.push(variant)
+const singleReadings = (word: string): string[] =>
+  wordReadings(word).filter((variant) => isStandaloneNameWord(variant) && !isOrdinaryHindiWord(variant))
+const phraseReadingsOf = (fullNames: readonly string[], needsPhrase: (token: string) => boolean): string[] => {
+  const out: string[] = []
+  for (const raw of fullNames) {
+    const tokens = raw.trim().split(/\s+/u).filter((token) => token !== '')
+    if (tokens.length < 2) continue
+    const options: string[][] = []
+    let usable = true
+    let needed = false
+    for (const token of tokens) {
+      const readings = wordReadings(token)
+      if (readings.length === 0) { usable = false; break }
+      if (needsPhrase(token)) needed = true
+      options.push(readings)
     }
+    if (!usable || !needed) continue
+    let combos = ['']
+    for (const readings of options) {
+      const grown: string[] = []
+      for (const base of combos) {
+        for (const reading of readings) grown.push(base === '' ? reading : `${base} ${reading}`)
+      }
+      combos = grown
+    }
+    out.push(...combos)
   }
-  return out.filter((variant) => !isOrdinaryHindiWord(variant)).slice(0, MAX_PRELOAD_READINGS)
+  return [...new Set(out)]
 }
-const devanagariPhraseReadingsOf = (raw: string): string[] => {
+// The Devanagari phrase readings of a name, one reading per word; a word with no standalone reading (the "O" of
+// "O'Rao") is left out, so the phrase is the name as a Hindi paper writes it ("अनिल राव" for "Anil O'Rao").
+const phraseReadingsInScript = (raw: string): string[] => {
   if (typeof raw !== 'string') return []
-  // Each word of the name brings its readings; a word with no standalone reading (the "O" of "O'Rao") is left out,
-  // so the phrase is the name as a Hindi paper writes it ("अनिल राव" for "Anil O'Rao").
   const options: string[][] = []
   for (const match of raw.matchAll(WORD_IN_NAME)) {
-    const token = match[0]
-    const readings = (LATIN_WORD.test(token) ? devanagariSpellingsOf(token)
-      : DEVANAGARI.test(token) ? scriptVariantsOf(token).filter((variant) => isStandaloneNameWord(variant)) : [])
-      .slice(0, MAX_WORD_READINGS)
+    const readings = wordReadings(match[0])
     if (readings.length > 0) options.push(readings)
   }
   if (options.length < 2) return []
-  const combos: { text: string; rank: number }[] = []
-  const walk = (at: number, chosen: number[], text: string): void => {
-    if (at === options.length) {
-      combos.push({ text, rank: chosen.reduce((sum, index) => sum + index, 0) })
-      return
-    }
-    ;(options[at] as string[]).forEach((reading, index) => {
-      walk(at + 1, [...chosen, index], at === 0 ? reading : `${text} ${reading}`)
-    })
+  let combos = ['']
+  for (const readings of options) {
+    const grown: string[] = []
+    for (const base of combos) for (const reading of readings) grown.push(base === '' ? reading : `${base} ${reading}`)
+    combos = grown
   }
-  walk(0, [], '')
-  return combos.sort((a, b) => a.rank - b.rank).slice(0, MAX_PHRASE_READINGS).map((combo) => combo.text)
+  return combos
+}
+// A phrase of a name written in the texts, in the script the text uses, matched word by word with the same rules as
+// the masker (Latin compareForm, a Latin word against a Devanagari reading, two Devanagari spellings of one sound).
+const phraseRunsInTexts = (raw: string, texts: readonly string[]): string[] => {
+  const words = [...raw.matchAll(TEXT_WORD)].map((match) => match[0])
+  if (words.length < 2) return []
+  const out: string[] = []
+  for (const text of texts) {
+    if (typeof text !== 'string' || text === '') continue
+    const tokens = [...text.matchAll(TEXT_WORD)].map((match) => match[0])
+    for (let at = 0; at + words.length <= tokens.length; at += 1) {
+      let all = true
+      for (let k = 0; k < words.length; k += 1) {
+        if (!formsMatch(words[k] as string, tokens[at + k] as string)) { all = false; break }
+      }
+      if (!all) continue
+      const phrase = tokens.slice(at, at + words.length).join(' ')
+      if (!out.includes(phrase)) out.push(phrase)
+    }
+  }
+  return out
 }
 
 interface VisibleProtection {
@@ -744,61 +765,56 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
 const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protection: VisibleProtection): string[] | null => {
   const words = personNameWords(person)
   const fullNames = [person.name, ...aliasesOf(person)].filter((raw): raw is string => typeof raw === 'string')
-  const phraseReadings = [...new Set(fullNames.flatMap((raw) => devanagariPhraseReadingsOf(raw)))]
-  const phraseSet = new Set(phraseReadings)
-  const scriptWords = [...new Set([...words.flatMap((word) => singlePreloadReadings(word)), ...phraseReadings])]
-  const knownWords = [...new Set([...words, ...scriptWords])]
-    .filter((word) => phraseSet.has(word) || (sharedWithHidden(protection, word)
-      ? shieldStateOf(protection, word, texts).exposed
-      : !isProtectedWord(protection, word, texts)))
-  const knownLatinKeys = new Set<string>()
-  const knownDevanagariKeys = new Set<string>()
-  const knownPhraseKeys: string[][] = []
-  for (const word of knownWords) {
-    if (DEVANAGARI.test(word)) knownDevanagariKeys.add(canonicalDevanagari(word))
-    else knownLatinKeys.add(compareForm(word))
-    const tokens = [...word.matchAll(TEXT_WORD)].map((match) => match[0])
-    if (tokens.length > 1) {
-      knownPhraseKeys.push(tokens.map((token) => DEVANAGARI.test(token) ? canonicalDevanagari(token) : compareForm(token)))
-    }
-  }
+  const activeWords = words.filter((word) => (sharedWithHidden(protection, word)
+    ? shieldStateOf(protection, word, texts).exposed
+    : !isProtectedWord(protection, word, texts)))
+  const latinWords = words.filter((word) => LATIN_WORD.test(word))
+  const devanagariWords = words.filter((word) => DEVANAGARI.test(word))
+  const fullTokenLists = fullNames.map((raw) => [...raw.matchAll(TEXT_WORD)].map((match) => match[0]))
+  // A name is mentioned when one of its words matches a token of a text in either script, or when the full name
+  // stands as a run of tokens; this reads the texts before any Devanagari reading is built.
+  const tokenLists = texts.map((text) => typeof text === 'string' && text !== ''
+    ? [...text.normalize('NFC').replace(/[\u200c-\u200d\u2060\u00ad]/gu, '').matchAll(TEXT_WORD)].map((match) => match[0])
+    : [])
   const namesInText = (text: string): boolean => {
-    const clean = text.normalize('NFC').replace(/[\u200c-\u200d\u2060\u00ad]/gu, '')
-    const tokens = [...clean.matchAll(TEXT_WORD)].map((match) => match[0])
+    const at = texts.indexOf(text)
+    if (at < 0) return false
+    const tokens = tokenLists[at] as string[]
     for (const token of tokens) {
-      if (DEVANAGARI.test(token)) {
-        if (knownDevanagariKeys.has(canonicalDevanagari(token))) return true
-      } else if (knownLatinKeys.has(compareForm(token))) return true
+      if (activeWords.some((word) => formsMatch(word, token))) return true
     }
-    for (const phrase of knownPhraseKeys) {
-      for (let at = 0; at + phrase.length <= tokens.length; at += 1) {
+    for (const nameWords of fullTokenLists) {
+      if (nameWords.length < 2) continue
+      for (let start = 0; start + nameWords.length <= tokens.length; start += 1) {
         let all = true
-        for (let k = 0; k < phrase.length; k += 1) {
-          const token = tokens[at + k] as string
-          const key = DEVANAGARI.test(token) ? canonicalDevanagari(token) : compareForm(token)
-          if (key !== phrase[k]) { all = false; break }
+        for (let k = 0; k < nameWords.length; k += 1) {
+          if (!formsMatch(nameWords[k] as string, tokens[start + k] as string)) { all = false; break }
         }
         if (all) return true
       }
     }
     return false
   }
-  // A person whose name does not stand in the texts at all is never added: skip the maps and masks for the rest.
-  const latinWords = words.filter((word) => LATIN_WORD.test(word))
-  const devanagariMentions = (text: string): boolean => latinWords.length > 0
-    && [...text.matchAll(TEXT_WORD)].some((match) => DEVANAGARI.test(match[0])
-      && latinWords.some((word) => devanagariMatches(match[0], word)))
   const compact = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
   const compactTexts = texts.filter((text): text is string => typeof text === 'string' && text !== '').map(compact)
   const compactNames = fullNames.map(compact).filter((name) => name.length >= 2)
-  const mentioned = texts.some((text) => typeof text === 'string' && text !== ''
-    && (namesInText(text) || devanagariMentions(text)))
+  const mentioned = texts.some((text) => typeof text === 'string' && text !== '' && namesInText(text))
     || compactTexts.some((text) => compactNames.some((name) => text.includes(name)))
   if (!mentioned) return null
+  const needsPhrase = (token: string): boolean => {
+    const readings = wordReadings(token)
+    if (readings.length === 0) return false
+    return readings.some((reading) => !isStandaloneNameWord(reading) || isOrdinaryHindiWord(reading)
+      || isProtectedWord(protection, reading, texts))
+  }
+  const phraseReadings = phraseReadingsOf(fullNames, needsPhrase)
+  const phraseSet = new Set(phraseReadings)
+  const scriptWords = [...new Set([...words.flatMap((word) => singleReadings(word)), ...phraseReadings])]
   const shape = partyShapeOf(person)
   const map = buildMaskMapFromParties([shape])
   let named = false
   const extra: string[] = []
+  const phraseRuns: string[] = []
   for (const text of texts) {
     if (typeof text !== 'string' || text === '') continue
     const found = findUnmasked(text, map)
@@ -815,6 +831,23 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
       for (const match of devanagariSpellingsIn(text, word)) {
         if (isProtectedWord(protection, match, texts)) continue
         extra.push(match)
+        named = true
+      }
+    }
+    for (const word of devanagariWords) {
+      for (const match of text.matchAll(TEXT_WORD)) {
+        const token = match[0]
+        if (!DEVANAGARI.test(token) || !sameDevanagari(token, word)) continue
+        if (isProtectedWord(protection, token, texts)) continue
+        extra.push(token)
+        named = true
+      }
+    }
+    for (const nameWords of fullTokenLists) {
+      if (nameWords.length < 2) continue
+      for (const phrase of phraseRunsInTexts(nameWords.join(' '), [text])) {
+        if (!DEVANAGARI.test(phrase)) continue
+        if (!phraseRuns.includes(phrase)) phraseRuns.push(phrase)
         named = true
       }
     }
@@ -839,6 +872,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
   for (const part of visibleNameParts([person.name, ...aliasesOf(person)].join(' '), [shape])) keep(part.word)
   for (const word of words) keep(word)
   for (const word of scriptWords) keep(word, phraseSet.has(word))
+  for (const phrase of phraseRuns) keep(phrase, true)
   return aliases
 }
 
@@ -848,8 +882,11 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
 const applyVisibleShields = (parties: Party[], protection: VisibleProtection, texts: readonly string[],
   keptAliases: readonly string[]): Party[] => {
   const additions = new Map<string, string[]>()
+  const keptKeys = new Set(keptAliases.map((alias) => compareForm(alias)))
   for (const { partyId, raw } of protection.visibleNames) {
-    for (const phrase of devanagariPhraseReadingsOf(raw)) {
+    for (const phrase of [...phraseRunsInTexts(raw, texts), ...phraseReadingsInScript(raw)]) {
+      // Where the phrase reads as a hidden person's own name, hiding wins: the visible party is not given it.
+      if (keptKeys.has(compareForm(phrase))) continue
       const words = phrase.split(/\s+/u)
       const needed = words.some((word) => {
         const state = shieldStateOf(protection, word, texts)
