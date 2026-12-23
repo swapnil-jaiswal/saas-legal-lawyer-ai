@@ -19,6 +19,7 @@ const NUMBERING = {
 }
 const LAYOUT = [
   { kind: 'part', part: 'cause_title', sectionId: null },
+  { kind: 'answers_table' },
   { kind: 'model', section: 'application' },
   { kind: 'model', section: 'application_prayer' },
   { kind: 'model', section: 'application_affidavit' },
@@ -54,34 +55,36 @@ const BAIL_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'affidavit_by', label: 'Who swears the affidavit, and how is this person related to the applicant?', interviewKey: null },
 ]
 
+// The headings the Supreme Court recommended for the disclosure in every bail application (2026 INSC 144, paragraph 49),
+// with the two facts about other bail applications it asks for. A court may use its own form.
 export const BAIL_TABLE: DocAnswersTable = {
   rows: [
-    { kind: 'heading', label: 'A. Case details', labelHi: 'A. मामले का विवरण' },
+    { kind: 'heading', label: 'A. Case details', labelHi: 'क. मामले का विवरण' },
     { kind: 'answer', question: 'which_application', label: 'Whether first, second or later bail application for this FIR',
-      labelHi: 'इस FIR के लिए पहला, दूसरा या बाद का ज़मानत आवेदन' },
-    { kind: 'answer', question: 'fir_number_date', label: 'FIR number and date', labelHi: 'FIR संख्या और तिथि' },
+      labelHi: 'इस एफ.आई.आर. के लिए पहला, दूसरा या बाद का ज़मानत आवेदन' },
+    { kind: 'answer', question: 'fir_number_date', label: 'FIR number and date', labelHi: 'एफ.आई.आर. संख्या और तिथि' },
     { kind: 'answer', question: 'police_station', label: 'Police station, district and State', labelHi: 'थाना, ज़िला और राज्य' },
     { kind: 'answer', question: 'offence_sections', label: 'Sections invoked', labelHi: 'लगाई गई धाराएँ' },
     { kind: 'answer', question: 'maximum_punishment', label: 'Maximum punishment prescribed', labelHi: 'निर्धारित अधिकतम दंड' },
-    { kind: 'heading', label: 'B. Custody', labelHi: 'B. हिरासत' },
+    { kind: 'heading', label: 'B. Custody', labelHi: 'ख. हिरासत' },
     { kind: 'answer', question: 'arrest_date', label: 'Date of arrest', labelHi: 'गिरफ़्तारी की तिथि' },
-    { kind: 'answer', question: 'custody_period', label: 'Total period of custody undergone', labelHi: 'कुल हिरासत की अवधि' },
-    { kind: 'heading', label: 'C. Status of the trial', labelHi: 'C. विचारण की स्थिति' },
+    { kind: 'answer', question: 'custody_period', label: 'Total period of custody undergone', labelHi: 'हिरासत में बिताई गई कुल अवधि' },
+    { kind: 'heading', label: 'C. Status of the trial', labelHi: 'ग. विचारण की स्थिति' },
     { kind: 'answer', question: 'trial_stage', label: 'Stage of proceedings', labelHi: 'कार्यवाही का चरण' },
     { kind: 'answer', question: 'witnesses_cited', label: 'Total number of witnesses cited in the chargesheet',
       labelHi: 'आरोप-पत्र में उद्धृत कुल गवाहों की संख्या' },
     { kind: 'answer', question: 'witnesses_examined', label: 'Number of prosecution witnesses examined',
       labelHi: 'परीक्षित अभियोजन गवाहों की संख्या' },
-    { kind: 'heading', label: 'D. Criminal antecedents', labelHi: 'D. आपराधिक पूर्ववृत्त' },
+    { kind: 'heading', label: 'D. Criminal antecedents', labelHi: 'घ. आपराधिक पूर्ववृत्त' },
     { kind: 'answer', question: 'other_cases', label: 'Other criminal cases', labelHi: 'अन्य आपराधिक मामले' },
-    { kind: 'heading', label: 'E. Bail applications', labelHi: 'E. ज़मानत आवेदन' },
+    { kind: 'heading', label: 'E. Bail applications', labelHi: 'ङ. ज़मानत आवेदन' },
     { kind: 'answer', question: 'earlier_bail', label: 'Earlier bail applications', labelHi: 'पूर्व ज़मानत आवेदन' },
     { kind: 'answer', question: 'pending_bail', label: 'Other bail application pending for this FIR, in any court',
-      labelHi: 'इस FIR में किसी भी न्यायालय में लंबित अन्य ज़मानत आवेदन' },
-    { kind: 'heading', label: 'F. Coercive processes', labelHi: 'F. बाध्यकारी प्रक्रियाएँ' },
+      labelHi: 'इस एफ.आई.आर. में किसी भी न्यायालय में लंबित अन्य ज़मानत आवेदन' },
+    { kind: 'heading', label: 'F. Coercive processes', labelHi: 'च. बाध्यकारी प्रक्रियाएँ' },
     { kind: 'answer', question: 'warrant_issued', label: 'Whether any non-bailable warrant was issued',
       labelHi: 'क्या कोई अजमानतीय वारंट जारी हुआ था' },
-    { kind: 'answer', question: 'proclaimed', label: 'Whether declared a proclaimed offender', labelHi: 'क्या घोषित अपराधी घोषित किया गया था' },
+    { kind: 'answer', question: 'proclaimed', label: 'Whether declared a proclaimed offender', labelHi: 'क्या उद्घोषित अपराधी घोषित किया गया था' },
   ],
 }
 
@@ -89,9 +92,9 @@ export const BAIL_APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1, id: 'criminal_application', title: 'Bail application',
     titleVariants: [{ question: 'before_arrest', answer: true, title: 'Application for anticipatory bail' }],
-    family: 'application', forum: 'high_court', confirmed: false, parent: null, trial: true, titleHeading: true,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, trial: true, titleHeading: true, // the id is plain: a stored id may use only words the hidden-word check knows
     parties: [{ role: 'petitioner', label: 'Applicant' }, { role: 'respondent', label: 'Opposite party' }],
     sections: SECTIONS, layout: LAYOUT, questions: BAIL_QUESTIONS,
-    dateFields: [], limitationCheck: false, numbering: NUMBERING,
+    dateFields: [], limitationCheck: false, numbering: NUMBERING, answersTable: BAIL_TABLE,
   },
 ]

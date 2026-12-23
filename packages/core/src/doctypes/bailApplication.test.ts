@@ -64,6 +64,7 @@ describe('the bail application definition', () => {
     ])
     expect(d.layout).toEqual([
       { kind: 'part', part: 'cause_title', sectionId: null },
+      { kind: 'answers_table' },
       { kind: 'model', section: 'application' },
       { kind: 'model', section: 'application_prayer' },
       { kind: 'model', section: 'application_affidavit' },
