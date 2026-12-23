@@ -367,6 +367,43 @@ describe('black and white on real papers and marks', () => {
     }
   })
 
+  it('gives a photo in uneven light no black band down its dark edge, with writing or without', () => {
+    const [w, h] = [1275, 2100]
+    const seal = (x: number, y: number): boolean => Math.hypot(x - 1130, y - 300) < 60
+    const bar = (x: number, y: number): boolean => x >= 120 && x < 1155 && y >= 420 && y < 700
+    const stroke = (x: number, y: number): boolean => y >= 900 && y < 1700 && (y - 900) % 90 < 30 && x >= 120 && x < 1150 && x % 17 < 5
+    for (const end of [70, 100, 118, 140]) {
+      const light = (x: number): number => 238 + ((end - 238) * x) / w
+      const blank = toBlackWhite(made(w, h, (x) => light(x)))
+      expect(blackTotal(blank), `blank paper down to ${end}`).toBe(0)
+      const page = toBlackWhite(made(w, h, (x, y) => (seal(x, y) || bar(x, y) ? 25 : stroke(x, y) ? light(x) * 0.45 : light(x))))
+      expect(blackInside(page, (x, y) => x > 1200 || y < 200), `the edges down to ${end}`).toBe(0)
+      expect(blackInside(page, seal), `the seal in the shadow down to ${end}`).toBeGreaterThan(0.97)
+      expect(blackInside(page, bar), `the bar down to ${end}`).toBeGreaterThan(0.99)
+      expect(blackInside(page, stroke), `the writing down to ${end}`).toBeGreaterThan(0.95)
+    }
+  })
+  it('reports a soft dark picture inside the page that goes white, but no soft shadow from an edge', () => {
+    const [w, h] = [1275, 2100]
+    const soft = made(w, h, (x, y) => 235 - 170 * Math.exp(-((x - 640) ** 2 + (y - 1000) ** 2) / (2 * 170 ** 2)))
+    expect(countLostInk(soft, toBlackWhite(soft))).toBeGreaterThan(1000)
+    const dark = made(w, h, (x) => 238 - (140 * x) / w)
+    expect(countLostInk(dark, toBlackWhite(dark))).toBe(0)
+  })
+  it('keeps a solid seal with a soft photo edge black, on light paper and at the edge of a shadow', () => {
+    const [w, h] = [1275, 2100]
+    for (const soft of [0, 6, 12]) {
+      for (const shade of [0, 1]) {
+        const light = (x: number): number => (shade === 0 ? 235 : 238 - (130 * x) / w)
+        const page = toBlackWhite(made(w, h, (x, y) => {
+          const away = Math.hypot(x - 900, y - 1000) - 90
+          const ink = soft === 0 ? (away < 0 ? 1 : 0) : Math.max(0, Math.min(1, 0.5 - away / (2 * soft)))
+          return light(x) * (1 - ink) + 55 * ink
+        }))
+        expect(blackInside(page, (x, y) => Math.hypot(x - 900, y - 1000) < 70), `soft ${soft}, shade ${shade}`).toBeGreaterThan(0.99)
+      }
+    }
+  })
   it('keeps grey strokes of 165 beside a dark table edge, within 36 px of it and beyond', () => {
     const width = 1275
     const height = 2100
