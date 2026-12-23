@@ -265,8 +265,8 @@ describe('Hindi buildDocument', () => {
     amendment_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     substitution_application: ['Application for substitution and for setting aside abatement', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_relief_application: ['आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    impleadment_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    stay_vacation_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
       'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     notice_tpa_106: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
@@ -280,6 +280,8 @@ describe('Hindi buildDocument', () => {
     fafo: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     special_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     counter_affidavit: ['प्रारंभिक प्रस्तुतियाँ', 'Para-wise reply to the writ petition', 'सत्यापन'],
+    writ_rejoinder_affidavit: ['Rejoinder affidavit', 'प्रारंभिक प्रस्तुतियों का उत्तर',
+      'प्रति शपथपत्र का पैरा-वार उत्तर', 'सत्यापन'],
   }
 
   const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
@@ -291,8 +293,8 @@ describe('Hindi buildDocument', () => {
     amendment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     substitution_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    impleadment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    stay_vacation_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
@@ -304,6 +306,7 @@ describe('Hindi buildDocument', () => {
     fafo: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     special_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     counter_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    writ_rejoinder_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
   }
 
   it('prints the exact Hindi headings and party labels for every document type', () => {
@@ -369,8 +372,8 @@ describe('Hindi buildDocument', () => {
       amendment_application: '461177952a423211cbafa38a27b0389063a84c79b28db85af4d0787adf879dca',
       substitution_application: 'e3ec2c391de72de5ebccbd90dfc7158550fb32721223aff98c3a286ac85a5c30',
       interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
-      impleadment_application: '6c1e71d81c715dfe34fee6e73ad2409bbaad896f2085ad119628afd8dc1d0e48',
-      stay_vacation_application: '4918cd95678fe3d6c8ca28f5e90a3b4a2519f38b7a35b4ed334b8df9d356b1e5',
+      other_party_application: '6c1e71d81c715dfe34fee6e73ad2409bbaad896f2085ad119628afd8dc1d0e48',
+      interim_order_application: '4918cd95678fe3d6c8ca28f5e90a3b4a2519f38b7a35b4ed334b8df9d356b1e5',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
       notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
       notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',
@@ -382,6 +385,7 @@ describe('Hindi buildDocument', () => {
       fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
       special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
       counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
+      writ_rejoinder_affidavit: 'a7ccf37101b47a8ea1e75a93cb716c20a04f642beef6e8daf174c6aa0417932e',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

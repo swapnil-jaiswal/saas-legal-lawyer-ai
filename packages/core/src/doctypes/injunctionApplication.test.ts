@@ -27,7 +27,7 @@ import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from '..
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const ID = 'injunction_application'
-const CASE_APPLICATION_IDS = ['impleadment_application', 'stay_vacation_application']
+const CASE_APPLICATION_IDS = ['other_party_application', 'interim_order_application']
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const def = (id: string): Def => {
   const found = ALL_DEFINITIONS.find((d) => d.id === id)
@@ -421,12 +421,15 @@ describe('the three necessary conditions and the court heading', () => {
     expect(all.canExport).toBe(true)
   })
 
-  it('no other document type gains a blocking condition', () => {
+  it('no other document type gains a blocking condition, but the rejoinder para-wise reply blocks as its own definition says', () => {
     for (const definition of ALL_DEFINITIONS) {
-      // The two case applications block an empty section too (caseApplications.test.ts).
-      if (definition.id === ID || CASE_APPLICATION_IDS.includes(definition.id)) continue
+      if (definition.id === ID) continue
+      // The case applications and the rejoinder affidavit block an empty section too (their own tests say which).
+      if (CASE_APPLICATION_IDS.includes(definition.id)) continue
+      const blocking = definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
       for (const section of definition.sections) {
-        expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
+        if (blocking.includes(section.key)) expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBe(true)
+        else expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
       }
     }
     // A petition with every section empty still only warns on sections_missing, exactly as before.
@@ -658,8 +661,9 @@ describe('the forum and High Court leftovers', () => {
       fafo: '58c692f998dde763b1e6a01c6e23535b8f82380cd839ae7c8630f5946af177b9',
       special_appeal: '7ceadd5e5188826a40f48972bf81ae8d73f3aaf81c8af64e1a61bd5ff69360c6',
       counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
-      impleadment_application: 'ccc92c70f1fedda316c4400b973354b359bfc3e44b5a8d307ff304d5d675aee1',
-      stay_vacation_application: '8ebe823f25f235bb007beac560f29a10cbf007a69d36284bfe7bb77610aeca96',
+      other_party_application: 'ccc92c70f1fedda316c4400b973354b359bfc3e44b5a8d307ff304d5d675aee1',
+      interim_order_application: '8ebe823f25f235bb007beac560f29a10cbf007a69d36284bfe7bb77610aeca96',
+      writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
     // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.

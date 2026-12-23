@@ -25,10 +25,10 @@ const def = (id: string): DocTypeDefinition => {
   if (found === undefined) throw new Error(`no definition ${id}`)
   return found
 }
-const IDS = ['impleadment_application', 'stay_vacation_application'] as const
+const IDS = ['other_party_application', 'interim_order_application'] as const
 const TITLE: Record<(typeof IDS)[number], string> = {
-  impleadment_application: 'Application for impleadment',
-  stay_vacation_application: 'Application to vacate the interim order',
+  other_party_application: 'Application for impleadment',
+  interim_order_application: 'Application to vacate the interim order',
 }
 
 const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: 'records' })

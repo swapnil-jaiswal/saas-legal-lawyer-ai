@@ -36,7 +36,7 @@ const def = (id: string): DocTypeDefinition => {
 // The three kinds this build learned after version 1, one from each family it added.
 const AFTER_V1 = ['misc_application', 'notice_ni_138', 'second_appeal'] as const
 // The two case applications, which block an empty section or a missing required answer.
-const CASE_APPLICATION_IDS = ['impleadment_application', 'stay_vacation_application']
+const CASE_APPLICATION_IDS = ['other_party_application', 'interim_order_application']
 
 const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: null })
 const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
@@ -179,8 +179,17 @@ describe('the export gate of another document type', () => {
         docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
           suit_number: 'Original Suit No. 17 of 2031' } }
     }
-    return suggestedAnnexuresFor(definition.id).length === 0 ? { ...emptyMatter(), ...filedUnder }
-      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder,
+    // A required question must be answered before the download, so a clean matter answers each one it asks.
+    const answers = Object.fromEntries(definition.questions.filter((q) => q.required === true)
+      .map((q) => [q.key, 'Invented answer.']))
+    // A type with a section that blocks when empty has every section written, as a clean injunction matter does.
+    if (definition.sections.some((one) => one.blocksWhenEmpty === true)) {
+      const written = Object.fromEntries(definition.sections.map((one) => [one.key,
+        sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
+      return { ...emptyMatter(), docTypeId: definition.id, sections: written, ...filedUnder, docAnswers: answers }
+    }
+    return suggestedAnnexuresFor(definition.id).length === 0 ? { ...emptyMatter(), ...filedUnder, docAnswers: answers }
+      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder, docAnswers: answers,
         annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
           attached: true, scanned: false, impugned: true }] }
   }
@@ -215,8 +224,8 @@ describe('the export gate of another document type', () => {
     for (const definition of ALL_DEFINITIONS) {
       const g = gate({ matter: gateMatter(definition), documentId: definition.id })
       expect(g.canExport, definition.id).toBe(true)
-      // A clean injunction or case application matter has all its sections written, so none is reported missing.
-      const missing = [...CASE_APPLICATION_IDS, 'injunction_application'].includes(definition.id) ? [] : requiredSectionsOf(definition)
+      // A clean matter of a type whose sections must be written has all its sections written, so none is reported missing.
+      const missing = definition.sections.some((one) => one.blocksWhenEmpty === true) ? [] : requiredSectionsOf(definition)
       expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id).toEqual(missing)
     }
   })

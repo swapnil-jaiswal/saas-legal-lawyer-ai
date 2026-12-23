@@ -1,12 +1,17 @@
 // The small tools beside an open draft: the hearing sheet, the check of the final Word file, the questions for the
-// client and the scans for filing. Each has a switch of its own, off by default, and then neither its button nor its panel is drawn. All of
-// them read the draft in this browser and write nothing.
+// client, the scans for filing and the vakalatnama. Each has a switch of its own, off by default, and then neither its
+// button nor its panel is drawn. All of them read the draft in this browser and write nothing, except the vakalatnama,
+// which keeps its own typed particulars in the draft.
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import type { FC } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
+import { buildPart } from '@arzi/core/parts';
 import type { IsoDate } from '@arzi/core/types';
+import { buildVakalatnama } from '@arzi/core/vakalatnama/build';
+import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, writeVakalatnamaField } from '@arzi/core/vakalatnama/fields';
 import type { RunExport } from '../contract45';
 import type { T } from '../contractNext';
+import { runExport } from '../export/runExport';
 import { ClientQuestionsPanel } from '../features/clientQuestions/ClientQuestionsPanel';
 import { readClientQuestionsSetting } from '../features/clientQuestions/clientQuestionsSetting';
 import { FinalWordPanel } from '../features/finalWord/FinalWordPanel';
@@ -15,6 +20,9 @@ import { readFinalWordSetting } from '../features/finalWord/finalWordSetting';
 import { HearingSheetPanel } from '../features/hearingSheet/HearingSheetPanel';
 import { readHearingSheetSetting } from '../features/hearingSheet/hearingSheetSetting';
 import { readScansSetting } from '../features/scans/scansSetting';
+import { VakalatnamaPanel } from '../features/vakalatnama/VakalatnamaPanel';
+import type { VakalatnamaCore, VakalatnamaSaveResult } from '../features/vakalatnama/VakalatnamaPanel';
+import { readNewPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import type { ScansPanelProps } from '../scans/contractScans';
 
 // The scans tool is large and seldom used, so it is fetched when it is opened. A failed fetch says so in its place and
@@ -27,7 +35,24 @@ const ScansNotLoaded: FC<ScansPanelProps> = ({ t, onClose }) => (
 );
 const ScansPanel = lazy(() => import('../features/scans/ScansPanel').then((m) => ({ default: m.ScansPanel }), () => ({ default: ScansNotLoaded })));
 
-export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions' | 'scans';
+export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions' | 'scans' | 'vakalatnama';
+
+const VAKALATNAMA_CORE: VakalatnamaCore = { read: readVakalatnamaFields, write: writeVakalatnamaField, gaps: vakalatnamaGaps,
+  clients: vakalatnamaClients };
+
+/**
+ * One vakalatnama as a Word file: the draft's own steps, with the paper built in place of the draft. The draft's gate is
+ * not asked, because a half-written petition must not stop the client's signature; runExport still refuses a file that
+ * would print a hidden name's token.
+ */
+export const saveVakalatnama = async (matter: MatterBodyV1, input: Parameters<RunExport>[0] | null,
+  steps: Parameters<RunExport>[1]): Promise<VakalatnamaSaveResult> => {
+  if (input === null) return 'no_template';
+  const answer = await runExport({ ...input, fileName: `${input.fileName.replace(/\.docx$/i, '')} vakalatnama.docx` }, { ...steps,
+    gate: () => ({ canExport: true, items: [], blockedBy: [] }),
+    buildDocument: (build) => buildVakalatnama({ ...build, matter }, readVakalatnamaFields(matter), buildPart) });
+  return answer.ok ? 'saved' : 'failed';
+};
 
 /** The tools that are switched on, in the order of the menu. */
 export const readDraftTools = (
@@ -37,6 +62,7 @@ export const readDraftTools = (
   ...(readFinalWordSetting(env).enabled ? ['final_word' as const] : []),
   ...(readClientQuestionsSetting(env).enabled ? ['client_questions' as const] : []),
   ...(readScansSetting(env).enabled ? ['scans' as const] : []),
+  ...(readNewPapersSetting(env).enabled ? ['vakalatnama' as const] : []),
 ];
 
 export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => (
@@ -66,6 +92,8 @@ export interface DraftToolPanelProps {
   asked?: number;
   /** Save one made PDF: the same browser download the Word file uses. */
   savePdf(fileName: string, bytes: Uint8Array): void;
+  /** Keep the vakalatnama's typed particulars in the draft: the whole of its new fieldValues. */
+  onFieldValues(next: Record<string, string>): void;
   onClose(): void;
 }
 
@@ -93,6 +121,9 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
         return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
       case 'scans':
         return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} /></Suspense>;
+      case 'vakalatnama':
+        return <VakalatnamaPanel t={p.t} matter={p.matter} core={VAKALATNAMA_CORE} onFields={p.onFieldValues} onClose={p.onClose}
+          save={() => saveVakalatnama(p.matter, p.draftInput(), p.steps)} />;
     }
   };
   return <div ref={place} tabIndex={-1} data-testid="draft-tool" style={{ outline: 'none', margin: '0 0 16px' }}>{panel()}</div>;

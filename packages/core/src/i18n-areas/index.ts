@@ -117,9 +117,8 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   draft_search: draftSearchWords,
   relay_fault: relayFaultWords,
   calendar: calendarWords,
-  doctype: doctypeWords,
-  case_applications: caseApplicationWords,
-  writ_rejoinder: writRejoinderWords,
+  // The papers on trial keep their words in files of their own; every key still starts with "doctype.".
+  doctype: { ...doctypeWords, ...caseApplicationWords, ...writRejoinderWords },
   vakalatnama: vakalatnamaWords,
   design_u: designUWords,
   design_n: designNWords,

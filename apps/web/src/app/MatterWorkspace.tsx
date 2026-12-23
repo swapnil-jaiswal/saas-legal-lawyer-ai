@@ -1823,6 +1823,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     edit({ ...matter, fieldValues: { ...(matter.fieldValues ?? {}), [key]: value } });
   }, [edit, matter]);
 
+  // The vakalatnama's own particulars, which hand back the whole of fieldValues.
+  const onFieldValues = useCallback((next: Record<string, string>): void => { edit({ ...matter, fieldValues: next }); }, [edit, matter]);
+
   // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
   // the autosave for the same versions.
   const writePaperSize = useCallback((paper: PaperSize): void => {
@@ -3158,7 +3161,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
-          draftInput={rawExporter.draftInput} steps={rawExporter.steps}
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
           asked={tool === 'scans' ? scansAsked : undefined}

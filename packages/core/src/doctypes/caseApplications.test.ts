@@ -12,13 +12,13 @@ const byId = (id: string): DocTypeDefinition => {
   if (found === undefined) throw new Error(`no definition ${id}`)
   return found
 }
-const IDS = ['impleadment_application', 'stay_vacation_application'] as const
+const IDS = ['other_party_application', 'interim_order_application'] as const
 
 describe('the two applications', () => {
   it('are unconfirmed High Court applications on trial, with their title printed', () => {
     expect(CASE_APPLICATION_DEFINITIONS.map((d) => [d.id, d.title, d.family, d.forum, d.confirmed, d.parent, d.trial, d.titleHeading])).toEqual([
-      ['impleadment_application', 'Application for impleadment', 'application', 'high_court', false, null, true, true],
-      ['stay_vacation_application', 'Application to vacate the interim order', 'application', 'high_court', false, null, true, true],
+      ['other_party_application', 'Application for impleadment', 'application', 'high_court', false, null, true, true],
+      ['interim_order_application', 'Application to vacate the interim order', 'application', 'high_court', false, null, true, true],
     ])
     expect(buildRegistry(ALL_DEFINITIONS).rejected).toEqual([])
   })
@@ -45,7 +45,7 @@ describe('the two applications', () => {
     expect(d.limitationCheck).toBe(false)
   })
   it('the impleadment application asks who is to be added and why, and names that person in the register', () => {
-    const d = byId('impleadment_application')
+    const d = byId('other_party_application')
     expect(d.parties).toEqual([{ role: 'petitioner', label: 'Petitioner' }, { role: 'respondent', label: 'Respondent' },
       { role: 'other_person', label: 'Person to be added' }])
     expect(d.questions.map((q) => [q.key, q.label, q.kind ?? 'text', q.required ?? false])).toEqual([
@@ -59,7 +59,7 @@ describe('the two applications', () => {
     expect(d.dateFields).toEqual([])
   })
   it('the stay vacation application asks about the order, the copies, the hearing and the grounds', () => {
-    const d = byId('stay_vacation_application')
+    const d = byId('interim_order_application')
     expect(d.parties).toEqual([{ role: 'petitioner', label: 'Petitioner' }, { role: 'respondent', label: 'Respondent' }])
     expect(d.questions.map((q) => [q.key, q.label, q.kind ?? 'text', q.required ?? false])).toEqual([
       ['filed_under', 'Filed under (section, order or rule, and the Act)', 'text', false],

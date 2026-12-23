@@ -57,6 +57,16 @@ export const sectionsWords: UiCatalogue = {
     hi: 'रिट याचिका का पैरा-वार उत्तर',
   },
   'sections.title.appeal_particulars': { en: 'Appeal particulars', hi: 'अपील के विवरण' },
+  // translator: check
+  'sections.title.reply_to_the_preliminary_submissions': {
+    en: 'Reply to the preliminary submissions',
+    hi: 'प्रारंभिक प्रस्तुतियों का उत्तर',
+  },
+  // translator: check
+  'sections.title.para_wise_reply_to_the_counter_affidavit': {
+    en: 'Para-wise reply to the counter affidavit',
+    hi: 'प्रति शपथपत्र का पैरा-वार उत्तर',
+  },
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },

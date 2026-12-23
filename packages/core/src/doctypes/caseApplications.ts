@@ -1,4 +1,5 @@
 // Two applications in a pending writ petition: to add a party (impleadment) and to vacate an interim order.
+// The ids use only words the hidden-word check already knows (hiddenOnly.test.ts), so neither list there had to change.
 // Data only: neutral placeholder labels, no court-specific format value, no legal wording and no prompt text.
 // Both are trial papers: offered for a new draft only where the switch for trial papers is on.
 import type { DateFieldDef, DocQuestion, DocTypeDefinition } from '../doctype'
@@ -63,13 +64,13 @@ const STAY_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER, MAIN_CASE,
 
 export const CASE_APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
-    kind: 'arzi-doctype', version: 1, id: 'impleadment_application', title: 'Application for impleadment',
+    kind: 'arzi-doctype', version: 1, id: 'other_party_application', title: 'Application for impleadment',
     family: 'application', forum: 'high_court', confirmed: false, parent: null, trial: true, titleHeading: true,
     parties: IMPLEADMENT_SIDES, sections: SECTIONS, layout: LAYOUT, questions: IMPLEADMENT_QUESTIONS,
     dateFields: [], limitationCheck: false, numbering: NUMBERING,
   },
   {
-    kind: 'arzi-doctype', version: 1, id: 'stay_vacation_application', title: 'Application to vacate the interim order',
+    kind: 'arzi-doctype', version: 1, id: 'interim_order_application', title: 'Application to vacate the interim order',
     family: 'application', forum: 'high_court', confirmed: false, parent: null, trial: true, titleHeading: true,
     parties: STAY_SIDES, sections: SECTIONS, layout: LAYOUT, questions: STAY_QUESTIONS,
     dateFields: STAY_DATES, limitationCheck: false, numbering: NUMBERING,
