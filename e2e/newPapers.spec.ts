@@ -4,7 +4,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { translate } from '../packages/core/src/i18n';
-import { expectNoHorizontalScroll, fakeWorld, reopenDraft, showDrafts, signIn } from './fixtures/flow';
+import { addParty, expectNoHorizontalScroll, fakeWorld, openStep, reopenDraft, showDrafts, signIn } from './fixtures/flow';
 
 const SHOTS = process.env.PAPERS_SHOT_DIR ?? '/tmp/new-papers';
 const TITLE = 'Invented new paper';
@@ -38,7 +38,11 @@ const openPanel = async (page: Page): Promise<void> => {
 test('the vakalatnama keeps what is typed and downloads a Word file', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1800 });
   await open(page, null);
+  await openStep(page, 'Parties');
+  await addParty(page, 'Invented Vaidehi');
+  await addParty(page, 'Invented Board of Clerks', 'Respondent');
   await openPanel(page);
+  await expect(panel(page).getByRole('checkbox', { name: 'Invented Vaidehi' })).toBeChecked();
   await panel(page).getByLabel(en('vakalatnama.advocates')).fill('Invented Mira, UP 0000/2020');
   await panel(page).getByLabel(en('vakalatnama.address')).fill('9 Invented Chambers');
   await panel(page).getByLabel(en('vakalatnama.settle')).check();
@@ -73,6 +77,7 @@ for (const [at, id] of ['other_party_application', 'interim_order_application', 
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await open(page, id);
+    await openStep(page, 'Questions about the case');
     await page.screenshot({ path: `${SHOTS}/${at + 3}-${id}.png`, fullPage: true });
     expect(errors).toEqual([]);
   });

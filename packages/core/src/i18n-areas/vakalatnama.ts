@@ -6,8 +6,8 @@ export const vakalatnamaWords: UiCatalogue = {
   'vakalatnama.open': { en: 'Vakalatnama', hi: 'वकालतनामा' },
   // translator: check
   'vakalatnama.intro': {
-    en: 'Arzi fills in this one-page paper from the draft: the cause title, the parties and the advocate. Read it before your client signs.',
-    hi: 'Arzi इस एक पन्ने के काग़ज़ को मसौदे से भरता है: वाद शीर्षक, पक्षकार और अधिवक्ता। मुवक्किल के हस्ताक्षर से पहले इसे पढ़ लें।',
+    en: 'Arzi fills in this short paper from the draft: the cause title, the parties and the advocate. Read it before your client signs.',
+    hi: 'Arzi इस छोटे काग़ज़ को मसौदे से भरता है: वाद शीर्षक, पक्षकार और अधिवक्ता। मुवक्किल के हस्ताक्षर से पहले इसे पढ़ लें।',
   },
   // translator: check
   'vakalatnama.unconfirmed': {

@@ -54,7 +54,7 @@ it('shows the heading, the intro, the two notes and a Close button', () => {
   render(panel());
   expect(screen.getByRole('region', { name: 'Vakalatnama' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Vakalatnama', level: 2 })).toBeTruthy();
-  expect(screen.getByText(/Arzi fills in this one-page paper from the draft/)).toBeTruthy();
+  expect(screen.getByText(/Arzi fills in this short paper from the draft/)).toBeTruthy();
   const notes = screen.getAllByRole('note').map((note) => note.textContent ?? '');
   expect(notes).toHaveLength(2);
   expect(notes[0]).toMatch(/A lawyer has not yet confirmed this wording/);
