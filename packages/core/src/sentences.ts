@@ -50,7 +50,7 @@ const REFERENCE_LETTERS: ReadonlySet<string> = new Set(['s', 'p', 'o', 'r'])
 // Scan 6 H1: the one-letter postpositions and particles end a sentence too. "के." is not listed because it is also
 // an initial before a name ("के. क्विल") or a number; the initial test below decides it.
 const DEVANAGARI_NON_INITIALS: ReadonlySet<string> = new Set([
-  'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं', 'दी', 'ली', 'की', 'दे',
+  'है', 'हैं', 'हो', 'हूँ', 'हूं', 'था', 'थे', 'थी', 'थीं', 'दी', 'ली', 'की', 'दे', 'दें', 'लें', 'हों',
   'में', 'ने', 'से', 'को', 'का', 'तो', 'भी', 'ही', 'जो',
 ])
 // "add." and "app." are ordinary words in prose, so they hold only as citation titles after "Ld." (scan 6 M2).
