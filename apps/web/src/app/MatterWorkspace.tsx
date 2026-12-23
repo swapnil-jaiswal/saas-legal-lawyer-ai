@@ -40,7 +40,7 @@ import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Pa
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
-import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
+import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -2284,13 +2284,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
-    edit(undoEdit(matter, sectionId, paragraphId, before));
+    autosave.editWith((current) => undoEdit(current, sectionId, paragraphId, before));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [edit, matter]);
+  }, [autosave]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));
@@ -2498,22 +2498,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
-    const draft = matter.sections[sectionId];
-    if (draft === undefined) return;
-    edit({
-      ...matter,
-      sections: {
-        ...matter.sections,
-        [sectionId]: {
-          ...draft,
-          revisions: draft.revisions.map((revision) => revision.rev !== draft.currentRev ? revision : {
-            ...revision,
-            paragraphs: revision.paragraphs.map((paragraph) =>
-              (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId) ? { ...paragraph, basis } : paragraph),
-          }),
-        },
-      },
-    });
+    edit(setParagraphBasis(matter, sectionId, paragraphId, basis));
   }, [edit, matter]);
 
   // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
