@@ -9,7 +9,7 @@ const hi = (key: string, params?: Readonly<Record<string, string | number>>): st
 
 describe('ScansPanel file picker', () => {
   it('is a Hindi button that opens the hidden file input', () => {
-    render(<ScansPanel t={hi} onClose={vi.fn()} />);
+    render(<ScansPanel t={hi} title="Invented writ" save={vi.fn()} onClose={vi.fn()} />);
     const input = screen.getByLabelText(hi('scans.add')) as HTMLInputElement;
     expect(input.className).toContain('visually-hidden');
     const opened = vi.spyOn(input, 'click');
