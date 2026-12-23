@@ -1,13 +1,13 @@
 // The two readers of the final Word file check. Both texts come out of the same reader of .docx files, so the draft
 // and the edited file are read the same way. Everything stays in this browser: nothing is saved, sent or logged.
 import type { RunExport } from '../../contract45';
-import { createExportDeps, readImportText, readPickedFile } from '../../app/exportDeps';
+import { createExportDeps, readFinalWordText, readPickedFile } from '../../app/exportDeps';
 import { runExport } from '../../export/runExport';
 
 type ExportInput = Parameters<RunExport>[0];
 
 const textOf = async (bytes: Uint8Array): Promise<string | null> => {
-  const read = await readImportText({ fileName: 'file.docx', mime: null, bytes, pasted: null });
+  const read = await readFinalWordText({ fileName: 'file.docx', mime: null, bytes, pasted: null });
   return read.messageKey === 'imported' ? read.text : null;
 };
 
