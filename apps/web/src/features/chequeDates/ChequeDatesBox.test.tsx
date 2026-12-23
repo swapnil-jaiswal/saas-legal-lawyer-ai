@@ -15,7 +15,7 @@ const TODAY = '2026-12-23';
 const STAMP = '2026-12-23T08:00:00Z';
 
 const row = (over: Partial<ChequeStep> & { id: ChequeStepId }): ChequeStep => ({
-  day: null, safeDay: null, status: 'missing', needs: null, counted: null, doneOn: null, sunday: false, ...over,
+  day: null, safeDay: null, status: 'missing', needs: null, counted: null, doneOn: null, disputedUntil: null, sunday: false, ...over,
 });
 const counted = (fromKey: 'cheque_date' | 'notice_received_date' | 'bank_information_date', from: string,
   firstDay: string, leftOut: string | null = null): NonNullable<ChequeStep['counted']> =>
@@ -39,6 +39,8 @@ const COMING: ChequeDatesView = {
     COMPLAINT_BY_AHEAD,
   ],
   problems: [],
+  hold: null,
+  warnings: [],
 };
 const ALL_MISSING: ChequeDatesView = {
   steps: [
@@ -49,6 +51,8 @@ const ALL_MISSING: ChequeDatesView = {
     row({ id: 'complaint_by', needs: 'notice_received_date' }),
   ],
   problems: [],
+  hold: null,
+  warnings: [],
 };
 // What the calendar should see: present and both complaint rows. Notice is done, pay and the first day have passed.
 const CALENDAR: ChequeDatesView = {
@@ -61,10 +65,12 @@ const CALENDAR: ChequeDatesView = {
     COMPLAINT_BY_AHEAD,
   ],
   problems: [],
+  hold: null,
+  warnings: [],
 };
-const MISSING_PRESENT: ChequeDatesView = { steps: [row({ id: 'present', needs: 'cheque_date' }), ...CALENDAR.steps.slice(1)], problems: [] };
+const MISSING_PRESENT: ChequeDatesView = { steps: [row({ id: 'present', needs: 'cheque_date' }), ...CALENDAR.steps.slice(1)], problems: [], hold: null, warnings: [] };
 const SUNDAY: ChequeDatesView = { steps: [row({ id: 'complaint_by', day: '2026-11-15', status: 'passed', sunday: true,
-  counted: counted('notice_received_date', '2026-09-29', '2026-09-30', '2026-10-15') })], problems: [] };
+  counted: counted('notice_received_date', '2026-09-29', '2026-09-30', '2026-10-15') })], problems: [], hold: null, warnings: [] };
 
 const COMING_RULES = fixed(COMING);
 const ALL_MISSING_RULES = fixed(ALL_MISSING);
@@ -94,7 +100,7 @@ describe('the box and its two date inputs', () => {
     expect(screen.getByRole('region', { name: en('cheque.heading') })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: en('cheque.heading') })).toBeInTheDocument();
     expect(screen.getByText(en('cheque.intro'))).toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent(en('cheque.unconfirmed'));
+    expect(screen.getByRole('note')).toHaveTextContent(en('cheque.unconfirmed', { days: '3' }));
   });
 
   it('labels the two date inputs and says the received date may be refused', () => {
@@ -170,7 +176,7 @@ describe('the status sentence for each step', () => {
   ];
 
   it.each(statusCases)('says it for %s', (_label, over, key, date, settings) => {
-    const stepRowView: ChequeDatesView = { steps: [row({ ...over, counted: counted('cheque_date', '2026-10-15', '2026-10-16') })], problems: [] };
+    const stepRowView: ChequeDatesView = { steps: [row({ ...over, counted: counted('cheque_date', '2026-10-15', '2026-10-16') })], problems: [], hold: null, warnings: [] };
     renderBox({ rules: fixed(stepRowView), settings });
     const sentence = en(key, date === null ? undefined : { date: dateInWords(date, 'en') ?? '' });
     expect(screen.getByText(sentence)).toBeInTheDocument();
@@ -201,7 +207,7 @@ describe('problems with a typed date', () => {
     const view: ChequeDatesView = { steps: ALL_MISSING.steps, problems: [
       { key: 'bank_information_date', problem: 'after_today' },
       { key: 'bank_information_date', problem: 'not_a_date' },
-    ] };
+    ], hold: null, warnings: [] };
     renderBox({ rules: fixed(view) });
     const message = en('cheque.problem.after_today', { field: en('cheque.field.bank_information_date') });
     expect(screen.getAllByText(message)).toHaveLength(1);
@@ -214,7 +220,7 @@ describe('problems with a typed date', () => {
   it('lists a problem for any other date above the steps, once, and names the earlier date', () => {
     const view: ChequeDatesView = { steps: ALL_MISSING.steps, problems: [
       { key: 'cheque_date', problem: 'before_earlier_step', than: 'presentation_date' },
-    ] };
+    ], hold: null, warnings: [] };
     renderBox({ rules: fixed(view) });
     const message = en('cheque.problem.before_earlier_step', {
       field: en('cheque.field.cheque_date'), than: en('cheque.field.presentation_date'),
@@ -232,7 +238,7 @@ describe('the last safe day', () => {
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-30', 'en') ?? '');
     cleanup();
     const near: ChequeDatesView = { steps: [row({ id: 'notice', day: '2026-12-24', safeDay: '2026-12-21', status: 'near',
-      counted: counted('bank_information_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [] };
+      counted: counted('bank_information_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [], hold: null, warnings: [] };
     renderBox({ rules: fixed(near) });
     expect(stepRow(en('cheque.step.notice'))).toHaveTextContent(en('cheque.status.near'));
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-21', 'en') ?? '');
@@ -244,15 +250,20 @@ describe('a late presentation or a late notice, with the real rules', () => {
     notice_date: '2026-11-30', notice_received_date: '2026-12-05' };
   const LATE_PRESENTATION = { cheque_date: '2026-06-01', presentation_date: '2026-11-20', return_memo_date: '2026-11-22',
     notice_date: '2026-12-01', notice_received_date: '2026-12-03' };
-  for (const [name, values] of [['notice', LATE_NOTICE], ['presentation', LATE_PRESENTATION]] as const) {
+  // A notice counted from the return memo is only doubtful, so its line and held sentence are the milder ones.
+  const cases = [
+    ['notice', LATE_NOTICE, 'cheque.maybe_late', 'cheque.status.held_maybe_late'],
+    ['presentation', LATE_PRESENTATION, 'cheque.late', 'cheque.status.held'],
+  ] as const;
+  for (const [name, values, line, held] of cases) {
     for (const today of ['2026-12-23', '2027-06-01']) {
       it(`says no complaint can be filed on these dates (${name}, ${today})`, () => {
         renderBox({ rules: chequeDates, values, today });
-        expect(screen.getByRole('alert')).toHaveTextContent(en('cheque.late'));
+        expect(screen.getByRole('alert')).toHaveTextContent(en(line));
         for (const key of ['status.from', 'status.passed_complaint', 'status.ahead', 'only_if_unpaid', 'sunday']) {
           expect(screen.queryByText(en(`cheque.${key}`))).toBeNull();
         }
-        expect(screen.getAllByText(en('cheque.status.held'))).toHaveLength(2);
+        expect(screen.getAllByText(en(held))).toHaveLength(3);
         expect(screen.queryByRole('button', { name: en('cheque.calendar') })).toBeNull();
       });
     }

@@ -3,8 +3,8 @@
 import { isIsoDate } from '../drafts'
 import type { IsoDate } from '../types'
 import {
-  CHEQUE_DATE_SETTINGS, CHEQUE_PERIODS, type ChequeDateKey, type ChequeDateProblem, type ChequeDateValues,
-  type ChequeDatesFn, type ChequeStep, type ChequeStepId, type ChequeStepStatus,
+  CHEQUE_DATE_SETTINGS, CHEQUE_PERIODS, NEW_VALIDITY_FROM, type ChequeDateKey, type ChequeDateProblem, type ChequeDateValues,
+  type ChequeDatesFn, type ChequeHold, type ChequeStep, type ChequeStepId, type ChequeStepStatus, type ChequeWarning,
 } from './contract'
 
 type Counted = NonNullable<ChequeStep['counted']>
@@ -42,6 +42,19 @@ export const addMonths = (date: IsoDate, n: number): { date: IsoDate; monthEnd: 
   return { date: iso(utc(year, month, Math.min(d, lastDay))), monthEnd: d > lastDay }
 }
 
+// The last day of the month the date is in.
+const monthLast = (date: IsoDate): IsoDate => {
+  const [y, m] = parts(date)
+  return iso(utc(y, m, 0))
+}
+
+// A month counted from the last day of a short month can also end on the last day of the later month (the
+// disputedUntil of the contract). Null when both readings give one day, or the count does not start at a month end.
+const laterReading = (start: IsoDate, end: { date: IsoDate; monthEnd: boolean }): IsoDate | null => {
+  if (end.monthEnd || !addDays(start, 1).endsWith('-01')) return null
+  return monthLast(end.date) === end.date ? null : monthLast(end.date)
+}
+
 // Each date is checked against the nearest earlier one in this order that can be used.
 const ORDER: readonly ChequeDateKey[] = ['cheque_date', 'presentation_date', 'return_memo_date', 'bank_information_date',
   'notice_date', 'notice_received_date']
@@ -63,7 +76,9 @@ const readDates = (values: ChequeDateValues, today: IsoDate):
   ORDER.forEach((key, index) => {
     const typed = typedOf(values, key)
     if (typed === '') return
-    const earlier = ORDER.slice(0, index).reverse().find((k) => dates[k] !== undefined)
+    // The bank's information may be dated before the return memo: it is checked against the step before the memo.
+    const earlier = ORDER.slice(0, index).reverse()
+      .find((k) => dates[k] !== undefined && (key !== 'bank_information_date' || k !== 'return_memo_date'))
     if (!isIsoDate(typed) || typed < FIRST_YEAR || typed >= END_YEAR) problems.push({ key, problem: 'not_a_date' })
     else if (NOT_FUTURE.includes(key) && typed > today) problems.push({ key, problem: 'after_today' })
     else if (earlier !== undefined && typed < (dates[earlier] ?? '')) problems.push({ key, problem: 'before_earlier_step', than: earlier })
@@ -80,29 +95,36 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const { noticeDays, payDays, presentMonths, complaintMonths } = CHEQUE_PERIODS
   const steps: ChequeStep[] = []
   // A row with no day shows no count, safe day or done date. Only present and notice can show a done date.
+  // disputedUntil is only for present and complaint_by; closesAfter is the last day a complaint can be filed on.
   const row = (id: ChequeStepId, day: IsoDate | null, needs: ChequeDateKey | null, count: Counted | null,
-    done: IsoDate | null): ChequeStep => {
+    done: IsoDate | null, extra: { disputedUntil?: IsoDate | null; closesAfter?: IsoDate | null } = {}): ChequeStep => {
     const safeDay = day !== null && (id === 'notice' || id === 'complaint_by') && settings.safeDaysBefore > 0
       ? addDays(day, -settings.safeDaysBefore) : null
+    const disputedUntil = day !== null && (id === 'present' || id === 'complaint_by') ? extra.disputedUntil ?? null : null
     const doneOn = day !== null && (id === 'present' || id === 'notice') ? done : null
     let status: ChequeStepStatus = 'missing'
     if (day !== null) {
-      if (doneOn !== null) status = doneOn <= day ? 'done_in_time' : 'done_late'
-      // The first day of a complaint is a start, not a last day, so it is never passed.
-      else if (id === 'complaint_from') status = 'ahead'
-      else if (today > day) status = 'passed'
+      if (doneOn !== null) {
+        if (doneOn <= day) status = 'done_in_time'
+        else status = disputedUntil !== null && doneOn <= disputedUntil ? 'done_disputed' : 'done_late'
+      }
+      // The first day of a complaint is a start, not a last day, so it is passed only when it is closed.
+      else if (id === 'complaint_from') status = extra.closesAfter != null && today > extra.closesAfter ? 'closed' : 'ahead'
+      else if (today > day) status = disputedUntil !== null && today <= disputedUntil ? 'disputed' : 'passed'
       else status = safeDay !== null && today > safeDay ? 'near' : 'ahead'
     }
-    return { id, day, safeDay, status, needs, counted: day === null ? null : count, doneOn,
+    return { id, day, safeDay, status, needs, counted: day === null ? null : count, doneOn, disputedUntil,
       sunday: day !== null && isSunday(day) }
   }
 
-  // Present: three calendar months from the date on the cheque, which is left out (s.138 proviso (a)).
+  // Present: three calendar months from the date on the cheque, which is left out (s.138 proviso (a)). A cheque dated
+  // before NEW_VALIDITY_FROM keeps the six months of the old proviso.
   const cheque = dates.cheque_date
-  const present = cheque === undefined ? null : addMonths(cheque, presentMonths)
+  const presentPeriod = cheque !== undefined && cheque < NEW_VALIDITY_FROM ? CHEQUE_PERIODS.presentMonthsBefore : presentMonths
+  const present = cheque === undefined ? null : addMonths(cheque, presentPeriod)
   steps.push(row('present', present?.date ?? null, cheque === undefined ? 'cheque_date' : null,
     cheque === undefined || present === null ? null : counted('cheque_date', cheque, cheque, addDays(cheque, 1), present.monthEnd),
-    dates.presentation_date ?? null))
+    dates.presentation_date ?? null, { disputedUntil: cheque === undefined || present === null ? null : laterReading(cheque, present) }))
 
   // Notice: 30 days from the bank's information date, or from the return memo when the information date is empty
   // and the setting says so (s.138 proviso (b)). A typed date that can't be used never falls back.
@@ -131,13 +153,39 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const payEnd = received === undefined ? null : addDays(received, payDays)
   const cause = payEnd === null ? null : addDays(payEnd, 1)
   const complaint = cause === null ? null : addMonths(cause, complaintMonths)
+  const complaintUntil = complaint === null || cause === null ? null : laterReading(cause, complaint)
   steps.push(row('pay', payEnd, receiptNeeds,
     received === undefined ? null : counted('notice_received_date', received, received, addDays(received, 1)), null))
   steps.push(row('complaint_from', cause, receiptNeeds,
     received === undefined || payEnd === null || cause === null ? null
-      : counted('notice_received_date', received, payEnd, cause), null))
+      : counted('notice_received_date', received, payEnd, cause), null,
+    { closesAfter: complaint === null ? null : complaintUntil ?? complaint.date }))
   steps.push(row('complaint_by', complaint?.date ?? null, receiptNeeds,
     received === undefined || cause === null || complaint === null ? null
-      : counted('notice_received_date', received, cause, addDays(cause, 1), complaint.monthEnd), null))
-  return { steps, problems }
+      : counted('notice_received_date', received, cause, addDays(cause, 1), complaint.monthEnd), null,
+    { disputedUntil: complaintUntil }))
+
+  // What holds back the pay and complaint rows, the worst first (see ChequeHold). A late step is certain; a notice
+  // counted from the return memo, or a presentation on a disputed day, is only doubtful. A limit that has passed
+  // with no typed date to show the step was done is not_shown. A usable return memo or information date on or
+  // before the last day to present shows that the cheque was presented in time.
+  const presentRow = steps.find((step) => step.id === 'present')
+  const noticeRow = steps.find((step) => step.id === 'notice')
+  const presentLast = presentRow?.disputedUntil ?? presentRow?.day ?? null
+  const noticeLast = noticeRow?.day ?? null
+  const presentedByThen = presentLast !== null && [memo, info].some((date) => date !== undefined && date <= presentLast)
+  const noticeShownInTime = noticeLast !== null && received !== undefined && received <= noticeLast
+  const certainlyLate = presentRow?.status === 'done_late'
+    || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
+  const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed'
+  const notShown = (presentRow?.status === 'passed' && !presentedByThen) || (noticeRow?.status === 'passed' && !noticeShownInTime)
+  const hold: ChequeHold | null = certainlyLate ? 'late' : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
+
+  // Warnings: a typed date that is used, with something to check first.
+  const warnings: ChequeWarning[] = []
+  if (info !== undefined && memo !== undefined && info < memo) warnings.push('information_before_memo')
+  if (dates.notice_date !== undefined && dates.notice_date > today && noticeLast !== null && dates.notice_date > noticeLast) {
+    warnings.push('notice_planned_late')
+  }
+  return { steps, problems, hold, warnings }
 }

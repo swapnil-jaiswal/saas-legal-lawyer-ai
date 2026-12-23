@@ -6,8 +6,8 @@ import { dateInWords } from '@arzi/core/dateWords';
 import { buildCalendar } from '@arzi/core/calendarFile';
 import type { CalendarCase, CalendarDateItem } from '@arzi/core/calendarFile';
 import { translate } from '@arzi/core/i18n';
-import { CHEQUE_BOX_KEYS, CHEQUE_DATE_SETTINGS } from '@arzi/core/cheque/contract';
-import type { ChequeDateProblem, ChequeDateSettings, ChequeDatesFn, ChequeStep } from '@arzi/core/cheque/contract';
+import { CHEQUE_BOX_KEYS, CHEQUE_DATE_SETTINGS, NEW_VALIDITY_FROM } from '@arzi/core/cheque/contract';
+import type { ChequeDateProblem, ChequeDateSettings, ChequeDatesFn, ChequeHold, ChequeStep } from '@arzi/core/cheque/contract';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -46,13 +46,16 @@ const defaultCopy = async (text: string): Promise<void> => {
 const stepKey = (step: ChequeStep, settings: ChequeDateSettings): string =>
   step.id === 'notice' && settings.noticeMustBe === 'received' ? 'cheque.step.notice_received' : `cheque.step.${step.id}`;
 
-const isDone = (step: ChequeStep): boolean => step.status === 'done_in_time' || step.status === 'done_late';
-
-// A cheque presented late or a notice sent late: s.142(1)(b) excuses a late complaint only, so the box must not say that
-// a complaint can be filed on these dates.
-const lateStep = (steps: readonly ChequeStep[]): boolean => steps.some((step) => step.status === 'done_late');
-// The steps that mean nothing once an earlier one was late.
+const isDone = (step: ChequeStep): boolean => step.status === 'done_in_time' || step.status === 'done_late'
+  || step.status === 'done_disputed';
+// The steps that mean nothing once an earlier one is late, or may be, or is not shown in time.
 const restsOnTime = (step: ChequeStep): boolean => step.id === 'pay' || step.id === 'complaint_from' || step.id === 'complaint_by';
+
+// The held sentence and the line above the rows, by what holds the later rows back (see ChequeHold).
+const HELD_SENTENCE: Record<ChequeHold, string> = {
+  late: 'cheque.status.held', maybe_late: 'cheque.status.held_maybe_late', not_shown: 'cheque.status.held_not_shown',
+};
+const HOLD_LINE: Record<ChequeHold, string> = { late: 'cheque.late', maybe_late: 'cheque.maybe_late', not_shown: 'cheque.not_shown' };
 
 // The status sentence in words. Null when there is none to say: a missing date, or no typed date to tell it by.
 const statusSentence = (step: ChequeStep, today: IsoDate, settings: ChequeDateSettings, t: T, lang: 'en' | 'hi'): string | null => {
@@ -61,9 +64,12 @@ const statusSentence = (step: ChequeStep, today: IsoDate, settings: ChequeDateSe
   if (isDone(step)) {
     if (step.doneOn === null) return null;
     const date = { date: words(step.doneOn) };
-    if (step.status === 'done_late') return t('cheque.status.done_late', date);
+    if (step.status === 'done_disputed') return t('cheque.status.done_disputed', date);
+    if (step.status === 'done_late') return step.counted?.returnMemoUsed === true ? t('cheque.status.done_late_memo', date) : t('cheque.status.done_late', date);
     return step.id === 'notice' && settings.noticeMustBe === 'sent' ? t('cheque.status.notice_in_time', date) : t('cheque.status.done_in_time', date);
   }
+  if (step.status === 'disputed' && step.disputedUntil !== null) return t('cheque.status.disputed', { date: words(step.disputedUntil) });
+  if (step.status === 'closed') return t('cheque.status.closed');
   if (step.id === 'complaint_from' && step.status === 'ahead') return today >= step.day ? t('cheque.status.from') : t('cheque.status.not_yet');
   if (step.id === 'pay') return step.status === 'passed' ? t('cheque.status.pay_over') : t('cheque.status.pay_running');
   if (step.status === 'passed') return step.id === 'complaint_by' ? t('cheque.status.passed_complaint') : t('cheque.status.passed');
@@ -93,13 +99,12 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
 
 // One event for each step that still has a day to come, and one for its safe day when that is still to come too.
 // The event names are English whatever the screen language, so the file is the same in both.
-const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings) => {
+const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings, held: boolean) => {
   const cases: CalendarCase[] = [];
   const items: CalendarDateItem[] = [];
-  const late = lateStep(steps);
   for (const step of steps) {
     const day = step.day;
-    if (day === null || day < today || isDone(step) || (late && restsOnTime(step))) continue;
+    if (day === null || day < today || isDone(step) || (held && restsOnTime(step))) continue;
     const name = `${translate('en', stepKey(step, settings))} (section 138)`;
     const caseId = `${draftId}-s138-${step.id}`;
     cases.push({ id: caseId, reference: name, court: null, parties: [] });
@@ -134,8 +139,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     than: problem.than === undefined ? '' : fieldName(problem.than),
   });
 
-  const late = lateStep(view.steps);
-  const plan = calendarPlan(view.steps, today, draftId, settings);
+  const plan = calendarPlan(view.steps, today, draftId, settings, view.hold !== null);
 
   const copyDay = async (day: IsoDate): Promise<void> => {
     try {
@@ -157,7 +161,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     <section className="cheque" aria-labelledby={headingId}>
       <h3 id={headingId} className="cheque__heading">{t('cheque.heading')}</h3>
       <p className="cheque__intro">{t('cheque.intro')}</p>
-      <p role="note" className="cheque__unconfirmed">{t('cheque.unconfirmed')}</p>
+      <p role="note" className="cheque__unconfirmed">{settings.safeDaysBefore > 0
+        ? t('cheque.unconfirmed', { days: String(settings.safeDaysBefore) }) : t('cheque.unconfirmed_no_margin')}</p>
 
       {CHEQUE_BOX_KEYS.map((key) => {
         const inputId = `${prefix}-${key}`;
@@ -192,14 +197,22 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
       )}
 
       {/* Always in the page, so the warning is read out when a typed date brings it. */}
-      <div role="alert">{late ? <p className="cheque__problem">{t('cheque.late')}</p> : null}</div>
+      <div role="alert">{view.hold === null ? null : <p className="cheque__problem">{t(HOLD_LINE[view.hold])}</p>}</div>
+
+      {view.warnings.length === 0 ? null : (
+        <ul role="note" className="cheque__warnings">
+          {view.warnings.map((warning) => <li key={warning}><p className="cheque__note">{t(`cheque.warning.${warning}`)}</p></li>)}
+        </ul>
+      )}
 
       <ol className="cheque__steps">
         {view.steps.map((step) => {
           const name = t(stepKey(step, settings));
           const day = step.day;
-          const held = late && (step.id === 'complaint_from' || step.id === 'complaint_by');
-          const sentence = held ? t('cheque.status.held') : statusSentence(step, today, settings, t, lang);
+          // A pay or complaint row rests on an earlier step, so while that is held it shows no day to rely on.
+          const heldSentence = view.hold !== null && restsOnTime(step) ? HELD_SENTENCE[view.hold] : null;
+          const held = heldSentence !== null;
+          const sentence = heldSentence !== null ? t(heldSentence) : statusSentence(step, today, settings, t, lang);
           const counting = countLines(step, t, lang);
           return (
             <li key={step.id} className="cheque__step">
@@ -209,6 +222,11 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
               ) : (
                 <>
                   <p className="cheque__day"><time dateTime={day}>{words(day)}</time></p>
+                  {step.counted?.returnMemoUsed === true ? <p className="cheque__note">{t('cheque.memo_note')}</p> : null}
+                  {step.id === 'present' && step.status !== 'done_in_time' ? <p className="cheque__note">{t('cheque.present_note')}</p> : null}
+                  {step.disputedUntil === null ? null : (
+                    <p className="cheque__note">{t('cheque.disputed_note', { date: words(step.disputedUntil) })}</p>
+                  )}
                   {/* An aim is only useful while the step is still to be done and the safe day has not gone. */}
                   {step.safeDay === null || step.status !== 'ahead' || held ? null : (
                     <p className="cheque__safe">{t('cheque.safe_day', { date: words(step.safeDay) })}</p>
@@ -216,6 +234,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
                   {sentence === null ? null : <p className="cheque__status">{sentence}</p>}
                   {step.id === 'complaint_by' && !held ? <p className="cheque__note">{t('cheque.only_if_unpaid')}</p> : null}
                   {step.id === 'complaint_by' && step.sunday && !held ? <p className="cheque__note">{t('cheque.sunday')}</p> : null}
+                  {step.id === 'notice' && step.sunday ? <p className="cheque__note">{t('cheque.sunday_notice')}</p> : null}
                   <button type="button" className="cheque__copy" aria-label={`${t('cheque.copy')} (${name})`}
                     onClick={() => void copyDay(day)}>
                     {t('cheque.copy')}
@@ -225,7 +244,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
                     <ul className="cheque__count">
                       {counting.map((line, index) => <li key={index}>{line}</li>)}
                     </ul>
-                    <p>{t(`cheque.rule.${step.id}`)}</p>
+                    <p>{t(step.id === 'present' && step.counted !== null && step.counted.from < NEW_VALIDITY_FROM
+                      ? 'cheque.rule.present_old' : `cheque.rule.${step.id}`)}</p>
                   </details>
                 </>
               )}
