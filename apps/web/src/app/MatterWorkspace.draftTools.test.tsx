@@ -128,3 +128,26 @@ describe('the small tools of an open draft', () => {
     }
   });
 });
+
+describe('the scans tool among them', () => {
+  const NAME = 'Prepare scans for filing';
+  it('is fetched when it is opened, stays open with its pages when another tool is chosen, and closes alone', async () => {
+    await mount([...ALL, 'scans']);
+    await openTool(NAME);
+    const input = await screen.findByLabelText('Add photos or PDFs');
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    // The same box, not a new one: a new one would have lost the pages.
+    expect(screen.getByLabelText('Add photos or PDFs')).toBe(input);
+    expect(screen.getAllByTestId('draft-tool')).toHaveLength(2);
+    const [scans, sheet] = screen.getAllByTestId('draft-tool');
+    expect(sheet).toHaveFocus();
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: NAME }));
+    expect(screen.getByLabelText('Add photos or PDFs')).toBe(input);
+    expect(scans).toHaveFocus();
+    fireEvent.click(within(scans!).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByLabelText('Add photos or PDFs')).toBeNull();
+    expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);
+  });
+});

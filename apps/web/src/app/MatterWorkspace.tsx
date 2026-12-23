@@ -1087,6 +1087,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
   const draftTools = useMemo(() => p.draftTools ?? readDraftTools(), [p.draftTools]);
   const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
+  // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
+  // until it is closed. The number counts the times it was asked for; 0 is closed.
+  const [scansAsked, setScansAsked] = useState(0);
+  const openDraftTool = (tool: DraftTool) => {
+    if (tool === 'scans') setScansAsked((n) => n + 1);
+    else setDraftTool(tool);
+  };
   const caseFiled = caseHost?.filed ?? false;
   const caseOn = caseHost !== undefined;
   const { editWith: editCasePaper, flush: flushCasePaper } = autosave;
@@ -3112,7 +3119,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={(
           <>
             {caseHost === undefined ? null : <CaseMenuButton host={caseHost} onOpen={() => { setCaseOpen(true); }} />}
-            <DraftToolButtons t={t} tools={draftTools} onOpen={setDraftTool} />
+            <DraftToolButtons t={t} tools={draftTools} onOpen={openDraftTool} />
             {p.headerActions}
           </>
         )} onClose={() => guard(close)}
@@ -3136,18 +3143,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           onOpen={() => { setCaseOpen(true); }} onClose={() => { setCaseOpen(false); }} />
       )}
 
-      {draftTool === null || !draftTools.includes(draftTool) ? null : (
-        <DraftToolPanel key={draftTool} t={t} tool={draftTool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
+      {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
+        <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
+          savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+          asked={tool === 'scans' ? scansAsked : undefined}
           onClose={() => {
-            setDraftTool(null);
+            if (tool === 'scans') setScansAsked(0);
+            else setDraftTool(null);
             // The keyboard goes back to the menu button that led here.
             headerRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
           }} />
-      )}
+      )))}
 
       {/* A-33: the quiet way back to the checks, at the top of the stage a repair link from Check opened. */}
       {repairFrom && stage !== 'check' ? (

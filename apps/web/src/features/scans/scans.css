@@ -1,0 +1,243 @@
+/* The panel of "Prepare scans for filing". Controls are at least 44px high, and long words wrap so a 360px screen does
+   not scroll sideways. */
+.scans {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0 0 16px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.scans__heading {
+  margin: 0 0 8px;
+  font-size: 1.125rem;
+}
+
+.scans__sub {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+
+.scans__label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.scans__file {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  margin-bottom: 16px;
+  font: inherit;
+}
+
+.scans__alert {
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius, 6px);
+}
+
+.scans__alert p {
+  margin: 0 0 6px;
+}
+
+.scans__reading,
+.scans__wait,
+.scans__help {
+  margin: 4px 0;
+  color: var(--muted, #5a5448);
+}
+
+.scans__notice,
+.scans__removed {
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scans__list {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  align-items: start;
+  gap: 12px;
+  list-style: none;
+}
+
+.scans__page {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 12px;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius, 6px);
+  min-width: 0;
+}
+
+.scans__page-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.scans__page-from {
+  margin: 2px 0 8px;
+}
+
+.scans__picture {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 80px;
+  margin-bottom: 8px;
+}
+
+.scans__img {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 320px;
+  height: auto;
+  border: 1px solid var(--line, #e2dcd0);
+}
+
+.scans__buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scans__btn {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+.scans__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.scans__buttons .scans__btn:nth-child(n + 5) {
+  grid-column: 1 / -1;
+}
+
+.scans__trim {
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line, #e2dcd0);
+}
+
+.scans__slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.scans__slider .scans__label {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.scans__slider input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+}
+
+.scans__settings {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius, 6px);
+}
+
+.scans__legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.scans__group {
+  margin-bottom: 12px;
+}
+
+.scans__choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.scans__limit {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  font: inherit;
+}
+
+.scans__make,
+.scans__actions .scans__btn {
+  margin-top: 8px;
+}
+
+.scans__making,
+.scans__result,
+.scans__ask {
+  margin-top: 12px;
+}
+
+.scans__report {
+  box-sizing: border-box;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scans__report li {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.scans__word {
+  font-weight: 600;
+}
+
+.scans__changed,
+.scans__failed {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.scans__ask .scans__btn {
+  margin: 0 8px 8px 0;
+}
