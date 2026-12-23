@@ -42,10 +42,10 @@ const setUp = async (local: Array<[string, unknown]>, remote: Array<[string, unk
   return { store, drive, sync, named, raw: (id: string) => db.get('drafts', id) };
 };
 
-const untouched = async (copy: unknown) => {
-  const h = await setUp([['d1', damaged()]], [['d1', copy]]);
+const untouched = async (copy: unknown, local: unknown = damaged()) => {
+  const h = await setUp([['d1', local]], [['d1', copy]]);
   for (let run = 0; run < 2; run += 1) await expect(h.sync()).rejects.toThrow('1 skipped draft(s): d1');
-  expect(await h.raw('d1')).toEqual(damaged());
+  expect(await h.raw('d1')).toEqual(local);
   expect(await h.raw('unreadable:d1')).toBeUndefined();
   expect(await h.named()).toEqual(['d1']);
   expect(await h.store.all()).toEqual([]);
@@ -76,6 +76,29 @@ describe('a damaged record holding the newest words', () => {
   it('is left where it is when the Drive copy holds no typed text or has a bad date', async () => {
     await untouched(draft('d1', {}, { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] }));
     await untouched(draft('d1', { dueDate: '2026-02-31' }));
+  });
+
+  const withMeta = (meta: object) => ({ schemaVersion: 1, meta: { title: 'Invented damaged', ...meta }, body: { text: 'newest words' } });
+
+  it('is left where it is when the Drive copy is older, by its versions or else by its date', async () => {
+    await untouched(draft('d1'), withMeta({ versions: { devA: 4 }, updatedAt: '2026-12-10T10:00:00.000Z' }));
+    await untouched(draft('d1', { versions: { devB: 9 }, revision: 9, updatedAt: '2026-12-20T10:00:00.000Z' }), withMeta({ versions: { devA: 1 } }));
+    await untouched(draft('d1'), withMeta({ updatedAt: '2026-12-10T10:00:00.000Z' }));
+    await untouched(draft('d1'), withMeta({ versions: { devA: 'four' }, updatedAt: '2026-12-10T10:00:00.000Z' }));
+  });
+
+  it('gives way, still named, to a Drive copy that holds every save it names, even when its clock ran ahead', async () => {
+    const local = withMeta({ versions: { devA: 2 }, updatedAt: '2026-12-30T10:00:00.000Z' });
+    const copy = draft('d1', { versions: { devA: 3 }, revision: 3 });
+    const h = await setUp([['d1', local]], [['d1', copy]]);
+    await h.sync();
+    expect(await h.store.get('d1')).toEqual(copy);
+    expect(await h.raw('unreadable:d1')).toEqual(local);
+    expect(await h.named()).toEqual(['unreadable:d1']);
+  });
+
+  it('is left where it is when Drive has a later deletion mark that never saw its saves', async () => {
+    await untouched(draft('d1', { deleted: true, versions: { devA: 2 }, revision: 2, updatedAt: '2026-12-11T10:00:00.000Z' }), withMeta({ versions: { devA: 3 }, updatedAt: '2026-12-10T10:00:00.000Z' }));
   });
 
   it('keeps ids with a colon apart and names two damaged records', async () => {
