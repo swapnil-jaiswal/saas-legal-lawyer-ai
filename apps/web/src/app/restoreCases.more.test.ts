@@ -30,7 +30,7 @@ describe('restoreCases, further rules', () => {
       name: { value: 'Invented older name', at: AT, device: 'dev-b' },
       people: [personOf('p2', 'Invented Beta')],
     });
-    expect(await restoreCases([backup], store, () => true)).toEqual({ restored: 1, failed: 0 });
+    expect(await restoreCases([backup], store, () => true)).toEqual({ restored: 1, deleted: 0, failed: 0 });
     const merged = await store.get('d1');
     expect(merged?.entries.map((one) => one.id)).toEqual(['e1', 'e2']);
     expect(merged?.people.map((one) => one.name)).toEqual(['Invented Alpha', 'Invented Beta']);
@@ -42,7 +42,7 @@ describe('restoreCases, further rules', () => {
     const store = await fresh();
     await store.update('d1', () => holding('e1', { name: { value: 'Invented old name', at: AT, device: 'dev-a' } }));
     const backup = holding('e2', { name: { value: 'Invented new name', at: LATER, device: 'dev-b' } });
-    expect(await restoreCases([backup], store, () => true)).toEqual({ restored: 1, failed: 0 });
+    expect(await restoreCases([backup], store, () => true)).toEqual({ restored: 1, deleted: 0, failed: 0 });
     const merged = await store.get('d1');
     expect(merged?.name).toEqual({ value: 'Invented new name', at: LATER, device: 'dev-b' });
     expect(merged?.entries.map((one) => one.id)).toEqual(['e1', 'e2']);
@@ -56,7 +56,7 @@ describe('restoreCases, further rules', () => {
       { ...holding('e1'), entries: [{ id: 'e1', versions: 'not a list' }] },
       holding('e2'),
     ];
-    expect(await restoreCases(cases, store, () => true)).toEqual({ restored: 1, failed: 6 });
+    expect(await restoreCases(cases, store, () => true)).toEqual({ restored: 1, deleted: 0, failed: 6 });
     expect((await store.all()).map((one) => one.id)).toEqual(['d1']);
     expect((await store.get('d1'))?.entries.map((one) => one.id)).toEqual(['e2']);
     store.close();
@@ -66,7 +66,7 @@ describe('restoreCases, further rules', () => {
     const store = await fresh();
     const damaged = { id: 'd1', broken: true } as unknown as CaseRecord;
     await store.update('d1', () => damaged);
-    expect(await restoreCases([holding('e1')], store, () => true)).toEqual({ restored: 0, failed: 1 });
+    expect(await restoreCases([holding('e1')], store, () => true)).toEqual({ restored: 0, deleted: 0, failed: 1 });
     expect(await store.get('d1')).toEqual(damaged);
     store.close();
   });
@@ -75,7 +75,7 @@ describe('restoreCases, further rules', () => {
     const store = await fresh();
     let calls = 0;
     const isCurrent = () => ++calls === 1;
-    expect(await restoreCases([holding('e1')], store, isCurrent)).toEqual({ restored: 0, failed: 1 });
+    expect(await restoreCases([holding('e1')], store, isCurrent)).toEqual({ restored: 0, deleted: 0, failed: 1 });
     expect(await store.all()).toEqual([]);
     store.close();
   });
@@ -85,7 +85,7 @@ describe('restoreCases, further rules', () => {
     let calls = 0;
     const isCurrent = () => ++calls <= 2;
     const second = holding('e1', { id: 'd2' });
-    expect(await restoreCases([holding('e1'), second], store, isCurrent)).toEqual({ restored: 1, failed: 1 });
+    expect(await restoreCases([holding('e1'), second], store, isCurrent)).toEqual({ restored: 1, deleted: 0, failed: 1 });
     expect((await store.all()).map((one) => one.id)).toEqual(['d1']);
     store.close();
   });
@@ -97,7 +97,7 @@ describe('restoreCases, further rules', () => {
       deleted: true,
       name: { value: '', at: LATER, device: 'dev-b' },
     });
-    expect(await restoreCases([gone], store, () => true)).toEqual({ restored: 1, failed: 0 });
+    expect(await restoreCases([gone], store, () => true)).toEqual({ restored: 0, deleted: 1, failed: 0 });
     const merged = await store.get('d1');
     expect(merged?.deleted).toBe(true);
     expect(merged?.entries).toEqual([]);
@@ -111,7 +111,7 @@ describe('restoreCases, further rules', () => {
       entries: [entryOf('e1', damagedVersion, { odd: true })],
       people: [personOf('p1', 'Invented Alpha', ['Invented A'])],
     });
-    expect(await restoreCases([backup], store, () => true)).toEqual({ restored: 1, failed: 0 });
+    expect(await restoreCases([backup], store, () => true)).toEqual({ restored: 1, deleted: 0, failed: 0 });
     const stored = await store.get('d1');
     expect(stored).not.toBeNull();
     expect(hasUndefined(stored)).toBe(false);

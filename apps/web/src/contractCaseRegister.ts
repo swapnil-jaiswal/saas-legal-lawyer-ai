@@ -40,7 +40,7 @@ export interface CaseSyncReport { uploaded: number; downloaded: number; failed: 
 export type SyncCases = (store: CaseStore, drive: CaseDriveApi, opts?: { signal?: AbortSignal }) => Promise<CaseSyncReport>;
 
 // app/restoreCases.ts
-export interface CaseRestoreOutcome { restored: number; failed: number }
+export interface CaseRestoreOutcome { restored: number; deleted: number; failed: number }
 /** Merges each case of a backup into the store. A value that is no case record counts as failed; nothing throws. */
 export type RestoreCases = (cases: readonly unknown[], store: CaseStore, isCurrent: () => boolean) => Promise<CaseRestoreOutcome>;
 
