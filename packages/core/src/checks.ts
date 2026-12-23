@@ -614,9 +614,11 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
       const close = scan.nextClose[kind]![i + 1] as number
       if (close < n) {
         const inner = text.slice(i + 1, close)
-        const words = quoteWordCount(inner)
+        // A citation marker is code, not a word, so it never turns a one-word scare quote into a quotation to check.
+        const content = inner.replace(CITE_MARKER, '')
+        const words = quoteWordCount(content)
         // A scare-quoted single word is ordinary speech or a term of art (R7).
-        if (inner.trim() !== '' && hasLetterOrDigit(inner) && words >= 2) {
+        if (content.trim() !== '' && hasLetterOrDigit(content) && words >= 2) {
           spans.push({ text: text.slice(i, close + 1), inner, start: i, end: close + 1, words, single, unclosed: false })
         }
         i = close + 1

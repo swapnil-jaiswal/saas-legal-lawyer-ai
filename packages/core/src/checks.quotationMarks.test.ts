@@ -79,6 +79,10 @@ describe('a right quotation is not blocked by an apostrophe, short form, closing
   it.each(right)('%s', (_name, text, passage) => {
     expect(one(text, passage).quotation).toBe('exact');
   });
+  it('a one-word quotation holding a citation marker stays a scare quote, not a checked quotation', () => {
+    expect(one(`The Court called the notice “quashed ${M}” in the order.`, PASSAGE))
+      .toMatchObject({ quotation: 'not_applicable', doubt: false });
+  });
 });
 
 describe('a wrong quotation never passes in silence beside the same marks', () => {
