@@ -90,6 +90,18 @@ describe('clientQuestions', () => {
     expect(list.map((one) => one.suggested)).toEqual([true])
     expect(clientQuestionText(list, ['w'], 'Please answer:')).toBe(`Please answer:\n\n1. ${wise}`)
   })
+  it('stops glued stand-ins and a bracketed letter-digit form, and leaves a spaced mixed-case party ordinary', () => {
+    const standIns = ['Did Party3 sign?', 'Did PARTY3 sign?', 'Did party3 sign?', 'Did [[PARTY_A1]] sign?']
+    for (const text of standIns) {
+      const list = clientQuestions([ask('s', text)])
+      expect(list.map((one) => one.suggested)).toEqual([false])
+      expect(clientQuestionText(list, ['s'], 'Please answer:')).toBe('')
+    }
+    const ordinary = 'Did Party 3 sign?'
+    const list = clientQuestions([ask('o', ordinary)])
+    expect(list.map((one) => one.suggested)).toEqual([true])
+    expect(clientQuestionText(list, ['o'], 'Please answer:')).toBe(`Please answer:\n\n1. ${ordinary}`)
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])
