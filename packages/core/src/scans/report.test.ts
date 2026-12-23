@@ -13,13 +13,15 @@ const said = (f: ScanPdfFacts): string[] => scanReport(f).map((one) => translate
 describe('the size line', () => {
   it('says how the file stands to the limit', () => {
     expect(line(facts([page(300)], { sizeLimitMb: 20 }), 'scans.report.size_under')).toEqual({ key: 'scans.report.size_under', params: { size: '18', limit: '20' }, met: true })
-    expect(line(facts([page(300)], { sizeLimitMb: 5 }), 'scans.report.size_over')?.met).toBe(false)
+    expect(line(facts([page(300)], { sizeLimitMb: 5, colour: 'grey' }), 'scans.report.size_over')?.met).toBe(false)
+    // Black and white is already the smallest, so it isn't offered as the way out.
+    expect(line(facts([page(300)], { sizeLimitMb: 5 }), 'scans.report.size_over_bw')?.met).toBe(false)
   })
   it('counts a file of exactly the limit as under it', () => {
     expect(line(facts([page(300)], { sizeLimitMb: 18 }), 'scans.report.size_under')?.met).toBe(true)
   })
   it('never shows a file over the limit with the same number as the limit', () => {
-    expect(line(facts([page(300)], { sizeLimitMb: 20 }, 20_000_001), 'scans.report.size_over')?.params).toEqual({ size: '20.1', limit: '20' })
+    expect(line(facts([page(300)], { sizeLimitMb: 20, colour: 'grey' }, 20_000_001), 'scans.report.size_over')?.params).toEqual({ size: '20.1', limit: '20' })
   })
   it('never shows a small file as 0 MB', () => {
     expect(line(facts([page(300)], {}, 900), 'scans.report.size_no_limit')?.params).toEqual({ size: '0.1' })

@@ -25,7 +25,7 @@ const sizeLine = ({ bytes, options }: ScanPdfFacts): ReportLine => {
   const limit = options.sizeLimitMb
   if (limit === null) return { key: 'scans.report.size_no_limit', params: { size: String(size) }, met: null }
   // Met is judged on the bytes, before any rounding.
-  if (bytes > limit * MB) return { key: 'scans.report.size_over', params: { size: String(size), limit: String(limit) }, met: false }
+  if (bytes > limit * MB) return { key: options.colour === 'grey' ? 'scans.report.size_over' : 'scans.report.size_over_bw', params: { size: String(size), limit: String(limit) }, met: false }
   // Rounding up must not show a number above the limit, so a file just under 18.05 MB shows 18.05.
   return { key: 'scans.report.size_under', params: { size: String(Math.min(size, limit)), limit: String(limit) }, met: true }
 }

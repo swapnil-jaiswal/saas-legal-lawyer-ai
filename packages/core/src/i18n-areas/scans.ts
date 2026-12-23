@@ -19,6 +19,10 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.refused.damaged': { en: '{name} could not be read, so it was not added. Scan it or save it again.', hi: '{name} पढ़ी नहीं जा सकी, इसलिए जोड़ी नहीं गई। उसे फिर से स्कैन करें या सहेजें।' },
   // translator: check
+  'scans.refused.no_reader': { en: '{name} was not read, because the PDF reader could not be loaded. Check your connection and add it again.', hi: '{name} पढ़ी नहीं गई, क्योंकि पीडीएफ पढ़ने वाला हिस्सा लोड नहीं हो सका। अपना कनेक्शन जाँचें और उसे फिर से जोड़ें।' },
+  // translator: check
+  'scans.not_loaded': { en: 'This tool could not be loaded. Check your connection, save your work, reload the page and open it again.', hi: 'यह टूल लोड नहीं हो सका। अपना कनेक्शन जाँचें, अपना काम सहेजें, पेज दोबारा लोड करें और इसे फिर से खोलें।' },
+  // translator: check
   'scans.refused.password': { en: '{name} is locked with a password. Save a copy without the password and add that.', hi: '{name} पासवर्ड से बंद है। बिना पासवर्ड की प्रति सहेजें और उसे जोड़ें।' },
   // translator: check
   'scans.refused.too_many_pages': { en: '{name} was not added, because this tool holds at most {max} pages at a time.', hi: '{name} जोड़ी नहीं गई, क्योंकि यह टूल एक बार में अधिकतम {max} पृष्ठ रखता है।' },
@@ -31,7 +35,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.page_from': { en: '{name}, page {n} of {total}', hi: '{name}, {total} में से पृष्ठ {n}' },
   // translator: check
-  'scans.picture_alt': { en: 'Page {n} as it will be printed', hi: 'पृष्ठ {n}, जैसा वह छपेगा' },
+  'scans.picture_alt': { en: 'Page {n} with your changes', hi: 'आपके बदलावों के साथ पृष्ठ {n}' },
   // translator: check
   'scans.picture_wait': { en: 'Drawing the page', hi: 'पृष्ठ बनाया जा रहा है' },
   // translator: check
@@ -76,6 +80,8 @@ export const scansWords: UiCatalogue = {
   'scans.colour_bw': { en: 'Black and white', hi: 'काला और सफ़ेद' },
   // translator: check
   'scans.colour_grey': { en: 'Grey', hi: 'धूसर' },
+  // translator: check
+  'scans.colour_help': { en: 'Faint writing, stamps and signatures can vanish in black and white. Look at each page and choose grey if anything is missing.', hi: 'हल्की लिखावट, मुहर और हस्ताक्षर काले और सफ़ेद में ग़ायब हो सकते हैं। हर पृष्ठ देखें और कुछ छूट जाए तो धूसर चुनें।' },
   // translator: check
   'scans.paper': { en: 'Paper', hi: 'काग़ज़' },
   // translator: check
@@ -126,6 +132,8 @@ export const scansWords: UiCatalogue = {
   'scans.report.size_under': { en: '{size} MB, within your {limit} MB limit.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा के भीतर।' },
   // translator: check
   'scans.report.size_over': { en: '{size} MB, over your {limit} MB limit. Choose black and white or make two PDFs with fewer pages in each.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। काला और सफ़ेद चुनें या कम पृष्ठों वाली दो पीडीएफ बनाएँ।' },
+  // translator: check
+  'scans.report.size_over_bw': { en: '{size} MB, over your {limit} MB limit. Make two PDFs with fewer pages in each.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। कम पृष्ठों वाली दो पीडीएफ बनाएँ।' },
   // translator: check
   'scans.report.size_no_limit': { en: '{size} MB. You gave no size limit, so this was not checked.', hi: '{size} एमबी। आपने आकार की सीमा नहीं दी, इसलिए इसकी जाँच नहीं हुई।' },
   // translator: check

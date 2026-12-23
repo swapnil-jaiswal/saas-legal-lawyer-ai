@@ -43,6 +43,8 @@ export const MAX_SCAN_PAGES = 300
 export const MAX_DRAW_PIXELS = 16_000_000
 
 export type ScanRefusal = 'unsupported' | 'heic' | 'damaged' | 'password' | 'too_many_pages' | 'too_large'
+  /** The part of the app that reads PDFs could not be loaded: the file itself may be sound. */
+  | 'no_reader'
 
 /** One page the advocate can see and change. It holds no picture: render makes one each time it is asked. */
 export interface ScanPage {
@@ -54,7 +56,10 @@ export interface ScanPage {
   kind: 'photo' | 'pdf'
   /** Width over height of the page as it is seen, before any edit. */
   aspect: number
-  /** Pixels on the longer side of the picture itself. null when a PDF page doesn't say. */
+  /**
+   * Pixels on the longer side of the page as its picture gives them. null when a PDF page is not plainly one scan: it
+   * has other words, lines or stamps on it, or pictures of different detail. Such a page is drawn at the size asked for.
+   */
   nativeLongSide: number | null
   /** The page holds typed text, which is lost when the page becomes a picture. */
   hasText: boolean
