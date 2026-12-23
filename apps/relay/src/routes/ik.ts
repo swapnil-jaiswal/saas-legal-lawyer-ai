@@ -1,13 +1,15 @@
-import { ERROR_STATUS, MAX_IK_QUERY_CHARS } from '@arzi/core/api'
+import { ERROR_STATUS, MAX_IK_QUERY_CHARS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import type { ErrorCode, IkAttribution, IkOperation } from '@arzi/core/api'
 import type { IkCostFn } from '@arzi/core/signatures'
 import type { IkPrices } from '@arzi/core/types'
 import type { HandleIk, IkApi, IkClaimResult, IkConfig, IkRouteDeps, IkUpstream, Reservation, UsageLedger } from '../signatures'
 import { markNotTallied } from '../admin/tally'
+import { readTextLimited } from '../http'
 
 /** Fixed texts only. A query, a doc id or any upstream text never reaches an answer. */
 const MESSAGES = {
   badRequest: 'The request is missing a valid field.',
+  payloadTooLarge: 'The request is too large.',
   methodNotAllowed: 'This route does not take that method.',
   notConfigured: 'This feature is not configured.',
   capReached: 'The monthly lookup allowance is used up.',
@@ -55,12 +57,14 @@ const parseRequest = (op: IkOperation, body: unknown): Parsed | null => {
   return isDocId(body.docId) ? { op, docId: body.docId } : null
 }
 
-/** A body that does not parse is a bad request like any other malformed field, never a 500. */
-const readJson = async (req: Request): Promise<unknown> => {
+/** A body over the byte limit is refused before parsing; a body that does not parse is a bad request. */
+const readJson = async (req: Request): Promise<{ ok: true; value: unknown } | { ok: false; tooLarge: boolean }> => {
+  const read = await readTextLimited(req, MAX_MODEL_BODY_BYTES)
+  if (!read.ok) return read
   try {
-    return await req.json()
+    return { ok: true, value: JSON.parse(read.text) as unknown }
   } catch {
-    return null
+    return { ok: true, value: null }
   }
 }
 
@@ -133,7 +137,13 @@ type IkBaseBody = {
 export const handleIk: HandleIk = async (req, env, deps, op) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  const parsed = parseRequest(op, await readJson(req))
+  const body = await readJson(req)
+  if (!body.ok) {
+    return body.tooLarge
+      ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+      : fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  const parsed = parseRequest(op, body.value)
   if (parsed === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
 
   // No need is passed: a lookup claims its own price bound through claimIk below.

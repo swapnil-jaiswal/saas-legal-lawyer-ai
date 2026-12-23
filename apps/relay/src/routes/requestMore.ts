@@ -13,6 +13,7 @@ import type { Env } from '../env'
 import { createMoreOpsLedger } from '../ledgerMoreOps'
 import { noteOf } from '../ledgerMoreReq'
 import type { RouteDepsBase } from '../signatures'
+import { readTextLimited } from '../http'
 
 /** The body of this route is a limit name and a note of at most 200 code points: anything larger is refused. */
 export const MAX_MORE_REQUEST_BYTES = 8_000 as const
@@ -29,15 +30,13 @@ const fail = (deps: RouteDepsBase, code: ErrorCode, message: string): Response =
 export async function handleRequestMore(req: Request, env: Env, deps: RouteDepsBase): Promise<Response> {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', messageFor('method_not_allowed'))
 
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return fail(deps, 'bad_request', messageFor('bad_request'))
+  const read = await readTextLimited(req, MAX_MORE_REQUEST_BYTES)
+  if (!read.ok) {
+    return read.tooLarge
+      ? fail(deps, 'payload_too_large', messageFor('payload_too_large'))
+      : fail(deps, 'bad_request', messageFor('bad_request'))
   }
-  if (new TextEncoder().encode(text).length > MAX_MORE_REQUEST_BYTES) {
-    return fail(deps, 'payload_too_large', messageFor('payload_too_large'))
-  }
+  const text = read.text
   let raw: unknown
   try {
     raw = JSON.parse(text) as unknown

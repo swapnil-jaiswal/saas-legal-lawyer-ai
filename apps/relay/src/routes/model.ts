@@ -39,6 +39,7 @@ import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
 import type { ModelsConfig, ProviderId, ProviderOutcome } from '../signaturesProvider'
 import { NO_DOC_PROMPT_MESSAGE } from '../signaturesNext'
+import { readTextLimited } from '../http'
 
 /** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
 const MESSAGES = {
@@ -265,16 +266,13 @@ type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; s
 export const handleModel: HandleModel = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const read = await readTextLimited(req, MAX_MODEL_BODY_BYTES)
+  if (!read.ok) {
+    return read.tooLarge
+      ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+      : fail(deps, 'bad_request', MESSAGES.badRequest)
   }
-  // Bytes, not characters: a body of accented or non-Latin text is larger than its character count.
-  if (new TextEncoder().encode(text).length > MAX_MODEL_BODY_BYTES) {
-    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
-  }
+  const text = read.text
 
   let raw: unknown
   try {

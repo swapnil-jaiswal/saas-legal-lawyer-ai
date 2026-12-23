@@ -25,6 +25,44 @@ export function corsHeaders(origin: string | null, allowedOrigins: string): Reco
   return headers
 }
 
+/** A request body read text with its bytes counted as they arrive; reading stops once the limit is passed. */
+export type LimitedText = { ok: true; text: string } | { ok: false; tooLarge: boolean }
+
+export async function readTextLimited(req: Request, maxBytes: number): Promise<LimitedText> {
+  const body = req.body
+  if (body === null) return { ok: true, text: '' }
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value !== undefined) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          try {
+            await reader.cancel()
+          } catch {
+            // The refusal goes out either way.
+          }
+          return { ok: false, tooLarge: true }
+        }
+        chunks.push(value)
+      }
+    }
+  } catch {
+    return { ok: false, tooLarge: false }
+  }
+  const all = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    all.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { ok: true, text: new TextDecoder().decode(all) }
+}
+
 /** An error the site can read: the code from the contract, a fixed message, and the usual headers. */
 export function errorResponse(code: ErrorCode, message: string, cors: Record<string, string> = {}): Response {
   const body: ErrorBody = { error: { code, message } }

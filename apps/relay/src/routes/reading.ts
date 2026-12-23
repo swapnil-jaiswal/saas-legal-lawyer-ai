@@ -43,6 +43,7 @@ import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
 import type { ModelsConfig, ProviderId, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
+import { readTextLimited } from '../http'
 
 /** The tool schema of every reading task is this piece's own, in upstream/readingSchema.ts (readingTool).
  *  Like ModelRouteDeps, with the document ledger beside the usage ledger (deps.ledger is used for getUsage only). */
@@ -310,16 +311,13 @@ type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; s
 export const handleReading: HandleReading = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const read = await readTextLimited(req, MAX_MODEL_BODY_BYTES)
+  if (!read.ok) {
+    return read.tooLarge
+      ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+      : fail(deps, 'bad_request', MESSAGES.badRequest)
   }
-  // Bytes, not characters: page text of a Devanagari judgment is three times its character count.
-  if (utf8Bytes(text) > MAX_MODEL_BODY_BYTES) {
-    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
-  }
+  const text = read.text
 
   let raw: unknown
   try {

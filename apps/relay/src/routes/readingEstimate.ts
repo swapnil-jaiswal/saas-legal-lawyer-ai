@@ -24,6 +24,7 @@ import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
 import type { ModelsConfig, ProviderRouteDeps } from '../signaturesProvider'
 import { createReadingEstimateLedger } from '../ledgerReadingEstimate'
+import { readTextLimited } from '../http'
 
 export interface ReadingEstimateRouteDeps extends RouteDepsBase, ProviderRouteDeps {
   prompts: PromptStore; prices: Prices | null; config: ModelConfig | null
@@ -113,15 +114,13 @@ function partsOf(pages: number, planned: PlannedParts | null): ReadingPart[] {
 export const handleReadingEstimate: HandleReadingEstimate = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const read = await readTextLimited(req, MAX_MODEL_BODY_BYTES)
+  if (!read.ok) {
+    return read.tooLarge
+      ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+      : fail(deps, 'bad_request', MESSAGES.badRequest)
   }
-  if (utf8Bytes(text) > MAX_MODEL_BODY_BYTES) {
-    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
-  }
+  const text = read.text
   let raw: unknown
   try {
     raw = JSON.parse(text) as unknown
