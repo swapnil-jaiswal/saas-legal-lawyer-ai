@@ -271,10 +271,12 @@ const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRe
 
 interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
 
+const ROLE_MATCHER = new RegExp(ROLE_SOURCE, 'giu')
+
 const roleMentionsIn = (text: string): RoleMention[] => {
-  const matcher = new RegExp(ROLE_SOURCE, 'giu')
   const mentions: RoleMention[] = []
-  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
+  ROLE_MATCHER.lastIndex = 0
+  for (let match = ROLE_MATCHER.exec(text); match !== null; match = ROLE_MATCHER.exec(text)) {
     const written = collapse(match[0]).toLowerCase()
     const found = ROLE_WORDS.find(([phrase]) => written.startsWith(phrase))
     if (!found) continue
@@ -291,12 +293,18 @@ const roleMentionsIn = (text: string): RoleMention[] => {
 
 interface Occluder { start: number; end: number }
 
-const occurrencesOf = (text: string, needle: string): Occluder[] => {
+// The matcher of one name or alias, made once for the whole check rather than once for every paragraph.
+const occurrenceMatcher = (needle: string): RegExp | null => {
   const trimmed = needle.trim()
-  if (trimmed === '') return []
+  if (trimmed === '') return null
   // A mark is part of the word it sits on: "राम कुमार" is not found inside "राम कुमारी".
-  const matcher = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{M}\\p{N}])`, 'giu')
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{M}\\p{N}])`, 'giu')
+}
+
+const occurrencesWith = (text: string, matcher: RegExp | null): Occluder[] => {
+  if (matcher === null) return []
   const hits: Occluder[] = []
+  matcher.lastIndex = 0
   for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
     hits.push({ start: match.index, end: match.index + match[0].length })
   }
@@ -306,10 +314,10 @@ const occurrencesOf = (text: string, needle: string): Occluder[] => {
 // The mask map numbers parties in register order, so [[PARTY_<n>]] is the n-th party. Reading it here means a masked
 // paragraph is checked like a plain one instead of being passed over.
 const occurrencesOfToken = (text: string, place: number): Occluder[] => {
-  const matcher = new RegExp(`\\[\\[PARTY_${String(place)}\\]\\]`, 'g')
+  const needle = `[[PARTY_${String(place)}]]`
   const hits: Occluder[] = []
-  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
-    hits.push({ start: match.index, end: match.index + match[0].length })
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
+    hits.push({ start: at, end: at + needle.length })
   }
   return hits
 }
@@ -331,30 +339,26 @@ const placeWithinRole = (parties: readonly Party[], party: Party): number => {
 
 type RoleClaim = { claimed: PartyRole; registered: PartyRole } | null
 
-const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyMap<string, number>): RoleClaim => {
+interface ActiveParty { party: Party; matchers: readonly RegExp[]; tokenPlace: number }
+
+const roleConflict = (text: string, active: readonly ActiveParty[],
+  placesOfRole: ReadonlyMap<string, number>): RoleClaim => {
   const mentions = roleMentionsIn(text)
   if (mentions.length === 0) return null
-  // A party whose role is not chosen yet holds only a placeholder role and is no party of it.
-  const active = parties.filter((party) => party.roleChosen !== false)
-  const hitsOf = new Map<string, Occluder[]>()
-  const hitsOfParty = (party: Party): Occluder[] => {
-    const kept = hitsOf.get(party.id)
-    if (kept !== undefined) return kept
-    const hits = [
-      ...occurrencesOf(text, party.name),
-      ...party.aliases.flatMap((alias) => occurrencesOf(text, alias)),
-      ...occurrencesOfToken(text, places.get(party.id) ?? 0),
-    ]
-    hitsOf.set(party.id, hits)
-    return hits
-  }
+  // The matcher of each party is made once for the whole check; only this paragraph's own hits are read here.
+  const hitsOfParty = (entry: ActiveParty): Occluder[] => [
+    ...entry.matchers.flatMap((matcher) => occurrencesWith(text, matcher)),
+    ...occurrencesOfToken(text, entry.tokenPlace),
+  ]
+  const activeHits = active.map((entry) => ({ party: entry.party, hits: hitsOfParty(entry) }))
+  const withHits = activeHits.filter((one) => one.hits.length > 0)
   // The parties that own an occurrence: a name standing inside a longer party's name belongs to the longer name, and
   // two parties with one name share it.
   const ownersOf = (hit: Occluder): Party[] => {
     let longest = 0
     let owners: Party[] = []
-    for (const other of active) {
-      for (const span of hitsOfParty(other)) {
+    for (const { party: other, hits } of withHits) {
+      for (const span of hits) {
         if (span.start > hit.start || span.end < hit.end) continue
         const length = span.end - span.start
         if (length > longest) { longest = length; owners = [] }
@@ -363,8 +367,8 @@ const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyM
     }
     return longest > hit.end - hit.start ? [] : owners
   }
-  for (const party of active) {
-    for (const hit of hitsOfParty(party)) {
+  for (const { party, hits } of withHits) {
+    for (const hit of hits) {
       const owners = ownersOf(hit)
       if (owners.length === 0) continue
       let nearest: { mention: RoleMention; distance: number } | null = null
@@ -381,7 +385,8 @@ const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyM
       const mention = nearest?.mention
       if (mention === undefined) continue
       if (mention.number !== null) {
-        const named = active.find((other) => other.role === mention.role && placeWithinRole(active, other) === mention.number)
+        const named = active.find((other) => other.party.role === mention.role
+          && placesOfRole.get(other.party.id) === mention.number)?.party
         // A numbered mention that no party holds says nothing about this party.
         if (named !== undefined && !owners.some((one) => one.id === named.id)) {
           return { claimed: mention.role, registered: party.role }
@@ -429,6 +434,17 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   // the numbers the mask map writes, because that map numbers the real parties first too (masking.ts).
   const parties = realParties(m.parties)
   const places = partyPlaces(parties)
+  // A party whose role is not chosen yet holds only a placeholder role and is no party of it. Its name matcher and its
+  // place within its role are read once for the whole check, not once for every paragraph.
+  const activeParties = parties.filter((party) => party.roleChosen !== false)
+  const active: ActiveParty[] = activeParties.map((party) => ({
+    party,
+    matchers: [party.name, ...party.aliases].map(occurrenceMatcher)
+      .filter((matcher): matcher is RegExp => matcher !== null),
+    tokenPlace: places.get(party.id) ?? 0,
+  }))
+  const placesOfRole = new Map<string, number>()
+  for (const party of activeParties) placesOfRole.set(party.id, placeWithinRole(activeParties, party))
 
   const contradictions: Contradiction[] = []
   for (const { sectionId, paragraphs } of drafted) {
@@ -444,7 +460,7 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
         add('date_not_in_chronology', `This paragraph uses the date ${unsupported.text}, which the chronology does not list.`)
       }
 
-      const claim = roleConflict(paragraph.text, parties, places)
+      const claim = roleConflict(paragraph.text, active, placesOfRole)
       if (claim !== null) {
         add('party_role_mismatch',
           `This paragraph describes a party as the ${ROLE_WORD_OF[claim.claimed]} but the register lists that party as the ${ROLE_WORD_OF[claim.registered]}.`)

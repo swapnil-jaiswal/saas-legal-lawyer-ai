@@ -636,8 +636,11 @@ export const stripUnlisted = (text: string, list: Authority[], allow: string[]):
   text: string; removed: CitationMatch[]; unmarked: CitationMatch[]; blocking: number
 } => {
   const source = typeof text === 'string' ? text : ''
+  const found = findCitations(source)
+  // No citation stands in the text: nothing can be removed, unmarked or exempted, and the authority list is not read.
+  if (found.length === 0) return { text: source, removed: [], unmarked: [], blocking: 0 }
   const exempt = new Set((Array.isArray(allow) ? allow : []).map((entry) => citationKey(entry)))
-  const resolved = resolveAuthorities(findCitations(source), list)
+  const resolved = resolveAuthorities(found, list)
   const spans: RawSpan[] = []
   const unmarked: CitationMatch[] = []
   for (const entry of resolved) {
