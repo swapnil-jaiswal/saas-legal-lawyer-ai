@@ -127,6 +127,22 @@ describe('useReferencePapers', () => {
     expect(result.current.loaded).toEqual(new Set([a.id]))
   })
 
+  it('of two replacements the one chosen last wins, though the earlier file is read after it', async () => {
+    const { reader, ready, send } = held()
+    const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
+    const { result } = setUp([entry(a)], reader)
+    let first: Promise<void> = Promise.resolve()
+    act(() => { first = result.current.replace(a.id, file('c.pdf')) })
+    await ready('c.pdf')
+    let second: Promise<void> = Promise.resolve()
+    act(() => { second = result.current.replace(a.id, file('b.pdf')) })
+    await ready('b.pdf')
+    await act(async () => { send('b.pdf'); await second })
+    await act(async () => { send('c.pdf'); await first })
+    expect(names(result.current.entries)).toEqual(['b.pdf'])
+    expect(result.current.reading).toEqual([])
+  })
+
   it('a waiting new reading is dropped when its paper was replaced, even if the old file comes back', async () => {
     const { reader, ready, send } = held()
     const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
