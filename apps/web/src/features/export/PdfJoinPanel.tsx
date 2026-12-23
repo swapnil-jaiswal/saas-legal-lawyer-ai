@@ -187,7 +187,9 @@ const NumberBox = ({ id, words, value, limits, emptyMeans, disabled, onValue }: 
           const written = numberIn(typed);
           // A box with no number in it changes nothing: what is in force stays in force.
           if (written === null) return;
-          const kept = inside(written, limits);
+          // Every number this panel holds is a whole one (a page number, or a limit in whole MB): a fraction is cut
+          // to its whole part, so the box never shows a number the filing cannot keep.
+          const kept = inside(Math.trunc(written), limits);
           if (kept !== written) setText(String(kept));
           onValue(kept);
         }}
@@ -465,8 +467,10 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     && plan.missing.length === 0
     && plan.unmatched.length === 0;
   // Over a limit of this version the join refuses, so the button is off and the reason is on the screen beside it:
-  // a press that could only end in the generic error is never offered.
-  const overParts = annexures.length + 1 > FILING_LIMITS.parts.max;
+  // a press that could only end in the generic error is never offered. The paper, every annexure and every
+  // application's principal-paper slot each count as a part.
+  const partCount = annexures.length + 1 + paperApplications.length;
+  const overParts = partCount > FILING_LIMITS.parts.max;
   const overPages = plan.totalPages > FILING_LIMITS.pages.max;
   // An appeal cannot be made without the impugned order or decree ticked, the same rule the Word index follows.
   const impugnedNeeded = askImpugned && !impugnedTicked;
@@ -1313,7 +1317,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
               <p style={lineStyle}>{t('pdf_join.device', { mb: safeTotalMb(deviceInUse) })}</p>
               {overParts ? (
                 <p style={lineStyle}>
-                  {t('pdf_join.limits_parts', { count: annexures.length + 1, most: FILING_LIMITS.parts.max })}
+                  {t('pdf_join.limits_parts', { count: partCount, most: FILING_LIMITS.parts.max })}
                 </p>
               ) : null}
               {overPages ? (

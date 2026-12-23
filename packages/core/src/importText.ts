@@ -13,7 +13,8 @@ const DOCX_DOCUMENT_PART = 'word/document.xml';
 const notRead: E.ImportResult['messageKey'] = 'pdf_attached_not_read';
 
 // Signature bytes. The bytes decide before the extension does: a .txt holding a ZIP header is a .docx.
-const ZIP_MAGIC: readonly number[] = [0x50, 0x4b];
+// The ZIP header is the four-byte local file header signature, never the first two letters "PK" of a text file.
+const ZIP_MAGIC: readonly number[] = [0x50, 0x4b, 0x03, 0x04];
 const PDF_MAGIC: readonly number[] = [0x25, 0x50, 0x44, 0x46];
 const OLE_MAGIC: readonly number[] = [0xd0, 0xcf, 0x11, 0xe0];   // Word 97-2003 and other compound files
 const IMAGE_MAGICS: readonly (readonly number[])[] = [

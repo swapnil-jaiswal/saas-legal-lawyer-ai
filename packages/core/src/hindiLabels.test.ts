@@ -135,10 +135,14 @@ describe('Hindi print words', () => {
     expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
     expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
     // Words with no exact catalogue key stay English.
-    for (const word of ['Plaintiff', 'Defendant', 'Applicant', 'Opposite party', 'Sender',
-      'Addressee', 'Witness']) {
+    for (const word of ['Plaintiff', 'Defendant', 'Sender', 'Addressee', 'Witness']) {
       expect(hindiPartyLabel(word), word).toBeNull()
     }
+    // The bail side words come from the existing vakalatnama pair.
+    expect(hindiPartyLabel('Applicant')).toBe('आवेदक')
+    expect(hindiPartyLabel('Opposite party')).toBe('प्रत्यर्थी')
+    expect(hindiPartyLabel('…Applicant(s)')).toBe('…आवेदक(गण)')
+    expect(hindiPartyLabel('…Opposite party')).toBe('…प्रत्यर्थी')
     expect(hindiPartyLabel('Appellant')).toBe(translate('hi', 'parties.side.appellant'))
     expect(hindiPartyLabel('…Appellant(s)')).toBe(`…${translate('hi', 'parties.side.appellant')}(गण)`)
     expect(sameEnglishLabel('Petitioner', '…Petitioner(s)')).toBe(true)
@@ -198,15 +202,15 @@ describe('Hindi parts', () => {
     const t = tpl()
     t.causeTitle.partyLayout = {
       ...(t.causeTitle.partyLayout as NonNullable<CourtTemplateV1['causeTitle']['partyLayout']>),
-      respondentSide: '…Applicant(s)',
+      respondentSide: '…Defendant(s)',
     }
     const m = matter({ draftLanguage: 'hi' })
     let n = 0
     const ctx: PartContext = { matter: m, template: t, labels: new Map(), values: VALUES }
     const cause = texts(buildPart('cause_title', ctx, () => `id-${++n}`).blocks)
     expect(cause).toContain('…Petitioner(s)')
-    expect(cause).toContain('…Applicant(s)')
-    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी/)
+    expect(cause).toContain('…Defendant(s)')
+    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी/)
   })
 
   it('keeps the English draft exactly as before', () => {
@@ -300,7 +304,7 @@ describe('Hindi buildDocument', () => {
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-  criminal_application: ['…Applicant(s)', '…Opposite party'],
+    criminal_application: ['…आवेदक(गण)', '…प्रत्यर्थी'],
     injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
@@ -347,7 +351,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -392,7 +396,8 @@ describe('Hindi buildDocument', () => {
       fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
       special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
       counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
-      writ_rejoinder_affidavit: 'a7ccf37101b47a8ea1e75a93cb716c20a04f642beef6e8daf174c6aa0417932e',
+      // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
+      writ_rejoinder_affidavit: '4605e80ff8f65df31c1ce3ac23d3e14f2d9986a7b0e80b347583db560ffb5286',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

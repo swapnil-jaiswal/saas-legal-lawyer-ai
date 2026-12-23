@@ -122,17 +122,20 @@ export const DamagedDrafts = ({ damaged, onKeep, t, accountKey: boundAccount }: 
         {damaged.map((draft, at) => {
           const day = draft.updatedAt === null ? null : indiaDayOf(Date.parse(draft.updatedAt))
           const date = day === null ? null : dateInWordsBy(day, (key) => t(key))
+          const nameId = `${introId}-${at}`
           return (
             <li key={draft.key} style={rowStyle}>
-              <span style={nameStyle}>
+              <span id={nameId} style={nameStyle}>
                 {draft.title ?? t('draft_search.damaged_untitled')}
                 {date === null ? null : <span className="muted" style={{ display: 'block' }}>{date}</span>}
               </span>
-              <button type="button" style={buttonStyle} onClick={() => press(draft, at + 1)}>
+              <button type="button" style={buttonStyle} aria-describedby={nameId}
+                onClick={() => press(draft, at + 1)}>
                 {t('draft_search.damaged_save')}
               </button>
               {saved.has(markOf(draft)) && onKeep !== undefined ? (
-                <button type="button" style={buttonStyle} onClick={() => void keep(draft)}>
+                <button type="button" style={buttonStyle} aria-describedby={nameId}
+                  onClick={() => void keep(draft)}>
                   {t('draft_search.damaged_kept')}
                 </button>
               ) : null}

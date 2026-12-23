@@ -77,6 +77,9 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   const [nextText, setNextText] = useState(values.nextDate ?? '');
   const [dueError, setDueError] = useState(false);
   const [nextError, setNextError] = useState(false);
+  const [statusValue, setStatusValue] = useState(values.status);
+  const [urgentValue, setUrgentValue] = useState(values.urgent);
+  const [noteValue, setNoteValue] = useState(values.orderNote);
 
   // The latest stored values, for a save that settles after a re-render.
   const valuesRef = useRef(values);
@@ -105,6 +108,57 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
   const nextBadInput = useRef(false);
   const nextSeq = useRef(0);
   const nextPending = useRef(0);
+
+  // The status, Urgent and note are held on screen at once too, and a change waits for the one before it (one
+  // change a field at a time, each carrying the latest words typed): a slow save never empties the note box or flips
+  // Urgent back while the write is on its way.
+  type PlainField = 'status' | 'urgent' | 'orderNote';
+  const plainQueues = useRef<Record<PlainField, {
+    busy: boolean;
+    pending: { patch: DraftDatesPatch; onFail: () => void; send: typeof onChange } | null;
+  }>>({
+    status: { busy: false, pending: null },
+    urgent: { busy: false, pending: null },
+    orderNote: { busy: false, pending: null },
+  });
+  const sendPlain = (field: PlainField, patch: DraftDatesPatch, onFail: () => void): void => {
+    const queue = plainQueues.current[field];
+    if (queue.busy) {
+      queue.pending = { patch, onFail, send: onChange };
+      return;
+    }
+    queue.busy = true;
+    const go = (nextPatch: DraftDatesPatch, nextFail: () => void, send: typeof onChange): void => {
+      const settle = (ok: boolean | void): void => {
+        if (ok === false && mountedRef.current) nextFail();
+        // Words still waiting are sent also when the form was closed in between.
+        const waiting = queue.pending;
+        queue.pending = null;
+        if (waiting !== null) {
+          go(waiting.patch, waiting.onFail, waiting.send);
+          return;
+        }
+        queue.busy = false;
+      };
+      const result = send(nextPatch);
+      if (result !== null && typeof result === 'object'
+        && typeof (result as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(result as PromiseLike<unknown>).then(
+          (ok) => settle(ok as boolean | void),
+          () => settle(false),
+        );
+      } else {
+        settle(result as boolean | void);
+      }
+    };
+    go(patch, onFail, onChange);
+  };
+
+  // Values changed from outside the form (a stored write settling, another tab, Discard) show in the boxes, but
+  // never while a change of that field is on its way: the stored value of an earlier save must not replace newer words.
+  useEffect(() => { if (!plainQueues.current.status.busy) setStatusValue(values.status); }, [values.status]);
+  useEffect(() => { if (!plainQueues.current.urgent.busy) setUrgentValue(values.urgent); }, [values.urgent]);
+  useEffect(() => { if (!plainQueues.current.orderNote.busy) setNoteValue(values.orderNote); }, [values.orderNote]);
 
   // A saved date that changes from outside the box (another draft, a discard, a settled save) shows in the box.
   // While the box holds text of its own, only the echo of the exact value it sent is adopted, and only when the
@@ -255,8 +309,14 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
         <select
           id={`${fieldId}-status`}
           style={controlStyle}
-          value={values.status}
-          onChange={(event) => onChange({ status: event.target.value as DraftStatus })}
+          value={statusValue}
+          onChange={(event) => {
+            const next = event.target.value as DraftStatus;
+            setStatusValue(next);
+            sendPlain('status', { status: next }, () => {
+              if (plainQueues.current.status.pending === null) setStatusValue(valuesRef.current.status);
+            });
+          }}
         >
           {statuses.map((status) => (
             <option key={status} value={status}>
@@ -362,8 +422,14 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           id={`${fieldId}-urgent`}
           type="checkbox"
           style={checkBoxStyle}
-          checked={values.urgent}
-          onChange={(event) => onChange({ urgent: event.target.checked })}
+          checked={urgentValue}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setUrgentValue(next);
+            sendPlain('urgent', { urgent: next }, () => {
+              if (plainQueues.current.urgent.pending === null) setUrgentValue(valuesRef.current.urgent);
+            });
+          }}
         />
         <label style={checkLabelStyle} htmlFor={`${fieldId}-urgent`}>
           {t('drafts.field.urgent')}
@@ -470,8 +536,14 @@ export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {
           style={controlStyle}
           type="text"
           maxLength={NOTE_MAX}
-          value={values.orderNote}
-          onChange={(event) => onChange({ orderNote: event.target.value })}
+          value={noteValue}
+          onChange={(event) => {
+            const next = event.target.value;
+            setNoteValue(next);
+            sendPlain('orderNote', { orderNote: next }, () => {
+              if (plainQueues.current.orderNote.pending === null) setNoteValue(valuesRef.current.orderNote);
+            });
+          }}
         />
       </div>
     </div>

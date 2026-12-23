@@ -124,7 +124,10 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  * therefore marks the answer stale, where before the section read as current and could be approved over a date it was
  * never judged against.
  */
-const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: ModelSectionId): string => {
+type PassageText = (authorityId: string, passageId: string) => string | null;
+
+const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: ModelSectionId,
+  passageText?: PassageText): string => {
   const spec = SECTION_CATALOGUE.find((row) => row.id === sectionId);
   const context = (spec?.contextFrom ?? []).flatMap((id) => {
     const rev = revisionInForce(m.sections[id]);
@@ -132,10 +135,15 @@ const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: 
     return [{ sectionId: id, paragraphs: rev.paragraphs.map((p) => ({
       id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })) }];
   });
-  const authorities = m.authorities.filter((entry) => entry.passages.length > 0).map((entry) => ({
-    id: entry.authority.id, title: entry.authority.title, citation: entry.authority.citation,
-    passages: entry.passages.map((p) => ({ id: p.id, sha256: p.sha256 })),
-  }));
+  // Only the passages the request builder would carry: one whose text is not verified is left out, and an
+  // authority left with no passage never reaches the request, so its changes never mark an answer out of date.
+  const authorities = m.authorities.flatMap((entry) => {
+    const passages = entry.passages
+      .filter((p) => passageText === undefined || passageText(entry.authority.id, p.id) !== null)
+      .map((p) => ({ id: p.id, sha256: p.sha256 }));
+    return passages.length === 0 ? []
+      : [{ id: entry.authority.id, title: entry.authority.title, citation: entry.authority.citation, passages }];
+  });
   return JSON.stringify({
     matter: toPromptMatter(withDateFacts(m, definitionFor(docType ?? m.docTypeId ?? ''))),
     language: m.draftLanguage === 'hi' ? 'hi' : null,
@@ -145,7 +153,8 @@ const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: 
 };
 
 const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocTypeId | undefined,
-  sectionId: ModelSectionId): boolean => promptView(sent, docType, sectionId) !== promptView(current, docType, sectionId);
+  sectionId: ModelSectionId, passageText?: PassageText): boolean =>
+  promptView(sent, docType, sectionId, passageText) !== promptView(current, docType, sectionId, passageText);
 
 /**
  * The newest section draft with the answer's new revision added.
@@ -158,7 +167,7 @@ const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocType
  * same dates weighed here. Left out, the matter's own type is used, as before.
  */
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
-  sectionId: ModelSectionId, reason: string, docType?: DocTypeId): MatterBodyV1 | null => {
+  sectionId: ModelSectionId, reason: string, docType?: DocTypeId, passageText?: PassageText): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
   const incoming = adding !== null && adding.kind === 'section'
     ? adding.draft.revisions[adding.draft.revisions.length - 1]
@@ -182,7 +191,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
 
   const rev = highestRev(existing) + 1;
   const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
-    || inputsMoved(sent, current, docType, sectionId);
+    || inputsMoved(sent, current, docType, sectionId, passageText);
   const draft: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',

@@ -1201,7 +1201,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
     setBusy(true)
-    askFlow.asking({ recordId: record.id, question: asked })
+    const asking = { recordId: record.id, question: asked }
+    askFlow.asking(asking)
     showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
@@ -1268,7 +1269,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       }
     }).finally(() => {
       busyRef.current = false
-      askFlow.asking(null)
+      // Only this call's own mark: a call of a draft closed meanwhile never clears the one on its way now.
+      if (askFlow.get().asking === asking) askFlow.asking(null)
       setBusy(false)
       loadLimits()
     })

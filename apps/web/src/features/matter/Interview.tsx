@@ -242,7 +242,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
         onLater={() => goTo(index + 1)}
         last={index === TOPICS.length - 1}
-        onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: !(stored?.notApplicable ?? false) })}
+        onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: stored?.notApplicable !== true })}
       />
     );
   };
