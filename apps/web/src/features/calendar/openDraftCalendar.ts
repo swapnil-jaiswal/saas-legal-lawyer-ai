@@ -4,6 +4,7 @@ import type { DiaryEntry } from '@arzi/core/caseDiary';
 import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { MatterBodyV1 } from '@arzi/core/matter';
+import { isIsoDate } from '@arzi/core/drafts';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
 import { safeCourtName } from './caseReference';
@@ -129,7 +130,7 @@ export const calendarItemsOfOpenDraft = (
   const seen = new Set<string>();
   const out: CalendarDateItem[] = [];
   const add = (date: string | null, kind: CalendarDateItem['kind']): void => {
-    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || seen.has(date)) return;
+    if (typeof date !== 'string' || !isIsoDate(date) || seen.has(date)) return;
     seen.add(date);
     out.push({ caseId: meta.id, date, kind });
   };

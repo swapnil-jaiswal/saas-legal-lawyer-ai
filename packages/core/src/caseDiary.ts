@@ -88,7 +88,7 @@ export interface DiaryRow {
   legacy: boolean
 }
 
-/** The id of the legacy row. It is never a stored id, so no entry can take its place. */
+/** The id of the legacy row. A stored entry carrying it is kept under a distinct id when read (readDiary). */
 export const LEGACY_ROW_ID = 'legacy'
 
 /** A stamp as an instant, because two stamps of one instant may be written differently. An odd stamp reads as 0. */
@@ -200,13 +200,16 @@ export const readDiary: ReadDiaryFn = (value) => {
   if (!Array.isArray(value)) return []
   const list: unknown[] = value
   const entries: DiaryEntry[] = []
+  const seen = new Set<string>()
   for (const item of list) {
     if (entries.length >= MAX_DIARY_ENTRIES) break
     const entry = readEntrySafely(item)
     // The first of two entries with one id is kept, so one id never names two rows.
-    if (entry === null || entries.some((held) => held.id === entry.id)) continue
+    if (entry === null || seen.has(entry.id)) continue
+    seen.add(entry.id)
     entries.push(entry)
   }
+  // A stored entry keeps its own id on read: the synthetic legacy row gets a non-colliding id in diaryRows.
   return entries
 }
 
@@ -337,8 +340,15 @@ export const diaryRows: DiaryRowsFn = (entries, legacy) => {
   const note = readText(legacy.orderNote)
   const nextDate = dateOrNull(legacy.nextDate)
   if (note.trim() !== '' || nextDate !== null) {
+    const taken = new Set(entries.map((entry) => entry.id))
+    let legacyId = LEGACY_ROW_ID
+    let suffix = 2
+    while (taken.has(legacyId)) {
+      legacyId = `${LEGACY_ROW_ID}-${suffix}`
+      suffix += 1
+    }
     rows.push({
-      id: LEGACY_ROW_ID, hearingDate: null, orderNote: note, nextDate, courtOrJudge: '', toDo: '', legacy: true,
+      id: legacyId, hearingDate: null, orderNote: note, nextDate, courtOrJudge: '', toDo: '', legacy: true,
     })
   }
   const live = entries.filter((entry) => entry.removedAt === null).sort(byRow)

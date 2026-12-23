@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DiaryEntry } from '@arzi/core/caseDiary'
 import type { DraftMeta } from '@arzi/core/types'
-import { mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
+import { calendarItemsOfOpenDraft, mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
 
 const T1 = '2026-12-01T10:00:00.000Z'
 const T2 = '2026-12-02T10:00:00.000Z'
@@ -96,5 +96,34 @@ describe('mergeCalendarMeta', () => {
     const base = meta()
     const merged = mergeCalendarMeta(base, meta({ nextDate: '2027-02-01' }), meta({ nextDate: '2027-01-05' }))
     expect(merged.nextDate).toBe('2027-02-01')
+  })
+})
+
+describe('calendarItemsOfOpenDraft', () => {
+  it('leaves an impossible diary date out of calendar items', () => {
+    const items = calendarItemsOfOpenDraft(
+      meta({ dueDate: null, nextDate: null, nextDateFrom: undefined }),
+      [entry({ hearingDate: '2026-02-30', nextDate: null })],
+    )
+    expect(items).toEqual([])
+  })
+
+  it('leaves an impossible meta date out of calendar items', () => {
+    const items = calendarItemsOfOpenDraft(
+      meta({ dueDate: '2026-02-30', nextDate: '2026-02-29', nextDateFrom: 'advocate' }),
+      [],
+    )
+    expect(items).toEqual([])
+  })
+
+  it('keeps a real date from the diary and the meta', () => {
+    const items = calendarItemsOfOpenDraft(
+      meta({ dueDate: '2026-03-02', nextDate: null, nextDateFrom: undefined }),
+      [entry({ hearingDate: '2026-03-01', nextDate: null })],
+    )
+    expect(items).toEqual([
+      { caseId: 'd1', date: '2026-03-01', kind: 'hearing' },
+      { caseId: 'd1', date: '2026-03-02', kind: 'due_date' },
+    ])
   })
 })
