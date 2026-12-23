@@ -79,7 +79,8 @@ const detailLine = (lang: 'en' | 'hi', detail: DifferingDetail): string => {
 const detailNames = (lang: 'en' | 'hi', fields: readonly DifferingDetail['field'][]): string => {
   const labels = fields.map((field) => DETAIL_FIELD[lang][field]);
   if (labels.length <= 1) return labels.join('');
-  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1] ?? ''}`;
+  const conjunction = lang === 'hi' ? ' और ' : ' and ';
+  return `${labels.slice(0, -1).join(', ')}${conjunction}${labels[labels.length - 1] ?? ''}`;
 };
 
 const itemStyle: CSSProperties = {
