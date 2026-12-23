@@ -239,12 +239,6 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   const usage = readUsage(values, account, month)
   const spend = readSpend(values, month)
   const before = readDoc(values, account, month, docId)
-  // Admin page v1 (P1): the month's bonus and the owner's pause, read with the other stored values.
-  // Admin page LATER (AL-1): a stored override replaces the per-account base limits, the bonus is added on top.
-  const bonus = readMonthBonus(values, account, month)
-  // With the admin off a stored override is never read, so a damaged one cannot refuse a document (AG M1).
-  const override = overridesIgnored(limits) ? {} : readOverride(values, account)
-  const paused = pausedFor(values, 'drafting')
   const counted = before !== null && before.counted
   const followUps = before?.followUps ?? 0
   const reads = before?.reads ?? 0
@@ -268,8 +262,14 @@ function claimDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp,
   })
 
   // The pause is decided before every other refusal and writes nothing. It also comes before the stored limits
-  // are read, so a damaged value cannot refuse a paused service with anything but service_paused.
-  if (paused) return refuse('service_paused')
+  // (the month's bonus and the account's override) are read, so a damaged value cannot refuse a paused service
+  // with anything but service_paused.
+  if (pausedFor(values, 'drafting')) return refuse('service_paused')
+  // Admin page v1 (P1): the month's bonus, read with the other stored values.
+  // Admin page LATER (AL-1): a stored override replaces the per-account base limits, the bonus is added on top.
+  const bonus = readMonthBonus(values, account, month)
+  // With the admin off a stored override is never read, so a damaged one cannot refuse a document (AG M1).
+  const override = overridesIgnored(limits) ? {} : readOverride(values, account)
   // The bonus raises the account's summaryReview allowance only; pages, follow-ups and the ceiling never change.
   // Admin page shared limits (S2): the admin page's ceiling applies BEFORE applyOverride, which drops the flag
   // that says the admin is off.
