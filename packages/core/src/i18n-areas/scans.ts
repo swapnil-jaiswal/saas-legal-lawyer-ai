@@ -88,7 +88,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.paper_legal': { en: 'Legal', hi: 'लीगल' },
   // translator: check
-  'scans.paper_a4': { en: 'A4', hi: 'A4' },
+  'scans.paper_a4': { en: 'A4 paper', hi: 'A4 काग़ज़' },
   // translator: check
   'scans.limit': { en: 'Size limit in MB (optional)', hi: 'आकार की सीमा, एमबी में (वैकल्पिक)' },
   // translator: check
