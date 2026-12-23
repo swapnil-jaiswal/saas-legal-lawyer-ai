@@ -736,6 +736,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (startedEpoch !== epoch) return;
     if (!result.ok) {
       if (result.reason === 'unavailable' || result.reason === 'changed') exchangeFailed = true;
+      if (result.reason === 'changed') relayChanged = true;
       if (result.reason === 'not_allowed') removeRemembered();
       updateNotice(
         result.reason === 'refused' ? 'refused' : result.reason === 'not_allowed' ? 'not_allowed' : 'unavailable',

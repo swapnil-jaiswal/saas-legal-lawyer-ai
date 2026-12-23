@@ -1574,6 +1574,15 @@ describe('oneSignIn: disconnectDrive', () => {
     expect(h.one.mode()).toBe('redirect');
   });
 
+  it('after a code return answered changed, begin reloads instead of going to Google again', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    h.one.begin({ drive: true });
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start).not.toHaveBeenCalled();
+  });
+
   it('a confirmed Disconnect ends Drive whatever a renewal answers afterwards', async () => {
     const h = makeHarness({ finish: codeReturn() });
     h.client.code.mockResolvedValue(
