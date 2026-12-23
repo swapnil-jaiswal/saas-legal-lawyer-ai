@@ -35,10 +35,10 @@ A margin you change is kept with the draft. To go back to the court format, pres
 
 ## "Download"
 
-The stage opens with a verdict line, then the list of checks under "Before the file is written" and a receipt after the file is written. The "Download" panel carries two buttons and one line.
+The stage opens with a verdict line, then the list of checks under "Before the file is written" and a receipt after the file is written. For a petition or a stay application, "Download Word file" has the file name under it, then a line about where the draft is saved with a "Back up" button. For the other document types the line "File name:" stands above two buttons, "Back up first" and "Download Word file".
 
-- "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
-- "Download Word file" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
+- "Back up" or "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
+- "Download Word file" writes the file. While it is off, the line under it says why.
 
 The name is your title with dashes, then the date, then .docx. Refused characters become dashes and a long title is cut short, so the name is safe on any computer.
 

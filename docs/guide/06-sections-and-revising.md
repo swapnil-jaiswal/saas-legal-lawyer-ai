@@ -29,7 +29,7 @@ Under a drafted section there are two controls and two buttons.
 1. "Revision" chooses which version you are reading. Revision 1 is the first.
 2. "Revision instruction" is the box for what you want changed: shorter, add the date, drop the third ground.
 
-Press "Revise" and a new revision is made. The earlier revisions stay in the list, so nothing you had is lost. Choose an older one in "Revision" to go back to it.
+Press "Revise" and a new revision is made. The earlier revisions stay in the list. The last 20 are kept; after that the oldest one drops off. Choose an older one in "Revision" to go back to it.
 
 "Revise" is held back while the instruction box is empty.
 

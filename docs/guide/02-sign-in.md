@@ -45,6 +45,8 @@ Once you are in, the header shows three things.
 - The address of the signed-in account, so you can see at a glance which account is open.
 - "Sign out".
 
+On a phone the header leaves the address out, and inside an open draft the header is not shown. The address and "Sign out" are then under "Settings".
+
 The views are "Due", "Drafts", "Backup" and "Settings". They stand in a column on the left of a laptop and in a bar at the foot of a phone. The one you are on is marked for a screen reader as the current page.
 
 ## Which account to use

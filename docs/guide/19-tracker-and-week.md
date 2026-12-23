@@ -12,7 +12,7 @@ The filters above the table are: "Document type", "Court", "Status", "Due from",
 
 The list is sorted for you. A draft marked urgent comes first. Then the nearer due date, with a draft that has no date last. Then the title.
 
-The due date is the nearer of the two dates the draft carries, "Due date" and "Next date". A draft with neither has no due date and no "Overdue" badge.
+The "Due" column shows the "Due date". The order, the two date filters and the "Overdue" badge use the nearer of "Due date" and "Next date". A draft with neither has no "Overdue" badge.
 
 A due date already gone shows "Overdue" beside it, in the alert colour. A date that is today is picked out in bold.
 
@@ -24,7 +24,7 @@ An empty table says "No drafts yet.".
 
 Each day is its own block with its own heading, such as a day name and the date. A day with nothing due says "Nothing is due on this day.".
 
-Drafts whose due date fell before Monday are listed ahead of the week, under "Overdue drafts". A day that has passed inside this week is not moved up there.
+Drafts whose nearer date, of the two, fell before Monday are listed ahead of the week, under "Overdue drafts". A day that has passed inside this week is not moved up there.
 
 ## What the views leave out
 
