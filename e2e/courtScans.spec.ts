@@ -167,10 +167,14 @@ const auditScript = `(() => {
 
 const panelOf = (page: Page) => page.getByTestId('draft-tool');
 const check = async (page: Page, width: number, view: string, shot: string): Promise<void> => {
+  // The window is made as tall as the page for the picture, so the fixed header and footer don't lie over the panel.
+  const window = page.viewportSize()!;
+  await page.setViewportSize({ width, height: Math.ceil(await page.evaluate<number>('document.documentElement.scrollHeight')) + 200 });
   await page.mouse.move(0, 0);
   await panelOf(page).screenshot({ path: `${SHOTS}/${shot}.png` });
   expect.soft(await page.evaluate<number>('document.documentElement.scrollWidth'), `${view} at ${width}px`).toBeLessThanOrEqual(width);
   expect.soft(await page.evaluate<string[]>(auditScript), `${view} at ${width}px`).toEqual([]);
+  await page.setViewportSize(window);
 };
 const openTool = async (page: Page, say = en): Promise<void> => {
   const more = page.getByRole('button', { name: say('polish_shell.more'), exact: true });
@@ -253,8 +257,6 @@ test.describe('prepare scans for filing', () => {
     await page.getByLabel(en('scans.cut_top')).fill('40');
     await page.getByLabel(en('scans.tilt')).fill('3');
     await expect(panelOf(page).getByRole('img')).toHaveCount(3);
-    // The panel is taller than the window here, so the page is made tall enough to see it whole.
-    await page.setViewportSize({ width: 1280, height: 2600 });
     await check(page, 1280, 'straighten and cut', 'laptop-4-cut');
     await page.getByRole('button', { name: en('scans.make') }).click();
     const made = await pagesOf(await download(page));
