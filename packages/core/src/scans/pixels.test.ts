@@ -383,12 +383,61 @@ describe('black and white on real papers and marks', () => {
       expect(blackInside(page, stroke), `the writing down to ${end}`).toBeGreaterThan(0.95)
     }
   })
-  it('reports a soft dark picture inside the page that goes white, but no soft shadow from an edge', () => {
+  // Camera grain with a normal spread, the same at every run.
+  const grain = (spread: number): (() => number) => {
+    let seed = 7
+    const next = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    return () => spread * Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next())
+  }
+  it.each([[0], [4], [7]])('keeps the dark side of a photo white with camera grain of %s levels', (spread) => {
+    for (const [w, h] of [[1275, 2100], [2550, 4200]] as const) {
+      for (const end of [70, 100, 118]) {
+        const noise = grain(spread)
+        const page = toBlackWhite(made(w, h, (x) => 238 + ((end - 238) * x) / w + noise()))
+        expect(blackInside(page, (x) => x > w * 0.6), `${w} wide, down to ${end}`).toBeLessThan(0.02)
+      }
+    }
+  }, 60_000)
+  it.each([[235, 110, 80], [235, 60, 150], [235, 90, 300]])('keeps a steep shadow from %s to %s over %s px white, with its writing', (from, to, over) => {
+    for (const [w, h] of [[1275, 2100], [2550, 4200]] as const) {
+      for (const spread of [0, 5]) {
+        for (const slant of [0, 0.3]) {
+          const noise = grain(spread)
+          const light = (x: number, y: number): number => from + (to - from) * Math.max(0, Math.min(1, (x - w * 0.65 - slant * (y - h / 2) * 0.3) / over))
+          const word = (x: number, y: number): boolean => x > w * 0.1 && x < w * 0.95 && y > h * 0.6 && y < h * 0.8 && y % 50 < 24 && x % 22 < 5
+          const seal = (x: number, y: number): boolean => Math.hypot(x - w * 0.88, y - h * 0.25) < w * 0.05
+          const page = toBlackWhite(made(w, h, (x, y) => (word(x, y) ? light(x, y) * 0.4 : seal(x, y) ? 25 : light(x, y)) + noise()))
+          const name = `${w} wide, grain ${spread}, slant ${slant}`
+          expect(blackInside(page, (x, y) => !word(x, y) && Math.hypot(x - w * 0.88, y - h * 0.25) > w * 0.05 + 14 && y < h * 0.55 && x > w * 0.6), `paper, ${name}`).toBeLessThan(0.02)
+          expect(blackInside(page, word), `words, ${name}`).toBeGreaterThan(0.95)
+          expect(blackInside(page, seal), `seal, ${name}`).toBeGreaterThan(0.95)
+        }
+      }
+    }
+  }, 120_000)
+  it('keeps an unevenly inked solid seal as before, inside the page and at its edge', () => {
     const [w, h] = [1275, 2100]
-    const soft = made(w, h, (x, y) => 235 - 170 * Math.exp(-((x - 640) ** 2 + (y - 1000) ** 2) / (2 * 170 ** 2)))
-    expect(countLostInk(soft, toBlackWhite(soft))).toBeGreaterThan(1000)
-    const dark = made(w, h, (x) => 238 - (140 * x) / w)
-    expect(countLostInk(dark, toBlackWhite(dark))).toBe(0)
+    for (const at of [640, 60]) {
+      const seal = (x: number, y: number): boolean => Math.hypot(x - at, y - 1000) < 110
+      const page = toBlackWhite(made(w, h, (x, y) => (seal(x, y) ? 145 + 20 * Math.sin(x / 23) * Math.cos(y / 31) : 245)))
+      expect(blackInside(page, seal), `centre at ${at}`).toBeGreaterThan(0.6)
+    }
+  })
+  it.each([[15], [40], [60]])('keeps a solid seal of ink %s black when the photo has camera grain, and a shadow over writing a shadow', (ink) => {
+    const [w, h] = [1275, 2100]
+    for (const spread of [2, 5, 7]) {
+      const noise = grain(spread)
+      const seal = (x: number, y: number): boolean => Math.hypot(x - 900, y - 1600) < 90
+      const word = (x: number, y: number): boolean => y > 200 && y < 900 && y % 50 < 24 && x % 22 < 4 && x > 80 && x < w - 80
+      const shade = (x: number, y: number): boolean => x > 700 && x < 1100 && y > 300 && y < 800
+      const p = made(w, h, (x, y) => (seal(x, y) ? ink : word(x, y) ? 40 : shade(x, y) ? 120 : 240) + noise())
+      const page = toBlackWhite(p)
+      expect(blackInside(page, seal), `the seal, grain ${spread}`).toBeGreaterThan(0.97)
+      // Grain still prints specks in the shadow, but it is no solid patch and its words can be read.
+      expect(blackInside(page, (x, y) => shade(x, y) && !word(x, y)), `the shadow, grain ${spread}`).toBeLessThan(0.45)
+      expect(blackInside(page, word), `the words, grain ${spread}`).toBeGreaterThan(0.95)
+      expect(countLostInk(p, page), `the ground of the shadow is reported, grain ${spread}`).toBeGreaterThan(10_000)
+    }
   })
   it('keeps a solid seal with a soft photo edge black, on light paper and at the edge of a shadow', () => {
     const [w, h] = [1275, 2100]
