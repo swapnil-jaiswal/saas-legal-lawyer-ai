@@ -260,7 +260,7 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       let aTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
       // An initial's own full stop ends the name and stays inside the token, so no extra stop is left beside it.
       if (aTrail > 0 && endText[left.end - aTrail] === '.'
-        && /(?:^|[^\p{L}\p{M}])[\p{L}]$/u.test(endText.slice(0, left.end - aTrail))) aTrail -= 1
+        && /(?:^|[^\p{L}\p{M}])[\p{L}]\p{M}*$/u.test(endText.slice(0, left.end - aTrail))) aTrail -= 1
       const aTo = left.end - aTrail
       const before = endText.slice(Math.max(0, at - 80), at)
       const after = startText.slice(head[0].length, head[0].length + 80)
@@ -310,19 +310,24 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
   for (const entry of map.entries) {
     const words = nameWords(entry.original)
     if (words.length < 3) continue
+    // The middle page may hold one or more of the name's next words: try every tail cut and every end of the
+    // middle run, each leaving at least one word for the last page.
     for (let cut = 1; cut < words.length - 1; cut += 1) {
-      const tailWords = words.slice(0, cut)
-      const midWord = words[cut] as string
-      const headWords = words.slice(cut + 1)
-      const once = `${compareForm(entry.original)}\u0000${String(cut)}`
-      if (seen.has(once)) continue
-      seen.add(once)
-      splits.push({
-        tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
-        mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}${seamWord(midWord)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}$`, 'iu'),
-        head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
-        token: entry.token, original: entry.original, midWord,
-      })
+      for (let midEnd = cut + 1; midEnd < words.length; midEnd += 1) {
+        const tailWords = words.slice(0, cut)
+        const midWords = words.slice(cut, midEnd)
+        const midWord = words[cut] as string
+        const headWords = words.slice(midEnd)
+        const once = `${compareForm(entry.original)}\u0000${String(cut)}\u0000${String(midEnd)}`
+        if (seen.has(once)) continue
+        seen.add(once)
+        splits.push({
+          tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
+          mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}${midWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}$`, 'iu'),
+          head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+          token: entry.token, original: entry.original, midWord,
+        })
+      }
     }
   }
   return splits.sort((left, right) => nameWords(right.original).length - nameWords(left.original).length)
@@ -337,7 +342,7 @@ const stopsSentence = (tail: string): boolean =>
 const stopsInsideName = (matched: string): boolean =>
   // An initial's dot belongs to its letter, so "K. S. Rao" carries no sentence stop.
   SENTENCE_STOP.test(matched.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[^\p{L}\p{N}]+$/u, '')
-    .replace(/(^|[^\p{L}\p{M}\p{N}])[\p{L}]\./gu, '$1'))
+    .replace(/(^|[^\p{L}\p{M}\p{N}])[\p{L}]\p{M}*\./gu, '$1'))
 
 /** Hides a name whose words end one page, fill a one-word middle page and begin the next page, all with its token.
  *  The narrow splits are tried first; the wide splits (the allowance the join once had) only when the narrow ones
@@ -407,7 +412,7 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const tailAt = tail.index ?? 0
       let tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
       if (tailTrail > 0 && endText[leftWindow.end - tailTrail] === '.'
-        && /(?:^|[^\p{L}\p{M}])[\p{L}]$/u.test(endText.slice(0, leftWindow.end - tailTrail))) tailTrail -= 1
+        && /(?:^|[^\p{L}\p{M}])[\p{L}]\p{M}*$/u.test(endText.slice(0, leftWindow.end - tailTrail))) tailTrail -= 1
       const aFrom = tailAt
       const aTo = leftWindow.end - tailTrail
       const midAt = (mid.index ?? 0)
