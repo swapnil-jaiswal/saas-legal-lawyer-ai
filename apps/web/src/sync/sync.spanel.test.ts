@@ -106,6 +106,18 @@ describe('a damaged record holding the newest words', () => {
     expect(await h.named()).toEqual(['unreadable:d1']);
   });
 
+  it('gives way when one Drive file is behind the damaged record and another holds every save', async () => {
+    const local = withMeta({ versions: { devA: 3 }, updatedAt: '2026-12-10T10:00:00.000Z' });
+    const older = draft('d1', { versions: { devA: 1 } });
+    const current = draft('d1', { versions: { devA: 4 }, revision: 4, updatedAt: '2026-12-11T10:00:00.000Z' });
+    const h = await setUp([['d1', local]], [['d1', older], ['d1', current]]);
+
+    await h.sync();
+
+    expect(await h.store.get('d1')).toEqual(current);
+    expect(await h.named()).toEqual(['unreadable:d1']);
+  });
+
   it('is left where it is when Drive has a later deletion mark that never saw its saves', async () => {
     await untouched(draft('d1', { deleted: true, versions: { devA: 2 }, revision: 2, updatedAt: '2026-12-11T10:00:00.000Z' }), withMeta({ versions: { devA: 3 }, updatedAt: '2026-12-10T10:00:00.000Z' }));
   });

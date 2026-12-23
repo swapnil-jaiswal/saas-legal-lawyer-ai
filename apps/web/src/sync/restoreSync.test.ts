@@ -116,6 +116,40 @@ describe('a draft brought back by a restore and its first sync', () => {
     expect(rows.get('d2')?.meta.deleted).toBe(true);
   });
 
+  it('never keeps a restore marker that a Drive file carries', async () => {
+    const marked = { ...saved, meta: { ...saved.meta, restoredAt: NOW } };
+    const { store, rows } = fakeStore([]);
+    const { drive } = fakeDrive([marked]);
+
+    await sync(store, drive);
+
+    expect(rows.get('d2')?.meta.restoredAt).toBeUndefined();
+    expect(rows.get('d2')?.body.note).toBe('invented note');
+  });
+
+  it('treats a deletion stamped at the restore instant as made before the restore', async () => {
+    const { store, rows } = fakeStore([]);
+    await restore(store, [saved]);
+    const { drive, uploaded } = fakeDrive([goneAt(NOW)]);
+
+    await sync(store, drive);
+
+    expect(rows.get('d2')?.meta.deleted).toBe(false);
+    expect(rows.get('d2')?.meta.restoredAt).toBeUndefined();
+    expect(uploaded).toHaveLength(1);
+  });
+
+  it('lets a deletion made after the restore win even beside an older deletion', async () => {
+    const { store, rows } = fakeStore([]);
+    await restore(store, [saved]);
+    const { drive } = fakeDrive([goneAt(DELETED_BEFORE), goneAt(DELETED_AFTER)]);
+
+    await sync(store, drive);
+
+    expect(rows.get('d2')?.meta.deleted).toBe(true);
+    expect([...rows.values()].map((one) => one.meta.id)).toEqual(['d2']);
+  });
+
   it('behaves as before when an old local draft has no restore marker', async () => {
     const { store, rows } = fakeStore([saved]);
     const { drive, uploaded } = fakeDrive([goneAt(DELETED_BEFORE)]);

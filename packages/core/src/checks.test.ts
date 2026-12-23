@@ -34,6 +34,10 @@ describe('identityFromMeta', () => {
     expect(r.identity).toBe('details_differ')
     expect([...r.differingFields].sort()).toEqual(['court', 'date'])
   })
+  it('flags a differing judgment title even when the citation matches', () => {
+    const r = identityFromMeta({ ...claimed, title: 'Wrong Name v. State' }, { kind: 'found', meta }, NOW)
+    expect(r).toEqual({ identity: 'details_differ', differingFields: ['title'] })
+  })
   it('flags a citation not among the document citations', () => {
     const r = identityFromMeta({ ...claimed, citation: '2031 ZZ 999' }, { kind: 'found', meta }, NOW)
     expect(r).toEqual({ identity: 'details_differ', differingFields: ['citation'] })
@@ -345,5 +349,18 @@ describe('propositionFor bug 28 third-round review cases', () => {
   it('ignores an inch mark and an unclosed quote', () => {
     const a = `The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`
     expect(propositionFor(a, a.indexOf(M))).toBe('The claim stands.')
+  })
+})
+
+describe('definite findings and em-dash quotations', () => {
+  it('treats a changed passage as a definite finding', async () => {
+    const { definiteFinding } = await import(/* @vite-ignore */ './checks') as typeof import('./checks')
+    expect(definiteFinding(check({ passageStatus: 'changed' }))).toBe(true)
+  })
+  it('counts the words on both sides of an em dash in a quotation', async () => {
+    const { indexDraftQuotations } = await import(/* @vite-ignore */ './checks') as typeof import('./checks')
+    const index = indexDraftQuotations('He said \u201Cnotice\u2014given\u201D today.')
+    expect(index.spans).toHaveLength(1)
+    expect(index.spans[0]?.words).toBe(2)
   })
 })

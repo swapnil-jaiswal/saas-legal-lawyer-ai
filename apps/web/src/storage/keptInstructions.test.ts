@@ -77,4 +77,38 @@ describe('kept instructions store', () => {
     };
     expect(createKeptInstructionStore('acct-1', blocked).load('d1')).toEqual({});
   });
+
+  it('keeps no blank instruction, and reads a stored blank one as none', () => {
+    const { map, storage } = memory();
+    const store = createKeptInstructionStore('acct-1', storage);
+    expect(store.save('d1', { grounds: '   ', facts: 'Keep' })).toBe(true);
+    expect(JSON.parse(map.get(keptInstructionsKey('acct-1', 'd1'))!)).toEqual({ facts: 'Keep' });
+    map.set(keptInstructionsKey('acct-1', 'd1'), JSON.stringify({ grounds: '  ' }));
+    expect(store.load('d1')).toEqual({});
+  });
+
+  it('reads a stored array as nothing kept', () => {
+    const { storage } = memory();
+    const store = createKeptInstructionStore('acct-1', storage);
+    storage.setItem(keptInstructionsKey('acct-1', 'd1'), JSON.stringify(['Make it shorter']));
+    expect(store.load('d1')).toEqual({});
+  });
+
+  it('answers false when the browser leaves the words behind after forgetting them', () => {
+    const key = keptInstructionsKey('acct-1', 'd1');
+    const map = new Map<string, string>([[key, JSON.stringify({ grounds: 'Make it shorter' })]]);
+    const storage: GuardedStorage = {
+      getItem: (one) => map.get(one) ?? null,
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    };
+    expect(createKeptInstructionStore('acct-1', storage).save('d1', {})).toBe(false);
+  });
+
+  it('keeps the words exactly as typed, with their spacing', () => {
+    const { storage } = memory();
+    const store = createKeptInstructionStore('acct-1', storage);
+    expect(store.save('d1', { grounds: '  Make it shorter\n' })).toBe(true);
+    expect(store.load('d1')).toEqual({ grounds: '  Make it shorter\n' });
+  });
 });

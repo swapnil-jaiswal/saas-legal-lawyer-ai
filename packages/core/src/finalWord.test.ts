@@ -62,6 +62,10 @@ describe('checkFinalWord: blanks', () => {
       'Index of papers ........ 14', 'Memo of petition ........ 1-12', 'Annexures ........ 13 to 15', '* * *', '----------']
     expect(check(text(...DRAFT, ...lines)).findings).toEqual([])
   })
+  it('leaves alone a labelled line with a long label and an index page number with a letter', () => {
+    const lines = ['Signature of the deponent: ____________', 'Annexure list ........ 14A']
+    expect(check(text(...DRAFT, ...lines)).findings).toEqual([])
+  })
 })
 
 describe('checkFinalWord: paragraph numbers', () => {
@@ -98,9 +102,15 @@ describe('checkFinalWord: paragraph numbers', () => {
     expect(wordsOf('4. विवादित आदेश के पैरा 40 में कहा गया है।')).toEqual([])
     expect(wordsOf(`4. The rule in ${cite(9055)} applies, as the facts of paragraph 40 above show.`)).toEqual(['paragraph 40'])
   })
-  it.each(['para no. 40', 'पैरा संख्या 40', 'paragraphs 2 & 40', 'paragraphs 3\u201340', 'paras 1 to 3 and 40', 'para. 40'])('reads "%s"', (words) => {
+  it.each(['para no. 40', 'पैरा संख्या 40', 'पैरा सं. 40', 'paragraphs 2 & 40', 'paragraphs 3\u201340', 'paras 1 to 3 and 40', 'para. 40'])('reads "%s"', (words) => {
     const line = `4. See ${words} above.`
     expect(check(with_(3, line)).findings).toEqual([{ kind: 'reference', words, line }])
+  })
+  it('does not check references when fewer than three paragraphs carry typed numbers', () => {
+    const short = text('1. The shop was sealed.', '2. The facts in paragraph 9 are repeated.')
+    const report = checkFinalWord(short, short)
+    expect(report.findings).toEqual([])
+    expect(report.referencesChecked).toBe(false)
   })
   it('does not check references when the paragraphs carry no typed numbers', () => {
     const plain = text('The shop was sealed on 12.03.2030.', 'The petitioner paid Rs. 5,00,000/- as the fee.',
@@ -113,6 +123,17 @@ describe('checkFinalWord: the file as a whole', () => {
   it('says when the file does not look like this draft', () => {
     expect(check(text('An invented lease.', 'The rent is due each month.', 'The roof is sound.')).unlike).toBe(true)
     expect(check('').unlike).toBe(true)
+  })
+  it('keeps a lightly edited draft from being called another file', () => {
+    const draft = text('1. The shop was sealed on the twelfth of March.',
+      '2. The petitioner paid the full fee in cash.',
+      '3. The rule stands in the code for this case.',
+      '4. The owner was not heard before the order.')
+    const edited = text('1. The shop was sealed on the tenth of March.',
+      '2. The petitioner paid the whole fee in cash.',
+      '3. The rule stands in the code for this matter.',
+      '4. The owner was not heard before the decree.')
+    expect(checkFinalWord(draft, edited).unlike).toBe(false)
   })
   it('does not call an edited draft another file, whatever the numbers and spaces of its paragraphs', () => {
     const renumbered = text('1. A new first paragraph.', ...DRAFT.map((one, at) => one.replace(/^\d+\./, `${at + 2}. `)))

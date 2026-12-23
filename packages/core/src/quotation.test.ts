@@ -604,3 +604,33 @@ describe('a literal match never starts or ends inside a conjunct', () => {
     expect(compareQuotation(`लिखा है [x]क्${ZWJ}ष`, SOURCE_ZWJ).exact).toBe(true)
   })
 })
+
+describe('quotation details that keep the position and the words right', () => {
+  it('maps a plain legacy index to the same character in the current normalisation', () => {
+    expect(legacyDifferenceIndex('a z', 0)).toBe(0)
+    expect(legacyDifferenceIndex('a z', 2)).toBe(2)
+  })
+
+  it('keeps a legacy index on a kept space on that space', () => {
+    expect(legacyDifferenceIndex('a b', 1)).toBe(1)
+  })
+
+  it('reports the end of the matching words when only a trailing stop differs', () => {
+    const sentence = 'the delay of six months stood explained'
+    const quote = `${sentence}.`
+    expect(compareQuotation(quote, sentence))
+      .toEqual({ exact: false, firstDifferenceAt: sentence.length })
+  })
+
+  it('treats an ideographic space as a space', () => {
+    expect(normalizeForQuote('a\u3000b')).toBe('a b')
+    expect(compareQuotation('a b', 'a\u3000b').exact).toBe(true)
+  })
+
+  it('counts the opening mark in the position of a changed word', () => {
+    const sentence = 'A written notice is required before any adverse order.'
+    const quote = '"A written notice is needed"'
+    expect(compareQuotation(quote, sentence))
+      .toEqual({ exact: false, firstDifferenceAt: '"A written notice is '.length })
+  })
+})

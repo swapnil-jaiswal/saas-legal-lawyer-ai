@@ -4,7 +4,7 @@ import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS } from './doctypes'
 import { listsAnnexures } from './indexPlan'
 import { suggestedAnnexuresFor } from './doctypes/appeals'
-import type { ExportGateInput } from './export'
+import type { AnnexureReport, ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, SectionDraft } from './matter'
 
@@ -56,5 +56,19 @@ describe.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as
     expect(status(g, 'token_unknown')?.status).toBe('block')
     // Decision (gate-refs): a broken paragraph reference prints a blank line, so refs_missing blocks the file.
     expect(status(g, 'refs_missing')?.status).toBe('block')
+  })
+})
+
+describe('the impugned order of an appeal', () => {
+  it('blocks when a ticked impugned order has no copy attached in the report', () => {
+    const annexures: MatterBodyV1['annexures'] = [{ id: 'an-1', label: 'Made-up 1', description: 'Made-up order',
+      date: null, attached: true, scanned: false, impugned: true }]
+    const report: AnnexureReport = { items: [{ annexureId: 'an-1', label: 'Made-up 1', status: 'not_attached',
+      referencedIn: [], query: null }], complete: false }
+    const g = exportGate({ matter: matter({ annexures }), template, unconfirmed: [],
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: report,
+      importPending: false, defects: [], documentId: 'first_appeal' } as ExportGateInput)
+    expect(status(g, 'impugned_order_missing')).toEqual(
+      { id: 'impugned_order_missing', status: 'block', detail: ['Impugned order or decree'] })
   })
 })
