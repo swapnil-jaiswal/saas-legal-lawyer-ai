@@ -72,6 +72,11 @@ export const referencePapersWords: UiCatalogue = {
     en: 'Take this back? The text you typed for {place} is deleted.',
     hi: 'इसे वापस लें? {place} के लिए आपका टाइप किया पाठ मिट जाएगा।',
   },
+  // translator: check
+  'reference_papers.replace_typed': {
+    en: 'Replace the text you typed for {place} with these words?',
+    hi: '{place} के लिए आपके टाइप किए पाठ को इन शब्दों से बदलें?',
+  },
   'reference_papers.set_aside': {
     en: 'The file was replaced. Check each earlier choice: use it again or delete it.',
     hi: 'फ़ाइल बदली गई है। पहले का हर चुनाव जाँचें: फिर से अपनाएँ या मिटाएँ।',

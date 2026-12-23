@@ -129,6 +129,7 @@ describe('CoveragePanel', () => {
     expect(screen.queryByDisplayValue('My words')).not.toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
     expect(own.onDecide).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Replace the text you typed for Page 12 with these words?')
     fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
     expect(own.onDecide).toHaveBeenCalledWith(one.id, { kind: 'typed', n: 12, text: 'My words', at: AT })
   })

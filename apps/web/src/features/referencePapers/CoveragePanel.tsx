@@ -324,7 +324,7 @@ const TypeUnit = ({ place, text, refusal, asking, t, markBlocked, onType, onSave
           {t('reference_papers.mark_not_needed', { place })}
         </button>
       </div>
-      {asking ? <p className="coverage-unit__ask" role="alert">{t('reference_papers.take_back_typed', { place })}</p> : null}
+      {asking ? <p className="coverage-unit__ask" role="alert">{t('reference_papers.replace_typed', { place })}</p> : null}
       {markBlocked === null ? null : (
         <p id={blockedId} className="coverage-unit__error">{refusalWords(t, markBlocked)}</p>
       )}
