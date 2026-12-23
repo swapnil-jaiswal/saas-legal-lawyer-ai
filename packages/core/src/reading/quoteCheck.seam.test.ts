@@ -45,4 +45,20 @@ describe('a quotation that runs over the end of a page', () => {
     const whole = docOf(page(1, 'The respondent Harbans Tolwalkar filed the written statement in the suit.'), page(2, ''))
     expect(quoteIsOnPage(whole, { kind: 'page', n: 1 }, 'Harbans Tolwalkar filed the written')).toBe(true)
   })
+
+  it('is found across a page break after a line-end hyphen', () => {
+    const doc = docOf(
+      page(1, 'The witness gave his respon-'),
+      page(2, 'dent in the matter before the court.'),
+    )
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'gave his respondent in the matter')).toBe(true)
+  })
+
+  it('is found across a mid-word page break', () => {
+    const doc = docOf(
+      page(1, 'The respondent As'),
+      page(2, 'ha Rao filed the written statement in the suit.'),
+    )
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'the respondent Asha Rao filed')).toBe(true)
+  })
 })
