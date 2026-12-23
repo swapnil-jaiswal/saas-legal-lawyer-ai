@@ -1296,6 +1296,23 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }));
   }, [editWith, matter]);
 
+  /** A passage that could not be read is read again from the judgment just opened: no lookup is made for it, and
+   *  the mark is not left unreadable beside its own text. */
+  const readAgain = useCallback(async (entry: AuthorityEntry): Promise<void> => {
+    for (const passage of entry.passages) {
+      const key = `${entry.authority.id}#${passage.id}`;
+      if (readsRef.current[key] !== 'unreadable') continue;
+      const read = await readPassage(entry, passage);
+      if (stopped()) return;
+      const text = read.text;
+      if (text !== null) passageRef.current = { ...passageRef.current, [key]: text };
+      readsRef.current = { ...readsRef.current, [key]: read.status };
+      setPassages((current) => ({ ...current,
+        texts: text === null ? current.texts : { ...current.texts, [key]: text },
+        reads: { ...current.reads, [key]: read.status } }));
+    }
+  }, [readPassage, stopped]);
+
   const open = useCallback((authorityId: string): void => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
@@ -1315,6 +1332,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (meta !== null) recordIdentity(docId, { kind: 'found', meta });
       inView.current = { docId, text: held };
       setViewer({ authorityId, status: 'ready', text: held });
+      void readAgain(entry);
       return;
     }
     setViewer({ authorityId, status: 'loading', text: null });
@@ -1328,8 +1346,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       }
       inView.current = { docId, text: outcome.text };
       setViewer({ authorityId, status: 'ready', text: outcome.text });
+      await readAgain(entry);
     })();
-  }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas]);
+  }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas, readAgain]);
 
   const closeViewer = useCallback((): void => {
     inView.current = null;
