@@ -158,6 +158,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       return
     }
     mine.pending.delete(key)
+    setNotices((prev) => prev.filter((one) => one.kind !== 'read_differently' || one.key !== key))
     dropSwitchedOff(file.name)
     keepTexts(key, outcome.paper.fingerprint, outcome.texts)
     write((list) => {
@@ -202,12 +203,15 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
     const mine = session.current
     const fresh = mine.pending.get(key)
     if (!mine.enabled || fresh === undefined) return
-    mine.pending.delete(key)
     const found = applyNewReading(known.current.list, key, fresh.paper)
     if (!found.ok) {
+      // The pending reading is dropped too, so the notice that asked for it goes as well.
+      mine.pending.delete(key)
+      setNotices((prev) => prev.filter((one) => one.kind !== 'read_differently' || one.key !== key))
       if (found.reason === 'same_file') note({ kind: 'same_file', name: fresh.paper.name, existing: nameOf(known.current.list, found.key) })
       return
     }
+    mine.pending.delete(key)
     keepTexts(key, fresh.paper.fingerprint, fresh.texts)
     // The new reading is kept, so the notice that asked for it is over.
     setNotices((prev) => prev.filter((one) => one.kind !== 'read_differently' || one.key !== key))
@@ -234,6 +238,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   const remove = (key: string): void => {
     if (!session.current.enabled) return
     session.current.pending.delete(key)
+    setNotices((prev) => prev.filter((one) => one.kind !== 'read_differently' || one.key !== key))
     write((list) => removeEntry(list, key))
     dropTexts(key)
   }
