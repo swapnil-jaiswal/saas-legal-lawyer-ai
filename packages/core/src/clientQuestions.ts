@@ -18,12 +18,13 @@ export const EXTRACT_NOTICES = {
 } as const
 const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
 // A stand-in for a hidden name means nothing to the client. Any PARTY in capitals, with optional spaces and an
-// underscore and any suffix (PARTY_1, PARTY_ 1, PARTY _1, PARTY_A, PARTY1, PARTY 3, PARTY_3A, PARTY_X, PARTY_,
-// PARTY_ONE), or a numbered form in any spelling (party_3, Party-3, Party3, party3), with or without brackets
-// ([PARTY 3], [[PARTY]], [[PARTY_1A]], [[PARTY_12AB]], [[Party_3]]), not inside a longer word such as THIRDPARTY_2
-// or third-party-2. PARTY_WISE, party wise, partywise, "party 3 days before", "third party 3", "opposite party 2"
-// and "Party 1 or party 2" in ordinary words are not stand-ins.
-const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]?)?|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?)\]{0,2}|(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]?)|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?))(?![A-Za-z0-9])/u;
+// underscore and a stand-in suffix (PARTY_1, PARTY_ 1, PARTY _1, PARTY_A, PARTY1, PARTY 3, PARTY_3A, PARTY_X, PARTY_,
+// PARTY_ONE, PARTY A, PARTY ONE), or any PARTY form in brackets ([[PARTY]], [PARTY 3], [[Party 3]], [[Party_3]],
+// [Party 5]), or a numbered form in any spelling (party_3, Party-3, Party3, party3), not inside a longer word
+// such as THIRDPARTY_2 or third-party-2. Capital words after PARTY that are ordinary words (WHICH PARTY PAID THE
+// FEE?, THIRD PARTY INSURANCE, PARTY WISE, PARTY NAME, PARTY LIST), lowercase PARTY_WISE and party wise, partywise,
+// "party 3 days before", "third party 3", "opposite party 2" and "Party 1 or party 2" are not stand-ins.
+const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]*)?|[Pp][Aa][Rr][Tt][Yy](?:[ \t\u00A0]*_[ \t\u00A0]*[A-Za-z0-9]*|[ \t\u00A0]*\d+[A-Za-z]?))\]{0,2}|(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]*\d+[A-Z]*|[ \t\u00A0]+[A-Z](?![A-Z0-9])|[ \t\u00A0]+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)(?![A-Z0-9]))|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?))(?![A-Za-z0-9])/u;
 /** True when the words still hold a stand-in for a hidden name, which the client cannot read. */
 export const holdsStandIn = (text: string): boolean => STAND_IN.test(text)
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
