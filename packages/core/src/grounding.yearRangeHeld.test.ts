@@ -153,3 +153,62 @@ describe('enforceGrounding: rule d needs a bare number or the explicit COUNTED l
     expect(draft(fact, 'The order dated 15 March 2020-21 workers were engaged.').dropped).toEqual([]);
   });
 });
+
+describe('enforceGrounding: a figure with a scale word, a range or a label is no bare number', () => {
+  it.each([
+    '25 thousand', '25 thousands', '25 hundred', '25 hundreds', '25 thousand rupees', 'Rs 25 thousand',
+    '25 सौ', '25 हज़ार', '25 हजार', '25 लाख', '25 लाखों', '25 करोड़', '25 करोड़ों', '25 हज़ारों',
+  ])('a scale figure "%s" in a fact does not hold a tail', (figure) => {
+    const fact = `He paid ${figure} on 01.04.2019.`;
+    expect(draft(fact, 'The notice dated 01.04.2019 to 25 shareholders was served.').dropped).toEqual(UNSUPPORTED);
+    expect(draft(fact, 'The lease covered 01.04.2019-25.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it.each(['2019–20', '2019 - 20', '2019—20', '2019–21', '2019/20', '2019 / 21'])(
+    'a figure in the range "%s" of a fact does not hold a tail', (range) => {
+      const fact = `The accounts of ${range} were audited and the notice of 01.04.2019 was issued.`;
+      expect(draft(fact, 'The notice dated 01.04.2019 to 20 shareholders was served.').dropped).toEqual(UNSUPPORTED);
+      expect(draft(fact, 'The notice dated 01.04.2019 to 21 shareholders was served.').dropped).toEqual(UNSUPPORTED);
+      expect(draft(fact, 'The notice dated 01.04.2019-21 was issued.').dropped).toEqual(UNSUPPORTED);
+    });
+
+  it.each([
+    's.', 'ss.', 'u/s', 'sec.', 'section', 'cl.', 'reg.', 'regulation', 'art.', 'r.', 'rule', 'para', 'p.', 'pp.',
+    'page', 'no.', 'item', 'exhibit', 'sheet', 'column',
+  ])('a figure after the label "%s" in a fact does not hold a tail', (label) => {
+    const fact = `The order of 01.04.2019 is under ${label} 25.`;
+    expect(draft(fact, 'The notice dated 01.04.2019 to 25 shareholders was served.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it.each(['सेक्शन', 'सैक्शन', 'कलम', 'पैरा', 'धारा', 'नियम', 'पृष्ठ', 'प्रदर्श', 'क्रमांक'])(
+    'a figure after the Hindi label "%s" in a fact does not hold a tail', (label) => {
+      const fact = `यह आदेश 01.04.2019 का है और ${label} 25 में दर्ज है।`;
+      expect(draft(fact, 'The lease covered 01.04.2019-25.').dropped).toEqual(UNSUPPORTED);
+    });
+});
+
+describe('enforceGrounding: a four-digit year tail is held by the year the fact states', () => {
+  const hiFact = 'पट्टा 01.04.2019 को शुरू हुआ और 2020 में समाप्त हुआ।';
+  it('holds a Hindi "से 2020 तक" tail when a cited fact states 2020 as a year of its own', () => {
+    expect(draft(hiFact, 'पट्टा 01.04.2019 से 2020 तक था।').dropped).toEqual([]);
+    expect(draft(hiFact, 'पट्टा 01.04.2019 से २०२० तक था।').dropped).toEqual([]);
+    expect(draft(hiFact, 'पट्टा 01.04.2019 से 2021 तक था।').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('holds an English "to 2020" tail when a cited fact states 2020 as a year of its own', () => {
+    const fact = 'The lease started on 01.04.2019 and ended in 2020.';
+    expect(draft(fact, 'The lease covered 01.04.2019 to 2020.').dropped).toEqual([]);
+    expect(draft(fact, 'The lease covered 01.04.2019 to 2021.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('does not count a year inside another date, range, section or case number', () => {
+    const inDate = 'The order is dated 01.04.2020. The lease ran from 01.04.2019.';
+    expect(draft(inDate, 'The lease covered 01.04.2019 to 2020.').dropped).toEqual(UNSUPPORTED);
+    const inRange = 'The accounts of 2019–2020 were audited. The lease ran from 01.04.2019.';
+    expect(draft(inRange, 'The lease covered 01.04.2019 to 2020.').dropped).toEqual(UNSUPPORTED);
+    const inSection = 'The order of 01.04.2019 is under section 2020.';
+    expect(draft(inSection, 'The lease covered 01.04.2019 to 2020.').dropped).toEqual(UNSUPPORTED);
+    const inCase = 'The case is numbered 2019/2020. The lease ran from 01.04.2019.';
+    expect(draft(inCase, 'The lease covered 01.04.2019 to 2020.').dropped).toEqual(UNSUPPORTED);
+  });
+});
