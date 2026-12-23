@@ -26,9 +26,11 @@ import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
+import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { withRequestHidden } from '../drafting/docAnswerNames';
+import { guardLinkedRequest } from '../drafting/caseGuardRequest';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -252,6 +254,12 @@ export interface DraftingOptions {
    * sent until the advocate asks for the revision). Absent: the words are kept in this page's memory alone.
    */
   keptStore?: KeptInstructionStore | null;
+  /** People of the open case register. Null or absent: requests are byte for byte as before. */
+  people?: readonly CasePerson[] | null;
+  /** Plain message shown instead of a preview or a send while the case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null;
+  /** Saves a guarded matter's added hidden parties through the paper's autosave. False: nothing could be added. */
+  applyGuardedMatter?(guarded: MatterBodyV1, base: MatterBodyV1): boolean;
 }
 
 type Instructions = Readonly<Partial<Record<ModelSectionId, string>>>;
@@ -445,7 +453,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
   const t = useT();
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
-    currentLine, editLine, refreshMe, signal, docType: chosenDocType, unsaved = null, keptStore = null } = o;
+    currentLine, editLine, refreshMe, signal, docType: chosenDocType, unsaved = null, keptStore = null,
+    people = null, caseBlockedMessage = null, applyGuardedMatter } = o;
   // Read through a ref: a store made anew by a caller on every render never restarts an effect.
   const keptStoreRef = useRef(keptStore);
   keptStoreRef.current = keptStore;
@@ -563,12 +572,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // the one the matter was saved with. A version 1 draft (no type, or petition or stay) keeps the version 1 request
   // builder, so its body is exactly what it was before document types existed. The shared body builder is typed for the
   // version 1 request shape; the other shape travels through the same mask guard and the same last check, unchanged.
-  const requestOf = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null): ModelRequest => {
+  const requestOf = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null,
+    requestId: string = deps.newId()): ModelRequest => {
     const docType = chosenDocType ?? m.docTypeId;
     return docType !== undefined && !V1_DOC_TYPES.includes(docType)
       ? buildDocRequest({ matter: m, matterId, docType, sectionId, instruction,
-        requestId: deps.newId(), passageText }) as unknown as ModelRequest
-      : core.buildSectionRequest({ m, matterId, sectionId, instruction, requestId: deps.newId(), passageText });
+        requestId, passageText }) as unknown as ModelRequest
+      : core.buildSectionRequest({ m, matterId, sectionId, instruction, requestId, passageText });
   }, [chosenDocType, core, deps, matterId, passageText]);
 
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
@@ -578,6 +588,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     // A fresh body, built from the matter and the passages as they are now.
     setPreviewStale(false);
     const basedOn = latest.current;
+    if (caseBlockedMessage !== null) {
+      setPreview(null);
+      setError(caseBlockedMessage);
+      return;
+    }
     // A section its type marks as needing a fact cannot be drafted while the matter holds no confirmed fact: no
     // preview is built and no request can go out. A section that needs none stays possible.
     const typeOfDraft = chosenDocType ?? basedOn.docTypeId;
@@ -588,14 +603,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(CONFIRM_FACT_FIRST));
       return;
     }
-    const map = core.buildMaskMapFromParties(basedOn.parties);
-    if (map.entries.every((entry) => entry.hidden === true)) {
-      setError(t(NO_REGISTER));
-      return;
-    }
-    let request: ReturnType<typeof requestOf>;
+    const requestId = deps.newId();
+    let guarded: ReturnType<typeof guardLinkedRequest<ReturnType<typeof requestOf>>>;
     try {
-      request = requestOf(basedOn, sectionId, instruction);
+      guarded = guardLinkedRequest({ matter: basedOn, people,
+        build: (m) => requestOf(m, sectionId, instruction, requestId), newId: deps.newId });
     } catch (cause) {
       // A sworn section with no basis says what to do about it. A section this document type does not hold is named
       // as it is. Nothing is sent in either case.
@@ -604,16 +616,32 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
-    const personalMap = withRequestHidden(map, definition, basedOn, request);
+    const guardedMatter = guarded.matter;
+    if (guarded.added.length > 0) {
+      if (applyGuardedMatter === undefined || !applyGuardedMatter(guardedMatter, basedOn)) {
+        setPreview(null);
+        setError(t('case_register.name_not_saved'));
+        return;
+      }
+      setStatus(t('case_register.name_added', { names: guarded.added.join(', ') }));
+    }
+    const map = core.buildMaskMapFromParties(guardedMatter.parties);
+    if (map.entries.every((entry) => entry.hidden === true)) {
+      setError(t(NO_REGISTER));
+      return;
+    }
+    const request = guarded.request;
+    const personalMap = withRequestHidden(map, definition, guardedMatter, request);
     const built = deps.build('model', request, personalMap);
     if (!built.ok) {
       setError(built.message === '' ? t(SECTION_FAILED) : built.message);
       return;
     }
     setError(null);
-    setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn,
+    setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn: guardedMatter,
       omitted: omittedReasons(basedOn, passageText, passageState) });
-  }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType]);
+  }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType,
+    caseBlockedMessage, people, applyGuardedMatter]);
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
 
@@ -652,6 +680,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
       return;
     }
+    if (caseBlockedMessage !== null) {
+      setError(caseBlockedMessage);
+      return;
+    }
     if (latest.current !== sending.basedOn || instructionMoved(sending.sectionId, sending.instruction) || previewStale) {
       // The matter moved on, the instruction was changed after the preview, or the body built again at the last
       // Confirm said something else: the previewed body no longer says what the advocate is asking for, so it is not
@@ -663,21 +695,34 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     // changed since the preview must not go out on the older body. Only the request id may differ, and the bytes that
     // are sent are still the bytes the advocate was shown.
     const currentMatter = latest.current;
-    const map = core.buildMaskMapFromParties(currentMatter.parties);
-    if (map.entries.every((entry) => entry.hidden === true)) {
-      setError(t(NO_REGISTER));
-      return;
-    }
     const sendType = chosenDocType ?? currentMatter.docTypeId;
-    let request;
+    let guarded: ReturnType<typeof guardLinkedRequest<ModelRequest>>;
     try {
-      request = requestOf(currentMatter, sending.sectionId, sending.instruction);
+      guarded = guardLinkedRequest({ matter: currentMatter, people,
+        build: (m) => requestOf(m, sending.sectionId, sending.instruction,
+          (sending.request as { requestId?: string } | undefined)?.requestId ?? deps.newId()), newId: deps.newId });
     } catch {
       setPreviewStale(true);
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
-    const personalMap = withRequestHidden(map, definitionFor(sendType ?? 'petition'), currentMatter, request);
+    const sendMatter = guarded.matter;
+    const request = guarded.request;
+    const addedNames = guarded.added;
+    if (addedNames.length > 0) {
+      if (applyGuardedMatter === undefined || !applyGuardedMatter(sendMatter, currentMatter)) {
+        setPreviewStale(true);
+        setError(t('case_register.name_not_saved'));
+        return;
+      }
+      setStatus(t('case_register.name_added', { names: addedNames.join(', ') }));
+    }
+    const map = core.buildMaskMapFromParties(sendMatter.parties);
+    if (map.entries.every((entry) => entry.hidden === true)) {
+      setError(t(NO_REGISTER));
+      return;
+    }
+    const personalMap = withRequestHidden(map, definitionFor(sendType ?? 'petition'), sendMatter, request);
     const rebuilt = deps.build('model', request, personalMap);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
@@ -708,6 +753,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         passageText,
         // The dates the advocate entered stand behind a paragraph only for the type they were entered under.
         docType: chosenDocType ?? sending.basedOn.docTypeId,
+        people,
         body: sending.body,
         request,
       }, depsOf(sent));
@@ -819,13 +865,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
-    refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus]);
+    refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
+    applyGuardedMatter]);
 
   const extract = useCallback(async (): Promise<void> => {
     clearStatus();
     // The other way round: while a section is being drafted, the facts are not read, and the press says why.
     if (running.current) {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
+      return;
+    }
+    if (caseBlockedMessage !== null) {
+      setError(caseBlockedMessage);
       return;
     }
     setFault(null);
@@ -839,7 +890,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const sentState = { sent: false };
     let result;
     try {
-      result = await runExtractFn({ matterId, matter: sent }, depsOf(sentState));
+      result = await runExtractFn({ matterId, matter: sent, people }, depsOf(sentState));
     } catch {
       if (!stopped()) {
         if (sentState.sent) {
@@ -884,7 +935,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         setFault(relayFault('model', factsFaultCode(result.code, result.message)));
       }
     }
-  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus]);
+  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus, people, caseBlockedMessage]);
 
   // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
   // paid call waits for the advocate's own press of Confirm and send. An extraction is never sent from here either:

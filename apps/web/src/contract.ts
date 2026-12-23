@@ -15,6 +15,7 @@ import type { SectionSpec } from '@arzi/core/matter';
 import type { extractQuotations } from '@arzi/core/quotation';
 import type * as K from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
+import type { CasePerson } from '@arzi/core/caseTypes';
 import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
 import type { LimitStop } from '@arzi/core/limits';
 import type { DocTypeChoice, T } from './contractNext';
@@ -269,8 +270,12 @@ export type RunSection = (i: { matterId: string; matter: M.MatterBodyV1; section
   template: CourtTemplate; passageText(authorityId: string, passageId: string): string | null;
   // The type of the open draft, as DraftMeta names it. It decides which dates the advocate entered stand behind a
   // paragraph, so the grounding check sees them; absent falls back on the matter's own type.
-  docType?: DocTypeId; body?: OutgoingBody<'model'>; request?: ModelRequest }, d: DraftingDeps) => Promise<DraftingResult>;
-export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1 }, d: DraftingDeps) => Promise<DraftingResult>;
+  docType?: DocTypeId; body?: OutgoingBody<'model'>; request?: ModelRequest;
+  // People of the open case register. Null or absent: the request is byte for byte as before.
+  people?: readonly CasePerson[] | null }, d: DraftingDeps) => Promise<DraftingResult>;
+export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1;
+  // People of the open case register. Null or absent: the request is byte for byte as before.
+  people?: readonly CasePerson[] | null }, d: DraftingDeps) => Promise<DraftingResult>;
 // Why a marked passage is not in a request, and how many passages answer to it. Reasons and counts, never words: the
 // send preview puts them into the language the advocate is reading, from the catalogue, when it shows them.
 export type OmissionKind = 'changed' | 'unreadable' | 'unread' | 'not_permitted';
@@ -284,9 +289,17 @@ export interface ChecksCore { citeOccurrences: CiteOccurrencesFn; propositionFor
 // Support runs only when the caller asks for it (support !== false: the tab's own checks are local); only limits the
 // run to the named occurrence keys, so a row-level recheck repeats no other billable work. signal is the workspace's
 // own: it is checked after every wait and before every follow-on request, and no result is written once it is aborted.
-export type RunChecks = (i: { matterId: string; matter: M.MatterBodyV1; only?: readonly string[]; support?: boolean },
+export type RunChecks = (i: { matterId: string; matter: M.MatterBodyV1; only?: readonly string[]; support?: boolean;
+  people?: readonly CasePerson[] | null;
+  /** Saves hidden parties the guard added to the paper; false: they were not saved and the check is not sent. */
+  applyGuardedMatter?(guarded: M.MatterBodyV1, base: M.MatterBodyV1): boolean;
+  /** Told the names the guard added, so the lawyer is told like on the other roads. */
+  onGuardedNames?(names: readonly string[]): void;
+  /** Told when the added names could not be saved, so the lawyer is told and nothing is sent. */
+  onGuardFailed?(): void },
   d: { ik: IkClient; cache: JudgmentCache; model: ModelClient; build: BuildOutgoing; core: ChecksCore; now(): IsoDateTime;
-    signal?: AbortSignal }) => Promise<C.CitationCheck[]>;
+    signal?: AbortSignal; newId?(): string; applyGuardedMatter?(guarded: M.MatterBodyV1, base: M.MatterBodyV1): boolean;
+    onGuardedNames?(names: readonly string[]): void; onGuardFailed?(): void }) => Promise<C.CitationCheck[]>;
 // Workspace props. The store holds MatterBodyV1. Autosave: debounce edits (idle ~1 s, at most every ~5 s), skip a
 // write whose body equals base, else replaceIf(edited, base versions) and on success make the written record the new
 // base (refused saves follow the three-body rule at DraftStore, so at most one conflict copy per divergence, never one

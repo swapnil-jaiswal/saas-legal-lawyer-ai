@@ -2,7 +2,7 @@
 // All of it runs in this browser: nothing is sent, logged or kept.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
-import { checkFinalWord } from '@arzi/core/finalWord';
+import { checkFinalWord, referenceIsQuestion } from '@arzi/core/finalWord';
 import type { FinalWordFinding, FinalWordReport } from '@arzi/core/finalWordTypes';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
@@ -36,7 +36,8 @@ const excerpt = (line: string, words: string): string => {
 
 /** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
 const sentenceKey = (finding: FinalWordFinding): string => {
-  if (finding.kind === 'blank' || finding.kind === 'reference') return `final_word.${finding.kind}`;
+  if (finding.kind === 'blank') return 'final_word.blank';
+  if (finding.kind === 'reference') return referenceIsQuestion(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
   if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
   return `final_word.${finding.kind}_${finding.change}`;
 };
@@ -53,24 +54,18 @@ interface ResultProps {
 const ResultView: FC<ResultProps> = ({ report, t }) => (
   <>
     {report.unlike && <p role="alert" className="callout callout--danger">{t('final_word.unlike')}</p>}
-    {report.findings.length === 0 && !report.unlike && (
-      <p role="status" className="muted">{t('final_word.none')}</p>
-    )}
     {report.findings.length > 0 && (
-      <>
-        <h3 className="section-title">{t('final_word.found', { count: report.findings.length })}</h3>
-        <ul className="final-word__list">
-          {report.findings.map((finding, index) => (
-            <li key={index} className="final-word__item">
-              <p>
-                <strong>{t(sentenceKey(finding), { words: finding.words })}</strong>{' '}
-                <span className="muted">{t(placeKey(finding))}</span>
-              </p>
-              <blockquote>{excerpt(finding.line, finding.words)}</blockquote>
-            </li>
-          ))}
-        </ul>
-      </>
+      <ul className="final-word__list">
+        {report.findings.map((finding, index) => (
+          <li key={index} className="final-word__item">
+            <p>
+              <strong>{t(sentenceKey(finding), { words: finding.words })}</strong>{' '}
+              <span className="muted">{t(placeKey(finding))}</span>
+            </p>
+            <blockquote>{excerpt(finding.line, finding.words)}</blockquote>
+          </li>
+        ))}
+      </ul>
     )}
     {!report.referencesChecked && <p className="muted">{t('final_word.references_unchecked')}</p>}
   </>
@@ -94,6 +89,14 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     };
   }, []);
 
+  // The document the file is set beside changed, so an old report (or one still being read) no longer belongs.
+  useEffect(() => {
+    chosen.current += 1;
+    setReading(false);
+    setReport(null);
+    setFailure(null);
+  }, [comparedWith]);
+
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
     const fail = (key: string): void => {
@@ -107,7 +110,11 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       edited = { refusal: 'not_read' };
     }
     if (!fresh()) return;
-    if ('refusal' in edited) return fail(edited.refusal === 'too_large' ? 'final_word.too_large' : 'final_word.not_read');
+    if ('refusal' in edited) {
+      const key = edited.refusal === 'too_large' ? 'final_word.too_large'
+        : edited.refusal === 'password' ? 'final_word.locked' : 'final_word.not_read';
+      return fail(key);
+    }
     let draft: DraftRead;
     try {
       draft = await readDraft();
@@ -161,7 +168,16 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
         className="final-word__file"
         onChange={(event) => onChoose(event.currentTarget)}
       />
-      {reading && <p role="status" className="muted">{t('final_word.reading')}</p>}
+      {/* Always on the screen, so the reading and the result count are spoken when they change. */}
+      <div role="status" aria-live="polite">
+        {reading && <p className="muted">{t('final_word.reading')}</p>}
+        {!reading && report !== null && report.findings.length > 0 && (
+          <h3 className="section-title">{t('final_word.found', { count: report.findings.length })}</h3>
+        )}
+        {!reading && report !== null && report.findings.length === 0 && !report.unlike && (
+          <p className="muted">{t('final_word.none')}</p>
+        )}
+      </div>
       {failure !== null && <p role="alert" className="callout callout--danger">{t(failure)}</p>}
       {report !== null && <ResultView report={report} t={t} />}
       <button type="button" className="final-word__close" onClick={() => onClose()}>

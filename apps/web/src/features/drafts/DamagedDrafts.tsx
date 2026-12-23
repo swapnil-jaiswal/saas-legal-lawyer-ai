@@ -1,6 +1,6 @@
 // The damaged drafts on this device, above the drafts list: each can be saved as a text file and, once the advocate
 // has the file, put out of sight. Nothing is deleted.
-import { useId, useState } from 'react'
+import { useId, useSyncExternalStore, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { dateInWordsBy } from '@arzi/core/dateWords'
 import { indiaDayOf } from '@arzi/core/indiaTime'
@@ -34,13 +34,29 @@ const save = (draft: UnreadableDraft, number: number): void => {
 // A saved file is remembered for the record it holds, not for the key alone.
 const markOf = (draft: UnreadableDraft): string => `${draft.key}\n${JSON.stringify(draft.record)}`
 
+// The marks live outside the component for this session only: Due and Drafts draw this list separately, and saving
+// on one page offers to stop showing the same record on the other.
+let savedMarks: ReadonlySet<string> = new Set()
+const savedListeners = new Set<() => void>()
+const subscribeSaved = (listener: () => void): (() => void) => {
+  savedListeners.add(listener)
+  return () => { savedListeners.delete(listener) }
+}
+const getSaved = (): ReadonlySet<string> => savedMarks
+const markSaved = (mark: string): void => {
+  savedMarks = new Set(savedMarks).add(mark)
+  for (const listener of [...savedListeners]) listener()
+}
+/** Clears the session's marks; for tests only. */
+export const clearDamagedSaved = (): void => { savedMarks = new Set() }
+
 export const DamagedDrafts = ({ damaged, onKeep, t }: {
   damaged: UnreadableDraft[] | null | undefined
   onKeep?: (draft: UnreadableDraft) => Promise<boolean>
   t: T
 }) => {
   const introId = useId()
-  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set())
+  const saved = useSyncExternalStore(subscribeSaved, getSaved, getSaved)
   const [failed, setFailed] = useState<'' | 'draft_search.damaged_save_failed' | 'draft_search.damaged_keep_failed'>('')
 
   if (damaged === null) {
@@ -52,7 +68,7 @@ export const DamagedDrafts = ({ damaged, onKeep, t }: {
     setFailed('')
     try {
       save(draft, number)
-      setSaved((held) => new Set(held).add(markOf(draft)))
+      markSaved(markOf(draft))
     } catch {
       setFailed('draft_search.damaged_save_failed')
     }

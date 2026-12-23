@@ -41,4 +41,9 @@ describe('clientQuestionText', () => {
     expect(clientQuestionText(list, ['b'], '  ')).toBe('1. B?')
     expect(clientQuestionText(list, [], 'Please answer these:')).toBe('')
   })
+  it('leaves out a question that still holds a stand-in for a name', () => {
+    const held = [{ id: 'a', text: 'When did [[PARTY_9]] get the notice?', suggested: false }, { id: 'b', text: 'B?', suggested: true }]
+    expect(clientQuestionText(held, ['a', 'b'], 'Please answer:')).toBe('Please answer:\n\n1. B?')
+    expect(clientQuestionText(held, ['a'], 'Please answer:')).toBe('')
+  })
 })

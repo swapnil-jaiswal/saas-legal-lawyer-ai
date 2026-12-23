@@ -16,6 +16,7 @@ import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templ
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
+import { readNewPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
@@ -260,7 +261,9 @@ const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overf
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
-const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
+// A paper on trial is offered only where the switch for the new papers is on; a draft of it opens either way.
+const NEW_PAPERS_ON = readNewPapersSetting().enabled;
+const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.filter((one) => one.trial !== true || NEW_PAPERS_ON).map((definition) => ({
   id: definition.id,
   title: definition.title,
   confirmed: definition.confirmed,
@@ -1208,6 +1211,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (timer !== null) clearTimeout(timer);
     };
   }, [lastStop, allowance]);
+  // Another account never sees the answers of the one before it: the usage and allowance, the stop and its request,
+  // the restore note, and what /v1/me said about Indian Kanoon, dictation, the announcement and the reference papers
+  // are cleared until the new account's own answer arrives. A lost-change notice is kept per account in memory and
+  // shown on the next sign-in of the same account in this tab, so it is not cleared here.
   useEffect(() => {
     moreSeq.current += 1;
     setUsage(null);
@@ -1216,6 +1223,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setMoreRequest('none');
     setRestoreNotice(null);
     setSignInAgainFailed(false);
+    setIkConnected(null);
+    setDictation(undefined);
+    setAnnouncement(undefined);
+    setPapersSwitch(null);
+    setExportUnreadable([]);
   }, [sessionSub]);
 
   // Personal dictation words belong to the signed-in account: a real switch clears any other account's words,
@@ -3172,6 +3184,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
         {...(caseHost === undefined ? {} : { caseHost })}
+        {...(p.caseRegister === undefined ? {} : { caseRegisterOn: true })}
         {...(caseHost === undefined || newPaperFlow === null ? {} : { onCasePaper: setCasePaper })}
         {...workspaceExtras}
       />

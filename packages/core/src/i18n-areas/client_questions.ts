@@ -11,6 +11,13 @@ export const clientQuestionsWords: UiCatalogue = {
   // translator: check
   'client_questions.for_you': { en: 'More for you than for your client', hi: 'मुवक्किल से अधिक आपके लिए' },
   // translator: check
+  'client_questions.stand_in': {
+    en: 'A name is missing in this question, so it will not go into the message. You can edit the question to put the name in.',
+    hi: 'इस प्रश्न में एक नाम छूटा हुआ है, इसलिए यह संदेश में नहीं जाएगा। नाम डालने के लिए आप प्रश्न को संपादित कर सकते हैं।',
+  },
+  // translator: check
+  'client_questions.tick_one': { en: 'Tick at least one question.', hi: 'कम से कम एक प्रश्न चुनें।' },
+  // translator: check
   'client_questions.opening': { en: 'First line of the message', hi: 'संदेश की पहली पंक्ति' },
   // translator: check
   'client_questions.opening_text': { en: 'Please answer these questions about your case:', hi: 'कृपया अपने मामले के बारे में इन प्रश्नों के उत्तर दें:' },

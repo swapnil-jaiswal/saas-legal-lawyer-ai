@@ -35,7 +35,14 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | |
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |
 | Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन (Interim relief application) — choose अंतरिम राहत आवेदन or अंतरिम राहत हेतु आवेदन | |
+| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |
+| Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |
+| Bail application | Bail application document title heading | ज़मानत आवेदन (Bail application), screen text with English in brackets | |
+| Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | |
 | Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | |
+| Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र (Rejoinder affidavit): choose प्रत्युत्तर शपथपत्र or another word, since जवाबी शपथपत्र clashes with the counter affidavit | |
+| Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | |
+| Para-wise reply to the counter affidavit | Rejoinder affidavit section heading | प्रति शपथपत्र का पैरा-वार उत्तर: no confirmed word yet | |
 | No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | |
 | It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | |
 | I, …, aged about … years, …, resident of …, the deponent, do hereby solemnly affirm and state as under: | Opening line under an affidavit heading, with the deponent's name, age, parentage and address filled in or left blank | none | |

@@ -20,6 +20,8 @@ export const applicationIdsFor = (docTypeId?: string | null): readonly string[] 
   if (base.family === 'application') ids.push(base.id)
   for (const definition of ALL_DEFINITIONS) {
     if (definition.family !== 'application') continue
+    // A paper on trial is not offered as another paper's application; its own draft still names it (above).
+    if (definition.trial === true) continue
     // Every application that can be filed with a petition: the ones that name it as parent and the general
     // applications that name no parent at all (miscellaneous, condonation, early hearing, amendment, substitution).
     // An appeal takes the general applications too, so a late one can be filed with its condonation of delay.

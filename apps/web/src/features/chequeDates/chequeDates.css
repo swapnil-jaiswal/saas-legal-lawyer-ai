@@ -1,0 +1,128 @@
+/* The box of "Dates under section 138". Controls are at least 44px high, and long words wrap so a 360px screen does
+   not scroll sideways. Colours come from the page's variables only, so the box reads the same in both themes. */
+.cheque {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0 0 16px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.cheque__heading {
+  margin: 0 0 8px;
+  font-size: 1.125rem;
+}
+
+.cheque__intro,
+.cheque__unconfirmed,
+.cheque__note,
+.cheque__needs,
+.cheque__safe,
+.cheque__status,
+.cheque__problem {
+  margin: 8px 0 0;
+}
+
+.cheque__unconfirmed,
+.cheque__note {
+  color: var(--ink-soft);
+}
+
+.cheque__field {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-top: 12px;
+}
+
+.cheque__label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.cheque__input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+}
+
+.cheque__problems {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cheque__problem {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.cheque__steps {
+  margin: 16px 0 0;
+  padding-left: 20px;
+}
+
+.cheque__step {
+  margin-bottom: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.cheque__name {
+  margin: 0;
+}
+
+.cheque__day {
+  margin: 2px 0 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.cheque__copy,
+.cheque__calendar {
+  box-sizing: border-box;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.cheque__how {
+  margin-top: 8px;
+}
+
+.cheque__how summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.cheque__count {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.cheque__live {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+}

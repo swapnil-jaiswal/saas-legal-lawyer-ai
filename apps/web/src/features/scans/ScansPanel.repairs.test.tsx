@@ -190,6 +190,15 @@ describe('a PDF made and not yet downloaded', () => {
   });
 });
 
+describe('putting a removed page back', () => {
+  it('says the page was put back even when no PDF was made', async () => {
+    await withPages();
+    press(onPage('remove', 1));
+    press(en('scans.put_back'));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.put_back_done'));
+  });
+});
+
 describe('the words that were missing', () => {
   it('ties the colour help to the colour choices', async () => {
     await withPages();

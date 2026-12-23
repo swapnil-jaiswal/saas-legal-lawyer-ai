@@ -122,3 +122,14 @@ export const hindiPartyLabel = (englishLabel: string): string | null => {
     : /^\(\s*(?:s|es)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
   return `${lead}${wordHindi}${bracket}`;
 };
+
+/**
+ * The Hindi side word of one role: the type's own label when the catalogue holds a Hindi word for it, else the role's
+ * own Hindi word (the word the Hindi papers already print). Never English.
+ */
+export const hindiSideLabel = (role: 'petitioner' | 'respondent' | 'proforma_respondent',
+  ownLabel?: string): string => {
+  const own = ownLabel === undefined ? null : hindiPartyLabel(ownLabel);
+  return own ?? hindiRoleLabel(role) ?? (role === 'petitioner' ? 'याचिकाकर्ता'
+    : role === 'respondent' ? 'प्रतिवादी' : 'प्रपत्र प्रतिवादी');
+};

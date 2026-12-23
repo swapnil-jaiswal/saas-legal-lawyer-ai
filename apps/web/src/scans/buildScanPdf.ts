@@ -110,11 +110,13 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
       const quality = GREY_QUALITIES[pick]!
       for (const [index, { page, edits }] of pages.entries()) {
         if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
+        progress.onPage(index + 1)
         try {
           pressed[index] = await pressPage(page, edits, options, quality, deps)
         } catch {
           return { ok: false, reason: 'page_failed', page: index + 1 }
         }
+        if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
       }
       const assembled = await assemble(pressed)
       // Each step down is smaller, so the file kept is the smallest made when no step meets the limit.

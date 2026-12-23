@@ -247,8 +247,12 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
 
 // Fields the app fills in by itself: a string under one of them is not the advocate's words.
 const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|id|ids)$|(Id|Ids|At)$/;
+// Whole containers the app fills in itself: a paper's link back to its case and its register state, holding ids and
+// links rather than typed words (caseTypes.ts decision 1).
+const APP_TREE = /^(caseLink|caseRegister|links|link)$/;
 
 const holdsText = (value: unknown, field = ''): boolean => {
+  if (APP_TREE.test(field)) return false;
   if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== '';
   if (typeof value !== 'object' || value === null) return false;
   return Object.entries(value).some(([key, inner]) => holdsText(inner, Array.isArray(value) ? field : key));

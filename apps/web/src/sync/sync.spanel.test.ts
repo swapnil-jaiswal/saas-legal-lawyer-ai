@@ -78,6 +78,15 @@ describe('a damaged record holding the newest words', () => {
     await untouched(draft('d1', { dueDate: '2026-02-31' }));
   });
 
+  it('is left where it is when the Drive copy holds only ids and links the app fills in itself', async () => {
+    const empty = { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] };
+    await untouched(draft('d1', {}, { ...empty, caseLink: { root: 'd1', sourceDraftId: 'd1' } }));
+    await untouched(draft('d1', {}, { ...empty, caseRegister: { version: 1, state: 'in', links: [{
+      itemKind: 'fact', itemId: 'f1', entryId: 'e1', versionId: 'v1', words: { kind: 'fact', text: 'placeholder' },
+      direction: 'taken', at: NOW, decision: null, declined: null,
+    }] } }));
+  });
+
   const withMeta = (meta: object) => ({ schemaVersion: 1, meta: { title: 'Invented damaged', ...meta }, body: { text: 'newest words' } });
 
   it('is left where it is when the Drive copy is older, by its versions or else by its date', async () => {

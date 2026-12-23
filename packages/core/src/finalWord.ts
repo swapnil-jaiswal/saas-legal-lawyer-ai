@@ -18,14 +18,23 @@ const NUMBER = /[0-9\u0966-\u096F]+/g
 // A figure: digits with commas or full stops inside it ("2,00,000", "12.5"), and a letter written right behind ("376A").
 // A full stop at the end of a figure is not read.
 const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
-// A reference to another paper: "of the impugned order". "Of this petition" or "of the present petition" is this paper.
-const AFTER_JUDGMENT = /^\s+of\s+(?!(?:this|(?:the\s+)?(?:present|instant))\b)(?:\S+\s+){0,3}(?:judgment|order|counter|affidavit|reply|petition|rejoinder|notice|FIR|complaint|report|plaint|written\s+statement|award)\b/i
+// A reference to another paper: "of the impugned order", "of the charge sheet". "Of this petition" is this paper.
+const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem)'
+const PAPER_BEFORE = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|notice|FIR|complaint|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|deed|agreement|contract|memorandum|application|notification|case\\s+diary|sanction)'
+const AFTER_JUDGMENT = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)(?:\\S+\\s+){0,3}${PAPER_AFTER}\\b`, 'i')
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
-const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन)\s+(?:के|की|का|में)\s+$/u
+const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप\s?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत)\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
-// The paragraph of a cited judgment stands right behind its citation: ", para 44" or " at paras 12 and 13".
-// "and para 9 above" is joined on, so it is this paper's own paragraph.
-const RIGHT_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
+const OWN_PAPER_EN = /\b(?:this|the\s+(?:present|instant|aforesaid|above))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b/i
+const BEFORE_PAPER_EN = new RegExp(`(?:\\b(?:in|at|from|under|of|per|to|by|on)\\s+|\\b(?:the|said|impugned|that|his|her|their|its)\\s+)(?:\\S+\\s+){0,3}${PAPER_BEFORE}\\b\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+// The same after the reference in Hindi, as in "पैरा 9 आरोप पत्र में", unless it is this paper's own paper.
+const AFTER_HI = /^(?!.*(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज))[^।;]{0,25}(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/u
+// A cue that the same sentence is about this paper itself, not a cited judgment.
+const OWN_SENTENCE = /\b(?:this|the\s+(?:present|instant|aforesaid))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b|\b(?:above|herein|hereunder|heretofore|aforesaid|aforementioned)\b|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|कागज़|कागज|पत्र)|(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+// The words between a citation and the paragraph after it that join them: "2031 SCC ..., para 44", "at para 44".
+const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under)\b|(?:व|के|की|का|में|पर|से)(?=\s|$|[,;:]))?\s*[,;:—–-]?\s*$/iu
+// Words that show the cited judgment is speaking in that sentence.
+const ATTR_CUE = /(?:\b(?:held|holds?|observed|observes|discussed|discusses|stated|states|noted|notes|laid\s+down|laid|dealt\s+with|dealt|deals?|considered|considers|decided|decides|ruled|rules|found|finds|referred|refers?|explained|explains|clarified|clarifies|mentioned|mentions|relied|relies|speaks?|spoke|addressed|addresses?|provided|provides?|says?|said|reads?|discussing|governs?|treats?|interprets?|construed|declared|concluded|directed)\b|\b(?:court|bench|judge|judges|tribunal|chamber|hon(?:’|')?ble)\b|न्यायालय|अदालत|न्यायाधीश|पीठ|माननीय|कहा|कहता|कहती|उल्लेख|विचार|अवलोकन|निर्णय|माना|पाया|स्पष्ट|समझाया|टिप्पणी|हवाला|आधार|लिखा|बताया|वर्णन|चर्चा|निष्कर्ष)/iu
 const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
@@ -153,7 +162,9 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
     for (const item of statedSums(masked)) {
       const span = inLine(place(folded.folded, item.written, amountCursors))
       stated.push(span)
-      found.push({ kind: 'amount', key: String(item.value), words: item.written, line: at, pos: span.at, text, norm: key })
+      // The words are cut from the line's own text, so Devanagari digits stay as the file writes them.
+      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : text.slice(span.at, span.end)
+      found.push({ kind: 'amount', key: String(item.value), words, line: at, pos: span.at, text, norm: key })
     }
     // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
     for (const span of stated) {
@@ -232,20 +243,72 @@ const blanksIn = (line: string): FinalWordFinding[] => {
     .map((hit) => ({ kind: 'blank', words: hit[0], line }))
 }
 
+// The sentence that holds a span of the text, cut at a full stop, danda, question or exclamation mark.
+const sentenceAround = (text: string, at: number, end: number): Span => {
+  let start = 0
+  for (let i = at - 1; i >= 0; i -= 1) {
+    const ch = text[i] as string
+    if (ch === '।' || ch === '?' || ch === '!' || (ch === '.' && (i + 1 >= text.length || /\s/.test(text[i + 1] as string)))) {
+      start = i + 1
+      break
+    }
+  }
+  let stop = text.length
+  for (let i = end; i < text.length; i += 1) {
+    const ch = text[i] as string
+    if (ch === '।' || ch === '?' || ch === '!' || (ch === '.' && (i + 1 >= text.length || /\s/.test(text[i + 1] as string)))) {
+      stop = i
+      break
+    }
+  }
+  return { at: start, end: stop }
+}
+
+// Whether a paragraph reference belongs to this paper ('own'), to a cited judgment or another paper ('other'),
+// or the sentence leaves it open ('open').
+const standingOf = (safe: string, at: number, end: number, citations: readonly { start: number; end: number }[]): 'own' | 'other' | 'open' => {
+  const after = safe.slice(end)
+  if (AFTER_JUDGMENT.test(after) || AFTER_HI.test(after)) return 'other'
+  const before = safe.slice(Math.max(0, at - 70), at)
+  const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
+  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || BEFORE_PAPER_EN.test(before))) return 'other'
+  const bounds = sentenceAround(safe, at, end)
+  const sentence = safe.slice(bounds.at, bounds.end)
+  if (OWN_SENTENCE.test(sentence)) return 'own'
+  const nextCite = citations.find((cite) => cite.start >= end && cite.end <= bounds.end)
+  if (nextCite && /^\s*(?:of|in|from|at|के|की|का|में)?\s*$/iu.test(safe.slice(end, nextCite.start))) return 'other'
+  const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
+  if (prior.length > 0) {
+    const closest = prior[prior.length - 1]!
+    const gap = safe.slice(closest.end, at)
+    if (CITE_GAP.test(gap) || ATTR_CUE.test(gap) || ATTR_CUE.test(safe.slice(bounds.at, at))) return 'other'
+    return 'open'
+  }
+  return 'own'
+}
+
 const referencesIn = (safe: string, display: string, carried: Set<number>): FinalWordFinding[] => {
   const citations = findCitations(safe)
   const found: FinalWordFinding[] = []
   for (const hit of safe.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    if (citations.some((cite) => cite.end <= at && RIGHT_BEHIND.test(safe.slice(cite.end, at)))) continue
-    if (AFTER_JUDGMENT.test(safe.slice(end))) continue
-    const before = safe.slice(Math.max(0, at - 60), at)
-    if (BEFORE_JUDGMENT.test(before) && !OWN_PAPER.test(before)) continue
+    if (standingOf(safe, at, end, citations) === 'other') continue
     const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
     if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
   }
   return found
+}
+
+/** True when a reported paragraph reference was left open by its sentence, so the panel asks about it. */
+export const referenceIsQuestion = (line: string, words: string): boolean => {
+  const read = readLine(line)
+  const citations = findCitations(read.safe)
+  for (const hit of read.safe.matchAll(REFERENCE)) {
+    const at = hit.index ?? 0
+    if (hit[0] === words && standingOf(read.safe, at, at + hit[0].length, citations) === 'open') return true
+  }
+  return false
 }
 
 const words = (line: string): string[] => [...new Set(line.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])]

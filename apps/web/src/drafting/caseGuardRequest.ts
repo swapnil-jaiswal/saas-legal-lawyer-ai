@@ -1,0 +1,29 @@
+// The guard's input matter for a paper linked to a case: a new paper of a case holds caseLink but may hold no
+// caseRegister state yet, and the register's name guard needs one to act. The empty default is given here, in the
+// guard's caller, and never written back to the draft unless a name was added.
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { CasePerson } from '@arzi/core/caseTypes';
+import { paperStateOf, withPaperState } from '@arzi/core/caseMembership';
+import { readCaseLink } from '@arzi/core/newPaperCase';
+import { guardRequest } from './caseNameGuard';
+
+const EMPTY_STATE = { version: 1 as const, state: 'in' as const, links: [] };
+
+/** The matter as given, or with an empty caseRegister state when it is linked to a case (caseLink) and holds none. */
+export const guardMatterOf = (matter: MatterBodyV1): MatterBodyV1 => {
+  const body = matter as unknown as Record<string, unknown>;
+  if (readCaseLink(body.caseLink) === null) return matter;
+  if (paperStateOf(body) !== null) return matter;
+  return withPaperState(matter as never, { ...EMPTY_STATE, links: [] }) as unknown as MatterBodyV1;
+};
+
+/** guardRequest over the linked paper with its empty state defaulted. With no name added, the matter given comes back
+ *  unchanged, so a preview keeps comparing equal to the draft and the default state never reaches it. */
+export const guardLinkedRequest = <R>(i: {
+  matter: MatterBodyV1; people: readonly CasePerson[] | null; build(matter: MatterBodyV1): R; newId(): string;
+}): { matter: MatterBodyV1; request: R; added: string[] } => {
+  const held = guardMatterOf(i.matter);
+  if (held === i.matter) return guardRequest(i);
+  const guarded = guardRequest({ ...i, matter: held });
+  return guarded.added.length === 0 ? { ...guarded, matter: i.matter } : guarded;
+};

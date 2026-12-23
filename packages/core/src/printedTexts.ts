@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { definitionFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { definitionFor, documentTitleHeadingFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, listedAnnexures } from './indexPlan';
 import { appealParticularsView } from './doctypes/appeals';
@@ -361,10 +361,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
           sectionId: 'index', itemId: 'index_title', checked: false, refsResolved: false });
       }
     }
-    // A type that prints its own title in the body (titleHeading) prints the definition's title as a heading.
-    if (definition.titleHeading === true && definition.title.trim() !== '') {
-      out.push({ place: 'Document title, heading', section: 'Headings', text: definition.title,
-        sectionId: 'document_title', itemId: 'document_title_heading', checked: false, refsResolved: false });
+    // A type that prints its own title in the body (titleHeading) prints the heading the builder chooses: the
+    // variant when an answer selects one, else the Hindi catalogue title for a Hindi draft, else the definition title.
+    if (definition.titleHeading === true) {
+      const title = documentTitleHeadingFor(definition, m);
+      if (title.trim() !== '') {
+        out.push({ place: 'Document title, heading', section: 'Headings', text: title,
+          sectionId: 'document_title', itemId: 'document_title_heading', checked: false, refsResolved: false });
+      }
     }
   }
 
@@ -600,6 +604,19 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
           out.push({ place: answer.place, section: answer.section, text: given.answer,
             sectionId: answer.key === 'earlier_proceedings' ? 'earlier_proceedings' : 'alternative_remedy', itemId: given.key, checked: false });
         }
+      }
+    }
+  }
+
+  // The typed answers of the table of particulars print word for word, each once under the table's own place. A yes or
+  // no is no text of the matter, so only a typed answer is read here.
+  if (holds('answers_table')) {
+    for (const row of definition?.answersTable?.rows ?? []) {
+      if (row.kind !== 'answer') continue;
+      const value = docAnswerOf(m.docAnswers, row.question);
+      if (typeof value === 'string' && hasVisibleText(value)) {
+        out.push({ place: 'Table of particulars', section: 'Table of particulars', text: value,
+          sectionId: 'answers_table', itemId: row.question, checked: false });
       }
     }
   }

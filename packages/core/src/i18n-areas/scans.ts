@@ -56,6 +56,7 @@ export const scansWords: UiCatalogue = {
   'scans.removed': { en: 'Page {n} was removed.', hi: 'पृष्ठ {n} हटाया गया।' },
   // translator: check
   'scans.put_back': { en: 'Put it back', hi: 'वापस रखें' },
+  // translator: check
   'scans.put_back_done': { en: 'The page was put back.', hi: 'पृष्ठ वापस रखा गया।' },
   // translator: check
   'scans.moved': { en: 'The page is now page {n}.', hi: 'यह पृष्ठ अब पृष्ठ {n} है।' },

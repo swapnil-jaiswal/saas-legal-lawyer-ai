@@ -18,6 +18,7 @@ const doc: ReadDocument = { name: 'reply.pdf', source: 'pdf', pages: [
   { ref: { kind: 'page', n: 1 }, status: 'read', text: 'Reply filed for Zorvan Quillfeather.' }] }
 const refDoc: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: [
   { ref: { kind: 'page', n: 1 }, status: 'read', text: 'Plaint filed by Mirelda Thornbrook.' }] }
+const REF_PAGES_TEXT = 'Plaint filed by Mirelda Thornbrook.'
 const MAIN_TEXT = 'Reply filed for [[PARTY_1]].'
 const REF_TEXT = 'Plaint filed by [[PARTY_2]] in the earlier suit.'
 const mainPages: MaskedPage[] = [{ ref: { kind: 'page', n: 1 }, text: MAIN_TEXT }]
@@ -64,8 +65,8 @@ describe('ReadingPanel: the optional second paper under Review', () => {
     expect(p.readFile).toHaveBeenCalledWith(refFile)
     await screen.findByText(refFile.name)
     await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
-    expect(p.preview).toHaveBeenCalledWith(doc, [])
-    expect(p.preview).toHaveBeenCalledWith(refDoc, [])
+    expect(p.preview).toHaveBeenCalledWith(doc, [], undefined, [REF_PAGES_TEXT])
+    expect(p.preview).toHaveBeenCalledWith(refDoc, [], undefined, [REF_PAGES_TEXT])
     const region = screen.getByRole('region', { name: 'reading.what_is_sent' })
     const heading = screen.getByText(REF_GROUP)
     expect(region.contains(heading)).toBe(true)
@@ -133,8 +134,8 @@ describe('ReadingPanel: the optional second paper under Review', () => {
     await pickRef()
     await screen.findByText(refFile.name)
     await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
-    expect(preview).toHaveBeenCalledWith(doc, [])
-    expect(preview).toHaveBeenCalledWith(refDoc, [], MAIN_MAP)
+    expect(preview).toHaveBeenCalledWith(doc, [], undefined, [REF_PAGES_TEXT])
+    expect(preview).toHaveBeenCalledWith(refDoc, [], MAIN_MAP, [REF_PAGES_TEXT])
     await screen.findByText(REF_TEXT)
   })
 

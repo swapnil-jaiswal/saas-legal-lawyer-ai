@@ -224,18 +224,27 @@ export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggl
 )
 
 
-// The hook's own preview takes the first paper's extended mask map as a third argument, so the second paper is masked
-// from the same map the send uses. The contract's prop names two arguments; the panel reads the extra one here.
-type ChainedPreview = (doc: ReadDocument, docHidden: string[], baseMap?: MaskMap) =>
+// The hook's own preview takes the first paper's extended mask map as a third argument and the other texts of the
+// request (second paper, focus) as a fourth, so the second paper and the focus are masked from the same map the send
+// uses. The contract's prop names two arguments; the panel reads the extra ones here.
+type ChainedPreview = (doc: ReadDocument, docHidden: string[], baseMap?: MaskMap,
+  extraTexts?: readonly string[]) =>
   { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[]; maskMap?: MaskMap }
 
-/** The two previews as they would be sent: the second paper is chained from the first paper's masked map. */
+const pageTexts = (doc: ReadDocument | null): string[] =>
+  doc === null ? [] : doc.pages.map((page) => (typeof page.text === 'string' ? page.text : ''))
+
+/** The two previews as they would be sent: the second paper is chained from the first paper's masked map. Every text
+ *  of the request (both papers, the focus) goes through the guard in the same preview. */
 const previewPair = (preview: ReadingPanelProps['preview'], doc: ReadDocument, docHidden: string[],
-  task: 'summary' | 'review', refDoc: ReadDocument | null): { shown: Shown; refShown: Shown | null } => {
+  task: 'summary' | 'review', refDoc: ReadDocument | null, focus = ''): { shown: Shown; refShown: Shown | null } => {
   const chained = preview as ChainedPreview
-  const main = chained(doc, docHidden)
+  const asked = task === 'summary' ? focus.trim() : ''
+  const extra = [...(task === 'review' && refDoc !== null ? pageTexts(refDoc) : []),
+    ...(asked === '' ? [] : [asked])]
+  const main = extra.length === 0 ? chained(doc, docHidden) : chained(doc, docHidden, undefined, extra)
   if (task !== 'review' || refDoc === null) return { shown: main, refShown: null }
-  const ref = main.maskMap === undefined ? chained(refDoc, docHidden) : chained(refDoc, docHidden, main.maskMap)
+  const ref = chained(refDoc, docHidden, main.maskMap, extra)
   return { shown: main, refShown: ref }
 }
 
@@ -326,10 +335,10 @@ export function ReadingPanel({
     seenRepreview.current = shared.repreview
     if (doc === null || !open) return
     setShownRev((was) => was + 1)
-    const pair = previewPair(preview, doc, docHidden, task, refDoc)
+    const pair = previewPair(preview, doc, docHidden, task, refDoc, focus)
     setShown(pair.shown)
     setRefShown(pair.refShown)
-  }, [shared.repreview, doc, docHidden, open, preview, task, refDoc])
+  }, [shared.repreview, doc, docHidden, open, preview, task, refDoc, focus])
 
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
   useEffect(() => {
@@ -480,7 +489,7 @@ export function ReadingPanel({
 
   const showPreview = (): void => {
     if (doc === null || refBlocked) return
-    const pair = previewPair(preview, doc, docHidden, task, refDoc)
+    const pair = previewPair(preview, doc, docHidden, task, refDoc, focus)
     setShown(pair.shown)
     setRefShown(pair.refShown)
   }
@@ -493,7 +502,7 @@ export function ReadingPanel({
     for (const one of surnames) if (!next.includes(one)) next.push(one)
     setDocHidden(next)
     setShownRev((was) => was + 1)
-    const pair = previewPair(preview, doc, next, task, refDoc)
+    const pair = previewPair(preview, doc, next, task, refDoc, focus)
     setShown(pair.shown)
     setRefShown(pair.refShown)
   }

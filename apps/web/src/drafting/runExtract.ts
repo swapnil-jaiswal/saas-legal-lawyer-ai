@@ -8,6 +8,7 @@ import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
 import { answersThis, hasStrangeToken } from './answerChecks';
 import { withRequestHidden } from './docAnswerNames';
+import { guardLinkedRequest } from './caseGuardRequest';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
@@ -176,21 +177,31 @@ const quotationOf = (masked: string, pasted: string, quote: string, offsets: rea
  * masked quote matched, never put back from the register. The given matter is never changed, and nothing is
  * written to storage.
  */
-export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
+export const runExtract: RunExtract = async ({ matterId, matter: givenMatter, people }, deps) => {
   const { build, client, core } = deps;
 
   // An empty register means no name can be masked, so no request is built or sent.
-  const registerMap = core.buildMaskMapFromParties(matter.parties);
+  const registerMap = core.buildMaskMapFromParties(givenMatter.parties);
   if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
-  const pasted = extractText(matter);
-  if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);
+  const pastedBefore = extractText(givenMatter);
+  if (pastedBefore === '') return failed('bad_request', NOTHING_PASTED, false);
+
+  const requestId = deps.newId();
+  const firstMap = extractMaskMap(givenMatter, registerMap, core.maskDeep);
+  const firstRequest: ExtractRequest = { task: 'extract', matterId, requestId,
+    maskedText: core.maskDeep(pastedBefore, firstMap) };
+  const guarded = guardLinkedRequest({ matter: givenMatter, people: people ?? null, build: () => firstRequest,
+    newId: deps.newId });
+  const matter = guarded.matter;
 
   // The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
-  const map = extractMaskMap(matter, registerMap, core.maskDeep);
+  const guardedRegisterMap = core.buildMaskMapFromParties(matter.parties);
+  const map = extractMaskMap(matter, guardedRegisterMap, core.maskDeep);
+  const pasted = extractText(matter);
   const maskedText = core.maskDeep(pasted, map);
 
-  const request: ExtractRequest = { task: 'extract', matterId, requestId: deps.newId(), maskedText };
+  const request: ExtractRequest = { task: 'extract', matterId, requestId, maskedText };
   const body = build('model', request, map);
   if (!body.ok) return failed(body.code, body.message, false);
 

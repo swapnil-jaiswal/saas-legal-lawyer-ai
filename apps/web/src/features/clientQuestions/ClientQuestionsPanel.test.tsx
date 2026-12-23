@@ -62,10 +62,20 @@ describe('ClientQuestionsPanel', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy the message' })); });
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
-  it('can copy nothing when no question is ticked', () => {
+  it('can copy nothing when no question is ticked, and says to tick one', () => {
     show([LIST[1]!]);
     expect(screen.getByRole('button', { name: 'Copy the message' })).toBeDisabled();
     expect(screen.queryByRole('region', { name: 'The message' })).toBeNull();
+    expect(screen.getByText('Tick at least one question.')).toBeInTheDocument();
+  });
+  it('keeps a question with a missing name out of the message and says a name is missing and can be edited', () => {
+    const named = 'When did [[PARTY_9]] get the notice?';
+    show([ask('q1', named), ask('q2', 'When was the shop sealed?')]);
+    expect(screen.getByRole('checkbox', { name: named })).toBeDisabled();
+    expect(screen.getByText('A name is missing in this question, so it will not go into the message. You can edit the question to put the name in.')).toBeInTheDocument();
+    expect(message()).not.toContain('[[PARTY_9]]');
+    expect(message()).toContain('When was the shop sealed?');
+    expect(screen.queryByText('Tick at least one question.')).toBeNull();
   });
   it('says when the draft has no open question, and closes', () => {
     const { onClose } = show([ask('a', 'Old?', { status: 'answered' })]);

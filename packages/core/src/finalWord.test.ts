@@ -76,6 +76,14 @@ describe('checkFinalWord: paragraph numbers', () => {
     expect(wordsOf('4. पैरा 2 और पैरा ८ देखें।')).toEqual(['पैरा ८'])
     expect(wordsOf('4. प्रस्तर 9 देखें।')).toEqual(['प्रस्तर 9'])
   })
+  it('leaves alone a paragraph of a cited judgment or another named paper, also in mid-sentence', () => {
+    for (const line of [`4. In ${cite(9001)} the Court discussed para 44.`,
+      '4. The statement in para 9 of the charge sheet is denied.',
+      '4. In the charge sheet, para 9 is denied.',
+      '4. आरोप पत्र के पैरा 9 से इंकार है।']) {
+      expect(check(with_(3, line)).findings.filter((one) => one.kind === 'reference')).toEqual([])
+    }
+  })
   it('leaves alone a paragraph of a judgment, an order or another paper', () => {
     for (const line of [`4. See ${cite(9055)}, para 44.`, '4. As held in paragraph 44 of the judgment, the plea fails.',
       '4. Paragraph 19 of the impugned order is wrong.', '4. Para 21 of the counter affidavit is denied.', '4. अनुच्छेद 226 के अधीन।']) {
