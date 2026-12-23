@@ -6,7 +6,7 @@ import { buildCaseDocument } from '@arzi/core/buildDocument';
 import { buildIndexPlan } from '@arzi/core/indexPlan';
 import { buildPart } from '@arzi/core/parts';
 import { resolveExportRefs } from '@arzi/core/exportRefs';
-import { classifyImport, extractImportText } from '@arzi/core/importText';
+import { classifyImport, extractFinalWordText, extractImportText } from '@arzi/core/importText';
 import { DEFAULT_PAGES_PER_DOCUMENT } from '@arzi/core/reading/contract';
 import { DOCX_MIME } from '../contract45';
 import type { ExportFileNameFn, ReadImportFileFn, RunExport } from '../contract45';
@@ -76,6 +76,12 @@ export const unzipEntry: E.UnzipEntryFn = (zip, name) => readZipEntry(zip, name,
 export const readImportText = async (input: E.ImportInput, deps?: PdfDeps): Promise<E.ImportResult> => {
   if (classifyImport(input) === 'pdf') return readImportPdf(input, deps);
   return extractImportText(input, { unzip: unzipEntry });
+};
+
+/** The same reader for the final Word check, keeping its marks around the text of page fields. Local only. */
+export const readFinalWordText = async (input: E.ImportInput): Promise<E.ImportResult> => {
+  if (classifyImport(input) === 'pdf') return readImportPdf(input);
+  return extractFinalWordText(input, { unzip: unzipEntry });
 };
 
 /** The most pages the import box reads from a PDF: the reading stream's own limit, so both boxes agree. */

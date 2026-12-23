@@ -29,8 +29,9 @@ interface DriveFilePage {
 }
 
 const failure = async (action: string, response: Response): Promise<Error> => {
-  // 401 means the token is no longer usable: treat it like a failed account check so the session revokes it.
-  if (response.status === 401) return new DriveAccountError('check_failed');
+  // 401 means Google refused the token: its own reason, so the session forgets the token. Other statuses
+  // leave the token in hand.
+  if (response.status === 401) return new DriveAccountError('unauthorized');
   let detail = '';
   try {
     const body = (await response.json()) as { error?: { message?: string } } | null;
@@ -92,6 +93,9 @@ const metadataFor = (record: DraftRecord) => ({
   },
 });
 
+// A copy, so that a caller changing a record cannot change what is remembered for its file.
+const copyOf = (record: DraftRecord): DraftRecord => JSON.parse(JSON.stringify(record)) as DraftRecord;
+
 export const createDriveApi: CreateDriveApi = (d) => {
   const doFetch = d.fetchImpl ?? fetch;
   const signal = d.signal;
@@ -101,6 +105,9 @@ export const createDriveApi: CreateDriveApi = (d) => {
   // checked again, and two calls that start together share the one check.
   let checkedToken: string | null = null;
   const runningChecks = new Map<string, Promise<void>>();
+  // What each Drive file holds, by file id. A file never changes, so one this client has read or written is not asked
+  // for again. It lives only as long as this client, so it is never stored on the device.
+  const seen = new Map<string, DraftRecord>();
 
   // Its own class so the account check can tell the request limit's expiry from any other failure.
   class DriveTimeoutError extends Error {
@@ -168,6 +175,8 @@ export const createDriveApi: CreateDriveApi = (d) => {
     } catch (error) {
       // A timeout is an ordinary failed sync, not a wrong account: the connection stays and the next sync tries again.
       if (error instanceof DriveTimeoutError) throw error;
+      // A 401 keeps its own reason, so the session forgets the token instead of keeping it.
+      if (error instanceof DriveAccountError) throw error;
       // No answer, a non-2xx answer and an answer without an email all mean "not checked".
       throw new DriveAccountError('check_failed');
     }
@@ -302,7 +311,13 @@ export const createDriveApi: CreateDriveApi = (d) => {
       }
 
       const next = body.nextPageToken;
-      if (!next || seenTokens.has(next)) return found;
+      if (!next) {
+        // The whole list was read: a file not listed any more is gone, so nothing is kept for it.
+        const listed = new Set(found.map((file) => file.fileId));
+        for (const fileId of seen.keys()) if (!listed.has(fileId)) seen.delete(fileId);
+        return found;
+      }
+      if (seenTokens.has(next)) return found;
       seenTokens.add(next);
       pageToken = next;
     }
@@ -311,9 +326,12 @@ export const createDriveApi: CreateDriveApi = (d) => {
   };
 
   const download = async (fileId: string): Promise<DraftRecord | null> => {
+    checkStopped();
+    const known = seen.get(fileId);
+    if (known !== undefined) return copyOf(known);
     const url = new URL(`${FILES_URL}/${encodeURIComponent(fileId)}`);
     url.searchParams.set('alt', 'media');
-    return send(url.toString(), { method: 'GET' }, async (response) => {
+    const record = await send(url.toString(), { method: 'GET' }, async (response) => {
       // A file that is gone is not an error: another device removed it, and it holds nothing to keep.
       if (response.status === 404) return null;
       if (!response.ok) throw await failure('download', response);
@@ -321,15 +339,19 @@ export const createDriveApi: CreateDriveApi = (d) => {
       if (!isDraftRecord(body)) throw new Error(`Drive file ${fileId} does not hold a draft record`);
       return body;
     });
+    if (record !== null) seen.set(fileId, copyOf(record));
+    return record;
   };
 
   const upload = async (record: DraftRecord): Promise<RemoteDraftFile> => {
+    // The text as it is sent, taken before the request, so what is remembered is exactly what Drive stores.
+    const sent = JSON.stringify(record);
     const url = new URL(UPLOAD_URL);
     url.searchParams.set('uploadType', 'multipart');
     url.searchParams.set('fields', WRITE_FIELDS);
 
     const { boundary, body } = multipartBody(metadataFor(record), record);
-    return send(
+    const stored = await send(
       url.toString(),
       {
         method: 'POST',
@@ -343,9 +365,12 @@ export const createDriveApi: CreateDriveApi = (d) => {
         return parsed;
       },
     );
+    seen.set(stored.fileId, JSON.parse(sent) as DraftRecord);
+    return stored;
   };
 
   const remove = async (fileId: string): Promise<void> => {
+    seen.delete(fileId);
     const url = new URL(`${FILES_URL}/${encodeURIComponent(fileId)}`);
     await send(url.toString(), { method: 'DELETE' }, async (response) => {
       // 204 means deleted; a file already gone is not an error for the caller.

@@ -14,6 +14,7 @@ import { INDIA_OFFSET_MS, indiaDayOf } from './indiaTime'
 /** The new paths after ADMIN_PREFIX, POST JSON like v1. AL-4 adds them to the route's list. */
 export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
   | 'spend' // PLAN3 3a: read, `{}` -> AdminSpendResponse (period.ts); wired by piece A7
+  | 'set-reference-papers' // docs/REFERENCE_PAPERS.md, part S; 404 until S-3 adds it to LATER_PATHS
 
 // ---- (3) persistent per-account limit overrides ----------------------------------------------------------------
 
@@ -65,6 +66,9 @@ export interface AdminRefusalsRequest { email: string }
 export interface AdminRefusalsResponse {
   email: string; days: RefusalDay[]; override: LimitOverride; base: Partial<Record<OverrideField, number>>
   overrideMaxFactor: number; overrideAccountsMax: number
+  /** The advocate's reference papers switch. Always sent by a relay that has it; absent: an older relay, and the
+   *  drawer shows no switch. */
+  referencePapers?: boolean
 }
 
 // ---- (9) error counts by code ----------------------------------------------------------------------------------
@@ -153,13 +157,21 @@ export interface AdminSetNoteRequest extends AdminIdempotent { email: string; te
 export interface AdvocateNote { text: string }
 export type AdminSetNoteResponse = AdminActResponse<AdvocateNote>
 
+/** POST /v1/admin/set-reference-papers: the reference papers switch of one advocate, off by default. An address with no
+ *  bound account: 400 bad_request, as for set-override. before and after are the switch. */
+export interface AdminSetPapersRequest extends AdminIdempotent { email: string; on: boolean }
+export interface PapersSwitch { on: boolean }
+export type AdminSetPapersResponse = AdminActResponse<PapersSwitch>
+
 export interface AdminLaterRequests {
   'refusals': AdminRefusalsRequest; 'errors': AdminErrorsRequest; 'set-override': AdminSetOverrideRequest
   'announce': AdminAnnounceRequest; 'set-limit': AdminSetLimitRequest
   'pause-all': AdminPauseAllRequest; 'set-note': AdminSetNoteRequest
+  'set-reference-papers': AdminSetPapersRequest
 }
 export interface AdminLaterResponses {
   'refusals': AdminRefusalsResponse; 'errors': AdminErrorsResponse; 'set-override': AdminSetOverrideResponse
   'announce': AdminAnnounceResponse; 'set-limit': AdminSetLimitResponse
   'pause-all': AdminPauseAllResponse; 'set-note': AdminSetNoteResponse
+  'set-reference-papers': AdminSetPapersResponse
 }

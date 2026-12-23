@@ -67,4 +67,59 @@ describe('AnnexureWarningsPanel in Hindi', () => {
     expect(within(firstDetailsRow).getByRole('combobox', { name: 'भाषा' })).toBeInTheDocument()
     expect(within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })).toBeInTheDocument()
   })
+
+  it('keeps the recorded pages when the box is left without typing', async () => {
+    const all = props({ records: new Map([['a1', { ...record, pages: { from: 12, to: 14 } }], ['a2', record]]) })
+    render(<AnnexureWarningsPanel {...all} />)
+    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
+    const pages = within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })
+    expect(pages).toHaveValue('12 से 14')
+    await userEvent.click(pages)
+    await userEvent.tab()
+    expect(all.onRecord).not.toHaveBeenCalled()
+  })
+
+  it('reads a page range written with Devanagari digits and से', async () => {
+    const all = props()
+    render(<AnnexureWarningsPanel {...all} />)
+    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
+    const pages = within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })
+    await userEvent.clear(pages)
+    await userEvent.type(pages, '१२ से १४')
+    await userEvent.tab()
+    expect(all.onRecord).toHaveBeenCalledWith('a1', { pages: { from: 12, to: 14 } })
+  })
+
+  it('reads Devanagari digits in the illegible pages box', async () => {
+    const all = props({ records: new Map([['a1', { ...record, illegiblePages: [3, 5] }], ['a2', record]]) })
+    render(<AnnexureWarningsPanel {...all} />)
+    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
+    const illegible = within(firstDetailsRow).getByRole('textbox', { name: 'अपठनीय या अनुपलब्ध पृष्ठ, जैसे 3, 5' })
+    expect(illegible).toHaveValue('3, 5')
+    await userEvent.clear(illegible)
+    await userEvent.type(illegible, '३, ५')
+    await userEvent.tab()
+    expect(all.onRecord).toHaveBeenCalledWith('a1', { illegiblePages: [3, 5] })
+  })
+
+  it('keeps the stored pages and the box text for a reversed range written in Hindi', async () => {
+    const all = props({ records: new Map([['a1', { ...record, pages: { from: 12, to: 14 } }], ['a2', record]]) })
+    render(<AnnexureWarningsPanel {...all} />)
+    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
+    const pages = within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })
+    expect(pages).toHaveValue('12 से 14')
+    await userEvent.clear(pages)
+    await userEvent.type(pages, '12 से 4')
+    await userEvent.tab()
+    expect(all.onRecord).not.toHaveBeenCalled()
+    expect(pages).toHaveValue('12 से 4')
+  })
 })

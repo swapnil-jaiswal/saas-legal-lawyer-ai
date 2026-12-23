@@ -652,6 +652,10 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
       let override: LimitOverride = {}
       let shared: StoredSharedLimits = {}
       let announcement: MeResponse['announcement']
+      // Reference papers (docs/REFERENCE_PAPERS.md, part S): true only when the one getMeAdmin call says so. A
+      // missing, damaged or false value, a failed call and the admin off all leave the field out of the answer, so
+      // no answer changes for an advocate whose switch is off.
+      let referencePapers: true | undefined
       if (state.adminOn) {
         if (state.later !== null) {
           try {
@@ -660,6 +664,7 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
             override = meAdmin.override ?? {}
             // Shared limits (set-limit): the stored values, read in the same call; an older fake may omit them.
             shared = meAdmin.shared ?? {}
+            if (meAdmin.referencePapers === true) referencePapers = true
             if (meAdmin.announcement !== null) {
               const text = announcementText(meAdmin.announcement.text)
               const until = meAdmin.announcement.until
@@ -673,6 +678,7 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
             override = {}
             shared = {}
             announcement = undefined
+            referencePapers = undefined
           }
         }
       } else {
@@ -707,6 +713,8 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
         // The admin's announcement line: present only while the admin is on, a text is set and it passes the check.
         ...(announcement === undefined ? {} : { announcement }),
         ...(allowance === undefined ? {} : { allowance }),
+        // Reference papers (docs/REFERENCE_PAPERS.md, part S): true only while the switch is on, never false.
+        ...(referencePapers === undefined ? {} : { referencePapers }),
       }
       return json(body, cors)
     }

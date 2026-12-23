@@ -7,6 +7,7 @@ import type { AdminMeter } from '@arzi/core/apiAdmin';
 import type { SharedLimitName } from '@arzi/core/apiAdminLimits';
 import { IK_OWNER_RUPEES } from '@arzi/core/apiAdminLimits';
 import { limitValueText, rupees, shownHighest, shownLowest } from './limitText';
+import { trapConfirmTab } from './confirmTrap';
 
 /** retry true only while the caller still keeps an idempotency id for this change. */
 export type LimitSaveResult = { ok: true } | { ok: false; message: string; retry: boolean };
@@ -85,6 +86,9 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
   const busyRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  const resetRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  const cancelToOpener = useRef(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
   const hadConfirm = useRef(false);
@@ -108,6 +112,13 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
     }
     if (busy || !hadConfirm.current) return;
     hadConfirm.current = false;
+    if (cancelToOpener.current) {
+      // Cancel or Escape on the confirm box: the keyboard goes back to the button that opened it ("Change limit"
+      // or "Back to the default"), never to the page body.
+      cancelToOpener.current = false;
+      openerRef.current?.focus();
+      return;
+    }
     if (retryRef.current !== null) retryRef.current.focus();
     else if (changeRef.current !== null && !changeRef.current.disabled) changeRef.current.focus();
     else inputRef.current?.focus();
@@ -176,6 +187,8 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
     if (typed === null || !canChange) return;
     setFailure(null);
     setResult(null);
+    openerRef.current = changeRef.current;
+    cancelToOpener.current = false;
     setConfirm({ kind: 'change', value: typed, above: aboveOwner });
   };
 
@@ -183,7 +196,15 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
     if (!canReset) return;
     setFailure(null);
     setResult(null);
+    openerRef.current = resetRef.current;
+    cancelToOpener.current = false;
     setConfirm({ kind: 'default' });
+  };
+
+  // Closing the confirm box without sending: the focus effect brings the keyboard back to the opener.
+  const cancelConfirm = (): void => {
+    cancelToOpener.current = true;
+    setConfirm(null);
   };
 
   return (
@@ -256,7 +277,13 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
         >
           Change limit
         </button>
-        <button type="button" className="admin-btn" disabled={!canReset} onClick={openReset}>
+        <button
+          ref={resetRef}
+          type="button"
+          className="admin-btn"
+          disabled={!canReset}
+          onClick={openReset}
+        >
           Back to the default
         </button>
         <button type="button" className="admin-btn" disabled={busy} onClick={onClose}>
@@ -265,14 +292,27 @@ export const LimitForm: FC<LimitFormProps> = ({ name, meter, onSave, onClose, re
       </div>
 
       {confirm !== null ? (
-        <div className="admin-confirm" role="dialog" aria-modal="true" aria-label={`Confirm ${NAME[name]} limit`}>
+        <div
+          className="admin-confirm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm ${NAME[name]} limit`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              if (!busy) cancelConfirm();
+              return;
+            }
+            if (event.key === 'Tab') trapConfirmTab(event.currentTarget, event);
+          }}
+        >
           <p className="admin-confirm__text">
             {confirm.kind === 'default'
               ? `Set the ${NAME[name]} limit back to the default, ${limitValueText(name, info.default)}?`
               : `Change the ${NAME[name]} limit from ${limitValueText(name, now)} to ${limitValueText(name, confirm.value)}?`}
           </p>
           <div className="admin-confirm__actions">
-            <button type="button" className="admin-btn" disabled={busy} onClick={() => { setConfirm(null); }}>
+            <button type="button" className="admin-btn" disabled={busy} onClick={cancelConfirm}>
               Cancel
             </button>
             <button

@@ -1,0 +1,102 @@
+// C4-2: the one road from the register into a paper, and the guard before a request.
+import { describe, expect, it } from 'vitest'
+import { dateOf, factOf, matterOf, orderOf, paperFact, personOf, stampOf, versionOf } from './caseFixtures'
+import { putRegisterWords, withCaseNames } from './caseWords'
+import { buildMaskMapFromParties, findUnmasked, mask } from './masking'
+import { toPromptMatter } from './sections'
+
+const NAMES = /orsolin|vantrepp|mirel|tandakar|मिरेल/i
+const people = [personOf('p1', 'Orsolin Vantrepp', ['Orso Bhai']), personOf('p2', 'Mirel Tandakar', ['मिरेल टंडाकर']), personOf('p3', 'Unused Person')]
+const put = (text: string) => putRegisterWords(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+  [{ entryId: 'e1', version: versionOf('v1', { content: factOf(text) }), as: 'fact', replaces: null }], people, stampOf())
+
+describe('putRegisterWords', () => {
+  it('adds a confirmed fact without a basis, its link and the names that stand in it', () => {
+    const { matter, items, hiddenAdded } = put('ORSO BHAI met Mirel Tandakar at the gate.')
+    expect(matter.facts).toMatchObject([{ id: items[0]?.itemId, source: 'advocate', status: 'confirmed', quote: null }])
+    expect(matter.facts[0]).not.toHaveProperty('carriedFrom')
+    expect(matter).toMatchObject({ caseRegister: { links: [{ itemKind: 'fact', itemId: items[0]?.itemId, entryId: 'e1', versionId: 'v1', direction: 'taken' }] } })
+    expect(hiddenAdded).toEqual(['Orsolin Vantrepp', 'Mirel Tandakar'])
+    expect(matter.parties.every((one) => one.hidden === true)).toBe(true)
+  })
+  it.each(['Orso Bhai signed.', 'मिरेल टंडाकर ने ताला लगाया।', 'mirel\ntandakar sealed it.'])('hides every spelling in what is sent: %s', (text) => {
+    const { matter } = put(text)
+    const map = buildMaskMapFromParties(matter.parties)
+    const sent = mask(toPromptMatter(matter).facts[0]?.text ?? '', map)
+    expect(sent).not.toMatch(NAMES)
+    expect(findUnmasked(sent, map)).toEqual([])
+  })
+  // Finding 1: a hidden person's single word shorter than four letters ("Rao") was never attached or seen.
+  it('hides a short surname left in the words, alone', () => {
+    const short = [personOf('p1', 'Suresh Rao')]
+    const { matter, hiddenAdded } = putRegisterWords(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Rao paid the fee.') }), as: 'fact', replaces: null }], short, stampOf())
+    expect(hiddenAdded).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(matter.parties)
+    expect(findUnmasked(mask(matter.facts[0]?.text ?? '', map), map)).toEqual([])
+    expect(mask("Rao's fee was paid.", map)).not.toMatch(/Rao/)
+  })
+  // Finding D1: a single Devanagari word of a hidden person's name is hidden too, not only a 2-4 word run.
+  it.each([['Suresh Rao', 'राव'], ['Mirel Tandakar', 'टंडाकर']])('hides one Devanagari word of %s', (name, word) => {
+    const guarded = withCaseNames(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      [`${word} ने आज कहा।`], [personOf('p1', name)], stampOf().newId)
+    expect(guarded.added).toEqual([name])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask(`x ${word} y`, map)).not.toContain(word)
+    expect(findUnmasked(mask(`x ${word} y`, map), map)).toEqual([])
+  })
+  // Finding D2: ordinary legal and English words inside a hidden party name are not standalone aliases everywhere.
+  it('does not promote ordinary words of a hidden party name', () => {
+    const people = [personOf('p1', 'State Bank of India')]
+    const guarded = withCaseNames(matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }),
+      ['State Bank of India filed a reply. The State shall file a reply; the Bank is a party in India.'], people, stampOf().newId)
+    expect(guarded.added).toEqual(['State Bank of India'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('The State shall file a reply; the Bank is a party in India.', map))
+      .toBe('The State shall file a reply; the Bank is a party in India.')
+    expect(mask('State Bank of India filed.', map)).not.toContain('State Bank of India')
+  })
+  // Finding 4: link.itemKind records the slot of the paper item, never the kind of the register content.
+  it('records the slot of an order placed as a date row', () => {
+    const order = versionOf('o1', { content: orderOf('The shop shall stay shut.') })
+    const { matter, items } = putRegisterWords(matterOf(), [{ entryId: 'o', version: order, as: 'date', replaces: null }], [], stampOf())
+    expect(items[0]?.itemId).not.toBe('order')
+    expect(matter.chronology.map((row) => row.id)).toEqual([items[0]?.itemId])
+    expect(matter).toMatchObject({ caseRegister: { links: [{ itemKind: 'date', itemId: items[0]?.itemId }] } })
+  })
+  it('replaces the words of one item in place and leaves the rest', () => {
+    const matter = matterOf({ facts: [paperFact('f1', 'Old words.'), paperFact('f2', 'Other.')], caseRegister: { version: 1, state: 'in', links: [] } })
+    const before = structuredClone(matter)
+    const next = putRegisterWords(matter, [{ entryId: 'e1', version: versionOf('v2', { content: factOf('New words.') }), as: 'fact', replaces: 'f1' }], people, stampOf())
+    expect(next.matter.facts.map((one) => [one.id, one.text])).toEqual([['f1', 'New words.'], ['f2', 'Other.']])
+    expect(matter).toEqual(before)
+  })
+  it('writes a date row and either form of an order', () => {
+    const order = versionOf('o1', { content: orderOf('The shop shall stay shut.') })
+    const { matter } = putRegisterWords(matterOf(), [{ entryId: 'd', version: versionOf('d1', { content: dateOf('Shop sealed') }), as: 'date', replaces: null },
+      { entryId: 'o', version: order, as: 'date', replaces: null }, { entryId: 'o', version: order, as: 'impugned_order', replaces: null }], [], stampOf())
+    expect(matter.chronology.map((one) => [one.date, one.event, one.status])).toEqual([['2031-01-09', 'Shop sealed', 'confirmed'], ['2031-01-05', 'The shop shall stay shut.', 'confirmed']])
+    expect(matter.impugnedOrder).toEqual({ text: 'The shop shall stay shut.', date: '2031-01-05', authority: 'Invented Tribunal', reference: 'R-1' })
+  })
+})
+
+describe('withCaseNames', () => {
+  it('adds a missing case name found in an outgoing text', () => {
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })
+    const guarded = withCaseNames(matter, ['Mirel Tandakar was served.'], people, stampOf().newId)
+    expect(guarded.added).toEqual(['Mirel Tandakar'])
+    expect(guarded.matter.parties).toMatchObject([{ name: 'Mirel Tandakar', hidden: true }])
+  })
+  it('adds a hidden person whose short surname stands in the text', () => {
+    const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })
+    const guarded = withCaseNames(matter, ['Rao appeared today.'], [personOf('p1', 'Suresh Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Suresh Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(findUnmasked(mask('Rao appeared today.', map), map)).toEqual([])
+  })
+  it('gives a paper without a register back untouched', () => {
+    const matter = matterOf()
+    expect(withCaseNames(matter, ['Mirel Tandakar was served.'], people, stampOf().newId)).toEqual({ matter, added: [] })
+    expect(withCaseNames(matter, ['x'], people, stampOf().newId).matter).toBe(matter)
+  })
+})

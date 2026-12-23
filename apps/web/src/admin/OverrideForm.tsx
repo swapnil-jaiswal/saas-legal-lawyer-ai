@@ -97,23 +97,40 @@ export const OverrideForm: FC<OverrideFormProps> = ({
   const focusSaveRef = useRef(false);
   const currentRef = useRef(current);
   currentRef.current = current;
+  // Fields typed into for this advocate: a late stored value (a save answer or a reload) never overwrites typed text.
+  const editedRef = useRef<Set<OverrideField>>(new Set());
+  const emailRef = useRef(email);
 
-  // Another advocate, or a stored override that changed after a save, starts from the stored values again. The
-  // key is a plain string, so a parent making a new object with the same values never resets the form.
+  // Another advocate starts from the stored values again. For the same advocate, stored values that arrive later
+  // (a save answer or a reload) fill only the fields not typed into: what the admin typed is kept. The key is a
+  // plain string, so a parent making a new object with the same values never resets the form.
   const syncKey = `${email}\n${JSON.stringify(current)}\n${JSON.stringify(base)}`;
   // The first values come from useState. A reset on mount runs late and could undo what was typed in the meantime.
   const syncedKey = useRef(syncKey);
   useEffect(() => {
     if (syncedKey.current === syncKey) return;
     syncedKey.current = syncKey;
-    setValues(valuesFrom(currentRef.current));
+    const fresh = valuesFrom(currentRef.current);
+    if (emailRef.current === email) {
+      setValues((prev) => {
+        const next = { ...prev };
+        for (const field of FIELDS) {
+          if (!editedRef.current.has(field.name)) next[field.name] = fresh[field.name];
+        }
+        return next;
+      });
+    } else {
+      emailRef.current = email;
+      editedRef.current.clear();
+      setValues(fresh);
+    }
     setConfirm(null);
     setFailure(null);
     setFieldError(null);
     setResult(null);
     pendingRef.current = null;
     hadConfirmRef.current = false;
-  }, [syncKey]);
+  }, [syncKey, email]);
 
   // Focus follows the confirm box: into Confirm when it opens, and back to the button that opened it (Save or
   // Clear all, else the next enabled button) once it closes and the busy save has settled, as CapsForm does.
@@ -251,7 +268,12 @@ export const OverrideForm: FC<OverrideFormProps> = ({
       }
       pendingRef.current = { key, id };
     }
+    // What was typed before this press is what the press sends (or clears), so the answer may replace it. Only words
+    // typed while the save runs are kept. A failed save keeps the earlier words as typed.
+    const sent = [...editedRef.current];
+    editedRef.current.clear();
     const answer = await onSave({ email, override, idempotencyId: id });
+    if (!answer.ok) for (const field of sent) editedRef.current.add(field);
     busyRef.current = false;
     setBusy(false);
     if (answer.ok) {
@@ -261,7 +283,14 @@ export const OverrideForm: FC<OverrideFormProps> = ({
         openerRef.current = 'save';
         focusSaveRef.current = true;
       }
-      setValues(valuesFrom(answer.value.after));
+      setValues((prev) => {
+        const fresh = valuesFrom(answer.value.after);
+        const next = { ...prev };
+        for (const field of FIELDS) {
+          if (!editedRef.current.has(field.name)) next[field.name] = fresh[field.name];
+        }
+        return next;
+      });
       setResult(answer.value.result === 'repeat' ? 'Already saved.' : 'Saved.');
       onSaved();
       return;
@@ -291,6 +320,7 @@ export const OverrideForm: FC<OverrideFormProps> = ({
               onChange={(event) => {
                 const next = event.target.value;
                 hadConfirmRef.current = false;
+                editedRef.current.add(field.name);
                 setValues((prev) => ({ ...prev, [field.name]: next }));
                 setConfirm(null);
                 setFailure(null);

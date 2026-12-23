@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BackupPayload, DraftRecord } from './types'
 import { checkBackupPayload, decryptBackup, encryptBackup, wasRestoredWithClearedDate } from './backup'
+import { clearBadDraftDates } from './drafts'
 
 const PASSWORD = 'correct ' + 'horse 1'
 
@@ -73,8 +74,64 @@ describe('a backup that holds a bad date', () => {
     await expect(decryptBackup(file, PASSWORD)).resolves.toMatchObject({ drafts })
   })
 
+  it('repairs an old draft whose meta has no dueDate or nextDate key at all, filling both as null', async () => {
+    const old = draft('d4', 'Invented keyless draft', null, null)
+    const meta = old.meta as unknown as Record<string, unknown>
+    delete meta.dueDate
+    delete meta.nextDate
+    const payload = { schemaVersion: 1, exportedAt: '2026-12-21T10:00:00Z', drafts: [old] }
+    expect(() => checkBackupPayload(payload)).not.toThrow()
+    const read = await open([old])
+    expect(read.drafts).toHaveLength(1)
+    expect(read.drafts[0]!.meta.dueDate).toBeNull()
+    expect(read.drafts[0]!.meta.nextDate).toBeNull()
+    expect(Object.prototype.hasOwnProperty.call(read.drafts[0]!.meta, 'dueDate')).toBe(true)
+    expect(Object.prototype.hasOwnProperty.call(read.drafts[0]!.meta, 'nextDate')).toBe(true)
+    expect(read.drafts[0]!.meta.title).toBe('Invented keyless draft')
+    expect(wasRestoredWithClearedDate(read.drafts[0]!)).toBe(true)
+  })
+
   it('still refuses a bad date in a draft from current data at the export check only when the file is unusable', () => {
     const unusable = { schemaVersion: 1, exportedAt: '2026-12-21T10:00:00Z', drafts: [{ ...draft('d1', 'Invented draft', null), body: 'not an object' }] }
     expect(() => checkBackupPayload(unusable)).toThrow()
+  })
+})
+
+describe('clearBadDraftDates', () => {
+  it('returns the same record when both dates are stored dates', () => {
+    const clean = draft('d1', 'Invented clean draft', '2026-12-20', '2027-01-05')
+    expect(clearBadDraftDates(clean)).toBe(clean)
+  })
+
+  it('fills a missing dueDate or nextDate key as null, like a bad value, and keeps a good other date', () => {
+    const old = draft('d5', 'Invented keyless draft', null, '2027-01-05')
+    const meta = old.meta as unknown as Record<string, unknown>
+    delete meta.dueDate
+    const cleared = clearBadDraftDates(old)
+    expect(cleared).not.toBe(old)
+    expect(Object.prototype.hasOwnProperty.call(cleared.meta, 'dueDate')).toBe(true)
+    expect(cleared.meta.dueDate).toBeNull()
+    expect(cleared.meta.nextDate).toBe('2027-01-05')
+    const none = draft('d6', 'Invented keyless draft two', null, null)
+    const noneMeta = none.meta as unknown as Record<string, unknown>
+    delete noneMeta.dueDate
+    delete noneMeta.nextDate
+    const both = clearBadDraftDates(none)
+    expect(both.meta.dueDate).toBeNull()
+    expect(both.meta.nextDate).toBeNull()
+    expect(both.meta.title).toBe('Invented keyless draft two')
+    expect(none.meta.title).toBe('Invented keyless draft two')
+  })
+
+  it('clears an empty string and a five-digit year, keeping every other field', () => {
+    const bad = draft('d2', 'Invented bad draft', '20266-01-05', '')
+    const cleared = clearBadDraftDates(bad)
+    expect(cleared).not.toBe(bad)
+    expect(cleared.meta.dueDate).toBeNull()
+    expect(cleared.meta.nextDate).toBeNull()
+    expect(cleared.meta.title).toBe('Invented bad draft')
+    expect(cleared.body).toEqual(bad.body)
+    expect(bad.meta.dueDate).toBe('20266-01-05')
+    expect(bad.meta.nextDate).toBe('')
   })
 })

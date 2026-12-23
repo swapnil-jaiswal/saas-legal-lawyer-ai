@@ -201,7 +201,9 @@ describe('one renewal applied at most once after a lost answer', () => {
 
     // The list's plain Renew (key B, seenN 1) is applied by the relay (n 1 -> 2) and the answer is lost.
     await confirmRenew();
-    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    // Decision (admin-forms-9 M1): the list says the renewal may have gone through and retry is safe.
+    expect(await screen.findByText('The renewal may have gone through. Retry is safe; it is not applied twice.'))
+      .toBeInTheDocument();
     expect(relay.applied).toHaveLength(1);
     expect(relay.applied[0]?.seenN).toBe(1);
     expect(relay.n()).toBe(2);

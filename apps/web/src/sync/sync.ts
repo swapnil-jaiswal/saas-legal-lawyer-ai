@@ -1,13 +1,15 @@
-// Two-way sync between the local store and the hidden app folder. A run has three phases: merge
-// every draft with the files Drive holds, upload what Drive is missing, then remove the files the
-// run downloaded. Every remote file of a draft is folded into one record with the merge function
+// Two-way sync between the local store and the hidden app folder. A run merges and uploads in
+// passes: the drafts changed on this device first, then the rest. Each pass merges its drafts with
+// the files Drive holds and uploads what Drive is missing. Then, once every upload of every pass
+// succeeded, the run removes the files it downloaded. Every remote file of a draft is folded into one record with the merge function
 // and merged with the local one. Drive files never change: every upload creates a new file and only
 // files downloaded in this run are removed, so a sync can never overwrite or delete an edit made on
 // another device.
 import type { DraftRecord } from '@arzi/core/types';
-import { isIsoDateTime } from '@arzi/core/drafts';
+import { clearBadDraftDates, isIsoDateTime } from '@arzi/core/drafts';
+import { repairDraft } from '@arzi/core/draftRepair';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
-import { DriveAccountError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
+import { DriveAccountError, UnreadableDraftError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
 
 /** A Drive file and the record it held when this run downloaded it. */
 interface DownloadedFile {
@@ -243,6 +245,37 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
   return groups;
 };
 
+// Fields the app fills in by itself: a string under one of them is not the advocate's words.
+const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids)$|(Id|Ids|At)$/;
+
+const holdsText = (value: unknown, field = ''): boolean => {
+  if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== '';
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.entries(value).some(([key, inner]) => holdsText(inner, Array.isArray(value) ? field : key));
+};
+
+/** A Drive copy good enough to stand in for a damaged record here: live, nothing to repair and holding typed words.
+ *  A title alone does not count, since a repair or a new draft gives one too. */
+const canStandIn = (record: DraftRecord, id: string): boolean => record.schemaVersion === 1 && record.meta?.id === id
+  && record.meta.deleted === false && repairDraft(record) === record && clearBadDraftDates(record) === record
+  && (holdsText(record.body) || holdsText(record.meta.orderNote));
+
+/** The damaged record, as far as it can still be read, says that it is newer than the Drive copy or holds saves that
+ *  copy never saw. With no usable versions and no usable date it says nothing, and it stays named either way. */
+const seemsNewer = (damaged: unknown, copy: DraftRecord): boolean => {
+  const meta = (damaged as { meta?: { versions?: unknown; updatedAt?: unknown; deleted?: unknown } | null } | null)?.meta;
+  // A damaged deletion mark: the older copy would bring the draft back.
+  if (meta?.deleted === true) return true;
+  const versions = meta?.versions;
+  const counts = typeof versions === 'object' && versions !== null && !Array.isArray(versions) ? Object.entries(versions) : [];
+  const sound = counts.filter((entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && (entry[1] as number) >= 0);
+  if (sound.some(([device, count]) => count > (copy.meta.versions[device] ?? 0))) return true;
+  // Every save the damaged record names is in the copy: a clock that ran ahead changes nothing.
+  if (counts.length > 0 && sound.length === counts.length) return false;
+  const saved = typeof meta?.updatedAt === 'string' ? Date.parse(meta.updatedAt) : NaN;
+  return Number.isFinite(saved) && saved > Date.parse(copy.meta.updatedAt);
+};
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
@@ -254,9 +287,26 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   // Drafts this run had to leave for the next sync (a save won the compare-and-set or a copy id was taken).
   const skipped: string[] = [];
 
+  // Records every upload of this run has tried, across all passes: a record is never uploaded twice.
+  const triedIds = new Set<string>();
+
   const remoteGroups = groupByDraft(await drive.listRemote());
-  const localIds = (await store.all()).map((record) => record.meta.id);
+  const localRecords = await store.all();
+  const localIds = localRecords.map((record) => record.meta.id);
   const draftIds = [...new Set([...localIds, ...remoteGroups.keys()])];
+  // A local draft is changed when Drive lists no file for it, or when its save is later than every file Drive lists
+  // for it. Those are the drafts edited here, so they go first, latest edit first.
+  const changedIds = [
+    ...new Set(
+      localRecords
+        .filter((record) => (remoteGroups.get(record.meta.id) ?? []).every((file) => byText(record.meta.updatedAt, file.updatedAt) > 0))
+        .sort((a, b) => byText(b.meta.updatedAt, a.meta.updatedAt))
+        .map((record) => record.meta.id),
+    ),
+  ];
+  const changedSet = new Set(changedIds);
+  // Two passes when a draft changed here: the changed drafts, then the rest in today's order. One pass otherwise.
+  const passes = changedIds.length > 0 ? [changedIds, draftIds.filter((id) => !changedSet.has(id))] : [draftIds];
 
   /** Every listed file of one draft, in file id order. A file that is gone (null) is skipped. */
   const downloadFiles = async (files: RemoteDraftFile[]): Promise<DownloadedFile[]> => {
@@ -281,26 +331,51 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     // The copies this run already stored for this draft: the retry must not store one of them again.
     const stored: DraftRecord[] = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const rawLocal = await store.get(id);
+      let rawLocal: DraftRecord | null;
+      try {
+        rawLocal = await store.get(id);
+      } catch (err) {
+        if (!(err instanceof UnreadableDraftError)) throw err;
+        if (aborted()) return null;
+        // The record on this device cannot be read and may hold the newest words. It is set aside, unchanged and still
+        // named, only when a Drive copy can stand in for it. A deletion mark, or an older, damaged or empty copy, cannot: then
+        // nothing is moved, stored or uploaded for this draft and the other drafts sync as usual.
+        const damaged = (await store.unreadable?.())?.find((one) => one.key === id)?.record;
+        if (aborted()) return null;
+        // Every listed file is merged, so each one has to be sound: an old sound file must not let a deletion mark in.
+        if (downloaded.length > 0 && downloaded.every(({ record }) => canStandIn(record, id))
+          && downloaded.some(({ record }) => !seemsNewer(damaged, record)) && store.setAsideUnreadable
+          && (await store.setAsideUnreadable(id))) {
+          rawLocal = null;
+        } else {
+          skipped.push(id);
+          return null;
+        }
+      }
       const expected = versionsOf(rawLocal);
       // The restore marker is local-only: merge and comparison see the ordinary record, and a write stores it
       // without the marker, so one sync uses it and the draft is ordinary again.
       const restoredAt = restoredAtOf(rawLocal);
-      const local = rawLocal === null ? null : withoutRestoredAt(rawLocal);
-      const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => record)];
+      const savedLocal = rawLocal === null ? null : withoutRestoredAt(rawLocal);
+      // A date that is not a stored date is repaired on the way in, on both sides: a bad date on Drive or already on
+      // this device never lands in a merged draft or its conflict copy, and the Drive file holding it is replaced.
+      // A damaged detail (repairDraft) is repaired the same way on both sides before any check reads the record.
+      const local = savedLocal === null ? null : clearBadDraftDates(repairDraft(savedLocal));
+      const fresh = downloaded.map(({ record }) => clearBadDraftDates(repairDraft(record)));
+      const records = [...(local === null ? [] : [local]), ...fresh];
       // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
       // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
-      const behind = local !== null && deviceId !== undefined && downloaded.some(
-        ({ record }) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
+      const behind = local !== null && deviceId !== undefined && fresh.some(
+        (record) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
       );
       // A draft brought back by a restore wins once over a deletion on Drive that was made before the restore.
       // A deletion made after the restore still wins, as for any other draft.
       let restoredWin = false;
       if (local !== null && restoredAt !== null) {
         const restoreMs = Date.parse(restoredAt);
-        const deletedAt = downloaded
-          .filter(({ record }) => record.meta.deleted)
-          .map(({ record }) => Date.parse(record.meta.updatedAt));
+        const deletedAt = fresh
+          .filter((record) => record.meta.deleted)
+          .map((record) => Date.parse(record.meta.updatedAt));
         const beforeRestore = deletedAt.some((at) => Number.isFinite(at) && at <= restoreMs);
         const afterRestore = deletedAt.some((at) => !Number.isFinite(at) || at > restoreMs);
         restoredWin = beforeRestore && !afterRestore;
@@ -333,7 +408,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
 
       if (aborted()) return null;
       if (await store.replaceIf(id, expected, merged)) {
-        // The only change can be dropping the local restore marker; that is not a download.
+        // The only change can be dropping the local restore marker or clearing a bad date; that is not a download.
         if (!(local !== null && sameRecord(merged, local))) report.downloaded += 1;
         return { id, merged, downloaded, copies: stored };
       }
@@ -343,10 +418,10 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     return null;
   };
 
-  /** Phase 1: merge every draft with its Drive files and store locally what both sides must hold. */
-  const phase1MergeAndStore = async (): Promise<PlannedDraft[]> => {
+  /** Phase 1, one pass: merge each of its drafts with its Drive files and store locally what both sides must hold. */
+  const phase1MergeAndStore = async (ids: string[]): Promise<PlannedDraft[]> => {
     const planned: PlannedDraft[] = [];
-    for (const id of draftIds) {
+    for (const id of ids) {
       if (aborted()) break;
       try {
         const downloaded = await downloadFiles(remoteGroups.get(id) ?? []);
@@ -364,13 +439,12 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   };
 
   /**
-   * Phase 2, uploads: first every record no Drive file holds (the conflict copies of this run, and
-   * any record an interrupted earlier run stored locally but never uploaded), then each merged
-   * record unless a downloaded file already holds exactly it.
+   * Phase 2, uploads, one pass: first every record no Drive file holds (the conflict copies of this pass, and on the
+   * last pass any record an interrupted earlier run stored locally but never uploaded), then each merged record of
+   * this pass unless a downloaded file already holds exactly it. A record an earlier pass tried is not tried again.
    * Returns false when the run was stopped or an upload failed, so phase 3 does not run then.
    */
-  const phase2Upload = async (planned: PlannedDraft[]): Promise<boolean> => {
-    const triedIds = new Set<string>();
+  const phase2Upload = async (planned: PlannedDraft[], lastPass: boolean): Promise<boolean> => {
     let everyUploadSucceeded = true;
 
     const uploadOne = async (record: DraftRecord): Promise<void> => {
@@ -378,7 +452,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       if (triedIds.has(record.meta.id)) return;
       triedIds.add(record.meta.id);
       try {
-        await drive.upload(withoutRestoredAt(record));
+        await drive.upload(withoutRestoredAt(clearBadDraftDates(repairDraft(record))));
         report.uploaded += 1;
       } catch (error) {
         if (error instanceof DriveAccountError) throw error;
@@ -390,9 +464,12 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     const orphans = new Map<string, DraftRecord>();
     for (const plan of planned) for (const copy of plan.copies) orphans.set(copy.meta.id, copy);
     // Anything else stored locally with no file on Drive: a local-only draft, a tombstone not yet
-    // on Drive, or a copy whose upload an interrupted run never reached.
-    for (const record of await store.all()) {
-      if (!remoteGroups.has(record.meta.id)) orphans.set(record.meta.id, record);
+    // on Drive, or a copy whose upload an interrupted run never reached. Looked for once, on the last pass,
+    // so every draft has been merged by then.
+    if (lastPass) {
+      for (const record of await store.all()) {
+        if (!remoteGroups.has(record.meta.id)) orphans.set(record.meta.id, record);
+      }
     }
 
     for (const record of orphans.values()) {
@@ -411,9 +488,9 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   };
 
   /**
-   * Phase 3, clean-up, and it comes last: a downloaded file is removed only once the record it held
-   * is stored locally and every upload has succeeded. If the run dies before this phase, each edit
-   * still exists in some file or in the local store, so nothing can be lost by cleaning up early.
+   * Phase 3, clean-up, once over the drafts of every pass and last of all: a downloaded file is removed only once the
+   * record it held is stored locally and every upload of every pass has succeeded. If the run dies before this phase,
+   * each edit still exists in some file or in the local store, so nothing can be lost by cleaning up early.
    */
   const phase3CleanUp = async (planned: PlannedDraft[]): Promise<void> => {
     for (const plan of planned) {
@@ -439,11 +516,18 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     }
   };
 
-  const planned = await phase1MergeAndStore();
-  if (aborted()) return report;
-
-  const everyUploadSucceeded = await phase2Upload(planned);
-  if (aborted()) return report;
+  // Each pass runs phase 1 and then phase 2 for its drafts. A pass that failed to upload does not stop the next one,
+  // but then phase 3 does not run at all.
+  const planned: PlannedDraft[] = [];
+  let everyUploadSucceeded = true;
+  for (const [index, ids] of passes.entries()) {
+    const passPlanned = await phase1MergeAndStore(ids);
+    planned.push(...passPlanned);
+    if (aborted()) return report;
+    const passSucceeded = await phase2Upload(passPlanned, index === passes.length - 1);
+    everyUploadSucceeded = everyUploadSucceeded && passSucceeded;
+    if (aborted()) return report;
+  }
   if (everyUploadSucceeded) await phase3CleanUp(planned);
 
   // Succeeding silently while some draft was skipped or failed would report a sync that did not

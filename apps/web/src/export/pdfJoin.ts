@@ -6,9 +6,11 @@
 //
 // Every refusal is a plain Error with words about the filing only: never a page, a label or a name of the advocate's
 // file. Nothing is written until the whole filing has been built in memory, so a refusal never leaves a half file.
-import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn } from '@arzi/core/pdfJoinFormat'
+import type { FilingSettings, JoinOutput, JoinPart, JoinPdfsFn, JoinWarning } from '@arzi/core/pdfJoinFormat'
 import { FILING_LIMITS, MAIN_PART_KEY, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat'
 import type { PDFDocument, PDFFont, PDFImage, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
+import { jpegOrientationOf, uprightPlacementOf } from './jpegOrientation'
+import { visibleBox } from './visibleBox'
 
 type PdfLib = typeof import('pdf-lib')
 
@@ -21,6 +23,12 @@ const LABEL_SIZE_PT = 10
 const LINE_LEADING_PT = 14
 /** The baseline of a number in the bottom margin, in points from the foot of the page as it is seen. */
 const BOTTOM_BASELINE_PT = 22
+/** The smallest size at which margin text is still readable. Below it the text is left off the page and reported. */
+const MIN_TEXT_PT = 4
+/** Helvetica's descender, as a fraction of the font size: a `g` or a `y` reaches this far below the baseline. */
+const DESCENDER_EM = 0.207
+// The clear space kept between the annexure label and the page number when both are drawn on one page.
+const MARK_GAP_PT = 2
 
 const refuse = (why: string): never => {
   throw new Error(`joinPdfs: ${why}`)
@@ -65,7 +73,7 @@ const turnOf = (page: PDFPage): 0 | 90 | 180 | 270 => {
 
 /** The page as the reader sees it, after the page's own turn. */
 const seenSize = (page: PDFPage): { width: number; height: number } => {
-  const { width, height } = page.getSize()
+  const { width, height } = visibleBox(page)
   const turn = turnOf(page)
   return turn === 90 || turn === 270 ? { width: height, height: width } : { width, height }
 }
@@ -73,23 +81,24 @@ const seenSize = (page: PDFPage): { width: number; height: number } => {
 /**
  * Draws one line so it reads upright on the page as the reader sees it. u is the left end of the line and v its
  * baseline, both measured from the foot and the left edge of the page as it is seen. On a turned page the line is
- * turned with the page, so the number and the label are never printed sideways.
+ * turned with the page, so the number and the label are never printed sideways. The seen page is the crop box
+ * clipped to the media box, so the line is placed from that box's own corner and never outside the page.
  */
 const drawLine = (pdfLib: PdfLib, page: PDFPage, font: PDFFont, text: string, size: number, u: number,
   v: number): void => {
-  const { width, height } = page.getSize()
+  const { x: left, y: bottom, width, height } = visibleBox(page)
   const turn = turnOf(page)
-  let x = u
-  let y = v
+  let x = left + u
+  let y = bottom + v
   if (turn === 90) {
-    x = width - v
-    y = u
+    x = left + width - v
+    y = bottom + u
   } else if (turn === 180) {
-    x = width - u
-    y = height - v
+    x = left + width - u
+    y = bottom + height - v
   } else if (turn === 270) {
-    x = v
-    y = height - u
+    x = left + v
+    y = bottom + height - u
   }
   page.drawText(text, { x, y, size, font, rotate: pdfLib.degrees(turn) })
 }
@@ -107,26 +116,71 @@ const canShow = (font: PDFFont, text: string): boolean => {
 const isTopPlace = (settings: FilingSettings): boolean =>
   settings.numberPlace === 'top_centre' || settings.numberPlace === 'top_right'
 
-/** Where one number sits, in the page as it is seen: its left end and its baseline. */
-const numberPlace = (font: PDFFont, text: string, settings: FilingSettings,
-  seen: { width: number; height: number }): { u: number; v: number } => {
-  const textWidth = font.widthOfTextAtSize(text, NUMBER_SIZE_PT)
-  // Never below the left edge: a part smaller than the margin keeps its number on the page, not outside it.
-  const right = Math.max(0, seen.width - MARGIN_PT - textWidth)
-  const middle = Math.max(0, (seen.width - textWidth) / 2)
-  switch (settings.numberPlace) {
-    case 'bottom_left':
-      return { u: MARGIN_PT, v: BOTTOM_BASELINE_PT }
-    case 'bottom_right':
-      return { u: right, v: BOTTOM_BASELINE_PT }
-    case 'top_centre':
-      return { u: middle, v: seen.height - MARGIN_PT }
-    case 'top_right':
-      return { u: right, v: seen.height - MARGIN_PT }
-    default:
-      return { u: middle, v: BOTTOM_BASELINE_PT }
-  }
+/** One line of margin text placed in the page as it is seen: its left end, its baseline and its size. */
+type TextSpot = { u: number; v: number; size: number }
+
+/**
+ * How much the margins and the text must shrink to fit the visible box: at most 1, and never so far that the text
+ * falls below MIN_TEXT_PT. Null when even the smallest readable size will not fit, so the text is left off.
+ */
+const fitOf = (nominal: number, limits: readonly number[]): number | null => {
+  const scale = Math.min(1, ...limits)
+  if (!(scale > 0) || !Number.isFinite(scale)) return null
+  return nominal * scale >= MIN_TEXT_PT ? scale : null
 }
+
+/** Where the annexure label sits in the page as it is seen, or null when it cannot fit readably. */
+const labelPlace = (font: PDFFont, text: string, settings: FilingSettings,
+  seen: { width: number; height: number }): TextSpot | null => {
+  const textWidth = font.widthOfTextAtSize(text, LABEL_SIZE_PT)
+  const topGap = isTopPlace(settings) && settings.pageNumbers ? MARGIN_PT + LINE_LEADING_PT : MARGIN_PT
+  // Descenders reach below the baseline, so the height fit and the baseline leave room for the font's descent.
+  const descent = DESCENDER_EM * LABEL_SIZE_PT
+  const scale = fitOf(LABEL_SIZE_PT, [seen.width / (MARGIN_PT + textWidth), seen.height / (topGap + descent)])
+  if (scale === null) return null
+  const size = LABEL_SIZE_PT * scale
+  const v = Math.max(seen.height - topGap * scale, DESCENDER_EM * size)
+  return { u: MARGIN_PT * scale, v, size }
+}
+
+/** Where one number sits in the page as it is seen, or null when it cannot fit readably. */
+const numberPlace = (font: PDFFont, text: string, settings: FilingSettings,
+  seen: { width: number; height: number }): TextSpot | null => {
+  const textWidth = font.widthOfTextAtSize(text, NUMBER_SIZE_PT)
+  const top = isTopPlace(settings)
+  const side = settings.numberPlace === 'bottom_left' ? 'left'
+    : settings.numberPlace === 'bottom_right' || settings.numberPlace === 'top_right' ? 'right' : 'centre'
+  const sideLimit = side === 'centre' ? seen.width / textWidth : seen.width / (MARGIN_PT + textWidth)
+  // The font's descender is kept inside the box too: the baseline never sits closer to the foot than the descent.
+  const descent = DESCENDER_EM * NUMBER_SIZE_PT
+  const baseline = Math.max(BOTTOM_BASELINE_PT, descent)
+  const heightLimit = top ? seen.height / (MARGIN_PT + descent) : seen.height / (baseline + NUMBER_SIZE_PT)
+  const scale = fitOf(NUMBER_SIZE_PT, [sideLimit, heightLimit])
+  if (scale === null) return null
+  const size = NUMBER_SIZE_PT * scale
+  let u: number
+  if (side === 'left') u = MARGIN_PT * scale
+  else if (side === 'right') u = seen.width - (MARGIN_PT + textWidth) * scale
+  else u = (seen.width - textWidth * scale) / 2
+  const v = top ? Math.max(seen.height - MARGIN_PT * scale, DESCENDER_EM * size)
+    : Math.max(baseline * scale, DESCENDER_EM * size)
+  return { u, v, size }
+}
+
+/** The box one line of margin text takes in the page as it is seen: a full em above the baseline and the descender below. */
+type TextBox = { left: number; right: number; bottom: number; top: number }
+
+const boxOf = (font: PDFFont, text: string, spot: TextSpot): TextBox => ({
+  left: spot.u,
+  right: spot.u + font.widthOfTextAtSize(text, spot.size),
+  bottom: spot.v - DESCENDER_EM * spot.size,
+  top: spot.v + spot.size,
+})
+
+/** Two lines of text that keep at least MARK_GAP_PT clear of each other, from any side. */
+const clearOf = (a: TextBox, b: TextBox): boolean =>
+  a.right + MARK_GAP_PT <= b.left || b.right + MARK_GAP_PT <= a.left
+  || a.top + MARK_GAP_PT <= b.bottom || b.top + MARK_GAP_PT <= a.bottom
 
 /**
  * One bookmark as pdf-lib writes it. The keys are PDF names and the title is a PDF string, so a reader shows the
@@ -208,8 +262,18 @@ const placePart = async (pdfLib: PdfLib, target: PDFDocument, entry: FiledPart):
   const image: PDFImage = await embed.call(target, new Uint8Array(entry.part.bytes))
   const width = image.width * PICTURE_PT_PER_PX
   const height = image.height * PICTURE_PT_PER_PX
-  const page = target.addPage([width, height])
-  page.drawImage(image, { x: 0, y: 0, width, height })
+  // A phone stores a sideways or mirrored photo in the bytes as taken and records how to show it in the JPEG's own
+  // orientation mark. The page is made upright and the picture is drawn onto it with the mark's own matrix, so the
+  // joined paper shows the photo as it was meant to look without turning the page or touching a pixel.
+  const orientation = entry.shape === 'jpeg' ? jpegOrientationOf(entry.part.bytes) : 1
+  const placement = uprightPlacementOf(orientation, width, height)
+  const page = target.addPage([placement.width, placement.height])
+  const [a, b, c, d, e, f] = placement.matrix
+  // The picture is drawn in its own unit square and the matrix places it on the page, so one matrix carries the
+  // whole placement of the photo and the page is never turned.
+  page.pushOperators(pdfLib.pushGraphicsState(), pdfLib.concatTransformationMatrix(a, b, c, d, e, f))
+  page.drawImage(image, { x: 0, y: 0, width: 1, height: 1 })
+  page.pushOperators(pdfLib.popGraphicsState())
   return [page]
 }
 
@@ -233,10 +297,11 @@ const applicationOfPart = (part: JoinPart): string => {
 }
 
 const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: FilingSettings,
-  mainTitle: string): Promise<Uint8Array> => {
+  mainTitle: string): Promise<{ bytes: Uint8Array; warnings: readonly JoinWarning[] }> => {
   const target = await pdfLib.PDFDocument.create()
   const font = await target.embedFont(pdfLib.StandardFonts.Helvetica)
   const marks: { title: string; page: PDFPage }[] = []
+  const leftOff = new Set<number>()
 
   for (const entry of filed) {
     const added = await placePart(pdfLib, target, entry)
@@ -247,26 +312,41 @@ const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: 
 
     added.forEach((page, index) => {
       const seen = seenSize(page)
+      const printed = settings.numberStart + entry.firstPage - 1 + index
+      const pageNo = entry.firstPage + index
+      // Both spots are worked out before anything is drawn, so the label can give way to the number when the two
+      // would meet in a small visible box. The number is kept, since it is what finds the page.
+      let label: { text: string; spot: TextSpot } | null = null
       if (settings.labelAnnexures && entry.part.kind === 'annexure' && index === 0) {
-        const label = oneLine(entry.part.label ?? '')
-        if (label.length > 0 && canShow(font, label)) {
-          const baseline = isTopPlace(settings) && settings.pageNumbers
-            ? seen.height - MARGIN_PT - LINE_LEADING_PT
-            : seen.height - MARGIN_PT
-          drawLine(pdfLib, page, font, label, LABEL_SIZE_PT, MARGIN_PT, baseline)
+        const text = oneLine(entry.part.label ?? '')
+        if (text.length > 0) {
+          const spot = canShow(font, text) ? labelPlace(font, text, settings, seen) : null
+          if (spot === null) leftOff.add(pageNo)
+          else label = { text, spot }
         }
       }
-      if (settings.pageNumbers) {
-        const text = String(settings.numberStart + entry.firstPage - 1 + index)
-        const spot = numberPlace(font, text, settings, seen)
-        drawLine(pdfLib, page, font, text, NUMBER_SIZE_PT, spot.u, spot.v)
+      const numberText = String(printed)
+      const number = settings.pageNumbers ? { text: numberText, spot: numberPlace(font, numberText, settings, seen) } : null
+      if (number !== null && number.spot === null) leftOff.add(pageNo)
+      if (label !== null && number?.spot) {
+        const numberBox = boxOf(font, number.text, number.spot)
+        if (!clearOf(boxOf(font, label.text, label.spot), numberBox)) {
+          leftOff.add(pageNo)
+          label = null
+        }
       }
+      if (label !== null) drawLine(pdfLib, page, font, label.text, label.spot.size, label.spot.u, label.spot.v)
+      if (number?.spot) drawLine(pdfLib, page, font, number.text, number.spot.size, number.spot.u, number.spot.v)
     })
   }
 
   if (settings.bookmarks) addBookmarks(pdfLib, target, marks)
   // Objects are kept outside object streams so a bookmark's own title stays readable in the file by any reader.
-  return target.save({ useObjectStreams: false })
+  const bytes = await target.save({ useObjectStreams: false })
+  const warnings: readonly JoinWarning[] = leftOff.size > 0
+    ? [{ id: 'marks_left_off', pages: [...leftOff].sort((a, b) => a - b) }]
+    : []
+  return { bytes, warnings }
 }
 
 const loadPart = async (pdfLib: PdfLib, part: JoinPart): Promise<LoadedPart> => {
@@ -335,13 +415,21 @@ export const joinPdfs: JoinPdfsFn = async (input) => {
         localPage += entry.part.pages
         return placed
       })
-      const bytes = await buildFile(pdfLib, local, settings, mainTitle)
-      out.push({ fileName: `${stem}-${out.length + 1}.pdf`, bytes })
+      const built = await buildFile(pdfLib, local, settings, mainTitle)
+      out.push({
+        fileName: `${stem}-${out.length + 1}.pdf`,
+        bytes: built.bytes,
+        ...(built.warnings.length > 0 ? { warnings: built.warnings } : {}),
+      })
     }
     return out
   }
   // Every non-split filing is one joined PDF. The old both-off state (oneFile false, onePerApplication false)
   // is read as this same single joined filing, never as an unlabelled file-per-input third mode.
-  const bytes = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
-  return [{ fileName: `${stem}-filing.pdf`, bytes }]
+  const built = await buildFile(pdfLib, firstPageOf, settings, mainTitle)
+  return [{
+    fileName: `${stem}-filing.pdf`,
+    bytes: built.bytes,
+    ...(built.warnings.length > 0 ? { warnings: built.warnings } : {}),
+  }]
 }

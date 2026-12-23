@@ -162,6 +162,8 @@ const canRequest = (persistence: BackupPanelProps['persistence']): boolean =>
 
 export const BackupPanel: FC<BackupPanelProps> = ({
   onExport,
+  unreadableInFile,
+  unreadableTitles,
   onImport,
   persistence,
   onRequestPersistence,
@@ -216,6 +218,8 @@ export const BackupPanel: FC<BackupPanelProps> = ({
       setPassword('');
       setConfirm('');
     } catch {
+      // The last file's sentences would read as this export's.
+      setDownload(null);
       setExportError({ key: 'backup.error_export_failed' });
     } finally {
       setExporting(false);
@@ -309,6 +313,19 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               {t('backup.download_link')}
             </a>
           </p>
+        ) : null}
+        {download && (unreadableInFile ?? 0) > 0 ? (
+          <p role="status" className="callout callout--info">
+            {say(oneOrMany(unreadableInFile ?? 0, 'backup.unreadable_one', 'backup.unreadable_many'), t)}
+          </p>
+        ) : null}
+        {download && (unreadableTitles?.length ?? 0) > 0 ? (
+          <p role="status" className="callout callout--info" style={{ overflowWrap: 'anywhere' }}>
+            {t('backup.unreadable_named', { titles: namedTitles((unreadableTitles ?? []).map((title) => title ?? ''), t) })}
+          </p>
+        ) : null}
+        {download && unreadableInFile === null ? (
+          <p role="status" className="callout callout--info">{t('backup.unreadable_unknown')}</p>
         ) : null}
         <p className="muted">{t('backup.keep_password_note')}</p>
       </section>

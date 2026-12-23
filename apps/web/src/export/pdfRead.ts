@@ -11,6 +11,7 @@
 // can travel to a later step. The worker of pdfjs is left unset on purpose, so pdfjs reads in the thread that asked
 // and no extra file is fetched on a page load; that keeps the first load free of the reader entirely.
 import type { PaperMm, ReadSourceFn, SourceFacts } from '@arzi/core/pdfJoinFormat'
+import { visibleBox } from './visibleBox'
 
 const MM_PER_POINT = 25.4 / 72
 const IMAGE_TYPES = ['image/jpeg', 'image/png'] as const
@@ -208,7 +209,9 @@ const readImage = async (lib: PdfLib, key: string, type: string, bytes: Uint8Arr
     const data = copyOf(bytes)
     if (type === 'image/png') await probe.embedPng(data)
     else await probe.embedJpg(data)
-    return { ...blank(key, bytes.length, 'image'), pages: 1, textChecked: true }
+    // The join draws every photo upright on a page of its own, mirrored back when the mark asks for it, and never
+    // turns the page. So a photo is never reported as a turned page, whatever its orientation mark says.
+    return { ...blank(key, bytes.length, 'image'), pages: 1, rotated: [], textChecked: true }
   } catch {
     return { ...blank(key, bytes.length, 'image'), damaged: true }
   }
@@ -243,7 +246,9 @@ export const readSource: ReadSourceFn = async (key, name, type, bytes) => {
     pages = doc.getPageCount()
     for (let index = 0; index < pages; index += 1) {
       const page = doc.getPage(index)
-      const { width, height } = page.getSize()
+      // The part of the page a reader sees: the crop box clipped to the media box, or the media box when the two do
+      // not meet at all. A crop box that reaches past the media box is hidden there, so it cannot set the paper.
+      const { width, height } = visibleBox(page)
       const angle = page.getRotation().angle
       pageSizes.push(paperOf(width, height, angle))
       if (angle % 360 !== 0) rotated.push(index + 1)

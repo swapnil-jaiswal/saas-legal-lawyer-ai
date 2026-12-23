@@ -123,30 +123,36 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
   '(?:' + hindiReporterName('AIR') + '|' + hindiReporterName('ILR') + ')\\.?', SPACE + '*-*',
   YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
-// A neutral citation: a known court code and a number, colon-separated, with an optional bench part. The code is
-// INSC, or a High Court code such as AHC or BHC written as letters ending in HC. White space of any kind may stand
-// around a colon or the hyphen of a bench part, because a word processor puts it there ("2031 : DHC : 1234"), and
-// the bench part may be joined by a colon instead of a hyphen ("2031:AHC:LKO:1234"). A file number such as
-// 2098:GST:42 carries no court code, so it stays where it is.
+// A neutral citation: a known court code and a number, separated by a colon or a slash, with an optional bench part.
+// The code is INSC, a High Court code such as AHC or BHC written as letters ending in HC, or one of the fixed codes
+// below that do not end in HC. White space of any kind may stand around a separator or the hyphen of a bench part,
+// because a word processor puts it there ("2031 : DHC : 1234"), and the bench part may be joined by a colon or a slash
+// instead of a hyphen ("2031:AHC:LKO:1234", "2031/DHC/1234"). A file number such as 2098:GST:42 carries no court code
+// and a date such as 2031/12/05 has digits where the code belongs, so both stay where they are.
 const NEUTRAL_GAP = SPACE + '*'
+const NEUTRAL_SEP = '[:/]'
+// The fixed court codes that do not end in HC. The Delhi code DHC and the Kerala code KER are confirmed forms; the
+// Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
+const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
+const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
 // A bench code such as DB, LKO or DB2 carries at least one letter. A bare number after the case number is prose
 // (such as a dash and five weeks), never a bench part.
 const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
-const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE
+const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
 // whole token, never the start of a longer word.
-const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
-const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
-  + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
+const NEUTRAL_SOURCE = '(?<![\\w:/])' + YEAR_TOKEN + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
+  + NEUTRAL_COURT_CODES + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
   + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
-// The same neutral citation in one canonical spelling: no spaces round the colons, a hyphen before a bench part,
+// The same neutral citation in one canonical spelling: no spaces round the separators, a hyphen before a bench part,
 // and capital letters in the court and bench codes.
 const NEUTRAL_CANONICAL = new RegExp(
-  '(?<![\\w:])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + ':' + NEUTRAL_GAP
-  + '(INSC|[A-Z]{1,6}HC)'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
-  + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '(\\d{1,8})'
-  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|:)' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
+  '(?<![\\w:/])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
+  + '(' + NEUTRAL_COURT_CODES + ')'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
+  + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP + '(\\d{1,8})'
+  + '(?:' + NEUTRAL_GAP + '(' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + '(?![\\d])', 'gi')
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
@@ -510,7 +516,9 @@ export interface CitationCheck extends CitationChecks {
   supportOutcome: 'supports' | 'does_not_support' | 'unclear' | 'not_run' | 'lookup_failed';
   passageStatus: 'available' | 'not_found' | 'lookup_failed' | 'changed';
 }
-export type ConfirmationFingerprint = Omit<CitationConfirmation, 'confirmedAt'>;
+// legacyPropositionHash: the hash of the sentence as the rule before release 1.19.0 cut it, given only when it differs.
+// A confirmation saved then holds that hash and still reads as current. Never stored.
+export type ConfirmationFingerprint = Omit<CitationConfirmation, 'confirmedAt'> & { legacyPropositionHash?: string };
 export type ConfirmationState = 'current' | 'lapsed' | 'missing';
 // unlisted counts every citation that still blocks the download: the ones removed from the text and the listed ones
 // that stand in plain text without a confirmed marker. A listed citation left as plain text is kept in the draft, so
@@ -570,7 +578,8 @@ export const citationKey = (c: string): string => normalizeCitation(plainDigits(
 // of the same report gives the same name.
 export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
 export type ReportName = CitationReport
-const REPORT_NEUTRAL_COLON = /\b(?:19|20)\d{2}\s*:\s*(?:INSC|[A-Z]{1,6}HC)(?:\s*[-:]\s*[A-Z0-9]{1,6})?\s*:\s*\d{1,8}(?!\d)/
+const REPORT_NEUTRAL_SHAPE = new RegExp('\\b' + YEAR_TOKEN + '\\s*' + NEUTRAL_SEP + '\\s*' + NEUTRAL_COURT_CODES
+  + '(?:\\s*[-:/]\\s*[A-Z0-9]{1,6})?\\s*' + NEUTRAL_SEP + '\\s*\\d{1,8}(?!\\d)')
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
 const BRACKETED_YEAR_ANY = /[([]\s*(?:19|20)\d{2}\s*[)\]]/
 const BARE_YEAR_BRACKETED_VOLUME = /\b(?:19|20)\d{2}\s*\(\s*\d{1,6}\s*\)/
@@ -590,7 +599,7 @@ const shapedAmbiguousToken = (key: string, token: string): boolean => {
 }
 const reportOfKey = (key: string): CitationReport | null => {
   if (key === '') return null
-  if (REPORT_NEUTRAL_COLON.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
+  if (REPORT_NEUTRAL_SHAPE.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
   if (/\bSCC\s*ONLINE\b/.test(key)) return 'SCC OnLine'
   if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
   if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'

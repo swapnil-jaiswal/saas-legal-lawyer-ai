@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { AdminService, PauseFlags } from '@arzi/core/apiAdmin';
+import { trapConfirmTab } from './confirmTrap';
+import { focusIsFree } from './focusIsFree';
 
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation'];
 
@@ -27,11 +29,47 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [failure, setFailure] = useState<{ service: AdminService; pause: boolean; message: string; retry: boolean } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  // The button that asked, to give the keyboard back on Cancel, Escape or after the answer.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const hadAsk = useRef(false);
+
+  // Focus follows the confirm box: into its Yes button when it opens, and back to the switch that asked once the box
+  // closes and the send has settled, never to the page body.
+  useEffect(() => {
+    if (asking !== null) {
+      hadAsk.current = true;
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!hadAsk.current || busy) return;
+    hadAsk.current = false;
+    if (!focusIsFree(rootRef.current)) return;
+    const opener = openerRef.current;
+    if (opener !== null && opener.isConnected && !(opener instanceof HTMLButtonElement && opener.disabled)) {
+      opener.focus();
+      return;
+    }
+    const next = rootRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (next !== null && next !== undefined) next.focus();
+  }, [asking, busy]);
 
   // A successful overview read clears an old failure box (and its Retry), except the failure of a send in flight.
   useEffect(() => {
     if (!busyRef.current) setFailure(null);
   }, [reloadKey]);
+
+  const open = (service: AdminService, pause: boolean): void => {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFailure(null);
+    setAsking({ service, pause });
+  };
+
+  const cancel = (): void => {
+    setAsking(null);
+  };
+
 
   const send = async (service: AdminService, pause: boolean, retry: boolean): Promise<void> => {
     // Decision (AF3, Fable L5): a ref guard stops a second request however fast the button is clicked.
@@ -50,7 +88,7 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
   };
 
   return (
-    <div className="admin-pauses">
+    <div className="admin-pauses" ref={rootRef}>
       {SERVICES.map((service) => {
         const isPaused = paused[service];
         const verb = isPaused ? 'Resume' : 'Pause';
@@ -59,7 +97,7 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
             key={service}
             type="button"
             className={`admin-pause${isPaused ? ' admin-pause--paused' : ''}`}
-            onClick={() => { setFailure(null); setAsking({ service, pause: !isPaused }); }}
+            onClick={() => { open(service, !isPaused); }}
             disabled={busy}
           >
             {verb} {LABEL[service].toLowerCase()}
@@ -67,15 +105,29 @@ export const PauseSwitches: FC<PauseSwitchesProps & { reloadKey?: number }> = ({
         );
       })}
       {asking !== null ? (
-        <div className="admin-confirm" role="dialog" aria-modal="true" aria-label={`Confirm ${asking.pause ? 'pause' : 'resume'}`}>
+        <div
+          className="admin-confirm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm ${asking.pause ? 'pause' : 'resume'}`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              if (!busy) cancel();
+              return;
+            }
+            if (event.key === 'Tab') trapConfirmTab(event.currentTarget, event);
+          }}
+        >
           <p className="admin-confirm__text">
             {asking.pause
               ? `Pause ${LABEL[asking.service].toLowerCase()}? Every advocate is refused until it is resumed.`
               : `Resume ${LABEL[asking.service].toLowerCase()}? Advocates may use it again at once.`}
           </p>
           <div className="admin-confirm__actions">
-            <button type="button" className="admin-btn" onClick={() => setAsking(null)} disabled={busy}>Cancel</button>
+            <button type="button" className="admin-btn" onClick={cancel} disabled={busy}>Cancel</button>
             <button
+              ref={confirmRef}
               type="button"
               className="admin-btn admin-btn--primary"
               onClick={() => { void send(asking.service, asking.pause, false); }}

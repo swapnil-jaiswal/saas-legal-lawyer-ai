@@ -1,0 +1,46 @@
+.case-entry {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.case-entry-field {
+  display: grid;
+  gap: 4px;
+}
+
+.case-entry-field textarea,
+.case-entry-field input,
+.case-entry-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.case-entry-kinds,
+.case-entry-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.case-entry-kind,
+.case-entry-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.case-entry-kind label,
+.case-entry-name label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (max-width: 360px) {
+  .case-entry-actions button {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}

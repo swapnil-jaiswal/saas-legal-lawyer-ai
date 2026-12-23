@@ -164,6 +164,14 @@ export const pdfJoinWords: UiCatalogue = {
     hi: 'दायर करने से पहले बनी पीडीएफ को पन्ना दर पन्ना देख लें। हर पृष्ठ, हर लेबल और हर हस्ताक्षर स्वयं जाँच लें। ऐप उन्हें आपके लिए जाँच नहीं सकता।',
   },
 
+  // A label or page number left off a page, either because it did not fit the visible part of the page or because
+  // the label has letters or signs that the standard font cannot show. Hindi waits for a native speaker, like the
+  // rest of this area. translator: check
+  'pdf_join.warning.marks_left_off': {
+    en: 'On pages {pages} the label or the page number was left off. Either it did not fit in the visible part of the page, or the label has letters or signs that the font cannot show.',
+    hi: 'पृष्ठ {pages} पर लेबल या पृष्ठ संख्या छोड़ दी गई। या तो वह पृष्ठ के दिखने वाले हिस्से में नहीं समाई, या लेबल में ऐसे अक्षर या चिह्न हैं जो फ़ॉन्ट नहीं दिखा सकता।',
+  },
+
   // Limits, so a refusal is a plain sentence and never a crash.
   'pdf_join.limits_parts': {
     en: 'This filing has {count} parts. This version joins at most {most}.',

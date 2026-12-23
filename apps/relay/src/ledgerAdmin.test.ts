@@ -503,6 +503,20 @@ describe('ledgerAdmin: pause, allow-list, getBonus and removeAccess', () => {
     expect(orphan.writes.size).toBe(0)
   })
 
+  it('a finished remove closes the advocate open request for more and its keys are read', () => {
+    const values = seeded()
+    values.set(`moreReq:${ACC}`, { v: 1, askedMs: NOW - 1000, limit: null, note: 'Please more.', state: 'open' })
+    apply(values, { op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-rm2', bodyHash: 'hash-id-rm2',
+      act: { act: 'allowStart', change: 'remove', email: EMAIL, account: ACC } })
+    apply(values, { op: 'adminAct', session, nowMs: NOW + 1, idempotencyId: 'id-rm2', bodyHash: 'hash-id-rm2',
+      act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' } })
+    expect(values.get(`moreReq:${ACC}`)).toMatchObject({ state: 'done', note: 'Please more.' })
+    const done = new Map<string, unknown>([['adminDone:id-rm2', values.get('adminDone:id-rm2')]])
+    const keys = adminKeys({ op: 'adminAct', session, nowMs: NOW + 2, idempotencyId: 'id-rm2',
+      bodyHash: 'hash-id-rm2', act: { act: 'allowFinish', change: 'remove', email: EMAIL, outcome: 'ok' } } as AdminOp, done)
+    expect(keys).toContain(`moreReq:${ACC}`)
+  })
+
   it('getBonus reads the month bonus and the day dictation bonus', () => {
     const values = seeded()
     values.set(`bonus:${MONTH}:${ACC}`, { drafts: 5, summaryReview: 2, ikMicroUsd: 0 })

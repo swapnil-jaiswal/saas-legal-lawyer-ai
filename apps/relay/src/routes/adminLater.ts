@@ -24,11 +24,12 @@ import type {
 import type { PeriodPlan } from '@arzi/core/period'
 import type {
   AdminAnnounceResponse, AdminErrorsResponse, AdminLaterPath, AdminPauseAllResponse, AdminRefusalsResponse,
-  AdminSetNoteResponse, AdminSetOverrideResponse, AdvocateNote, LimitOverride,
+  AdminSetNoteResponse, AdminSetOverrideResponse, AdminSetPapersResponse, AdvocateNote, LimitOverride, PapersSwitch,
 } from '@arzi/core/apiAdminLater'
 import type { Env } from '../env'
 import { parseModelConfig } from '../config'
 import { largestCallMicroUsdOf } from '../largestCall'
+import type { PromptOutputLimit } from '../largestCall'
 import { parseModelsConfig } from '../modelsConfig'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
@@ -42,7 +43,9 @@ import {
  *  {text, idempotencyId, until} with text passing announcementText (packages/core/src/announcement.ts, which also
  *  trims it) and until a positive safe integer (its allowed day is checked by the ledger, after the repeat lookup,
  *  against the request clock; a clear, text '', ignores and drops until whatever it is). email is lowercased;
- *  idempotencyId a UUID. set-limit {limit, value, idempotencyId} (aboveOwnerAmount: true only, and only for ik):
+ *  idempotencyId a UUID. set-reference-papers {email, on, idempotencyId} with on a boolean; the email must have a
+ *  bound account, checked here as set-override does. set-limit {limit, value, idempotencyId} (aboveOwnerAmount: true
+ *  only, and only for ik):
  *  limit one of the three shared limit names, value null (back to the default) or a non-negative safe integer in
  *  the limit's own unit (micro-USD for drafting and ik, seconds for dictation). Whether the value is below what is
  *  used, above the highest or needs the second confirmation is checked by the ledger. pause-all {paused, idempotencyId}
@@ -58,6 +61,7 @@ export type LaterBody =
   | { path: 'pause-all'; paused: boolean; idempotencyId: string }
   | { path: 'set-note'; email: string; text: string; idempotencyId: string }
   | { path: 'spend' }
+  | { path: 'set-reference-papers'; email: string; on: boolean; idempotencyId: string }
 
 /** The checked body of each ADMIN_CAPS_PATHS path (core limits.ts parsers), or null (400 bad_request). */
 export type CapsBody =
@@ -138,29 +142,29 @@ async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
  *  little staleness beyond what KV already has. The cache is module-level, one per isolate, and keyed by time alone. */
 export const PROMPT_OUTPUT_CACHE_MS = 60 * 1000
 
-/** The cached prompt output limits and the moment they were read, or null when nothing is cached. */
-let promptOutputCache: { atMs: number; limits: readonly number[] } | null = null
+/** The cached prompt records' output limits and the moment they were read, or null when nothing is cached. */
+let promptOutputCache: { atMs: number; limits: readonly PromptOutputLimit[] } | null = null
 
 /** Empties the prompt output-limits cache, so a test starts from no cached list. */
 export function resetPromptOutputTokensCacheForTests(): void {
   promptOutputCache = null
 }
 
-/** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts), or null
- *  when the read was incomplete (a failed list, a failed get or a get that returns null). An incomplete read must
+/** The prompt records that can be read (name, tier and output limit), for the largest-call bound (largestCall.ts), or
+ *  null when the read was incomplete (a failed list, a failed get or a get that returns null). An incomplete read must
  *  not yield a shorter list, because that could show a largest-call figure that looks safe while the highest-limit
  *  record was not read. A missing binding returns an empty list (no prompt limits). Never throws. The result is only
  *  cached when complete, for PROMPT_OUTPUT_CACHE_MS (60 seconds); a list or get that failed (or returned null) is
  *  not cached, so the next read looks again. A get that returns null counts as a failed get: the record vanished
  *  between list and get, or KV was not yet consistent. A record whose JSON is damaged is a lasting state, so the
  *  list stays complete and is cached. */
-async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[] | null> {
+async function promptOutputLimitsOf(prompts: KVNamespace | undefined): Promise<PromptOutputLimit[] | null> {
   if (prompts === undefined) return []
   const nowMs = Date.now()
   if (promptOutputCache !== null && nowMs - promptOutputCache.atMs < PROMPT_OUTPUT_CACHE_MS) {
     return [...promptOutputCache.limits]
   }
-  const limits: number[] = []
+  const limits: PromptOutputLimit[] = []
   let complete = true
   try {
     let cursor: string | undefined
@@ -185,7 +189,12 @@ async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<n
         try {
           const record = JSON.parse(raw) as unknown
           const value = isRecord(record) ? record.maxOutputTokens : undefined
-          if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) limits.push(value)
+          if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+            // The name and tier let largestCall.ts count only the limits a real call of a use or task can use; a
+            // tier that could not be read is kept as null, counted for every use.
+            const tier = isRecord(record) && (record.tier === 'drafting' || record.tier === 'light') ? record.tier : null
+            limits.push({ name: key.name.slice('prompt:'.length), tier, maxOutputTokens: value })
+          }
         } catch {
           // Damaged prompt record: no output limit from it. The list is still complete.
         }
@@ -211,14 +220,14 @@ async function largestCallOf(env: Env): Promise<number | null> {
   } catch {
     prices = null
   }
-  const promptOutputTokens = await promptOutputTokensOf(env.ARZI_PROMPTS)
+  const promptLimits = await promptOutputLimitsOf(env.ARZI_PROMPTS)
   // An incomplete prompt read leaves the highest output limit unknown, so claim no figure rather than a low one.
-  if (promptOutputTokens === null) return null
+  if (promptLimits === null) return null
   return largestCallMicroUsdOf({
     prices,
     config: parseModelConfig(env.MODEL_CONFIG_JSON),
     models: parseModelsConfig(env.MODELS_JSON),
-    promptOutputTokens,
+    promptLimits,
   })
 }
 
@@ -309,6 +318,15 @@ export function parseLaterBody(path: AdminLaterPath | AdminCapsPath, body: unkno
     // PLAN3 3a: the Spending read. An empty body, like errors.
     case 'spend':
       return Object.keys(body).length === 0 ? { path: 'spend' } : null
+    // docs/REFERENCE_PAPERS.md, part S. Exact keys; on a boolean; the account is checked in the handler (a 400
+    // bad_request for an address with no bound account, as for set-override).
+    case 'set-reference-papers': {
+      if (!hasExactKeys(body, ['email', 'on', 'idempotencyId'])) return null
+      const email = emailOf(body.email)
+      const idempotencyId = idOf(body.idempotencyId)
+      if (email === null || idempotencyId === null || typeof body.on !== 'boolean') return null
+      return { path: 'set-reference-papers', email, on: body.on, idempotencyId }
+    }
   }
 }
 
@@ -439,6 +457,19 @@ export async function handleAdminLater(
       if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
     }
     act = { act: 'setNote', email: parsed.email, text: parsed.text }
+  } else if (parsed.path === 'set-reference-papers') {
+    // The switch belongs to the Google account, as the override does: an address with no bound account has none
+    // yet, so it is a bad request (400), as for set-override. It goes on for an address on the allow list only, as
+    // set-note; switching it off always goes through, so an old switch can be cleared.
+    let advocate: AdvocateRef
+    try {
+      advocate = await advocateRef(deps.kv, parsed.email)
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    if (parsed.on && !advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
+    if (advocate.account === null) return fail('bad_request', MESSAGES.badRequest)
+    act = { act: 'setPapers', email: parsed.email, account: advocate.account, on: parsed.on }
   } else {
     act = parsed.until === undefined
       ? { act: 'announce', text: parsed.text }
@@ -456,11 +487,12 @@ export async function handleAdminLater(
       return refused(answer.reason)
     }
     await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
-    const value = answer.value as AdminActResponse<LimitOverride | string | PauseFlags | AdvocateNote>
+    const value = answer.value as AdminActResponse<LimitOverride | string | PauseFlags | AdvocateNote | PapersSwitch>
     if (parsed.path === 'set-override') return deps.respond(200, value as AdminSetOverrideResponse)
     if (parsed.path === 'set-limit') return deps.respond(200, value as unknown as AdminSetLimitResponse)
     if (parsed.path === 'pause-all') return deps.respond(200, value as AdminPauseAllResponse)
     if (parsed.path === 'set-note') return deps.respond(200, value as AdminSetNoteResponse)
+    if (parsed.path === 'set-reference-papers') return deps.respond(200, value as AdminSetPapersResponse)
     return deps.respond(200, value as AdminAnnounceResponse)
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
@@ -518,7 +550,8 @@ export async function handleAdminCaps(
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }
-  if (!advocate.allowed) return fail('bad_request', MESSAGES.badRequest)
+  // A removed advocate's open request can still be closed; other acts need an allowed advocate.
+  if (!advocate.allowed && parsed.path !== 'close-request') return fail('bad_request', MESSAGES.badRequest)
 
   if (parsed.path === 'period-history') {
     if (advocate.account === null) {

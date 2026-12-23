@@ -62,6 +62,7 @@ import type {
 import { manualConfirmationRecord, sanitizeManualConfirmations, validateManualConfirmation } from '@arzi/core/manualCitation';
 import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
 import { legacyDifferenceIndex, normalizeForQuoteLegacy } from '@arzi/core/quotation';
+import { legacyPropositionFor } from '@arzi/core/legacyProposition';
 import { readSelfCheckSetting } from './selfCheckSetting';
 import type { IkAttribution, IkDocMeta, IkSearchHit, IkSearchResponse, SupportCheckRequest } from '@arzi/core/api';
 import type {
@@ -724,6 +725,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           // A passage that could not be read at all keeps its stored digest: a service error is not a change.
           passage === null ? Promise.resolve(stored?.passageHash ?? '') : digest(passage),
         ]);
+        // A confirmation saved before the sentence rule changed holds the hash of the sentence as it was cut then.
+        const legacyPropositionHash = stored === undefined || stored.propositionHash === propositionHash
+          ? undefined : await digest(legacyPropositionFor(paragraph.text, occurrence.start));
         // The comparison of words with the stored passage is free and local: it runs here, on the same body and
         // read the gate is computed from, so a paragraph edit, a passage change or an opened draft never waits for a
         // press and a definite finding is never lost to a changed hash.
@@ -792,7 +796,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
             firstDifferenceAt = fallbackIndex === undefined ? matched.firstDifferenceAt : fallbackIndex;
           }
         }
-        return { occurrence, paragraph, entry, inside, read, stored, paragraphHash, propositionHash, passageHash,
+        return { occurrence, paragraph, entry, inside, read, stored, paragraphHash, propositionHash, legacyPropositionHash, passageHash,
           quotation, firstDifferenceAt, doubt, passageAtHand, hasCandidates: candidates.length + loose.length > 0, fresh, candidateHashes };
       }));
       /** Put the citation of a quotation mismatch and the typed and found values of a differing detail on a row. */
@@ -811,7 +815,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       for (const work of worked) {
         if (work === null) continue;
         const { occurrence, paragraph, entry, inside, read, stored,
-          paragraphHash, propositionHash, passageHash, quotation, firstDifferenceAt, doubt, passageAtHand, hasCandidates } = work;
+          paragraphHash, propositionHash, legacyPropositionHash, passageHash, quotation, firstDifferenceAt, doubt, passageAtHand,
+          hasCandidates } = work;
         const print = printLine({ paragraphId: paragraph.id, revisionKey: revisionKeyOf(matter, paragraph.id),
           ikDocId: entry.authority.ikDocId, paragraphHash, propositionHash, passageHash });
         prints.set(occurrence.key, print);
@@ -831,6 +836,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
             ikDocId: entry.authority.ikDocId,
             paragraphHash,
             propositionHash,
+            ...(legacyPropositionHash === undefined ? {} : { legacyPropositionHash }),
             passageHash,
           }));
         }
@@ -1841,7 +1847,8 @@ const FINGERPRINT_FIELDS = ['key', 'passageId', 'paragraphId', 'authorityId', 'i
 const confirmationStateOf = (stored: CitationConfirmation | undefined, current: ConfirmationFingerprint): ConfirmationState => {
   if (stored === undefined) return 'missing';
   for (const field of FINGERPRINT_FIELDS) {
-    if (stored[field] !== current[field]) return 'lapsed';
+    if (stored[field] !== current[field]
+      && !(field === 'propositionHash' && stored[field] === current.legacyPropositionHash)) return 'lapsed';
   }
   return 'current';
 };

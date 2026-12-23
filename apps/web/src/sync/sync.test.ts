@@ -355,7 +355,7 @@ describe('syncDrafts', () => {
     expect((await store.get('d1'))?.body.text).toBe('local|f1|f2|f3|f4');
   });
 
-  it('runs in three phases: every local write, then every upload, then every removal', async () => {
+  it('sends a draft Drive does not hold first, then runs in three phases: every local write, every upload, every removal', async () => {
     const make = (id: string) => {
       const local = rec(id, { devA: 2 }, `${id} edit on device A`);
       const remote = rec(id, { devA: 1, devB: 1 }, `${id} edit on device B`);
@@ -385,7 +385,9 @@ describe('syncDrafts', () => {
     expect(writes.length).toBeGreaterThanOrEqual(4);
     expect(drive.upload.mock.calls.map(([u]) => u.meta.id).sort()).toEqual(['copy-d1', 'copy-d2', 'd1', 'd2', 'd3']);
     expect(removes.length).toBe(2);
-    expect(Math.max(...writes)).toBeLessThan(Math.min(...uploads));
+    // d3 is only on this device, so it is the changed draft and goes in the first pass; the rest go in the second.
+    expect(drive.upload.mock.calls[0]?.[0].meta.id).toBe('d3');
+    expect(Math.max(...writes)).toBeLessThan(Math.min(...uploads.slice(1)));
     expect(Math.max(...uploads)).toBeLessThan(Math.min(...removes));
     // Inside phase 2: conflict copies and records without a file before the merged records.
     const at = (id: string) => uploads[drive.upload.mock.calls.findIndex(([u]) => u.meta.id === id)] ?? Infinity;

@@ -13,7 +13,9 @@ import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './Ex
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
-  'placeholder_left']
+  'placeholder_left',
+  // C6b: the two case register items, added at the end of the gate list.
+  'register_undecided', 'register_redraft', 'register_unread']
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
 const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: readonly string[] = []): ExportGateItem =>
   ({ id, status, detail })
@@ -87,8 +89,9 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText(nameOf('citations'))).toBeInTheDocument()
     expect(within(blocked).getByText('List of dates, row 3')).toBeInTheDocument()
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
-    // Every id the gate can report is named in plain words, never by the key it is filed under.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 16 passed checks' }))
+    // Every id the gate can report is named in plain words, never by the key it is filed under. The count includes
+    // the two case register items of C6b, which passed here and are folded with the rest.
+    await userEvent.click(screen.getByRole('button', { name: 'Show 19 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()

@@ -202,6 +202,8 @@ interface Session {
   checks: number;
   /** True while the AudioContext was 'running' for the whole of this piece. */
   contextRunning: boolean;
+  /** False until the recorder's start() has succeeded: a pending start is not yet a recording. */
+  started: boolean;
   stopped: boolean;
   done: Promise<void>;
   resolveDone: () => void;
@@ -465,6 +467,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       maxGapMs: 0,
       checks: 0,
       contextRunning: contextRunning(),
+      started: false,
       stopped: false,
       done,
       resolveDone,
@@ -486,6 +489,16 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const stopSession = (session: Session, endedAt?: number): void => {
     if (session.stopped) return;
     session.stopped = true;
+    // A session whose start() never succeeded recorded no sound: dropping it reports no phantom gap and never
+    // calls stop() on a recorder that never started (rv-40c LOW).
+    // Its late events are cut off too: a start refused after a clean stop is no failure the lawyer has to hear about.
+    if (!session.started) {
+      session.recorder.ondataavailable = null;
+      session.recorder.onerror = null;
+      session.recorder.onstop = null;
+      session.resolveDone();
+      return;
+    }
     session.endedAt = endedAt ?? now();
     if (!contextRunning()) session.contextRunning = false;
     const tailGap = session.endedAt - session.lastCheckAt;
@@ -502,11 +515,45 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const rotate = (endedAt?: number): void => {
     if (stream === null || active === null) return;
     const previous = active;
-    const next = openSession();
-    try {
-      next.recorder.start();
-    } catch {
+    // A refused next piece is reported exactly as the recorder's own error: the hook leaves "Listening", shows its
+    // error words and keeps the words already taken; the microphone is let go and the open piece is still built.
+    const refuseNextPiece = (): void => {
+      options.onError?.('failed');
       void stopInternal('stopped');
+    };
+    // A piece that never started is marked stopped and its recorder let go first, so none of its late events can act.
+    // It is dropped without a stop() call, so no phantom gap is reported for sound that was never recorded.
+    const dropNext = (): void => stopSession(next);
+    let next: Session;
+    try {
+      next = openSession();
+    } catch {
+      refuseNextPiece();
+      return;
+    }
+    try {
+      const started = next.recorder.start() as unknown;
+      if (started !== null && typeof started === 'object' && typeof (started as PromiseLike<unknown>).then === 'function') {
+        Promise.resolve(started).then(
+          () => {
+            if (!next.stopped) next.started = true;
+          },
+          () => {
+            // The never-started session is dropped before the refusal stops the recorder, so it is never finalized
+            // as a phantom failed gap for sound that was never recorded (rv-s4041 LOW). A session the stop or a
+            // later rotation already dropped is gone silently (rv-40c LOW).
+            if (next.stopped) return;
+            if (active === next) active = null;
+            dropNext();
+            if (stopping === null) refuseNextPiece();
+          },
+        );
+      } else {
+        next.started = true;
+      }
+    } catch {
+      dropNext();
+      refuseNextPiece();
       return;
     }
     active = next;
@@ -635,6 +682,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       }
       const first = openSession();
       first.recorder.start();
+      first.started = true;
       active = first;
       startedAt = now();
       pollHandle = deps.timers.setTimeout(tick, pollMs);

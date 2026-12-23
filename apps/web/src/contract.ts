@@ -44,9 +44,25 @@ export type CreateGoogleAuth = (d: { loadScript(src: string): Promise<void>; now
 // remove, in one transaction too, writes a tombstone (deleted true, versions bumped on `device`, updatedAt = now) only
 // when the stored versions equal `expected`, the versions the advocate saw, and returns true. It returns false and
 // writes nothing otherwise, so an edit made elsewhere is never deleted unseen. A missing id or a tombstone: true, no write.
+// list and all leave out a stored record whose details cannot be read (no meta, or no id in it), so the other drafts
+// open; get throws UnreadableDraftError for it, and no write replaces or removes it.
+// unreadable names the stored records that cannot be read, set-aside ones included, until markUnreadableKept moves one
+// to kept:<key> (or the next free one), bytes unchanged, after the advocate has its file. Nothing is deleted and
+// kept: and unreadable: records are never drafts. setAsideUnreadable moves the unreadable record under id to a
+// key no read sees (unreadable:${id}, or the next free one), bytes unchanged and answers true; any other record, or
+// none, stays where it is and answers false.
+export class UnreadableDraftError extends Error {
+  constructor() {
+    super('This stored draft cannot be read');
+    this.name = 'UnreadableDraftError';
+  }
+}
+export interface UnreadableDraft { key: string; title: string | null; updatedAt: string | null; record: unknown }
 export interface DraftStore { list(): Promise<DraftMeta[]>; get(id: string): Promise<DraftRecord | null>; put(r: DraftRecord): Promise<void>;
   replaceIf(id: string, expected: Record<string, number> | null, next: DraftRecord): Promise<boolean>;
-  remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]> }
+  remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]>;
+  unreadable?(): Promise<UnreadableDraft[]>; markUnreadableKept?(key: string): Promise<boolean>;
+  setAsideUnreadable?(id: string): Promise<boolean> }
 // One database per Google account: the name is derived from accountKey (the session's sub), never from the email,
 // so two accounts on one browser never see each other's drafts.
 export type OpenDraftStore = (accountKey: string) => Promise<DraftStore>;
@@ -64,8 +80,9 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 // Account check: before an access token is used for anything else, the API reads the account email with THAT token
 // (about endpoint) and compares it with expectedEmail without regard to case. Each new token (a different string from
 // getAccessToken, also after a refresh) is checked once; a token already checked is not checked again. On a mismatch,
-// or when the check itself fails (network, non-2xx, no email in the answer), the call rejects with DriveAccountError
-// and sends no other request with that token: nothing is listed, downloaded, uploaded or removed.
+// on a 401 (Google refused the token), or when the check itself fails for another reason (network, another non-2xx
+// answer, no email in the answer), the call rejects with DriveAccountError and sends no other request with that
+// token: nothing is listed, downloaded, uploaded or removed.
 // accountEmail() itself only reads and returns the email for the current token; it neither compares it nor marks the
 // token as checked. Accepted risk: an address that moves to another Google account within one session is not noticed.
 // Draft files hold real client names. That is the owner's decision for the advocate's own Drive; text that goes to the
@@ -79,12 +96,22 @@ export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(f
   accountEmail(): Promise<string> }
 // requestTimeoutMs: the limit for one request, its response and its body read (tests shorten it).
 export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal; requestTimeoutMs?: number }) => DriveApi;
-// Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
-// owned) so App and the sync session can tell it apart from other errors with instanceof.
+// Thrown by DriveApi when the token belongs to another account ('mismatch'), when Google refused the token (a 401,
+// 'unauthorized'), or when the account check could not run for another reason ('check_failed'). Defined here
+// (contract-owned) so App and the sync session can tell it apart from other errors with instanceof.
+// The sync session forgets the token only for 'mismatch' and 'unauthorized': after 'check_failed' the token may
+// still be good, so it is kept for the next check.
 export class DriveAccountError extends Error {
-  readonly reason: 'mismatch' | 'check_failed'
-  constructor(reason: 'mismatch' | 'check_failed', message?: string) {
-    super(message ?? (reason === 'mismatch' ? 'Drive belongs to a different account' : 'Drive account check failed'))
+  readonly reason: 'mismatch' | 'unauthorized' | 'check_failed'
+  constructor(reason: 'mismatch' | 'unauthorized' | 'check_failed', message?: string) {
+    super(
+      message ??
+        (reason === 'mismatch'
+          ? 'Drive belongs to a different account'
+          : reason === 'unauthorized'
+            ? 'Drive refused the access token'
+            : 'Drive account check failed'),
+    )
     this.name = 'DriveAccountError'
     this.reason = reason
   }
@@ -157,7 +184,7 @@ export interface NewDraftSetPaper { paper?: PaperChoice; setName: string }
 export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: CourtTemplateId }): void;
   defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T;
   setPaperFor?(docType: DocTypeId | undefined, templateId?: CourtTemplateId): NewDraftSetPaper | null }
-export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[] }>;
+export interface BackupPanelProps { onExport(password: string): Promise<Blob>; unreadableInFile?: number | null; unreadableTitles?: (string | null)[]; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[] }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.
 // message: why the last connect or sync did not happen (e.g. Drive belongs to a different account), else null.
@@ -165,8 +192,11 @@ export interface SyncSnapshot { state: SyncStatusProps['state']; lastSyncedAt: I
 // connect() is called only from the advocate's click: it calls openDrive and drive.accountEmail() before its first
 // await, so Google's pop-up opens inside that click. A Drive email other than `email` (case-insensitive) is refused:
 // revoke(), state stays 'not_connected', message set, syncDrafts never called. On a match it runs one sync.
-// A DriveAccountError from any later Drive call (for example a refreshed token of another account) is treated the
-// same way: revoke(), state 'not_connected', message set.
+// A DriveAccountError with reason 'mismatch' or 'unauthorized' from any later Drive call (another account, or a 401
+// from Google) is treated the same way: revoke(), state 'not_connected', message set.
+// A DriveAccountError with reason 'check_failed', or any other failure of the account check, drops that Drive
+// client without revoke(): the token may still be good, so it is kept, the state is 'not_connected' with a message
+// and the check is tried again by itself (with autoDrive) or on the next connect().
 // syncNow() while a sync runs returns that run and starts no second one. stop() (sign-out or account change) aborts
 // the signal given to syncDrafts and revokes the token; after stop() no callback fires and nothing new starts.
 // A failed sync sets state 'error' and never writes or deletes a local draft itself.

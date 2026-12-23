@@ -6,6 +6,10 @@
 // run tries again after 1, 2 and then every 5 minutes. A first account check that
 // fails for the moment is tried again by itself on the connection and with the
 // same backoff; a confirmed different account is never tried again by itself.
+// The token is forgotten only when it was refused (another account or a 401):
+// after a check that could not run, it is kept for the next try, and a refused
+// token is not retried by itself. Held revoke handles are called only on forget
+// or stop, never by a fresh connect, which may reopen the same shared source.
 import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
@@ -37,13 +41,21 @@ const sameEmail = (a: string, b: string): boolean => a.trim().toLowerCase() === 
 const accountMessage = (error: unknown): string | null =>
   error instanceof DriveAccountError ? (error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED) : null;
 
+/** True only when the token itself was refused: it belongs to another account, or Google answered 401. */
+const tokenRefused = (error: unknown): boolean =>
+  error instanceof DriveAccountError && (error.reason === 'mismatch' || error.reason === 'unauthorized');
+
 export const createSyncSession: CreateSyncSession = (d) => {
   // Automatic runs belong to a redirect session that already holds the Drive grant. A button-mode session (or a
   // device-only one) keeps the older behaviour: nothing runs by itself, so no pop-up is ever opened.
   let autoDrive = (d as SyncSessionDeps & { autoDrive?: boolean }).autoDrive !== false;
   let snapshot: SyncSnapshotPending = { ...NOT_CONNECTED, pending: false };
   let drive: DriveApi | null = null;
-  let revokeDrive: (() => void) | null = null;
+  // Every revoke handle opened by a check whose source has not been forgotten yet. A check that could
+  // not run keeps its token and a new check opens a new handle over it: the older handle stays held so
+  // forgetToken() and stop() revoke every token source the session opened. A fresh connect may reopen the
+  // same shared source (redirect mode), so it does not revoke anything first.
+  const heldRevokes = new Set<() => void>();
   let running: Promise<void> | null = null;
   // The account check is a step of its own: until it answers, a second click and
   // syncNow must wait for it rather than start anything.
@@ -73,9 +85,24 @@ export const createSyncSession: CreateSyncSession = (d) => {
     if (!stopped) d.onChange(next);
   };
 
-  const dropDrive = (): void => {
-    revokeDrive?.();
-    revokeDrive = null;
+  // Revokes every handle still held: a refused token ends all of them, and stop() revokes them all.
+  const revokeAllHeld = (): void => {
+    const held = [...heldRevokes];
+    heldRevokes.clear();
+    for (const revoke of held) revoke();
+  };
+
+  // Forgets the token in hand and closes the Drive client: only for a token that was refused
+  // (another account, or a 401 from Google) and for stop(). Without a renewal key, forgetting a
+  // good token after a network fault would end Drive saving until the next sign-in.
+  const forgetToken = (): void => {
+    drive = null;
+    revokeAllHeld();
+  };
+
+  // Drops the Drive client of one check but keeps its revoke handle, so stop() still revokes the
+  // token source it was opened with; the next check opens a new client.
+  const dropClient = (): void => {
     drive = null;
   };
 
@@ -203,7 +230,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
     const run = (async () => {
       let failed = false;
-      let accountFailure: { message: string; mismatch: boolean } | null = null;
+      let accountFailure: { message: string; mismatch: boolean; refused: boolean } | null = null;
       try {
         await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, {
           signal: runController.signal,
@@ -216,9 +243,12 @@ export const createSyncSession: CreateSyncSession = (d) => {
           accountFailure = {
             message: error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED,
             mismatch: error.reason === 'mismatch',
+            refused: tokenRefused(error),
           };
-          // A token of another account, or one that could not be checked, is no longer usable: revoke it.
-          dropDrive();
+          // A token of another account, or one Google refused (401), is no longer usable: forget it.
+          // A check that could not run keeps it: the token may still be good.
+          if (tokenRefused(error)) forgetToken();
+          else dropClient();
         }
       }
 
@@ -239,6 +269,18 @@ export const createSyncSession: CreateSyncSession = (d) => {
           clearRetryTimer();
           clearCheckRetryTimer();
           publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure.message, pending: false });
+        } else if (accountFailure.refused) {
+          // A 401 refuses the token for good, so with no renewal it cannot come back: stop retrying
+          // by itself and keep the existing reconnect message.
+          if (hadChanges || pending) {
+            pending = true;
+            if (firstPendingAt === null) firstPendingAt = Date.now();
+          }
+          checkRetrying = false;
+          clearPendingTimer();
+          clearRetryTimer();
+          clearCheckRetryTimer();
+          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure.message, pending });
         } else {
           if (hadChanges || pending) {
             pending = true;
@@ -311,9 +353,10 @@ export const createSyncSession: CreateSyncSession = (d) => {
     listen();
   };
 
-  const handleCheckFailure = (message: string | null): void => {
+  const handleCheckFailure = (message: string | null, forget: boolean): void => {
     verified = false;
-    dropDrive();
+    if (forget) forgetToken();
+    else dropClient();
     if (message === DIFFERENT_ACCOUNT) {
       pending = false;
       firstPendingAt = null;
@@ -333,7 +376,9 @@ export const createSyncSession: CreateSyncSession = (d) => {
       message: message ?? DRIVE_UNREACHABLE,
       pending,
     });
-    if (autoDrive) {
+    // A token that was refused (a 401 with no renewal) cannot come back, so the check is not retried
+    // by itself: the advocate connects again with the message already shown.
+    if (autoDrive && !forget) {
       checkRetrying = true;
       clearPendingTimer();
       clearRetryTimer();
@@ -357,10 +402,13 @@ export const createSyncSession: CreateSyncSession = (d) => {
     checkRetrying = false;
     if (autoDrive) listen();
 
+    // A fresh connect may hand back the same shared token source (redirect mode), so held handles
+    // stay until forgetToken() or stop(): revoking one here would forget the kept token before it is
+    // reopened. A source replaced by a new one keeps its handle too, so stop() revokes every source.
     const opened = d.openDrive(d.email);
     const emailCheck = opened.drive.accountEmail();
     drive = opened.drive;
-    revokeDrive = opened.revoke;
+    heldRevokes.add(opened.revoke);
 
     const check = (async (): Promise<void> => {
       try {
@@ -371,17 +419,17 @@ export const createSyncSession: CreateSyncSession = (d) => {
           if (stopped) return;
           // Drive is dropped either way, so the screen must offer Connect again: 'error' is
           // kept for a sync that failed while Drive was still live and Sync now can retry.
-          handleCheckFailure(accountMessage(error));
+          handleCheckFailure(accountMessage(error), tokenRefused(error));
           return;
         }
 
         if (stopped) {
-          dropDrive();
+          forgetToken();
           return;
         }
 
         if (!sameEmail(accountEmail, d.email)) {
-          handleCheckFailure(DIFFERENT_ACCOUNT);
+          handleCheckFailure(DIFFERENT_ACCOUNT, true);
           return;
         }
 
@@ -422,7 +470,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
     checkRetrying = false;
     controller?.abort();
     controller = null;
-    dropDrive();
+    forgetToken();
   };
 
   const session: SyncSessionWithChange = { connect, syncNow, stop, snapshot: () => snapshot, noteLocalChange, setAutoDrive };

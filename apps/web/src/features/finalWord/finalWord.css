@@ -1,0 +1,61 @@
+/* The panel of the final Word file check. Controls are at least 44px high, and long words wrap so a 360px screen
+   does not scroll sideways. */
+.final-word {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0 0 16px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.final-word__label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.final-word__file {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  margin-bottom: 16px;
+  font: inherit;
+}
+
+.final-word__close {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+.final-word__list {
+  box-sizing: border-box;
+  margin: 8px 0 0;
+  padding-left: 20px;
+  min-width: 0;
+}
+
+.final-word__item {
+  margin: 0 0 12px;
+  min-width: 0;
+}
+
+.final-word__item blockquote {
+  box-sizing: border-box;
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--line, #e2dcd0);
+  overflow-wrap: anywhere;
+}

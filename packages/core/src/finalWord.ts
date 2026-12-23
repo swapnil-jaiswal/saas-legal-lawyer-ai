@@ -1,0 +1,300 @@
+import { citationKey, findCitations } from './citations'
+import { statedDates, statedSums } from './grounding'
+import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './finalWordTypes'
+import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText'
+
+// Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030".
+const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
+// Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
+const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
+// Blanks, as one pattern so that no place is found twice.
+const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
+const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
+const LABEL = /^\s*[^:]{1,30}:\s*$/
+const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
+// A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
+const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
+const NUMBER = /[0-9\u0966-\u096F]+/g
+// A figure: digits with commas or full stops inside it ("2,00,000", "12.5"), and a letter written right behind ("376A").
+// A full stop at the end of a figure is not read.
+const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
+// A reference to another paper: "of the impugned order". "Of this petition" or "of the present petition" is this paper.
+const AFTER_JUDGMENT = /^\s+of\s+(?!(?:this|(?:the\s+)?(?:present|instant))\b)(?:\S+\s+){0,3}(?:judgment|order|counter|affidavit|reply|petition|rejoinder|notice|FIR|complaint|report|plaint|written\s+statement|award)\b/i
+// The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
+const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन)\s+(?:के|की|का|में)\s+$/u
+const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
+// The paragraph of a cited judgment stands right behind its citation: ", para 44" or " at paras 12 and 13".
+// "and para 9 above" is joined on, so it is this paper's own paragraph.
+const RIGHT_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
+const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
+
+// One stated value, with the line it stands on. `pos` is its place in that line.
+interface Occurrence {
+  kind: FinalWordValueKind
+  key: string
+  words: string
+  line: number
+  pos: number
+  text: string
+  norm: string
+}
+
+// One line of either text: what it shows, and the same line with the text of every page field blanked out, so the
+// numbers Word printed from a PAGEREF, PAGE, NUMPAGES or TOC field never enter the comparison.
+interface ReadLine {
+  display: string
+  safe: string
+  norm: string
+}
+
+// Splits on line ends and drops control and format characters. The marks the .docx reader puts around page field text
+// are read here and removed from what is shown; a line with no visible text left (the blank page field of the draft)
+// is dropped.
+const cleanLines = (text: string): string[] => text.split(/\r?\n/)
+  .map((line) => line.replace(/\p{Cc}/gu, ' ').replace(/\p{Cf}/gu, '').trim())
+  .filter((line) => /\S/.test(stripPageMarks(line)))
+
+const readLine = (raw: string): ReadLine => {
+  let shown = ''
+  let safe = ''
+  let marked = 0
+  for (const ch of raw) {
+    if (ch === PAGE_MARK_OPEN) { marked += 1; continue }
+    if (ch === PAGE_MARK_CLOSE) { if (marked > 0) marked -= 1; continue }
+    shown += ch
+    safe += marked > 0 ? ' ' : ch
+  }
+  let start = 0
+  let end = shown.length
+  while (start < end && /\s/.test(shown[start] as string)) start += 1
+  while (end > start && /\s/.test(shown[end - 1] as string)) end -= 1
+  const display = shown.slice(start, end)
+  const quiet = safe.slice(start, end)
+  return { display, safe: quiet, norm: norm(quiet) }
+}
+
+// The line without its typed number and with spaces collapsed, for comparing lines across the two texts.
+const norm = (line: string): string => line.replace(TYPED, '').replace(/\s+/g, ' ').trim()
+
+const asAscii = (text: string): string => text.replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x966))
+
+// The line as the date and amount reader spells it: letters decomposed, nukta and joiners dropped, Devanagari digits as
+// Arabic digits, the same folding as plainForReading there. `map` takes a place in the folded line back to its line,
+// and its last entry is the length, so a span found in the folded line can be cut and blanked in the line itself.
+const foldForReading = (text: string): { folded: string; map: number[] } => {
+  let folded = ''
+  const map: number[] = []
+  for (let at = 0; at < text.length; at++) {
+    const plain = text[at]!.normalize('NFD').replace(/\u200C|\u200D|\u093C/g, '')
+      .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+    for (const ch of plain) {
+      folded += ch
+      map.push(at)
+    }
+  }
+  map.push(text.length)
+  return { folded, map }
+}
+
+// Spaces out a span, keeping every other position of the line.
+const blankSpan = (text: string, start: number, end: number): string => text.slice(0, start) + ' '.repeat(end - start) + text.slice(end)
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Where a written figure stands in the digit-folded line. The written form is collapsed, so spaces match any run.
+const locate = (folded: string, written: string, from: number): RegExpExecArray | null => {
+  const parts = written.split(/\s+/).filter((part) => part !== '')
+  if (parts.length === 0) return null
+  const pattern = new RegExp(parts.map(escapeRegExp).join('\\s+'), 'g')
+  pattern.lastIndex = from
+  return pattern.exec(folded)
+}
+
+// A place in the line: `end` is past the last character of the figure. Both are MAX_SAFE_INTEGER when it cannot be placed.
+interface Span { at: number; end: number }
+
+// Repeated figures are placed one after another; a figure that cannot be placed keeps its last place.
+const place = (folded: string, written: string, cursors: Map<string, number>): Span => {
+  let hit = locate(folded, written, cursors.get(written) ?? 0)
+  if (!hit) hit = locate(folded, written, 0)
+  if (!hit) return { at: Number.MAX_SAFE_INTEGER, end: Number.MAX_SAFE_INTEGER }
+  cursors.set(written, hit.index + 1)
+  return { at: hit.index, end: hit.index + hit[0].length }
+}
+
+const readValues = (lines: ReadLine[]): Occurrence[] => {
+  const found: Occurrence[] = []
+  lines.forEach((line, at) => {
+    const text = line.display
+    const key = line.norm
+    let masked = line.safe
+    // Citations first, so the figures inside them are never read as a date or an amount.
+    for (const cite of findCitations(masked)) {
+      found.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, line: at, pos: cite.start, text, norm: key })
+      masked = blankSpan(masked, cite.start, cite.end)
+    }
+    const typed = TYPED.exec(masked)
+    if (typed) masked = blankSpan(masked, 0, typed[0].length)
+    const folded = foldForReading(masked)
+    // A span of the folded line, in its own places: the span as it stood in the line.
+    const inLine = (span: Span): Span => span.at === Number.MAX_SAFE_INTEGER ? span
+      : { at: folded.map[span.at] ?? masked.length, end: folded.map[span.end] ?? masked.length }
+    const dateCursors = new Map<string, number>()
+    const stated: Span[] = []
+    for (const item of statedDates(masked)) {
+      const value = item.date ? `${item.date.year}-${item.date.month}-${item.date.day}` : `written:${item.written.toLowerCase()}`
+      const span = inLine(place(folded.folded, item.written, dateCursors))
+      stated.push(span)
+      // The words are quoted in the line's own spelling, so a month written with a nukta keeps it.
+      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : text.slice(span.at, span.end)
+      found.push({ kind: 'date', key: value, words, line: at, pos: span.at, text, norm: key })
+    }
+    const amountCursors = new Map<string, number>()
+    for (const item of statedSums(masked)) {
+      const span = inLine(place(folded.folded, item.written, amountCursors))
+      stated.push(span)
+      found.push({ kind: 'amount', key: String(item.value), words: item.written, line: at, pos: span.at, text, norm: key })
+    }
+    // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
+    for (const span of stated) {
+      if (span.at !== Number.MAX_SAFE_INTEGER) masked = blankSpan(masked, span.at, span.end)
+    }
+    for (const hit of [...masked.matchAll(REFERENCE)]) {
+      const at = hit.index ?? 0
+      masked = blankSpan(masked, at, at + hit[0].length)
+    }
+    const sub = SUB_TYPED.exec(masked)
+    if (sub) masked = blankSpan(masked, 0, sub[0].length)
+    // The page numbers of an index move with every edit, so those behind dot leaders are not read.
+    for (const hit of [...masked.matchAll(BLANK)]) {
+      const end = (hit.index ?? 0) + hit[0].length
+      if (/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(masked.slice(end))) masked = blankSpan(masked, end, masked.length)
+    }
+    for (const figure of masked.matchAll(FIGURE)) {
+      found.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], line: at, pos: figure.index ?? 0, text, norm: key })
+    }
+  })
+  return found
+}
+
+const group = (values: Occurrence[], kind: FinalWordValueKind): Map<string, Occurrence[]> => {
+  const byKey = new Map<string, Occurrence[]>()
+  for (const value of values) {
+    if (value.kind !== kind) continue
+    byKey.set(value.key, [...(byKey.get(value.key) ?? []), value])
+  }
+  return byKey
+}
+
+// The occurrences that mine has beyond theirs, key by key. Those on lines the other text lacks come first, then the later ones.
+const surplus = (mine: Map<string, Occurrence[]>, theirs: Map<string, Occurrence[]>, theirNorms: Set<string>): Occurrence[] => {
+  const picked: Occurrence[] = []
+  for (const [key, list] of mine) {
+    const extra = list.length - (theirs.get(key)?.length ?? 0)
+    if (extra <= 0) continue
+    const ranked = [...list].sort((a, b) => Number(theirNorms.has(a.norm)) - Number(theirNorms.has(b.norm)) || b.line - a.line || b.pos - a.pos)
+    picked.push(...ranked.slice(0, extra))
+  }
+  return picked.sort((a, b) => a.line - b.line || a.pos - b.pos)
+}
+
+const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>): FinalWordFinding[] => {
+  const findings: FinalWordFinding[] = []
+  for (const kind of KINDS) {
+    const inDraft = group(draft, kind)
+    const inEdited = group(edited, kind)
+    for (const one of surplus(inDraft, inEdited, editedNorms)) {
+      findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: inEdited.has(one.key) })
+    }
+    for (const one of surplus(inEdited, inDraft, draftNorms)) {
+      findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: inDraft.has(one.key) })
+    }
+  }
+  return findings
+}
+
+const blanksIn = (line: string): FinalWordFinding[] => {
+  if (SIGNS_ONLY.test(line)) return []
+  const hits = [...line.matchAll(BLANK)]
+  // A label and a line, such as "Place: ____ Date: ____", with nothing else on the line.
+  let prev = 0
+  let labelled = hits.length > 0
+  for (const hit of hits) {
+    const at = hit.index ?? 0
+    if (!LABEL.test(line.slice(prev, at))) labelled = false
+    prev = at + hit[0].length
+  }
+  if (labelled && line.slice(prev).trim() !== '') labelled = false
+  if (labelled) return []
+  return hits
+    // Dot leaders of an index: dots followed only by a page number at the end of the line.
+    .filter((hit) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
+    .map((hit) => ({ kind: 'blank', words: hit[0], line }))
+}
+
+const referencesIn = (safe: string, display: string, carried: Set<number>): FinalWordFinding[] => {
+  const citations = findCitations(safe)
+  const found: FinalWordFinding[] = []
+  for (const hit of safe.matchAll(REFERENCE)) {
+    const at = hit.index ?? 0
+    const end = at + hit[0].length
+    if (citations.some((cite) => cite.end <= at && RIGHT_BEHIND.test(safe.slice(cite.end, at)))) continue
+    if (AFTER_JUDGMENT.test(safe.slice(end))) continue
+    const before = safe.slice(Math.max(0, at - 60), at)
+    if (BEFORE_JUDGMENT.test(before) && !OWN_PAPER.test(before)) continue
+    const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
+    if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
+  }
+  return found
+}
+
+const words = (line: string): string[] => [...new Set(line.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])]
+
+// True when fewer than three in ten draft lines stand in the edited text, by line or by most of their words.
+const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
+  if (draftNorms.length === 0) return false
+  const editedSet = new Set(editedNorms)
+  const index = new Map<string, number[]>()
+  editedNorms.forEach((line, at) => {
+    for (const word of words(line)) index.set(word, [...(index.get(word) ?? []), at])
+  })
+  let stands = 0
+  for (const line of draftNorms) {
+    if (line !== '' && editedSet.has(line)) {
+      stands++
+      continue
+    }
+    const own = words(line)
+    if (own.length === 0) continue
+    const hits = new Map<number, number>()
+    for (const word of own) {
+      for (const at of index.get(word) ?? []) hits.set(at, (hits.get(at) ?? 0) + 1)
+    }
+    const best = Math.max(0, ...hits.values())
+    if (best * 10 >= own.length * 7) stands++
+  }
+  return stands * 10 < draftNorms.length * 3
+}
+
+export const checkFinalWord: CheckFinalWord = (draft, edited) => {
+  const draftLines = cleanLines(draft).map(readLine)
+  const editedLines = cleanLines(edited).map(readLine)
+  const draftNorms = draftLines.map((line) => line.norm)
+  const editedNorms = editedLines.map((line) => line.norm)
+  const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
+  for (const line of editedLines) findings.push(...blanksIn(line.display))
+  // References are checked only when the edited paragraphs carry typed numbers.
+  const carried = new Set<number>()
+  let numbered = 0
+  for (const line of editedLines) {
+    const typed = TYPED.exec(line.safe)
+    if (!typed) continue
+    numbered++
+    carried.add(Number(asAscii(typed[1] ?? '')))
+  }
+  const referencesChecked = numbered >= 3
+  if (referencesChecked) {
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried))
+  }
+  return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
+}

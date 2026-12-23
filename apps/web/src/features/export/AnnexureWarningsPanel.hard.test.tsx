@@ -90,7 +90,11 @@ describe('AnnexureWarningsPanel, the hard cases', () => {
     expect(readAnnexurePages('12 – 14')).toEqual({ from: 12, to: 14 })
     expect(readAnnexurePages('12 — 14')).toEqual({ from: 12, to: 14 })
     expect(readAnnexurePages('12 to to 14')).toBeNull()
-    expect(readAnnexurePages('14 to 12')).toEqual({ from: 14, to: 12 })
+    // A reversed range is nothing the record can keep (core reads it as nothing recorded), so the box reads it as
+    // nothing rather than as a range that disappears afterwards.
+    expect(readAnnexurePages('14 to 12')).toBeNull()
+    expect(readAnnexurePages('14-12')).toBeNull()
+    expect(readAnnexurePages('१४ से १२')).toBeNull()
     expect(readAnnexurePages('blah')).toBeNull()
     expect(readAnnexurePages('')).toBeNull()
     expect(readAnnexurePages('   ')).toBeNull()
@@ -99,6 +103,8 @@ describe('AnnexureWarningsPanel, the hard cases', () => {
 
   it('reads the illegible pages once each, in order, whatever the commas and spaces do', () => {
     expect(readAnnexureIllegiblePages('3, 5')).toEqual([3, 5])
+    expect(readAnnexureIllegiblePages('३, ५')).toEqual([3, 5])
+    expect(readAnnexureIllegiblePages('3, ५')).toEqual([3, 5])
     expect(readAnnexureIllegiblePages('5 3 5')).toEqual([3, 5])
     expect(readAnnexureIllegiblePages('7,3 , 3')).toEqual([3, 7])
     expect(readAnnexureIllegiblePages('')).toEqual([])

@@ -154,3 +154,45 @@ describe('citationReport', () => {
     expect(citationReport(`${unknownCit}; ${unknownCit}`)).toBeNull()
   })
 })
+
+// BUG 43: neutral citations whose court code does not end in HC, and a slash separator. Only the Delhi (DHC) and
+// Kerala (KER) forms are confirmed; the Rajasthan codes RJ-JD and RJ-JP are unverified.
+describe('neutral citations with a fixed court code and slash separators', () => {
+  const neutral = (year: number, court: string, number: number | string, sep: string): string =>
+    [year, court, number].join(sep)
+
+  it.each(['DHC', 'KER', 'RJ-JD', 'RJ-JP'])('finds %s with colons', (court) => {
+    const citation = neutral(2033, court, 1234, ':')
+    const text = sentence(citation)
+    const found = findCitations(text)
+    expect(found).toHaveLength(1)
+    expect(found[0]!.text).toBe(citation)
+    expect(citationReport(citation)).toBe('neutral')
+    expect(normalizeCitation(citation)).toBe(citation)
+  })
+
+  it.each(['DHC', 'KER'])('finds %s with slashes and rewrites it canonically', (court) => {
+    const citation = neutral(2033, court, '001234', '/')
+    const text = sentence(citation)
+    const found = findCitations(text)
+    expect(found).toHaveLength(1)
+    expect(found[0]!.text).toBe(citation)
+    expect(stripUnlisted(text, [], []).text)
+      .toBe(`In Zorvan Quillfeather v. State of Mirel, the court relied on [citation removed] and dismissed the petition.`)
+    expect(normalizeCitation(citation)).toBe(neutral(2033, court, '001234', ':'))
+    expect(citationReport(citation)).toBe('neutral')
+  })
+
+  it('folds spaces round a slash separator and a bench part', () => {
+    const spaced = [2033, ' / ', 'KER', ' / ', 1234, ' / ', 'DB'].join('')
+    expect(normalizeCitation(spaced)).toBe(neutral(2033, 'KER', 1234, ':') + '-DB')
+  })
+
+  it('leaves a date and a letter number alone', () => {
+    for (const text of ['The order was passed on 2023/12/05 by the officer.',
+      'Letter No. 28/36/2020 was issued to the petitioner.']) {
+      expect(findCitations(text)).toEqual([])
+      expect(stripUnlisted(text, [], []).text).toBe(text)
+    }
+  })
+})

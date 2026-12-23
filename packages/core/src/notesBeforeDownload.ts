@@ -21,9 +21,12 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
-import { PRINTED_ROLES, asciiDigits, byRegisterOrder, printedChronology, printedTexts } from './printedTexts'
+import { PRINTED_ROLES, asciiDigits, byRegisterOrder, chronologyDateText, printedChronology, printedTexts } from './printedTexts'
+import { paperChoicesOf } from './paperChoices'
+import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
 import { isIsoDate } from './drafts'
+import { splitSentences } from './sentences'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -90,9 +93,10 @@ const HINDI_MONTHS: readonly (readonly [string, number])[] = [
 // One spelling for every keyboard and both scripts: letters decomposed, the nukta and the joiners dropped, and
 // Devanagari digits read as the digits of the same value. Only the reading uses this copy; no text is ever rewritten.
 const DEVA_DIGIT = /[\u0966-\u096F]/g
-const fold = (text: string): string => text.normalize('NFD')
+/** The reading copy of a text; exported so a test can check the folded form itself. */
+export const fold = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
-  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0x0966))
+  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(0x30 + digit.charCodeAt(0) - 0x0966))
 
 const MONTH_WORDS: string = [
   ...Object.keys(MONTH_NUMBER), ...HINDI_MONTHS.map(([name]) => fold(name)),
@@ -118,21 +122,24 @@ const isoOf = (year: number, month: number, day: number): string | null => {
 // ones, because a Devanagari letter has no word edge for \b to find.
 const EDGE_BEFORE = '(?<![\\p{L}\\p{N}])'
 const EDGE_AFTER = '(?![\\p{L}\\p{N}])'
+// The Hindi era word a written date may carry between the month and the year (१ जून सन् २०२६).
+const HINDI_ERA = '(?:सन्|सन|ई\\.|ईस्वी)'
 
 const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecArray) => string | null }[] = [
   // 2021-04-12, the year first.
-  { pattern: new RegExp(`(?<!\\d)(\\d{4})-(\\d{1,2})-(\\d{1,2})${EDGE_AFTER}`, 'gu'), form: 'iso',
+  { pattern: new RegExp(`${EDGE_BEFORE}(\\d{4})-(\\d{1,2})-(\\d{1,2})${EDGE_AFTER}`, 'gu'), form: 'iso',
     read: (m) => isoOf(Number(m[1]), Number(m[2]), Number(m[3])) },
   // 12.04.2021, 12/04/2021, 12-04-2021, the day first; the month first where the day first is no date (04/12/2021 is
   // not read twice: the first reading that makes a date wins, exactly as a reader of Indian papers reads it).
-  { pattern: new RegExp(`(?<!\\d)(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})${EDGE_AFTER}`, 'gu'), form: 'numbers',
+  { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})${EDGE_AFTER}`, 'gu'), form: 'numbers',
     read: (m) => isoOf(Number(m[3]), Number(m[2]), Number(m[1])) ?? isoOf(Number(m[3]), Number(m[1]), Number(m[2])) },
-  // 12 April 2021, 12th April, 2021, 12th day of April 2021, 12 अप्रैल 2021.
-  { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS})\\.?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
+  // 12 April 2021, 12th April, 2021, 12th day of April 2021, 12 अप्रैल 2021, and the same with a Hindi era word
+  // (सन्, सन, ई., ईस्वी) between the month and the year: १२ अप्रैल सन् २०२१.
+  { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS})\\.?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
     form: 'names',
     read: (m) => isoOf(Number(m[3]), MONTH_OF.get(fold(m[2] ?? '').toLowerCase()) ?? 0, Number(m[1])) },
   // April 12, 2021 / April 12 2021 / April, 2021 is no full date and is left alone.
-  { pattern: new RegExp(`${EDGE_BEFORE}(${MONTH_WORDS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
+  { pattern: new RegExp(`${EDGE_BEFORE}(${MONTH_WORDS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
     form: 'names',
     read: (m) => isoOf(Number(m[3]), MONTH_OF.get(fold(m[1] ?? '').toLowerCase()) ?? 0, Number(m[2])) },
 ]
@@ -205,40 +212,8 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
 
-// A sentence of a paper, cut at the stops both scripts use, Hindi prose ending at '।'. A full stop that closes a short
-// form ('No. 42'), a title ('Mr.') or a month ('12 Apr.') ends no sentence, and neither does the stop inside a number.
-const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set(['no', 'nos', 'v', 'vs', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri',
-  'shri', 'adv', 'st', 'hon', 'sec', 'arts', 'art', 'paras', 'para', 'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt',
-  'co', 'govt', 'dept', 'rs', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
-  'aug', 'sep', 'sept', 'oct', 'nov', 'dec'])
-
-const sentenceEndsAt = (text: string, at: number): boolean => {
-  const stop = text.charAt(at)
-  if (stop === '!' || stop === '?' || stop === '\u0964' || stop === '\u0965') return true
-  if (stop !== '.') return false
-  const next = text.charAt(at + 1)
-  if (next !== '' && !/\s/u.test(next)) return false
-  let from = at
-  while (from > 0 && at - from < 14 && /[\p{L}\p{M}./]/u.test(text.charAt(from - 1))) from -= 1
-  const word = text.slice(from, at).replace(/\.+$/u, '')
-  if (word === '') return true
-  return !SENTENCE_SHORT_FORMS.has(word.toLowerCase())
-}
-
-const sentencesOf = (text: string): string[] => {
-  const plain = asciiDigits(text)
-  const out: string[] = []
-  let from = 0
-  for (let at = 0; at < plain.length; at += 1) {
-    if (!sentenceEndsAt(plain, at)) continue
-    const sentence = plain.slice(from, at + 1).trim()
-    if (sentence !== '') out.push(sentence)
-    from = at + 1
-  }
-  const rest = plain.slice(from).trim()
-  if (rest !== '') out.push(rest)
-  return out
-}
+// A sentence of a paper, cut at the same stops as every other reading of a sentence in the core (sentences.ts).
+const sentencesOf = (text: string): string[] => splitSentences(asciiDigits(text))
 
 // A number that points to a thing: any digit at all. The reading is generous on purpose: a paragraph that numbers
 // anything is not the paragraph this note is about.
@@ -360,7 +335,10 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   const places = placesOf(m, document, template)
   // A row of the list of dates is read as one sentence of its own: its date and its event together name the order it
   // speaks of. The facts and the impugned order are read as well, because a reference in the grounds is defined there.
-  const rows = printedChronology(m).map((entry) => `${entry.dateText ?? ''} ${entry.event ?? ''}`)
+  // The date of a row is the one the file prints (chronologyDateText): a row dated only in the calendar dates its
+  // order here too, so the note checker reads the same date the list of dates prints.
+  const style = paperChoicesOf(m).dateStyle
+  const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
   const out: Draft[] = []
