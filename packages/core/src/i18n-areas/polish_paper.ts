@@ -12,11 +12,11 @@ export const polishPaperWords: UiCatalogue = {
   'polish_paper.dates_event': { en: 'Event', hi: 'घटना' },
   'polish_paper.tell_change': { en: 'Tell Arzi what to change', hi: 'बताएँ कि क्या बदलना है' },
   'polish_paper.redraft': { en: 'Redraft', hi: 'फिर से तैयार करें' },
-  'polish_paper.sworn_on': { en: 'Sworn on', hi: 'किस आधार पर सत्यापित' },
+  'polish_paper.sworn_on': { en: 'Sworn on', hi: 'किस पर शपथ' },
   'polish_paper.choose': { en: 'choose', hi: 'चुनें' },
   'polish_paper.basis_hint': {
     en: 'Sworn on these paragraphs: {sworn}. Choose a basis for each before you draft it.',
-    hi: 'इन अनुच्छेदों पर सत्यापन: {sworn}। तैयार करने से पहले हर एक का आधार चुनें।',
+    hi: 'इन अनुच्छेदों पर शपथ ली जाती है: {sworn}। तैयार करने से पहले हर एक का आधार चुनें।',
   },
   'polish_paper.earlier_versions': { en: 'Earlier versions', hi: 'पहले के संस्करण' },
   'polish_paper.hide_earlier_versions': { en: 'Hide earlier versions', hi: 'पहले के संस्करण छिपाएँ' },
@@ -34,10 +34,10 @@ export const polishPaperWords: UiCatalogue = {
   'polish_paper.choose_basis': { en: 'Choose…', hi: 'चुनें…' },
   'polish_paper.basis_hint_one': {
     en: '{sworn} swears to these paragraphs. Choose a basis for each before drafting it.',
-    hi: 'इन अनुच्छेदों का उपयोग {sworn} में होता है। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।',
+    hi: 'इन अनुच्छेदों पर शपथ ली जाती है: {sworn}। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।',
   },
   'polish_paper.basis_hint_many': {
     en: '{sworn} swear to these paragraphs. Choose a basis for each before drafting them.',
-    hi: 'इन अनुच्छेदों का उपयोग {sworn} में होता है। उन्हें तैयार करने से पहले हर अनुच्छेद का आधार चुनें।',
+    hi: 'इन अनुच्छेदों पर शपथ ली जाती है: {sworn}। उन्हें तैयार करने से पहले हर अनुच्छेद का आधार चुनें।',
   },
 }

@@ -83,7 +83,7 @@ describe('SectionCard in Hindi', () => {
       documents: [{ id: 'misc_application', label: 'Application' }], catalogue: [applicationSpec],
       sections: { application } })} />);
     const region = card('आवेदन');
-    expect(region.getByText('इन अनुच्छेदों का उपयोग समर्थन में शपथपत्र में होता है। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।'))
+    expect(region.getByText('इन अनुच्छेदों पर शपथ ली जाती है: समर्थन में शपथपत्र। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।'))
       .toBeInTheDocument();
     expect(region.getByRole('combobox', { name: 'जिन पैराग्राफ़ों का आधार तय नहीं है, उन सबका आधार रखें' })).toBeInTheDocument();
   });
