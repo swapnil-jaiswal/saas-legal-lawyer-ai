@@ -106,7 +106,7 @@ test('fits a phone, and speaks Hindi', async ({ page }) => {
   await hindi.screenshot({ path: `${SHOTS}/4-phone-hindi.png` });
 });
 
-test('a late notice is told plainly', async ({ page }) => {
+test('a notice counted from the return memo is told as maybe late', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 3000 });
   await open(page);
   await fill(page);

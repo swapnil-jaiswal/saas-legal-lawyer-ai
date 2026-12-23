@@ -182,7 +182,11 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
     || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
   const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed' || presentDisputed
   const notShown = (presentRow?.status === 'passed' && !presentedByThen) || (noticeRow?.status === 'passed' && !noticeShownInTime)
-  const hold: ChequeHold | null = certainlyLate ? 'late' : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
+  // A date that can't be used holds the rows too, since a day counted from a wrong date can't be relied on. A receipt
+  // date that can't be used already leaves the pay and complaint rows with no day, so it is not counted here.
+  const dateProblem = problems.some((problem) => problem.key !== 'notice_received_date')
+  const hold: ChequeHold | null = certainlyLate ? 'late' : dateProblem ? 'date_problem'
+    : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
 
   // Warnings: a typed date that is used, with something to check first.
   const warnings: ChequeWarning[] = []

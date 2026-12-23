@@ -3,7 +3,7 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const writRejoinderWords: UiCatalogue = {
   // translator: check
-  'doctype.title.writ_rejoinder_affidavit': { en: 'Rejoinder affidavit', hi: 'जवाबी शपथपत्र (Rejoinder affidavit)' },
+  'doctype.title.writ_rejoinder_affidavit': { en: 'Rejoinder affidavit', hi: 'प्रत्युत्तर शपथपत्र (Rejoinder affidavit)' },
   // translator: check
   'doctype.short.writ_rejoinder_affidavit': { en: 'Rejoinder', hi: 'जवाबी (Rejoinder)' },
   // translator: check

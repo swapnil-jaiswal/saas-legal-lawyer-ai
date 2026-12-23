@@ -33,17 +33,17 @@ export const caseApplicationWords: UiCatalogue = {
   // translator: check
   'doctype.question.other_party_application.added_as': {
     en: 'Is the person to be added as a petitioner or as a respondent?',
-    hi: 'क्या जोड़ा जाने वाला व्यक्ति याचिकाकर्ता है या प्रतिवादी? (Is the person to be added as a petitioner or as a respondent?)',
+    hi: 'जोड़े जाने वाले व्यक्ति को याचिकाकर्ता के रूप में जोड़ना है या प्रतिवादी के रूप में? (Is the person to be added as a petitioner or as a respondent?)',
   },
   // translator: check
   'doctype.question.other_party_application.connection': {
     en: 'How is this person connected with the case?',
-    hi: 'इस व्यक्ति का वाद से क्या संबंध है? (How is this person connected with the case?)',
+    hi: 'इस व्यक्ति का मामले से क्या संबंध है? (How is this person connected with the case?)',
   },
   // translator: check
   'doctype.question.other_party_application.why_needed': {
     en: 'Why can the case not be decided fully without this person?',
-    hi: 'इस व्यक्ति के बिना वाद का पूर्ण निर्णय क्यों नहीं हो सकता? (Why can the case not be decided fully without this person?)',
+    hi: 'इस व्यक्ति के बिना मामले का पूर्ण निर्णय क्यों नहीं हो सकता? (Why can the case not be decided fully without this person?)',
   },
   // translator: check
   'doctype.question.interim_order_application.interim_order': {
