@@ -228,7 +228,7 @@ test.describe('the case register at 375 x 812', () => {
       .getByRole('button', { name: hi('nav.drafts'), exact: true }).click();
     await page.getByRole('button', { name: TITLE }).click();
     await openMoreHi(page);
-    await page.getByRole('button', { name: hi('case_register.open'), exact: true }).click();
+    // One press opens the register and closes the menu.
     await page.getByRole('button', { name: hi('case_register.open'), exact: true }).click();
     await expect(page.getByRole('button', { name: hi('case_register.new_entry'), exact: true })).toBeVisible({ timeout: 10_000 });
     await check(page, 'the register in Hindi', '05-register-hi', hi('case_register.open'));
