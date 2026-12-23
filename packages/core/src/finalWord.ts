@@ -11,6 +11,9 @@ const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const LABEL = /^\s*[^:]{1,30}:\s*$/
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
+// A line that is only a number, as the page column of an index table holds it once Word fills in the page field.
+// Those pages move on every edit, so the line is not read: the draft's own page cells are empty and would drop out.
+const PAGE_CELL = /^\s*[0-9\u0966-\u096F]+[A-Z]?\s*$/u
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
 const NUMBER = /[0-9\u0966-\u096F]+/g
@@ -77,6 +80,7 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
 const readValues = (lines: string[]): Occurrence[] => {
   const found: Occurrence[] = []
   lines.forEach((text, line) => {
+    if (PAGE_CELL.test(text)) return
     const key = norm(text)
     let masked = text
     // Citations first, so the figures inside them are never read as a date or an amount.
