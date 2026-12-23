@@ -61,11 +61,13 @@ describe('a name across three pages with an annexure stamp beside the middle wor
     for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
   });
 
-  it('is refused when the Hindi pages carry the name words apart', () => {
+  it('gives the main copy\'s answer when the Hindi pages carry the name words apart', () => {
     const map = mapOf(['रमेश के. एस. राव']);
     const pages = ['रमेश के. का कथन दर्ज हुआ', 'एस.', 'राव ने कहा।'];
     const out = maskDocument(docOf(pages) as never, map, []);
-    expect(out.unmaskedHits).toContain('रमेश के. एस. राव');
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual(main.unmaskedHits);
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
     expect(out.pages.map((page) => page.text)).toEqual(pages);
   });
 });
