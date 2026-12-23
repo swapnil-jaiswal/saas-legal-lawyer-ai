@@ -16,7 +16,7 @@
 // date and no rule of law.
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, diaryRows } from '@arzi/core/caseDiary'
+import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, MAX_DIARY_ENTRIES, diaryRows } from '@arzi/core/caseDiary'
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
 import { diaryWord } from '@arzi/core/caseDiaryMessages'
 import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
@@ -306,6 +306,8 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     return () => document.removeEventListener('focusin', onFocusIn)
   }, [isHeld])
   const sortedRows = diaryRows(entries, legacy)
+  // The cap counts every stored entry, removed ones included; at the cap the notebook says so and offers no press.
+  const full = entries.length >= MAX_DIARY_ENTRIES
   const placeOf = (item: DiaryRow): number => {
     if (item.legacy) return -1
     const at = heldOrder?.indexOf(item.id) ?? -1
@@ -432,7 +434,8 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             </div>
           )}
           {liveRows.length === 0 ? <EmptyState icon="scroll-text" text={word('diary.empty')} /> : null}
-          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => {
+          {full ? <p className="muted" style={notice}>{word('diary.full')}</p> : null}
+          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} disabled={full} onClick={() => {
             setHeldOrder(null)
             onAdd({ ...EMPTY_INPUT })
           }}>
