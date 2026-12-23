@@ -4,25 +4,35 @@ import { describe, expect, it } from 'vitest'
 import { matterOf, personOf, stampOf } from './caseFixtures'
 import { withCaseNames } from './caseWords'
 import { buildMaskMapFromParties, findUnmasked, mask, unmask } from './masking'
+import type { MaskMap } from './masking'
 
 const registerMatter = () => matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })
 const mapFor = (texts: readonly string[], name: string) => {
   const guarded = withCaseNames(registerMatter(), texts, [personOf('p1', name)], stampOf().newId)
   return buildMaskMapFromParties(guarded.matter.parties)
 }
+const tokenOf = (map: MaskMap, word: string): string => {
+  const entry = map.entries.find((one) => one.original === word)
+  if (entry === undefined) throw new Error(`no map entry for ${word}`)
+  return entry.token
+}
 
 const POSTPOSITIONS = ['ने', 'को', 'का', 'की', 'के', 'से', 'में', 'पर', 'तक', 'द्वारा', 'वाला', 'वाले', 'वाली', 'जी']
-const joined = (word: string, post: string): string => (post === 'ने' ? `${word}ने कहा।` : `${word}${post}`)
+const joinedWord = (word: string, post: string): string => `${word}${post}`
+const joinedText = (word: string, post: string): string => (post === 'ने' ? `${word}ने कहा।` : `${word}${post}`)
 
+// Decision: a name with a postposition written together is hidden as the whole joined word, so the postposition sits
+// inside the token and the token is the one of that word of the hidden person.
 describe('a Hindi postposition written together with a hidden name', () => {
   const miraMap = mapFor(['मिरेल टंडाकर ने कहा।'], 'मिरेल टंडाकर')
   for (const word of ['टंडाकर', 'टन्डाकर', 'टण्डाकर', 'टंडाक़र']) {
     for (const post of POSTPOSITIONS) {
-      it.fails(`hides ${word} and keeps ${post} outside the token in "${joined(word, post)}"`, () => {
-        const text = joined(word, post)
-        const tail = post === 'ने' ? 'ने कहा।' : post
+      it.fails(`hides ${joinedWord(word, post)} as one token of its hidden person`, () => {
+        const text = joinedText(word, post)
+        const token = tokenOf(miraMap, word)
         const masked = mask(text, miraMap)
-        expect(masked).toMatch(new RegExp(`^\\[\\[PARTY_\\d+\\]\\]${tail}$`))
+        expect(masked).not.toContain(word)
+        expect(masked).toBe(post === 'ने' ? `${token} कहा।` : token)
         expect(unmask(masked, miraMap)).toBe(text)
         expect(findUnmasked(masked, miraMap)).toEqual([])
       })
@@ -33,16 +43,26 @@ describe('a Hindi postposition written together with a hidden name', () => {
   const zorvanMap = mapFor(['Keshav Zorvan signed the deed.', 'ज़ोरवन ने कहा।'], 'Keshav Zorvan')
   for (const word of ['ज़ोरवन', 'जोरवन']) {
     for (const post of POSTPOSITIONS) {
-      it.fails(`hides ${word} and keeps ${post} outside the token in "${joined(word, post)}"`, () => {
-        const text = joined(word, post)
-        const tail = post === 'ने' ? 'ने कहा।' : post
+      it.fails(`hides ${joinedWord(word, post)} as one token of its hidden person`, () => {
+        const text = joinedText(word, post)
+        const token = tokenOf(zorvanMap, word)
         const masked = mask(text, zorvanMap)
-        expect(masked).toMatch(new RegExp(`^\\[\\[PARTY_\\d+\\]\\]${tail}$`))
+        expect(masked).not.toContain(word)
+        expect(masked).toBe(post === 'ने' ? `${token} कहा।` : token)
         expect(unmask(masked, zorvanMap)).toBe(text)
         expect(findUnmasked(masked, zorvanMap)).toEqual([])
       })
     }
   }
+
+  it('holds no name with a postposition joined to it when the texts have no joined word', () => {
+    for (const map of [miraMap, zorvanMap]) {
+      const originals = map.entries.map((one) => one.original)
+      for (const word of ['टंडाकर', 'टन्डाकर', 'टण्डाकर', 'टंडाक़र', 'ज़ोरवन', 'जोरवन']) {
+        for (const post of POSTPOSITIONS) expect(originals).not.toContain(joinedWord(word, post))
+      }
+    }
+  })
 })
 
 describe('a longer word that begins with a hidden surname stays whole', () => {
@@ -70,9 +90,15 @@ describe('ordinary Hindi words beside a hidden name', () => {
   const ramMap = () => mapFor(['राम प्रसाद ने कहा।'], 'राम प्रसाद')
   const rajMap = () => mapFor(['राज कुमार ने कहा।'], 'राज कुमार')
 
-  it.fails('leaves राम नवमी की छुट्टी unchanged when राम प्रसाद is hidden', () => {
+  // Decision: the ordinary word is hidden today because the map has no sentence context; a later fix reads the
+  // sentence around the word. These two tests pin today's answer.
+  it('keeps hiding राम in राम नवमी: a known limit, the map has no sentence context', () => {
     const text = 'राम नवमी की छुट्टी है।'
-    expect(mask(text, ramMap())).toBe(text)
+    const map = ramMap()
+    const masked = mask(text, map)
+    expect(masked).toBe(`${tokenOf(map, 'राम')} नवमी की छुट्टी है।`)
+    expect(unmask(masked, map)).toBe(text)
+    expect(findUnmasked(masked, map)).toEqual([])
   })
 
   it('hides राम प्रसाद ने कहा when राम प्रसाद is hidden', () => {
@@ -83,9 +109,13 @@ describe('ordinary Hindi words beside a hidden name', () => {
     expect(findUnmasked(masked, ramMap())).toEqual([])
   })
 
-  it.fails('leaves राज का मामला unchanged when राज कुमार is hidden', () => {
+  it('keeps hiding राज in राज का मामला: a known limit, the map has no sentence context', () => {
     const text = 'राज का मामला है।'
-    expect(mask(text, rajMap())).toBe(text)
+    const map = rajMap()
+    const masked = mask(text, map)
+    expect(masked).toBe(`${tokenOf(map, 'राज')} का मामला है।`)
+    expect(unmask(masked, map)).toBe(text)
+    expect(findUnmasked(masked, map)).toEqual([])
   })
 
   it('hides राज कुमार आए when राज कुमार is hidden', () => {
