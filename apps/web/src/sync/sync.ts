@@ -305,10 +305,16 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         rawLocal = await store.get(id);
       } catch (err) {
         if (!(err instanceof UnreadableDraftError)) throw err;
-        // The record on this device cannot be read, so nothing is merged with it or stored beside it, and the other
-        // drafts sync as usual.
-        if (!aborted()) skipped.push(id);
-        return null;
+        if (aborted()) return null;
+        // The record on this device cannot be read. When Drive holds a copy of the draft, the damaged record is set aside
+        // unchanged and the draft goes on as if this device had none: the Drive copy is stored and the sync ends well.
+        // Otherwise nothing is merged with it or stored beside it and the other drafts sync as usual.
+        if (downloaded.length > 0 && store.setAsideUnreadable && (await store.setAsideUnreadable(id))) {
+          rawLocal = null;
+        } else {
+          skipped.push(id);
+          return null;
+        }
       }
       const expected = versionsOf(rawLocal);
       // The restore marker is local-only: merge and comparison see the ordinary record, and a write stores it

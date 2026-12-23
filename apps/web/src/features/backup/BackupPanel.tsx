@@ -162,6 +162,7 @@ const canRequest = (persistence: BackupPanelProps['persistence']): boolean =>
 
 export const BackupPanel: FC<BackupPanelProps> = ({
   onExport,
+  unreadableInFile,
   onImport,
   persistence,
   onRequestPersistence,
@@ -308,6 +309,11 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             <a href={download.url} download={download.fileName}>
               {t('backup.download_link')}
             </a>
+          </p>
+        ) : null}
+        {download && (unreadableInFile ?? 0) > 0 ? (
+          <p role="status" className="callout callout--info">
+            {say(oneOrMany(unreadableInFile ?? 0, 'backup.unreadable_one', 'backup.unreadable_many'), t)}
           </p>
         ) : null}
         <p className="muted">{t('backup.keep_password_note')}</p>

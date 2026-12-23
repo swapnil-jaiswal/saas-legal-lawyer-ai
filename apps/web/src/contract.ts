@@ -46,6 +46,9 @@ export type CreateGoogleAuth = (d: { loadScript(src: string): Promise<void>; now
 // writes nothing otherwise, so an edit made elsewhere is never deleted unseen. A missing id or a tombstone: true, no write.
 // list and all leave out a stored record whose details cannot be read (no meta, or no id in it), so the other drafts
 // open; get throws UnreadableDraftError for it, and no write replaces or removes it.
+// unreadable counts the stored records that cannot be read. setAsideUnreadable moves the unreadable record under id to a
+// key no read sees (unreadable:${id}, or the next free one), bytes unchanged and answers true; any other record, or
+// none, stays where it is and answers false.
 export class UnreadableDraftError extends Error {
   constructor() {
     super('This stored draft cannot be read');
@@ -54,7 +57,8 @@ export class UnreadableDraftError extends Error {
 }
 export interface DraftStore { list(): Promise<DraftMeta[]>; get(id: string): Promise<DraftRecord | null>; put(r: DraftRecord): Promise<void>;
   replaceIf(id: string, expected: Record<string, number> | null, next: DraftRecord): Promise<boolean>;
-  remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]> }
+  remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]>;
+  unreadable?(): Promise<number>; setAsideUnreadable?(id: string): Promise<boolean> }
 // One database per Google account: the name is derived from accountKey (the session's sub), never from the email,
 // so two accounts on one browser never see each other's drafts.
 export type OpenDraftStore = (accountKey: string) => Promise<DraftStore>;
@@ -176,7 +180,7 @@ export interface NewDraftSetPaper { paper?: PaperChoice; setName: string }
 export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: CourtTemplateId }): void;
   defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T;
   setPaperFor?(docType: DocTypeId | undefined, templateId?: CourtTemplateId): NewDraftSetPaper | null }
-export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[] }>;
+export interface BackupPanelProps { onExport(password: string): Promise<Blob>; unreadableInFile?: number; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[] }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.
 // message: why the last connect or sync did not happen (e.g. Drive belongs to a different account), else null.

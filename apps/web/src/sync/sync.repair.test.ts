@@ -79,18 +79,28 @@ describe('a Drive file with a damaged detail', () => {
 });
 
 describe('a record on this device whose details cannot be read', () => {
-  it('is left as it is, makes no copies run after run, and the other drafts still sync', async () => {
+  it('is set aside with its bytes kept, the Drive copies are merged once and the other drafts still sync', async () => {
     const key = `sync-unreadable-${Date.now()}-${keys++}`;
     const store = await openDraftStore(key);
     const damaged = { schemaVersion: 1, meta: null, body: { text: 'words on this device' } };
-    await (await openDB(`arzi-${key}`, 1)).put('drafts', damaged, 'd1');
+    const db = await openDB(`arzi-${key}`, 1);
+    await db.put('drafts', damaged, 'd1');
     await store.put(rec({ id: 'other' }));
     const { drive, files } = driveWith(rec({ versions: { devA: 2 }, revision: 2 }, 'one text'), rec({ versions: { devC: 2 }, revision: 2 }, 'another text'));
-    for (let run = 0; run < 3; run += 1) {
-      await expect(syncDrafts(store, drive, mergeDrafts, () => NOW, newId, { deviceId: 'devB' })).rejects.toThrow(/skipped/);
-    }
-    expect((await store.all()).map((record) => record.meta.id)).toEqual(['other']);
-    expect([...files.values()].map((record) => record.meta.id).sort()).toEqual(['d1', 'd1', 'other']);
-    expect(await (await openDB(`arzi-${key}`, 1)).get('drafts', 'd1')).toEqual(damaged);
+    // The damaged record is set aside, so the sync ends well: the two Drive copies merge into one draft, the losing text is
+    // one conflict copy and the next runs have nothing to do.
+    const reports = [];
+    for (let run = 0; run < 3; run += 1) reports.push(await syncDrafts(store, drive, mergeDrafts, () => NOW, newId, { deviceId: 'devB' }));
+    expect(reports).toMatchObject([
+      { uploaded: 3, downloaded: 1, conflictCopies: [expect.any(String)] },
+      { uploaded: 0, downloaded: 0, conflictCopies: [] },
+      { uploaded: 0, downloaded: 0, conflictCopies: [] },
+    ]);
+    const copy = reports[0]?.conflictCopies[0] ?? '';
+    const stored = await store.all();
+    expect(stored.map((record) => record.meta.id).sort()).toEqual([copy, 'd1', 'other'].sort());
+    expect(stored.find((record) => record.meta.id === 'd1')?.body).toEqual({ text: 'another text' });
+    expect(new Set([...files.values()].map((record) => record.meta.id))).toEqual(new Set([copy, 'd1', 'other']));
+    expect(await db.get('drafts', 'unreadable:d1')).toEqual(damaged);
   });
 });

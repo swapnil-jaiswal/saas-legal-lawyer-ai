@@ -683,6 +683,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  // Drafts the last backup file left out because they could not be read.
+  const [exportUnreadable, setExportUnreadable] = useState(0);
 
   // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
   // nothing typed into it and no request it has running is lost when a view comes in front of it.
@@ -1494,6 +1496,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (account === null) throw new Error('No account is open');
       const store = account.store;
       const records = await store.all();
+      // Drafts that cannot be read are not in the file; the backup screen says how many. A store that cannot count leaves none to say.
+      const unreadable = typeof store.unreadable === 'function' ? await store.unreadable().catch(() => 0) : 0;
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
@@ -1536,6 +1540,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (clearedTitles.length > 0) {
         setRestoreNotice(t('backup.export_date_left_out_note', { titles: namedDraftTitles(clearedTitles, t) }));
       }
+      // The backup screen says how many drafts are not in the file, once the file is made.
+      setExportUnreadable(unreadable);
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
     [account, isOpen, now, t, withCases],
@@ -3056,6 +3062,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onOpen={openDraftRow}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
+        unreadable={drafts.unreadable}
         t={t}
       />
     ) : draftView === 'tracker' ? (
@@ -3242,6 +3249,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="backup-heading" className="view-heading">{t('nav.backup')}</h1>
         <BackupPanel
           onExport={exportBackup}
+          unreadableInFile={exportUnreadable}
           onImport={importBackup}
           persistence={persistence}
           onRequestPersistence={askForPersistence}
