@@ -196,7 +196,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
               ) : (
                 <>
                   <p className="cheque__day"><time dateTime={day}>{words(day)}</time></p>
-                  {step.safeDay === null ? null : (
+                  {/* An aim is only useful while the step is still to be done and the safe day has not gone. */}
+                  {step.safeDay === null || step.status !== 'ahead' ? null : (
                     <p className="cheque__safe">{t('cheque.safe_day', { date: words(step.safeDay) })}</p>
                   )}
                   {sentence === null ? null : <p className="cheque__status">{sentence}</p>}

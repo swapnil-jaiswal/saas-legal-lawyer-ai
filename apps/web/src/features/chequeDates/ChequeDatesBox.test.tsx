@@ -225,6 +225,19 @@ describe('problems with a typed date', () => {
   });
 });
 
+describe('the last safe day', () => {
+  it('is shown only while the step is still to be done and that day has not gone', () => {
+    renderBox({ rules: CALENDAR_RULES });
+    expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-30', 'en') ?? '');
+    cleanup();
+    const near: ChequeDatesView = { steps: [row({ id: 'notice', day: '2026-12-24', safeDay: '2026-12-21', status: 'near',
+      counted: counted('return_memo_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [] };
+    renderBox({ rules: fixed(near) });
+    expect(stepRow(en('cheque.step.notice'))).toHaveTextContent(en('cheque.status.near'));
+    expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-21', 'en') ?? '');
+  });
+});
+
 describe('copying a day', () => {
   it('copies the day in words and says so in the live region', async () => {
     const copy = vi.fn(async (_text: string) => undefined);

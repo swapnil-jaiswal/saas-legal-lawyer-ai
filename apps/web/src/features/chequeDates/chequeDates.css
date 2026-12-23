@@ -76,11 +76,18 @@
 
 .cheque__step {
   margin-bottom: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 
 .cheque__name {
   margin: 0;
+}
+
+.cheque__day {
+  margin: 2px 0 0;
+  font-size: 1.25rem;
   font-weight: 600;
 }
 
@@ -103,9 +110,10 @@
 }
 
 .cheque__how summary {
+  box-sizing: border-box;
   min-height: 44px;
-  display: flex;
-  align-items: center;
+  padding: 10px 0;
+  color: var(--ink-soft);
   cursor: pointer;
 }
 

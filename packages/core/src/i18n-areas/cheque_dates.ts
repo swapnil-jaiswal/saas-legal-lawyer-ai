@@ -8,7 +8,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.intro': { en: 'Arzi counts these days from the dates you type. Check each one before you rely on it.', hi: 'Arzi आपकी टाइप की गई तिथियों से ये दिन गिनता है। किसी भी तिथि पर भरोसा करने से पहले उसकी जाँच कर लें।' },
   // translator: check
-  'cheque.unconfirmed': { en: 'A lawyer has not yet confirmed how Arzi counts the 30 days for the notice. Do your own count too and send it early.', hi: 'अधिवक्ता ने अभी तक पुष्टि नहीं की है कि Arzi माँग नोटिस के 30 दिन कैसे गिनता है। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
+  'cheque.unconfirmed': { en: 'A lawyer has not yet confirmed how Arzi counts the 30 days for the notice. Do your own count too and send it early.', hi: 'किसी अधिवक्ता ने अभी तक पुष्टि नहीं की है कि Arzi माँग नोटिस के 30 दिन कैसे गिनता है। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
   // translator: check
   'cheque.field.cheque_date': { en: 'the date on the cheque', hi: 'चेक पर लिखी तिथि' },
   // translator: check
