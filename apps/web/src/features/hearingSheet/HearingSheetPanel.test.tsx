@@ -136,6 +136,62 @@ it('renders an empty draft with every missing item and no invented words', () =>
   render(panel({ matter: bare, nextDate: null, orderNote: '', title: '', courtName: '' }));
   expect(within(sheet()).getByText('Not in this draft: Case number, Next date, Last order, Key dates, Relief sought')).toBeTruthy();
 });
+it('puts hidden names back on every line of the sheet and in the copied text, or shows the line in each language', async () => {
+  const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Asha Verma', aliases: [], description: '' }];
+  const known: MatterBodyV1 = {
+    ...matter, parties,
+    annexures: [{ id: 'x1', label: 'P-1', description: 'Letter of [[PARTY_1]]', date: null, attached: true, scanned: false }],
+    chronology: [{ ...row(1), event: '[[PARTY_1]] met the board.' }],
+    caseDetails: { counselFor: '[[PARTY_1]]' },
+  };
+  const { rerender } = render(panel({ matter: known, title: 'Petition of [[PARTY_1]]' }));
+  expect(within(sheet()).getByText('Petition of Asha Verma')).toBeTruthy();
+  expect(within(sheet()).getByText(/Asha Verma met the board\./)).toBeTruthy();
+  expect(within(sheet()).getByText(/Letter of Asha Verma/)).toBeTruthy();
+  expect(within(sheet()).getAllByText('Asha Verma').length).toBeGreaterThanOrEqual(1);
+  expect(within(sheet()).queryByText(/\[\[PARTY_1\]\]/)).toBeNull();
+  const lost: MatterBodyV1 = { ...known, chronology: [{ ...row(1), event: '[[PARTY_9]] met the board.' }] };
+  rerender(panel({ matter: lost, title: 'Petition of [[PARTY_9]]' }));
+  expect(within(sheet()).queryByText(/\[\[PARTY_9\]\]/)).toBeNull();
+  expect(within(sheet()).getAllByText(/A hidden name could not be put back/).length).toBeGreaterThanOrEqual(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  expect(writeText.mock.calls[0]![0]).toContain('A hidden name could not be put back');
+  rerender(panel({ matter: lost, title: 'Petition of [[PARTY_9]]', t: (key: string, params?: Record<string, string | number>) => translate('hi', key, params) }));
+  expect(screen.getAllByText(/छिपाया गया नाम वापस नहीं रखा जा सका/).length).toBeGreaterThanOrEqual(2);
+  writeText.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'टेक्स्ट के रूप में कॉपी करें' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  expect(writeText.mock.calls[0]![0]).toContain('छिपाया गया नाम वापस नहीं रखा जा सका');
+});
+it('shows the prayer of the open paper when the draft holds two, and notes a prayer not approved yet in both languages', async () => {
+  const sec = (id: string, text: string, status: 'approved' | 'drafted' = 'approved') => ({ sectionId: id, status, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: `${id}-1`, text, factIds: [], basis: null }] }] });
+  const both: MatterBodyV1 = { ...matter,
+    sections: { prayer: sec('prayer', 'Main prayer.'), application_prayer: sec('application_prayer', 'Application prayer.') } as never };
+  const { rerender } = render(panel({ matter: both, document: 'criminal_application' }));
+  expect(within(sheet()).getByText('Application prayer.')).toBeTruthy();
+  expect(within(sheet()).queryByText('Main prayer.')).toBeNull();
+  rerender(panel({ matter: both, document: 'petition' }));
+  expect(within(sheet()).getByText('Main prayer.')).toBeTruthy();
+  const drafted: MatterBodyV1 = { ...matter, sections: { prayer: sec('prayer', 'Draft prayer.', 'drafted') } as never };
+  rerender(panel({ matter: drafted }));
+  expect(within(sheet()).getByText('Not approved yet')).toBeTruthy();
+  rerender(panel({ matter: drafted, t: (key: string, params?: Record<string, string | number>) => translate('hi', key, params) }));
+  expect(screen.getByText('अभी स्वीकृत नहीं')).toBeTruthy();
+  writeText.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'टेक्स्ट के रूप में कॉपी करें' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  expect(writeText.mock.calls[0]![0]).toContain('अभी स्वीकृत नहीं');
+});
+it('shows the next date of the diary entry chosen for the last order when the draft holds none', () => {
+  const diaryMatter: MatterBodyV1 = { ...matter,
+    diary: [{ id: 'e1', hearingDate: '2030-06-01', orderNote: 'Time granted.', nextDate: '2030-06-20', courtOrJudge: '', toDo: '',
+      createdAt: '2031-01-01T00:00:00.000Z', updatedAt: '2031-01-01T00:00:00.000Z', removedAt: null }] };
+  render(panel({ matter: diaryMatter, nextDate: null }));
+  expect(within(sheet()).getByText('20.06.2030')).toBeTruthy();
+});
 it('sets 16 px side padding on the sheet in print and below 480 px, one column for labels and values', async () => {
   const { readFileSync } = await import('node:fs');
   const raw = readFileSync(`${process.cwd()}/apps/web/src/features/hearingSheet/hearingSheet.css`, 'utf8');
