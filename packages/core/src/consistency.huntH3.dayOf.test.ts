@@ -37,6 +37,11 @@ describe('findContradictions: a date written as the day of a month', () => {
     expect(kinds('The order dated this 12th day of April, 2021 was passed.')).toEqual([])
   })
 
+  it('leaves the day of signing in a verification alone', () => {
+    expect(kinds('Verified at Zqnagar on this 12th day of June, 2026.')).toEqual([])
+    expect(kinds('Verified at Zqnagar on This 12 day of June 2026.')).toEqual([])
+  })
+
   it('does not read "5 of May 2021" as a calendar date', () => {
     expect(kinds('In para 5 of May 2021 affidavit.')).toEqual([])
     expect(kinds('In para 15 of May 2021 affidavit.')).toEqual([])
