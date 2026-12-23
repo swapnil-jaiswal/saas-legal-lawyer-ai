@@ -106,7 +106,7 @@ describe('the case register: taking a paper out', () => {
     expect(caseRegister().links).toHaveLength(1);
   }, 20_000);
 
-  it('a new paper made from a paper taken out of its case starts a case of its own', async () => {
+  it('a new paper made from a paper taken out of its case is in no case', async () => {
     const fake = await joinedWithFact(newAccount());
     const rows = await screen.findAllByRole('button', { name: 'Take out of this case' });
     fireEvent.click(rows[rows.length - 1]!);
@@ -116,6 +116,7 @@ describe('the case register: taking a paper out', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Create and open draft' }));
     await waitFor(() => expect(fake.rows.size).toBe(3), { timeout: 4000 });
     const created = [...fake.rows.values()].find((r) => r.meta.id !== 'd1' && r.meta.id !== 'd2');
-    expect((created?.body as { caseLink?: { root: string } }).caseLink?.root).toBe('d2');
+    expect(created).toBeDefined();
+    expect(created?.body).not.toHaveProperty('caseLink');
   }, 20_000);
 });

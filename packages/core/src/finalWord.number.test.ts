@@ -70,3 +70,16 @@ describe('one changed date gives only its date findings', () => {
     expect(findings.every((one) => one.kind === 'date')).toBe(true)
   })
 })
+
+describe('a renumbered sub-paragraph gives no finding', () => {
+  it.each([
+    ['3.1 The shop.\n3.2 The fee.', '3.1 The shop.\n3.2 New words.\n3.3 The fee.'],
+    ['(1) The shop.\n(2) The fee.', '(1) The shop.\n(2) New words.\n(3) The fee.'],
+    ['३.१ दुकान।\n३.२ शुल्क।', '३.१ दुकान।\n३.२ नई बात।\n३.३ शुल्क।'],
+  ])('%s', (draft, edited) => {
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+  it('still names a changed measure at the start of a line', () => {
+    expect(checkFinalWord('2.5 acres were sold.', '3.5 acres were sold.').findings).toHaveLength(2)
+  })
+})

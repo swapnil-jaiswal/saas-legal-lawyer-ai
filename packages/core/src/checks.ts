@@ -269,6 +269,9 @@ const singleQuoteClosesAfter = (text: string, i: number): boolean => {
 const isSingleQuoteMark = (char: string): boolean =>
   char === "'" || char === '\u2018' || char === '\u2019' || char === '\u201A'
 
+// "'15 days'" quotes a period or a sum, where "'24 the Court" writes a year short.
+const FIGURE_WITH_UNIT = /^[0-9]+\s+(?:hours?|days?|weeks?|months?|years?|rupees|lakhs?|crores?|per\s*cent)(?!\p{L})/iu
+
 // A mark that is certainly an apostrophe, not a quotation mark: inside a word, in "Ltd.'s" and before a decade
 // ("'90s"). A mark after s before a space is the ambiguous case this file is deciding.
 const certainApostropheAt = (text: string, j: number): boolean => {
@@ -276,7 +279,7 @@ const certainApostropheAt = (text: string, j: number): boolean => {
   const next = text.charAt(j + 1)
   if (isWordish(prev) && isWordish(next)) return true
   if ((prev === '.' || prev === ')' || prev === ']') && next === 's' && !isWordish(text.charAt(j + 2))) return true
-  return isDigitChar(next) && isDigitChar(text.charAt(j + 2))
+  return isDigitChar(next) && isDigitChar(text.charAt(j + 2)) && !FIGURE_WITH_UNIT.test(text.slice(j + 1, j + 24))
 }
 
 const wordsBetween = (text: string, from: number, to: number): number =>

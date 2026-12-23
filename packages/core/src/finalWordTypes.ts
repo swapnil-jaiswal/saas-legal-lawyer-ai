@@ -10,7 +10,7 @@
 // 3. Finding nothing is no proof. The panel always says what was not read.
 // 4. A 'number' is every run of digits, Devanagari digits included, that no citation, date or amount of its line holds: a
 //    section number, the first day of "2 to 5 March 2030", a sum without a rupee sign. The number typed at the start of
-//    a paragraph is not one, and neither is the number of a paragraph reference ("para 9") nor a page number behind the
+//    a paragraph or sub-paragraph is not one, and neither is the number of a paragraph reference ("para 9") nor a page number behind the
 //    dot leaders of an index, since these move when a paragraph is added.
 // 5. A paragraph number is checked only when the paragraphs of the edited file begin with typed numbers.
 

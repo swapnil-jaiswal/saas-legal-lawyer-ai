@@ -20,8 +20,13 @@ const build = (source: ReturnType<typeof paperIn>) =>
   buildPaperFromCase({ source, sourceId: SOURCE_ID, picks: ALL, roles: {} }) as unknown as Record<string, unknown>
 
 describe('buildPaperFromCase: the case of a paper taken out', () => {
-  it('roots the new paper at the taken-out source, not at the old case root', () => {
-    expect(build(paperIn('taken_out')).caseLink).toEqual({ root: SOURCE_ID, sourceDraftId: SOURCE_ID })
+  it('gives the new paper no case link', () => {
+    expect(build(paperIn('taken_out'))).not.toHaveProperty('caseLink')
+  })
+
+  it('gives none when the source is the first paper, whose own id is the root of the case', () => {
+    const { caseLink: _none, ...first } = paperIn('taken_out') as unknown as Record<string, unknown>
+    expect(build(first as unknown as ReturnType<typeof paperIn>)).not.toHaveProperty('caseLink')
   })
 
   it('keeps the old root for a paper that is still in its case', () => {

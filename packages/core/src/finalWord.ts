@@ -4,6 +4,8 @@ import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './fin
 
 // Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030".
 const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
+// Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
+const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice.
 const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
@@ -107,6 +109,8 @@ const readValues = (lines: string[]): Occurrence[] => {
       const at = hit.index ?? 0
       masked = blankSpan(masked, at, at + hit[0].length)
     }
+    const sub = SUB_TYPED.exec(masked)
+    if (sub) masked = blankSpan(masked, 0, sub[0].length)
     // The page numbers of an index move with every edit, so those behind dot leaders are not read.
     for (const hit of [...masked.matchAll(BLANK)]) {
       const end = (hit.index ?? 0) + hit[0].length
