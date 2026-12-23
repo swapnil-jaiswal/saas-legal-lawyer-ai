@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { hindiPartyLabel, sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import { unguardedMinors } from '@arzi/core/vakalatnama/fields';
 import { useUiLang } from '../../i18n/language';
 import type {
   ReadVakalatnamaFieldsFn,
@@ -51,6 +52,7 @@ const GAP_KEY: Record<VakalatnamaGap, string> = {
   place: 'vakalatnama.gap.place',
   date: 'vakalatnama.gap.date',
   signatory_for: 'vakalatnama.signatory_for_gap',
+  guardian: 'vakalatnama.guardian_gap',
 };
 
 // The role after each name in the tick list, in the screen language. A role with no word here shows none.
@@ -129,7 +131,8 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
 
   const dateId = `${prefix}-date`;
   // The signatory sentence is said on its own below the list: it is not a blank line.
-  const printedBlanks = blanks.filter((blank) => blank !== 'signatory_for');
+  // A minor's sentence is said below the list too, one for each minor, with the name in it.
+  const printedBlanks = blanks.filter((blank) => blank !== 'signatory_for' && blank !== 'guardian');
   const blanksText = printedBlanks.map((blank) => t(GAP_KEY[blank])).join(', ');
   const settleHintId = `${prefix}-settle-hint`;
 
@@ -228,6 +231,9 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
       <p role="note" className="vakal__note">{t('vakalatnama.stamps')}</p>
       {printedBlanks.length === 0 ? null : <p className="vakal__hint">{t('vakalatnama.gaps', { list: blanksText })}</p>}
       {blanks.includes('signatory_for') ? <p className="vakal__hint">{t(GAP_KEY.signatory_for)}</p> : null}
+      {unguardedMinors(matter, fields).map((party) => (
+        <p key={party.id} className="vakal__hint">{t(GAP_KEY.guardian, { name: party.name })}</p>
+      ))}
 
       <div className="vakal__actions">
         <button type="button" className="vakal__button" disabled={saving} onClick={() => { void downloadPaper(); }}>
