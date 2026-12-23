@@ -47,6 +47,8 @@ export interface DraftToolPanelProps {
   draftInput(): Parameters<RunExport>[0] | null;
   /** The steps that write this draft's file, with its own language settings. */
   steps: Parameters<RunExport>[1];
+  /** The document of the draft the check compares with, when the draft has more than one. */
+  documentLabel?: string;
   onClose(): void;
 }
 
@@ -63,7 +65,7 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
         return <HearingSheetPanel t={p.t} matter={p.matter} title={p.title} nextDate={p.nextDate} orderNote={p.orderNote}
           courtName={p.court} labelOf={p.annexureLabelOf} onClose={p.onClose} />;
       case 'final_word':
-        return <FinalWordPanel readFile={readEditedFile} onClose={p.onClose}
+        return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} onClose={p.onClose}
           readDraft={async () => {
             const input = p.draftInput();
             return input === null ? null : readDraftAsFile(input, p.steps);

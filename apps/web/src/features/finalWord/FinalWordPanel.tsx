@@ -13,6 +13,8 @@ export interface FinalWordPanelProps {
   readFile(file: File): Promise<string | null>;
   /** The text of the open draft as its Word file would hold it, read by the same reader, or null when it failed. */
   readDraft(): Promise<string | null>;
+  /** The document of the draft the file is set beside, when the draft has more than one. */
+  comparedWith?: string;
   onClose(): void;
 }
 
@@ -70,7 +72,7 @@ const ResultView: FC<ResultProps> = ({ report, t }) => (
   </>
 );
 
-export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, onClose }) => {
+export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, onClose }) => {
   const t = useT();
   const id = useId();
   const [reading, setReading] = useState(false);
@@ -142,6 +144,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, o
     <section className="card final-word" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`} className="section-title">{t('final_word.open')}</h2>
       <p className="muted">{t('final_word.intro')}</p>
+      {comparedWith !== undefined && comparedWith !== '' && (
+        <p className="muted" data-testid="final-word-compared-with">{t('final_word.compares_with', { name: comparedWith })}</p>
+      )}
       <p className="muted">{t('final_word.limits')}</p>
       <label htmlFor={`${id}-file`} className="final-word__label">{t('final_word.file')}</label>
       <input

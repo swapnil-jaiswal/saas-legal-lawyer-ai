@@ -7,10 +7,11 @@ import { readFinalWordSetting } from './finalWordSetting';
 const DRAFT = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
 const EDITED = '1. The shop was sealed on 21.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal ____ stands.';
 const docx = (name = 'edited.docx') => new File(['x'], name);
-const show = (over: { file?: string | null; draft?: string | null } = {}) => {
+const show = (over: { file?: string | null; draft?: string | null; comparedWith?: string } = {}) => {
   const props = {
     readFile: vi.fn(async (_file: File) => (over.file === undefined ? EDITED : over.file)),
     readDraft: vi.fn(async () => (over.draft === undefined ? DRAFT : over.draft)),
+    ...(over.comparedWith === undefined ? {} : { comparedWith: over.comparedWith }),
     onClose: vi.fn(),
   };
   return { ...props, ...render(<FinalWordPanel {...props} />) };
@@ -20,6 +21,13 @@ const choose = (file: File) => { fireEvent.change(screen.getByLabelText('Word fi
 afterEach(cleanup);
 
 describe('FinalWordPanel', () => {
+  it('names the draft document it compares with when the draft has two', () => {
+    show({ comparedWith: 'Stay application' });
+    expect(screen.getByText('This file is set beside the draft document \u201cStay application\u201d.')).toBeInTheDocument();
+    cleanup();
+    show();
+    expect(screen.queryByText(/set beside the draft document/)).toBeNull();
+  });
   it('says before any file what is read and that finding nothing is no proof', () => {
     show();
     expect(screen.getByRole('heading', { name: 'Check my final Word file' })).toBeInTheDocument();
