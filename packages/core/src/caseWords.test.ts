@@ -513,3 +513,76 @@ describe('review rv-crn5', () => {
     expect(mask('अनिल राव ने कहा।', map)).toBe('[[PARTY_1]] ने कहा।')
   })
 })
+
+// Review rv-crn7 M2 and cr-names-8b: a hidden person wins over the visible party's shield when a spelling reads
+// alike, in either script; the visible party's own full name standing whole keeps its own token.
+describe('hidden person beside a close visible spelling', () => {
+  const visible = (name: string) => [{ id: 'pa', role: 'petitioner' as const, order: 1, name, aliases: [], description: '' }]
+  const registerMatter = (parties = visible('Mira Rao')) =>
+    matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+
+  it('hides both Hindi spellings of the hidden Mira/Meera pair and keeps the visible full name', () => {
+    const texts = ['Mira Rao signed the deed.', 'मिरा राव ने हस्ताक्षर किए।', 'मीरा राव ने हस्ताक्षर किए।']
+    const guarded = withCaseNames(registerMatter(visible('Mira Rao')), texts, [personOf('p1', 'Meera Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Meera Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    for (const passage of ['मीरा ने कहा।', 'मिरा ने कहा।']) {
+      const masked = mask(passage, map)
+      expect(masked, passage).not.toMatch(/मीरा|मिरा/u)
+      expect(findUnmasked(masked, map)).toEqual([])
+      expect(unmask(masked, map)).toBe(passage)
+    }
+    expect(mask('Mira Rao signed the deed.', map)).toBe('[[PARTY_1]] signed the deed.')
+    expect(mask('मिरा राव ने हस्ताक्षर किए।', map)).toBe('[[PARTY_1]] ने हस्ताक्षर किए।')
+  })
+
+  it.each([
+    ['Mira', 'Meera', 'मिरा', 'मीरा'],
+    ['Sunil', 'Suneel', 'सुनिल', 'सुनील'],
+    ['Dipak', 'Deepak', 'दिपक', 'दीपक'],
+    ['Puja', 'Pooja', 'पुजा', 'पूजा'],
+  ])('hides %s and %s on either side, in Latin and Hindi texts', (shortName, longName, devShort, devLong) => {
+    for (const [vis, hid] of [[shortName, longName], [longName, shortName]] as const) {
+      const texts = [`${vis} Rao signed the deed.`, `${hid} Rao signed the deed.`,
+        `${devShort} राव ने हस्ताक्षर किए।`, `${devLong} राव ने हस्ताक्षर किए।`]
+      const guarded = withCaseNames(registerMatter(visible(`${vis} Rao`)), texts,
+        [personOf('p1', `${hid} Rao`)], stampOf().newId)
+      expect(guarded.added).toEqual([`${hid} Rao`])
+      const map = buildMaskMapFromParties(guarded.matter.parties)
+      for (const passage of [`${hid} signed the deed.`, `${devShort} ने कहा।`, `${devLong} ने कहा।`]) {
+        const masked = mask(passage, map)
+        expect(masked, `${vis}/${hid} ${passage}`).not.toContain(hid)
+        expect(masked, `${vis}/${hid} ${passage}`).not.toContain(devShort)
+        expect(masked, `${vis}/${hid} ${passage}`).not.toContain(devLong)
+        expect(findUnmasked(masked, map)).toEqual([])
+        expect(unmask(masked, map)).toBe(passage)
+      }
+      // The visible party's own full name keeps its own token in Latin; in Devanagari its own spelling keeps the
+      // token only where that spelling is not also the hidden person's own reading (hiding wins when it is).
+      expect(mask(`${vis} Rao signed the deed.`, map)).toBe('[[PARTY_1]] signed the deed.')
+      const longFull = mask(`${devLong} राव ने हस्ताक्षर किए।`, map)
+      expect(findUnmasked(longFull, map)).toEqual([])
+      if (vis === shortName) {
+        // The short Hindi full name is the visible party's own spelling (for example "मिरा राव").
+        expect(mask(`${devShort} राव ने हस्ताक्षर किए।`, map)).toBe('[[PARTY_1]] ने हस्ताक्षर किए।')
+        expect(longFull).not.toContain(devLong)
+        expect(longFull).not.toContain('[[PARTY_1]]')
+      } else {
+        // Every spelling of the visible long name is a reading of the hidden short name, so hiding wins.
+        expect(longFull).not.toContain(devLong)
+        expect(longFull).not.toContain('[[PARTY_1]]')
+        expect(mask(`${devShort} राव ने हस्ताक्षर किए।`, map)).not.toContain(devShort)
+      }
+    }
+  })
+
+  it('leaves a joined postposition word that is not among the call texts to findUnmasked', () => {
+    const guarded = withCaseNames(registerMatter(visible('Anil Rao')), ['मिरेल टंडाकर का नाम दर्ज है।'],
+      [personOf('p1', 'Mirel Tandakar')], stampOf().newId)
+    expect(guarded.added).toEqual(['Mirel Tandakar'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const passage = 'टंडाकरने कहा।'
+    const masked = mask(passage, map)
+    expect(findUnmasked(masked, map)).not.toEqual([])
+  })
+})

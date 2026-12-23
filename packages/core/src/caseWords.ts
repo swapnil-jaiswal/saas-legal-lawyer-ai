@@ -83,6 +83,8 @@ const partyKeys = (parties: readonly Party[]): Set<string> => {
 // so a common word of the drafts is not hidden for nothing.
 // Known limit: bare initials ("K. Z. signed") are not hidden as stand-alone words; a name word is hidden only when
 // it has two letters or more and is not a stop word, a title or a common word.
+// Known limit: a surname shared by two hidden people takes the first person's token ("Rao" with hidden Mira Rao and
+// Kiran Rao); unmask restores the exact text.
 const NAME_STOP_WORDS: ReadonlySet<string> = new Set([
   'of', 'and', 'the', 'for', 'at', 'in', 'on', 'to', 'by', 'from', 'with', 'as', 'is', 'was', 'are', 'were', 'be',
   'been', 'being', 'has', 'have', 'had', 'it', 'its', 'this', 'that', 'these', 'those', 'he', 'she', 'they', 'his',
@@ -293,9 +295,19 @@ const matchesReading = (candidate: string, reading: readonly (readonly string[])
   }
   return positions.has(candidate.length)
 }
+// Two Devanagari spellings of one sound also count as close when they differ only in vowel length (ी/ि, ू/ु),
+// a nukta or anusvara (canonicalDevanagari), or a doubled consonant written with a halant. A visible party's
+// spelling that is close to a hidden person's word is shared, so hiding wins where the word stands on its own.
+const closeDevanagariKey = (word: string): string => canonicalDevanagari(
+  word.replace(/([\u0900-\u097F])\u094D\1/gu, '$1'))
+  .replace(/\u0940/gu, '\u093F').replace(/\u0942/gu, '\u0941')
+  .replace(/\u0908/gu, '\u0907').replace(/\u090A/gu, '\u0909')
 const devanagariMatches = (candidate: string, latinWord: string): boolean => {
   if (candidate === '' || !LATIN_WORD.test(latinWord)) return false
-  return devanagariReadings(latinWord).some((reading) => matchesReading(candidate, reading))
+  if (devanagariReadings(latinWord).some((reading) => matchesReading(candidate, reading))) return true
+  if (!DEVANAGARI.test(candidate)) return false
+  const key = closeDevanagariKey(candidate)
+  return devanagariVariantList(latinWord).some((variant) => closeDevanagariKey(variant) === key)
 }
 const TEXT_WORD = /[\p{L}\p{M}\p{N}]+/gu
 const spellingCache = new Map<string, string[]>()
@@ -401,7 +413,8 @@ const canonicalDevanagari = (word: string): string => {
 }
 const sameDevanagari = (one: string, two: string): boolean =>
   compareForm(one) === compareForm(two)
-  || (DEVANAGARI.test(one) && DEVANAGARI.test(two) && canonicalDevanagari(one) === canonicalDevanagari(two))
+  || (DEVANAGARI.test(one) && DEVANAGARI.test(two)
+    && (canonicalDevanagari(one) === canonicalDevanagari(two) || closeDevanagariKey(one) === closeDevanagariKey(two)))
 /** Devanagari words of a Latin name or alias, and the other spellings of a name written in that script. */
 export const devanagariWordsOfName = (raw: string): string[] => {
   if (typeof raw !== 'string') return []
@@ -428,6 +441,9 @@ const wordReadings = (word: string): string[] => {
 }
 const singleReadings = (word: string): string[] =>
   wordReadings(word).filter((variant) => isStandaloneNameWord(variant) && !isOrdinaryHindiWord(variant))
+// A full name's Devanagari phrase readings are a cross product of its words' readings; a long name with many
+// ambiguous sounds would otherwise produce thousands of aliases. The first readings of each word are kept.
+const MAX_PHRASE_READINGS = 512
 const phraseReadingsOf = (fullNames: readonly string[], needsPhrase: (token: string) => boolean): string[] => {
   const out: string[] = []
   for (const raw of fullNames) {
@@ -447,7 +463,10 @@ const phraseReadingsOf = (fullNames: readonly string[], needsPhrase: (token: str
     for (const readings of options) {
       const grown: string[] = []
       for (const base of combos) {
-        for (const reading of readings) grown.push(base === '' ? reading : `${base} ${reading}`)
+        for (const reading of readings) {
+          if (grown.length >= MAX_PHRASE_READINGS) break
+          grown.push(base === '' ? reading : `${base} ${reading}`)
+        }
       }
       combos = grown
     }
@@ -468,7 +487,10 @@ const phraseReadingsInScript = (raw: string): string[] => {
   let combos = ['']
   for (const readings of options) {
     const grown: string[] = []
-    for (const base of combos) for (const reading of readings) grown.push(base === '' ? reading : `${base} ${reading}`)
+    for (const base of combos) for (const reading of readings) {
+      if (grown.length >= MAX_PHRASE_READINGS) break
+      grown.push(base === '' ? reading : `${base} ${reading}`)
+    }
     combos = grown
   }
   return combos
@@ -485,11 +507,13 @@ interface TextIndex {
   joinedByStem: Map<string, string[]>
   byFormNorm: Map<string, TextPos[]>
   byCanonNorm: Map<string, TextPos[]>
+  byCloseNorm: Map<string, TextPos[]>
   byTokenNorm: Map<string, TextPos[]>
   latinNorm: string[]
   devNorm: string[]
   byFormRaw: Map<string, TextPos[]>
   byCanonRaw: Map<string, TextPos[]>
+  byCloseRaw: Map<string, TextPos[]>
   byTokenRaw: Map<string, TextPos[]>
   latinRaw: string[]
   devRaw: string[]
@@ -505,9 +529,9 @@ const addTextPos = (map: Map<string, TextPos[]>, key: string, pos: TextPos): voi
 }
 const buildTextIndex = (texts: readonly string[]): TextIndex => {
   const index: TextIndex = { records: [], compacts: [], joinedByStem: new Map(), byFormNorm: new Map(),
-    byCanonNorm: new Map(), byTokenNorm: new Map(), latinNorm: [], devNorm: [], byFormRaw: new Map(),
-    byCanonRaw: new Map(), byTokenRaw: new Map(), latinRaw: [], devRaw: [], foldCompacts: [],
-    wordPresent: new Map(), matchingNorm: new Map(), matchingRaw: new Map() }
+    byCanonNorm: new Map(), byCloseNorm: new Map(), byTokenNorm: new Map(), latinNorm: [], devNorm: [],
+    byFormRaw: new Map(), byCanonRaw: new Map(), byCloseRaw: new Map(), byTokenRaw: new Map(), latinRaw: [],
+    devRaw: [], foldCompacts: [], wordPresent: new Map(), matchingNorm: new Map(), matchingRaw: new Map() }
   const latinNorm = new Set<string>()
   const devNorm = new Set<string>()
   const latinRaw = new Set<string>()
@@ -530,6 +554,7 @@ const buildTextIndex = (texts: readonly string[]): TextIndex => {
       if (DEVANAGARI.test(token)) {
         devNorm.add(token)
         addTextPos(index.byCanonNorm, canonicalDevanagari(token), { text: at, at: pos })
+        addTextPos(index.byCloseNorm, closeDevanagariKey(token), { text: at, at: pos })
       } else if (LATIN_WORD.test(token)) latinNorm.add(token)
     })
     rawTokens.forEach((token, pos) => {
@@ -547,6 +572,7 @@ const buildTextIndex = (texts: readonly string[]): TextIndex => {
       if (DEVANAGARI.test(token)) {
         devRaw.add(token)
         addTextPos(index.byCanonRaw, canonicalDevanagari(token), { text: at, at: pos })
+        addTextPos(index.byCloseRaw, closeDevanagariKey(token), { text: at, at: pos })
       } else if (LATIN_WORD.test(token)) latinRaw.add(token)
     })
   })
@@ -563,6 +589,7 @@ const matchingPositions = (index: TextIndex, kind: 'norm' | 'raw', word: string)
   if (cached !== undefined) return cached
   const byForm = kind === 'norm' ? index.byFormNorm : index.byFormRaw
   const byCanon = kind === 'norm' ? index.byCanonNorm : index.byCanonRaw
+  const byClose = kind === 'norm' ? index.byCloseNorm : index.byCloseRaw
   const byToken = kind === 'norm' ? index.byTokenNorm : index.byTokenRaw
   const latin = kind === 'norm' ? index.latinNorm : index.latinRaw
   const dev = kind === 'norm' ? index.devNorm : index.devRaw
@@ -583,6 +610,7 @@ const matchingPositions = (index: TextIndex, kind: 'norm' | 'raw', word: string)
   } else if (DEVANAGARI.test(word)) {
     for (const token of latin) if (devanagariMatches(word, token)) pushAll(byToken.get(token))
     pushAll(byCanon.get(canonicalDevanagari(word)))
+    pushAll(byClose.get(closeDevanagariKey(word)))
   }
   found.sort((one, two) => one.text - two.text || one.at - two.at)
   cache.set(word, found)
@@ -682,13 +710,17 @@ interface VisibleProtection {
   coverageByText: Map<string, { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[]; properVisible: boolean[] }>
   index: TextIndex
 }
-// A word reads the same in either script when one is Latin and the other its Devanagari reading, or both are
-// Devanagari in another nukta or anusvara spelling.
+// Whether a word reads the same in either script when one is Latin and the other its Devanagari reading, or both are
+// Devanagari in another nukta or anusvara spelling. This is the strict reading the masker itself uses; the close
+// spelling relation (closeDevanagariKey) is used only to decide that a visible spelling is shared with a hidden word.
 const formsMatch = (one: string, two: string): boolean => {
   if (compareForm(one) === compareForm(two)) return true
-  if (LATIN_WORD.test(one) && DEVANAGARI.test(two)) return devanagariMatches(two, one)
-  if (DEVANAGARI.test(one) && LATIN_WORD.test(two)) return devanagariMatches(one, two)
-  if (DEVANAGARI.test(one) && DEVANAGARI.test(two)) return sameDevanagari(one, two)
+  const strict = (candidate: string, latinWord: string): boolean =>
+    candidate !== '' && LATIN_WORD.test(latinWord)
+    && devanagariReadings(latinWord).some((reading) => matchesReading(candidate, reading))
+  if (LATIN_WORD.test(one) && DEVANAGARI.test(two)) return strict(two, one)
+  if (DEVANAGARI.test(one) && LATIN_WORD.test(two)) return strict(one, two)
+  if (DEVANAGARI.test(one) && DEVANAGARI.test(two)) return canonicalDevanagari(one) === canonicalDevanagari(two)
   return false
 }
 interface ShieldState { seen: boolean; exposed: boolean; coveredVisible: boolean; coveredHidden: boolean
@@ -858,10 +890,12 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
       shared = hiddenDevanagari.some((other) => devanagariMatches(other, word))
         || hiddenLatin.some((other) => other !== word
           && devanagariVariantList(other).some((theirs) => devanagariVariantList(word)
-            .some((mine) => mine === theirs || canonicalDevanagari(mine) === canonicalDevanagari(theirs))))
+            .some((mine) => mine === theirs || canonicalDevanagari(mine) === canonicalDevanagari(theirs)
+              || closeDevanagariKey(mine) === closeDevanagariKey(theirs))))
     }
     if (!shared && DEVANAGARI.test(word)) {
       shared = hiddenDevanagariCanon.has(canonicalDevanagari(word))
+        || hiddenDevanagari.some((other) => closeDevanagariKey(other) === closeDevanagariKey(word))
       if (!shared) shared = hiddenLatin.some((latin) => devanagariMatches(word, latin))
     }
     sharedCache.set(word, shared)
@@ -1122,7 +1156,9 @@ const textsOfContent = (content: EntryContent): string[] => {
 
 /** Adds the words as confirmed items (source 'advocate', no quote, no basis), writes their links into caseRegister and,
  *  in the same step, brings every hidden person of the case whose name stands in those words and is on no party of the
- *  paper, as a hidden word (the rule of carryParties, newPaperParties.ts). The matter given is never changed. */
+ *  paper, as a hidden word (the rule of carryParties, newPaperParties.ts). The matter given is never changed.
+ *  A word written together with a Hindi postposition is hidden only when it stands in the texts given to this call,
+ *  so callers (guardRequest) must pass the final request's own texts. */
 export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[], people: readonly CasePerson[],
   stamp: CaseStamp): PutResult => {
   const base = matter as MatterBodyV1
@@ -1272,7 +1308,9 @@ export const devanagariRunsForHidden = (runs: readonly string[], people: readonl
 }
 
 /** The guard before a request: the case's names that stand in the outgoing texts and are not on the paper's list are
- *  added as hidden words. The same matter object back, and added empty, when the paper holds no caseRegister. */
+ *  added as hidden words. The same matter object back, and added empty, when the paper holds no caseRegister.
+ *  A word written together with a Hindi postposition is hidden only when it stands in the texts given to this call,
+ *  so callers (guardRequest) must pass the final request's own texts. */
 export const withCaseNames = (matter: CaseMatter, texts: readonly string[], people: readonly CasePerson[],
   newId: () => string, extraHidden: readonly string[] = []): { matter: CaseMatter; added: string[] } => {
   const base = matter as MatterBodyV1
