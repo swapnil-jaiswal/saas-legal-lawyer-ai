@@ -328,6 +328,7 @@ export const NewDraftForm = ({
     setError(null);
     // The next draft starts again on the saved default, not on this draft's override.
     setOwnLanguage(null);
+    setOwnPaper(null);
     setCourtTemplate(DEFAULT_COURT_TEMPLATE_ID);
   };
 
