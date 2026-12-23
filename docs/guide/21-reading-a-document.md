@@ -18,7 +18,7 @@ Press "See what will be sent" to see the masked pages. The panel says: "This is 
 
 Each point comes with a place and a short quote: a page for a PDF, a paragraph for a Word or text file. A point whose quotation is not found in the document is marked apart under "Not found in the document". Never treat it as a point from the paper.
 
-A quotation may run over the foot of a PDF page onto the next page. Arzi then checks the two pages as one text. Page numbers and running titles at the edges of the pages are left out. The place given must be the page where the quotation begins. The next page has to have been read as well. A quotation that starts on the page before is not taken for the next page. A Word or text file has no pages, so this does not apply to it.
+A quotation may run over the foot of a PDF page onto the next page. Arzi then checks the two pages as one text. Page numbers and short running titles in capital letters at the top and foot of a page are left out. Other lines there stay in the text, such as a footnote or a running title in small letters. A right quotation broken by such a line can be marked as not found. So can a quotation that runs over more than two pages. Look at the pages yourself. The place given must be the page where the quotation begins. The next page has to have been read as well. A quotation that starts on the page before is not taken for the next page. A Word or text file has no pages, so this does not apply to it.
 
 ## A summary with your point
 

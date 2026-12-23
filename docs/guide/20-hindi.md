@@ -46,7 +46,7 @@ Three of the newer screens have Hindi words beside the English.
 
 - The box for damaged drafts opens with "इस डिवाइस पर ये मसौदे खराब हो गए हैं और खुल नहीं सकते।" Each row offers "इसके शब्द फ़ाइल में सहेजें".
 - The case diary is "केस डायरी" when it is closed. Its add button reads "प्रविष्टि जोड़ें" and its undo button reads "हटाना वापस लें".
-- A joined PDF can carry the line "हर पृष्ठ पर पृष्ठ संख्या छापें" for its page numbers.
+- The panel for the joined PDF has the tick "हर पृष्ठ पर पृष्ठ संख्या छापें" for its page numbers.
 
 The same native speaker's check applies to these words as to the rest of the Hindi.
 

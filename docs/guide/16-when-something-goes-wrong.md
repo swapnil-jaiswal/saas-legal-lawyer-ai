@@ -62,7 +62,7 @@ Look at the draft before you delete it again. A deletion cannot be undone in the
 
 The box for damaged drafts, described on the page for [the drafts list and the dates](11-drafts-list-and-dates.md), has its own messages.
 
-- "Arzi couldn't check for damaged drafts on this device.": the check failed. The drafts below the box still load.
+- "Arzi couldn't check for damaged drafts on this device.": the check failed. The list of drafts still shows.
 - "The file could not be saved. Try again.": press "Save its words as a file" again.
 - "This could not be changed. Try again.": press "I have the file: stop showing this" again. The draft stays in the box until that press works.
 

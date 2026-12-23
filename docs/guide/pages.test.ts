@@ -264,7 +264,7 @@ export const PAGES: readonly PageSpec[] = [
       'Place of the page number',
       'Number printed on the first page',
       'Bottom centre',
-      'On pages {pages} the label or the page number was left off.',
+      'On pages {pages} the label or the page number was left off. Either it did not fit in the visible part of the page, or the label has letters or signs that the font cannot show.',
     ],
   },
   {
