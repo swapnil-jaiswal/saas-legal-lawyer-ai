@@ -349,11 +349,8 @@ export function ReadingPanel({
   const unread: readonly PlaceRef[] = doc === null ? [] : doc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
   const refUnread: readonly PlaceRef[] = refDoc === null ? []
     : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
-  // The page allowance counts pages: a Word or text file has paragraphs, which are not pages.
-  const pageCountOf = (one: ReadDocument): number => one.pages.filter((page) => page.ref?.kind === 'page').length
-  const mainPageCount = doc === null ? 0 : pageCountOf(doc)
-  const overLimit = doc !== null && mainPageCount > maxPages
-  const refOverLimit = task === 'review' && refDoc !== null && pageCountOf(refDoc) > maxPages
+  const overLimit = doc !== null && doc.pages.length > maxPages
+  const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
   // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
   // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
   // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client
@@ -583,7 +580,7 @@ export function ReadingPanel({
             </p>
           ) : null}
           {overLimit ? (
-            <p className="callout callout--danger" style={alertStyle}>{t('reading.over_limit', { pages: mainPageCount, max: maxPages })}</p>
+            <p className="callout callout--danger" style={alertStyle}>{t('reading.over_limit', { pages: doc.pages.length, max: maxPages })}</p>
           ) : null}
 
           <div style={fieldStyle} role="group" aria-labelledby={ids.task}>
@@ -679,7 +676,7 @@ export function ReadingPanel({
                   ) : null}
                   {refOverLimit ? (
                     <p className="callout callout--danger" style={alertStyle}>
-                      {t('reading.over_limit', { pages: pageCountOf(refDoc), max: maxPages })}
+                      {t('reading.over_limit', { pages: refDoc.pages.length, max: maxPages })}
                     </p>
                   ) : null}
                   {refTooLong ? (
