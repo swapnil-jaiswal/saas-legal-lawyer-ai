@@ -26,6 +26,8 @@ describe('enforceGrounding: a short range end before a word that does not settle
     ['The order is dated 15 March 2020.', 'The order dated 15 March 2020-21 and 22 workers were engaged.'],
     ['The order is dated 15.03.2020.', 'The order dated 15.03.2020-21 or 22 workers were engaged.'],
     ['The lease ran 1 April 2021-2022. It was stayed from 1 April 2021 to 30 June 2021.', 'It was stayed 1 April 2021-30 June 2021.'],
+    ['The lease ran 1 April 2021-2022. It was stayed from 1 April 2021 to 30 June 2021.', 'It was stayed 1 April 2021-30th June 2021.'],
+    ['The period 12.03.2030-31 may be extended.', 'The period 12.03.2030-2031 may be extended.'],
   ])('keeps, by "%s", "%s"', (fact, text) => {
     expect(dropped(fact, text)).toEqual([]);
   });
@@ -34,6 +36,10 @@ describe('enforceGrounding: a short range end before a word that does not settle
     ['The period 12.03.2030-2031 is noted.', 'The period 12.03.2030-32 mentioned above.'],
     ['The period 12.03.2030-31 mentioned above.', 'The period 12.03.2030-32 mentioned above.'],
     ['The period 12.03.2030 to 2031 is noted.', 'The period 12.03.2030 to 33 stated above.'],
+    ['The period 12.03.2030-2031 is noted.', 'The period 12.03.2030-32 may be extended.'],
+    // A count in the fact is no range for the paper to state.
+    ['On 15 March 2020-21 workers were engaged.', 'The period 15 March 2020-2021 is noted.'],
+    ['The orders are dated 12.03.2030 and 15.04.2033.', 'The period 12.03.2030-32 and 15 April 2033 is noted.'],
     // A range no fact states, where the clause ends or a verb follows, is still refused.
     ['The order is dated 12.03.2030.', 'The period 12.03.2030-31 is noted.'],
     ['The order is dated 12.03.2030.', 'The period 12.03.2030-31.'],

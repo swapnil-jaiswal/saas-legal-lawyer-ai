@@ -379,22 +379,35 @@ const shortYearsEnd = (match: RegExpExecArray): boolean => {
   const digits = /(\d+)$/.exec(match[0])?.[1]
   return digits !== undefined && digits.length === 2
 }
-// Two digits before a month are a day ('-30 June 2021'), and a second number that counts something after a linking
-// word makes both numbers counts ('2020-21 and 22 workers').
-const MONTH_AFTER = new RegExp(`^\\s+(?:${MONTH_PATTERN}|${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{M}])`, 'iu')
-const COUNT_AFTER = /^\s*(?:,|and|or|to|और|तथा|या|से)\s*\d{1,3}\s+\p{L}/iu
-interface YearRange { years: number[]; sure: boolean }
-const NO_RANGE: YearRange = { years: [], sure: false }
-// `sure` is false where the words after a two-digit end do not settle whether it is a year or a count: the cited fact
-// then decides (enforceGrounding).
+// Two digits before a month, or written as an ordinal, are a day ('-30 June 2021', '-30th June'); the small word "may"
+// is a verb and no month ('2030-31 may be extended').
+const MONTH_WORD = `(?:${MONTH_PATTERN}|${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{M}])`
+const DAY_AFTER = new RegExp(`^(?:(?:st|nd|rd|th)(?!\\p{L})|\\s+${MONTH_WORD})`, 'iu')
+// A second number that counts something after a linking word makes both numbers counts ('2020-21 and 22 workers'); a
+// date there does not ('2030-32 and 15 April 2033').
+const COUNT_AFTER = new RegExp(`^\\s*(?:,|and|or|to|और|तथा|या|से)\\s*\\d{1,3}\\s+(?!${MONTH_WORD})\\p{L}`, 'iu')
+interface YearRange {
+  years: number[]
+  // False where the words after a two-digit end do not settle whether it is a year or a count.
+  sure: boolean
+  // The end is written in two digits, and the word that follows it.
+  short: boolean
+  next: string
+}
+const NO_RANGE: YearRange = { years: [], sure: false, short: false, next: '' }
 const rangeAfter = (text: string, end: number, year: number): YearRange => {
   if (year < 1000) return NO_RANGE
   const match = YEAR_RANGE_AFTER_DATE.exec(text.slice(end, end + 24))
   if (match === null) return NO_RANGE
-  const after = text.slice(end + match[0].length, end + match[0].length + 40)
+  const after = text.slice(end + match[0].length, end + match[0].length + 40).replace(/(?<!\p{L})may(?!\p{L})/gu, 'can')
   const short = shortYearsEnd(match)
-  if (short && MONTH_AFTER.test(after)) return NO_RANGE
-  return { years: rangeYearsOf(match, year), sure: !short || (SHORT_RANGE_AFTER.test(after) && !COUNT_AFTER.test(after)) }
+  if (short && DAY_AFTER.test(after)) return NO_RANGE
+  return {
+    years: rangeYearsOf(match, year),
+    sure: !short || (SHORT_RANGE_AFTER.test(after) && !COUNT_AFTER.test(after)),
+    short,
+    next: (/^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1] ?? '').toLowerCase(),
+  }
 }
 const rangeYearsOf = (match: RegExpExecArray, year: number): number[] => {
   if (match[1] !== undefined) {
@@ -1085,13 +1098,15 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
       // A range a paragraph states is compared with the range carried by the same cited fact that carries that date;
       // a year mentioned by another date in a cited fact does not carry the range.
-      // Two digits that may be a count are one unless a cited fact states a range for that date.
+      // Two digits that may be a count are one unless a cited fact states a range for that date. A fact whose own two
+      // digits may be a count ('2020-21 workers') holds the same two digits, or the full year before the same word.
       const rangeHeld = (date: ParsedDate, range: YearRange): boolean => {
         if (range.years.length === 0) return true
         const ranges = factStated.flatMap((fact) =>
-          fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range.years] : [])
+          fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range] : [])
         if (ranges.length === 0) return !range.sure
-        return ranges.some((years) => years.every((year, index) => year === range.years[index]))
+        return ranges.some((held) => (held.sure || range.short || held.next === range.next)
+          && held.years.every((year, index) => year === range.years[index]))
       }
       const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null
         ? !(isReferenceTriple(written) && factRefs.has(written))
