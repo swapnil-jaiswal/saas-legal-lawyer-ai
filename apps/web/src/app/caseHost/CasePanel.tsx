@@ -1,6 +1,6 @@
 // The case register beside an open draft: the button of the "Draft actions" menu and the panel it opens under the
 // draft's header. Every way out of the panel goes through the unsaved-words guard.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { flagsOf } from '@arzi/core/caseFlags';
 import { offersFromPaper } from '@arzi/core/caseEntries';
@@ -30,6 +30,10 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const [giving, setGiving] = useState(false);
   // An open entry form keeps its view, whatever a sync brings: a case deleted elsewhere must not take typed words along.
   const [writing, setWriting] = useState(false);
+  // Papers that could not be freed when the case was deleted. The notice goes with the panel, a joined case, or another paper.
+  const [notFreed, setNotFreed] = useState(0);
+  useEffect(() => { if (!open) setNotFreed(0); }, [open]);
+  useEffect(() => { setNotFreed(0); }, [paper.draftId]);
   const register = useRef<HTMLDivElement | null>(null);
   const { t } = host;
   const { record, error } = host.state;
@@ -56,11 +60,12 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
       </button>
       {joining && !giving ? (
         <>
+          {notFreed > 0 ? <p role="alert">{t('case_register.not_freed', { count: notFreed })}</p> : null}
           {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
           {error === null ? null : <p role="alert">{error}</p>}
           {host.caseId === null || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
           <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
-            onJoined={() => { setGiving(true); }} onClose={onClose} />
+            onJoined={() => { setNotFreed(0); setGiving(true); }} onClose={onClose} />
         </>
       ) : giving ? (
         <GiveView key={paper.draftId} host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />
@@ -72,7 +77,8 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
           <PaperView host={host} paper={paper} guard={guard}
             onOpenRegister={() => { register.current?.scrollIntoView?.({ block: 'start' }); register.current?.focus(); }} />
           <div ref={register} tabIndex={-1}>
-            <RegisterView key={paper.draftId} host={host} paper={paper} guard={guard} onDeleted={onClose} onForm={setWriting} />
+            <RegisterView key={paper.draftId} host={host} paper={paper} guard={guard}
+              onDeleted={(count) => { if (count === 0) onClose(); else setNotFreed(count); }} onForm={setWriting} />
           </div>
         </>
       )}

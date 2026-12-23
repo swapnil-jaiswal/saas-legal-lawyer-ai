@@ -54,23 +54,24 @@ export const listCases = async (store: CaseStore, drafts: readonly DraftRecord[]
   .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 
 /** After "Delete this case": frees every paper that names the case, those taken out as well, so each can join another
- *  case. Goes on past a paper that could not be written; false when there was one. */
-export const releasePapers = async (host: CaseHost, paper: HostPaper, caseId: string): Promise<boolean> => {
-  let all = paper.edit(withoutCase);
+ *  case. Goes on past a paper that could not be written. Answers how many papers could not be freed; 0 when all were.
+ *  The open paper counts as one when its editor refuses; when the drafts can't be read, one more stands for them. */
+export const releasePapers = async (host: CaseHost, paper: HostPaper, caseId: string): Promise<number> => {
+  let notFreed = paper.edit(withoutCase) ? 0 : 1;
   let drafts: readonly DraftRecord[];
   try {
     drafts = await host.readDrafts();
   } catch {
-    return false;
+    return notFreed + 1;
   }
   for (const draft of drafts) {
     const body = draft.body as Record<string, unknown>;
     if (draft.meta.id === paper.draftId || draft.meta.deleted || caseOf(draft) !== caseId) continue;
     if (body.caseRegister === undefined && body.caseLink === undefined) continue;
     const stored = await host.writeDraft(draft.meta.id, withoutCase).catch(() => false);
-    if (!stored) all = false;
+    if (!stored) notFreed += 1;
   }
-  return all;
+  return notFreed;
 };
 
 const TRIES = 3;

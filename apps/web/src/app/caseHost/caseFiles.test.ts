@@ -56,7 +56,7 @@ describe('releasePapers', () => {
     const out = paperOf('d3', { ...linkPaper(matterOf(), 'd3', 'd1'), caseRegister: { version: 1, state: 'taken_out', links: [] } });
     const other = paperOf('d4', linkPaper(matterOf(), 'd4', 'd8'));
     const w = world({ drafts: [inCase('d1'), inCase('d2'), out, other], matter: linkPaper(matterOf(), 'd1', 'd1') });
-    expect(await releasePapers(w.host(), w.paper(), 'd1')).toBe(true);
+    expect(await releasePapers(w.host(), w.paper(), 'd1')).toBe(0);
     expect(w.matter).not.toHaveProperty('caseRegister');
     for (const id of ['d2', 'd3']) {
       expect(w.drafts.get(id)!.body).not.toHaveProperty('caseRegister');
@@ -64,12 +64,12 @@ describe('releasePapers', () => {
     }
     expect(w.drafts.get('d4')).toBe(other);
   });
-  it('goes on after a paper that could not be written and then answers false', async () => {
+  it('goes on after a paper that could not be written and then answers the number of those papers', async () => {
     const w = world({ drafts: ['d1', 'd2', 'd3'].map((id) => paperOf(id, linkPaper(matterOf(), id, 'd1'))) });
     const host = w.host();
     const tried: string[] = [];
     const answer = await releasePapers({ ...host, writeDraft: async (id, change) => { tried.push(id); return id === 'd2' ? false : host.writeDraft(id, change); } }, w.paper(), 'd1');
-    expect(answer).toBe(false);
+    expect(answer).toBe(1);
     expect(tried).toEqual(['d2', 'd3']);
   });
 });

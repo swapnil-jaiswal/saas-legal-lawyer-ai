@@ -18,7 +18,7 @@ import { EntryForm } from '../../features/caseRegister/EntryForm';
 import { RegisterEntries } from '../../features/caseRegister/RegisterEntries';
 import { releasePapers } from './caseFiles';
 import { stampFrom } from './contract';
-import type { RegisterViewProps } from './contract';
+import type { HostPaper, RegisterViewProps } from './contract';
 
 /** What the entry form was opened for. */
 type Form = { mode: 'new' } | { mode: 'version'; entryId: string } | { mode: 'settle'; entryId: string };
@@ -184,11 +184,19 @@ export const RegisterView: FC<RegisterViewProps & {
         return closedCase(rec, stampFrom(host));
       }).catch(() => false);
       if (!stored || !seen.accepted) return false;
+      // The open paper's edit is tracked, so a flush that fails after a refused edit is not counted twice.
+      const edits = { refused: false };
+      const open: HostPaper = { ...paper, edit: (change) => {
+        const done = paper.edit(change);
+        edits.refused = !done;
+        return done;
+      } };
       // The case is deleted now, so a paper that could not be freed is no reason to keep the case.
-      await releasePapers(host, paper, caseId).catch(() => false);
-      await paper.flush().catch(() => false);
+      let notFreed = await releasePapers(host, open, caseId).catch(() => 1);
+      const flushed = await paper.flush().catch(() => false);
+      if (!flushed && !edits.refused) notFreed += 1;
       host.reload();
-      onDeleted();
+      onDeleted(notFreed);
       return true;
     });
   };
