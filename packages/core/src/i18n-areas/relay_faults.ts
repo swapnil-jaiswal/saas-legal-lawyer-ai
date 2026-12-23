@@ -119,8 +119,9 @@ export const relayFaultWords: UiCatalogue = {
     hi: 'इस कॉल का पाठ सेवा की सीमा से लंबा है।',
   },
   'relay_fault.model.too_long.now': {
-    en: 'Make the text shorter or split the work, then press Try again.',
-    hi: 'पाठ छोटा करें या काम बाँटें, फिर "फिर कोशिश करें" दबाएँ।',
+    // No Try again button is shown for this code: pressing it again would send the same long text.
+    en: 'Make the text shorter or split the work, then send it again.',
+    hi: 'पाठ छोटा करें या काम बाँटें, फिर उसे दोबारा भेजें।',
   },
   'relay_fault.model.bad_answer.happened': {
     en: 'The answer that came back could not be used, so nothing was added to your draft.',
