@@ -57,10 +57,16 @@ describe('a right quotation is not blocked by an apostrophe, short form, closing
     ['short form Sub. after a right quotation of its own', `The landlord wrote "${RIGHT2}" in the notice to the Sub. The Court held "${RIGHT}" ${M}.`, PASSAGE],
     ['a comma inside the closing straight mark', `"${RIGHT}," the Court said ${M}.`, PASSAGE],
     ['a comma inside the closing curly mark', `“${RIGHT},” the Court said ${M}.`, PASSAGE],
+    ['a citation marker inside the closing curly mark', `The Court held “${RIGHT} ${M}.” The next sentence.`, PASSAGE_NO_STOP],
+    ['a citation marker inside the closing straight mark', `The Court held "${RIGHT} ${M}." The next sentence.`, PASSAGE_NO_STOP],
+    ['a citation marker inside a Hindi quotation with a double danda', `न्यायालय ने कहा “${HI_RIGHT} ${M}॥”`, PASSAGE_HI_NO_DANDA],
+    ['a citation marker between the words of a quotation', `The Court held “The order was passed ${M} without a hearing”.`, PASSAGE],
     ['a full stop inside the closing straight mark', `"${RIGHT}." the Court said ${M}.`, PASSAGE_NO_STOP],
     ['a full stop inside the closing curly mark', `“${RIGHT}.” the Court said ${M}.`, PASSAGE_NO_STOP],
     ['a danda inside the closing curly mark, passage without danda', `न्यायालय ने कहा “${HI_RIGHT}।” ${M}।`, PASSAGE_HI_NO_DANDA],
     ['a danda inside the closing straight mark, passage without danda', `न्यायालय ने कहा "${HI_RIGHT}।" ${M}।`, PASSAGE_HI_NO_DANDA],
+    ['a double danda inside the closing curly mark, passage without danda', `न्यायालय ने कहा “${HI_RIGHT}॥” ${M}॥`, PASSAGE_HI_NO_DANDA],
+    ['a double danda inside the closing straight mark, passage without danda', `न्यायालय ने कहा "${HI_RIGHT}॥" ${M}॥`, PASSAGE_HI_NO_DANDA],
     ['a danda inside a cited Hindi quotation, passage with danda', `न्यायालय ने कहा “${HI_RIGHT}।” ${M}।`, PASSAGE_HI],
     ['a joining Hindi word after a danda inside the marks', `न्यायालय ने कहा “${HI_RIGHT}।” और “${HI_RIGHT}” ${M}।`, PASSAGE_HI],
     ['a two-word term in single marks inside a straight quotation', `The Court held "The 'appointed day' was fixed by the State" ${M}.`,
@@ -72,6 +78,10 @@ describe('a right quotation is not blocked by an apostrophe, short form, closing
   ];
   it.each(right)('%s', (_name, text, passage) => {
     expect(one(text, passage).quotation).toBe('exact');
+  });
+  it('a one-word quotation holding a citation marker stays a scare quote, not a checked quotation', () => {
+    expect(one(`The Court called the notice “quashed ${M}” in the order.`, PASSAGE))
+      .toMatchObject({ quotation: 'not_applicable', doubt: false });
   });
 });
 
@@ -96,6 +106,7 @@ describe('a wrong quotation never passes in silence beside the same marks', () =
     ['a comma inside the closing mark, wrong words', `"${WRONG}," the Court said ${M}.`, PASSAGE, 'differs'],
     ['a comma inside the closing curly mark, wrong words', `“${WRONG},” the Court said ${M}.`, PASSAGE, 'differs'],
     ['a full stop inside the closing mark, wrong words', `"${WRONG}." the Court said ${M}.`, PASSAGE, 'differs'],
+    ['a citation marker inside the closing mark, wrong words', `The Court held “${WRONG} ${M}.” The next sentence.`, PASSAGE, 'differs'],
     ['a danda inside the closing mark, wrong words', `न्यायालय ने कहा “${HI_WRONG}।” ${M}।`, PASSAGE_HI, 'differs'],
     ['a danda inside the closing straight mark, wrong words', `न्यायालय ने कहा "${HI_WRONG}।" ${M}।`, PASSAGE_HI, 'differs'],
     ['a Hindi uncited wrong quotation ending in a danda, curly marks', `न्यायालय ने कहा “${HI_WRONG}।” आदेश में “${HI_RIGHT}” ${M}।`,

@@ -39,6 +39,16 @@ describe('ReadingPanel: the focus', () => {
     expect(screen.getByRole('button', { name: 'reading.open' })).toHaveFocus()
   })
 
+  it('stays in the box the advocate types in when the panel opens by itself', async () => {
+    const user = userEvent.setup()
+    const at = (open: boolean) => <><textarea aria-label="facts" /><ReadingPanel {...props} open={open} onToggle={vi.fn()} /></>
+    const view = render(at(false))
+    await user.type(screen.getByLabelText('facts'), 'The tenant')
+    view.rerender(at(true))
+    await user.keyboard(' denied it')
+    expect(screen.getByLabelText('facts')).toHaveValue('The tenant denied it')
+  })
+
   it('stays on what was sent while the answer is awaited', async () => {
     const user = userEvent.setup()
     render(<Panel busyOnRun />)

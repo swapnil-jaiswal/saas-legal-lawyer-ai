@@ -4,7 +4,7 @@ import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
+import { promptMatterFreeTexts, revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { translate } from '@arzi/core/i18n';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
@@ -127,7 +127,7 @@ export const runSection: RunSection = async (input, deps) => {
     withDateFacts(matter, definition).facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]),
   );
   const knownTokens = new Set(map.entries.map((e) => e.token));
-  const previous = matter.sections[sectionId]?.revisions.at(-1)?.paragraphs ?? [];
+  const previous = revisionInForce(matter.sections[sectionId])?.paragraphs ?? [];
 
   // The texts of the advocate's own that a figure may stand on but that are no confirmed fact: the chronology, the
   // annexure descriptions, the interview answers, the impugned order, the relief and the stay sought, the answers and

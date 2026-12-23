@@ -614,9 +614,11 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
       const close = scan.nextClose[kind]![i + 1] as number
       if (close < n) {
         const inner = text.slice(i + 1, close)
-        const words = quoteWordCount(inner)
+        // A citation marker is code, not a word, so it never turns a one-word scare quote into a quotation to check.
+        const content = inner.replace(CITE_MARKER, '')
+        const words = quoteWordCount(content)
         // A scare-quoted single word is ordinary speech or a term of art (R7).
-        if (inner.trim() !== '' && hasLetterOrDigit(inner) && words >= 2) {
+        if (content.trim() !== '' && hasLetterOrDigit(content) && words >= 2) {
           spans.push({ text: text.slice(i, close + 1), inner, start: i, end: close + 1, words, single, unclosed: false })
         }
         i = close + 1
@@ -998,7 +1000,7 @@ export interface QuotationVerdict {
 // A comma, full stop or danda inside a draft's closing mark belongs to the draft's sentence, not to the quoted words:
 // it never blocks a right quotation. A single-quoted term of art inside a quotation is a mark, not a word: when the
 // comparison fails with those marks, it is tried again without them, and a wrong word still fails.
-const withoutTrailingStop = (inner: string): string => inner.replace(/[.,।]\s*$/u, '')
+const withoutTrailingStop = (inner: string): string => inner.replace(/[.,।॥]\s*$/u, '')
 const withoutSingleQuoteDelimiters = (value: string): string => {
   let out = ''
   for (let i = 0; i < value.length; i += 1) {
@@ -1015,7 +1017,8 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
 
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
   passageText: string): QuotationComparison => {
-  const words = withoutTrailingStop(inner)
+  // A citation marker is code, not a word of the quotation, whether it stands after the closing mark or inside it.
+  const words = withoutTrailingStop(inner.replace(CITE_MARKER, ''))
   const direct = compare(words, passageText)
   if (direct.exact) return direct
   const bare = withoutSingleQuoteDelimiters(words)

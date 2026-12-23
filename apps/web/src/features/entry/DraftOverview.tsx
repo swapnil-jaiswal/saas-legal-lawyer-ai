@@ -21,6 +21,8 @@ export interface DraftOverviewProps {
   sectionsTotal: number;
   /** True when no order, fact or party has been given: the three-line start text shows instead. */
   empty: boolean;
+  /** True when the draft already holds at least one fact; absent means it may (keeps older callers). */
+  factsExist?: boolean;
   continueTo: ContinueTarget;
   onContinue(target: ContinueTarget): void;
 }
@@ -34,6 +36,7 @@ export function DraftOverview({
   sectionsDrafted,
   sectionsTotal,
   empty,
+  factsExist = true,
   continueTo,
   onContinue,
 }: DraftOverviewProps) {
@@ -48,7 +51,7 @@ export function DraftOverview({
   };
   // One decision (final polish): the button names what comes next. A draft with no order goes to "Add order and
   // facts"; facts drafted but not all checked say so and offer "Review Facts".
-  const factsWaiting = !empty && continueTo.kind === 'step' && continueTo.step === 'facts';
+  const factsWaiting = !empty && factsExist && continueTo.kind === 'step' && continueTo.step === 'facts';
   const buttonText = continueTo.kind === 'step' && continueTo.step === 'order'
     ? t('polish_entry.overview.add_order')
     : factsWaiting

@@ -8,7 +8,7 @@ import type { T } from '../../contractNext';
 import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
-import { TOUCH_QUERY } from '../dictation/dictationScreen';
+import { useTouchScreen } from '../dictation/dictationScreen';
 import { useWide } from '../../ui/useWide';
 import { IkCreditMark } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
@@ -202,7 +202,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
   // True on a laptop; false on a phone, where item 14's keyboard and scroll apply.
   const wide = useWide('(min-width: 640px)');
-  const touch = useWide(TOUCH_QUERY);
+  const touch = useTouchScreen();
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const queryRef = useRef<HTMLInputElement>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
