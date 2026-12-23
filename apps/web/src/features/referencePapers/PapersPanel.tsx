@@ -1,7 +1,7 @@
 // P1-5 LIST PANEL. Contract: ../../contractReferencePapers.ts. Plan: docs/REFERENCE_PAPERS.md.
 // The list of reference papers in a case: add, order, remove, replace, choose the file again and the notices of
 // files that changed nothing. Presentational: every change goes through `view`, and every word through `t`.
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, ReactElement } from 'react'
 import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import type { ReadFailure } from '@arzi/core/reading/contract'
@@ -69,6 +69,19 @@ const PaperRow = ({ entry, index, count, t, view }: {
   entry: PaperEntry; index: number; count: number; t: TranslateFn2; view: ReferencePapersView
 }): ReactElement => {
   const [asking, setAsking] = useState(false)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const removeRef = useRef<HTMLButtonElement>(null)
+  const wasAsking = useRef(false)
+  // The question takes focus; when it closes, focus returns to the row's Remove button.
+  useEffect(() => {
+    if (asking) {
+      wasAsking.current = true
+      confirmRef.current?.focus()
+    } else if (wasAsking.current) {
+      wasAsking.current = false
+      removeRef.current?.focus()
+    }
+  }, [asking])
   const name = entry.kind === 'paper'
     ? (entry.paper.name === '' ? t('reference_papers.no_name') : entry.paper.name)
     : (entry.name === null || entry.name === '' ? t('reference_papers.no_name') : entry.name)
@@ -124,6 +137,7 @@ const PaperRow = ({ entry, index, count, t, view }: {
           {asking ? null : (
             <button
               type="button"
+              ref={removeRef}
               className="papers-panel__icon"
               aria-label={t('reference_papers.remove', { name })}
               onClick={() => setAsking(true)}
@@ -147,10 +161,10 @@ const PaperRow = ({ entry, index, count, t, view }: {
       ) : null}
 
       {asking ? (
-        <div className="papers-panel__ask">
+        <div className="papers-panel__ask" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setAsking(false) } }}>
           <p className="papers-panel__ask-text">{t('reference_papers.remove_ask', { name })}</p>
           <div className="papers-panel__ask-buttons">
-            <button type="button" className="papers-panel__confirm" onClick={confirmRemove}>
+            <button type="button" ref={confirmRef} className="papers-panel__confirm" onClick={confirmRemove}>
               {t('reference_papers.remove', { name })}
             </button>
             <button type="button" className="papers-panel__cancel" onClick={() => setAsking(false)}>

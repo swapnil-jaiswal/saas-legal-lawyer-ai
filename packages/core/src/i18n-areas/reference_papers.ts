@@ -72,6 +72,11 @@ export const referencePapersWords: UiCatalogue = {
     en: 'Take this back? The text you typed for {place} is deleted.',
     hi: 'इसे वापस लें? {place} के लिए आपका टाइप किया पाठ मिट जाएगा।',
   },
+  // translator: check
+  'reference_papers.replace_typed': {
+    en: 'Replace the text you typed for {place} with these words?',
+    hi: '{place} के लिए आपके टाइप किए पाठ को इन शब्दों से बदलें?',
+  },
   'reference_papers.set_aside': {
     en: 'The file was replaced. Check each earlier choice: use it again or delete it.',
     hi: 'फ़ाइल बदली गई है। पहले का हर चुनाव जाँचें: फिर से अपनाएँ या मिटाएँ।',
@@ -129,6 +134,15 @@ export const referencePapersWords: UiCatalogue = {
     hi: 'इस काग़ज़ में {n} पृष्ठ हैं; सीमा {limit} पृष्ठ है।',
   },
   // translator: check
+  'reference_papers.refusal_earlier_file': {
+    en: 'These words belong to the earlier file and cannot be saved to the file that replaced it.',
+    hi: 'ये शब्द पहले की फ़ाइल के हैं और उस फ़ाइल में सहेजे नहीं जा सकते जिसने उसकी जगह ली है।',
+  },
+  // translator: check
+  'reference_papers.typed_not_saved_earlier': {
+    en: 'These words belong to the earlier file, so they were not saved. Keep editing to change them, or discard them.',
+    hi: 'ये शब्द पहले की फ़ाइल के हैं, इसलिए सहेजे नहीं गए। बदलने के लिए संपादन जारी रखें या इन्हें छोड़ दें।',
+  },
   'reference_papers.typed_not_saved_off': {
     en: 'Reference papers are switched off, so your typed words were not saved. They are kept while this draft is open and can be saved when reference papers are switched on again.',
     hi: 'संदर्भ काग़ज़ात बंद हैं, इसलिए आपके टाइप किए शब्द सहेजे नहीं गए। यह मसौदा खुला रहने तक वे रखे रहेंगे और संदर्भ काग़ज़ात फिर चालू होने पर सहेजे जा सकेंगे।',

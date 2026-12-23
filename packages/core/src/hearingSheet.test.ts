@@ -89,3 +89,9 @@ it('hearingSheetText writes the sheet as plain lines with the words of the langu
   expect(en).not.toMatch(/undefined|null|hearing_sheet\./)
   expect(hearingSheetText(sheet, (key, params) => translate('hi', key, params))).toContain('WP 12 of 2031')
 })
+
+it('the Hindi copy-failed sentence asks the browser to allow the copy, in grammatical words', () => {
+  const hi = translate('hi', 'hearing_sheet.copy_failed')
+  expect(hi).toBe('ब्राउज़र ने कॉपी करने की अनुमति नहीं दी। पन्ने के शब्द चुनकर कॉपी करें।')
+  expect(hi).not.toContain('करने नहीं दिया')
+})
