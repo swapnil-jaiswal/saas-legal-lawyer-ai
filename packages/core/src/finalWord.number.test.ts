@@ -29,7 +29,7 @@ describe('a number is named when the file gains or loses it', () => {
   })
   it('names a section number that changed, in Hindi', () => {
     const findings = checkFinalWord(DRAFT_HI, DRAFT_HI.replace('302', '304')).findings
-    expect(findings.map((one) => [one.kind, one.change])).toEqual([['number', 'gone'], ['number', 'added']])
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['number', 'gone'], ['number', 'added']])
   })
 })
 
@@ -102,7 +102,7 @@ describe('a Hindi month written with a nukta is folded the same way when located
     const draft = '१. दुकान १२ फ़रवरी २०३० को सील की गई।'
     const edited = '१. दुकान १३ फ़रवरी २०३० को सील की गई।'
     const findings = checkFinalWord(draft, edited).findings
-    expect(findings.map((one) => [one.kind, one.change])).toEqual([['date', 'gone'], ['date', 'added']])
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['date', 'gone'], ['date', 'added']])
     expect(findings[0]!.words).toContain('\u093C')
   })
 })
