@@ -1541,6 +1541,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     [account, isOpen, now, t, withCases],
   );
 
+  // The case host of the open draft as it stands now: the backup import reads the register of the open draft again
+  // through it, after the restored cases went straight into the case store.
+  const caseHostRef = useRef<ReturnType<typeof useCaseHost>>(undefined);
+
   const importBackup = useCallback(
     async (file: File, password: string): Promise<{
       imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[];
@@ -1567,6 +1571,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const cases = payload.cases ?? [];
       const restored = cases.length === 0 ? null
         : await withCases((held) => restoreCases(cases, held, () => isOpen(store))).catch(() => ({ restored: 0, deleted: 0, failed: cases.length }));
+      // The cases went straight into the case store: the open draft's register is read again too, so its panel and
+      // the download checks show the restored case and not what was there before the import.
+      if (restored !== null) caseHostRef.current?.reload();
       // No answer: the case register is switched off on this device, so the cases stay in the file only and that is said.
       const casesLeft = cases.length > 0 && restored === undefined;
 
@@ -2452,6 +2459,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const draftShown = openRecord !== null && draftInFront;
   const caseHost = useCaseHost({ deps: p.caseRegister, accountKey: sessionSub, email: session?.email ?? null, account,
     openId: openRecord?.meta.id ?? null, rows, t, today: day, now, newId, onOpen: openDraft, onWritten: draftStored });
+  caseHostRef.current = caseHost;
   // The open paper as the register sees it, asked for only while the form of a new paper is open.
   const [casePaper, setCasePaper] = useState<HostPaper | null>(null);
   const startTakes = useStartTakes({ host: caseHost, source: newPaperFlow === null ? null : casePaper });

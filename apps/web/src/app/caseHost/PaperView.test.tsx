@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { caseRecordOf, dateOf, entryOf, factOf, linkOf, matterOf, orderOf, paperFact, personOf, versionOf } from '@arzi/core/caseFixtures';
+import { caseRecordOf, dateOf, entryOf, factOf, linkOf, matterOf, orderOf, paperDate, paperFact, personOf, versionOf } from '@arzi/core/caseFixtures';
 import { linkPaper } from '@arzi/core/caseMembership';
 import { entryState } from '@arzi/core/caseState';
 import type { CaseItemLink, CaseMatter } from '@arzi/core/caseTypes';
@@ -49,6 +49,21 @@ it('words changed in the paper become a new version of the register, or stay out
   press('No');
   await waitFor(() => expect(no.matter).toMatchObject({ caseRegister: { links: [{ declined: { text: 'The shop was sealed at noon.' } }] } }));
   expect(no.rows.get('d1')!.entries[0]!.versions).toHaveLength(1);
+});
+it('takes the edited words of a chronology row linked by a legacy order link into the order entry', async () => {
+  const ov1 = versionOf('ov1', { content: orderOf('The shop shall stay shut.') });
+  const link = { ...linkOf('c1', 'oe', ov1), itemKind: 'order' as const };
+  const w = world({ records: [caseRecordOf({ entries: [entryOf('oe', ov1)] })],
+    matter: inCase([link], { chronology: [paperDate('c1', 'The stay was ordered.')] }) });
+  const { again } = show(w);
+  press('The earlier words were wrong');
+  await waitFor(() => expect(w.rows.get('d1')!.entries[0]!.versions).toHaveLength(2));
+  expect(entryState(w.rows.get('d1')!.entries[0]!)).toMatchObject({ kind: 'usable',
+    version: { content: { kind: 'order', text: 'The stay was ordered.', date: '2031-01-09', court: 'Invented Tribunal',
+      reference: 'R-1', finality: 'interim', state: 'in_force' }, reason: 'corrected', standing: 'ours' } });
+  again();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'The earlier words were wrong' })).toBeNull();
 });
 it('a register that refuses leaves the paper as it is and says so', async () => {
   const w = world({ records: [caseRecordOf({ entries: [entryOf('e1', v1)] })], matter: inCase([linkOf('f1', 'e1', v1)], { facts: [paperFact('f1', 'Other words.')] }) });
