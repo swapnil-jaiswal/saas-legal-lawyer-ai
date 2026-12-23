@@ -699,6 +699,7 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
   const explained = (n: number, draft: number[]): boolean =>
     draft.includes(n) || draft.some((old) => context?.renumber.get(old) === n)
   if (draftNums && draftNums.some((draft) => {
+    if (allNums.some((n) => !carried.has(n))) return false
     if (allNums.some((n) => !explained(n, draft))) return false
     return true
   })) return found
