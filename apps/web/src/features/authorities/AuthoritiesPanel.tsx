@@ -233,13 +233,19 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const wasManualOpen = useRef(false);
   const [manualError, setManualError] = useState<string | null>(null);
 
+  // Each search takes a ticket; only the latest one's answer is shown, so an older answer that arrives later never
+  // overwrites a newer query's results.
+  const searchSeq = useRef(0);
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
+    const seq = searchSeq.current + 1;
+    searchSeq.current = seq;
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
     try {
       const answer = confirmed === undefined ? await onSearch(text, wantedPage)
         : await onSearch(text, wantedPage, confirmed);
+      if (seq !== searchSeq.current) return;
       if (answer.ok) {
         setResults(answer.data);
         setPage(wantedPage);
@@ -248,9 +254,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         setSearchError(searchErrorLine(answer, [t('case_register.missing'), t('case_register.send_unread')]));
       }
     } catch {
-      setSearchError({ key: 'authorities.search.failed' });
+      if (seq === searchSeq.current) setSearchError({ key: 'authorities.search.failed' });
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   };
 

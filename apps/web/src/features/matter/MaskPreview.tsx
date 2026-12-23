@@ -409,7 +409,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   const wordRef = useRef<HTMLInputElement>(null);
   // Set when the advocate adds a name: from then on this very preview may no longer
   // match the register, so it may not be sent until a new one arrives.
-  const [staleFor, setStaleFor] = useState<{ preview: MaskPreviewData; signature: string } | null>(null);
+  const [staleFor, setStaleFor] = useState<MaskPreviewData | null>(null);
   // The preview a word was hidden on or shown on. The very same object means no new preview has arrived yet, so this
   // one may not be sent. Its words are not the sign of that: a word this text did not hold changes none of them.
   const [changedOn, setChangedOn] = useState<MaskPreviewData | null>(null);
@@ -426,8 +426,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   const [hidden, setHidden] = useState<{ word: string; found: boolean } | null>(null);
 
   const signature = signatureOf(preview);
-  const stale = (staleFor !== null && (staleFor.preview === preview || staleFor.signature === signature))
-    || changedOn === preview;
+  const stale = (staleFor !== null && staleFor === preview) || changedOn === preview;
   const leaks = preview.unmaskedHits.length > 0;
   const checked = useChecked((visibleParts?.length ?? 0) + preview.warnings.length === 0 ? null
     : JSON.stringify([signature, visibleParts ?? []]));
@@ -454,7 +453,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   }, [stale, signature, refreshTried]);
 
   const handleAddName = (name: string): void => {
-    setStaleFor({ preview, signature });
+    setStaleFor(preview);
     onAddName(name);
   };
 

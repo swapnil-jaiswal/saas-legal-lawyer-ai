@@ -294,9 +294,9 @@ export const ParagraphEditor = ({
     wantFocus.current = true;
     setProblem(false);
     setAsking(false);
-    setTyping((current) => current ?? paragraph.text);
+    setTyping((current) => current ?? pendingEdits.get(pendingKey(sectionId, paragraph.id)) ?? paragraph.text);
     onOpenChangeRef.current?.(true);
-  }, [openSignal, paragraph.text]);
+  }, [openSignal, paragraph.text, sectionId, paragraph.id]);
   const key = pendingKey(sectionId, paragraph.id);
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
