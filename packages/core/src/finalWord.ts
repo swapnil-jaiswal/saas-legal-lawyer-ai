@@ -51,6 +51,24 @@ const norm = (line: string): string => line.replace(TYPED, '').replace(/\s+/g, '
 
 const asAscii = (text: string): string => text.replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x966))
 
+// The line as the date and amount reader spells it: letters decomposed, nukta and joiners dropped, Devanagari digits as
+// Arabic digits, the same folding as plainForReading there. `map` takes a place in the folded line back to its line,
+// and its last entry is the length, so a span found in the folded line can be cut and blanked in the line itself.
+const foldForReading = (text: string): { folded: string; map: number[] } => {
+  let folded = ''
+  const map: number[] = []
+  for (let at = 0; at < text.length; at++) {
+    const plain = text[at]!.normalize('NFD').replace(/[\u200C\u200D\u093C]/g, '')
+      .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+    for (const ch of plain) {
+      folded += ch
+      map.push(at)
+    }
+  }
+  map.push(text.length)
+  return { folded, map }
+}
+
 // Spaces out a span, keeping every other position of the line.
 const blankSpan = (text: string, start: number, end: number): string => text.slice(0, start) + ' '.repeat(end - start) + text.slice(end)
 
@@ -90,18 +108,23 @@ const readValues = (lines: string[]): Occurrence[] => {
     }
     const typed = TYPED.exec(masked)
     if (typed) masked = blankSpan(masked, 0, typed[0].length)
-    const folded = asAscii(masked)
+    const folded = foldForReading(masked)
+    // A span of the folded line, in its own places: the span as it stood in the line.
+    const inLine = (span: Span): Span => span.at === Number.MAX_SAFE_INTEGER ? span
+      : { at: folded.map[span.at] ?? masked.length, end: folded.map[span.end] ?? masked.length }
     const dateCursors = new Map<string, number>()
     const stated: Span[] = []
     for (const item of statedDates(masked)) {
       const value = item.date ? `${item.date.year}-${item.date.month}-${item.date.day}` : `written:${item.written.toLowerCase()}`
-      const span = place(folded, item.written, dateCursors)
+      const span = inLine(place(folded.folded, item.written, dateCursors))
       stated.push(span)
-      found.push({ kind: 'date', key: value, words: item.written, line, pos: span.at, text, norm: key })
+      // The words are quoted in the line's own spelling, so a month written with a nukta keeps it.
+      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : text.slice(span.at, span.end)
+      found.push({ kind: 'date', key: value, words, line, pos: span.at, text, norm: key })
     }
     const amountCursors = new Map<string, number>()
     for (const item of statedSums(masked)) {
-      const span = place(folded, item.written, amountCursors)
+      const span = inLine(place(folded.folded, item.written, amountCursors))
       stated.push(span)
       found.push({ kind: 'amount', key: String(item.value), words: item.written, line, pos: span.at, text, norm: key })
     }

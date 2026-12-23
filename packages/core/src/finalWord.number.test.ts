@@ -96,3 +96,13 @@ describe('the page column of an index table gives no finding', () => {
     expect(findings.map((one) => [one.kind, one.words])).toEqual([['number', '15']])
   })
 })
+
+describe('a Hindi month written with a nukta is folded the same way when located', () => {
+  it('gives only the date findings for १२ फ़रवरी २०३० to १३ फ़रवरी २०३०', () => {
+    const draft = '१. दुकान १२ फ़रवरी २०३० को सील की गई।'
+    const edited = '१. दुकान १३ फ़रवरी २०३० को सील की गई।'
+    const findings = checkFinalWord(draft, edited).findings
+    expect(findings.map((one) => [one.kind, one.change])).toEqual([['date', 'gone'], ['date', 'added']])
+    expect(findings[0]!.words).toContain('\u093C')
+  })
+})
