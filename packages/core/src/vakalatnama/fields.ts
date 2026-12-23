@@ -44,26 +44,38 @@ export const isMinor = (p: Party): boolean => {
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
   (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
 
+/** The first named party whose role the advocate has not chosen yet, or null when every named party has one. */
+export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null => {
+  const waiting = matter.parties
+    .filter((p) => p.roleChosen === false && p.name.trim() !== '' && !isHiddenWord(p))
+    .sort(byRegisterOrder)
+  return waiting[0]?.name.trim() ?? null
+}
+
 // The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
 export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields): Party[] =>
   vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p)
     && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
-type StartingSide = 'petitioner' | 'respondent' | 'added'
+type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'
 
 // The side the clients start on. A side the advocate typed wins; the type of the paper answers when neither is named.
 // In the two papers that read "counsel for" by side only, a person to be added starts ticked when the question
 // made_by_new_party was answered yes, or when counsel for says "applicant" and a person to be added is named.
+// A side typed in words the paper does not read (State, Government, CBI, Complainant, Prosecution or any other) ticks
+// nobody: no side is guessed.
 const startingSide = (matter: MatterBodyV1): StartingSide => {
   const docType = matter.docTypeId ?? ''
   const sideOnly = SIDE_ONLY_TYPES.has(docType)
-  const counselFor = matter.caseDetails?.counselFor ?? ''
+  const counselFor = (matter.caseDetails?.counselFor ?? '').trim()
+  const named = counselFor !== ''
   const respondentAt = counselFor.search(sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL)
   const petitionerAt = counselFor.search(sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL)
   if (respondentAt !== -1 || petitionerAt !== -1) {
     return respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt) ? 'respondent' : 'petitioner'
   }
   if (docType === 'other_party_application') {
+    if (named && !APPLICANT_COUNSEL.test(counselFor) && !NON_APPLICANT.test(counselFor)) return 'none'
     const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
     const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer))
     const no = answer === false || (typeof answer === 'string' && PLAIN_NO.test(answer))
@@ -72,12 +84,17 @@ const startingSide = (matter: MatterBodyV1): StartingSide => {
     const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(p))
     return APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner'
   }
+  if (named) {
+    if (docType === 'interim_order_application' && APPLICANT_COUNSEL.test(counselFor)) return 'respondent'
+    return 'none'
+  }
   return RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner'
 }
 
 // The parties who start ticked: the petitioners, the respondents, or the person to be added (see startingSide).
 const startingClients = (matter: MatterBodyV1): string[] => {
   const side = startingSide(matter)
+  if (side === 'none') return []
   return vakalatnamaClients(matter)
     .filter((p) => (side === 'added' ? p.role === 'other_person'
       : side === 'respondent' ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
