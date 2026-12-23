@@ -140,7 +140,7 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
   // An offer being saved, or saved and still in the list, is disabled, and a press on it does nothing. This holds however
   // slow the answer is, and each offer is held on its own, so a double press adds it once.
   const [stored, setStored] = useState<ReadonlySet<string>>(new Set());
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const busy = useRef(new Set<string>());
   // The offers whose save has no answer yet stay held even when the list leaves them out for a moment.
   const waiting = useRef(new Set<string>());
@@ -157,7 +157,10 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
   // A failed save belongs to the offers it was raised for, so another paper's offers never show that alert. It stays
   // while the same offers are given again, which happens on every render, and goes only when the set of offers changes.
   const offerSet = notYet.map(offerKey).sort().join('\n');
-  useEffect(() => { setFailed(false); }, [offerSet]);
+  useEffect(() => { setFailed(new Set()); }, [offerSet]);
+  // The alert shows while a failed offer is still listed and not saved; a save of another offer leaves it.
+  const offeredKeys = new Set(notYet.map(offerKey));
+  const someFailed = [...failed].some((key) => offeredKeys.has(key) && !stored.has(key));
 
   // Only takes that still stand on the screen go out: the same version, and a row that may be taken.
   const stands = (one: Take): boolean => rows.some((row) => row.entryId === one.entryId && row.version?.id === one.versionId
@@ -169,13 +172,14 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
     if (busy.current.has(key)) return;
     busy.current.add(key);
     waiting.current.add(key);
-    setFailed(false);
+    // A press on this offer clears only this offer's failure.
+    setFailed((before) => new Set([...before].filter((other) => other !== key)));
     const finish = (saved: boolean): void => {
       waiting.current.delete(key);
       // Not stored, or no longer offered: the offer can be pressed again at once.
       if (!saved || !listed.current.has(key)) busy.current.delete(key);
       if (!alive.current) return;
-      if (!saved) setFailed(true);
+      if (!saved) setFailed((before) => new Set(before).add(key));
       else if (listed.current.has(key)) setStored((before) => new Set(before).add(key));
     };
     onAddAndTake(offer).then(finish, () => finish(false));
@@ -210,7 +214,7 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
               );
             })}
           </ul>
-          {failed ? <p role="alert" className="take-list__refusal">{t('case_register.error.not_saved')}</p> : null}
+          {someFailed ? <p role="alert" className="take-list__refusal">{t('case_register.error.not_saved')}</p> : null}
         </section>
       )}
     </section>
