@@ -235,11 +235,14 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   }, []);
 
   const keepDamaged = useCallback(async (draft: UnreadableDraft): Promise<boolean> => {
-    const store = accountRef.current?.store;
+    const current = accountRef.current;
+    const store = current?.store;
     if (store?.markUnreadableKept === undefined) return false;
     try {
       // A key can come to hold another record: only the one whose file was saved stops being shown.
       const held = (await store.unreadable?.())?.find((one) => one.key === draft.key);
+      // The advocate may have left this account while its store was read.
+      if (accountRef.current?.generation !== current?.generation) return false;
       const same = held !== undefined && JSON.stringify(held.record) === JSON.stringify(draft.record);
       const done = same && (await store.markUnreadableKept(draft.key));
       await reload();

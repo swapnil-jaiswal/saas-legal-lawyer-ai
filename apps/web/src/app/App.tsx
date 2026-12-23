@@ -53,6 +53,7 @@ import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
 import type { OneSignIn, OneSignInScreenProps } from '../contractAuth';
+import { DamagedDrafts } from '../features/drafts/DamagedDrafts';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { useDueDatesPending } from '../features/drafts/dueDatesPending';
@@ -3051,6 +3052,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       Loading drafts…
     </p>
   );
+  // Drafts on this device that can't be read. The app opens on Due, so they are named there too; the drafts list shows
+  // the same note itself.
+  const damagedNote = <DamagedDrafts damaged={drafts.damaged} onKeep={drafts.keepDamaged} t={t} />;
   // The drafts view. The list comes first because that is what an advocate's six drafts looked like before; the
   // tracker and the week are one press away, over the same drafts and the same store.
   const draftsBody =
@@ -3403,6 +3407,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             </button>
           ))}
         </div>
+        {loading || draftView !== 'list' ? damagedNote : null}
         {loading ? loadingDrafts : draftsBody}
         {/* Every coming date of the drafts above, or the ticked ones, as a calendar file. The list holds no party
             names, so this one saves the case reference alone. */}
@@ -3425,6 +3430,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onContinue={continueDraft}
           onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
         />
+        {damagedNote}
         {loading ? loadingDrafts : (
           <DueList items={rows} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
             pending={duePending} stageOf={resumeStageOf} />
