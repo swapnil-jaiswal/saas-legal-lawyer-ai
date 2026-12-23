@@ -357,7 +357,10 @@ export function ReadingPanel({
   const closeRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(open)
   useEffect(() => {
-    if (open && !wasOpen.current) closeRef.current?.focus({ preventScroll: true })
+    // The button that was pressed is gone by now, so the page body holds the focus. A panel that opens by itself takes
+    // no focus from a box the advocate is typing in.
+    const held = document.activeElement
+    if (open && !wasOpen.current && (held === null || held === document.body)) closeRef.current?.focus({ preventScroll: true })
     wasOpen.current = open
   }, [open])
 

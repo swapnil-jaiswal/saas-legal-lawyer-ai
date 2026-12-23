@@ -241,6 +241,12 @@ describe('neutral citation directly after a slash', () => {
     // A chain of three is read to its end, with or without spaces round the slash.
     expect(findCitations(`${insc}/${air}/${scc}`).map((span) => span.text)).toEqual([insc, air, scc])
     expect(findCitations(`${insc} / ${air} /${scc}`).map((span) => span.text)).toEqual([insc, air, scc])
+    // After a Manupatra id, which ends where the next report begins, and after a citation in brackets.
+    for (const next of [air, scc]) {
+      expect(findCitations(`held in ${manu}/${next}.`).map((span) => span.text)).toEqual([manu, next])
+      expect(findCitations(`held in (${air})/${next}.`).map((span) => span.text)).toEqual([air, next])
+    }
+    expect(findCitations(`see ${manu} and ${manu}/x`).map((span) => span.text)).toEqual([manu, `${manu}/x`])
     // A file number or a path still starts none.
     for (const court of ['DHC', 'PHC', 'CHC']) for (const report of ['SCR 4', 'AWC 3', 'AIR 3', 'SCC 44']) {
       expect(findCitations(`File No. ${court}/123/2033 ${report} of the Record Room`)).toEqual([])

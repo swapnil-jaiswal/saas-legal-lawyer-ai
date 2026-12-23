@@ -95,6 +95,7 @@ const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + '(?:' + SPACE 
 // Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
 const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
 const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
+
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
 // A year that ends a case number (123/2031) or a date (12.03.2031) starts no citation; one after an opening bracket may,
@@ -106,7 +107,9 @@ const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, RE
 const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
-const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
+// The name of a report is no part of the id: with a slash before it, it begins the next citation, as an opening bracket does.
+const MANU_NEXT = '\\/' + SPACE + '*(?:[(\\[]|(?:AIR|ILR|SCC|SCR|ACJ|ADJ|ARC|AWC|RD|MANU)(?![A-Za-z0-9])|[AI]\\.)'
+const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:(?!' + MANU_NEXT + ')\\/[A-Za-z0-9]{1,8}){1,4}(?:(?![\\w/])|(?=' + MANU_NEXT + '))'
 
 // ---- Hindi -------------------------------------------------------------------------------------------------------
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges of a Hindi citation are
@@ -402,11 +405,13 @@ const plainDigits = (text: string): string => text
 // A slash before a report belongs to a file number or a path, so no citation starts there by itself. The one exception
 // is a slash straight after a citation, where lawyers write the next report of the same judgment ("citation/AIR ..."),
 // and so on from report to report. The text after that slash is read on its own, as if it stood at the start of a line.
-const PARALLEL_SLASH = new RegExp(NEUTRAL_GAP + '/' + NEUTRAL_GAP, 'y')
+// The citation before the slash may stand in brackets.
+const PARALLEL_SLASH = new RegExp(NEUTRAL_GAP + '[)\\]]?' + NEUTRAL_GAP + '/' + NEUTRAL_GAP, 'y')
 /** No citation is longer than this, so only so much of the text after a slash is read. */
 const PARALLEL_MAX = 200
 const withParallels = (text: string, found: readonly RawSpan[], skip: readonly RawSpan[]): RawSpan[] => {
   const all = mergeSpans([...found])
+  const known = new Set(all.map((span) => span.start))
   const sources = citationSources().map((kind) => ({ ...kind, at: new RegExp(kind.source, 'y') }))
   // Each new span is looked behind too, so a chain of reports is read to its end.
   for (let i = 0; i < all.length; i += 1) {
@@ -414,12 +419,15 @@ const withParallels = (text: string, found: readonly RawSpan[], skip: readonly R
     const slash = PARALLEL_SLASH.exec(text)
     if (slash === null) continue
     const start = all[i]!.end + slash[0].length
+    if (known.has(start)) continue
+    known.add(start)
     const rest = text.slice(start, start + PARALLEL_MAX)
     let end = 0
     for (const kind of sources) {
       kind.at.lastIndex = 0
       const match = kind.at.exec(rest)
-      if (match !== null && (!kind.needsKnownReporter || isCitationRun(match[0], ''))) end = Math.max(end, match[0].length)
+      // A match that runs into the end of the window may be cut short, so it is not trusted.
+      if (match !== null && match[0].length < PARALLEL_MAX && (!kind.needsKnownReporter || isCitationRun(match[0], ''))) end = Math.max(end, match[0].length)
     }
     const span = { start, end: start + end }
     if (end > 0 && !overlapsAny(span, [...skip])) all.push(span)
