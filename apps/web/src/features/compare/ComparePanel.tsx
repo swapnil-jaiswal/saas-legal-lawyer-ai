@@ -256,7 +256,10 @@ export const ComparePanel = ({
             </div>
           </fieldset>
 
-          {taken ? <p role="status" className="muted" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
+          {/* The status stays on the screen so a screen reader hears the words put into it. */}
+          <div role="status">
+            {taken ? <p className="muted" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
+          </div>
           {copyError ? <p className="callout callout--danger" style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
           {!copyError && copies !== null && copies.length === 0
             ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_copies')}</p>
@@ -350,7 +353,12 @@ const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: Paragra
           {onTake === null || fromCopy === undefined ? null : alreadyInDraft || heldTexts?.has(fromCopy.text) === true ? (
             <p className="muted" style={noteStyle}>{word(t, 'compare.in_draft')}</p>
           ) : (
-            <button type="button" style={buttonStyle} onClick={() => onTake(fromCopy)}>
+            <button type="button" style={buttonStyle} onClick={(event) => {
+              // The button gives way to "already in the draft", so its paragraph takes the focus first.
+              const row = event.currentTarget.closest('li')
+              if (row !== null) { row.tabIndex = -1; row.focus({ preventScroll: true }) }
+              onTake(fromCopy)
+            }}>
               {word(t, 'compare.take')}
             </button>
           )}

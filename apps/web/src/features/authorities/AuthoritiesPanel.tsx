@@ -203,6 +203,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const wide = useWide('(min-width: 640px)');
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const queryRef = useRef<HTMLInputElement>(null);
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
   // Each search that found judgments raises this count, so the same scroll and blur run after every one of them.
   const [landAtResults, setLandAtResults] = useState(0);
   const landedAt = useRef(0);
@@ -404,6 +405,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           onSubmit={(event) => {
             event.preventDefault();
             if (held !== null && !checked.checked) return;
+            // Search is disabled while it runs, and a disabled button drops the focus. A phone is left alone: the box
+            // would bring the keyboard up.
+            if (wide) queryRef.current?.focus();
             void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
@@ -590,7 +594,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       )}
 
       <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.list}-heading`}>
-        <h2 id={`${ids.list}-heading`} className="section-title" style={sectionHeadingStyle}>
+        <h2 id={`${ids.list}-heading`} ref={listHeadingRef} tabIndex={-1} className="section-title" style={sectionHeadingStyle}>
           <Icon name="book-open" size={18} />
           {t('authorities.title')}
         </h2>
@@ -641,7 +645,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                       {t('authorities.open')}
                     </button>
                   ) : null}
-                  <button type="button" onClick={() => onRemove(entry.authority.id)}>
+                  <button type="button" onClick={() => { listHeadingRef.current?.focus({ preventScroll: true }); onRemove(entry.authority.id); }}>
                     {t('authorities.remove')}
                   </button>
                 </div>
