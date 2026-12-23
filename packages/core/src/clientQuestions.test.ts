@@ -66,11 +66,10 @@ describe('clientQuestions', () => {
       expect(clientQuestionText(list, ['s'], 'Please answer:')).toBe('')
     }
   })
-  it('leaves a bare PARTY_ and a bracketed PARTY_A as fact questions', () => {
+  it('holds back a bare PARTY_ and a bracketed PARTY_A', () => {
     const list = clientQuestions([ask('a', 'Put the PARTY_ code in the form.'), ask('b', 'Was [PARTY_A] signed?')])
-    expect(list.map((one) => one.suggested)).toEqual([true, true])
-    expect(clientQuestionText(list, ['a', 'b'], 'Please answer:'))
-      .toBe('Please answer:\n\n1. Put the PARTY_ code in the form.\n2. Was [PARTY_A] signed?')
+    expect(list.map((one) => one.suggested)).toEqual([false, false])
+    expect(clientQuestionText(list, ['a', 'b'], 'Please answer:')).toBe('')
   })
   it('treats ordinary words about a party as ordinary and still stops the stand-in spellings', () => {
     const ordinary = ['Has party 3 filed its reply?', 'party 3 days before']
