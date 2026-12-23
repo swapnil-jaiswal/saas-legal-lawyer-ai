@@ -1,16 +1,7 @@
 // The list shown with the finished PDF: what was measured, what fell short and what the PDF is not. Every line names a
 // fact about the file. None says that a court will accept it.
-import type { PageFacts, ReportLine, ScanPdfFacts } from './contract'
+import type { ReportLine, ScanPdfFacts } from './contract'
 
-/** Facts about notes and form values that will not be drawn. Optional until the shared page facts carry them. */
-export interface PageAnnotationFacts {
-  /** The page holds a sticky note that will not be drawn in the finished PDF. */
-  undrawnNote?: boolean
-  /** The page holds a filled form field with no stored appearance, which will not be drawn in the finished PDF. */
-  undrawnField?: boolean
-}
-export type ReportPageFacts = PageFacts & PageAnnotationFacts
-export type ReportFacts = Omit<ScanPdfFacts, 'pages'> & { pages: readonly ReportPageFacts[] }
 
 const MB = 1_000_000
 /** Under this many dots an inch a page counts as low. A rounding of 300 (299.6, say) does not. */
@@ -28,7 +19,7 @@ const pageRuns = (pages: number[]): string => {
   return parts.join(', ')
 }
 
-const sizeLine = ({ bytes, options }: ReportFacts): ReportLine => {
+const sizeLine = ({ bytes, options }: ScanPdfFacts): ReportLine => {
   // Decimal MB, rounded up to a tenth and never below 0.1, so a file over the limit never shows the limit's own number.
   const tenths = Math.max(1, Math.ceil(bytes / 100_000))
   const size = tenths / 10
@@ -40,7 +31,7 @@ const sizeLine = ({ bytes, options }: ReportFacts): ReportLine => {
   return { key: 'scans.report.size_under', params: { size: String(Math.min(size, limit)), limit: String(limit) }, met: true }
 }
 
-export const scanReport = (facts: ReportFacts): ReportLine[] => {
+export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const numbered = facts.pages.map((page, i) => ({ page, number: i + 1 }))
   const typed = numbered.filter((one) => one.page.hadText).map((one) => one.number)
   // A typed page has no dots of its own. A scan with a text layer has both, so its dots are still judged.

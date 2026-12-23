@@ -158,3 +158,18 @@ describe('stopping and failing', () => {
     expect(await buildScanPdf([chosen(), bad], options(), quiet, deps)).toEqual({ ok: false, reason: 'page_failed', page: 2 })
   })
 })
+
+describe('after the join of the fixes', () => {
+  it('carries a note and a form value that are not drawn into the facts of their page', async () => {
+    const { facts } = await made([chosen({ undrawnNote: true }), chosen({ undrawnField: true }), chosen()])
+    expect(facts.pages.map((p) => [p.undrawnNote === true, p.undrawnField === true])).toEqual([[true, false], [false, true], [false, false]])
+  })
+
+  it('a cancel is asked before each page of a lower quality too', async () => {
+    let presses = 0
+    const slow = { ...deps, encodeJpeg: async (_plane: GreyPlane, quality: number) => { presses += 1; return jpegOf(Math.round(quality * 1_000_000)) } }
+    const result = await buildScanPdf([chosen(), chosen()], options({ colour: 'grey', sizeLimitMb: 0.5 }), { onPage: () => undefined, isCancelled: () => presses >= 3 }, slow)
+    expect(result).toEqual({ ok: false, reason: 'cancelled' })
+    expect(presses).toBe(3)
+  })
+})

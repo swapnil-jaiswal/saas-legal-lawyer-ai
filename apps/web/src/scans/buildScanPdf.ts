@@ -48,6 +48,8 @@ const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions,
   const facts: PageFacts = {
     dpi: page.nativeLongSide === null ? null : dpiOf(plane.width, place.width),
     hadText: page.hasText,
+    ...(page.undrawnNote === true ? { undrawnNote: true } : {}),
+    ...(page.undrawnField === true ? { undrawnField: true } : {}),
   }
   if (options.colour === 'grey') {
     const jpeg = await (deps?.encodeJpeg ?? encodeJpegOnCanvas)(plane, quality)
@@ -105,6 +107,7 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
     for (let pick = 1; pick < GREY_QUALITIES.length && bytes.length > limit; pick += 1) {
       const quality = GREY_QUALITIES[pick]!
       for (const [index, { page, edits }] of pages.entries()) {
+        if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
         try {
           pressed[index] = await pressPage(page, edits, options, quality, deps)
         } catch {

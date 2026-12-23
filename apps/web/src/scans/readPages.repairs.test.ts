@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ScanPage } from '@arzi/core/scans/contract'
 import type { ReadPagesDeps, RgbaPicture } from './contractScans'
 import { openScanFile } from './readPages'
-import type { ScanPageAnnotations } from './readPages'
 
 // The operators of pdfjs (OPS in pdf.worker.mjs), with the numbers the reader gives them.
 const OPS = {
@@ -269,7 +268,7 @@ describe('the two directions of a page', () => {
 describe('what a page says beside its pictures', () => {
   const flagged = async (annots: unknown[]) => {
     const { opened } = await openPages([{ annots }])
-    return opened.pages[0]! as ScanPage & ScanPageAnnotations
+    return opened.pages[0]! as ScanPage
   }
   it('names a sticky note that will not be drawn', async () => {
     const page = await flagged([{ subtype: 'Text', contents: 'see here', hasAppearance: false }])

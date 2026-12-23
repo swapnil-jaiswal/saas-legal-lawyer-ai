@@ -255,7 +255,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       list.splice(Math.min(removed.index, list.length), 0, removed.entry);
       return { ...s, entries: list, removed: null };
     });
-    say(hadPdf ? `${t('scans.put_back')} ${t('scans.changed')}` : '');
+    say(hadPdf ? `${t('scans.put_back_done')} ${t('scans.changed')}` : '');
     focusNext.current = [`${removed.entry.page.id}:remove`];
   };
 

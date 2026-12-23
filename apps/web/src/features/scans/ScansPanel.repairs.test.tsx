@@ -185,7 +185,7 @@ describe('a PDF made and not yet downloaded', () => {
     await screen.findByRole('button', { name: en('scans.download') });
     press(en('scans.put_back'));
     expect(screen.queryByRole('button', { name: en('scans.download') })).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent(en('scans.put_back'));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.put_back_done'));
     expect(screen.getByRole('status')).toHaveTextContent(en('scans.changed'));
   });
 });

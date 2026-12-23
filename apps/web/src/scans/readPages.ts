@@ -343,14 +343,6 @@ const nativeLongSideOf = async (page: PdfPageLike, ops: Record<string, number>, 
 }
 
 // ---- what lies beside the pictures: notes and form values that are not drawn -------------------------------------------
-/** Extra facts one page can carry beside the shared shape. The shared contract and the PDF builder may take them on. */
-export interface ScanPageAnnotations {
-  /** The page holds a sticky note that will not be drawn in the finished PDF. */
-  undrawnNote?: boolean
-  /** The page holds a filled form field with no stored appearance, which will not be drawn in the finished PDF. */
-  undrawnField?: boolean
-}
-
 interface AnnotationFacts { undrawnNote: boolean; undrawnField: boolean; typedField: boolean }
 const NO_ANNOTATIONS: AnnotationFacts = { undrawnNote: false, undrawnField: false, typedField: false }
 
@@ -558,7 +550,7 @@ const openPdf = async (
     return mine
   }
   const pages: ScanPage[] = shapes.map((shape, index) => {
-    const page: ScanPage & ScanPageAnnotations = {
+    const page: ScanPage = {
       id: `scan${id}-${index + 1}`,
       fileName: file.name,
       pageNumber: index + 1,

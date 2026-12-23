@@ -63,6 +63,9 @@ export interface ScanPage {
   nativeLongSide: number | null
   /** The page holds typed text, which is lost when the page becomes a picture. */
   hasText: boolean
+  /** The page holds a note, or a form value, that will not stand in its picture. */
+  undrawnNote?: boolean
+  undrawnField?: boolean
   /** The page as it is seen, upright, on white, about `longSide` pixels long and never larger than the picture itself. */
   render(longSide: number): Promise<GreyPlane>
 }
@@ -72,7 +75,7 @@ export type OpenedScan = { ok: true; pages: ScanPage[]; close(): void } | { ok: 
 export interface ChosenPage { page: ScanPage; edits: PageEdits }
 
 /** What was measured of one finished page. dpi is null when the original's own detail isn't known. */
-export interface PageFacts { dpi: number | null; hadText: boolean }
+export interface PageFacts { dpi: number | null; hadText: boolean; undrawnNote?: boolean; undrawnField?: boolean }
 
 export interface ScanPdfFacts { bytes: number; pages: readonly PageFacts[]; options: ScanOptions }
 

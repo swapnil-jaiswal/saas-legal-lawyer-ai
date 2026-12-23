@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_OPTIONS } from './contract'
-import type { PageFacts, ScanOptions } from './contract'
+import type { PageFacts, ScanOptions, ScanPdfFacts } from './contract'
 import { scanFileName, scanReport } from './report'
-import type { ReportFacts, ReportPageFacts } from './report'
 import { translate } from '../i18n'
 
-const page = (dpi: number | null, hadText = false, extra: Partial<ReportPageFacts> = {}): ReportPageFacts => ({ dpi, hadText, ...extra })
-const facts = (pages: readonly PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ReportFacts =>
+const page = (dpi: number | null, hadText = false, extra: Partial<PageFacts> = {}): PageFacts => ({ dpi, hadText, ...extra })
+const facts = (pages: readonly PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ScanPdfFacts =>
   ({ bytes, pages, options: { ...DEFAULT_OPTIONS, ...options } })
-const line = (f: ReportFacts, key: string) => scanReport(f).find((one) => one.key === key)
-const said = (f: ReportFacts): string[] => scanReport(f).map((one) => translate('en', one.key, one.params))
+const line = (f: ScanPdfFacts, key: string) => scanReport(f).find((one) => one.key === key)
+const said = (f: ScanPdfFacts): string[] => scanReport(f).map((one) => translate('en', one.key, one.params))
 
 describe('the size line', () => {
   it('says how the file stands to the limit', () => {
