@@ -358,7 +358,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       const answer = await onAddLink(url);
       if (answer.ok) {
         const already = (answer as { alreadyListed?: boolean }).alreadyListed === true;
-        if (!already) setLink('');
+        // Only the address that was looked up is cleared: another typed while it ran stays in the box.
+        if (!already) setLink((typed) => (typed.trim() === url ? '' : typed));
         setLinkNotice({ key: already ? 'authorities.link.duplicate' : 'authorities.link.added' });
       } else {
         setLinkError(linkErrorLine(answer));
