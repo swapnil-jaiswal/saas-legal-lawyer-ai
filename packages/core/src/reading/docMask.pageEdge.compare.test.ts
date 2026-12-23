@@ -4,13 +4,16 @@
 // on its page, is covered by a token of this branch; no party gets another party's token; this branch does not refuse a
 // paper main accepted unless the name's words truly meet the page edges (page 1's body ends with the first words, a
 // middle page holds only the next words, the last body starts with the rest); and on every page where main gives its
-// whole text back, this branch drops none of it either. Two papers always run first: one that opens page 1 with a
+// whole text back, this branch drops none of it either. Where this branch hides a word main left readable, the hidden
+// stretch must be exactly the words of one registered name in order (page furniture aside) at that name's own token,
+// its words must meet the page edges, unmask must restore every page of the paper, and the paper must not be refused
+// where main accepted it. Two papers always run first: one that opens page 1 with a
 // name's first word and one with a two-letter last name after a sentence stop. A second group of fixed papers compares
 // that same set of checks on the four- and five-page runs, the sentence stop after a cut and both papers above.
 // Invented names only.
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildMaskMapFromParties } from '../masking';
+import { buildMaskMapFromParties, compareForm, unmask } from '../masking';
 import type { MaskMap } from '../masking';
 import { maskDocument } from './docMask';
 import { maskDocument as maskDocumentAtMain } from '../../test-support/docMask.main';
@@ -654,17 +657,32 @@ interface Stats {
 
 // A page body for the extra-hiding allowance: only the known furniture lines (a page number, an annexure stamp,
 // TRUE COPY, CONTD) are dropped, so a short all-caps line such as "K." or "K. B." is read as a name word.
-const allowanceBody = (text: string): string => {
-  const furniture = (line: string): boolean => {
-    const trimmed = line.trim();
-    if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true;
-    if (/^annexure\s+[a-z]{0,2}[-\u2013]?\s*\d{1,4}[a-z]?\.?$/iu.test(trimmed)) return true;
-    if (/^[-\u2013(]?\s*(?:page|pg\.?|p\.?)?\s*(?:no\.?)?\s*\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*[-\u2013)\]]?$/iu.test(trimmed)) {
-      return true;
+const extraFurnitureLine = (line: string): boolean => {
+  const trimmed = line.trim();
+  if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true;
+  if (/^annexure\s+[a-z]{0,2}[-\u2013]?\s*\d{1,4}[a-z]?\.?$/iu.test(trimmed)) return true;
+  if (/^[-\u2013(]?\s*(?:page|pg\.?|p\.?)?\s*(?:no\.?)?\s*\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*[-\u2013)\]]?$/iu.test(trimmed)) {
+    return true;
+  }
+  return /^(?:true\s*copy|contd\.?|continued)$/iu.test(trimmed);
+};
+const allowanceBody = (text: string): string =>
+  text.split('\n').filter((line) => !extraFurnitureLine(line)).join('\n').trim();
+
+// The words of a page's body that are not page furniture, with their offsets in the original page text.
+const bodyWordSpots = (text: string): { word: string; start: number; end: number }[] => {
+  const spots: { word: string; start: number; end: number }[] = [];
+  let offset = 0;
+  for (const line of text.split('\n')) {
+    if (!extraFurnitureLine(line)) {
+      for (const match of line.matchAll(WORD)) {
+        const start = offset + (match.index ?? 0);
+        spots.push({ word: match[0], start, end: start + match[0].length });
+      }
     }
-    return /^(?:true\s*copy|contd\.?|continued)$/iu.test(trimmed);
-  };
-  return text.split('\n').filter((line) => !furniture(line)).join('\n').trim();
+    offset += line.length + 1;
+  }
+  return spots;
 };
 
 // Extra hiding is allowed only where a registered name's words truly run over the page edges: page 1's body ends
@@ -739,31 +757,158 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
     }
   }
 
-  // 1c. Extra hiding is allowed only for the two named shapes: every word this branch covers where main covered
-  //     nothing must belong to a paper whose name runs over three pages after a sentence stop or over four pages
-  //     with one word on each.
+  // 1c. Extra hiding: every stretch this branch hides where main left a word readable must be exactly the words of
+  //     ONE registered name, in order (page furniture aside), carried by that party's token, with every page of the
+  //     paper restored in full, and HEAD must not refuse a paper main accepted. Any other extra hiding fails.
   {
-    let extra = false;
-    for (let at = 0; at < paper.pages.length && !extra; at += 1) {
+    interface ExtraPiece {
+      page: number;
+      token: string;
+      words: string[];
+      first: number;
+      last: number;
+      extra: boolean;
+    }
+    interface ExtraStretch {
+      token: string;
+      pages: number[];
+      words: string[];
+      endPage: number;
+      last: number;
+      extra: boolean;
+    }
+    const nameWordsOf = (entry: { original: string }): string[] =>
+      (entry.original.match(WORD) ?? []).map((word) => compareForm(word));
+    const isPrefixOf = (token: string, prefix: readonly string[]): boolean =>
+      map.entries.some((entry) => {
+        if (entry.token !== token) return false;
+        const words = nameWordsOf(entry);
+        return words.length >= prefix.length && prefix.every((word, at) => word === words[at]);
+      });
+    const pieces: ExtraPiece[] = [];
+    let base = 0;
+    for (let at = 0; at < paper.pages.length; at += 1) {
       const original = paper.pages[at] ?? '';
+      const spots = bodyWordSpots(original);
       const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
       const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
-      if (mainSpans === null || headSpans === null) continue;
-      for (const span of headSpans) {
-        const core = coreOf(original, span);
-        if (core.end <= core.start) continue;
-        for (const match of original.slice(core.start, core.end).matchAll(WORD)) {
-          const start = core.start + (match.index ?? 0);
-          if (coveredBy(mainSpans, start, start + match[0].length)) continue;
-          extra = true;
-          break;
+      if (mainSpans !== null && headSpans !== null) {
+        for (const span of headSpans) {
+          const core = coreOf(original, span);
+          if (core.end <= core.start) continue;
+          const words: string[] = [];
+          const ids: number[] = [];
+          let extra = false;
+          let unplaced = false;
+          for (const match of original.slice(core.start, core.end).matchAll(WORD)) {
+            const start = core.start + (match.index ?? 0);
+            const end = start + match[0].length;
+            words.push(compareForm(match[0]));
+            if (!coveredBy(mainSpans, start, end)) extra = true;
+            const id = spots.findIndex((spot) => spot.start === start && spot.end === end);
+            if (id < 0) unplaced = true;
+            else ids.push(id);
+          }
+          if (words.length === 0) continue;
+          if (unplaced) {
+            checks.push('extra-hiding');
+            detail.push(`page ${String(at + 1)}: cannot place the hidden stretch ${JSON.stringify(words.join(' '))} among the page's body words`);
+            continue;
+          }
+          pieces.push({
+            page: at, token: span.token, words, extra,
+            first: base + Math.min(...ids), last: base + Math.max(...ids),
+          });
         }
-        if (extra) break;
+      }
+      base += spots.length;
+    }
+    // Join the pieces of one name cut over page edges: same token, consecutive pages, the name's words next to each
+    // other in order once page furniture is set aside, and the joined words still the beginning of one registered
+    // name of that token.
+    const stretches: ExtraStretch[] = [];
+    for (const piece of pieces) {
+      const prev = stretches[stretches.length - 1];
+      const joined = prev === undefined ? [] : [...prev.words, ...piece.words];
+      if (prev !== undefined && prev.token === piece.token && piece.page > prev.endPage
+        && piece.first === prev.last + 1 && isPrefixOf(piece.token, joined)) {
+        prev.words.push(...piece.words);
+        prev.pages.push(piece.page);
+        prev.endPage = piece.page;
+        prev.last = piece.last;
+        prev.extra ||= piece.extra;
+      } else {
+        stretches.push({
+          token: piece.token, pages: [piece.page], words: [...piece.words], endPage: piece.page, last: piece.last,
+          extra: piece.extra,
+        });
       }
     }
-    if (extra && !isAllowedExtraHiding(paper)) {
-      checks.push('extra-hiding');
-      detail.push('this branch hides words main sent readable outside the two allowed shapes');
+    const sameWords = (left: string[], right: string[]): boolean =>
+      left.length === right.length && left.every((word, at) => word === right[at]);
+    const extraStretches = stretches.filter((stretch) => stretch.extra);
+    for (const stretch of extraStretches) {
+      const pageLabel = stretch.pages.map((at) => String(at + 1)).join(', ');
+      const named = map.entries.filter((entry) => sameWords(nameWordsOf(entry), stretch.words));
+      const mine = named.filter((entry) => entry.token === stretch.token);
+      if (named.length === 0) {
+        checks.push('extra-hiding');
+        detail.push(`page ${pageLabel}: this branch hides "${stretch.words.join(' ')}" where main left it readable, and that is not exactly the words of one registered name`);
+      } else if (mine.length === 0) {
+        checks.push('extra-hiding');
+        detail.push(`page ${pageLabel}: this branch hides "${stretch.words.join(' ')}" with ${stretch.token}, not the token of "${(named[0] as { original: string }).original}"`);
+      } else if (!mine.some((entry) => runsOverPages(entry.original, paper.pages, allowanceBody))) {
+        checks.push('extra-hiding');
+        detail.push(`page ${pageLabel}: this branch hides "${stretch.words.join(' ')}" beyond main where the name's words do not run over the page edges`);
+      }
+    }
+    if (extraStretches.length > 0) {
+      if (!isAllowedExtraHiding(paper)) {
+        checks.push('extra-hiding');
+        detail.push('this branch hides words main sent readable outside the two allowed shapes');
+      }
+      // Every page of a paper with extra hiding restores in full: unmasking the masked page gives back every word of
+      // the original page in order, and each token's replacement holds the words it stood for.
+      for (let at = 0; at < paper.pages.length; at += 1) {
+        const original = paper.pages[at] ?? '';
+        const masked = fresh.pages[at]?.text ?? '';
+        const spans = tokenSpansOf(original, masked);
+        if (spans === null) {
+          checks.push('restore-worse');
+          detail.push(`page ${String(at + 1)}: this branch's masked page cannot be read back against its original text`);
+          break;
+        }
+        let bad = false;
+        for (const span of spans) {
+          const replaced = original.slice(span.start, span.end).trim();
+          if (replaced === '') continue;
+          const entries = fresh.map.entries.filter((entry) => entry.token === span.token);
+          if (!entries.some((entry) => compareForm(entry.original ?? '').includes(compareForm(replaced)))) {
+            checks.push('restore-worse');
+            detail.push(`page ${String(at + 1)}: this branch hides "${replaced}" under ${span.token} and unmask drops it`);
+            bad = true;
+            break;
+          }
+        }
+        if (bad) break;
+        // unmask puts each token back as its party's name: the page equals its original text with every hidden
+        // stretch replaced by that name.
+        let expected = '';
+        let cursor = 0;
+        for (const span of [...spans].sort((left, right) => left.start - right.start)) {
+          expected += original.slice(cursor, span.start);
+          const entry = fresh.map.entries.find((candidate) => candidate.token === span.token);
+          expected += entry?.original ?? span.token;
+          cursor = span.end;
+        }
+        expected += original.slice(cursor);
+        const restored = unmask(masked, fresh.map);
+        if (restored !== expected) {
+          checks.push('restore-worse');
+          detail.push(`page ${String(at + 1)}: unmasking this branch's page does not give back the original text with the hidden stretches restored`);
+          break;
+        }
+      }
     }
   }
 
