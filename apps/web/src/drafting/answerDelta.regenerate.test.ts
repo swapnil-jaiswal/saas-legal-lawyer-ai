@@ -33,4 +33,21 @@ describe('withSectionAnswer after a section was edited and regenerated', () => {
     expect(next?.sections.facts?.revisions).toHaveLength(3);
     expect(next?.sections.facts?.revisions[2]?.paragraphs[0]?.text).toBe('The notice was served on 4 May 2024.');
   });
+
+  it('keeps at most twenty revisions, the newest one in force', () => {
+    const stored = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 20, staleBecause: null,
+      revisions: Array.from({ length: 20 }, (_, index) => revision(index + 1, 'p1', `Wording number ${String(index + 1)}.`)) };
+    const current = base({ sections: { facts: stored } });
+    const sent = current;
+    const answer: MatterBodyV1 = { ...sent, sections: { facts: { sectionId: 'facts', status: 'drafted',
+      currentRev: 21, staleBecause: null,
+      revisions: [...stored.revisions, revision(21, 'p1', 'Wording number 21.')] } } };
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'an input changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(20);
+    expect(next?.sections.facts?.currentRev).toBe(21);
+    expect(next?.sections.facts?.revisions[19]?.rev).toBe(21);
+    expect(next?.sections.facts?.revisions[0]?.rev).toBe(2);
+  });
 });

@@ -8,7 +8,7 @@ import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, Sec
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
+import { MAX_REVISIONS, revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -191,7 +191,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     status: stale ? 'stale' : 'drafted',
     currentRev: rev,
     staleBecause: stale ? reason : null,
-    revisions: [...(existing?.revisions ?? []), { ...incoming, rev }],
+    revisions: [...(existing?.revisions ?? []), { ...incoming, rev }].slice(-MAX_REVISIONS),
   };
   return {
     ...current,
