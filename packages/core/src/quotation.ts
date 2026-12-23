@@ -573,6 +573,21 @@ const matchForm = (words: string, from: number, normalisedSource: string, bounda
   return { comparison: { exact: true, firstDifferenceAt: null }, start: first, end: last }
 }
 
+/** Words that turn a statement round, in English and Hindi. */
+const NEGATION = /(?<![\p{L}\p{M}])(?:not|no|never|nor|neither|without|cannot|नहीं|नही|न|मत|बिना)(?![\p{L}\p{M}])|n['\u2019]t(?![\p{L}])/iu
+
+/** The most words of the judgment one editorial bracket may replace. */
+const MAX_BRACKETED_WORDS = 12
+
+/**
+ * Whether the bracketed words of the quotation may stand where the judgment has `replaced`. Dots in a bracket mark
+ * words left out, of any length. Any other bracket is a short editorial change: it replaces a few words at most, and
+ * it neither drops a negation of the judgment nor adds one.
+ */
+const bracketMayStandFor = (bracket: string, replaced: string): boolean =>
+  /\.\.\.|\u2026/u.test(bracket)
+  || (wordCount(replaced) <= MAX_BRACKETED_WORDS && NEGATION.test(bracket) === NEGATION.test(replaced))
+
 /** Read a quotation that holds [brackets] with each bracket standing for anything, after the plain comparison failed. */
 function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource: string, boundaryAt: BoundaryAt,
   plainFailure: QuotationComparison): FormMatch {
@@ -582,17 +597,43 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
   for (const segment of segments) {
     const pieces = bracketPieces(segment.text)
     if (pieces.length === 0) return { comparison: plainFailure, start: -1, end: -1 }
-    for (const piece of pieces) {
-      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd, boundaryAt)
-      if (at < 0) {
-        const inSlice = (i: number): boolean => boundaryAt(cursor + i)
-        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor), inSlice)
-        return { comparison: { exact: false,
-          firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }, start: -1, end: -1 }
+    // A leading or trailing bracket replaces nothing that can be read, so it may not bring in a negation.
+    const head = segment.text.slice(0, pieces[0]!.offset)
+    const tail = segment.text.slice(pieces.at(-1)!.offset + pieces.at(-1)!.text.length)
+    if (NEGATION.test(head) || NEGATION.test(tail)) return { comparison: plainFailure, start: -1, end: -1 }
+    // The pieces are placed from the earliest place of the first one. When a bracket between two of them would
+    // have to stand for more than it may, the first piece is tried again at its next place.
+    let from_ = cursor
+    for (;;) {
+      let next = from_
+      let begin = -1
+      let refused = false
+      for (let i = 0; i < pieces.length; i += 1) {
+        const piece = pieces[i]!
+        const at = pieceAt(normalisedSource, piece.text, next, piece.boundedStart, piece.boundedEnd, boundaryAt)
+        if (at < 0) {
+          const offset = next
+          const inSlice = (k: number): boolean => boundaryAt(offset + k)
+          const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(offset), inSlice)
+          return { comparison: refused ? plainFailure : { exact: false,
+            firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }, start: -1, end: -1 }
+        }
+        const before = pieces[i - 1]
+        if (before !== undefined && !bracketMayStandFor(
+          segment.text.slice(before.offset + before.text.length, piece.offset), normalisedSource.slice(next, at))) {
+          refused = true
+          break
+        }
+        if (begin < 0) begin = at
+        next = at + piece.text.length
       }
-      if (first < 0) first = at
-      last = at + piece.text.length
-      cursor = last
+      if (!refused) {
+        if (first < 0) first = begin
+        last = next
+        cursor = next
+        break
+      }
+      from_ = begin + 1
     }
   }
   return { comparison: { exact: true, firstDifferenceAt: null }, start: first, end: last }
