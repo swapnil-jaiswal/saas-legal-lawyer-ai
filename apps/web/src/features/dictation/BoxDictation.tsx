@@ -551,10 +551,13 @@ export const insertDictatedText = (
   if (insert === '') return { value, caret: e }
   const prevChar = before.length > 0 ? before[before.length - 1] : undefined
   const nextChar = after.length > 0 ? after[0] : undefined
-  if (prevChar !== undefined && !isSpace(prevChar) && !OPENS.test(prevChar) && isWordChar(insert[0])) {
+  // A straight quotation mark looks the same at both ends of a phrase, so its other neighbour says which end it is.
+  const prevCloses = /[^\s([{/“‘-]["']$/.test(before)
+  const nextOpens = nextChar === '"' && isWordChar(after[1])
+  if (prevChar !== undefined && !isSpace(prevChar) && (!OPENS.test(prevChar) || prevCloses) && isWordChar(insert[0])) {
     insert = ` ${insert}`
   }
-  if (nextChar !== undefined && !isSpace(nextChar) && !CLOSES.test(nextChar) && isWordChar(insert[insert.length - 1])) {
+  if (nextChar !== undefined && !isSpace(nextChar) && (!CLOSES.test(nextChar) || nextOpens) && isWordChar(insert[insert.length - 1])) {
     insert = `${insert} `
   }
   return { value: before + insert + after, caret: before.length + insert.length }
