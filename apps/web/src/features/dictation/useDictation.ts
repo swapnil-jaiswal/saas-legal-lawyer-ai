@@ -420,9 +420,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         relaySecondsRef.current = Math.max(0, Math.floor(result.secondsLeftToday));
         updateSeconds(result.secondsLeftToday, true);
         publishSegments();
-        if (result.secondsLeftToday <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+        if (
+          result.secondsLeftToday <= 0 &&
+          (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing')
+        ) {
           // The day is used up: stop at once. Pieces still on their way are kept as failed parts with their sound
-          // (time used up), never silently discarded, so each can be left out on its own.
+          // (time used up), never silently discarded, so each can be left out on its own. A tail piece answered
+          // while the phase is already 'finishing' pauses the day just the same (rv-s4041 MEDIUM).
           forcedPausedRef.current = true;
           stopQueuedSends(segment, 'paused');
           publishSegments();
@@ -953,9 +957,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   useEffect(() => {
     const incoming = Math.max(0, Math.floor(deps.secondsLeftToday));
     relaySecondsRef.current = incoming;
-    if (incoming === secondsRef.current) return;
-    updateSeconds(incoming);
-    if (incoming <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+    if (incoming !== secondsRef.current) updateSeconds(incoming);
+    // The zero check does not depend on the shown figure changing: the countdown may already show 0 while the
+    // phase is 'finishing', and a new balance of zero still pauses the day (rv-40c MEDIUM).
+    if (
+      incoming <= 0 &&
+      (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing')
+    ) {
       forcedPausedRef.current = true;
       clearTimer();
       const recorder = recorderRef.current;
