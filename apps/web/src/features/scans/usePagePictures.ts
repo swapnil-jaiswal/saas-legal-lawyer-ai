@@ -41,6 +41,17 @@ export const usePagePictures = (jobs: readonly PictureJob[], colour: ScanColour,
     for (const id of [...wanted.current.keys()]) {
       if (!ids.has(id)) wanted.current.delete(id);
     }
+    // The picture of a page that is no longer on the list is let go, and is drawn afresh if the page is put back.
+    for (const id of [...drawn.current.keys()]) {
+      if (!ids.has(id)) drawn.current.delete(id);
+    }
+    setShown((prev) => {
+      const kept = Object.keys(prev).filter((id) => ids.has(id));
+      if (kept.length === Object.keys(prev).length) return prev;
+      const next: typeof prev = {};
+      for (const id of kept) next[id] = prev[id]!;
+      return next;
+    });
     const drain = async (): Promise<void> => {
       if (drawing.current) return;
       drawing.current = true;

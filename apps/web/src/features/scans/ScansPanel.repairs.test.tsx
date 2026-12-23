@@ -141,6 +141,55 @@ describe('what is said', () => {
   });
 });
 
+describe('a file that is refused', () => {
+  it('stops saying that it is being read when it is refused', async () => {
+    show({ open: async () => ({ ok: false, reason: 'damaged' }) });
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(screen.getByRole('alert')).toHaveTextContent(en('scans.refused.damaged', { name: 'one.pdf' })); });
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+  it('stops saying that it is being read when its bytes cannot be read', async () => {
+    show();
+    const bad = file('broken.pdf');
+    Object.defineProperty(bad, 'arrayBuffer', { value: async () => { throw new Error('no'); } });
+    choose(bad);
+    await waitFor(() => { expect(screen.getByRole('alert')).toHaveTextContent(en('scans.refused.damaged', { name: 'broken.pdf' })); });
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+});
+
+describe('a PDF made and not yet downloaded', () => {
+  const madeNotDownloaded = async () => {
+    await withPages();
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+  };
+  it('says what was done and that the PDF must be made again when a page is moved', async () => {
+    await madeNotDownloaded();
+    press(onPage('earlier', 2));
+    expect(screen.queryByRole('button', { name: en('scans.download') })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.moved', { n: 1 }));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.changed'));
+  });
+  it('says what was done and that the PDF must be made again when a page is removed', async () => {
+    await madeNotDownloaded();
+    press(onPage('remove', 2));
+    expect(screen.queryByRole('button', { name: en('scans.download') })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.removed', { n: 2 }));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.changed'));
+  });
+  it('says what was done and that the PDF must be made again when a removed page is put back', async () => {
+    await withPages();
+    press(onPage('remove', 2));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    press(en('scans.put_back'));
+    expect(screen.queryByRole('button', { name: en('scans.download') })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.put_back'));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.changed'));
+  });
+});
+
 describe('the words that were missing', () => {
   it('ties the colour help to the colour choices', async () => {
     await withPages();
