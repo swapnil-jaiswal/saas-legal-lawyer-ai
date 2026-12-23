@@ -6,8 +6,9 @@
 // that must stay silent.
 import { describe, expect, it } from 'vitest'
 import type { Basis, ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
-import { notesBeforeDownload, readLeftNotes, setLeftNote, LEFT_NOTES_KEY } from './notesBeforeDownload'
+import { fold, notesBeforeDownload, readLeftNotes, readWrittenDate, setLeftNote, LEFT_NOTES_KEY } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
+import { PAPER_CHOICES_KEY } from './paperChoices'
 
 const AT = '2099-01-01T00:00:00Z'
 
@@ -181,6 +182,16 @@ describe('notesBeforeDownload: a reference with no date and no number', () => {
     expect(list.some((one) => one.kind === 'reference_undefined' && one.detail === 'order')).toBe(true)
   })
 
+  it('stays silent when the order is dated only by the calendar date the list of dates prints', () => {
+    const paper = {
+      ...matter({ sections: completeSections({
+        facts: section('facts', [para('f-1', 'The impugned order is without reason.')]),
+      }), chronology: [row('c-1', '2030-01-02', '', 'The order was passed.')] }),
+      [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_words' },
+    } as MatterBodyV1
+    expect(notes(paper).filter((one) => one.kind === 'reference_undefined')).toEqual([])
+  })
+
   it('stays silent when the date stands in the same paragraph', () => {
     const paper = matter({ sections: completeSections({
       facts: section('facts', [para('f-1', 'The made-up authority acted.')]),
@@ -287,6 +298,72 @@ describe('notesBeforeDownload: a date that cannot be right', () => {
     const paper = matter({ caseDetails: { ...DETAILS, date: 'the day the file is signed' } })
     expect(notesBeforeDownload({ matter: paper, document: 'petition', template: null, left: [] })
       .filter((one) => one.kind === 'date_order')).toEqual([])
+  })
+})
+
+describe('notesBeforeDownload: Devanagari digits in a written date', () => {
+  it('reads a written date in Devanagari digits as the same date in Latin digits', () => {
+    expect(fold('११.०१.२०३०')).toBe('11.01.2030')
+    expect(readWrittenDate('११.०१.२०३०')).toBe('2030-01-11')
+  })
+
+  it('notes a list of dates row dated only in Devanagari digits after the filing date', () => {
+    const paper = matter({ chronology: [row('c-1', null, '१५.०१.२०३०', 'The matter was heard.')] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 1')
+    expect(note?.detail).toBe('list_after_filing')
+  })
+
+  it('notes a list of dates row after a filing date written in Devanagari digits', () => {
+    const paper = matter({ caseDetails: { ...DETAILS, date: '११.०१.२०३०' },
+      chronology: [row('c-1', '2030-01-15', '१५.०१.२०३०', 'The matter was heard.')] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 1')
+    expect(note?.detail).toBe('list_after_filing')
+  })
+
+  it('reads no date out of a number whose leading digit is in another script', () => {
+    const paper = matter({ sections: completeSections({
+      facts: section('facts', [para('f-1', 'The order of 2 April 2021 is challenged.'),
+        para('f-2', 'The order dated ১2.04.2021 was passed.')]),
+    }) })
+    expect(notes(paper).filter((one) => one.kind === 'date_two_forms')).toEqual([])
+    const hearing = matter({ sections: completeSections({
+      facts: section('facts', [para('f-1', 'The order dated 12 April 2021 was passed.'),
+        para('f-2', 'The hearing was held on ১1.06.2030.')]),
+    }) })
+    expect(notes(hearing).filter((one) => one.kind === 'date_order')).toEqual([])
+  })
+
+  it('reads a written date that carries a Hindi era word', () => {
+    const paper = matter({ caseDetails: { ...DETAILS, date: '१ जून सन् २०२६' },
+      sections: completeSections({
+        facts: section('facts', [para('f-1', 'The order dated 12 April 2021 was passed.'),
+          para('f-2', 'The hearing was held on १५.०१.२०३०.')]),
+      }) })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.detail).toBe('hearing_after_filing')
+  })
+
+  it('notes the same date in two forms where one form is written in Devanagari digits', () => {
+    const paper = matter({ sections: completeSections({
+      facts: section('facts', [para('f-1', 'The order dated 12.04.2021 was passed.'),
+        para('f-2', 'The order of १२ अप्रैल २०२१ is challenged.')]),
+    }), chronology: [] })
+    const note = notes(paper).find((one) => one.kind === 'date_two_forms')
+    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.detail).toBe('numbers|names')
+  })
+
+  it('notes a list of dates row out of order when the rows are written in Devanagari digits', () => {
+    const paper = matter({ caseDetails: { ...DETAILS, date: '1 June 2031' }, chronology: [
+      row('c-1', '2030-01-15', '१५.०१.२०३०', 'The order was passed.'),
+      row('c-2', '2030-01-10', '१०.०१.२०३०', 'The licence was issued.'),
+    ] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 2')
+    expect(note?.detail).toBe('list_out_of_order')
   })
 })
 

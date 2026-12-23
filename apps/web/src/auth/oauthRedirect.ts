@@ -54,6 +54,8 @@ interface StoredRequest {
   asked: RedirectKind;
   startedAt: number;
   mark?: string;
+  /** The place the advocate was on when the request left, put back on return when the state matches. */
+  hash?: string;
 }
 
 const toBase64Url = (bytes: Uint8Array): string => {
@@ -76,6 +78,16 @@ const challengeFor = async (verifier: string): Promise<string> => {
 const isRedirectKind = (value: unknown): value is RedirectKind =>
   value === 'normal' || value === 'choose' || value === 'consent' || value === 'silent';
 
+/**
+ * A place in the app safe to keep across the trip to Google: only a view, a draft's random id and a tab. Anything
+ * else (a space, a dot, a percent sign, a query or a fragment inside the hash) is refused, so no text of a draft can
+ * ever be put back into the address.
+ */
+const SAFE_HASH = /^#\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+){0,2}$/;
+
+const safeHash = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length <= 200 && SAFE_HASH.test(value) ? value : undefined;
+
 /** A damaged or missing stored request counts as none. */
 const parseStored = (raw: string | null): StoredRequest | null => {
   if (raw === null) return null;
@@ -94,6 +106,7 @@ const parseStored = (raw: string | null): StoredRequest | null => {
   const startedAt = value['startedAt'];
   if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return null;
   const mark = value['mark'];
+  const hash = safeHash(value['hash']);
   return {
     state: value['state'],
     verifier: value['verifier'],
@@ -101,6 +114,7 @@ const parseStored = (raw: string | null): StoredRequest | null => {
     asked: value['asked'],
     startedAt,
     ...(typeof mark === 'string' && mark !== '' ? { mark } : {}),
+    ...(hash !== undefined ? { hash } : {}),
   };
 };
 
@@ -115,17 +129,18 @@ export const createOauthRedirect: CreateOauthRedirect = ({
   // The address is read once per load, so a late second finish never reads a new one.
   let finished = false;
 
-  const cleanedAddress = (): string => {
+  const cleanedAddress = (hash: string): string => {
     const params = new URLSearchParams(location.search);
     for (const name of RETURN_PARAMS) params.delete(name);
     const search = params.toString();
-    return `${location.origin}${location.pathname}${search === '' ? '' : `?${search}`}${location.hash}`;
+    return `${location.origin}${location.pathname}${search === '' ? '' : `?${search}`}${hash}`;
   };
 
   const start = async (request: RedirectRequest): Promise<void> => {
     const state = toBase64Url(randomBytes(STATE_BYTES));
     const verifier = toBase64Url(randomBytes(VERIFIER_BYTES));
     const challenge = await challengeFor(verifier);
+    const hash = safeHash(location.hash);
     const stored: StoredRequest = {
       state,
       verifier,
@@ -133,6 +148,7 @@ export const createOauthRedirect: CreateOauthRedirect = ({
       asked: request.kind,
       startedAt: nowMs(),
       ...(typeof request.mark === 'string' && request.mark !== '' ? { mark: request.mark } : {}),
+      ...(hash !== undefined ? { hash } : {}),
     };
     // Storage first, and read back: a storage that refuses or silently drops the value blocks the start,
     // before the page is left with nothing stored.
@@ -178,22 +194,30 @@ export const createOauthRedirect: CreateOauthRedirect = ({
       return { kind: 'none' };
     }
 
-    // Clean before anything else, on every return, so sign-in material never stays in the address bar.
-    replaceUrl(cleanedAddress());
-
-    let stored: StoredRequest | null;
+    let stored: StoredRequest | null = null;
+    let storageReadable = true;
     try {
       stored = parseStored(storage.getItem(STORAGE_KEY));
       storage.removeItem(STORAGE_KEY);
     } catch {
       // Private mode: the request cannot be read, so this return cannot be trusted.
-      return { kind: 'mismatch' };
+      storageReadable = false;
     }
 
     const issuer = params.get('iss');
+    const state = params.get('state');
+    const matched = storageReadable && stored !== null && state !== null && state === stored.state
+      && (issuer === null || issuer === GOOGLE_ISSUER) && nowMs() - stored.startedAt <= MAX_REQUEST_AGE_MS;
+
+    // Clean before anything else, on every return, so sign-in material never stays in the address bar. A return we
+    // started puts back the place the advocate was on when the request left, so a reload with one sign-in keeps the
+    // open draft. A hash the return carried itself is kept when the request stored none.
+    const restoredHash = matched && stored !== null && stored.hash !== undefined ? stored.hash : location.hash;
+    replaceUrl(cleanedAddress(restoredHash));
+
+    if (!storageReadable) return { kind: 'mismatch' };
     if (issuer !== null && issuer !== GOOGLE_ISSUER) return { kind: 'mismatch' };
     if (stored === null) return { kind: 'mismatch' };
-    const state = params.get('state');
     if (state === null) return { kind: 'mismatch' };
     if (state !== stored.state) return { kind: 'mismatch' };
     if (nowMs() - stored.startedAt > MAX_REQUEST_AGE_MS) return { kind: 'mismatch' };

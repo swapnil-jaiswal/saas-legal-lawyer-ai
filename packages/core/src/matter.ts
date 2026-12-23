@@ -135,6 +135,10 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // the result is kept, and the entries are sanitized when the body is read (drafts.ts readingsOf). Absent when the
   // draft has no reading, so an older draft and a draft without readings serialise exactly as they did before.
   readings?: ReadingRecord[];
+  // Reference papers of the case (referencePapers/contract.ts): file name, fingerprint, page status and the advocate's
+  // decisions, never the text read from a file. Always read through paperEntriesOf, so the type says nothing about an
+  // entry. Written only with the switch on; absent on every draft without papers, which saves exactly as before.
+  referencePapers?: unknown[];
   // The details of the facts the advocate chose to leave out of the drafted facts (factDetails.ts). Each entry names
   // the detail and the fact as it stood when they chose it, so the check asks again once that fact changes by one
   // letter. A note to themselves: never printed, never sent to the relay or a model, and never a block on a download.

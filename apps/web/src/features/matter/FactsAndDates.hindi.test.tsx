@@ -188,4 +188,10 @@ describe('FactsAndDates in Hindi', () => {
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
     expect(screen.getByRole('textbox', { name: hi('facts.fact_label') })).toHaveValue('नया तथ्य');
   });
+
+  it('warns in Hindi beside a date row whose written day and chosen day differ', () => {
+    renderHindi(<FactsAndDates {...propsOf({ chronology: [{ ...c1, date: '2025-04-12' }, c2] })} />);
+    expect(screen.getByText(hi('facts.date_differs'))).toBeInTheDocument();
+    expect(englishLeft(document.body, DATA)).toEqual([]);
+  });
 });

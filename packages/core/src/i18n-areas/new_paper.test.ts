@@ -32,6 +32,7 @@ const KEYS: readonly (readonly [string, readonly string[]])[] = [
   // Review M2: the parties of the source changed while the form was open.
   ['new_paper.error.parties_changed', []],
   ['new_paper.error.not_created', []],
+  ['new_paper.role_of', ['name']],
 ]
 const valuesIn = (text: string): string[] => [...text.matchAll(/\{([a-z_]+)\}/g)].map((one) => one[1] ?? '').sort()
 

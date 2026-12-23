@@ -1,0 +1,91 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Question } from '@arzi/core/matter';
+import { ClientQuestionsPanel } from './ClientQuestionsPanel';
+import { readClientQuestionsSetting } from './clientQuestionsSetting';
+
+const ask = (id: string, text: string, over: Partial<Question> = {}): Question => ({ id, origin: 'model', sectionId: null, text, factKey: null,
+  status: 'open', answer: null, createdAt: '2030-01-01T00:00:00.000Z', answeredAt: null, ...over });
+const LIST = [ask('a', 'When was the shop sealed?'), ask('b', 'Is this report the right one?', { origin: 'citation' }), ask('c', 'Was a receipt given?')];
+const OPENING = 'Please answer these questions about your case:';
+const message = () => screen.getByRole('region', { name: 'The message' }).textContent;
+// Unit test for the first-line box: a long default line wraps in a textarea, where a one-line input would cut it.
+// Fails on the old single-line input, which has tagName INPUT.
+const openingBox = () => screen.getByLabelText('First line of the message');
+const show = (questions: readonly Question[] = LIST) => {
+  const onClose = vi.fn();
+  return { onClose, ...render(<ClientQuestionsPanel questions={questions} onClose={onClose} />) };
+};
+const clipboard = (writeText: (text: string) => Promise<void>) => { vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } }); };
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('ClientQuestionsPanel', () => {
+  it('lets a long first line wrap, and turns a new line into a space', () => {
+    show();
+    expect(openingBox().tagName).toBe('TEXTAREA');
+    fireEvent.change(openingBox(), { target: { value: 'Namaste,\nplease tell me:' } });
+    expect(openingBox()).toHaveValue('Namaste, please tell me:');
+    expect(message()).toContain('Namaste, please tell me:\n\n1. ');
+  });
+
+  it('ticks the questions of fact, marks the others and shows the message', () => {
+    show();
+    expect(screen.getByRole('checkbox', { name: 'When was the shop sealed?' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Is this report the right one?' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Is this report the right one?' })).toHaveAccessibleDescription('More for you than for your client');
+    expect(message()).toBe(`${OPENING}\n\n1. When was the shop sealed?\n2. Was a receipt given?`);
+    expect(screen.getByText(/Arzi does not send them/)).toBeInTheDocument();
+  });
+  it('follows the ticks and the first line, and copies exactly the words shown', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    clipboard(writeText);
+    show();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'When was the shop sealed?' }));
+    fireEvent.change(screen.getByLabelText('First line of the message'), { target: { value: 'Namaste, please tell me:' } });
+    const words = 'Namaste, please tell me:\n\n1. Was a receipt given?';
+    expect(message()).toBe(words);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy the message' })); });
+    expect(writeText).toHaveBeenCalledWith(words);
+    expect(screen.getByRole('status')).toHaveTextContent('Copied');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'When was the shop sealed?' }));
+    expect(screen.queryByText('Copied')).toBeNull();
+  });
+  it('says so when the browser refuses the copy, or has no clipboard', async () => {
+    clipboard(async () => { throw new Error('refused'); });
+    const first = show();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy the message' })); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Select the message and copy it.');
+    first.unmount();
+    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+    show();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy the message' })); });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+  it('can copy nothing when no question is ticked', () => {
+    show([LIST[1]!]);
+    expect(screen.getByRole('button', { name: 'Copy the message' })).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'The message' })).toBeNull();
+  });
+  it('says when the draft has no open question, and closes', () => {
+    const { onClose } = show([ask('a', 'Old?', { status: 'answered' })]);
+    expect(screen.getByText('This draft has no open question.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy the message' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close the questions' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the advocate\'s ticks when a question is answered or a new one arrives meanwhile', () => {
+    const { rerender, onClose } = show();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'When was the shop sealed?' }));
+    rerender(<ClientQuestionsPanel onClose={onClose} questions={[LIST[0]!, LIST[1]!, { ...LIST[2]!, status: 'answered' }, ask('d', 'Who came?')]} />);
+    expect(screen.getByRole('checkbox', { name: 'When was the shop sealed?' })).not.toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: 'Was a receipt given?' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Who came?' })).toBeChecked();
+    expect(message()).toBe(`${OPENING}\n\n1. Who came?`);
+  });
+});
+
+it('the switch is off unless it says on', () => {
+  expect(readClientQuestionsSetting({})).toEqual({ enabled: false });
+  expect(readClientQuestionsSetting({ VITE_CLIENT_QUESTIONS: ' On ' })).toEqual({ enabled: true });
+});

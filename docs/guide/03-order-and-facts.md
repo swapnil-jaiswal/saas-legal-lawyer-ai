@@ -20,6 +20,14 @@ Type, or paste and carry on. There is no save button. The top of the draft says 
 
 The app reads these two boxes to draft the sections. A gap in them becomes a question to you, not a sentence in the draft. It is told not to write a step of the history you did not give, so read the list of dates against your papers.
 
+## The list of dates
+
+The list of dates is on the "Brief" step "Facts and dates". Each row has a box "Date as written" and a box "Date" with a calendar.
+
+The file prints the words in "Date as written" when that box is filled. When it is empty, the file prints the calendar date, in the date style of the draft.
+
+If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021. With other words in the box, or a full stop at the end, the app does not compare the two.
+
 ## Bringing the text in from a file
 
 With "Choose a file" chosen, "Import text" stands under the order box. It takes typed text, not a photograph of a page.

@@ -2,6 +2,7 @@
 // The pasted text goes out only masked, the answer is grounded against that same masked text, and
 // real names come back only after every check has run.
 import type { ExtractRequest } from '@arzi/core/api';
+import { EXTRACT_NOTICES } from '@arzi/core/clientQuestions';
 import type { MaskMap } from '@arzi/core/masking';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
@@ -10,8 +11,8 @@ import { withRequestHidden } from './docAnswerNames';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
-const LEFT_OUT = 'A fact or date was left out because it named a person who is not in your list of parties. Is everyone in the order listed as a party?';
-const CUT_OFF = 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?';
+const LEFT_OUT = EXTRACT_NOTICES.leftOut;
+const CUT_OFF = EXTRACT_NOTICES.cutOff;
 // A cut-off answer with no readable output: told in the same words the cut-off fault shows, never as a bad answer.
 const CUT_OFF_FAILED = 'The answer stopped before its end, so no facts or dates were read. Try again, or paste a shorter order.';
 const INVALID_OUTPUT = 'The model answer is not an extraction this app can read';

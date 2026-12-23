@@ -1,0 +1,44 @@
+// A failed read of the drafts list must not remove the register from a paper in a case: the host stays, the register
+// reads as unread and the download is held back. Invented names only.
+import { renderHook, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { AT, matterOf, paperOf } from '@arzi/core/caseFixtures';
+import { registerBlocks } from '@arzi/core/caseFlags';
+import { translate } from '@arzi/core/i18n';
+import type { DraftRecord } from '@arzi/core/types';
+import type { CaseRegisterDeps, CaseStore } from '../../contractCaseRegister';
+import type { DraftStore } from '../../contract';
+import { useCaseHost } from './useCaseHost';
+
+const t = (key: string, params?: Record<string, string | number>) => translate('en', key, params);
+const caseStore = (): CaseStore => ({
+  get: async () => null, all: async () => [], update: async () => null, close: vi.fn(),
+});
+const deps: CaseRegisterDeps = { openStore: async () => caseStore() };
+const draftStore = (all: () => Promise<DraftRecord[]>, get: (id: string) => Promise<DraftRecord | null>): DraftStore => ({
+  list: async () => [], get, put: async () => undefined, replaceIf: async () => false, remove: async () => false, all,
+});
+const inCase = paperOf('d2', matterOf({ caseLink: { root: 'd1', sourceDraftId: 'd1' } }));
+const host = (store: DraftStore) => renderHook(() => useCaseHost({ deps, accountKey: 'invented-a', email: null,
+  account: { store, deviceId: 'dev-a' }, openId: 'd2', rows: [], t, today: '2031-03-02', now: () => AT,
+  newId: () => 'id-1', onOpen: vi.fn(), onWritten: vi.fn() }));
+
+it('keeps the host for the open draft when the drafts list fails to read, and holds the download back', async () => {
+  const store = draftStore(async () => { throw new Error('The drafts could not be read'); }, async () => inCase);
+  const { result } = host(store);
+  await waitFor(() => expect(result.current?.state.record).toBe('missing'));
+  expect(result.current?.caseId).toBe('d1');
+  expect(result.current?.filed).toBe(false);
+  const matter = matterOf({ caseLink: { root: 'd1', sourceDraftId: 'd1' } });
+  expect(registerBlocks(matter, result.current!.state.record, false).unread).toBe(true);
+});
+it('keeps the host and holds the download back when the open draft cannot be read on its own either', async () => {
+  const store = draftStore(async () => { throw new Error('The drafts could not be read'); },
+    async () => { throw new Error('This draft could not be read'); });
+  const { result } = host(store);
+  await waitFor(() => expect(result.current).toBeDefined());
+  expect(result.current?.caseId).not.toBeNull();
+  await waitFor(() => expect(result.current?.state.record).toBe('missing'));
+  const matter = matterOf();
+  expect(registerBlocks(matter, result.current!.state.record, false).unread).toBe(true);
+});

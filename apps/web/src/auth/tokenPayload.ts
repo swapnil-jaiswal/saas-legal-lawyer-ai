@@ -24,19 +24,33 @@ export const readTokenPayload = (token: string): Record<string, unknown> | null 
   }
 };
 
-/** The session fields an ID token carries, or null when the token cannot name a verified account. */
-export const sessionFromIdToken = (token: string): IdTokenSession | null => {
+/**
+ * The session fields an ID token carries, or null when the token cannot name a verified account.
+ * `arrivedAtMs` is the local clock reading when the token reached this browser. The token's own lifetime
+ * (`exp` - `iat`, both set by Google) is added to it, so a laptop clock that is wrong no longer decides when
+ * the session ends. A token without a usable `iat` falls back to `exp` read against the local clock.
+ */
+export const sessionFromIdToken = (token: string, arrivedAtMs: number): IdTokenSession | null => {
   if (typeof token !== 'string') return null;
   const payload = readTokenPayload(token);
   const email = payload?.email;
   const sub = payload?.sub;
   const exp = payload?.exp;
+  const iat = payload?.iat;
   if (typeof email !== 'string' || email === '') return null;
   if (typeof sub !== 'string' || sub === '') return null;
   if (typeof exp !== 'number' || !Number.isFinite(exp)) return null;
   // An unverified address cannot open the workspace, so it is not a session.
   if (payload?.email_verified === false) return null;
-  const expiresAtMs = exp * 1000;
+  let expiresAtMs: number;
+  if (typeof iat === 'number' && Number.isFinite(iat)) {
+    const lifetimeMs = (exp - iat) * 1000;
+    // A token that does not outlive its own issue time is damaged, whatever the clock says.
+    if (!Number.isFinite(lifetimeMs) || lifetimeMs <= 0) return null;
+    expiresAtMs = arrivedAtMs + lifetimeMs;
+  } else {
+    expiresAtMs = exp * 1000;
+  }
   if (!Number.isFinite(expiresAtMs)) return null;
   return { email, sub, expiresAtMs };
 };

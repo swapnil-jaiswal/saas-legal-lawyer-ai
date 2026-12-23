@@ -400,6 +400,53 @@ describe('CapsForm', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  // Decision: amounts are compared as numbers, not as text: "3", "3.00" and "03" are the same saved amount.
+  it('compares amounts as numbers so 3, 3.00 and 03 match a saved 3.00', () => {
+    const values: CapsValues = { ...defaults, perDocumentMicroUsd: 3_000_000, draftsPerDay: 3 };
+    renderForm({ who: 'advocate@example.com', values, defaults, own: ['perDocumentMicroUsd', 'draftsPerDay'] });
+    const docField = (): HTMLElement =>
+      screen.getByLabelText(LABELS.perDocumentMicroUsd).closest('.caps-field') as HTMLElement;
+    const draftsField = (): HTMLElement =>
+      screen.getByLabelText(LABELS.draftsPerDay).closest('.caps-field') as HTMLElement;
+    for (const text of ['3', '3.00', '03']) {
+      type('perDocumentMicroUsd', text);
+      expect(within(docField()).queryByText('Not saved yet.')).toBeNull();
+      expect(within(docField()).getByText('Set for this advocate. The default is $1.00.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    }
+    for (const text of ['3', '03']) {
+      type('draftsPerDay', text);
+      expect(within(draftsField()).queryByText('Not saved yet.')).toBeNull();
+      expect(within(draftsField()).getByText('Set for this advocate. The default is 10.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    }
+  });
+
+  // Decision: a failed Back to the default puts the saved value back on screen with the error.
+  it('a failed Back to the default shows the saved value again and the error', () => {
+    const onBack = vi.fn(() => true);
+    const view = renderForm({
+      who: 'advocate@example.com',
+      values: base,
+      defaults,
+      own: ['perDocumentMicroUsd', 'autoRenew'],
+      onBackToDefault: onBack,
+    });
+    const docField = (): HTMLElement =>
+      screen.getByLabelText(LABELS.perDocumentMicroUsd).closest('.caps-field') as HTMLElement;
+    fireEvent.click(within(docField()).getByRole('button', { name: 'Back to the default' }));
+    expect(onBack).toHaveBeenCalledWith(['perDocumentMicroUsd']);
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('1.00');
+    expect(screen.getByLabelText(LABELS.autoRenew)).not.toBeChecked();
+    const message = 'The change did not go through. Try again.';
+    view.rerender(<CapsForm {...view.props} busy={true} />);
+    view.rerender(<CapsForm {...view.props} busy={false} error={message} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByLabelText(LABELS.perDocumentMicroUsd)).toHaveValue('2.50');
+    expect(within(docField()).getByText('Set for this advocate. The default is $1.00.')).toBeInTheDocument();
+    expect(screen.getByLabelText(LABELS.autoRenew)).not.toBeChecked();
+  });
+
   it('without the relay defaults claims nothing about defaults', () => {
     renderForm({ who: 'advocate@example.com', values: base, defaults: null, own: [] });
     expect(screen.queryByText('This is the default.')).toBeNull();

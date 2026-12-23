@@ -21,9 +21,15 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
 import { parseMatterBody } from '@arzi/core/matterOps';
 import { carryOffers } from '@arzi/core/newPaper';
+import { OFFER_KEYS } from '@arzi/core/newPaperTypes';
 import type { CarryOffer } from '@arzi/core/newPaperTypes';
 import { realParties } from '@arzi/core/hiddenWords';
 import type { CarryChoice, CarryListProps, NewDraftCarry, PaperForm } from '../contractNewPaper';
+import type { CaseRegisterDeps, CaseStore } from '../contractCaseRegister';
+import type { HostPaper } from './caseHost/contract';
+import { useCaseHost } from './caseHost/useCaseHost';
+import { useStartTakes } from './caseHost/useStartTakes';
+import { restoreCases } from './restoreCases';
 import { startPaper } from './startPaper';
 import type {
   DraftStore,
@@ -79,6 +85,8 @@ import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace, type OwnSavedVersions } from './MatterWorkspace';
+import { papersSwitchFromMe, papersSwitchOn } from './papersSwitch';
+import type { KnownPapersSwitch } from '../contractReferencePapers';
 import { ADDRESS_TABS, stageOfTab, type Stage } from './stages';
 import { ContinueCard, continueCardButtonStyle } from '../features/drafts/ContinueCard';
 import { useNavHistory } from './navHistory';
@@ -133,6 +141,8 @@ export interface AppProps {
   approval?: ApprovalStore;
   // The workspace wiring; absent until main.tsx supplies it.
   workspace?: AppWorkspace;
+  // The case register; absent while its switch is off, and then nothing of it is drawn, opened, synced or written.
+  caseRegister?: CaseRegisterDeps;
 }
 
 type View = 'due' | 'drafts' | 'backup' | 'settings' | 'credits';
@@ -598,6 +608,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
   const [gateState, setGateState] = useState<GateState | null>(null);
+  // The last finished /v1/me answer about the reference papers switch, and the account it was for.
+  const [papersSwitch, setPapersSwitch] = useState<KnownPapersSwitch | null>(null);
   // The sign-in attempt that is running now: the Try again of the error screen starts the next one.
   const [initAttempt, setInitAttempt] = useState(0);
   // Bumped when the one-button auth reports that needsSignIn(), driveGranted() or notice() may have changed.
@@ -671,6 +683,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  // Drafts the last backup file left out because they could not be read.
+  const [exportUnreadable, setExportUnreadable] = useState(0);
 
   // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
   // nothing typed into it and no request it has running is lost when a view comes in front of it.
@@ -1221,6 +1235,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setIkConnected(null);
       setDictation(undefined);
       setAnnouncement(undefined);
+      setPapersSwitch(null);
       return;
     }
 
@@ -1245,6 +1260,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       .me()
       .then((result) => {
         if (cancelled) return;
+        // Every finished answer, a failed or refused one too, says whether reference papers are on for this account.
+        setPapersSwitch(papersSwitchFromMe(sub, result));
         setUsageLoading(false);
         if (result.ok) {
           approval.remember(sub);
@@ -1286,7 +1303,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         }
         notChecked();
       })
-      .catch(notChecked);
+      .catch(() => {
+        if (!cancelled) setPapersSwitch({ sub, on: false });
+        notChecked();
+      });
 
     return () => {
       cancelled = true;
@@ -1458,15 +1478,34 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return done;
   }, [oneSignIn, drafts]);
 
+  // Runs on the case store of the signed-in account and closes it. undefined, with nothing opened, while the switch is off.
+  const caseDeps = p.caseRegister;
+  const caseAccount = session?.sub ?? null;
+  const withCases = useCallback(async <R,>(run: (cases: CaseStore) => Promise<R>): Promise<R | undefined> => {
+    if (caseDeps === undefined || caseAccount === null) return undefined;
+    const cases = await caseDeps.openStore(caseAccount);
+    try {
+      return await run(cases);
+    } finally {
+      cases.close();
+    }
+  }, [caseDeps, caseAccount]);
+
   const exportBackup = useCallback(
     async (password: string): Promise<Blob> => {
       if (account === null) throw new Error('No account is open');
       const store = account.store;
       const records = await store.all();
+      // Drafts that cannot be read are not in the file; the backup screen says how many. A store that cannot count leaves none to say.
+      const unreadable = typeof store.unreadable === 'function' ? await store.unreadable().catch(() => 0) : 0;
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records,
+      // With the case register on, the cases go into the file too, the deleted ones as well. A register that can't be
+      // read stops the backup: a file without it would look complete.
+      const cases = await withCases((held) => held.all()) ?? [];
+      if (!isOpen(store)) throw new Error('The account changed');
+      const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records, ...(cases.length === 0 ? {} : { cases }),
         defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } };
       // The export screen says the file is ready only after the same check the import makes of it: a file that
       // restore would refuse is never announced as ready. The file keeps each draft as it is, without the A4
@@ -1501,10 +1540,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (clearedTitles.length > 0) {
         setRestoreNotice(t('backup.export_date_left_out_note', { titles: namedDraftTitles(clearedTitles, t) }));
       }
+      // The backup screen says how many drafts are not in the file, once the file is made.
+      setExportUnreadable(unreadable);
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
-    [account, isOpen, now, t],
+    [account, isOpen, now, t, withCases],
   );
+
+  // The case host of the open draft as it stands now: the backup import reads the register of the open draft again
+  // through it, after the restored cases went straight into the case store.
+  const caseHostRef = useRef<ReturnType<typeof useCaseHost>>(undefined);
 
   const importBackup = useCallback(
     async (file: File, password: string): Promise<{
@@ -1528,6 +1573,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         deviceId: account.deviceId,
       });
 
+      // The cases of the file are merged, never written over. A file that holds none changes no case.
+      const cases = payload.cases ?? [];
+      const restored = cases.length === 0 ? null
+        : await withCases((held) => restoreCases(cases, held, () => isOpen(store))).catch(() => ({ restored: 0, deleted: 0, failed: cases.length }));
+      // The cases went straight into the case store: the open draft's register is read again too, so its panel and
+      // the download checks show the restored case and not what was there before the import.
+      if (restored !== null) caseHostRef.current?.reload();
+      // No answer: the case register is switched off on this device, so the cases stay in the file only and that is said.
+      const casesLeft = cases.length > 0 && restored === undefined;
+
       await reload();
       // The settings in the file become this device's again only after every draft was restored for the account that
       // is still open; a failed or partial restore changes no setting, so an older file cannot overwrite what this
@@ -1539,7 +1594,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
-      if (isOpen(store) && outcome.failed > 0) setRestoreNotice(PART_OF_BACKUP_LOST);
+      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
+      else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored + restored.deleted > 0) {
+        setRestoreNotice([
+          ...(restored.restored > 0 ? [t('case_register.restored', { count: restored.restored })] : []),
+          ...(restored.deleted > 0 ? [t('case_register.stays_deleted', { count: restored.deleted })] : []),
+        ].join('. '));
+      } else if (isOpen(store) && casesLeft) setRestoreNotice(t('case_register.not_restored_off'));
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
@@ -1551,7 +1612,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         ...(isOpen(store) && outcome.removedTitles !== undefined ? { removedTitles: outcome.removedTitles } : {}),
       };
     },
-    [account, isOpen, now, newId, reload],
+    [account, isOpen, now, newId, reload, withCases, t],
   );
 
   const askForPersistence = useCallback((): void => {
@@ -2402,6 +2463,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
+  const caseHost = useCaseHost({ deps: p.caseRegister, accountKey: sessionSub, email: session?.email ?? null, account,
+    openId: openRecord?.meta.id ?? null, rows, t, today: day, now, newId, onOpen: openDraft, onWritten: draftStored });
+  caseHostRef.current = caseHost;
+  // The open paper as the register sees it, asked for only while the form of a new paper is open.
+  const [casePaper, setCasePaper] = useState<HostPaper | null>(null);
+  const startTakes = useStartTakes({ host: caseHost, source: newPaperFlow === null ? null : casePaper });
 
   // "New paper from this case" (F1): flush the open draft, read the stored source, offer its rows and open the form
   // over the workspace. Every failure shows a sentence: not_saved when the flush fails, not_found when the record is
@@ -2509,6 +2576,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       list.map((party) => [party.id, party.name, party.role,
         party.roleChosen === false ? '0' : '-'].join('\u0000'))
         .sort().join('\u0001');
+    let takesRefused = false;
     const deps = {
       flush: (): Promise<boolean> => flushOpenDraft(),
       read: async (): Promise<DraftRecord | null> => {
@@ -2525,10 +2593,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       },
       create: (formNow: PaperForm, startBody: MatterBodyV1): Promise<string | null> => {
         if (!ownerStillOn() || partyChanged) return Promise.resolve(null);
-        return drafts.createDraft(draftInputFor(formNow, startBody));
+        if (!startTakes.replacesPlainTicks) return drafts.createDraft(draftInputFor(formNow, startBody));
+        // The register is read again at the press. An entry that changed since stops the new paper and says so.
+        return startTakes.apply(startBody).then((body) => {
+          takesRefused = body === null;
+          return body === null || !ownerStillOn() ? null : drafts.createDraft(draftInputFor(formNow, body as MatterBodyV1));
+        });
       },
     };
-    void startPaper(form, choice, deps).then((result) => {
+    // With a register the plain ticks of these four rows are not offered, so none of them comes along.
+    const chosen: CarryChoice = !startTakes.replacesPlainTicks ? choice
+      : { ...choice, picks: { ...choice.picks, facts: false, chronology: false, impugned_order: false, bare_facts: false } };
+    void startPaper(form, chosen, deps).then((result) => {
       if (!ownerStillOn()) return;
       newPaperBusyRef.current = false;
       setNewPaperBusy(false);
@@ -2538,7 +2614,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setCreatedId(null);
         setCreatedId(result.id);
       } else {
-        setNewPaperError(t(result.reason === 'not_created' && partyChanged
+        setNewPaperError(takesRefused ? null : t(result.reason === 'not_created' && partyChanged
           ? 'new_paper.error.parties_changed'
           : `new_paper.error.${result.reason}`));
       }
@@ -2986,6 +3062,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onOpen={openDraftRow}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
+        unreadable={drafts.unreadable}
         t={t}
       />
     ) : draftView === 'tracker' ? (
@@ -3065,6 +3142,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
+        {...(papersSwitchOn(papersSwitch, sessionSub) ? { referencePapers: true } : {})}
         dictationGuardRef={dictationGuard}
         unsavedGuardRef={unsavedGuard}
         openNonce={openNonce}
@@ -3088,6 +3166,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
+        {...(caseHost === undefined ? {} : { caseHost })}
+        {...(caseHost === undefined || newPaperFlow === null ? {} : { onCasePaper: setCasePaper })}
         {...workspaceExtras}
       />
     ) : null;
@@ -3106,11 +3186,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // F1: the form opened from the menu or a suggestion, with the tick list filled from the stored source draft.
   const newPaperCarry: NewDraftCarry | null = newPaperFlow === null ? null : {
     sourceTitle: newPaperFlow.sourceTitle,
-    offers: newPaperFlow.offers,
+    offers: startTakes.replacesPlainTicks
+      ? newPaperFlow.offers.filter((offer) => !(OFFER_KEYS as readonly string[]).includes(offer.key)) : newPaperFlow.offers,
     parties: newPaperFlow.parties,
     rolesFor: rolesForDocType,
     busy: newPaperBusy,
-    error: newPaperError,
+    error: newPaperError ?? startTakes.error,
     onCreate: (form, choice) => { startNewPaper(newPaperFlow, form, choice); },
   };
   const newPaperForm = newPaperFlow === null || newPaperCarry === null ? null : (
@@ -3131,6 +3212,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }}
       t={t}
       carry={newPaperCarry}
+      registerSlot={startTakes.slot}
+      registerOffers={startTakes.replacesPlainTicks}
     />
   );
 
@@ -3166,6 +3249,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="backup-heading" className="view-heading">{t('nav.backup')}</h1>
         <BackupPanel
           onExport={exportBackup}
+          unreadableInFile={exportUnreadable}
           onImport={importBackup}
           persistence={persistence}
           onRequestPersistence={askForPersistence}

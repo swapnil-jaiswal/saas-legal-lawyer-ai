@@ -1,0 +1,110 @@
+/* C5b: the register's take list. Laptop first; the phone rules below 640 px keep every row inside the screen. */
+.take-list {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.take-list__heading {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.take-list__subheading {
+  margin: 1rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.take-list__intro,
+.take-list__synced {
+  margin: 0 0 0.75rem;
+}
+
+.take-list__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.take-list__row {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border, #d0d4da);
+  border-radius: 6px;
+}
+
+.take-list__row--held {
+  background: var(--muted-bg, #f5f6f8);
+}
+
+.take-list__tick,
+.take-list__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.take-list__tick input,
+.take-list__choice input {
+  flex: none;
+}
+
+.take-list__words {
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+}
+
+.take-list__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+}
+
+.take-list__source,
+.take-list__as-on,
+.take-list__held,
+.take-list__refusal,
+.take-list__changed {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+}
+
+.take-list__changed {
+  color: var(--warning, #8a4b00);
+  font-weight: 600;
+}
+
+.take-list__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 639.98px) {
+  .take-list__row {
+    padding: 0.5rem;
+  }
+
+  .take-list__choices {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 359.98px) {
+  .take-list__meta {
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+}
+
+.take-list__tick input[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}

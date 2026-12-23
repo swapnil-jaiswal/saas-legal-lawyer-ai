@@ -67,6 +67,10 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.refs_missing': { en: 'References to other paragraphs', hi: 'दूसरे अनुच्छेदों के संदर्भ' },
   'export_panel.check.token_unknown': { en: 'Names in the text', hi: 'पाठ में नाम' },
   'export_panel.check.placeholder_left': { en: 'Placeholders in the text', hi: 'पाठ में रिक्त चिह्न' },
+  'export_panel.check.register_undecided': { en: 'Case register flags', hi: 'मुकदमे के रजिस्टर के चिह्न' },
+  'export_panel.check.register_redraft': { en: 'Sections resting on replaced words', hi: 'बदले शब्दों पर टिके खंड' },
+  // translator: check
+  'export_panel.check.register_unread': { en: 'Case register record', hi: 'मुकदमे के रजिस्टर का रिकॉर्ड' },
 
   // The rows of the checks that passed, counted and folded behind one quiet button. Two keys: English marks one and
   // many on the noun, and a language that marks the number on the verb has its own line for one.
@@ -95,6 +99,10 @@ export const exportPanelWords: UiCatalogue = {
   },
   'export_panel.places.token_unknown': { en: 'Where a name is missing', hi: 'जहाँ नाम छूट गया है' },
   'export_panel.places.placeholder_left': { en: 'Where a placeholder would print', hi: 'जहाँ रिक्त-चिह्न छपेगा' },
+  'export_panel.places.register_redraft': {
+    en: 'Sections still resting on replaced words',
+    hi: 'जो खंड अभी बदले शब्दों पर टिके हैं',
+  },
   'export_panel.places.dates_not_printed': { en: 'Dates that are not in the text', hi: 'जो तारीखें पाठ में नहीं हैं' },
   'export_panel.places.sworn_basis': {
     en: 'Sections to open and choose a basis in',

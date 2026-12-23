@@ -139,16 +139,31 @@ import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import { ReadingPanel, ReadingToggleButton } from '../features/reading/ReadingPanel';
 import { ReadingResultView } from '../features/reading/ReadingResultView';
 import { useReading } from './useReading';
+import { useReferencePapers } from './useReferencePapers';
+import { readReferencePapersSetting } from './referencePapersSetting';
+import { readPaperFile, REFERENCE_PAPERS_LIMITS } from '../referencePapers/paperFile';
+import { PapersPanel } from '../features/referencePapers/PapersPanel';
+import { CoveragePanel } from '../features/referencePapers/CoveragePanel';
+import { papersGate } from './referencePapersGate';
+import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/paperStore';
+import { applySetAside, decide, deleteSetAside, undecide } from '@arzi/core/referencePapers/paperDecisions';
+import { blockLine } from '@arzi/core/referencePapers/coverageText';
 import { CostNotice } from './CostNotice';
 import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
+import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
+import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
+import type { HostPaper } from './caseHost/contract';
+import type { OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
+import { DraftToolButtons, DraftToolPanel, readDraftTools } from './DraftTools';
+import type { DraftTool } from './DraftTools';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -162,7 +177,7 @@ import { StageStepper } from './workspace/StageStepper';
 import './workspace/draftHeader.css';
 import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
-import type { UnsavedGuardHandle } from './unsavedEdits';
+import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
 import { EntrySteps } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
@@ -273,6 +288,9 @@ export interface MatterWorkspaceProps {
   switchSaving?: () => boolean;
   /** Tells the dictation provider when a switch save ends, so it re-renders without the app's state. */
   subscribeSwitchSaving?: (listener: () => void) => () => void;
+  /** The admin's reference papers switch for this account. Absent means off. The build switch must be on too
+   *  (docs/REFERENCE_PAPERS.md); piece P1-6 joins the two. */
+  referencePapers?: boolean;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
@@ -300,6 +318,8 @@ export interface MatterWorkspaceProps {
   openNonce?: number;
   /** Controls drawn in the "Draft actions" menu of the draft header. */
   headerActions?: ReactNode;
+  /** The small tools of the open draft that are switched on. Absent: read from the build's switches, all off by default. */
+  draftTools?: readonly DraftTool[];
   /** F1: starts a new paper from this case, opening the form on the suggestion's type. Absent: plain suggestions. */
   onStartPaper?(id: DocTypeId): void;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
@@ -321,6 +341,10 @@ export interface MatterWorkspaceProps {
    * before anything that abandons the workspace (a list press, Continue, Back or Forward to another draft).
    */
   unsavedGuardRef?: RefObject<UnsavedGuardHandle | null>;
+  /** The case register of this draft. Absent: the switch is off and nothing of it is drawn. */
+  caseHost?: OpenCaseHost;
+  /** Told the open paper as the register sees it, again after each change, while the app asks for it. */
+  onCasePaper?: (paper: HostPaper | null) => void;
 }
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
@@ -511,7 +535,11 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
               // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
               // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
               // outside and a press on the menu button close it, and the owner hears of every close.
-              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}>
+              // A button that opens something on the page itself is marked, and closes the menu that would cover it.
+              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}
+                onClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest('[data-closes-menu]') !== null) closeMenu();
+                }}>
                 {actions}
               </div>
             ) : null}
@@ -1053,6 +1081,33 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
   const matter = autosave.matter;
 
+  // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
+  const { caseHost, onCasePaper } = p;
+  const [caseOpen, setCaseOpen] = useState(false);
+  // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
+  const draftTools = useMemo(() => p.draftTools ?? readDraftTools(), [p.draftTools]);
+  const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
+  // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
+  // until it is closed. The number counts the times it was asked for; 0 is closed.
+  const [scansAsked, setScansAsked] = useState(0);
+  const openDraftTool = (tool: DraftTool) => {
+    if (tool === 'scans') setScansAsked((n) => n + 1);
+    else setDraftTool(tool);
+  };
+  const caseFiled = caseHost?.filed ?? false;
+  const caseOn = caseHost !== undefined;
+  const { editWith: editCasePaper, flush: flushCasePaper } = autosave;
+  const casePaper = useMemo<HostPaper | null>(() => (caseOn ? { draftId, title: initial.meta.title, filed: caseFiled, matter,
+    edit: editCasePaper, flush: flushCasePaper } : null),
+  [caseOn, caseFiled, draftId, initial.meta.title, matter, editCasePaper, flushCasePaper]);
+  useEffect(() => { onCasePaper?.(casePaper); }, [onCasePaper, casePaper]);
+  useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
+  const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
+  // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
+  // own state is passed as it is, so an unread or missing record holds the download back with the reason.
+  const registerBlocks = useMemo(() => (caseRecord === undefined ? undefined
+    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled]);
+
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
   const registerFlush = p.registerFlush;
   const flushAutosave = autosave.flush;
@@ -1552,6 +1607,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     now,
     newUuid: newId,
   });
+  // Reference papers (docs/REFERENCE_PAPERS.md): on only when the build switch and the admin's switch are both on. Off,
+  // the hook returns an empty view, reads nothing and writes nothing, and the list panel is not drawn.
+  const papersOn = readReferencePapersSetting().enabled && p.referencePapers === true;
+  const papers = useReferencePapers({
+    enabled: papersOn,
+    draftId,
+    stored: matter.referencePapers,
+    onEntries: (change) => editMatter.current((current) =>
+      withPaperEntries(current, change(paperEntriesOf(current)))),
+    limits: REFERENCE_PAPERS_LIMITS,
+    readPaperFile,
+    now,
+    newUuid: newId,
+  });
+  // Off, the hidden panel still holds the words typed while it was on: it is given the papers of the draft itself.
+  // Nothing is written to the field while either switch is off: a decision returns null and the typed words stay in
+  // the panel's memory only.
+  const offPapers = useMemo(() => paperEntriesOf(matter), [matter]);
+  // Once drawn, the panel stays mounted and hidden when the switch goes off, so text typed in it is not lost.
+  const [papersDrawn, setPapersDrawn] = useState(papersOn);
+  if (papersOn && !papersDrawn) setPapersDrawn(true);
   // PLAN3 3c: Request more from a stopped reading. The relay keeps one open request per advocate and replaces its
   // note, so the reading asks for a note as the banner does; a failed answer says so, and a late answer is dropped.
   const [readingMore, setReadingMore] = useState<{ id: string; state: 'sending' | 'sent' | 'failed'; date: string } | null>(null);
@@ -1963,6 +2039,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     // still prints no note at all.
     selfCheckedCitations: authorities.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
+    ...(registerBlocks === undefined ? {} : { registerBlocks }),
   });
   // The fields and the alert follow the typed store; the download and its PDF page read the saved store inside
   // useExport, and Download waits for any margin save still running before it starts.
@@ -2170,10 +2247,65 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // With nothing to ask the draft starts at once, as before. After the choice it starts once the saved (or
   // discarded) words have rendered, so the body it shows and sends is built from the draft as it now stands.
   const { generate: generateSection, revise: reviseSection } = drafting;
+  // Drafting waits while a reference paper has a page not read, a choice to check or a held entry (papersGate). It is asked
+  // at every way into drafting, before the unsaved words question, and the notice names each reason.
+  const papersBlocks = useMemo(() => papersGate({
+    enabled: papersOn, stored: matter.referencePapers, loaded: papers.loaded, reading: papers.reading.length,
+  }), [papersOn, matter.referencePapers, papers.loaded, papers.reading.length]);
+  const [papersNoticeOn, setPapersNoticeOn] = useState(false);
+  // The notice is over once no reason is left (every page resolved, or the switch off). Only a new blocked press shows it again.
+  useEffect(() => {
+    if (papersBlocks.length === 0) setPapersNoticeOn(false);
+  }, [papersBlocks.length]);
+  // Show the papers: the papers' heading takes the focus once Brief is shown, also when Brief was already open.
+  const [papersFocus, setPapersFocus] = useState(0);
+  useEffect(() => {
+    if (papersFocus === 0 || stage !== 'brief') return;
+    const heading = globalThis.document.querySelector('#reference-papers .papers-panel__heading');
+    if (!(heading instanceof HTMLElement)) return;
+    heading.tabIndex = -1;
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus();
+    setPapersFocus(0);
+  }, [papersFocus, stage]);
+  // The coverage panel's unsaved words are reported to the guard with or without the switch, so the question and the
+  // browser's unload question see them. The provider keeps the papers' entries apart, so removing a paper can drop its own.
+  const paperWords = useRef(new Map<string, UnsavedEntry>());
+  const papersEdits = useMemo<UnsavedEdits>(() => ({
+    report: (id, entry) => {
+      if (id.startsWith('reference_paper:')) {
+        if (entry === null) paperWords.current.delete(id);
+        else paperWords.current.set(id, entry);
+      }
+      edits.report(id, entry);
+    },
+    pending: edits.pending,
+  }), [edits]);
+  // Removing a paper is the advocate's confirmed choice: its unsaved page words go with it, for every file it was read
+  // from. Nothing else drops them here, so an entry missing for another reason (the switch, another device) keeps its words.
+  const removePaper = (key: string): void => {
+    const gone = papers.entries.find((one) => one.key === key);
+    papers.remove(key);
+    if (gone?.kind !== 'paper') return;
+    const prefix = `reference_paper:${gone.paper.id}:`;
+    for (const [id, held] of [...paperWords.current]) {
+      if (!id.startsWith(prefix)) continue;
+      paperWords.current.delete(id);
+      held.discard();
+      edits.report(id, null);
+    }
+  };
+  // The kind of the last press that could fail: a Try again after a failed section draft waits, one after an extraction does not.
+  const lastDraftPress = useRef<'section' | 'extract'>('extract');
   const [queuedDraft, setQueuedDraft] = useState<{ sectionId: ModelSectionId; instruction: string | null } | null>(null);
   // True while the preview on screen was made again because words were saved at Confirm and send (below).
   const [previewRemade, setPreviewRemade] = useState(false);
   const startDraft = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
+    lastDraftPress.current = 'section';
     let asked = false;
     const taken = guard(() => {
       if (asked) setQueuedDraft({ sectionId, instruction });
@@ -2183,13 +2315,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     asked = true;
     // A press refused because a question is already open leaves the line about the preview as it is (review 20).
     if (taken) setPreviewRemade(false);
-  }, [guard, generateSection, reviseSection]);
+    if (taken) setPapersNoticeOn(false);
+  }, [guard, generateSection, reviseSection, papersBlocks]);
   useEffect(() => {
     if (queuedDraft === null) return;
     setQueuedDraft(null);
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
     if (queuedDraft.instruction === null) generateSection(queuedDraft.sectionId);
     else reviseSection(queuedDraft.sectionId, queuedDraft.instruction);
-  }, [queuedDraft, generateSection, reviseSection]);
+  }, [queuedDraft, generateSection, reviseSection, papersBlocks]);
   // Confirm and send goes through the same guard, about the previewed section's paragraphs only: words typed in that
   // section after the preview opened (on the paper or on a card) would otherwise be left in a box whose paragraph the
   // answer replaces. Keep editing keeps the preview. Discard changes sends the previewed body as it is. Save changes
@@ -2206,6 +2343,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // only when the preview changes away from that one, so a change landing in the same commit never swallows it.
   const [sendDropped, setSendDropped] = useState<{ reason: 'replaced' | 'cancelled'; at: typeof sendPreview } | null>(null);
   const onConfirmSend = useCallback((): void => {
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
+    lastDraftPress.current = 'section';
     if (sendPreview === null) return;
     const before = matter;
     const confirmed = sendPreview;
@@ -2217,10 +2359,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     asked = true;
     // A press refused because a question is already open leaves the line about the preview as it is (review 20).
     if (taken) setPreviewRemade(false);
-  }, [sendPreview, matter, guard, confirmSend]);
+  }, [sendPreview, matter, guard, confirmSend, papersBlocks]);
   useEffect(() => {
     if (queuedSend === null) return;
     setQueuedSend(null);
+    if (papersBlocks.length > 0) {
+      setPapersNoticeOn(true);
+      return;
+    }
     // Replaced by another preview, or cancelled, since its Confirm: dropped, and the line says why.
     if (sendPreview !== queuedSend.preview) {
       setSendDropped({ reason: sendPreview === null ? 'cancelled' : 'replaced', at: sendPreview });
@@ -2230,7 +2376,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       refreshPreview();
       setPreviewRemade(true);
     } else void confirmSend();
-  }, [queuedSend, sendPreview, matter, refreshPreview, confirmSend]);
+  }, [queuedSend, sendPreview, matter, refreshPreview, confirmSend, papersBlocks]);
   // The line goes with the preview it was about.
   useEffect(() => {
     if (sendPreview === null) setPreviewRemade(false);
@@ -2308,6 +2454,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [edit, matter, newId]);
 
   const runExtraction = useCallback((): void => {
+    // A press refused because a call is running leaves the Try again choice as it was.
+    if (drafting.busy === null && !drafting.extracting) lastDraftPress.current = 'extract';
     void drafting.extract();
   }, [drafting]);
 
@@ -2950,7 +3098,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   );
 
   return (
-    <UnsavedEditsContext.Provider value={edits}>
+    <UnsavedEditsContext.Provider value={papersEdits}>
     <BoxDictationProvider
       status={p.dictation}
       draftKey={draftId}
@@ -2968,7 +3116,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     >
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
-        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={() => guard(close)}
+        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={(
+          <>
+            {caseHost === undefined ? null : <CaseMenuButton host={caseHost} onOpen={() => { setCaseOpen(true); }} />}
+            <DraftToolButtons t={t} tools={draftTools} onOpen={openDraftTool} />
+            {p.headerActions}
+          </>
+        )} onClose={() => guard(close)}
         onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}
         metaBadge={definition.confirmed ? null : (
           // A definition nobody has confirmed says so, on every screen of its draft, on the type line.
@@ -2983,6 +3137,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       </DraftHeader>
 
       {choice}
+
+      {caseHost === undefined || casePaper === null ? null : (
+        <CasePanel host={caseHost} paper={casePaper} open={caseOpen} guard={(action) => { guard(action); }}
+          onOpen={() => { setCaseOpen(true); }} onClose={() => { setCaseOpen(false); }} />
+      )}
+
+      {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
+        <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
+          nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps}
+          documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
+          savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+          asked={tool === 'scans' ? scansAsked : undefined}
+          onClose={() => {
+            if (tool === 'scans') setScansAsked(0);
+            else setDraftTool(null);
+            // The keyboard goes back to the menu button that led here.
+            headerRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
+          }} />
+      )))}
 
       {/* A-33: the quiet way back to the checks, at the top of the stage a repair link from Check opened. */}
       {repairFrom && stage !== 'check' ? (
@@ -3023,8 +3198,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       {notice !== null ? <p ref={noticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
+        // A Try again after a failed section draft waits for the papers too. An extraction is not drafting: it goes on.
+        if (lastDraftPress.current === 'section' && papersBlocks.length > 0) {
+          setPapersNoticeOn(true);
+          return;
+        }
         if (drafting.retryFault() === 'preview') setPreviewOpen(true);
       }} />}
+      {papersNoticeOn && papersBlocks.length > 0 ? (
+        <div role="alert" id="papers-block" style={noticeStyle}>
+          <p style={{ margin: 0 }}>{t('reference_papers.block_heading')}</p>
+          {papersBlocks.map((block, index) => (
+            <p key={index} style={{ margin: '4px 0 0' }}>{blockLine(uiLang, block)}</p>
+          ))}
+          <button type="button" onClick={() => { goStage('brief'); setPapersFocus((n) => n + 1); }}>{t('reference_papers.block_show')}</button>
+        </div>
+      ) : null}
       <p role="status" aria-label={t('workspace.last_request_label')} style={statusShown === null ? statusEmptyStyle : statusStyle}>
         {statusShown === null ? '' : showInLang(t, statusShown)}
         {statusShown !== null && drafting.statusTab !== null ? (
@@ -3057,6 +3246,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           revealFocus={revealFocus} revealField={revealField}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
+        {papersDrawn ? (
+          <div id="reference-papers" hidden={!papersOn}>
+            <PapersPanel t={t} view={{ ...papers, remove: removePaper }} />
+            <CoveragePanel lang={uiLang} t={t} entries={papersOn ? papers.entries : offPapers} off={!papersOn}
+              onDecide={(key, decision) => (papersOn
+                ? papers.change(key, (paper) => decide(paper, decision))
+                : null)}
+              onUndecide={(key, n) => { papers.change(key, (paper) => ({ ok: true, paper: undecide(paper, n) })); }}
+              onUseSetAside={(key, index) => papers.change(key, (paper) => applySetAside(paper, index))}
+              onDeleteSetAside={(key, index) => {
+                papers.change(key, (paper) => ({ ok: true, paper: deleteSetAside(paper, index) }));
+              }}
+              now={now} />
+          </div>
+        ) : null}
         <FirstDraftNote />
       </StagePanel>
 

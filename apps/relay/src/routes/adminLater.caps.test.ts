@@ -129,6 +129,29 @@ describe('handleAdminLater: ADMIN_CAPS_PATHS', () => {
     expect(laterLedger.read).not.toHaveBeenCalled()
   })
 
+  it('a removed advocate close-request is applied, admin-authorised and logged through the ledger act', async () => {
+    const kv = memoryKv({ ['bind:' + ADVOCATE]: JSON.stringify({ sub: ADVOCATE_SUB }) })
+    const laterLedger = {
+      read: vi.fn(),
+      act: vi.fn(async () => ({ ok: true, value: { result: 'applied', before: 'open', after: 'done' }, kvStep: null })),
+      noteOutcome: vi.fn(), getMeAdmin: vi.fn(),
+    } as unknown as AdminLaterLedger
+    const deps = { respond, kv, laterLedger, auth: { nowMs: () => NOW_MS, sha256Hex: async () => 'hash-1' } } as unknown as
+      AdminRouteDeps & { laterLedger: AdminLaterLedger | null }
+    const body = { idempotencyId: ID, email: ADVOCATE }
+    const res = await handleAdminLater(req('close-request'), env, deps, 'close-request', session, body)
+    expect(res.status).toBe(200)
+    expect(laterLedger.act).toHaveBeenCalledTimes(1)
+    expect(laterLedger.act).toHaveBeenCalledWith(session, NOW_MS, ID, {
+      act: 'closeRequest', email: ADVOCATE, account: ADVOCATE_SUB,
+    }, expect.any(String))
+    // Another caps act of a removed advocate is still refused before the ledger.
+    const reset = await handleAdminLater(req('reset-counter'), env, deps, 'reset-counter', session,
+      { idempotencyId: ID, email: ADVOCATE, counter: 'hour_dollars' })
+    expect(reset.status).toBe(400)
+    expect(laterLedger.act).toHaveBeenCalledTimes(1)
+  })
+
   it('a well-shaped renew-period calls the ledger act and answers its value', async () => {
     const answer = { ok: true, value: { result: 'applied', before: null, after: { n: 1 } }, kvStep: null }
     const { deps, laterLedger } = depsWith({ act: (async () => answer) as unknown as AdminLaterLedger['act'] })

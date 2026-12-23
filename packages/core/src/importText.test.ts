@@ -216,6 +216,26 @@ describe('a damaged or hostile document part gives no text, never half of it', (
     expect(r.text).toBe('a\tb\nc')
   })
 
+  // A w:tab is the same name in a run and in a paragraph's tab-stop list: only the one typed between words is text.
+  // The fix names these three cases: a tab-stop definition is layout, a leading tab is layout, and a typed tab stays.
+  it('reads no tab from a tab-stop definition, and keeps a tab typed between words', async () => {
+    const stops = await readDocx(docx(
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="right" w:pos="9360"/></w:tabs></w:pPr>'
+      + '<w:r><w:t>Zorvan Quillfeather</w:t></w:r></w:p>'))
+    expect({ key: stops.messageKey, text: stops.text }).toEqual({ key: 'imported', text: 'Zorvan Quillfeather' })
+    expect(stops.text).not.toContain('\t')
+
+    const stopsAndTyped = await readDocx(docx(
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
+      + '<w:r><w:t>Name</w:t><w:tab/><w:t>Rank</w:t></w:r></w:p>'))
+    expect(stopsAndTyped.text).toBe('Name\tRank')
+  })
+
+  it('drops a leading tab before the first word of a paragraph as layout', async () => {
+    const r = await readDocx(docx('<w:p><w:r><w:tab/><w:t>Indented words</w:t></w:r></w:p>'))
+    expect(r.text).toBe('Indented words')
+  })
+
   it('decides by the namespace address, not by the prefix', async () => {
     const other = 'urn:not-wordprocessingml'
     const foreign = `<w:document xmlns:w="${other}"><w:body><w:p><w:r><w:t>not ours</w:t></w:r></w:p></w:body></w:document>`

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import type { PaperSize } from '@arzi/core/types';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
@@ -117,6 +117,10 @@ export type NewDraftFormOwnProps = NewDraftFormProps & {
   open?: boolean;
   // F1 "New paper from this case": absent, the form is exactly the version it was before.
   carry?: NewDraftCarry;
+  /** The case register under the tick list of a new paper (useStartTakes). Absent: the form is as it was. */
+  registerSlot?: ReactNode;
+  /** True while the register's own list stands in the form: then "nothing to carry" would contradict it. */
+  registerOffers?: boolean;
 };
 
 export const NewDraftForm = ({
@@ -130,6 +134,8 @@ export const NewDraftForm = ({
   onClose,
   open = true,
   carry,
+  registerSlot,
+  registerOffers = false,
 }: NewDraftFormOwnProps) => {
   const fieldId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -444,11 +450,12 @@ export const NewDraftForm = ({
               }}
               showRolesRequired={showRolesRequired}
             />
-          ) : (
+          ) : registerOffers ? null : (
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
               {t('new_paper.nothing_to_carry')}
             </p>
           )}
+          {registerSlot}
           <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
             {t('new_paper.allowance_note')}
           </p>

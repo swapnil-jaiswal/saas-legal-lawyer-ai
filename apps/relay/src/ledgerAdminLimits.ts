@@ -24,7 +24,7 @@ export interface LaterAuditRow {
   atMs: number
   by: string
   action: 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
-    | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter'
+    | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter' | 'papers-on' | 'papers-off'
   outcome: 'applied'
   email: string | null
   /** set-limit: the limit name (same three words as AdminService); set-override, announce, pause-all and set-note:

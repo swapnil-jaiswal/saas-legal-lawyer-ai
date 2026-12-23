@@ -85,7 +85,7 @@ export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; draf
   defectChecks?: DefectSettings
   settings?: BackupSettings }
 export interface BackupFileV1 {
-  format: 'arzi-backup'; version: 1;
+  format: 'arzi-backup'; version: 1 | 2;   // 2 when the file holds cases (caseTypes.ts BACKUP_VERSION_WITH_CASES)
   kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string };  // base64
   cipher: { name: 'AES-GCM'; iv: string };                                      // base64
   data: string;                                                                 // base64 ciphertext

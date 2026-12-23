@@ -59,4 +59,9 @@ export const factsWords: UiCatalogue = {
     en: 'The text changed after the preview was made. Refresh it to see the current wording.',
     hi: 'पूर्वावलोकन बनने के बाद पाठ बदल गया है। मौजूदा शब्द देखने के लिए उसे ताज़ा करें।',
   },
+  // translator: check
+  'facts.date_differs': {
+    en: 'The date as written and the date chosen are different days.',
+    hi: 'जैसी लिखी तिथि और चुनी गई तिथि अलग-अलग दिन हैं।',
+  },
 }

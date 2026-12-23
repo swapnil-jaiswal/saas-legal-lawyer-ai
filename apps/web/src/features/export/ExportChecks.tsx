@@ -30,6 +30,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
+  register_redraft: 'export_panel.places.register_redraft',
   dates_not_printed: 'export_panel.places.dates_not_printed',
   sworn_basis: 'export_panel.places.sworn_basis',
   sections_missing: 'export_panel.places.sections_missing',

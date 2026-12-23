@@ -27,4 +27,72 @@ export const adminWords: UiCatalogue = {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
     hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',
   },
+  // A lost renewal was asked about under its kept id when the figures had moved on. The Hindi waits for a native
+  // speaker, as every other key in this area does.
+  'admin.renew.moved': {
+    en: 'An earlier renewal had no answer, and the allowance shown is now number {n}.',
+    hi: 'पहले के नवीनीकरण का कोई उत्तर नहीं मिला था, और अब दिखाया गया भत्ता क्रमांक {n} है।',
+  },
+  'admin.renew.moved_confirm': {
+    en: 'Renew the allowance shown (number {n})',
+    hi: 'दिखाया गया भत्ता नवीनीकृत करें (क्रमांक {n})',
+  },
+  // After a repeat in the moved branch the earlier renewal was applied, so the prompt no longer says "had no answer".
+  // The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.moved_repeat': {
+    en: 'The allowance shown is now number {n}.',
+    hi: 'अब दिखाया गया भत्ता क्रमांक {n} है।',
+  },
+  // The card's Renew actions are off while the moved confirm is up; this says why. Hindi waits for a native speaker.
+  'admin.renew.moved_hint': {
+    en: 'The earlier renewal is being checked. Use the button below to renew the allowance shown.',
+    hi: 'पहले के नवीनीकरण की जाँच हो रही है। दिखाया गया भत्ता नवीनीकृत करने के लिए नीचे दिया बटन इस्तेमाल करें।',
+  },
+  // After a repeat in the moved branch the earlier renewal went through, so the hint no longer says it is being
+  // checked. The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.moved_repeat_hint': {
+    en: 'The earlier renewal went through. Use the button below to renew the allowance shown.',
+    hi: 'पहले का नवीनीकरण हो चुका है। दिखाया गया भत्ता नवीनीकृत करने के लिए नीचे दिया बटन इस्तेमाल करें।',
+  },
+  // The confirm of a lost plan+save renewal was refused with 409: the chosen plan and save were not applied and why.
+  // The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.plan_not_applied': {
+    en: 'The allowance has changed since the page was read, so the plan change was not applied. '
+      + 'The values you chose are in Renew with changes.',
+    hi: 'पढ़े जाने के बाद से भत्ता बदल चुका है, इसलिए योजना का बदलाव लागू नहीं हुआ। '
+      + 'आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
+  },
+  // A renewal press with no answer (a network failure, 503 or 429): the renewal may have gone through, with its
+  // plan change, so nothing says "not applied"; the chosen values stay in Renew with changes. The Hindi waits for a
+  // native speaker, as every other key in this area does.
+  'admin.renew.plan_change_unknown': {
+    en: 'No answer came, so the renewal may have gone through and the plan change may have been applied. '
+      + 'Retry is safe; it is not applied twice. The values you chose are in Renew with changes.',
+    hi: 'कोई उत्तर नहीं आया, इसलिए नवीनीकरण हो चुका हो सकता है और योजना का बदलाव भी लागू हो सकता है। '
+      + 'फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता। आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
+  },
+  // A renewal press with no answer that carried NO plan, while a refused plan+save is still held: only the renewal
+  // may have gone through, never the plan change (that press sent none). The kept values stay in Renew with
+  // changes. The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.unknown_no_plan': {
+    en: 'No answer came, so the renewal may have gone through. Retry is safe; it is not applied twice. '
+      + 'The values you kept are still in Renew with changes.',
+    hi: 'कोई उत्तर नहीं आया, इसलिए नवीनीकरण हो चुका हो सकता है। फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता। '
+      + 'आपके रखे हुए मान अभी भी "बदलाव के साथ नवीनीकरण" में हैं।',
+  },
+  // A renewal from the Requests-for-more list got no readable answer (network, 503 including an unreadable 200, or
+  // 429): the renewal may have gone through and the kept id makes a retry safe. The Hindi waits for a native
+  // speaker, as every other key in this area does.
+  'admin.renew.list_unknown': {
+    en: 'The renewal may have gone through. Retry is safe; it is not applied twice.',
+    hi: 'नवीनीकरण हो चुका हो सकता है। फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता।',
+  },
+  // A later renewal press that was not applied after a definite refusal: the kept plan and save were
+  // not applied either, and they are still in Renew with changes. The Hindi waits for a native speaker.
+  'admin.renew.plan_not_applied_failed': {
+    en: 'The renewal did not go through, so the plan change was not applied. '
+      + 'The values you chose are in Renew with changes.',
+    hi: 'नवीनीकरण पूरा नहीं हुआ, इसलिए योजना का बदलाव लागू नहीं हुआ। '
+      + 'आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
+  },
 }

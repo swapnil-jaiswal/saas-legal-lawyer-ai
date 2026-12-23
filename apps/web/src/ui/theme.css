@@ -598,6 +598,14 @@ a {
   }
 }
 
+/* Below the panel of a new paper (4 in NewDraftForm), which opens over an open draft; above the page itself. On paper
+   nothing changes. */
+@media screen and (min-width: 1024px) {
+  .draft-header {
+    z-index: 3;
+  }
+}
+
 /* A header too tall to pin (data-draft-header-tall is set on the root by MatterWorkspace's ResizeObserver) flows
    with the page instead of sticking, so the Brief rail and fields stay reachable. Print is static already. */
 @media screen {

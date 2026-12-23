@@ -284,7 +284,21 @@ export interface JoinPart { key: string; kind: FilingPartKind; label: string | n
   title?: string
   bytes: Readonly<Uint8Array> }
 
-export interface JoinOutput { fileName: string; bytes: Uint8Array }
+/** What the joiner could not print on a page. `marks_left_off`: a label or number left off a page. */
+export type JoinWarningId = 'marks_left_off'
+
+export interface JoinWarning {
+  id: JoinWarningId
+  /** 1-based pages of the joined file where a mark was left off. */
+  pages: readonly number[]
+}
+
+export interface JoinOutput {
+  fileName: string
+  bytes: Uint8Array
+  /** Present when the joiner left a label or a number off a page it could not fit readably. */
+  warnings?: readonly JoinWarning[]
+}
 
 export interface JoinInput {
   parts: readonly JoinPart[]

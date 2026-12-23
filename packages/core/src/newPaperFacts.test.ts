@@ -28,9 +28,10 @@ describe('carryFacts', () => {
     const { facts, chronology } = run(false, true)
     expect(facts).toEqual([])
     expect(chronology).toEqual([
-      carried(row('c1', { annexureId: null, factIds: [] })),
+      carried(row('c1', { annexureId: null, proposedBy: 'model', factIds: [] })),
       carried(row('c3', { annexureId: null, date: null, quote: null, proposedBy: 'model', factIds: [] }))])
-    expect(chronology[0]).not.toHaveProperty('proposedBy')
+    // The mark an older open tab understands: see newPaperFacts.oldTab.test.ts.
+    expect(chronology[0]).toHaveProperty('proposedBy', 'model')
   })
 
   it('keeps a link only to a fact that comes along', () => {

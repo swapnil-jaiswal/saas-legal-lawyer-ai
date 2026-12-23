@@ -434,7 +434,8 @@ for (const lang of ['en', 'hi'] as const) {
       // The drawer is a modal dialog with aria-modal and a Tab trap (decision in AdvocateDrawer.tsx): from the
       // last control, Tab wraps back to the first control inside the drawer instead of reaching the page behind it.
       await openAdmin(page, lang);
-      await openDrawer(page, lang);
+      const drawer = await openDrawer(page, lang);
+      await expect(drawer, `${lang} / the drawer is marked aria-modal`).toHaveAttribute('aria-modal', 'true');
       // Opening the drawer moves focus to its Close button at once: no Tab press is needed to enter.
       const firstStop = await readFocus(page);
       expect(firstStop.inDrawer, `${lang} / focus is inside the open drawer as soon as it opens`).toBe(true);
@@ -453,6 +454,16 @@ for (const lang of ['en', 'hi'] as const) {
       expect(after.inDrawer, `${lang} / focus stays inside the open drawer after its last control`).toBe(true);
       expect(after.index, `${lang} / Tab from the last control returns to the first control inside the drawer`)
         .toBe(0);
+      await page.keyboard.press('Shift+Tab');
+      const back = await readFocus(page);
+      expect(back.inDrawer, `${lang} / Shift+Tab from the first control stays inside the drawer`).toBe(true);
+      expect(back.index, `${lang} / Shift+Tab from the first control returns to the last control inside the drawer`)
+        .toBe(firstStop.total - 1);
+      // Escape closes the drawer and gives the keyboard back to the row button that opened it.
+      await page.keyboard.press('Escape');
+      await expect(drawer, `${lang} / Escape closes the drawer`).toBeHidden({ timeout: WAIT });
+      await expect(page.getByRole('button', { name: ADVOCATE, exact: true }),
+        `${lang} / Escape returns focus to the row that opened the drawer`).toBeFocused({ timeout: WAIT });
     });
   });
 }

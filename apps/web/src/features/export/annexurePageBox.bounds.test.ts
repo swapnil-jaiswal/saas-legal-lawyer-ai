@@ -41,10 +41,10 @@ describe('the page box of the panel, at the edge of what a record can keep', () 
 
   it('shows exactly the pages the record keeps, for every way an advocate writes them', () => {
     // One rule for the box and the record: whatever the box reads is kept as it was read, so the panel never says a
-    // value was not recorded while the box still shows it. A reversed range ("9 to 7") is left out of this list: a
-    // present test pins that the box reads it as typed, and the record reads it as nothing recorded, unchanged here.
+    // value was not recorded while the box still shows it. A reversed range ("9 to 7") is nothing the record keeps,
+    // so the box reads it as nothing too.
     for (const text of ['7', ' 7 ', '7 to 9', '7-9', '7 \u2013 9', '7 \u2014 9', '9999', '1-9999', '10000', '0',
-      '12000-12005', 'blah', '', '   ', '7 to to 9']) {
+      '12000-12005', 'blah', '', '   ', '7 to to 9', '9 to 7', '7-5', '7 to 5']) {
       expect(kept(text), text).toEqual(readAnnexurePages(text))
     }
   })

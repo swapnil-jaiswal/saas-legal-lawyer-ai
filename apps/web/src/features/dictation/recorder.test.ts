@@ -95,6 +95,8 @@ const makeHarness = (
     emptyChunk?: boolean;
     /** The delivered chunk's arrayBuffer() never resolves. */
     stallRead?: boolean;
+    /** The second MediaRecorder's start() throws, returns a rejected promise, or returns one rejected later by the test. */
+    refuseStart?: 'throw' | 'reject' | 'late';
   } = {},
 ) => {
   const clock = new Clock();
@@ -106,6 +108,8 @@ const makeHarness = (
   const instances: FakeRecorder[] = [];
   let nextId = 1;
   let level = opts.levelByte ?? 255;
+  /** Rejects the second MediaRecorder's pending start() promise (refuseStart: 'late'). */
+  let rejectLateStart: (() => void) | null = null;
 
   class FakeRecorder implements RecorderMediaRecorder {
     static isTypeSupported(mime: string): boolean {
@@ -118,6 +122,8 @@ const makeHarness = (
     ondataavailable: ((event: { data: BlobLike }) => void) | null = null;
     onstop: (() => void) | null = null;
     onerror: ((event: unknown) => void) | null = null;
+    /** False until start() succeeds: stop() on an inactive recorder throws as it does in browsers. */
+    started = false;
 
     constructor(_stream: RecorderStream, options?: { mimeType: string; audioBitsPerSecond?: number }) {
       nextId += 1;
@@ -128,10 +134,21 @@ const makeHarness = (
 
     start(): void {
       log.push(`start:${this.id}`);
+      if (this.id === 2 && opts.refuseStart === 'throw') throw new Error('InvalidStateError');
+      if (this.id === 2 && opts.refuseStart === 'reject') {
+        return Promise.reject(new Error('NotSupportedError')) as unknown as void;
+      }
+      if (this.id === 2 && opts.refuseStart === 'late') {
+        return new Promise<void>((_resolve, reject) => {
+          rejectLateStart = () => reject(new Error('NotSupportedError'));
+        }) as unknown as void;
+      }
+      this.started = true;
     }
 
     stop(): void {
       log.push(`stop:${this.id}`);
+      if (!this.started) throw new Error('InvalidStateError');
       const record = recorders.find((entry) => entry.id === this.id);
       if (record !== undefined) record.stopped = true;
       const file = this.marker;
@@ -234,6 +251,9 @@ const makeHarness = (
     setContextState,
     analysers,
     levelBuffers,
+    rejectLateStart: () => {
+      rejectLateStart?.();
+    },
     get level() {
       return level;
     },
@@ -288,6 +308,95 @@ describe('recorder', () => {
     expect(onError).toHaveBeenCalledWith('failed');
     expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
     expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a refused start of the next piece as the recorder error and lets the microphone go', async () => {
+    // HR B41: when the browser refuses to start a later piece, the recorder reports it the way it reports its own
+    // error, so the bar leaves Listening, and the piece already open is still handed over.
+    for (const refuseStart of ['throw', 'reject'] as const) {
+      const h = makeHarness({ levelByte: LOUD, refuseStart });
+      const pieces: AudioPiece[] = [];
+      const onError = vi.fn();
+      const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError });
+      await recorder.start();
+      await h.clock.advance(12_000);
+      await flush();
+      expect(onError, refuseStart).toHaveBeenCalledWith('failed');
+      expect(h.tracks[0]?.stop, refuseStart).toHaveBeenCalledTimes(1);
+      expect(h.close, refuseStart).toHaveBeenCalledTimes(1);
+      expect(pieces.map((piece) => piece.durationMs), refuseStart).toContain(12_000);
+    }
+  });
+
+  it('drops a next piece whose start() rejects late, with no failed gap', async () => {
+    // rv-s4041 LOW: a MediaRecorder.start() promise that rejects after the rotation has already made its session
+    // active must drop that never-started session: the open piece is handed over once and no phantom failed gap
+    // is reported for sound that was never recorded.
+    const h = makeHarness({ levelByte: LOUD, refuseStart: 'late' });
+    const pieces: AudioPiece[] = [];
+    const onError = vi.fn();
+    const onPieceFailed = vi.fn();
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(12_000);
+    await flush();
+    expect(h.instances).toHaveLength(2);
+    // The promise rejects 1000 ms after the rotation, with the never-started session still active.
+    await h.clock.advance(1_000);
+    h.rejectLateStart();
+    await flush();
+    expect(onError).toHaveBeenCalledWith('failed');
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    expect(pieces.map((piece) => piece.durationMs)).toEqual([12_000]);
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a never-started session stopped while its start() is pending, with no failed gap', async () => {
+    // rv-40c LOW A: a rotation creates a session whose start() promise is still pending; when Stop arrives before
+    // it settles, the never-started session is dropped with no phantom failed gap and no stop() on it.
+    const h = makeHarness({ levelByte: LOUD, refuseStart: 'late' });
+    const pieces: AudioPiece[] = [];
+    const onError = vi.fn();
+    const onPieceFailed = vi.fn();
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(12_000);
+    await flush();
+    expect(h.instances).toHaveLength(2);
+    await h.clock.advance(1_000);
+    await recorder.stop();
+    await flush();
+    h.rejectLateStart();
+    await flush();
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    expect(pieces.map((piece) => piece.durationMs)).toEqual([12_000]);
+    expect(h.log).not.toContain('stop:2');
+    expect(onError).not.toHaveBeenCalled();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a never-started session replaced by the next rotation, with no failed gap', async () => {
+    // rv-40c LOW B: the start() promise is still pending when the next rotation stops that session and opens a
+    // new one; the never-started session is dropped with no phantom gap and no stop() on it.
+    const h = makeHarness({ levelByte: LOUD, refuseStart: 'late' });
+    const pieces: AudioPiece[] = [];
+    const onError = vi.fn();
+    const onPieceFailed = vi.fn();
+    const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+    await recorder.start();
+    await h.clock.advance(24_000);
+    await flush();
+    expect(h.instances).toHaveLength(3);
+    h.rejectLateStart();
+    await flush();
+    expect(onPieceFailed).not.toHaveBeenCalled();
+    expect(pieces.map((piece) => piece.durationMs)).toEqual([12_000]);
+    expect(h.log).not.toContain('stop:2');
+    expect(onError).not.toHaveBeenCalled();
+    await recorder.stop();
+    expect(h.log).toContain('stop:3');
   });
 
   it('refuses to start when no type is supported and asks for no microphone', async () => {

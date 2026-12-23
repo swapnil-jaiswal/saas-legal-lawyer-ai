@@ -1,0 +1,99 @@
+// The small tools beside an open draft: the hearing sheet, the check of the final Word file, the questions for the
+// client and the scans for filing. Each has a switch of its own, off by default, and then neither its button nor its panel is drawn. All of
+// them read the draft in this browser and write nothing.
+import { Suspense, lazy, useEffect, useRef } from 'react';
+import type { FC } from 'react';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { IsoDate } from '@arzi/core/types';
+import type { RunExport } from '../contract45';
+import type { T } from '../contractNext';
+import { ClientQuestionsPanel } from '../features/clientQuestions/ClientQuestionsPanel';
+import { readClientQuestionsSetting } from '../features/clientQuestions/clientQuestionsSetting';
+import { FinalWordPanel } from '../features/finalWord/FinalWordPanel';
+import { readDraftAsFile, readEditedFile } from '../features/finalWord/finalWordReaders';
+import { readFinalWordSetting } from '../features/finalWord/finalWordSetting';
+import { HearingSheetPanel } from '../features/hearingSheet/HearingSheetPanel';
+import { readHearingSheetSetting } from '../features/hearingSheet/hearingSheetSetting';
+import { readScansSetting } from '../features/scans/scansSetting';
+import type { ScansPanelProps } from '../scans/contractScans';
+
+// The scans tool is large and seldom used, so it is fetched when it is opened. A failed fetch says so in its place and
+// never takes the draft down with it.
+const ScansNotLoaded: FC<ScansPanelProps> = ({ t, onClose }) => (
+  <section>
+    <p role="alert">{t('scans.not_loaded')}</p>
+    <button type="button" className="btn-quiet" onClick={onClose}>{t('scans.close')}</button>
+  </section>
+);
+const ScansPanel = lazy(() => import('../features/scans/ScansPanel').then((m) => ({ default: m.ScansPanel }), () => ({ default: ScansNotLoaded })));
+
+export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions' | 'scans';
+
+/** The tools that are switched on, in the order of the menu. */
+export const readDraftTools = (
+  env: Record<string, string | undefined> = import.meta.env as Record<string, string | undefined>,
+): readonly DraftTool[] => [
+  ...(readHearingSheetSetting(env).enabled ? ['hearing_sheet' as const] : []),
+  ...(readFinalWordSetting(env).enabled ? ['final_word' as const] : []),
+  ...(readClientQuestionsSetting(env).enabled ? ['client_questions' as const] : []),
+  ...(readScansSetting(env).enabled ? ['scans' as const] : []),
+];
+
+export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => (
+  <>
+    {tools.map((tool) => (
+      <button key={tool} type="button" className="btn-quiet" data-closes-menu="" onClick={() => onOpen(tool)}>{t(`${tool}.open`)}</button>
+    ))}
+  </>
+);
+
+export interface DraftToolPanelProps {
+  t: T;
+  tool: DraftTool;
+  matter: MatterBodyV1;
+  title: string;
+  court: string;
+  nextDate: IsoDate | null;
+  orderNote: string;
+  annexureLabelOf(n: number): string;
+  /** What a download would be made from now, or null while the draft has no valid court template. */
+  draftInput(): Parameters<RunExport>[0] | null;
+  /** The steps that write this draft's file, with its own language settings. */
+  steps: Parameters<RunExport>[1];
+  /** The document of the draft the check compares with, when the draft has more than one. */
+  documentLabel?: string;
+  /** Counts the times the tool was asked for: asked for again while it is open, the reader is taken back to it. */
+  asked?: number;
+  /** Save one made PDF: the same browser download the Word file uses. */
+  savePdf(fileName: string, bytes: Uint8Array): void;
+  onClose(): void;
+}
+
+export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
+  const place = useRef<HTMLDivElement | null>(null);
+  // The panel stands under the header, away from the menu that opened it, so the reader is taken to it.
+  useEffect(() => {
+    place.current?.focus();
+    place.current?.scrollIntoView?.({ block: 'start' });
+  }, [p.asked]);
+  const panel = () => {
+    switch (p.tool) {
+      case 'hearing_sheet':
+        return <HearingSheetPanel t={p.t} matter={p.matter} title={p.title} nextDate={p.nextDate} orderNote={p.orderNote}
+          courtName={p.court} labelOf={p.annexureLabelOf} onClose={p.onClose} />;
+      case 'final_word':
+        return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} onClose={p.onClose}
+          readDraft={async () => {
+            const input = p.draftInput();
+            if (input === null) return { refusal: 'no_template' as const };
+            const text = await readDraftAsFile(input, p.steps);
+            return text === null ? { refusal: 'not_read' as const } : { text };
+          }} />;
+      case 'client_questions':
+        return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
+      case 'scans':
+        return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} /></Suspense>;
+    }
+  };
+  return <div ref={place} tabIndex={-1} data-testid="draft-tool" style={{ outline: 'none', margin: '0 0 16px' }}>{panel()}</div>;
+};

@@ -212,8 +212,11 @@ describe('createSyncSession', () => {
   });
 
   describe('a DriveAccountError', () => {
-    const expectRefused = (s: ReturnType<typeof setup>) => {
-      expect(s.revoke).toHaveBeenCalled();
+    // BUG 26: only a token Google refused (a mismatch, or a 401 read as 'unauthorized') is forgotten.
+    // A check that could not run ('check_failed', or a plain network fault) keeps the token for the next try.
+    const expectRefused = (s: ReturnType<typeof setup>, forgotToken: boolean) => {
+      if (forgotToken) expect(s.revoke).toHaveBeenCalled();
+      else expect(s.revoke).not.toHaveBeenCalled();
       expect(s.session.snapshot().state).toBe('not_connected');
       expect(s.session.snapshot().message).toEqual(expect.any(String));
       expect(s.session.snapshot().message).not.toBe('');
@@ -225,13 +228,21 @@ describe('createSyncSession', () => {
       vi.mocked(s.drive.accountEmail).mockRejectedValue(new DriveAccountError(reason));
       await s.session.connect().catch(() => undefined);
       expect(s.syncDrafts).not.toHaveBeenCalled();
-      expectRefused(s);
+      expectRefused(s, reason === 'mismatch');
+    });
+
+    it('forgets the token when Google refused it (reason unauthorized) during the connect check', async () => {
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockRejectedValue(new DriveAccountError('unauthorized'));
+      await s.session.connect().catch(() => undefined);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expectRefused(s, true);
     });
 
     it.each(['mismatch', 'check_failed'] as const)('from the first sync after connect (%s) gives not_connected with a message', async (reason) => {
       const s = setup({ syncDrafts: async () => { throw new DriveAccountError(reason); } });
       await s.session.connect().catch(() => undefined);
-      expectRefused(s);
+      expectRefused(s, reason === 'mismatch');
       expect(s.store.put).not.toHaveBeenCalled();
       expect(s.store.remove).not.toHaveBeenCalled();
     });
@@ -249,7 +260,7 @@ describe('createSyncSession', () => {
       expect(s.revoke).not.toHaveBeenCalled();
       fail = true;
       await s.session.syncNow().catch(() => undefined);
-      expectRefused(s);
+      expectRefused(s, reason === 'mismatch');
       expect(s.session.snapshot().state).not.toBe('error');
     });
 
@@ -275,7 +286,8 @@ describe('createSyncSession', () => {
       vi.mocked(s.drive.accountEmail).mockRejectedValue(new Error('invented network failure'));
       await s.session.connect().catch(() => undefined);
       expect(s.syncDrafts).not.toHaveBeenCalled();
-      expect(s.revoke).toHaveBeenCalled();
+      // BUG 26: the check could not run, so the token was never refused and is kept for the next connect.
+      expect(s.revoke).not.toHaveBeenCalled();
       // Connect is what the screen offers for not_connected; the message still says why.
       expect(s.session.snapshot()).toMatchObject({ state: 'not_connected' });
       expect(s.session.snapshot().message).toMatch(/could not be reached/i);
