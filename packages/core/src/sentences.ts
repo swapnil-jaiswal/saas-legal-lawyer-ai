@@ -299,6 +299,9 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
       // initial before a name.
       // रु. holds before its sum only: "500 रु. वह नहीं आया" ends there.
       if (segment === 'रु') return /\p{N}/u.test(nextCharAtOrAfter(text, at + 1))
+      // धा. (धारा) is the Hindi "s.": held before its number ("धा. 138 के अधीन"), and the ordinary word ends its
+      // sentence as before.
+      if (segment === 'धा') return /\p{N}/u.test(nextCharAtOrAfter(text, at + 1))
       // A listed title or short form (डॉ., मो.) holds before any word, in either script.
       if (!/\p{M}/u.test(segment) || SENTENCE_SHORT_FORMS.has(segment)) return true
       return nextWordIsDevanagariInitial(text, at)
