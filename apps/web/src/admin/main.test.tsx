@@ -201,8 +201,7 @@ describe('createAdminPage', () => {
     expect(String(url)).toBe('https://relay.example/v1/admin/sign-out');
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-abc');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(page.snapshot()).toEqual({ token: null, gone: false, notice: null });
+    await vi.waitFor(() => expect(page.snapshot()).toEqual({ token: null, gone: false, notice: null }));
   });
 });
 
