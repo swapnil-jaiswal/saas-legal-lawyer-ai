@@ -81,14 +81,13 @@ describe('the blanks the gate names are blanks the file has', () => {
     expect(missing(id)).toEqual(['advocate name', 'advocate enrolment', 'counsel for', 'place', 'date'])
   })
 
-  it.each(['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'replication', 'counter_affidavit',
-    'writ_rejoinder_affidavit'])('names no deponent for %s, whose file never prints the typed name', (id) => {
+  it.each(['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'replication', 'counter_affidavit'])('names no deponent for %s, whose file never prints the typed name', (id) => {
     expect(missing(id)).not.toContain('deponent')
     expect(missing(id)).toEqual(expect.arrayContaining(['court', 'case number', 'petitioner', 'respondent']))
   })
 
   it.each(['petition', 'stay', 'misc_application', 'rejoinder', 'evidence_affidavit', 'criminal_application',
-    'injunction_application'])('still names the deponent for %s, which swears an affidavit', (id) => {
+    'injunction_application', 'writ_rejoinder_affidavit'])('still names the deponent for %s, which swears an affidavit', (id) => {
     expect(missing(id)).toContain('deponent')
   })
 })

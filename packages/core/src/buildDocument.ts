@@ -249,11 +249,19 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   verification: { close: 'deponent_signature' },
 };
 
+// The oath two narrative sections share: it prints as its own section before the first of them that has text, so
+// each model section still starts with its own heading.
+const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
+  rejoinder_preliminary: 'affidavit_opening',
+  rejoinder_para_wise: 'affidavit_opening',
+};
+
 // What the file of a document type has a line for, so the download gate names no blank the file does not have. The
 // deponent's name is printed by the opening line of an affidavit only; the court, the case number and the parties by a
 // cause title, a stay title or a memo of parties, none of which a notice holds.
 export const printsDeponentName = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
-  (slot) => slot.kind === 'model' && SECTION_LINES[slot.section]?.lead === 'affidavit_opening');
+  (slot) => slot.kind === 'model'
+    && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
 
 export const printsCauseTitle = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
   (slot) => slot.kind === 'part'
@@ -876,12 +884,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
   };
 
-  // The oath two narrative sections share: it prints as its own section before the first of them that has text, so
-  // each model section still starts with its own heading.
-  const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
-    rejoinder_preliminary: 'affidavit_opening',
-    rejoinder_para_wise: 'affidavit_opening',
-  };
   const openingsShown = new Set<StandardPartId>();
 
   const body: DocSection[] = [];
