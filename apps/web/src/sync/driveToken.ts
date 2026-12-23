@@ -44,13 +44,21 @@ interface GoogleNamespace {
 const NOT_GRANTED = (reason?: string): string => `Drive access was not granted${reason ? `: ${reason}` : ''}`;
 const CANCELLED = NOT_GRANTED('the request was cancelled');
 
+// Lets a caller that gave up waiting (a request timed out) cancel the request in the
+// shared source, so the next call starts a fresh one instead of joining the hung one.
+const pendingCancels = new WeakMap<Promise<string>, () => void>();
+
+export const cancelTokenRequest = (pending: Promise<string>): void => {
+  pendingCancels.get(pending)?.();
+};
+
 export const createDriveTokenSource: CreateDriveTokenSource = (d) => {
   const scope = d.scope ?? DRIVE_APPDATA_SCOPE;
   let cached: { token: string; expiresAtMs: number } | null = null;
   let inFlight: Promise<string> | null = null;
-  // The request in flight. revoke() (sign-out, account change, a refused token) aborts it,
-  // so a wait for a token ends instead of holding a sync open for ever.
-  let abortRequest: AbortController | null = null;
+  // Every request still waiting for Google. revoke() (sign-out, account change, a refused token) aborts them all,
+  // so a wait ends instead of holding a sync open for ever, and no late answer lands after the session ended.
+  const live = new Set<AbortController>();
 
   const oauth2 = (): OAuth2Api => {
     const google = d.getGoogle() as GoogleNamespace | null | undefined;
@@ -109,21 +117,29 @@ export const createDriveTokenSource: CreateDriveTokenSource = (d) => {
     });
 
   const settled = (pending: Promise<string>) => () => {
-    if (inFlight === pending) {
-      inFlight = null;
-      abortRequest = null;
-    }
+    pendingCancels.delete(pending);
+    if (inFlight === pending) inFlight = null;
   };
 
   const getAccessToken = (): Promise<string> => {
     if (cached && d.nowMs() < cached.expiresAtMs) return Promise.resolve(cached.token);
     if (inFlight) return inFlight;
     const controller = new AbortController();
-    abortRequest = controller;
+    live.add(controller);
     const pending = request(controller.signal);
     inFlight = pending;
+    // A caller that stops waiting (a request timed out) detaches the shared request so the
+    // next call asks Google again instead of joining the hung one. The consent window the
+    // advocate is using stays open, and a late answer from it still fills the cache.
+    pendingCancels.set(pending, () => {
+      if (inFlight !== pending) return;
+      inFlight = null;
+    });
     // Clear the shared request either way, so the next call can try again.
-    void pending.then(settled(pending), settled(pending));
+    void pending.then(
+      () => { live.delete(controller); settled(pending)(); },
+      () => { live.delete(controller); settled(pending)(); },
+    );
     return pending;
   };
 
@@ -131,8 +147,8 @@ export const createDriveTokenSource: CreateDriveTokenSource = (d) => {
     const token = cached?.token ?? null;
     cached = null;
     inFlight = null;
-    abortRequest?.abort();
-    abortRequest = null;
+    for (const controller of live) controller.abort();
+    live.clear();
     if (token === null) return;
     try {
       oauth2().revoke?.(token);

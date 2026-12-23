@@ -700,7 +700,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   // One file per part. The name is used for the read and for the join, and for a refused replacement only. Every
   // choice is checked before any byte is read: an unaccepted file never replaces the old one silently, and the sum of
   // the File sizes in hand, still being read included, stays within what the device can hold.
-  const choose = async (key: string, list: FileList | null) => {
+  const choose = async (key: string, list: readonly File[] | null) => {
     if (making.current) return;
     const picked = list !== null && list.length > 0 ? list[0] : undefined;
     if (picked === undefined) {
@@ -1016,7 +1016,12 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
           accept={ACCEPT}
           disabled={busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            void choose(key, event.target.files);
+            const input = event.target;
+            // Copy the chosen files first, then clear the box, so choosing an updated file with the same name fires
+            // a change event instead of leaving the old file in place.
+            const picked = input.files === null ? [] : Array.from(input.files);
+            input.value = '';
+            void choose(key, picked);
           }}
         />
         {refusal === undefined ? null : (

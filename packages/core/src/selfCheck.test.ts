@@ -114,6 +114,59 @@ describe('selfCheckProposition and fingerprint', () => {
     const start = PARA.indexOf(CITE)
     expect(selfCheckProposition(PARA, start, start + CITE.length)).toBe('See Quillmere v. Board of Varnal.')
   })
+  it('keeps legal short forms inside the sentence, so "not" is not dropped', () => {
+    const cases: [string, string][] = [
+      ['Ld. Counsel', 'It is not the case of Ld. Counsel that notice is required'],
+      ["Hon'ble Court", "It is not the order of the Hon'ble Court that notice is required"],
+      ['Ld. Sr. Adv.', 'It is not the view of the Ld. Sr. Adv. that notice is required'],
+      ['Pvt. Ltd.', 'It is not the case that M/s Quill Pvt. Ltd. gave notice'],
+      ['Shri Quill', 'It is not the case of Shri Quill that notice is required'],
+      ["'Dr. Quill'", "It is not held in 'Dr. Quill' that notice is required"],
+      ['‘Dr. Quill’', 'It is not held in ‘Dr. Quill’ that notice is required'],
+      ['"Dr. Quill"', 'It is not held in "Dr. Quill" that notice is required'],
+      ["'S. 138'", "It is not a case under 'S. 138' that notice is required"],
+      ["O'B. Quill", "It is not the case of O'B. Quill that notice is required"],
+      ["'Mr. Quill'", "It is not the case of 'Mr. Quill' that notice is required"],
+      ["'Smt. Quill'", "It is not the case of 'Smt. Quill' that notice is required"],
+      ["'No. 5'", "It is not a notice under 'No. 5' that is required"],
+      ["'Art. 14'", "It is not an order under 'Art. 14' that is required"],
+      ["'Govt.'", "It is not the view of 'Govt.' that notice is required"],
+      ["'A. K. Quill'", "It is not the case of 'A. K. Quill' that notice is required"],
+    ]
+    for (const [label, sentence] of cases) {
+      const text = `${sentence} ${CITE}.`
+      const start = text.indexOf(CITE)
+      expect({ label, proposition: selfCheckProposition(text, start, start + CITE.length) })
+        .toEqual({ label, proposition: sentence + '.' })
+    }
+  })
+  it('keeps m/s, u/s and r/w whole, so "not" is not dropped', () => {
+    for (const label of ['M/s. Quill', 'u/s. 138', 'r/w s. 12']) {
+      const sentence = `It is not the case of ${label} that notice is required`
+      const text = `${sentence} {{cite:a#b}}.`
+      const start = text.indexOf('{{cite:a#b}}')
+      expect(selfCheckProposition(text, start, start + '{{cite:a#b}}'.length)).toBe(sentence + '.')
+    }
+  })
+  it("ends a sentence at a possessive, and keeps whole-word s. for a section", () => {
+    // Decision (bug 28): a bare lower-case 's' after an apostrophe is a possessive, not the short form "s.".
+    const marker = '{{cite:a#b}}'
+    const second = `The land is not the plaintiff's. The claim stands ${marker}.`
+    const atSecond = second.indexOf(marker)
+    expect(selfCheckProposition(second, atSecond, atSecond + marker.length)).toBe('The claim stands.')
+    const first = `The land is not the plaintiff's ${marker}. The claim stands.`
+    const atFirst = first.indexOf(marker)
+    expect(selfCheckProposition(first, atFirst, atFirst + marker.length)).toBe("The land is not the plaintiff's.")
+    const section = `It is not a case under s. 138 that notice is required ${marker}.`
+    const atSection = section.indexOf(marker)
+    expect(selfCheckProposition(section, atSection, atSection + marker.length))
+      .toBe('It is not a case under s. 138 that notice is required.')
+  })
+  it('still ends a sentence at an ordinary word, even a short one', () => {
+    const text = `There was no reply at all. The claim stands ${CITE}.`
+    const start = text.indexOf(CITE)
+    expect(selfCheckProposition(text, start, start + CITE.length)).toBe('The claim stands.')
+  })
   it('hashes the unnumbered paragraph, the proposition and the normalised citation', async () => {
     const start = PARA.indexOf(CITE)
     const fp = await selfCheckFingerprint({ key: k('p1', 'plain', '0'), paragraphId: 'p1', citation: CITE, start, end: start + CITE.length }, PARA)

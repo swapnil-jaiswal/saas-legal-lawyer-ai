@@ -1,7 +1,7 @@
 // Closing the draft while the single Dictate bar is recording or holds text not yet inserted: the recording
 // stops, and an in-page notice (never a browser dialog) offers "Go back" and "Close anyway", in English and Hindi.
 // The microphone and the relay client are fakes; the bar runs through the real MatterWorkspace header and foot.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { DEVICE, NOW, fakeStore, record } from '../../app/appFakes'
@@ -77,6 +77,17 @@ const dictateOnce = async (label: string, trigger: string): Promise<void> => {
   await emitPiece()
 }
 
+// The first render of the real workspace also compiles and warms up all of its code, which on a busy computer took most
+// of the first test's time. It is done once here, so each test spends its time on what it proves.
+beforeAll(async () => {
+  resetSpeech()
+  window.localStorage.clear()
+  window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+  mount({ onClose: () => undefined })
+  await screen.findByRole('heading', { level: 1 })
+  cleanup()
+})
+
 beforeEach(() => {
   resetSpeech()
   window.localStorage.clear()
@@ -91,7 +102,7 @@ afterEach(() => {
 })
 
 describe('MatterWorkspace Close while dictation is pending', () => {
-  it('stops a running recording on Close and asks in the page; Go back keeps everything', async () => {
+  it('stops a running recording on Close and asks in the page', async () => {
     const onClose = vi.fn()
     mount({ onClose })
     await screen.findByRole('heading', { level: 1 })
@@ -111,6 +122,20 @@ describe('MatterWorkspace Close while dictation is pending', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(speech.stopCount).toBeGreaterThanOrEqual(1)
     expect(screen.getByLabelText('Dictated text to check')).toHaveValue('dictated words')
+  })
+
+  // Its own mount, so the Go back path is checked without the Stop path in the same run.
+  it('Go back after Close keeps the dictated text and the draft open', async () => {
+    const onClose = vi.fn()
+    mount({ onClose })
+    await screen.findByRole('heading', { level: 1 })
+    await dictateOnce('Bare facts', 'Dictate')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
+    await act(async () => {
+      await flush()
+    })
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()

@@ -701,8 +701,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         setCapsFailure({ text: ID_ERROR, retry: false });
         return false;
       }
-      pending.keep(key, id);
     }
+    // Every send, including a Retry of a kept id, takes a fresh stamp so a Refresh sent earlier does not drop it.
+    pending.keep(key, id);
     const sentId: string = id;
     capsChangeRef.current = change;
     capsBusyRef.current = true;
@@ -783,8 +784,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
         setResetFailure({ text: ID_ERROR, retry: false });
         return false;
       }
-      pending.keep(key, fresh);
     }
+    // Every send, including a Retry of a kept id, takes a fresh stamp so a Refresh sent earlier does not drop it.
+    pending.keep(key, fresh);
     const sentId: string = fresh;
     resetBusyRef.current = true;
     setResetBusy(true);
@@ -849,8 +851,9 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (retry && id === null) return { ok: false, message: RETRY_GONE_TEXT, retry: false };
     if (id === null) {
       id = newId();
-      pending.keep(key, id);
     }
+    // Every send, including a Retry of a kept id, takes a fresh stamp so a Refresh sent earlier does not drop it.
+    pending.keep(key, id);
     const answer = await laterClient.setNote({ email, text: clean, idempotencyId: id });
     if (answer.ok) {
       if (pending.get(key) === id) pending.settle(key);

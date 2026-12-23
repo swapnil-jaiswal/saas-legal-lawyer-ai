@@ -49,6 +49,23 @@ const idsAreThereAndUnique = (): void => {
 };
 
 describe('FactsAndDates', () => {
+  it('marks a carried fact or date as from the earlier paper while it is still proposed', () => {
+    const carried = { carriedFrom: 'earlier_paper' as const };
+    const props = setup({
+      facts: [{ ...f1, ...carried }, { ...f2, ...carried }],
+      chronology: [{ ...c1, ...carried }, { ...c2, ...carried }],
+    });
+    const factsList = within(screen.getByRole('list', { name: 'Facts' })).getAllByRole('listitem');
+    expect(within(factsList[0]!).getByText('From the earlier paper')).toBeInTheDocument();
+    expect(within(factsList[1]!).queryByText('From the earlier paper')).not.toBeInTheDocument();
+    const datesList = within(screen.getByRole('list', { name: 'List of dates' })).getAllByRole('listitem');
+    expect(within(datesList[0]!).getByText('From the earlier paper')).toBeInTheDocument();
+    expect(within(datesList[1]!).queryByText('From the earlier paper')).not.toBeInTheDocument();
+    // Confirming the carried fact removes the mark.
+    fireEvent.click(within(factsList[0]!).getByRole('button', { name: 'Confirm' }));
+    expect(props.onChange).toHaveBeenCalledWith({ facts: expect.arrayContaining([expect.objectContaining({ id: 'f1', status: 'confirmed' })]) });
+  });
+
   it('shows each fact with its quote', () => {
     setup();
     expect(within(factRows()[0]!).getByText(/the petitioner is hereby transferred/)).toBeInTheDocument();

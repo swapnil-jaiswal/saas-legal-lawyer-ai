@@ -265,13 +265,13 @@ const isApostropheAt = (text: string, i: number): boolean => {
 // Sentence stops as quotation.ts reads them, plus the Devanagari danda and double danda that end a Hindi sentence.
 const QUOTE_STOPS = /[.!?\u0964\u0965]/u
 const QUOTE_SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri',
-  'shri', 'km', 'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol',
-  'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl',
+  'shri', 'km', 'hon', 'adv', 'advs', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol',
+  'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'corpn', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl',
   'cr', 'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
-  'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'addl', 'asstt', 'dy', 'jt', 'sr', 'jr', 'secy', 'commr', 'distt',
-  'cri', 'ltr', 'regd', 'retd', 'approx', 'pet', 'applt', 'resp', 'sub', 'ch', 'fig', 'col', 'lt', 'maj', 'capt', 'prof', 'er',
-  'deptt', 'messrs', 'suptd', 'insp', 'spl', 'ct', 'ld', 'advo', 'honble', "hon'ble", 'hon\u2019ble',
-  'gen', 'brig', 'adm', 'cmde', 'sgt'])
+  'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'addl', 'asstt', 'dy', 'jt', 'sr', 'jr', 'secy', 'commr', 'dist', 'distt',
+  'cri', 'ltr', 'regd', 'retd', 'approx', 'pet', 'petr', 'applt', 'resp', 'sub', 'ch', 'ss', 'fig', 'col', 'lt', 'maj', 'capt', 'prof', 'er',
+  'deptt', 'messrs', 'suptd', 'insp', 'spl', 'ct', 'ld', 'mt', 'advo', 'honble', "hon'ble", 'hon\u2019ble',
+  'gen', 'brig', 'adm', 'cmde', 'sgt', 'w.p', 'slp'])
 
 // "etc" is not a short form here: it commonly ends a sentence. A small letter after it keeps the sentence going
 // ("etc. in the order"), while a capital letter ends it.

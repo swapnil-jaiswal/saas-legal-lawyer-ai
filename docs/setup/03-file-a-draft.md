@@ -17,7 +17,7 @@ Open "Drafts" and fill the new draft form: a title you will recognise later and 
 
 ## 3. Put in the order and the facts
 
-Paste the text of the impugned order and the bare facts, or attach the file. The app reads typed Word (.docx) and text (.txt) files. A PDF is added to the annexure list, but the app does not read it and does not keep the file: paste the text you need, and keep the PDF yourself.
+Paste the text of the impugned order and the bare facts, or attach the file. The app reads typed Word (.docx) and text (.txt) files. A PDF is added to the annexure list and the app reads typed PDFs page by page (no scans or photos). It does not keep the file: type the text of any page it could not read, and keep the PDF yourself.
 
 Then answer the short interview. It covers territorial jurisdiction, maintainability and the alternative remedy, delay, earlier proceedings, the parties who must be joined, urgency and the deponent's authority. A full form stays available if you would rather type everything at once.
 

@@ -68,6 +68,18 @@ export const annexuresWords: UiCatalogue = {
     en: 'This PDF gave no text, so it is probably a scan. Paste the text you need, or check the file yourself.',
     hi: 'इस PDF से कोई पाठ नहीं मिला, इसलिए यह शायद स्कैन की हुई है। जो पाठ चाहिए वह चिपकाएँ, या फ़ाइल खुद जाँच लें।',
   },
+  // A partly read PDF: these pages gave no readable text. A blank page looks the same as an image of one, so the
+  // words say "no readable text" and never "scan". One page and several pages have their own wording.
+  'annexures.import.no_text.one': {
+    en: 'Page {pages} had no readable text. Type or paste it.',
+    hi: 'पृष्ठ {pages} में पढ़ने योग्य पाठ नहीं मिला। इसे टाइप करें या चिपकाएँ।',
+  },
+  'annexures.import.no_text.many': {
+    en: 'Pages {pages} had no readable text. Type or paste them.',
+    hi: 'पृष्ठ {pages} में पढ़ने योग्य पाठ नहीं मिला। इन्हें टाइप करें या चिपकाएँ।',
+  },
+  // The word between the last two page numbers of a list: "3 and 5", "1, 3 and 5".
+  'annexures.import.no_text.and': { en: ' and ', hi: ' और ' },
   'annexures.import.paste_label': { en: 'Paste text', hi: 'पाठ चिपकाएँ' },
   'annexures.import.paste_hint': { en: 'Blank space on its own is not imported.', hi: 'अकेली खाली जगह आयात नहीं होती।' },
   'annexures.import.import_pasted': { en: 'Import pasted text', hi: 'चिपकाया पाठ आयात करें' },

@@ -44,7 +44,8 @@ describe('relayFault', () => {
 
   it('offers Try again only for a service that is busy, too slow or out of reach, and never repeats a paid call alone', () => {
     const retryable = EVERY_FAULT.filter((fault) => fault.retryable).map((fault) => fault.code)
-    expect([...new Set(retryable)].sort()).toEqual(['internal', 'network', 'upstream_timeout', 'upstream_unavailable'])
+    expect([...new Set(retryable)].sort()).toEqual(['internal', 'network', 'upstream_busy', 'upstream_timeout',
+      'upstream_unavailable'])
     for (const fault of EVERY_FAULT) {
       expect(fault.automatic, fault.code).toBe(false)
       expect(isRetryableFault(fault.code)).toBe(fault.retryable)
@@ -52,7 +53,7 @@ describe('relayFault', () => {
     // Every route offers the button for the same four codes, because the next step of those four is the same.
     for (const route of RELAY_ROUTES) {
       const offered = FAULT_CODES.filter((code) => relayFault(route, code).retryable)
-      expect(offered, route).toEqual(['upstream_unavailable', 'internal', 'upstream_timeout', 'network'])
+      expect(offered, route).toEqual(['upstream_unavailable', 'upstream_busy', 'internal', 'upstream_timeout', 'network'])
     }
   })
 
@@ -60,19 +61,45 @@ describe('relayFault', () => {
     const counted = (code: string): string => relayFault('model', code).counted
     // Refused before any billable work: no allowance was used, and the words say so.
     for (const code of ['quota_exceeded', 'spend_ceiling_reached', 'not_configured', 'unauthenticated', 'not_allowed',
-      'network', 'bad_request', 'payload_too_large', 'upstream_unavailable', 'unmasked_name', 'ik_cap_reached',
+      'bad_request', 'payload_too_large', 'upstream_unavailable', 'unmasked_name', 'ik_cap_reached',
       'not_found', 'method_not_allowed', 'origin_not_allowed', 'service_paused']) {
       expect(counted(code), code).toBe('not_counted')
     }
-    // These may have reached the paid service, so the app does not pretend.
-    for (const code of ['upstream_error', 'upstream_timeout', 'internal', 'invalid_output']) {
+    // These may have reached the paid service, so the app does not pretend. A dropped connection is one of them: the
+    // request may already have been sent before the connection failed, so the app cannot tell whether it counted.
+    for (const code of ['upstream_error', 'upstream_busy', 'upstream_timeout', 'internal', 'invalid_output', 'network']) {
       expect(counted(code), code).toBe('unknown')
+    }
+    // The dropped-connection words admit the app cannot tell, in English and Hindi, and point at the usage meter.
+    for (const route of RELAY_ROUTES) {
+      const fault = relayFault(route, 'network')
+      expect(translate('en', fault.keys.counted), route).toContain('cannot tell')
+      if (route !== 'ik') expect(translate('en', fault.keys.counted), route).toContain('usage meter')
+      expect(translate('hi', fault.keys.counted), route).toMatch(DEVANAGARI)
+      expect(translate('hi', fault.keys.counted), route).not.toContain('cannot tell')
     }
     // Each route counts in its own unit.
     expect(translate('en', relayFault('model', 'quota_exceeded').keys.counted)).toContain('drafts')
     expect(translate('en', relayFault('reading', 'quota_exceeded').keys.counted)).toContain('summaries')
     expect(translate('en', relayFault('ik', 'ik_cap_reached').keys.counted)).toContain('research searches')
     expect(translate('hi', relayFault('ik', 'ik_cap_reached').keys.counted)).toMatch(DEVANAGARI)
+  })
+
+  it('reads a busy answer that may have billed as busy, cannot tell, and worth another try', () => {
+    for (const route of RELAY_ROUTES) {
+      const fault = relayFault(route, 'upstream_busy')
+      expect(fault.faultClass, route).toBe('busy')
+      expect(fault.counted, route).toBe('unknown')
+      expect(fault.retryable, route).toBe(true)
+      expect(translate('en', fault.keys.happened), route).toContain('The service was busy')
+      // Decision (bug 29): what happened says only that the call did not finish. Arzi has no "notice" unit, and the
+      // counted line below says "cannot tell" in the route's own unit.
+      expect(translate('en', fault.keys.happened), route).toBe('The service was busy and did not finish this call.')
+      for (const lang of UI_LANGS) expect(translate(lang, fault.keys.happened), `${route} ${lang}`).not.toMatch(/notice/i)
+      expect(translate('en', fault.keys.now), route).toContain('in a minute')
+      expect(translate('hi', fault.keys.happened), route).toMatch(DEVANAGARI)
+      expect(translate('hi', fault.keys.happened), route).toContain('सेवा व्यस्त थी')
+    }
   })
 
   it('sends the advocate to the person who runs the app when the feature is not set up', () => {

@@ -60,5 +60,6 @@ export interface ReadingPanelProps { t: T; open: boolean; onToggle(): void; maxP
 // its place and quote; then, apart, "Not found in the document" with the failed points. Never a mixed list. Follow-up
 // box: question, Ask, "<n> questions left" and a warning when n <= warnAt, disabled at 0. Copy and Download as Word.
 export interface ReadingResultViewProps { t: T; record: ReadingRecord; warnAt: number; busy: boolean
-  onAsk(question: string): void; onCopy(text: string): void; onDownload(result: ReadingResult): void }
+  onAsk(question: string, recordId: string): boolean | void; onCopy(text: string): void
+  onDownload(result: ReadingResult): void }
 export type DescribePlaces = (t: T, refs: readonly PlaceRef[]) => string

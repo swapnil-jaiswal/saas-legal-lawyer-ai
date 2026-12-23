@@ -200,9 +200,10 @@ const parseParties = (value: unknown, errors: string[]): Party[] => {
       return
     }
     const id = readText(raw.id, `${at}.id`, errors)
+    // A party with an empty or whitespace-only name is accepted: a draft already saved with a nameless row must open
+    // again, and the row is shown blank and can be removed or named. A name of the wrong type is still refused.
     const name = readText(raw.name, `${at}.name`, errors)
     if (id === '') errors.push(`${at}.id is required`)
-    if (name === '') errors.push(`${at}.name is required`)
     const role = readEnum(raw.role, `${at}.role`, PARTY_ROLES, errors, 'other_person')
     const order = typeof raw.order === 'number' && Number.isInteger(raw.order) ? raw.order : index + 1
     const particulars: Pick<Party, 'age' | 'parentage' | 'address'> = {}
@@ -243,6 +244,7 @@ const parseFacts = (value: unknown, errors: string[]): Fact[] => {
       status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
       quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
       createdAt: readDateTime(raw.createdAt, `${at}.createdAt`, errors),
+      ...(raw.carriedFrom === 'earlier_paper' ? { carriedFrom: 'earlier_paper' as const } : {}),
     })
   })
   return facts
@@ -272,6 +274,7 @@ const parseChronology = (value: unknown, errors: string[]): ChronologyEntry[] =>
       quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
       status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
       ...(raw.proposedBy === 'model' ? { proposedBy: 'model' as const } : {}),
+      ...(raw.carriedFrom === 'earlier_paper' ? { carriedFrom: 'earlier_paper' as const } : {}),
     })
   })
   return entries
@@ -706,8 +709,10 @@ export const listOfDates: ListOfDatesFn = (m) => {
 // -- cause title ------------------------------------------------------------------------------------------------
 
 export const causeTitle: CauseTitleFn = (m): CauseTitle => {
-  // A hidden word is no party: it is never printed in the cause title. See hiddenWords.ts.
-  const pick = (role: PartyRole): Party[] => realParties(m.parties).filter((party) => party.role === role).sort(byOrder)
+  // A hidden word is no party: it is never printed in the cause title. See hiddenWords.ts. A party with no name
+  // prints nothing either, so an empty row is left out of every side of the cause title.
+  const pick = (role: PartyRole): Party[] => realParties(m.parties)
+    .filter((party) => party.role === role && party.name.trim() !== '').sort(byOrder)
   return {
     petitioners: pick('petitioner'),
     respondents: pick('respondent'),

@@ -574,9 +574,11 @@ describe('restoring an old draft record with no paper size', () => {
     const oldStay = await store.get('old-stay');
     const oldNotice = await store.get('old-notice');
     expect(oldPetition?.meta.paperSize).toBe('A4');
-    expect(oldStay?.meta).toEqual(stay.meta);
+    // A draft brought back where the device had none carries the local-only restore mark (bug 21); every other
+    // field is the file's own.
+    expect(oldStay?.meta).toEqual({ ...stay.meta, restoredAt: expect.any(String) });
     expect(oldStay?.meta.paperSize).toBe('legal');
-    expect(oldNotice?.meta).toEqual(notice.meta);
+    expect(oldNotice?.meta).toEqual({ ...notice.meta, restoredAt: expect.any(String) });
     expect(oldPetition?.body).toEqual(petition.body);
     expect(oldStay?.body).toEqual(stay.body);
     expect(oldNotice?.body).toEqual(notice.body);
@@ -606,7 +608,8 @@ describe('restoring an old draft record with no paper size', () => {
 
     const { outcome } = await restoreFrom([gone], store);
 
-    expect(outcome.imported).toBe(1);
+    // A tombstone is written but not counted as imported, since nothing on screen shows it.
+    expect(outcome.imported).toBe(0);
     const stored = await store.get('old-petition');
     expect(stored?.meta.paperSize).toBe('A4');
     expect(stored?.meta.deleted).toBe(true);

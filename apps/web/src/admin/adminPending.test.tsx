@@ -448,3 +448,15 @@ describe('a renewal with no number read sends nothing', () => {
     expect(renewPeriod).not.toHaveBeenCalled();
   });
 });
+
+describe('a Refresh mark drops only the ids kept before it was sent', () => {
+  it('keeps an id kept after the mark and drops an id kept before it', () => {
+    const pending = createPendingStore();
+    pending.keep('before', 'id-before');
+    const mark = pending.mark();
+    pending.keep('after', 'id-after');
+    pending.settleBefore(mark);
+    expect(pending.get('before')).toBeNull();
+    expect(pending.get('after')).toBe('id-after');
+  });
+});

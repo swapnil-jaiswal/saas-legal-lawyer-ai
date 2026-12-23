@@ -51,10 +51,25 @@ const SOURCES: readonly { path: string; text: string }[] = SOURCE_TREES.flatMap(
  */
 const flatten = (text: string): string => text.replace(/\s+/g, ' ');
 
+/**
+ * A message the app builds from a template: a digit run in the filled example may stand where the source has a
+ * `{placeholder}`. Only digits are accepted, so a filled-in number example matches its template and nothing looser.
+ */
+const filledTemplate = (label: string): RegExp | null => {
+  if (!/\d/.test(label)) return null;
+  const body = label.split(/(\d+)/).map((part) =>
+    /^\d+$/.test(part) ? '\\{[A-Za-z][A-Za-z0-9_]*\\}' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
+  return new RegExp(body);
+};
+
 /** The first source file that shows this label, or null when the app never shows it. */
 export const shownIn = (label: string): string | null => {
   const wanted = flatten(label);
-  return SOURCES.find((source) => flatten(source.text).includes(wanted))?.path ?? null;
+  const direct = SOURCES.find((source) => flatten(source.text).includes(wanted))?.path;
+  if (direct !== undefined) return direct;
+  const pattern = filledTemplate(wanted);
+  if (pattern === null) return null;
+  return SOURCES.find((source) => pattern.test(flatten(source.text)))?.path ?? null;
 };
 
 /** The strings a page puts in double quotes, in the order they appear. */

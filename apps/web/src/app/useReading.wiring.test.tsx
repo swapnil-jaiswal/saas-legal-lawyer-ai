@@ -115,7 +115,7 @@ describe('useReading, one document', () => {
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
 
-    act(() => h.result.current.reading.onAsk('  what did the court order?  '))
+    act(() => h.result.current.reading.onAsk('  what did the court order?  ', h.result.current.readings[0]?.id ?? ''))
     await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
 
     const posts = relay.readingPosts()
@@ -181,7 +181,7 @@ describe('useReading, one document', () => {
   it('never asks a question about a document whose text is no longer in memory', () => {
     const relay = fakeRelay([])
     const h = setup(relay, [UUID_A])
-    act(() => h.result.current.reading.onAsk('what did the court order?'))
+    act(() => h.result.current.reading.onAsk('what did the court order?', h.result.current.readings[0]?.id ?? ''))
     expect(h.result.current.reading.noticeKey).toBe('reading.run_no_document')
     expect(relay.readingPosts()).toEqual([])
   })
@@ -211,8 +211,9 @@ describe('useReading: a failed reading that says Try again', () => {
     const h = setup(relay, [UUID_A])
     act(() => h.result.current.reading.onToggle())
     act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
-    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
-    expect(h.result.current.reading.fault).toBeNull()
+    // Decision: a sent 200 whose answer could not be used shows the cannot-tell fault, not the plain line.
+    await waitFor(() => expect(h.result.current.reading.fault?.code).toBe('invalid_output'))
+    expect(h.result.current.reading.noticeKey).toBeNull()
     expect(h.result.current.readings).toHaveLength(0)
     expect(relay.readingPosts()).toHaveLength(1)
     act(() => h.result.current.reading.retryNotice())

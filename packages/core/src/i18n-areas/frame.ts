@@ -94,4 +94,22 @@ export const frameWords: UiCatalogue = {
     en: 'Your open draft could not be saved. Try again.',
     hi: 'आपका खुला मसौदा सहेजा नहीं जा सका। फिर कोशिश करें।',
   },
+  // A change to a draft that was open in this tab could not be saved after the draft closed (the save and its
+  // bounded retries all failed). {title} is the draft's own title, quoted.
+  'frame.last_change_lost': {
+    en: 'The last change to the draft {title} was not kept.',
+    hi: '{title} मसौदे का आख़िरी बदलाव सहेजा नहीं गया।',
+  },
+  // The same sentence when the draft has no title: it does not prepend "the draft" to the no-name phrase.
+  'frame.last_change_lost_no_title': {
+    en: 'The last change to a draft with no name was not kept.',
+    hi: 'बिना नाम के मसौदे का आख़िरी बदलाव सहेजा नहीं गया।',
+  },
+  // The line shown while "Sign out anyway" races the last save against its time limit.
+  'frame.sign_out.signing_out': { en: 'Signing out…', hi: 'साइन आउट हो रहा है…' },
+  // Sign out could not save the last change: Go back keeps the draft, Sign out anyway leaves without it.
+  'frame.sign_out.unsaved': {
+    en: 'Your last change could not be saved on this device. Go back to keep working, or sign out anyway and lose that change.',
+    hi: 'आपका आख़िरी बदलाव इस डिवाइस पर सहेजा नहीं जा सका। काम जारी रखने के लिए वापस जाएँ, या फिर भी साइन आउट करें और वह बदलाव खो दें।',
+  },
 }

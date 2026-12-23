@@ -13,6 +13,7 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import type { FC, ReactNode, RefObject } from 'react'
 import { DICTATION_LANGUAGES } from '@arzi/core/apiDictation'
@@ -29,6 +30,8 @@ import type { RecoveredFailedPart } from './useDictation'
 import { useDictationBar, useDictationTarget } from './dictationBar'
 import { DictationBarProvider } from './dictationBarProvider'
 import './boxDictation.css'
+
+const NO_SUBSCRIBE = (): (() => void) => () => undefined
 
 /** One language for the whole workspace; the same device key the bar reads. */
 export const BOX_LANGUAGE_KEY = DICTATION_LANGUAGE_KEY
@@ -132,6 +135,12 @@ export interface BoxDictationProviderProps {
   guardRef?: RefObject<DictationDraftGuard | null>
   /** The tab on screen: a change while idle clears the target (DDEC 2). */
   tab?: string
+  /** True while the draft view is the one in front. When false the bar's recording stops at once and keeps its text. */
+  inFront?: boolean
+  /** True while a draft switch's save is pending: the still-mounted draft is treated as in front by dictation. */
+  switchSaving?: () => boolean
+  /** Subscribes to the switch save's end: the keep-while-saving effect re-runs when the save answers. */
+  subscribeSwitchSaving?: (listener: () => void) => () => void
   /** Called by the bar's Show before it scrolls to and focuses the target box. */
   onShowTarget?(tab: string | undefined, boxKey: string): void
   children?: ReactNode
@@ -143,6 +152,8 @@ export interface DictationDraftGuard {
   stopRecording(): void
   /** Drops the bar's held text and this draft's kept and recovered parts, as "Close anyway" chooses. */
   discardPending(): void
+  /** Called when a new recording starts in this draft; returns its unsubscribe. */
+  onStart(listener: () => void): () => void
 }
 
 /** Inside the one bar's provider: hands the bar's own Discard to the draft guard. */
@@ -169,6 +180,9 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   fetchImpl,
   guardRef,
   tab,
+  inFront = true,
+  switchSaving,
+  subscribeSwitchSaving,
   onShowTarget,
   children,
 }) => {
@@ -178,6 +192,10 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const barPendingRef = useRef<(() => boolean) | null>(null)
   const barStopRef = useRef<(() => void) | null>(null)
   const barDiscardRef = useRef<(() => void) | null>(null)
+  const startListenersRef = useRef<Set<() => void>>(new Set())
+  const handleBarListening = useCallback((): void => {
+    for (const listener of [...startListenersRef.current]) listener()
+  }, [])
 
   const [languageChoice, setLanguageChoice] = useState<DictationLanguage>(() => {
     const remembered = readLocal(BOX_LANGUAGE_KEY)
@@ -305,6 +323,12 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       stopRecording: () => {
         barStopRef.current?.()
       },
+      onStart: (listener: () => void) => {
+        startListenersRef.current.add(listener)
+        return () => {
+          startListenersRef.current.delete(listener)
+        }
+      },
       discardPending: () => {
         // The bar holds its own text and gaps: discard them and make the guard see nothing pending at once, before
         // the bar's next render carries the empty state to pendingRef.
@@ -339,6 +363,25 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       if (guardRef.current === api) guardRef.current = null
     }
   }, [guardRef, draftKey])
+
+  // The draft view is no longer the one in front, or the draft has closed: the recording stops at once, as the Stop
+  // button does, and the bar keeps every word already in it. A recording already running when a draft switch save
+  // begins is kept while that save is pending, and stops as soon as the save ends if the draft is still not shown:
+  // the save's end arrives through the subscription, so the stop does not wait for another state change.
+  const getSwitchSaving = useCallback((): boolean => switchSaving?.() ?? false, [switchSaving])
+  const switchSavingNow = useSyncExternalStore(
+    subscribeSwitchSaving ?? NO_SUBSCRIBE,
+    getSwitchSaving,
+  )
+  useEffect(() => {
+    if (!inFront && !switchSavingNow) barStopRef.current?.()
+  }, [inFront, switchSavingNow])
+  useEffect(
+    () => () => {
+      barStopRef.current?.()
+    },
+    [],
+  )
 
   // A document that is hidden or being left stops the recording at once; the bar keeps its text.
   useEffect(() => {
@@ -417,6 +460,8 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         accountKey={accountKey}
         draftKey={draftKey}
         tab={tab}
+        inFront={inFront}
+        switchSavingNow={switchSavingNow}
         onShowTarget={onShowTarget}
         recoveredParts={recovered[barKey]}
         pendingText={kept[barKey]?.text ?? ''}
@@ -426,6 +471,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         onLateText={handleBarLateText}
         pendingRef={barPendingRef}
         stopRef={barStopRef}
+        onListening={handleBarListening}
       >
         <BarDiscardBridge discardRef={barDiscardRef} />
         {children}

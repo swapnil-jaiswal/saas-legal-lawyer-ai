@@ -1121,4 +1121,17 @@ describe('useDrafting: a section cut at the output limit', () => {
     expect(t.result.current.fault?.code).toBe('invalid_output');
     expect(t.result.current.fault?.faultClass).toBe('bad_answer');
   });
+
+  it('L3: a pre-send refusal for want of a confirmed fact shows the plain fact-first line and no fault', async () => {
+    // Decision: nothing was sent, so the refusal must never read as an answer that came back and may have counted.
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'invalid_output', retryable: false,
+        message: 'Confirm at least one fact in the Brief step Facts and dates first.' });
+    });
+    expect(t.result.current.fault).toBeNull();
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Facts and dates first.');
+  });
 });

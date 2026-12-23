@@ -11,7 +11,7 @@ const filled: DraftOverviewProps = {
   typeName: 'Writ petition',
   court: 'Allahabad High Court',
   partiesLine: 'Zorvan Quillfeather versus Mirel Tandakar',
-  nextDate: '10 February 2027',
+  nextDate: '2027-02-10',
   sectionsDrafted: 3,
   sectionsTotal: 7,
   empty: false,

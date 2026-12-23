@@ -471,14 +471,15 @@ describe.each(ENTRIES)('MODELS_JSON chooses the provider (%s)', (_name, call) =>
     expect((await usage(w)).draftMatterIds).toEqual([])
   })
 
-  it('OpenAI 429 for a used-up credit asks for the owner and keeps the reservation', async () => {
+  it('OpenAI 429 for a used-up credit keeps the reservation and cannot say nothing counted', async () => {
     silence()
     const w = makeWorld({ env: openaiEnv({ light: openaiChoice }),
       openai: () => jsonReply(429, { error: { message: 'UPSTREAM-' + 'DETAIL', type: 'insufficient_quota', code: 'credit_balance_exhausted', param: null } }) })
     const res = await call(req('/v1/model', { token: await idToken(), body: extractBody() }), w)
-    expect(res.status).toBe(503)
-    expect(await errorCode(res)).toBe('not_configured')
-    expect(await errorMessage(res)).toMatch(/owner/)
+    // Decision (M2): not_configured promises nothing was billed; an owner failure with unknown billing cannot say that.
+    expect(res.status).toBe(502)
+    expect(await errorCode(res)).toBe('upstream_error')
+    expect(await errorMessage(res)).toBe('The model could not answer this request.')
     expect(await res.text()).not.toContain('UPSTREAM-' + 'DETAIL')
     expect(await spend(w)).toBe(extractReserve())
   })

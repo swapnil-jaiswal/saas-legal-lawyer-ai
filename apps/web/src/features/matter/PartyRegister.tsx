@@ -185,6 +185,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   const remove = (id: string) => {
     emit(ordered.filter((party) => party.id !== id));
     if (editingId === id) setEditingId(null);
+    if (addingId === id) setAddingId(null);
   };
 
   const openEdit = (id: string) => {
@@ -194,6 +195,22 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   };
 
   const closeEdit = () => {
+    // Cancel on a new party leaves no row only while every field is still blank: closing the sheet of the party Add
+    // just made drops that row when nothing was typed in it, so no empty row is stored. A row that holds a name, an
+    // alias, an address or any other typed word stays for the advocate to finish. A party already in the register of
+    // an earlier draft stays even when its name was cleared, and can be edited or removed from the register.
+    const edited = editingId === null ? null : ordered.find((party) => party.id === editingId) ?? null;
+    const blank = (party: Party): boolean =>
+      [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', ...party.aliases]
+        .every((text) => text.trim() === '') && party.roleChosen === false;
+    if (editingId !== null && editingId === addingId && (edited === null || blank(edited))) {
+      if (edited !== null) emit(ordered.filter((party) => party.id !== editingId));
+      returnFocusId.current = null;
+      focusAdd.current = true;
+      setAddingId(null);
+      setEditingId(null);
+      return;
+    }
     returnFocusId.current = editingId;
     setAddingId(null);
     setEditingId(null);

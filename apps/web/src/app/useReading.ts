@@ -213,7 +213,8 @@ export interface ReadingController {
     surnameWords: string[]; maskMap: MaskMap }
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
     focus?: string }): void
-  onAsk(question: string): void
+  /** False when the question was refused and not taken, so the box keeps the typed words. */
+  onAsk(question: string, recordId: string): boolean
   onCopy(text: string): void
   onDownload(record: ReadingRecord, result: ReadingResult): void
 }
@@ -422,9 +423,17 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RunNotic
 
 /** N5: a run the relay refused, in the advocate's words. Null for a file this browser could not read, or a stage name. */
 const faultFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RelayFault | null => {
+  // A 200 whose answer could not be used was still sent, so the app cannot tell whether it counted.
+  if (outcome.stage === 'bad_output') return relayFault('reading', 'invalid_output')
   if (outcome.stage !== 'refused') return null
   const code = outcome.code
-  return typeof code === 'string' && isKnownFaultCode(code) ? relayFault('reading', code) : null
+  const fault = typeof code === 'string' && isKnownFaultCode(code) ? relayFault('reading', code) : null
+  if (fault === null) return null
+  // Once any part of this run (or a kept saved part) was answered, a later refusal cannot say nothing was used.
+  if ((outcome as { partsCharged?: unknown }).partsCharged === true && fault.counted === 'not_counted') {
+    return { ...fault, counted: 'unknown', keys: { ...fault.keys, counted: 'relay_fault.reading.counted.unknown' } }
+  }
+  return fault
 }
 
 /** A Word note's own file name: the document's name with a .docx ending, never a folder or a long path. */
@@ -601,7 +610,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         try {
           token = getIdToken()
         } catch {
-          return { ok: false, status: 0, code: 'network', message: 'Could not read the sign-in token' }
+          return { ok: false, status: 0, code: 'unauthenticated', message: 'Could not read the sign-in token' }
         }
         // Without a token the relay would refuse anyway, so nothing is sent.
         if (token === null || token === '') {
@@ -636,6 +645,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       },
     }
   }, [relayBaseUrl, getIdToken, fetchImpl])
+
+  // M1: the sent flag is set exactly when the first post is made, so a throw before that point (masking, planning,
+  // a missing id) keeps the plain error and is never told the app cannot tell whether the call counted.
+  const transportWithSent = useCallback((map: MaskMap, sent: { sent: boolean }): ReadingTransport => {
+    const inner = transportFor(map)
+    return { post: (body) => { sent.sent = true; return inner.post(body) } }
+  }, [transportFor])
 
   // The limits and the month's count, read when the panel opens and after every call: pagesPerDocument for the file,
   // followUpWarnRemaining for the warning and the month's used summaries and reviews for Confirm. A relay that cannot
@@ -841,13 +857,14 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
+    const sentFlag = { sent: false }
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
       ...(focus === undefined ? {} : { focus }),
       ...(language === undefined ? {} : { language }),
     }, {
-      transport: transportFor(map),
+      transport: transportWithSent(map, sentFlag),
       // The advocate approved exactly these pages in the panel before onRun was called, both papers under the one
       // tick; nothing else is asked. Approve receives both page sets when there is a second paper.
       approve: async (): Promise<boolean> => true,
@@ -903,14 +920,20 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true, retryDoc: args.doc })
-      showNotice(RUN_FAILED)
+      if (sentFlag.sent) {
+        setFault(relayFault('reading', 'internal'))
+        showNotice(null)
+      } else {
+        setFault(null)
+        showNotice(RUN_FAILED)
+      }
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot,
+  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, runSnapshot,
     showNotice, stopNotice])
 
   const onCostGoOn = useCallback((): void => {
@@ -993,11 +1016,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setFault(null)
     readingShared.update({ failed: false })
     lastAction.current = { kind: 'ask', live, record, asked, docHidden: [...docHidden], checked }
+    const posted = { sent: false }
     void runReading({
       task: 'followup', docId: record.id, doc: live.doc, map, docHidden, question: asked,
       newRequestId: newUuid, ...(language === undefined ? {} : { language }),
     }, {
-      transport: transportFor(map),
+      transport: transportWithSent(map, posted),
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
@@ -1045,13 +1069,19 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       onRelayCall?.()
     }).catch(() => {
       readingShared.update({ failed: true })
-      showNotice(RUN_FAILED)
+      if (posted.sent) {
+        setFault(relayFault('reading', 'internal'))
+        showNotice(null)
+      } else {
+        setFault(null)
+        showNotice(RUN_FAILED)
+      }
     }).finally(() => {
       busyRef.current = false
       setBusy(false)
       loadLimits()
     })
-  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportFor, onRelayCall, showNotice, stopNotice])
+  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice])
 
   const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean) => void>(() => undefined)
@@ -1089,16 +1119,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [snapshotFor, onReadings, askNow])
   openPreviewRef.current = openAskPreview
 
-  const onAsk = useCallback((question: string): void => {
-    if (busyRef.current) return
+  const onAsk = useCallback((question: string, recordId: string): boolean => {
+    if (busyRef.current) return false
     const asked = question.trim()
-    if (asked === '') return
-    // The newest reading of the draft. Its document text is only in memory while the draft is open in this browser.
-    const record = [...readingsRef.current].reverse().find((entry) => entry.results.length > 0)
+    if (asked === '') return false
+    // The reading the question was typed under. Its document text is only in memory while the draft is open here.
+    const record = readingsRef.current.find((entry) => entry.id === recordId && entry.results.length > 0)
     const live = currentDoc.current
     if (record === undefined || live === null || live.id !== record.id) {
       showNotice(RUN_NO_DOCUMENT)
-      return
+      return false
     }
     const docHidden = [...record.docHidden]
     const snap = snapshotFor(live, asked, docHidden)
@@ -1107,10 +1137,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // Nothing is sent yet. The question waits for the advocate: hide the doubtful words for this document, or tick
       // that the visible name part, number or changed pages were checked, or send it as it is.
       openAskPreview(record.id, live, asked, docHidden, false)
-      return
+      return true
     }
     askFlow.sent(record.id, null)
     askNow(live, record, asked, docHidden)
+    return true
   }, [snapshotFor, openAskPreview, askNow, showNotice])
 
   const onCopy = useCallback((text: string): void => {

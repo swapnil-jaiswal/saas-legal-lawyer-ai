@@ -203,7 +203,7 @@ describe('the follow-up box', () => {
     await userEvent.clear(box)
     await userEvent.type(box, '  Was rent paid?  ')
     await userEvent.click(ask)
-    expect(onAsk).toHaveBeenCalledWith('Was rent paid?')
+    expect(onAsk).toHaveBeenCalledWith('Was rent paid?', '0b6f8c2e-5d1a-4c3b-9e7f-1a2b3c4d5e6f')
     expect((screen.getByLabelText('reading_result.question') as HTMLTextAreaElement).value).toBe('')
   })
 

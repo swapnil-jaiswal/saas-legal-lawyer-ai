@@ -58,7 +58,8 @@ describe('the focus of a summary in the reading snapshot', () => {
     }, { initialProps: { map: buildMaskMap([NAME]) } })
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary',
       focus: 'Eviction against Harbans for rent' }))
-    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
+    // Decision: a sent 200 whose answer could not be used shows the cannot-tell fault, not the plain line.
+    await waitFor(() => expect(h.result.current.reading.fault?.code).toBe('invalid_output'))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(bodies).toHaveLength(1)
     const first = JSON.parse(bodies[0] ?? '{}') as { focus?: string }
@@ -93,7 +94,8 @@ describe('the focus of a summary in the reading snapshot', () => {
     })
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary',
       focus: 'Eviction against Harbans for rent' }))
-    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
+    // Decision: a sent 200 whose answer could not be used shows the cannot-tell fault, not the plain line.
+    await waitFor(() => expect(h.result.current.reading.fault?.code).toBe('invalid_output'))
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     act(() => h.result.current.reading.retryNotice())
     await waitFor(() => expect(bodies).toHaveLength(2))
@@ -128,7 +130,7 @@ describe('the focus of a summary in the reading snapshot', () => {
     await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
     expect(bodies).toHaveLength(1)
 
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(askFlow.get().pending).toBeNull()
     await waitFor(() => expect(bodies).toHaveLength(2))
     expect(JSON.parse(bodies[1] ?? '{}')).toMatchObject({ task: 'reading_followup', question: 'When was notice served?' })
@@ -159,7 +161,7 @@ describe('the focus of a summary in the reading snapshot', () => {
 
     // The register loses the name, so the masked pages and warnings differ from the approved ones.
     h.rerender({ map: buildMaskMap([]) })
-    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    act(() => h.result.current.reading.onAsk('When was notice served?', h.result.current.readings[0]?.id ?? ''))
     expect(bodies).toHaveLength(1)
     const pending = askFlow.get().pending as { pages?: { text: string }[] } | null
     expect(pending).not.toBeNull()

@@ -1,6 +1,6 @@
 // Fake google.accounts.oauth2 token client. Scope is provisional (E3, E4).
 import { describe, expect, it, vi } from 'vitest';
-import { createDriveTokenSource } from './driveToken';
+import { createDriveTokenSource, cancelTokenRequest } from './driveToken';
 
 const setup = () => {
   let issued = 0;
@@ -112,6 +112,30 @@ describe('createDriveTokenSource', () => {
       t.configs[0]?.callback({ access_token: 'late-token', expires_in: 3600 });
       await expect(first).rejects.toThrow(/popup_failed_to_open/);
 
+      const second = t.source.getAccessToken();
+      expect(t.requestAccessToken).toHaveBeenCalledTimes(2);
+      t.configs[1]?.callback({ access_token: 'tok-2', expires_in: 3600 });
+      await expect(second).resolves.toBe('tok-2');
+    });
+
+    it('caches a late answer after the request was cancelled, and the next call uses it without a pop-up', async () => {
+      const t = manual();
+      const pending = t.source.getAccessToken();
+      cancelTokenRequest(pending);
+      // Cancelling is detaching the wait, not aborting Google's request: the pop-up is still open.
+      t.configs[0]?.callback({ access_token: 'late-token', expires_in: 3600 });
+      await expect(pending).resolves.toBe('late-token');
+      expect(await t.source.getAccessToken()).toBe('late-token');
+      expect(t.requestAccessToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not cache a late answer after a sign-out revoke', async () => {
+      const t = manual();
+      const pending = t.source.getAccessToken();
+      cancelTokenRequest(pending);
+      t.source.revoke();
+      t.configs[0]?.callback({ access_token: 'late-token', expires_in: 3600 });
+      // The next call must ask Google again rather than reuse a token from the ended session.
       const second = t.source.getAccessToken();
       expect(t.requestAccessToken).toHaveBeenCalledTimes(2);
       t.configs[1]?.callback({ access_token: 'tok-2', expires_in: 3600 });

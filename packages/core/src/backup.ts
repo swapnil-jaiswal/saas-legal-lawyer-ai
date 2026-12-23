@@ -1,6 +1,6 @@
 import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftRecord, PaperSize } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
-import { isIsoTimestamp, validateMeta } from './drafts'
+import { goodDate, isIsoTimestamp, validateMeta } from './drafts'
 import { isValidDefectSettings } from './defectSettings'
 
 const FORMAT = 'arzi-backup'
@@ -123,27 +123,51 @@ export const duplicateDraftRefusal = (titles: readonly string[]): BackupFailure 
 /** The paper size a draft saved before paperSize was kept prints on in the workspace: initial.meta.paperSize ?? 'A4'. */
 export const DEFAULT_RESTORE_PAPER_SIZE: PaperSize = 'A4'
 
-// Records whose missing paperSize was filled at the restore boundary, so the restore screen can name them. A WeakSet
-// keeps the record itself untouched and leaves no field in the backup payload.
+// Records whose missing paperSize was filled at the restore boundary, and records whose bad date was cleared there,
+// so the restore screen can name them. WeakSets keep the record itself untouched and leave no field in the payload.
 const defaultedPaperRecords = new WeakSet<object>()
+const clearedDateRecords = new WeakSet<object>()
+
+// The same check the form, the store, the import and the export use, with the 1000-01-01 floor: an empty string is
+// not a stored date. One predicate for both backup doors so a file never carries a date the restore would clear.
+export const badStoredDate = (value: unknown): boolean =>
+  value !== null && value !== undefined && (value === '' || !goodDate(value))
 
 /**
- * A copy of a draft with the workspace's A4 default when its meta has no paperSize key at all. A paperSize that is
- * present but wrong is left as it is for validateMeta to refuse, as is every other field. The input is never changed.
+ * A copy of a draft with the workspace's A4 default when its meta has no paperSize key at all, and with a dueDate or
+ * nextDate that is not a real calendar date cleared to null. A paperSize that is present but wrong is left as it is
+ * for validateMeta to refuse, as is every other field. The input is never changed.
  */
 export function normalizeDraftForRestore(draft: DraftRecord): DraftRecord {
   const meta = draft.meta as unknown as Record<string, unknown>
-  if (Object.prototype.hasOwnProperty.call(meta, 'paperSize')) return draft
+  const hasPaper = Object.prototype.hasOwnProperty.call(meta, 'paperSize')
+  const dueBad = badStoredDate(meta.dueDate)
+  const nextBad = badStoredDate(meta.nextDate)
+  if (hasPaper && !dueBad && !nextBad) return draft
   const normalized = {
     ...draft,
-    meta: { ...draft.meta, paperSize: DEFAULT_RESTORE_PAPER_SIZE },
+    meta: {
+      ...draft.meta,
+      ...(hasPaper ? {} : { paperSize: DEFAULT_RESTORE_PAPER_SIZE }),
+      ...(dueBad ? { dueDate: null } : {}),
+      ...(nextBad ? { nextDate: null } : {}),
+    },
   } as DraftRecord
-  defaultedPaperRecords.add(normalized)
+  if (!hasPaper) defaultedPaperRecords.add(normalized)
+  if (dueBad || nextBad) clearedDateRecords.add(normalized)
   return normalized
 }
 
 /** True when the draft came in with no paperSize and was given the A4 default at restore. */
 export const wasRestoredWithDefaultPaper = (draft: DraftRecord): boolean => defaultedPaperRecords.has(draft)
+
+/** True when a dueDate or nextDate that is not a real date was cleared at restore. */
+export const wasRestoredWithClearedDate = (draft: DraftRecord): boolean => clearedDateRecords.has(draft)
+
+/** The same check the import makes of a decrypted payload, for the export screen to check its own file first. */
+export function checkBackupPayload(payload: unknown): BackupPayload {
+  return checkPayload(payload)
+}
 
 function checkPayload(payload: unknown): BackupPayload {
   const unreadable = 'backup contents are not readable'

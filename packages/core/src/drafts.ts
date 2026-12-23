@@ -19,6 +19,16 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
 const ISO_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z$/
 
+/** The earliest year a date box and the store accept. */
+export const DATE_MIN = '1000-01-01'
+
+/**
+ * A date box value this app can store: empty clears the date, anything else must be a real four-digit-year date
+ * no earlier than 1000-01-01. The form and the store share this one check, so they agree on what a date is.
+ */
+export const goodDate = (value: unknown): boolean =>
+  typeof value === 'string' && (value === '' || (isIsoDate(value) && value >= DATE_MIN))
+
 export const isIsoDate = (value: unknown): value is IsoDate => {
   if (typeof value !== 'string') return false
   const match = ISO_DATE.exec(value)

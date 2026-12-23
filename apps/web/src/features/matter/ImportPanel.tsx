@@ -88,6 +88,13 @@ function hidePickerInput(input: HTMLInputElement | null): void {
 export const PDF_NOT_STORED =
   'The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.';
 
+// "3", "3 and 5", "1, 3 and 5": the page numbers joined the way the interface language joins a list.
+const pageList = (pages: readonly number[], andWord: string): string => {
+  const shown = pages.map((page) => String(page));
+  if (shown.length <= 1) return shown.join('');
+  return `${shown.slice(0, -1).join(', ')}${andWord}${shown[shown.length - 1]}`;
+};
+
 export const ImportPanel: FC<ImportPanelProps> = ({
   accept,
   busy,
@@ -211,6 +218,16 @@ export const ImportPanel: FC<ImportPanelProps> = ({
       {/* A PDF the reader found no text in: the plain sentence says so, beside the paste box above. */}
       {lastResult !== null && lastResult.annexure?.scanned === true ? (
         <p className="muted" style={{ marginTop: 8 }}>{t('annexures.import.pdf_scanned')}</p>
+      ) : null}
+
+      {/* A partly read PDF: the pages with no readable text are named before Keep, beside the paste box above. */}
+      {lastResult !== null && (lastResult.noTextPages?.length ?? 0) > 0 ? (
+        <p className="muted import-panel__no-text" style={{ marginTop: 8 }}>
+          {t(
+            lastResult.noTextPages!.length === 1 ? 'annexures.import.no_text.one' : 'annexures.import.no_text.many',
+            { pages: pageList(lastResult.noTextPages!, t('annexures.import.no_text.and')) },
+          )}
+        </p>
       ) : null}
 
       {pending ? (

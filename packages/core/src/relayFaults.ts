@@ -14,13 +14,13 @@ export type RelayRoute = (typeof RELAY_ROUTES)[number];
 /** Every code the browser can receive from the three routes: the relay's own and the refusals raised in the browser. */
 export const FAULT_CODES = ['bad_request', 'unauthenticated', 'not_allowed', 'origin_not_allowed', 'not_found',
   'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'service_paused',
-  'upstream_unavailable', 'internal',
+  'upstream_unavailable', 'upstream_busy', 'internal',
   'payload_too_large', 'not_configured', 'upstream_error', 'upstream_timeout',
   'network', 'invalid_output', 'unmasked_name', 'truncated', 'extract_cut_off'] as const;
 export type FaultCode = (typeof FAULT_CODES)[number];
 
 /** One group of words: what happened and what to do now. */
-export type FaultClass = 'busy' | 'timeout' | 'no_connection' | 'signed_out' | 'not_allowed' | 'wrong_address'
+export type FaultClass = 'busy' | 'busy_uncertain' | 'timeout' | 'no_connection' | 'signed_out' | 'not_allowed' | 'wrong_address'
   | 'unmasked' | 'service' | 'paused' | 'allowance' | 'spend' | 'not_configured' | 'too_long' | 'cut_off'
   | 'cut_off_facts' | 'bad_answer' | 'cap';
 
@@ -28,8 +28,8 @@ export type FaultClass = 'busy' | 'timeout' | 'no_connection' | 'signed_out' | '
 export type CountState = 'not_counted' | 'unknown';
 
 /** Codes whose words are the same on every route: the same thing went wrong and the same step clears it. */
-const SHARED_CLASSES: readonly FaultClass[] = ['busy', 'timeout', 'no_connection', 'signed_out', 'not_allowed',
-  'wrong_address', 'unmasked', 'service', 'paused'];
+const SHARED_CLASSES: readonly FaultClass[] = ['busy', 'busy_uncertain', 'timeout', 'no_connection', 'signed_out',
+  'not_allowed', 'wrong_address', 'unmasked', 'service', 'paused'];
 
 /** Codes whose words depend on the route, because the allowance, the unit and the next step differ. */
 export const ROUTE_CLASSES: Readonly<Record<RelayRoute, readonly FaultClass[]>> = {
@@ -39,17 +39,18 @@ export const ROUTE_CLASSES: Readonly<Record<RelayRoute, readonly FaultClass[]>> 
 };
 
 /** Pressing again is worth it only for these: busy, too slow, or no connection. Everything else needs another step. */
-const RETRYABLE: ReadonlySet<FaultCode> = new Set<FaultCode>(['network', 'upstream_unavailable', 'upstream_timeout',
-  'internal']);
+const RETRYABLE: ReadonlySet<FaultCode> = new Set<FaultCode>(['network', 'upstream_unavailable', 'upstream_busy',
+  'upstream_timeout', 'internal']);
 
 /**
  * Codes refused before any billable work: nothing was drafted, read or searched, so no allowance was used. The rest
- * (a bad answer, a timeout, an error on the app side) may have reached the paid service, and the app says so instead
- * of pretending.
+ * (a bad answer, a timeout, an error on the app side, or a connection that dropped after the request went out) may
+ * have reached the paid service, and the app says it cannot tell instead of pretending. The relay sends
+ * upstream_unavailable only when the provider was proven unbilled (or before any claim), so it stays here.
  */
 const NEVER_COUNTED: ReadonlySet<FaultCode> = new Set<FaultCode>(['bad_request', 'unauthenticated', 'not_allowed',
   'origin_not_allowed', 'not_found', 'method_not_allowed', 'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached',
-  'service_paused', 'not_configured', 'payload_too_large', 'upstream_unavailable', 'network', 'unmasked_name']);
+  'service_paused', 'not_configured', 'payload_too_large', 'upstream_unavailable', 'unmasked_name']);
 
 /** Which words one code reads as on each route. Every code appears in every route: a route can say its own truth. */
 const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClass>>>> = {
@@ -65,6 +66,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     ik_cap_reached: 'service',
     service_paused: 'paused',
     upstream_unavailable: 'busy',
+    upstream_busy: 'busy',
     internal: 'service',
     payload_too_large: 'too_long',
     not_configured: 'not_configured',
@@ -88,6 +90,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     ik_cap_reached: 'service',
     service_paused: 'paused',
     upstream_unavailable: 'busy',
+    upstream_busy: 'busy',
     internal: 'service',
     payload_too_large: 'too_long',
     not_configured: 'not_configured',
@@ -111,6 +114,7 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
     ik_cap_reached: 'cap',
     service_paused: 'paused',
     upstream_unavailable: 'busy',
+    upstream_busy: 'busy',
     internal: 'service',
     payload_too_large: 'too_long',
     not_configured: 'not_configured',
@@ -130,6 +134,10 @@ const CLASS_OF: Readonly<Record<RelayRoute, Readonly<Record<FaultCode, FaultClas
  */
 const WORD_CLASS_OF: Readonly<Partial<Record<`${RelayRoute}.${FaultCode}`, FaultClass>>> = {
   'model.extract_cut_off': 'cut_off_facts',
+  // A busy answer that may have billed must not say the call was not taken; the counted line says the app cannot tell.
+  'model.upstream_busy': 'busy_uncertain',
+  'reading.upstream_busy': 'busy_uncertain',
+  'ik.upstream_busy': 'busy_uncertain',
 };
 
 export const RETRY_KEY = 'relay_fault.try_again';

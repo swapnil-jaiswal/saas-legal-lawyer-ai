@@ -77,7 +77,8 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(fileId: string): Promise<DraftRecord | null>;
   upload(r: DraftRecord): Promise<RemoteDraftFile>; remove(fileId: string): Promise<void>;
   accountEmail(): Promise<string> }
-export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal }) => DriveApi;
+// requestTimeoutMs: the limit for one request, its response and its body read (tests shorten it).
+export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal; requestTimeoutMs?: number }) => DriveApi;
 // Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
 // owned) so App and the sync session can tell it apart from other errors with instanceof.
 export class DriveAccountError extends Error {
@@ -143,7 +144,7 @@ export interface UsageMeterProps { usage: UsageSnapshot | null; loading: boolean
 export interface SyncStatusProps { state: 'not_connected' | 'idle' | 'syncing' | 'error' | 'offline'; lastSyncedAt: IsoDateTime | null; onSyncNow(): void; onConnect(): void }
 export interface DueListProps { items: DraftMeta[]; today: IsoDate; onOpen(id: string): void }
 // `t` binds the catalogue. Without it the list reads in English, exactly as version 1 did.
-export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(id: string): void; onUpdateMeta(id: string, patch: MetaPatch): void; statuses: DraftStatus[];
+export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(id: string): void; onUpdateMeta(id: string, patch: MetaPatch): Promise<boolean>; statuses: DraftStatus[];
   t?: T }
 // The paper the default page set of a document type prints on, as the form needs it: the size the set names (or the
 // set's own size), and the set's name, which the form says in words beside the list when the set prints on a size the
@@ -156,7 +157,7 @@ export interface NewDraftSetPaper { paper?: PaperChoice; setName: string }
 export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId; ownPaper?: PaperSize; draftLanguage?: 'en' | 'hi'; templateId?: CourtTemplateId }): void;
   defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T;
   setPaperFor?(docType: DocTypeId | undefined, templateId?: CourtTemplateId): NewDraftSetPaper | null }
-export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; defaultPaperTitles?: string[] }>;
+export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[] }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.
 // message: why the last connect or sync did not happen (e.g. Drive belongs to a different account), else null.

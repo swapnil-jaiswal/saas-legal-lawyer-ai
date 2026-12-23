@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { ERROR_KEEP_DAYS, REFUSAL_CODES, REFUSAL_KEEP_DAYS } from '@arzi/core/apiAdminLater'
 import type { AdminLaterLedger, TallyEvent } from '../signaturesAdminLater'
 import {
-  applyTally, errorCodeOf, errorDayKeys, errorsKey, isRefusalCode, noteOutcome, readErrorDays, readRefusalDays,
-  refusalDayKeys, refusalsKey, sweepTally, tallyKeys,
+  applyTally, errorCodeOf, errorDayKeys, errorsKey, isNotTallied, isRefusalCode, markNotTallied, noteOutcome,
+  readErrorDays, readRefusalDays, refusalDayKeys, refusalsKey, sweepTally, tallyKeys,
 } from './tally'
 
 const A = 'sub-0001'
@@ -162,14 +162,37 @@ describe('errorCodeOf and noteOutcome (the router hook)', () => {
     expect(l.noteOutcome).not.toHaveBeenCalled()
   })
 
-  it('H1: upstream_unavailable and internal are never tallied, even with an account', async () => {
+  it('H1: upstream_unavailable, upstream_busy and internal are never tallied, even with an account', async () => {
     const l = ledger()
     const pending: Promise<unknown>[] = []
     const waitUntil = (p: Promise<unknown>): void => { pending.push(p) }
-    noteOutcome({ adminOn: true, ledger: l, response: errorJson('upstream_unavailable', 503), account: A, nowMs: NOW,
-      waitUntil })
-    noteOutcome({ adminOn: true, ledger: l, response: errorJson('internal', 500), account: A, nowMs: NOW, waitUntil })
+    for (const [code, status] of [['upstream_unavailable', 503], ['upstream_busy', 503],
+      ['internal', 500]] as const) {
+      noteOutcome({ adminOn: true, ledger: l, response: errorJson(code, status), account: A, nowMs: NOW, waitUntil })
+    }
     await Promise.all(pending)
+    expect(l.noteOutcome).not.toHaveBeenCalled()
+  })
+
+  // Decision (Opus 5.6 review): upstream_error stays tallied so a real provider failure shows in the admin counts;
+  // only the answer of a failed ledger claim is marked and sends nothing (the ledger is the service that failed).
+  it('a provider 502 upstream_error is tallied once', async () => {
+    const l = ledger()
+    const pending: Promise<unknown>[] = []
+    noteOutcome({ adminOn: true, ledger: l, response: errorJson('upstream_error', 502), account: A, nowMs: NOW,
+      waitUntil: (p) => { pending.push(p) } })
+    await Promise.all(pending)
+    expect(l.noteOutcome).toHaveBeenCalledTimes(1)
+    expect(l.noteOutcome).toHaveBeenCalledWith({ day: DAY, code: 'upstream_error', account: A })
+  })
+
+  it('a failed ledger claim is marked not tallied: its 502 upstream_error sends nothing', async () => {
+    const l = ledger()
+    const waitUntil = vi.fn()
+    const res = markNotTallied(errorJson('upstream_error', 502))
+    expect(isNotTallied(res)).toBe(true)
+    noteOutcome({ adminOn: true, ledger: l, response: res, account: A, nowMs: NOW, waitUntil })
+    expect(waitUntil).not.toHaveBeenCalled()
     expect(l.noteOutcome).not.toHaveBeenCalled()
   })
 })
