@@ -2869,7 +2869,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     };
     if (nextStage !== stageNowRef.current) askUnsaved(sameDraft, () => undefined, 'place');
     else sameDraft();
-  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
+  }, [rows, drafts.drafts, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
     endHold, notifySwitchSaving]);
   // Whether the unsaved-words question holds the place shown: Forward onto a closed sheet's entry is then the app's to
   // refuse, as any other second move is (review 27).
