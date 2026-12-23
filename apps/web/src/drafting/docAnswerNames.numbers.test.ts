@@ -248,4 +248,23 @@ describe('generated papers', () => {
     expect(digitsIn(sent)).toBe('');
     expect(back).toEqual(requestOf([text]));
   }, 120_000);
+
+  it('keeps every other spelling as typed in a long paper when one spelling has to be left out', () => {
+    // The first paragraph holds the one spelling that would change the final check. It comes back in the stored
+    // spelling, and the paragraphs after it must still come back as typed.
+    const others = Array.from({ length: 220 }, (_none, at) => `7${String(30_000_000 + at * 104_729)}1`);
+    const register = buildMaskMapFromParties([...PARTIES,
+      ...[whole('12 3456 5679~8123'), whole('98123~ Morvek'), ...others].map((name, at) =>
+        ({ id: `q${String(at)}`, role: 'petitioner' as const, order: 2 + at, name, aliases: [], description: '', hidden: true }))]);
+    const filler = 'The petitioner states that the respondent did not answer the notice in time. '.repeat(112);
+    const texts = [whole('Seen 12 3456 567 98123~ Morvek there.'), ...Array.from({ length: 16 }, (_none, at) => {
+      const digits = `4${String(10_000_000_000 + at * 791_913_131).slice(1)}`;
+      return `Account:${digits} noted. Seen ${digits.slice(0, 5)} ${digits.slice(5)} there. ${filler}`;
+    })];
+    const request = requestOf(texts);
+    const map = withRequestHidden(register, null, emptyMatter(), request);
+    const masked = maskDeep(request, map);
+    expect(findUnmasked(JSON.stringify(masked), map)).toEqual([]);
+    expect(unmaskDeep(masked, map).current.paragraphs.slice(1)).toEqual(request.current.paragraphs.slice(1));
+  }, 120_000);
 });

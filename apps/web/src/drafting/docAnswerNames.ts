@@ -906,7 +906,7 @@ const withNumbersAsTyped = (map: MaskMap, sent: readonly string[], subject: unkn
     const now = new Set(namesRefused(subject, withTyped(some)));
     return now.size === before.size && [...now].every((name) => before.has(name));
   };
-  return withTyped(takenInHalves(typed, refusesTheSame, trialsFor(sent, map)));
+  return withTyped(takenInHalves(typed, refusesTheSame, MOST_TRIALS));
 };
 
 /** True when the final check of the outgoing body would find a name still readable with this map. */
