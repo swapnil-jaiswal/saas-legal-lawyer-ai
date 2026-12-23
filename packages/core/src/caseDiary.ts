@@ -209,20 +209,7 @@ export const readDiary: ReadDiaryFn = (value) => {
     seen.add(entry.id)
     entries.push(entry)
   }
-  // A stored entry that carries the legacy row's id is kept under a distinct id, so the legacy row and the stored
-  // entry never share a row id and neither is lost.
-  const taken = new Set(entries.map((entry) => entry.id))
-  for (const entry of entries) {
-    if (entry.id !== LEGACY_ROW_ID) continue
-    let suffix = 2
-    let next = `${LEGACY_ROW_ID}-${suffix}`
-    while (taken.has(next)) {
-      suffix += 1
-      next = `${LEGACY_ROW_ID}-${suffix}`
-    }
-    taken.add(next)
-    entry.id = next
-  }
+  // A stored entry keeps its own id on read: the synthetic legacy row gets a non-colliding id in diaryRows.
   return entries
 }
 
@@ -353,8 +340,15 @@ export const diaryRows: DiaryRowsFn = (entries, legacy) => {
   const note = readText(legacy.orderNote)
   const nextDate = dateOrNull(legacy.nextDate)
   if (note.trim() !== '' || nextDate !== null) {
+    const taken = new Set(entries.map((entry) => entry.id))
+    let legacyId = LEGACY_ROW_ID
+    let suffix = 2
+    while (taken.has(legacyId)) {
+      legacyId = `${LEGACY_ROW_ID}-${suffix}`
+      suffix += 1
+    }
     rows.push({
-      id: LEGACY_ROW_ID, hearingDate: null, orderNote: note, nextDate, courtOrJudge: '', toDo: '', legacy: true,
+      id: legacyId, hearingDate: null, orderNote: note, nextDate, courtOrJudge: '', toDo: '', legacy: true,
     })
   }
   const live = entries.filter((entry) => entry.removedAt === null).sort(byRow)

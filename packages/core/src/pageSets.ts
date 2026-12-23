@@ -95,14 +95,16 @@ export const parsePageSetLibrary: ParsePageSetLibraryFn = (raw) => {
   let dropped = 0
   const sets: PageSet[] = []
   const ids = new Set<string>()
+  const names = new Set<string>()
   const rawSets = readField(raw, 'sets')
   if (Array.isArray(rawSets)) {
     for (const entry of rawSets) {
       const set = readSet(entry)
       if (set === null) dropped += 1
-      else if (ids.has(set.id)) dropped += 1
+      else if (ids.has(set.id) || names.has(set.name.trim().toLowerCase())) dropped += 1
       else {
         ids.add(set.id)
+        names.add(set.name.trim().toLowerCase())
         sets.push(set)
       }
     }

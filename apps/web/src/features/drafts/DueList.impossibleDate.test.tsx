@@ -32,4 +32,26 @@ describe('DueList with an impossible stored date', () => {
     expect(screen.queryByRole('heading', { name: 'This week' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'No date set' })).toBeInTheDocument();
   });
+
+  it('groups a row by its valid next court date beside an impossible due date', () => {
+    const item = {
+      id: 'd1', title: 'Invented plea', status: 'in_progress', dueDate: '2026-02-30', nextDate: '2026-03-05',
+      urgent: false, orderNote: '', paperSize: 'A4', createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z', versions: { devA: 1 }, revision: 1, deleted: false,
+    } as DraftMeta;
+    render(<DueList items={[item]} today="2026-03-01" onOpen={vi.fn()} />);
+    expect(screen.queryByRole('heading', { name: 'No date set' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'This week' })).toBeInTheDocument();
+  });
+
+  it('groups a row by its valid due date beside an impossible next court date', () => {
+    const item = {
+      id: 'd1', title: 'Invented plea', status: 'in_progress', dueDate: '2026-03-05', nextDate: '2026-02-30',
+      urgent: false, orderNote: '', paperSize: 'A4', createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z', versions: { devA: 1 }, revision: 1, deleted: false,
+    } as DraftMeta;
+    render(<DueList items={[item]} today="2026-03-01" onOpen={vi.fn()} />);
+    expect(screen.queryByRole('heading', { name: 'No date set' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'This week' })).toBeInTheDocument();
+  });
 });

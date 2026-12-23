@@ -174,7 +174,8 @@ export const parseAnnexureRuleLibrary: ParseAnnexureRuleLibraryFn = (raw) => {
 // -- the rules in force for a court --------------------------------------------------------------------------------
 
 export const courtRuleSettings: CourtRuleSettingsFn = (library, courtId) => {
-  const setId = own(library === null || library === undefined ? null : library.defaults, courtId)
+  const court = typeof courtId === 'string' ? courtId.trim() : ''
+  const setId = own(library === null || library === undefined ? null : library.defaults, court)
   if (typeof setId !== 'string') return defaultAnnexureRuleSettings()
   const sets = Array.isArray(library.sets) ? library.sets : []
   const set = sets.find((candidate) => candidate !== null && typeof candidate === 'object' && candidate.id === setId)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clearCourtRules, putCourtRules } from './annexureRules'
+import { clearCourtRules, courtRuleSettings, putCourtRules } from './annexureRules'
 import { defaultAnnexureRuleSettings } from './annexureRuleFormat'
 import type { AnnexureRuleLibrary } from './annexureRuleFormat'
 
@@ -11,5 +11,13 @@ describe('court rules for a court id with surrounding spaces', () => {
     const lib = putCourtRules(EMPTY, ' hc ', 'Set', defaultAnnexureRuleSettings(), 's1', NOW)
     expect(lib.defaults).toEqual({ hc: 's1' })
     expect(clearCourtRules(lib, ' hc ').defaults).toEqual({})
+  })
+
+  it('returns the saved settings for a court id with surrounding spaces', () => {
+    const custom = defaultAnnexureRuleSettings()
+    custom[0] = { ...custom[0]!, enabled: false }
+    const lib = putCourtRules(EMPTY, ' hc ', 'Set', custom, 's1', NOW)
+    expect(courtRuleSettings(lib, ' hc ')).toEqual(courtRuleSettings(lib, 'hc'))
+    expect(courtRuleSettings(lib, ' hc ')[0]?.enabled).toBe(false)
   })
 })

@@ -116,8 +116,8 @@ const wordsOf = (iso: string, lang: UiLang): string => dateInWords(iso, lang) ??
 // The next event of a draft: the earlier of the day its work is due and its next court date, so a hearing tomorrow is
 // never filed under Later because the work on the matter is due next month.
 const eventDateOf = (item: DraftMeta): string | null => {
-  const due = item.dueDate ?? null;
-  const next = item.nextDate ?? null;
+  const due = typeof item.dueDate === 'string' && isIsoDate(item.dueDate) ? item.dueDate : null;
+  const next = typeof item.nextDate === 'string' && isIsoDate(item.nextDate) ? item.nextDate : null;
   if (due === null) return next;
   if (next === null) return due;
   return next < due ? next : due;
