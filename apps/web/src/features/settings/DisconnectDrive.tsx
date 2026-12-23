@@ -37,10 +37,13 @@ export const DisconnectDrive: FC<DisconnectDriveProps & DisconnectDriveExtra> = 
     setStep('working');
     // Only a clear true is success: a damaged or rejected answer must never claim the permission was withdrawn.
     // A clear false is the relay's answer that there was nothing to withdraw, which has its own words.
-    const outcome: Step = await onDisconnect().then(
-      (value) => (value === true ? 'done' : value === false ? 'nothing' : 'failed'),
-      () => 'failed',
-    );
+    let outcome: Step;
+    try {
+      const value = await onDisconnect();
+      outcome = value === true ? 'done' : value === false ? 'nothing' : 'failed';
+    } catch {
+      outcome = 'failed';
+    }
     busy.current = false;
     // A late answer after the page has gone is dropped.
     if (!mounted.current) return;
