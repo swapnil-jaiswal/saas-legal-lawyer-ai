@@ -134,6 +134,9 @@ export const CoveragePanel = (props: CoveragePanelProps & { off?: boolean }): Re
         ...(off ? {
           blocked: latest.current.t('reference_papers.refusal_switched_off'),
           blockedNote: latest.current.t('reference_papers.typed_not_saved_off'),
+        } : !current ? {
+          blocked: latest.current.t('reference_papers.refusal_earlier_file'),
+          blockedNote: latest.current.t('reference_papers.typed_not_saved_earlier'),
         } : {}),
       })
     }

@@ -113,6 +113,8 @@ describe('CoveragePanel', () => {
     const id = `reference_paper:${one.id}:${print('a')}:12`
     const calls = report.mock.calls.filter(([key]) => key === id)
     const held = calls[calls.length - 1]?.[1] as UnsavedEntry
+    // The question says these words belong to the earlier file, so it offers no Save for them.
+    expect(held.blocked).toBe(translate('en', 'reference_papers.refusal_earlier_file'))
     expect(held.save()).toBe(false)
     expect(own.onDecide).not.toHaveBeenCalled()
     act(() => { held.discard() })
