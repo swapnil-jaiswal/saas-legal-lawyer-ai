@@ -331,7 +331,8 @@ describe('admin caps paths: body checks', () => {
 
   it('an advocate not on the allow list: 400 bad_request and nothing written', async () => {
     for (const c of CASES) {
-      if (!c.hasEmail) continue
+      // An open request of an advocate who was removed can still be closed (the next test).
+      if (!c.hasEmail || c.path === 'close-request') continue
       const body = { ...c.good, email: STRANGER }
       const { env, deps, data } = world()
       const res = await handleRequest(post(c.path, body), env, deps)
@@ -339,6 +340,13 @@ describe('admin caps paths: body checks', () => {
       expect(await errorCodeOf(res), c.path).toBe('bad_request')
       expect(data.size, c.path).toBe(0)
     }
+  })
+
+  it('close-request is the only one that goes through for an advocate not on the allow list', async () => {
+    const { env, deps } = world()
+    const res = await handleRequest(post('close-request', { idempotencyId: ID_A, email: STRANGER }), env, deps)
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as Record<string, unknown>).result).toBe('applied')
   })
 })
 
