@@ -231,9 +231,21 @@ const draftFacts = async (page: Page): Promise<void> => {
   await expect(card).toContainText(NAME_A);
 };
 
+/** Whether the browser stands on a sheet's own history entry. */
+const onSheetEntry = (page: Page): Promise<boolean> => page.evaluate<boolean>(`(() => {
+  const state = window.history.state;
+  return state !== null && typeof state === 'object' && typeof state.arziSheet === 'number';
+})()`);
+
 /** Switches the interface to Hindi and signs in again (the session is not kept across a reload). */
 const goHindi = async (page: Page): Promise<void> => {
   await page.evaluate("try { localStorage.setItem('arzi.uiLang', 'hi'); } catch {}");
+  // A sheet closed a moment ago leaves the app stepping the browser back over that sheet's history entry, in a
+  // setTimeout(0) (navHistory.ts stepBackOver). A reload begun while that step is on its way is aborted by it
+  // ("page.reload: net::ERR_ABORTED; maybe frame was detached?"), so reload only once the browser stands on the
+  // page's own entry again.
+  await expect.poll(() => onSheetEntry(page), { message: 'the closed sheet\'s history entry is stepped back over' })
+    .toBe(false);
   await page.reload();
   const testButton = page.getByRole('button', { name: 'Sign in with Google (test)' });
   const nav = page.locator('.app-layout__nav');
