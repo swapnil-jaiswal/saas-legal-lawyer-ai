@@ -46,7 +46,7 @@ Coming soon. This is switched off for now.
 
 **What the app asks.** In the "Brief" stage, under "Questions about the case", the app asks which pending case this is filed in, which is required. It asks what the interim order says, which is required. It asks whether copies of the petition and its papers were given to you before the order, and whether you were heard before the order was made.
 
-It also asks why the order should be vacated or changed, and what harm the order causes while it stands. The same stage asks for the date of the interim order, which is required. It also asks for the date a copy of this application was given to the other side, which is optional.
+It also asks why the order should be vacated or changed. Write what harm the order causes while it stands in the interview on the same step, under "Urgency". The same stage asks for the date of the interim order, which is required. It also asks for the date a copy of this application was given to the other side, which is optional.
 
 **What it prints.** The cause title, the Application, the Prayer and the "Affidavit in support". The verification and the advocate's block close the paper.
 
@@ -58,7 +58,7 @@ Coming soon. This is switched off for now.
 
 **What it is for.** The petitioner's reply to a counter affidavit in a writ petition. The paper's title is Rejoinder affidavit. The parties are Petitioner and Respondent.
 
-**What the app asks.** In the "Brief" stage, under "Questions about the case", the app asks whose counter affidavit this answers, which is required. It asks whether the deponent is the petitioner or a person authorised by the petitioner. It asks whether the counter affidavit raises any new fact that must be answered.
+**What the app asks.** In the "Brief" stage, under "Questions about the case", the app asks whose counter affidavit this answers, which is required. Write whether the deponent is the petitioner or a person authorised by the petitioner in the interview on the same step, under "Deponent's authority". The app also asks whether the counter affidavit raises any new fact that must be answered.
 
 The dates are the date the counter affidavit was received, which is optional, and the "Date of filing", which is required.
 
