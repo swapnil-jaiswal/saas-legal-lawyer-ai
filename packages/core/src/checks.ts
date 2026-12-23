@@ -1015,7 +1015,8 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
 
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
   passageText: string): QuotationComparison => {
-  const words = withoutTrailingStop(inner)
+  // A citation marker is code, not a word of the quotation, whether it stands after the closing mark or inside it.
+  const words = withoutTrailingStop(inner.replace(CITE_MARKER, ''))
   const direct = compare(words, passageText)
   if (direct.exact) return direct
   const bare = withoutSingleQuoteDelimiters(words)
