@@ -83,3 +83,26 @@ describe('a renumbered sub-paragraph gives no finding', () => {
     expect(checkFinalWord('2.5 acres were sold.', '3.5 acres were sold.').findings).toHaveLength(2)
   })
 })
+
+describe('the page column of an index table gives no finding', () => {
+  it.each([
+    ['English', text('Index', 'The impounding order', 'The fee receipt'), text('Index', 'The impounding order', '12', 'The fee receipt', '15')],
+    ['Hindi', text('अनुक्रमणिका', 'जब्ती का आदेश', 'शुल्क रसीद'), text('अनुक्रमणिका', 'जब्ती का आदेश', '१२', 'शुल्क रसीद', '१५')],
+  ])('%s: page numbers the file alone carries are not read', (_name, draft, edited) => {
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+  it('still reads a number inside a sentence', () => {
+    const findings = checkFinalWord('The fee receipt.', 'The fee receipt\n12\nDue in 15 days.').findings
+    expect(findings.map((one) => [one.kind, one.words])).toEqual([['number', '15']])
+  })
+})
+
+describe('a Hindi month written with a nukta is folded the same way when located', () => {
+  it('gives only the date findings for १२ फ़रवरी २०३० to १३ फ़रवरी २०३०', () => {
+    const draft = '१. दुकान १२ फ़रवरी २०३० को सील की गई।'
+    const edited = '१. दुकान १३ फ़रवरी २०३० को सील की गई।'
+    const findings = checkFinalWord(draft, edited).findings
+    expect(findings.map((one) => [one.kind, one.change])).toEqual([['date', 'gone'], ['date', 'added']])
+    expect(findings[0]!.words).toContain('\u093C')
+  })
+})

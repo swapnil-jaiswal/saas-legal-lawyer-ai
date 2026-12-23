@@ -7,6 +7,8 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.intro': { en: 'Choose the Word file you edited. It is read in this browser and set beside this draft. It is not sent anywhere and not kept.', hi: 'वह Word फ़ाइल चुनें जिसमें आपने बदलाव किए। वह इसी ब्राउज़र में पढ़ी जाती है और इस मसौदे से मिलाई जाती है। वह कहीं भेजी या रखी नहीं जाती।' },
   // translator: check
+  'final_word.compares_with': { en: 'This file is set beside the draft document “{name}”.', hi: 'यह फ़ाइल मसौदे के दस्तावेज़ “{name}” से मिलाई जाती है।' },
+  // translator: check
   'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते।' },
   // translator: check
   'final_word.file': { en: 'Word file (.docx)', hi: 'Word फ़ाइल (.docx)' },
@@ -16,6 +18,10 @@ export const finalWordWords: UiCatalogue = {
   'final_word.not_docx': { en: 'Choose a file that ends in .docx.', hi: 'ऐसी फ़ाइल चुनें जो .docx पर समाप्त होती हो।' },
   // translator: check
   'final_word.not_read': { en: 'This file could not be read. Save it again in Word as .docx and choose it again.', hi: 'यह फ़ाइल पढ़ी नहीं जा सकी। इसे Word में फिर से .docx के रूप में सहेजें और दोबारा चुनें।' },
+  // translator: check
+  'final_word.too_large': { en: 'This file is over the 20 MB limit. Choose a smaller Word file.', hi: 'यह फ़ाइल 20 MB की सीमा से बड़ी है। छोटी Word फ़ाइल चुनें।' },
+  // translator: check
+  'final_word.no_template': { en: 'This draft has no valid court template, so its own file cannot be prepared to compare with.', hi: 'इस मसौदे का कोई मान्य न्यायालय टेम्पलेट नहीं है, इसलिए तुलना के लिए इसकी अपनी फ़ाइल तैयार नहीं हो सकती।' },
   // translator: check
   'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
   // translator: check

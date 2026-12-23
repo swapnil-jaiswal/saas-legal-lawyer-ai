@@ -3138,7 +3138,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <DraftToolPanel key={draftTool} t={t} tool={draftTool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
-          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onClose={() => {
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps}
+          documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
+          onClose={() => {
             setDraftTool(null);
             // The keyboard goes back to the menu button that led here.
             headerRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
