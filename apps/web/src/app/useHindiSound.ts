@@ -47,7 +47,7 @@ import type { HindiShortcutKey, HindiSoundStore, HindiSoundHook } from '../contr
 type Digits = { digits?: 'latin' | 'devanagari' }
 
 /** One typing step's options: the digit form, and the run the hook has just read from the event. */
-type StepOptions = Digits & { base?: string; runStart?: number }
+type StepOptions = Digits & { base?: string; runStart?: number; runEnd?: number }
 
 /** The hook as this file hands it out: the contract's own shape, plus the one call the switch's button makes. */
 export interface HindiSoundTyping extends Omit<HindiSoundHook, 'onKeyDown'> {
@@ -63,6 +63,8 @@ interface Undoable {
   caretBefore: number
   /** The field after the conversion: the undo is offered only while the field still holds exactly this. */
   after: string
+  /** Where the conversion left the caret: the undo is offered only while the caret is still there. */
+  afterCaret: number
   /** The run state before the conversion, put back with the text so the re-typed word can be converted again. */
   stateBefore: RunState
   /**
@@ -141,7 +143,7 @@ const typedStep = (
   state: RunState | undefined,
   text: string,
   caret: number,
-): { base: string; runStart: number } => {
+): { base: string; runStart: number; runEnd: number } => {
   const data = (event as InputEvent).data
   let inserted = typeof data === 'string' ? data.length : -1
   if (inserted < 0 && state !== undefined) {
@@ -162,8 +164,20 @@ const typedStep = (
     state !== undefined &&
     state.runEnd === runStart &&
     text.slice(caret) === state.base.slice(state.runStart)
-  if (continues) return { base: state.base, runStart: state.runStart }
-  return { base: text.slice(0, runStart) + text.slice(caret), runStart }
+  if (continues) return { base: state.base, runStart: state.runStart, runEnd: caret }
+  // A key placed inside the run the advocate is typing extends that run, so a letter corrected inside the word does
+  // not cut the word in two.
+  if (
+    state !== undefined &&
+    inserted > 0 &&
+    runStart >= state.runStart &&
+    runStart < state.runEnd &&
+    state.runEnd <= state.value.length &&
+    text.slice(0, runStart) + text.slice(caret) === state.value
+  ) {
+    return { base: state.base, runStart: state.runStart, runEnd: state.runEnd + inserted }
+  }
+  return { base: text.slice(0, runStart) + text.slice(caret), runStart, runEnd: caret }
 }
 
 /** True when this press is the shortcut of the switch: Alt and H, and no other key of the browser. */
@@ -273,17 +287,20 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
           return
         }
         const caret = caretOf(field)
+        // Leaving the field finishes the word the hook was left holding: text the app wrote since is not that word.
+        if (final === true && state.value !== text) {
+          stateOf.current.set(field, freshState(text, caret))
+          return
+        }
         const base = options?.base ?? state.base
         const runStart = options?.runStart ?? state.runStart
-        const runEnd = options?.runStart !== undefined ? caret : state.runEnd
+        const runEnd = options?.runEnd ?? (options?.runStart !== undefined ? caret : state.runEnd)
         const typed = Math.max(0, runEnd - runStart)
+        const nowState: RunState = { value: text, base, runStart, runEnd }
         const step = hindiSoundCommit(text, base, caret, { ...(options ?? {}), final, typed, runEnd })
         if (step === null || typeof step !== 'object' || typeof step.text !== 'string') return
         if (step.changed === false || step.text === text) {
-          stateOf.current.set(
-            field,
-            final === true ? freshState(text, caret) : { value: text, base, runStart, runEnd: caret },
-          )
+          stateOf.current.set(field, final === true ? freshState(text, caret) : nowState)
           return
         }
         const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
@@ -291,7 +308,13 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
           field,
           final === true ? freshState(step.text, place) : { value: step.text, base, runStart, runEnd: place },
         )
-        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, stateBefore: state })
+        undoOf.current.set(field, {
+          before: text,
+          caretBefore: caret,
+          after: step.text,
+          afterCaret: place,
+          stateBefore: nowState,
+        })
         // Leaving the field never takes the focus back from where the advocate put it.
         writeField(field, step.text, place, final === false)
       } catch {
@@ -432,6 +455,11 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
       const backspace = event.key === 'Backspace' && event.ctrlKey !== true && event.altKey !== true &&
         event.metaKey !== true
       if (undo === false && backspace === false) return
+      // Only while the caret is where the conversion left it: a click elsewhere makes this press an ordinary one.
+      if (record.restored !== true && caretOf(field) !== record.afterCaret) {
+        undoOf.current.delete(field)
+        return
+      }
       try {
         // The press is the switch's own from here on, so the browser's own history never runs on it.
         event.preventDefault()
@@ -469,8 +497,24 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
     const onCompositionStart = (): void => {
       composingRef.current = true
     }
-    const onCompositionEnd = (): void => {
+    const onCompositionEnd = (event: Event): void => {
       composingRef.current = false
+      // The composed word is the advocate's own typing: store it as the run the next key continues from, so the
+      // space that ends it converts the whole word and leaving the field finishes it too.
+      try {
+        if (mayConvert() === false) return
+        const field = event.target
+        if (isField(field) === false) return
+        const state = stateOf.current.get(field)
+        if (state === undefined) return
+        const text = field.value
+        const caret = caretOf(field)
+        const step = typedStep(new Event('compositionend'), state, text, caret)
+        stateOf.current.set(field, { value: text, base: step.base, runStart: step.runStart, runEnd: step.runEnd })
+        undoOf.current.delete(field)
+      } catch {
+        // A hostile field or a document that is gone: the next key reads the field as it stands.
+      }
     }
 
     document.addEventListener('input', onInput)

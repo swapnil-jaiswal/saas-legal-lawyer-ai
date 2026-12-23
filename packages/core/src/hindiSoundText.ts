@@ -170,7 +170,14 @@ const convertWord = (word: string, digits: HindiSoundDigits): string => {
 // sound.
 const ADDRESS_WORD = /@|^https?[:/]|^https?$|^www\./i
 const DOMAIN_WORD = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/
-const isAddressWord = (word: string): boolean => ADDRESS_WORD.test(word) || DOMAIN_WORD.test(word)
+// A bare domain ends in one of these: a dot between two ordinary words ("hai.kal", "shri.ram") is not an address.
+const DOMAIN_ENDINGS: ReadonlySet<string> = new Set([
+  'com', 'net', 'org', 'in', 'co', 'io', 'dev', 'gov', 'nic', 'edu', 'info', 'biz', 'me', 'xyz', 'online', 'site',
+  'uk', 'us', 'au', 'ca', 'eu', 'ai', 'tv', 'ru', 'ly', 'gl', 'shop', 'top', 'link', 'click', 'bank', 'cc', 'tk',
+  'gg', 'live', 'store', 'cloud', 'travel',
+])
+const isAddressWord = (word: string): boolean =>
+  ADDRESS_WORD.test(word) || (DOMAIN_WORD.test(word) && DOMAIN_ENDINGS.has(word.slice(word.lastIndexOf('.') + 1).toLowerCase()))
 
 export const convertHindiSound: ConvertHindiSoundFn = (text, options) => {
   if (typeof text !== 'string' || text === '') return ''
@@ -317,7 +324,9 @@ export const hindiSoundCommit = (
     }
     const word = field.slice(index, wordEnd)
     const typedHere = index >= start && wordEnd <= end
-    const ended = wordEnd === field.length ? final : true
+    // A word typed just before existing text (or a line break) is not ended by the text after it: only a space,
+    // punctuation or leaving the field ends it.
+    const ended = final || (wordEnd !== field.length && wordEnd !== place)
     if (typedHere && isAddressWord(word)) {
       // An address typed one key at a time stays exactly as typed, from its first letter to its last.
       emit(word, index, word.length)

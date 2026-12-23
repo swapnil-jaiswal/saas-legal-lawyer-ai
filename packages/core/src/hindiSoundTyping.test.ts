@@ -187,7 +187,7 @@ describe('only what was typed since the last conversion', () => {
 
   it('converts a word typed after a conversion, and not the Devanagari before it', () => {
     const base = 'न्यायालय '
-    const step = hindiSoundCommit('न्यायालय kal ', base, 12, {})
+    const step = hindiSoundCommit('न्यायालय kal ', base, 13, {})
     expect(step.text).toBe('न्यायालय कल ')
   })
 })
