@@ -234,7 +234,7 @@ const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): Anth
     // A cut-off answer keeps its cutoff reason whatever it left behind; any other unreadable answer is ambiguous.
     return cutoff ? failureCutoff(usage) : failureWithUsage('bad_response', 200, false, usage)
   }
-  if (usage === null) return failureUnknown('bad_response', 200, false)
+  if (usage === null) return cutoff ? failureCutoff(usage) : failureUnknown('bad_response', 200, false)
   return { ok: true, toolInput: toolInput.value, usage, truncated: stopReason === 'max_tokens' }
 }
 

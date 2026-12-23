@@ -62,6 +62,15 @@ describe('judgmentLeaks: how the stored text is written', () => {
     expect(judgmentLeaks(raw, JUDGMENT, []).length).toBeGreaterThan(0);
   });
 
+  it('finds a run in a stored non-JSON text whose judgment holds a backslash before n', () => {
+    const left = 'A'.repeat(15);
+    const right = 'B'.repeat(15);
+    const judgment = `${left}\\n${right}`;
+    expect(judgment.length).toBe(32);
+    const stored = `note: ${left}\\\\n${right} end`;
+    expect(judgmentLeaks(stored, judgment, []).length).toBeGreaterThan(0);
+  });
+
   it('looks inside nested lists and objects, and never at numbers', () => {
     const nested = JSON.stringify({ a: [{ b: { c: ['x', 'The Board of Varnal acted without hearing.'] } }] });
     expect(judgmentLeaks(nested, JUDGMENT, []).length).toBeGreaterThan(0);

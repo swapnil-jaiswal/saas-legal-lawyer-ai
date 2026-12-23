@@ -47,10 +47,15 @@ const power = (width: number): number => {
 const collapse = (text: string): string => text.replace(/\s+/g, ' ');
 
 /** A stored text that is not JSON still holds the escapes JSON would have written into it. */
-const unescape = (text: string): string => text
-  .replace(/\\u([0-9a-fA-F]{4})/g, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-  .replace(/\\n/g, ' ').replace(/\\r/g, ' ').replace(/\\t/g, ' ')
-  .replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+const unescape = (text: string): string => text.replace(
+  /\\(u[0-9a-fA-F]{4}|[nrt"]|\\)/g,
+  (_whole, token: string) => {
+    if (token.startsWith('u')) return String.fromCharCode(parseInt(token.slice(1), 16));
+    if (token === '"') return '"';
+    if (token === '\\') return '\\';
+    return ' ';
+  },
+);
 
 /** Every text a stored body may hold: the JSON's own strings, or the raw text when it is not JSON. */
 const textsIn = (storedJson: string): string[] => {
