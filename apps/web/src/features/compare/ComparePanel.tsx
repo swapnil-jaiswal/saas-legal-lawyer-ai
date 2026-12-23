@@ -5,7 +5,7 @@
 //
 // The copy is read here, never written. "Take this paragraph into the draft" hands the paragraph to the workspace,
 // which adds it as a new revision: the copy stays as it is and every earlier revision is kept.
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { MatterBodyV1, Paragraph, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter'
 import { revisionInForce, SECTION_CATALOGUE } from '@arzi/core/sections'
@@ -61,18 +61,31 @@ const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-tex
 const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: 15, marginTop: 8 }
 const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: 'var(--ink)' }
 
+// A run keeps the spaces of its own side, so the last word of one side carries none: a word struck after it would read
+// as one word with it. Two words are always apart in the text, so a space is drawn where two runs would join them.
+const ENDS_IN_WORD = /[\p{L}\p{M}\p{N}]$/u
+const STARTS_WITH_WORD = /^[\p{L}\p{M}\p{N}]/u
+const joined = (before: DiffRun | undefined, next: DiffRun): boolean =>
+  before !== undefined && ENDS_IN_WORD.test(before.text) && STARTS_WITH_WORD.test(next.text)
+
 /** The runs of one paragraph, with each mark readable by its shape and its sign, not by its colour alone. */
 const Runs = ({ runs }: { runs: readonly DiffRun[] }) => (
   <span className="sheet-text" style={textStyle}>
     {runs.map((run, index) => {
-      if (run.change === 'same') return <span key={index}>{run.text}</span>
+      const gap = joined(runs[index - 1], run) ? ' ' : null
+      if (run.change === 'same') return <Fragment key={index}>{gap}<span>{run.text}</span></Fragment>
       const inside = [
         <span key="sign" style={signStyle} aria-hidden="true">{run.change === 'removed' ? '−' : '+'}</span>,
         run.text,
       ]
-      return run.change === 'removed'
-        ? <del key={index} style={removedStyle}>{inside}</del>
-        : <ins key={index} style={addedStyle}>{inside}</ins>
+      return (
+        <Fragment key={index}>
+          {gap}
+          {run.change === 'removed'
+            ? <del style={removedStyle}>{inside}</del>
+            : <ins style={addedStyle}>{inside}</ins>}
+        </Fragment>
+      )
     })}
   </span>
 )

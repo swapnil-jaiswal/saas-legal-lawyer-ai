@@ -209,3 +209,13 @@ describe('ComparePanel after a changed paragraph was taken', () => {
     })
   })
 })
+
+describe('ComparePanel, a last word removed or replaced', () => {
+  it('never prints two words as one', () => {
+    const matter = matterOf(section([rev(1, ['He paid the whole sum.']), rev(2, ['He paid the whole.'])], 2))
+    const { container } = render(<ComparePanel {...props({ matter })} />)
+    const shown = container.querySelector('li .sheet-text')!.cloneNode(true) as HTMLElement
+    shown.querySelectorAll('[aria-hidden="true"]').forEach((sign) => sign.remove())
+    expect(shown.textContent).toBe('He paid the whole sum.')
+  })
+})
