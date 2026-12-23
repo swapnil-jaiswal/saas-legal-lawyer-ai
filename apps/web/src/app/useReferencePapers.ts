@@ -51,8 +51,10 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   }
   const [scope, setScope] = useState({ draftId, enabled })
   const [texts, setTexts] = useState<Texts>(new Map())
-  // How many replacements were chosen for each paper: a file read late never takes the place of one chosen after it.
-  const picks = useRef(new Map<string, number>())
+  // The replacements in the order they were chosen, and the newest one kept for each paper: a file read late never takes
+  // the place of one chosen after it. A later file that could not be used takes nobody's place.
+  const picks = useRef(0)
+  const newestKept = useRef(new Map<string, number>())
   const [reading, setReading] = useState<string[]>([])
   const [notices, setNotices] = useState<PaperNotice[]>([])
   // False after unmount, so that a reading which ends later writes nothing. Set true again when StrictMode re-runs the effect.
@@ -142,8 +144,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
   const replace = async (key: string, file: File): Promise<void> => {
     const mine = session.current
     if (!mine.enabled) return
-    const pick = (picks.current.get(key) ?? 0) + 1
-    picks.current.set(key, pick)
+    const pick = picks.current += 1
     setReading((prev) => [...prev, file.name])
     const outcome = await readOne(file, mine)
     if (outcome === null) {
@@ -151,7 +152,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       return
     }
     setReading(removeOne(file.name))
-    if (picks.current.get(key) !== pick) return
+    if ((newestKept.current.get(key) ?? 0) > pick) return
     if (!outcome.ok) {
       note(refusal(file.name, outcome))
       return
@@ -162,6 +163,7 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       else note({ kind: 'paper_removed', name: file.name })
       return
     }
+    newestKept.current.set(key, pick)
     mine.pending.delete(key)
     setNotices((prev) => prev.filter((one) => one.kind !== 'read_differently' || one.key !== key))
     dropSwitchedOff(file.name)

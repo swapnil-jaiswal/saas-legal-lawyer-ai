@@ -88,6 +88,13 @@ describe('SelfCheckForm', () => {
 });
 
 describe('SelfCheckForm, another citation chosen while it is open', () => {
+  it('keeps the typed words when the paper is numbered again', async () => {
+    const p = props();
+    const view = render(<SelfCheckForm {...p} />);
+    await userEvent.type(screen.getByLabelText(w('s2cite.form.reference')), 'page 41');
+    view.rerender(<SelfCheckForm {...p} place="Grounds, paragraph 3" />);
+    expect(screen.getByLabelText(w('s2cite.form.reference'))).toHaveValue('page 41');
+  });
   it('carries nothing over: no tick, no place and no page from the citation before', async () => {
     const p = props();
     const view = render(<SelfCheckForm {...p} />);

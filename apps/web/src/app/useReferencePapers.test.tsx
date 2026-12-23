@@ -34,13 +34,15 @@ const names = (entries: readonly PaperEntry[]): (string | null)[] => entries.map
 // Each read waits until the test answers it, so an answer can come after the paper was changed. `units` is the page count read.
 const held = () => {
   const answer: Record<string, (units: number) => void> = {}
+  const refuse: Record<string, () => void> = {}
   const reader: ReadPaperFile = (one, _limits, own) => new Promise((resolve) => {
+    refuse[one.name] = () => resolve({ ok: false, reason: 'damaged' })
     answer[one.name] = (units) => resolve({ ok: true, texts: new Map([[1, 'Invented words.']]),
       paper: paper({ id: own.id, name: one.name, fingerprint: print(one.name[0]!), unitCount: units, unread: [] }) })
   })
   const ready = (name: string): Promise<void> => vi.waitFor(() => expect(answer[name]).toBeDefined())
   const send = (name: string, units = 1): void => { answer[name]!(units); delete answer[name] }
-  return { reader, ready, send }
+  return { reader, ready, send, refuse: (name: string): void => refuse[name]!() }
 }
 
 describe('useReferencePapers', () => {
@@ -141,6 +143,23 @@ describe('useReferencePapers', () => {
     await act(async () => { send('c.pdf'); await first })
     expect(names(result.current.entries)).toEqual(['b.pdf'])
     expect(result.current.reading).toEqual([])
+  })
+
+  it.each([['damaged file', true], ['good file', false]])('a good replacement is kept when a later one is refused, whichever is read first: the %s', async (_name, badFirst) => {
+    const { reader, ready, send, refuse } = held()
+    const a = paper({ name: 'a.pdf', fingerprint: print('a'), unitCount: 1, unread: [] })
+    const { result } = setUp([entry(a)], reader)
+    let good: Promise<void> = Promise.resolve()
+    act(() => { good = result.current.replace(a.id, file('b.pdf')) })
+    await ready('b.pdf')
+    let bad: Promise<void> = Promise.resolve()
+    act(() => { bad = result.current.replace(a.id, file('x.pdf')) })
+    await ready('x.pdf')
+    const sendBad = async (): Promise<void> => { await act(async () => { refuse('x.pdf'); await bad }) }
+    const sendGood = async (): Promise<void> => { await act(async () => { send('b.pdf'); await good }) }
+    if (badFirst) { await sendBad(); await sendGood() } else { await sendGood(); await sendBad() }
+    expect(names(result.current.entries)).toEqual(['b.pdf'])
+    expect(result.current.notices).toMatchObject([{ kind: 'refused', name: 'x.pdf' }])
   })
 
   it('a waiting new reading is dropped when its paper was replaced, even if the old file comes back', async () => {
