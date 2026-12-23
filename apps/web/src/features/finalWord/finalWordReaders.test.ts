@@ -63,6 +63,20 @@ describe('finalWordReaders', () => {
     const ole = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     expect(await readEditedFile(new File([ole], 'locked-invented.docx'))).toEqual({ refusal: 'password' });
   });
+  it('says an old Word file is to be saved as .docx in Word', async () => {
+    const utf16 = (text: string) => [...text].flatMap((ch) => [ch.charCodeAt(0), 0]);
+    const fib = [0xec, 0xa5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    const old = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...utf16('WordDocument'), ...fib]);
+    expect(await readEditedFile(new File([old], 'old-invented.docx'))).toEqual({ refusal: 'old_doc' });
+  });
+  it('keeps the password message for an encrypted compound file', async () => {
+    const utf16 = (text: string) => [...text].flatMap((ch) => [ch.charCodeAt(0), 0]);
+    const locked = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...utf16('EncryptedPackage')]);
+    expect(await readEditedFile(new File([locked], 'encrypted-invented.docx'))).toEqual({ refusal: 'password' });
+    const fibLocked = [0xec, 0xa5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01];
+    const oldLocked = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...utf16('WordDocument'), ...fibLocked]);
+    expect(await readEditedFile(new File([oldLocked], 'old-locked-invented.docx'))).toEqual({ refusal: 'password' });
+  });
   it('names the size limit for a file over it, and reads nothing', async () => {
     const big = { name: 'big.docx', type: '', size: 20 * 1024 * 1024 + 1, arrayBuffer: vi.fn() } as unknown as File;
     expect(await readEditedFile(big)).toEqual({ refusal: 'too_large' });
