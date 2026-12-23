@@ -30,14 +30,54 @@ const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
 
-// A party under 18 by the register's own age field. The first number read in Latin or Devanagari digits decides; an age
-// with no number in it is unknown; an unknown age is not a minor.
-export const isMinor = (p: Party): boolean => {
+// A party under 18 by the register's own age field. The field is read as a date of birth only when it holds a full
+// valid date with a four-digit year. Any other value keeps the older reading: the first number in Latin or Devanagari
+// digits below 18 is a minor, and an age in months, weeks or days alone is a small child's. A value that looks like a
+// date but cannot be read is unknown: an unknown age is not a minor.
+
+const dateOfBirthOf = (text: string): { year: number; month: number; day: number } | null => {
+  const iso = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text)
+  const dmy = iso === null ? /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/.exec(text) : null
+  const spaced = iso === null && dmy === null ? /\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b/.exec(text) : null
+  if (iso === null && dmy === null && spaced === null) return null
+  const year = iso !== null ? Number(iso[1]) : dmy !== null ? Number(dmy[3]) : Number(spaced?.[3])
+  const month = iso !== null ? Number(iso[2]) : dmy !== null ? Number(dmy[2]) : Number(spaced?.[2])
+  const day = iso !== null ? Number(iso[3]) : dmy !== null ? Number(dmy[1]) : Number(spaced?.[1])
+  const at = new Date(Date.UTC(year, month - 1, day))
+  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) return null
+  return { year, month, day }
+}
+
+const isUnder18On = (born: { year: number; month: number; day: number }, today: Date): boolean => {
+  const year = today.getFullYear()
+  const month = today.getMonth() + 1
+  const day = today.getDate()
+  if (born.year > year || (born.year === year && (born.month > month || (born.month === month && born.day > day)))) {
+    return false
+  }
+  const age = year - born.year - (month < born.month || (month === born.month && day < born.day) ? 1 : 0)
+  return age < 18
+}
+
+const todayDateOf = (today: Date | string): Date => {
+  if (typeof today !== 'string') return today
+  const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today.trim())
+  return found === null ? new Date(today) : new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]))
+}
+
+export const isMinor = (p: Party, today: Date | string = new Date()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  if (latin.trim() === '') return false
+  const born = dateOfBirthOf(latin)
+  if (born !== null) return isUnder18On(born, todayDateOf(today))
+  // A slash date, a day-month-year in words, a year-first date or "born 12" that is not a real full date is unknown.
+  if (/\//.test(latin) || /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/.test(latin)
+    || /^\s*(?:born|dob|d\.o\.b)\b/i.test(latin) || /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/.test(latin)) return false
   const found = /\d+/.exec(latin)
-  // An age in months or days alone is a small child's.
-  if (found !== null && /^[\s-]*(?:months?|mths?\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
-  return found !== null && Number(found[0]) < 18
+  if (found === null) return false
+  // An age in months, weeks or days alone is a small child's.
+  if (/^[\s-]*(?:months?|mths?\b|mo\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
+  return Number(found[0]) < 18
 }
 
 /**
@@ -56,51 +96,85 @@ export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null =>
 }
 
 // The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
-export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields): Party[] =>
-  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p)
+export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields,
+  today: Date | string = new Date()): Party[] =>
+  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p, today)
     && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
 type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'
+interface StartingChoice { side: StartingSide; numbers?: readonly number[] }
+
+// The numbers written after the side word that won, such as "Respondent No. 2" or "Opposite Parties No. 1 and 2".
+// A number that belongs to the other side, or a word such as "against", gives no list: the whole side starts ticked.
+const numbersAfter = (counselFor: string, at: number, matched: string): readonly number[] | undefined => {
+  const rest = counselFor.slice(at + matched.length).replace(/^[\p{L}]*/u, '')
+  const found = /^\s*(?:nos?\.?|no\s*\.?|numbers?|नं\.?|संख्या)?\s*(\d+(?:\s*(?:,|and|&|\/|to|-|–)\s*\d+)*)(?![\p{L}\p{M}])/iu.exec(rest)
+  if (found === null) return undefined
+  const numbers: number[] = []
+  for (const part of (found[1] ?? '').split(/\s*(?:,|and|&|\/)\s*/iu)) {
+    const range = /^(\d+)\s*(?:to|-|–)\s*(\d+)$/iu.exec(part.trim())
+    if (range !== null) {
+      const from = Number(range[1])
+      const to = Number(range[2])
+      if (from < 1 || to < from || to - from > 99) return []
+      for (let n = from; n <= to; n += 1) numbers.push(n)
+      continue
+    }
+    const one = Number(part.trim())
+    if (!Number.isInteger(one) || one < 1) return []
+    numbers.push(one)
+  }
+  return numbers
+}
 
 // The side the clients start on. A side the advocate typed wins; the type of the paper answers when neither is named.
 // In the two papers that read "counsel for" by side only, a person to be added starts ticked when the question
 // made_by_new_party was answered yes, or when counsel for says "applicant" and a person to be added is named.
 // A side typed in words the paper does not read (State, Government, CBI, Complainant, Prosecution or any other) ticks
 // nobody: no side is guessed.
-const startingSide = (matter: MatterBodyV1): StartingSide => {
+const startingSide = (matter: MatterBodyV1): StartingChoice => {
   const docType = matter.docTypeId ?? ''
   const sideOnly = SIDE_ONLY_TYPES.has(docType)
   const counselFor = (matter.caseDetails?.counselFor ?? '').trim()
   const named = counselFor !== ''
-  const respondentAt = counselFor.search(sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL)
-  const petitionerAt = counselFor.search(sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL)
-  if (respondentAt !== -1 || petitionerAt !== -1) {
-    return respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt) ? 'respondent' : 'petitioner'
+  const respondent = (sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL).exec(counselFor)
+  const petitioner = (sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL).exec(counselFor)
+  if (respondent !== null || petitioner !== null) {
+    const respondentFirst = respondent !== null && (petitioner === null || (respondent.index ?? 0) < (petitioner.index ?? 0))
+    const won = respondentFirst ? respondent : petitioner
+    const side = respondentFirst ? 'respondent' : 'petitioner'
+    return { side, numbers: won === null ? undefined : numbersAfter(counselFor, won.index ?? 0, won[0]) }
   }
   if (docType === 'other_party_application') {
-    if (named && !APPLICANT_COUNSEL.test(counselFor) && !NON_APPLICANT.test(counselFor)) return 'none'
+    if (named && !APPLICANT_COUNSEL.test(counselFor) && !NON_APPLICANT.test(counselFor)) return { side: 'none' }
     const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
     const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer))
     const no = answer === false || (typeof answer === 'string' && PLAIN_NO.test(answer))
-    if (yes && !NON_APPLICANT.test(counselFor)) return 'added'
-    if (yes || no) return 'petitioner'
+    if (yes && !NON_APPLICANT.test(counselFor)) return { side: 'added' }
+    if (yes || no) return { side: 'petitioner' }
     const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(p))
-    return APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner'
+    return { side: APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner' }
   }
   if (named) {
-    if (docType === 'interim_order_application' && (APPLICANT_COUNSEL.test(counselFor) || NON_APPLICANT.test(counselFor))) return 'respondent'
-    return 'none'
+    if (docType === 'interim_order_application' && (APPLICANT_COUNSEL.test(counselFor) || NON_APPLICANT.test(counselFor))) return { side: 'respondent' }
+    return { side: 'none' }
   }
-  return RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner'
+  return { side: RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner' }
 }
 
-// The parties who start ticked: the petitioners, the respondents, or the person to be added (see startingSide).
+// The parties who start ticked: the petitioners, the respondents, the person to be added, or the numbered party on a
+// named side (see startingSide).
 const startingClients = (matter: MatterBodyV1): string[] => {
-  const side = startingSide(matter)
-  if (side === 'none') return []
-  return vakalatnamaClients(matter)
-    .filter((p) => (side === 'added' ? p.role === 'other_person'
-      : side === 'respondent' ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
+  const choice = startingSide(matter)
+  if (choice.side === 'none') return []
+  const clients = vakalatnamaClients(matter)
+  if (choice.numbers !== undefined && (choice.side === 'petitioner' || choice.side === 'respondent')) {
+    const sideRole = choice.side === 'petitioner' ? 'petitioner' : 'respondent'
+    return clients.filter((p) => p.role === sideRole).filter((_, at) => choice.numbers?.includes(at + 1)).map((p) => p.id)
+  }
+  return clients
+    .filter((p) => (choice.side === 'added' ? p.role === 'other_person'
+      : choice.side === 'respondent' ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
     .map((p) => p.id)
 }
 

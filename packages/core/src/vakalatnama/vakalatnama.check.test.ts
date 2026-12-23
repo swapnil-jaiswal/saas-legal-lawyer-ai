@@ -6,12 +6,13 @@ import { buildCaseDocument } from '../buildDocument'
 import { buildIndexPlan } from '../indexPlan'
 import { resolveExportRefs } from '../exportRefs'
 import { ALL_DEFINITIONS } from '../doctypes'
-import { hindiPartyLabel, sameEnglishLabel } from '../hindiPrint'
+import { sameEnglishLabel } from '../hindiPrint'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { CaseDocument, DocBlock } from '../document'
 import type { BuildVakalatnamaFn } from './contract'
 import type { MatterBodyV1, Party } from '../matter'
 import { readVakalatnamaFields } from './fields'
+import { VAKALATNAMA_HINDI_SIDES } from './wording'
 import { buildVakalatnama } from './build'
 
 const party = (id: string, role: Party['role'], order: number, name: string): Party =>
@@ -65,7 +66,8 @@ describe('the date', () => {
 describe('the side of several clients', () => {
   it('is plural in a type that names its sides itself', () => {
     expect(paper(matter(), 'first_appeal', ['p1', 'p2'])).toContain('the appellants in the above case')
-    expect(paper(matter(), 'misc_application', ['r1', 'r2'])).toContain('the opposite parties in the above case')
+    // An application's cause title keeps the petition's words, so the sentence does too.
+    expect(paper(matter(), 'misc_application', ['r1', 'r2'])).toContain('the respondents in the above case')
     expect(paper(matter(), 'criminal_application', ['r1', 'r2'])).toContain('the opposite parties in the above case')
     expect(paper(matter(), 'criminal_application', ['p1'])).toContain('the applicant in the above case')
     expect(paper(matter({ draftLanguage: 'hi' }), 'criminal_application', ['p1'])).not.toContain('Applicant')
@@ -89,28 +91,44 @@ describe('the document type own side words in the vakalatnama', () => {
       expect(cause, lang).not.toContain(notWant)
     }
   })
-  it('prints the role Hindi word in Hindi where the type own label has no Hindi word, never English', () => {
+  it('prints the Hindi word of each side, never English', () => {
     const hi = matter({ draftLanguage: 'hi' })
     expect(paper(hi, 'misc_application', ['p1'])).toContain('उपर्युक्त मामले में याचिकाकर्ता')
     expect(paper(hi, 'misc_application', ['r1'])).toContain('उपर्युक्त मामले में प्रतिवादी')
     const injunction = paper(hi, 'injunction_application', ['p1'])
-    expect(injunction).toContain('उपर्युक्त मामले में याचिकाकर्ता')
+    expect(injunction).toContain('उपर्युक्त मामले में वादी')
     expect(injunction).not.toMatch(/plaintiff/i)
     const replication = paper(hi, 'replication', ['r1', 'r2'])
     expect(replication).toContain('उपर्युक्त मामले में प्रतिवादीगण')
     expect(replication).not.toMatch(/defendants/i)
     const notice = paper(hi, 'notice_ni_138', ['p1'])
-    expect(notice).toContain('उपर्युक्त मामले में याचिकाकर्ता')
+    expect(notice).toContain('उपर्युक्त नोटिस में याचिकाकर्ता')
     expect(notice).not.toMatch(/sender/i)
-    expect(paper(hi, 'notice_tpa_106', ['r1'])).toContain('उपर्युक्त मामले में प्रतिवादी')
+    expect(paper(hi, 'notice_tpa_106', ['r1'])).toContain('उपर्युक्त नोटिस में प्रतिवादी')
   })
 })
 
 const SIDE_WORDS = ['Petitioner', 'Respondent', 'Proforma', 'Appellant', 'Applicant', 'Opposite party', 'Plaintiff',
-  'Defendant', 'Sender', 'Addressee', 'याचिकाकर्ता', 'प्रतिवादी', 'प्रपत्र प्रतिवादी', 'अपीलार्थी'] as const
+  'Defendant', 'Sender', 'Addressee', 'याचिकाकर्ता', 'प्रतिवादी', 'प्रपत्र प्रतिवादी', 'अपीलार्थी', 'आवेदक',
+  'प्रत्यर्थी', 'वादी'] as const
 const sideWordsIn = (texts: readonly string[]): string[] => {
   const joined = texts.join('\n')
-  return SIDE_WORDS.filter((word) => joined.includes(word))
+  return SIDE_WORDS.filter((word) => new RegExp(`(?<![\\u0900-\\u097F])${word}`, 'u').test(joined))
+}
+const HINDI_SIDE_OF: Readonly<Record<string, string>> = {
+  Petitioner: 'याचिकाकर्ता', Respondent: 'प्रतिवादी', 'Proforma respondent': 'प्रपत्र प्रतिवादी',
+  Appellant: 'अपीलार्थी', Applicant: 'आवेदक', 'Opposite party': 'प्रत्यर्थी', Plaintiff: 'वादी',
+  Defendant: 'प्रतिवादी', Sender: 'याचिकाकर्ता', Addressee: 'प्रतिवादी',
+}
+// An application that follows the main petition prints the petition's side words in Hindi, not its own definition label.
+const MAIN_PETITION_APPLICATIONS = ['misc_application', 'condonation_application', 'early_hearing_application',
+  'amendment_application', 'substitution_application', 'interim_relief_application']
+const followsMainPetition = (definition: (typeof ALL_DEFINITIONS)[number]): boolean =>
+  MAIN_PETITION_APPLICATIONS.includes(definition.id)
+const hindiSideFor = (definition: (typeof ALL_DEFINITIONS)[number], role: 'petitioner' | 'respondent'): string => {
+  const label = definition.parties.find((side) => side.role === role)?.label ?? ''
+  return !followsMainPetition(definition) && HINDI_SIDE_OF[label] !== undefined
+    ? HINDI_SIDE_OF[label] as string : (role === 'petitioner' ? 'याचिकाकर्ता' : 'प्रतिवादी')
 }
 const englishWord = (label: string, count: number): string => {
   const word = label.replace(/^[\s.\u2026]+/, '').toLowerCase()
@@ -152,27 +170,19 @@ describe('a document type with side labels of its own', () => {
       }
     }
   })
-  it('prints a Hindi cause title with no English side word, using the type own word where Hindi has one and the role word otherwise', () => {
-    const roleWords = ['याचिकाकर्ता', 'प्रतिवादी', 'प्रपत्र प्रतिवादी']
+  it('prints a Hindi cause title with no English side word, in the Hindi word of the type’s own side label', () => {
     for (const definition of OWN) {
-      const hasCause = definition.layout.some((slot) => slot.kind === 'part' && slot.part === 'cause_title')
       const m = matter({ draftLanguage: 'hi' })
-      const own = hasCause
-        ? sideWordsIn(textsOf(ownDocument(m, definition.id), (s) => s.part === 'cause_title' || s.sectionId === 'cause_title'))
-        : []
-      const ownHasHindi = own.some((word) => /[\u0900-\u097F]/.test(word))
+      const words = (['petitioner', 'respondent'] as const).map((role) => hindiSideFor(definition, role))
       for (const clients of [['p1'], ['p1', 'p2'], ['r1'], ['r1', 'r2']]) {
         const texts = textsOf(built(m, definition.id, clients), (s) => s.part === 'cause_title').join('\n')
         const mine = sideWordsIn(texts.split('\n'))
         const where = `${definition.id} hi ${clients.join(',')}`
         const english = mine.filter((word) => /^[A-Za-z]/.test(word))
         expect(english, where).toEqual([])
-        if (ownHasHindi) expect(mine, where).toEqual(own)
-        else {
-          const allowed = roleWords.filter((word) => SIDE_WORDS.includes(word as typeof SIDE_WORDS[number]) && texts.includes(word))
-          expect(mine, where).toEqual(allowed)
-          expect(allowed.length, where).toBeGreaterThan(0)
-        }
+        for (const word of words) expect(texts, where).toContain(word)
+        const wrong = mine.filter((word) => !words.includes(word))
+        expect(wrong, where).toEqual([])
       }
     }
   })
@@ -190,22 +200,26 @@ describe('a document type with side labels of its own', () => {
     expect(cause).toContain('…प्रतिवादी(गण)')
     expect(cause).not.toMatch(/Payee|Sender|Addressee/)
   })
-  it('names each side in the appoint sentence in the type own word, or the role Hindi word where Hindi has none', () => {
+  it('names each side in the appoint sentence with the cause title’s word, in English and in Hindi', () => {
     for (const definition of OWN) {
       for (const lang of ['en', 'hi'] as const) {
         const m = matter({ draftLanguage: lang })
         for (const [role, clients] of [['petitioner', ['p1']], ['petitioner', ['p1', 'p2']],
           ['respondent', ['r1']], ['respondent', ['r1', 'r2']]] as const) {
           const label = definition.parties.find((side) => side.role === role)?.label ?? ''
-          const named = sameEnglishLabel(label, role === 'petitioner' ? 'Petitioner' : 'Respondent') ? undefined : label
+          const usual = role === 'petitioner' ? 'Petitioner' : 'Respondent'
+          const hasOwnEnglish = definition.family === 'appeal' || definition.family === 'notice'
+            || definition.id === 'criminal_application' || definition.causeTitleQuestions !== undefined
+          const named = hasOwnEnglish && !sameEnglishLabel(label, usual) ? label : undefined
           const count = clients.length
           const sentence = paper(m, definition.id, [...clients])
-          const hi = named === undefined ? null : hindiPartyLabel(named)
+          const notice = definition.family === 'notice'
+          const inCase = notice ? 'in the above notice' : 'in the above case'
+          const inCaseHi = notice ? 'उपर्युक्त नोटिस में' : 'उपर्युक्त मामले में'
+          const hi = hindiSideFor(definition, role)
           const allowed = lang === 'en'
-            ? `the ${named === undefined ? `${role}${count === 1 ? '' : 's'}` : englishWord(named, count)} in the above case`
-            : `उपर्युक्त मामले में ${hi === null || hi === undefined
-              ? `${role === 'petitioner' ? 'याचिकाकर्ता' : 'प्रतिवादी'}${count === 1 ? '' : 'गण'}`
-              : count === 1 ? hi : `${hi}गण`}`
+            ? `the ${named === undefined ? `${role}${count === 1 ? '' : 's'}` : englishWord(named, count)} ${inCase}`
+            : `${inCaseHi} ${count === 1 ? hi : `${hi}गण`}`
           const where = `${definition.id} ${lang} ${role} ${count}`
           expect(sentence, where).toContain(allowed)
           const lower = sentence.toLowerCase()
@@ -228,13 +242,43 @@ describe('a document type with side labels of its own', () => {
         expect(latin, `${definition.id} hi ${clients.join(',')}`).toEqual([])
         const body = paper(matter({ draftLanguage: 'hi' }), definition.id, clients)
         const role = clients[0]?.startsWith('r') ? 'respondent' : 'petitioner'
-        const appeal = definition.family === 'appeal'
-        const expected = role === 'respondent' ? 'प्रतिवादी' : appeal ? 'अपीलार्थी' : 'याचिकाकर्ता'
+        const expected = hindiSideFor(definition, role)
         const want = clients.length === 1 ? expected : `${expected}गण`
-        expect(body, `${definition.id} hi ${clients.join(',')}`).toContain(`उपर्युक्त मामले में ${want}, इस मामले में`)
-        const other = role === 'respondent' ? (appeal ? 'अपीलार्थी' : 'याचिकाकर्ता') : 'प्रतिवादी'
-        expect(body, `${definition.id} hi ${clients.join(',')}`).not.toContain(`उपर्युक्त मामले में ${other}`)
+        const notice = definition.family === 'notice'
+        const inCase = notice ? 'उपर्युक्त नोटिस में' : 'उपर्युक्त मामले में'
+        const inThis = notice ? 'इस नोटिस में' : 'इस मामले में'
+        expect(body, `${definition.id} hi ${clients.join(',')}`).toContain(`${inCase} ${want}, ${inThis}`)
+        const other = hindiSideFor(definition, role === 'respondent' ? 'petitioner' : 'respondent')
+        expect(body, `${definition.id} hi ${clients.join(',')}`).not.toContain(`${inCase} ${other}`)
       }
     }
+  })
+})
+
+describe('the Hindi side words of an application follow its own cause title', () => {
+  const SIX = ['misc_application', 'condonation_application', 'early_hearing_application', 'amendment_application',
+    'substitution_application', 'interim_relief_application'] as const
+  it('prints याचिकाकर्ता and प्रतिवादी in the six applications and their sentences', () => {
+    for (const id of SIX) {
+      const m = matter({ docTypeId: id, draftLanguage: 'hi' })
+      const cause = textsOf(built(m, id, ['p1']), (s) => s.part === 'cause_title').join('\n')
+      expect(cause, id).toContain('…याचिकाकर्ता(गण)')
+      expect(cause, id).toContain('…प्रतिवादी(गण)')
+      expect(cause, id).not.toMatch(/आवेदक|प्रत्यर्थी/)
+      expect(paper(m, id, ['p1']), id).toContain('उपर्युक्त मामले में याचिकाकर्ता')
+      expect(paper(m, id, ['p1']), id).not.toContain('आवेदक')
+      expect(paper(m, id, ['r1']), id).toContain('उपर्युक्त मामले में प्रतिवादी')
+    }
+  })
+  it('keeps आवेदक and प्रत्यर्थी for the bail application', () => {
+    const m = matter({ docTypeId: 'criminal_application', draftLanguage: 'hi' })
+    const cause = textsOf(built(m, 'criminal_application', ['p1']), (s) => s.part === 'cause_title').join('\n')
+    expect(cause).toContain('…आवेदक(गण)')
+    expect(cause).toContain('…प्रत्यर्थी(गण)')
+    expect(paper(m, 'criminal_application', ['p1'])).toContain('उपर्युक्त मामले में आवेदक')
+    expect(paper(m, 'criminal_application', ['r1'])).toContain('उपर्युक्त मामले में प्रत्यर्थी')
+  })
+  it('keeps only the side words with no catalogue key in the Hindi side table', () => {
+    expect(Object.keys(VAKALATNAMA_HINDI_SIDES).sort()).toEqual(['Addressee', 'Defendant', 'Plaintiff', 'Sender'])
   })
 })

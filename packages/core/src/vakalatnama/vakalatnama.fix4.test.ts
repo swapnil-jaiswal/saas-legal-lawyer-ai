@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { emptyMatter } from '../matterOps'
 import { BLANK_DETAIL, buildPart } from '../parts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
@@ -143,5 +143,24 @@ describe('a minor named in the opening sentence, and short answers', () => {
     // "N.A." answers nothing, so it reads as a blank does.
     const read = (answer: string): readonly string[] => readVakalatnamaFields({ ...m, docAnswers: { made_by_new_party: answer } }).clients
     for (const answer of ['N.A.', 'NA', 'n a', 'N/A']) expect(read(answer), answer).toEqual(read(''))
+  })
+})
+
+
+describe('the paper reads a date of birth against its own date', () => {
+  it('prints the same paper on any wall-clock day for age 24/12/2008', () => {
+    const m = matter({ parties: [P1, P2, R1, { ...MINOR, age: '24/12/2008' }] })
+    const fields = { clients: ['p3'] }
+    try {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 11, 23, 10, 0))
+      const first = lines(build(m, fields))
+      vi.setSystemTime(new Date(2027, 0, 5, 10, 0))
+      const second = lines(build(m, fields))
+      expect(second).toEqual(first)
+      expect(first).toContain(`Invented Minor, through ${BLANK_DETAIL}`)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
