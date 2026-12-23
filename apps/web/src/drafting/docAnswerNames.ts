@@ -735,7 +735,7 @@ export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | 
 /** The base map with the added passes, kept to the added entries that keep both conditions of withAddedEntriesKept. */
 const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unknown, asTyped: unknown = subject): MaskMap => {
   const kept = withAddedEntriesKept(base, withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts), texts, subject);
-  // The last two steps only add to that map, and they look at every string the mask will touch.
+  // The last two steps only add to that map, and they look at every string the mask will touch that can hold a number.
   const sent = [...new Set(everyString(asTyped))].filter(holdsNumber);
   if (sent.length === 0) return kept;
   return withNumbersAsTyped(withColonNumbers(kept, asTyped === subject ? texts : requestFreeTexts(asTyped), sent, asTyped), sent, asTyped);
@@ -752,14 +752,20 @@ const holdsNumber = (text: string): boolean => (text.match(/[0-9०-९]/gu)?.le
 const namesRefused = (subject: unknown, map: MaskMap): string[] =>
   findUnmasked(JSON.stringify(maskDeep(subject, map)) ?? '', map);
 
-/** How many sets of entries are tried before the rest is left out, so a long paper never holds the screen up. */
 const MOST_TRIALS = 24;
-/** The items of a list that can be taken together: a set that fails is tried again in halves, within MOST_TRIALS. */
-const takenInHalves = <T>(items: readonly T[], works: (items: readonly T[]) => boolean): T[] => {
+const FEWEST_TRIALS = 4;
+/** How many sets of entries are tried before the rest is left out. Each trial reads the whole paper for every entry,
+ *  so a very long paper with hundreds of numbers gets fewer trials and the screen is not held up for long. */
+const trialsFor = (sent: readonly string[], map: MaskMap): number => {
+  const letters = sent.reduce((sum, text) => sum + text.length, 0);
+  return Math.max(FEWEST_TRIALS, Math.min(MOST_TRIALS, Math.ceil(2e8 / Math.max(1, letters * map.entries.length))));
+};
+/** The items of a list that can be taken together: a set that fails is tried again in halves, within the given number of trials. */
+const takenInHalves = <T>(items: readonly T[], works: (items: readonly T[]) => boolean, most: number): T[] => {
   let taken: T[] = [];
   let trials = 0;
   const take = (group: readonly T[]): void => {
-    if (group.length === 0 || trials >= MOST_TRIALS) return;
+    if (group.length === 0 || trials >= most) return;
     trials += 1;
     if (works([...taken, ...group])) {
       taken = [...taken, ...group];
@@ -789,18 +795,51 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
   const before = hiddenPlaces(sent, map);
   const refusedBefore = new Set(namesRefused(subject, map));
 
+  const known = new Set(map.entries);
+  const most = trialsFor(sent, map);
   /**
-   * True when a number the check found before is found no more only because a part of it was hidden. Every added token
-   * that does not hold the whole number is put back exactly as typed, and the check itself reads the text again. A
-   * name that holds a piece of a token was read across one, so its refusal always stays.
+   * The numbers of a list, no longer found with a trial, of which only a part was hidden. Every added token that does
+   * not hold the whole number is put back exactly as typed, and the check itself reads the text again. A name that
+   * holds a piece of a token was read across one, so its refusal always stays.
    */
-  const hiddenInPart = (name: string, trial: MaskMap): boolean => {
-    const digits = digitsOfNumber(name);
-    if (digits === null || digits === '' || /\[\[|\]\]/u.test(name)) return true;
-    const known = new Set(map.entries);
+  const hiddenInPart = (gone: readonly string[], trial: MaskMap): string[] => {
+    if (gone.length === 0) return [];
     const spelled = { ...trial, entries: [...trial.entries, ...typedNumberEntries(trial, sent)] };
-    const others = spelled.entries.filter((entry) => !known.has(entry) && digitsOfNumber(entry.original)?.includes(digits) !== true);
-    return findUnmasked(JSON.stringify(unmaskDeep(maskDeep(subject, spelled), { entries: others })) ?? '', map).includes(name);
+    const added = spelled.entries.filter((entry) => !known.has(entry))
+      .map((entry) => ({ entry, digits: digitsOfNumber(entry.original) ?? '' }));
+    const masked = maskDeep(subject, spelled);
+    const inPart: string[] = [];
+    // Most numbers put back the same tokens, so the text is read once for each set of tokens.
+    const asked = new Map<string, { others: MaskEntry[]; names: Set<string> }>();
+    for (const name of gone) {
+      const digits = digitsOfNumber(name) ?? '';
+      if (digits === '' || /\[\[|\]\]/u.test(name)) {
+        inPart.push(name);
+        continue;
+      }
+      const others = added.filter((item) => !item.digits.includes(digits)).map(({ entry }) => entry);
+      const signature = others.map((entry) => entry.token).join(' ');
+      const group = asked.get(signature) ?? { others, names: new Set<string>() };
+      group.names.add(name);
+      asked.set(signature, group);
+    }
+    for (const { others, names } of asked.values()) {
+      // Only these numbers are asked for: every other entry says what its token stands for and is not looked for.
+      const entries = map.entries.map((entry) => (names.has(entry.original) ? entry : { ...entry, typed: true as const }));
+      const found = findUnmasked(JSON.stringify(unmaskDeep(masked, { entries: others })) ?? '', { ...map, entries });
+      inPart.push(...found.filter((name) => names.has(name)));
+    }
+    return inPart;
+  };
+  /** The added tokens that share five digits in a row with a number and do not hold it whole. */
+  const tokensInside = (name: string, trial: MaskMap): string[] => {
+    const digits = digitsOfNumber(name) ?? '';
+    const pieces = Array.from({ length: Math.max(0, digits.length - 4) }, (_none, at) => digits.slice(at, at + 5));
+    return trial.entries.filter((entry) => {
+      if (known.has(entry)) return false;
+      const own = digitsOfNumber(entry.original) ?? '';
+      return !own.includes(digits) && pieces.some((piece) => own.includes(piece));
+    }).map((entry) => entry.token);
   };
 
   /** What a trial does wrong: the tokens and names at fault, and whether something is wrong that names no entry. */
@@ -831,19 +870,21 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
     const refused = new Set(namesRefused(subject, trial));
     const names = new Set([...refused].filter((name) => !refusedBefore.has(name)));
     const gone = [...refusedBefore].filter((name) => !refused.has(name));
-    return { ok: names.size === 0 && !gone.some((name) => hiddenInPart(name, trial)), tokens, names };
+    const inPart = hiddenInPart(gone, trial);
+    for (const name of inPart) for (const token of tokensInside(name, trial)) tokens.add(token);
+    return { ok: names.size === 0 && inPart.length === 0, tokens, names };
   };
   const withGroups = (start: MaskMap, groups: readonly MaskEntry[][]): MaskMap =>
     ({ ...start, entries: [...start.entries, ...new Set(groups.flat())] });
   const added = (start: MaskMap, groups: readonly MaskEntry[][]): MaskMap => {
     let left = groups;
-    for (let round = 0; round < MOST_TRIALS && left.length > 0; round += 1) {
+    for (let round = 0; round < most && left.length > 0; round += 1) {
       const faults = faultsOf(withGroups(start, left));
       if (faults.ok) return withGroups(start, left);
       // The entries named are left out; when none of them was added here, the set is tried in halves.
       const clear = left.filter((group) => !group.some((entry) => faults.tokens.has(entry.token) || faults.names.has(entry.original)));
       if (clear.length === left.length) {
-        return withGroups(start, takenInHalves(left, (some) => faultsOf(withGroups(start, some)).ok));
+        return withGroups(start, takenInHalves(left, (some) => faultsOf(withGroups(start, some)).ok, most));
       }
       left = clear;
     }
@@ -865,7 +906,7 @@ const withNumbersAsTyped = (map: MaskMap, sent: readonly string[], subject: unkn
     const now = new Set(namesRefused(subject, withTyped(some)));
     return now.size === before.size && [...now].every((name) => before.has(name));
   };
-  return withTyped(takenInHalves(typed, refusesTheSame));
+  return withTyped(takenInHalves(typed, refusesTheSame, trialsFor(sent, map)));
 };
 
 /** True when the final check of the outgoing body would find a name still readable with this map. */
