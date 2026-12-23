@@ -5,7 +5,7 @@ export const writRejoinderWords: UiCatalogue = {
   // translator: check
   'doctype.title.writ_rejoinder_affidavit': { en: 'Rejoinder affidavit', hi: 'प्रत्युत्तर शपथपत्र (Rejoinder affidavit)' },
   // translator: check
-  'doctype.short.writ_rejoinder_affidavit': { en: 'Rejoinder', hi: 'जवाबी (Rejoinder)' },
+  'doctype.short.writ_rejoinder_affidavit': { en: 'Rejoinder', hi: 'प्रत्युत्तर (Rejoinder)' },
   // translator: check
   'doctype.date.counter_received_date': {
     en: 'Date the counter affidavit was received',

@@ -40,6 +40,7 @@ const COMING: ChequeDatesView = {
   ],
   problems: [],
   hold: null,
+  heldAlso: null,
   warnings: [],
 };
 const ALL_MISSING: ChequeDatesView = {
@@ -52,6 +53,7 @@ const ALL_MISSING: ChequeDatesView = {
   ],
   problems: [],
   hold: null,
+  heldAlso: null,
   warnings: [],
 };
 // What the calendar should see: present and both complaint rows. Notice is done, pay and the first day have passed.
@@ -66,11 +68,12 @@ const CALENDAR: ChequeDatesView = {
   ],
   problems: [],
   hold: null,
+  heldAlso: null,
   warnings: [],
 };
-const MISSING_PRESENT: ChequeDatesView = { steps: [row({ id: 'present', needs: 'cheque_date' }), ...CALENDAR.steps.slice(1)], problems: [], hold: null, warnings: [] };
+const MISSING_PRESENT: ChequeDatesView = { steps: [row({ id: 'present', needs: 'cheque_date' }), ...CALENDAR.steps.slice(1)], problems: [], hold: null, heldAlso: null, warnings: [] };
 const SUNDAY: ChequeDatesView = { steps: [row({ id: 'complaint_by', day: '2026-11-15', status: 'passed', sunday: true,
-  counted: counted('notice_received_date', '2026-09-29', '2026-09-30', '2026-10-15') })], problems: [], hold: null, warnings: [] };
+  counted: counted('notice_received_date', '2026-09-29', '2026-09-30', '2026-10-15') })], problems: [], hold: null, heldAlso: null, warnings: [] };
 
 const COMING_RULES = fixed(COMING);
 const ALL_MISSING_RULES = fixed(ALL_MISSING);
@@ -176,7 +179,7 @@ describe('the status sentence for each step', () => {
   ];
 
   it.each(statusCases)('says it for %s', (_label, over, key, date, settings) => {
-    const stepRowView: ChequeDatesView = { steps: [row({ ...over, counted: counted('cheque_date', '2026-10-15', '2026-10-16') })], problems: [], hold: null, warnings: [] };
+    const stepRowView: ChequeDatesView = { steps: [row({ ...over, counted: counted('cheque_date', '2026-10-15', '2026-10-16') })], problems: [], hold: null, heldAlso: null, warnings: [] };
     renderBox({ rules: fixed(stepRowView), settings });
     const sentence = en(key, date === null ? undefined : { date: dateInWords(date, 'en') ?? '' });
     expect(screen.getByText(sentence)).toBeInTheDocument();
@@ -207,7 +210,7 @@ describe('problems with a typed date', () => {
     const view: ChequeDatesView = { steps: ALL_MISSING.steps, problems: [
       { key: 'bank_information_date', problem: 'after_today' },
       { key: 'bank_information_date', problem: 'not_a_date' },
-    ], hold: null, warnings: [] };
+    ], hold: null, heldAlso: null, warnings: [] };
     renderBox({ rules: fixed(view) });
     const message = en('cheque.problem.after_today', { field: en('cheque.field.bank_information_date') });
     expect(screen.getAllByText(message)).toHaveLength(1);
@@ -220,7 +223,7 @@ describe('problems with a typed date', () => {
   it('lists a problem for any other date above the steps, once, and names the earlier date', () => {
     const view: ChequeDatesView = { steps: ALL_MISSING.steps, problems: [
       { key: 'cheque_date', problem: 'before_earlier_step', than: 'presentation_date' },
-    ], hold: null, warnings: [] };
+    ], hold: null, heldAlso: null, warnings: [] };
     renderBox({ rules: fixed(view) });
     const message = en('cheque.problem.before_earlier_step', {
       field: en('cheque.field.cheque_date'), than: en('cheque.field.presentation_date'),
@@ -238,7 +241,7 @@ describe('the last safe day', () => {
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-30', 'en') ?? '');
     cleanup();
     const near: ChequeDatesView = { steps: [row({ id: 'notice', day: '2026-12-24', safeDay: '2026-12-21', status: 'near',
-      counted: counted('bank_information_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [], hold: null, warnings: [] };
+      counted: counted('bank_information_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [], hold: null, heldAlso: null, warnings: [] };
     renderBox({ rules: fixed(near) });
     expect(stepRow(en('cheque.step.notice'))).toHaveTextContent(en('cheque.status.near'));
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-21', 'en') ?? '');

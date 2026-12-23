@@ -187,6 +187,9 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const dateProblem = problems.some((problem) => problem.key !== 'notice_received_date')
   const hold: ChequeHold | null = certainlyLate ? 'late' : dateProblem ? 'date_problem'
     : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
+  // The hold that a date problem stands in front of, so the box can still say it (see ChequeDatesView).
+  const heldAlso: 'maybe_late' | 'not_shown' | null = hold !== 'date_problem' ? null
+    : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
 
   // Warnings: a typed date that is used, with something to check first.
   const warnings: ChequeWarning[] = []
@@ -194,5 +197,5 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   if (dates.notice_date !== undefined && dates.notice_date > today && noticeLast !== null && dates.notice_date > noticeLast) {
     warnings.push('notice_planned_late')
   }
-  return { steps, problems, hold, warnings }
+  return { steps, problems, hold, heldAlso, warnings }
 }
