@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { DeviceId, DraftRecord } from '@arzi/core/types';
+import { repairDraft } from '@arzi/core/draftRepair';
 import type { DraftStore, OpenDraftStore } from '../contract';
 
 /** The single object store in a draft database. */
@@ -55,8 +56,10 @@ const bumpVersions = (versions: Record<string, number>, device: DeviceId): Recor
  * one browser never share a database.
  *
  * list() and all() include tombstones; callers filter on `meta.deleted`.
- * Records are stored exactly as given: putting a record does not bump its
- * revision or touch updatedAt, so revision stays a caller-owned field.
+ * Records are stored as given, except that every read and write goes through
+ * repairDraft: a damaged detail is repaired on the way in, a read never writes,
+ * and a record with nothing to repair is written as given. Putting a record does
+ * not bump its revision or touch updatedAt, so revision stays a caller-owned field.
  */
 export const openDraftStore: OpenDraftStore = async (accountKey) => {
   if (typeof accountKey !== 'string' || accountKey.trim() === '') {
@@ -125,12 +128,12 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
   const store: DraftStore = {
     async list() {
       const records = await withTx('readonly', (tx) => tx.store.getAll());
-      return records.map((record) => record.meta);
+      return records.map((record) => repairDraft(record).meta);
     },
 
     async get(id) {
       const record = await withTx('readonly', (tx) => tx.store.get(id));
-      return record ?? null;
+      return record ? repairDraft(record) : null;
     },
 
     async put(record) {
@@ -146,7 +149,7 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
           await tx.done;
           throw new Error(`a draft with id ${id} is already stored`);
         }
-        await tx.store.put(record, id);
+        await tx.store.put(repairDraft(record), id);
         await tx.done;
       });
     },
@@ -155,7 +158,8 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       // Read the stored record and write `next` in one readwrite transaction, so
       // no other write can slip in between the check and the write.
       return withTx('readwrite', async (tx) => {
-        const existing = await tx.store.get(id);
+        const stored = await tx.store.get(id);
+        const existing = stored === undefined ? undefined : repairDraft(stored);
 
         const matches = expected === null ? existing === undefined : existing !== undefined && sameVersions(existing.meta.versions, expected);
         if (!matches) {
@@ -163,7 +167,7 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
           return false;
         }
 
-        await tx.store.put(next, id);
+        await tx.store.put(repairDraft(next), id);
         await tx.done;
         return true;
       });
@@ -173,7 +177,8 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       // The tombstone is written over the record read in the same transaction, and only when it
       // still holds the versions the advocate saw: an edit made elsewhere is never deleted unseen.
       return withTx('readwrite', async (tx) => {
-        const existing = await tx.store.get(id);
+        const stored = await tx.store.get(id);
+        const existing = stored === undefined ? undefined : repairDraft(stored);
         // Nothing to mark deleted: a missing id, or one already deleted.
         if (existing === undefined || existing.meta.deleted) {
           await tx.done;
@@ -196,7 +201,8 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
     },
 
     async all() {
-      return withTx('readonly', (tx) => tx.store.getAll());
+      const records = await withTx('readonly', (tx) => tx.store.getAll());
+      return records.map((record) => repairDraft(record));
     },
   };
 

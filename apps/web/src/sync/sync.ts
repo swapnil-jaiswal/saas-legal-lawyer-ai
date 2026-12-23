@@ -6,6 +6,7 @@
 // another device.
 import type { DraftRecord } from '@arzi/core/types';
 import { clearBadDraftDates, isIsoDateTime } from '@arzi/core/drafts';
+import { repairDraft } from '@arzi/core/draftRepair';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import { DriveAccountError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
 
@@ -289,21 +290,23 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       const savedLocal = rawLocal === null ? null : withoutRestoredAt(rawLocal);
       // A date that is not a stored date is repaired on the way in, on both sides: a bad date on Drive or already on
       // this device never lands in a merged draft or its conflict copy, and the Drive file holding it is replaced.
-      const local = savedLocal === null ? null : clearBadDraftDates(savedLocal);
-      const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => clearBadDraftDates(record))];
+      // A damaged detail (repairDraft) is repaired the same way on both sides before any check reads the record.
+      const local = savedLocal === null ? null : clearBadDraftDates(repairDraft(savedLocal));
+      const fresh = downloaded.map(({ record }) => clearBadDraftDates(repairDraft(record)));
+      const records = [...(local === null ? [] : [local]), ...fresh];
       // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
       // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
-      const behind = local !== null && deviceId !== undefined && downloaded.some(
-        ({ record }) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
+      const behind = local !== null && deviceId !== undefined && fresh.some(
+        (record) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
       );
       // A draft brought back by a restore wins once over a deletion on Drive that was made before the restore.
       // A deletion made after the restore still wins, as for any other draft.
       let restoredWin = false;
       if (local !== null && restoredAt !== null) {
         const restoreMs = Date.parse(restoredAt);
-        const deletedAt = downloaded
-          .filter(({ record }) => record.meta.deleted)
-          .map(({ record }) => Date.parse(record.meta.updatedAt));
+        const deletedAt = fresh
+          .filter((record) => record.meta.deleted)
+          .map((record) => Date.parse(record.meta.updatedAt));
         const beforeRestore = deletedAt.some((at) => Number.isFinite(at) && at <= restoreMs);
         const afterRestore = deletedAt.some((at) => !Number.isFinite(at) || at > restoreMs);
         restoredWin = beforeRestore && !afterRestore;
@@ -381,7 +384,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       if (triedIds.has(record.meta.id)) return;
       triedIds.add(record.meta.id);
       try {
-        await drive.upload(withoutRestoredAt(clearBadDraftDates(record)));
+        await drive.upload(withoutRestoredAt(clearBadDraftDates(repairDraft(record))));
         report.uploaded += 1;
       } catch (error) {
         if (error instanceof DriveAccountError) throw error;

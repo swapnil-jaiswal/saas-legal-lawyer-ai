@@ -7,7 +7,7 @@ import { mergeDrafts } from './drafts'
 import { REPAIRED_TITLE, REPAIRED_VERSION_KEY, repairDraft } from './draftRepair'
 
 const EPOCH = '1970-01-01T00:00:00.000Z'
-const MARGINS = { top: 1, bottom: 1, left: 1.5, right: 1 }
+const MARGINS = { topIn: 1, bottomIn: 1, leftIn: 1.5, rightIn: 1 }
 const good = (over: Record<string, unknown> = {}, body: unknown = { note: 'invented words' }): DraftRecord => ({
   schemaVersion: 1,
   meta: {
@@ -88,15 +88,17 @@ describe('repairDraft: one damaged detail', () => {
   })
 
   it('drops damaged margins, and gives a document with a damaged entry the court default as today', () => {
-    expect(metaOf({ margins: { top: 'x' } })).not.toHaveProperty('margins')
+    expect(metaOf({ margins: { topIn: 'x' } })).not.toHaveProperty('margins')
     expect(metaOf({ marginsByDoc: [] })).not.toHaveProperty('marginsByDoc')
     expect(metaOf({ marginsByDoc: null })).not.toHaveProperty('marginsByDoc')
-    expect(metaOf({ margins: MARGINS, marginsByDoc: { petition: { top: -4 }, stay: MARGINS, notice: null } }))
+    expect(metaOf({ margins: MARGINS, marginsByDoc: { petition: { topIn: -4 }, stay: MARGINS, notice: null } }))
       .toMatchObject({ margins: MARGINS, marginsByDoc: { petition: null, stay: MARGINS, notice: null } })
   })
 
   it('gives a draft with no body an empty one, and leaves any other body as it is', () => {
-    expect(repairDraft(good({}, undefined)).body).toEqual({})
+    const bodyless = good()
+    delete (bodyless as { body?: unknown }).body
+    expect(repairDraft(bodyless).body).toEqual({})
     expect(repairDraft(good({}, null)).body).toEqual({})
     const odd = good({}, 'invented words in the wrong place')
     expect(repairDraft(odd)).toBe(odd)
