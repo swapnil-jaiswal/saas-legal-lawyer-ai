@@ -119,7 +119,12 @@ export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, valu
   const text = key === 'clients' ? (value as readonly string[]).join('\n')
     : TICKS.has(key) ? (value === true ? 'yes' : 'no')
       : String(value)
-  return { ...(matter.fieldValues ?? {}), [`${FIELD_PREFIX}${key}`]: text }
+  const next = { ...(matter.fieldValues ?? {}), [`${FIELD_PREFIX}${key}`]: text }
+  // The one ticked client a signatory stands for is kept before the ticks change, so a company's director never moves
+  // to the client ticked next.
+  const now = key === 'clients' ? readVakalatnamaFields(matter) : null
+  if (now !== null && now.signatory.trim() !== '' && now.signatoryFor !== '') next[`${FIELD_PREFIX}signatoryFor`] = now.signatoryFor
+  return next
 }
 
 export const vakalatnamaGaps: VakalatnamaGapsFn = (_matter, fields) => {

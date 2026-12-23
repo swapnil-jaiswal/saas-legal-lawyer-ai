@@ -8,7 +8,7 @@ import type { MatterBodyV1, Party } from '../matter'
 import { messageFor, messageIn } from '../messages'
 import { vakalatnamaWords } from '../i18n-areas/vakalatnama'
 import type { VakalatnamaFields } from './contract'
-import { readVakalatnamaFields, vakalatnamaGaps } from './fields'
+import { readVakalatnamaFields, vakalatnamaGaps, writeVakalatnamaField } from './fields'
 import { buildVakalatnama } from './build'
 import { VAKALATNAMA_WORDING } from './wording'
 
@@ -149,5 +149,17 @@ describe('counsel for the non-applicant', () => {
       expect(readVakalatnamaFields(matter({ docTypeId: 'other_party_application', parties: [P1, P2, R1, NEW],
         caseDetails: { counselFor } })).clients).toEqual(['p2', 'p1'])
     }
+  })
+})
+
+describe('a signatory never moves to another client by itself', () => {
+  it('stays with the client it was typed for when the ticks change', () => {
+    const typed = matter({ fieldValues: { 'vakalatnama.clients': 'r1', 'vakalatnama.signatory': 'Om Velkar, Director' } })
+    const none = { ...typed, fieldValues: writeVakalatnamaField(typed, 'clients', []) }
+    const other = { ...none, fieldValues: writeVakalatnamaField(none, 'clients', ['p1']) }
+    expect(readVakalatnamaFields(other).signatoryFor).toBe('')
+    expect(body(build(other)).join('\n')).not.toContain('Velkar')
+    const back = { ...other, fieldValues: writeVakalatnamaField(other, 'clients', ['p1', 'r1']) }
+    expect(readVakalatnamaFields(back).signatoryFor).toBe('r1')
   })
 })
