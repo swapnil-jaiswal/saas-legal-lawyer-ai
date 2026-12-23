@@ -51,6 +51,21 @@ const bumpVersions = (versions: Record<string, number>, device: DeviceId): Recor
 });
 
 /**
+ * The stored record repaired, or null when its details are missing or name no draft. Such a record cannot be listed,
+ * opened or synced, so every read leaves it out and the other drafts still open; it stays stored and no write of this
+ * store replaces it.
+ */
+const readable = (stored: DraftRecord): DraftRecord | null => {
+  const meta: unknown = (stored as { meta?: unknown } | null)?.meta;
+  if (typeof meta !== 'object' || meta === null) return null;
+  const { id } = meta as { id?: unknown };
+  return typeof id === 'string' && id.trim() !== '' ? repairDraft(stored) : null;
+};
+
+const readableOnes = (records: DraftRecord[]): DraftRecord[] =>
+  records.map(readable).filter((record): record is DraftRecord => record !== null);
+
+/**
  * Opens (or creates) the draft database for one account. The name comes from
  * the account key (the session's sub), never from the email, so two accounts on
  * one browser never share a database.
@@ -128,12 +143,12 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
   const store: DraftStore = {
     async list() {
       const records = await withTx('readonly', (tx) => tx.store.getAll());
-      return records.map((record) => repairDraft(record).meta);
+      return readableOnes(records).map((record) => record.meta);
     },
 
     async get(id) {
       const record = await withTx('readonly', (tx) => tx.store.get(id));
-      return record ? repairDraft(record) : null;
+      return record ? readable(record) : null;
     },
 
     async put(record) {
@@ -159,7 +174,12 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       // no other write can slip in between the check and the write.
       return withTx('readwrite', async (tx) => {
         const stored = await tx.store.get(id);
-        const existing = stored === undefined ? undefined : repairDraft(stored);
+        const existing = stored === undefined ? undefined : readable(stored);
+        // A record that cannot be read is never written over.
+        if (existing === null) {
+          await tx.done;
+          return false;
+        }
 
         const matches = expected === null ? existing === undefined : existing !== undefined && sameVersions(existing.meta.versions, expected);
         if (!matches) {
@@ -178,7 +198,11 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       // still holds the versions the advocate saw: an edit made elsewhere is never deleted unseen.
       return withTx('readwrite', async (tx) => {
         const stored = await tx.store.get(id);
-        const existing = stored === undefined ? undefined : repairDraft(stored);
+        const existing = stored === undefined ? undefined : readable(stored);
+        if (existing === null) {
+          await tx.done;
+          return false;
+        }
         // Nothing to mark deleted: a missing id, or one already deleted.
         if (existing === undefined || existing.meta.deleted) {
           await tx.done;
@@ -202,7 +226,7 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
 
     async all() {
       const records = await withTx('readonly', (tx) => tx.store.getAll());
-      return records.map((record) => repairDraft(record));
+      return readableOnes(records);
     },
   };
 

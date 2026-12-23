@@ -22,12 +22,13 @@ const draft = (id: string, over: Record<string, unknown> = {}, body: unknown = {
 }) as unknown as DraftRecord;
 
 /** A store that already holds these records, written past the store's own door as an older build would have left them. */
-const holding = async (...records: DraftRecord[]): Promise<{ store: DraftStore; raw: (id: string) => Promise<DraftRecord> }> => {
+const holding = async (...records: DraftRecord[]): Promise<{ store: DraftStore; raw: (id: string) => Promise<DraftRecord>;
+  seed: (id: string, record: DraftRecord) => Promise<unknown> }> => {
   const key = `repair-${Date.now()}-${keys++}`;
   const store = await openDraftStore(key);
   const db = await openDB(`arzi-${key}`, 1);
   for (const record of records) await db.put('drafts', record, record.meta.id);
-  return { store, raw: async (id) => (await db.get('drafts', id)) as DraftRecord };
+  return { store, raw: async (id) => (await db.get('drafts', id)) as DraftRecord, seed: (id, record) => db.put('drafts', record, id) };
 };
 const file = (drafts: DraftRecord[]) => ({ schemaVersion: 1, exportedAt: NOW, drafts });
 
@@ -85,5 +86,21 @@ describe('a save with a damaged detail', () => {
     delete (old.meta as unknown as Record<string, unknown>).paperSize;
     await store.put(old);
     expect(await store.get('a')).toEqual(old);
+  });
+});
+
+describe('a stored record without readable details', () => {
+  it('is left out of every read, stays stored as it is, and no write replaces it', async () => {
+    const damaged = { schemaVersion: 1, meta: null, body: {} } as unknown as DraftRecord;
+    const { store, raw, seed } = await holding(draft('good', {}));
+    await seed('bad', damaged);
+    expect((await store.list()).map((meta) => meta.id)).toEqual(['good']);
+    expect((await store.all()).map((record) => record.meta.id)).toEqual(['good']);
+    expect(await store.get('bad')).toBeNull();
+    expect(await store.replaceIf('bad', null, draft('bad', {}))).toBe(false);
+    expect(await store.replaceIf('bad', { devA: 1 }, draft('bad', {}))).toBe(false);
+    expect(await store.remove('bad', { devA: 1 }, 'devA', '2030-01-01T00:00:00.000Z')).toBe(false);
+    await expect(store.put(draft('bad', {}))).rejects.toThrow();
+    expect(await raw('bad')).toEqual(damaged);
   });
 });
