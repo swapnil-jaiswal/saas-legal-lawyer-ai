@@ -128,6 +128,8 @@ const EDGE_SHARE = 0.22
 const LIT_SHARE = 0.85
 /** In falling light the grain of a camera is strong beside the dark paper: writing stands out by this many times the grain. */
 const GRAIN_TIMES = 4.5
+/** A photo inside the page has rougher changes than a camera's grain, which stays under this many levels. */
+const GRAIN_MOST = 8
 /** No paper anywhere on the page: an all-dark page stays dark. */
 const PAPERLESS_BELOW = 100
 
@@ -242,7 +244,15 @@ interface Shade {
   levels: number
 }
 
-/** The usual size of the grain in falling light, from pixels two apart. The middle value, so writing doesn't raise it. */
+/** The spread of the grain from the counted differences of pixels two apart. The middle one, so writing doesn't raise it. */
+const middleGrain = (counts: Uint32Array, all: number): number => {
+  let middle = 0
+  for (let seen = counts[0]!; seen < all / 2; seen += counts[middle]!) middle += 1
+  // Half the differences of two normal values are under 0.95 of their spread.
+  return middle / 0.95
+}
+
+/** The usual size of the grain in falling light. */
 const grainOf = (plane: GreyPlane, ground: Ground, cols: number, cells: Uint8Array): number => {
   const counts = new Uint32Array(256)
   let all = 0
@@ -255,10 +265,7 @@ const grainOf = (plane: GreyPlane, ground: Ground, cols: number, cells: Uint8Arr
       all += 1
     }
   }
-  let middle = 0
-  for (let seen = counts[0]!; seen < all / 2; seen += counts[middle]!) middle += 1
-  // Half the differences of two normal values are under 0.95 of their spread.
-  return middle / 0.95
+  return middleGrain(counts, all)
 }
 
 /**
@@ -392,8 +399,18 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground, shade: Shade | null): { 
     }
     let all = 0
     let strokes = 0
-    // On a photo in falling light, the grain inside a dark seal is no writing.
-    const grain = shade === null ? 0 : shade.levels
+    // A fifth of a very dark tone is only a few levels, so the grain inside a dark seal would pass for writing. A clean
+    // scan has no grain, and nothing changes for it.
+    const counts = new Uint32Array(256)
+    let pairs = 0
+    for (const at of members) {
+      eachPixel(at, (v, i) => {
+        if (i % plane.width + 2 >= plane.width) return
+        counts[Math.abs(v - plane.data[i + 2]!)]! += 1
+        pairs += 1
+      })
+    }
+    const grain = GRAIN_TIMES * Math.min(GRAIN_MOST, middleGrain(counts, pairs))
     for (const at of members) {
       const by = (at / cols) | 0
       const tone = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, (at % cols) * ground.block + (ground.block >> 1))]!
