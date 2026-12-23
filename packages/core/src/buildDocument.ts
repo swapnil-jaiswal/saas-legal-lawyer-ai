@@ -44,14 +44,15 @@ export const sectionRequiresFacts = (document: DocumentId, sectionId: string): b
 
 // The legal grounds and the prayer are argument, not fact. They ask for no basis and never stop a download until the
 // lawyer decides otherwise. Every other section a printed sworn text reads, and every sworn section itself, asks.
-export const BASIS_EXEMPT_SECTIONS: readonly SectionId[] = ['grounds', 'prayer'];
+// An application keeps its prayer under a key of its own; it is a prayer all the same.
+export const BASIS_EXEMPT_SECTIONS: readonly string[] = ['grounds', 'prayer', 'interim_prayer', 'application_prayer'];
 
 // True when the advocate is asked for the basis of each paragraph of a section: the section is sworn, or a sworn model
 // section of the document type (its verification or any affidavit) names it in contextFrom and so swears to it. Read
 // from the document type, the way the download gate reads it, so no section can stop a download without a place to
 // state its basis. The grounds and the prayer are the one written exception (BASIS_EXEMPT_SECTIONS).
 export const sectionAsksBasis = (document: DocumentId, sectionId: string): boolean => {
-  if ((BASIS_EXEMPT_SECTIONS as readonly string[]).includes(sectionId)) return false;
+  if (BASIS_EXEMPT_SECTIONS.includes(sectionId)) return false;
   const definition = definitionFor(document);
   const section = definition?.sections.find((one) => one.key === sectionId);
   if (definition === undefined || definition === null || section === undefined) return false;
