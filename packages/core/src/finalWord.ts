@@ -19,42 +19,61 @@ const NUMBER = /[0-9\u0966-\u096F]+/g
 // A full stop at the end of a figure is not read.
 const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
 // A reference to another paper: "of the impugned order", "of the charge sheet". "Of this petition" is this paper.
-const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem)'
+const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem|annexure)'
 // Papers that are another paper, and papers of the draft's own kind: a plain "the application" is this paper itself.
 const OTHER_PAPER_BEFORE = 'judgment|judgement|order|counter(?:\\s+affidavit)?|notice|FIR|complaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|deed|agreement|contract|notification|case\\s+diary|sanction'
 const OWN_PAPER_BEFORE = 'application|petition|affidavit|reply|rejoinder|plaint|memorandum'
-const AFTER_JUDGMENT = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)(?:\\S+\\s+){0,3}${PAPER_AFTER}\\b`, 'i')
+const AFTER_OF = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)((?:\\S+\\s+){0,3}?)(${PAPER_AFTER})\\b`, 'i')
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
-const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप\s?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत)\s+(?:के|की|का|में)\s+$/u
+const BEFORE_JUDGMENT = /((?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप[\s-]?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत))\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER_EN = /\b(?:this|the\s+(?:present|instant|aforesaid|above))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b/i
-const BEFORE_PAPER_EN = new RegExp(`((?:\\b(?:in|at|from|under|of|per|to|by|on)\\s+|\\b(?:the|said|impugned|that|his|her|their|its)\\s+))((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+const BEFORE_PAPER_EN = new RegExp(`(\\b(?:in|at|from|under|of|per|to|by)\\s+)((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+const BARE_PAPER_EN = new RegExp(`^\\s*(?:[0-9\\u0966-\\u096F]+[.)]\\s*)?((?:\\S+\\s+){0,2}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
 const OWN_KIND_BEFORE = new RegExp(`^(?:${OWN_PAPER_BEFORE})$`, 'i')
 // Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply",
 // or an application or petition of another kind: "the interim application", "the execution petition".
 const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned|interim|stay|amendment|execution|earlier|previous|prior|former|original|separate|fresh|interlocutory|main)\b|['’]s\b/iu
-// True when the words before a paragraph reference name another paper, not this paper itself.
-const beforeNamesOtherPaper = (before: string): boolean => {
+const DESCRIBED_BEFORE_PAPER = /(?:में|मे)\s+(?:वर्णित|उल्लिखित|दिया|दिए|दी|कहा|लिखा|दर्शाया|उद्धृत)/u
+const paperKey = (text: string): string => text.toLowerCase().replace(/[\s-]+/g, ' ').trim()
+// The key of another paper named after a paragraph reference, or null when this paper's own is named.
+const afterOtherPaperKeyEn = (after: string): string | null => {
+  const hit = AFTER_OF.exec(after)
+  if (!hit) return null
+  const paper = paperKey(hit[2] ?? '')
+  if (paper === 'application' && !PAPER_NOT_THIS.test(`${hit[1] ?? ''}${paper}`) && !/\bdated\b/iu.test(hit[0])) return null
+  return paper
+}
+// The key of another paper named before a paragraph reference, or null when this paper's own is named.
+const beforeOtherPaperKeyEn = (before: string, head: string): string | null => {
   const hit = BEFORE_PAPER_EN.exec(before)
-  if (!hit) return false
-  if (!OWN_KIND_BEFORE.test(hit[3] ?? '')) return true
-  return PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
+  if (hit) {
+    const paper = paperKey(hit[3] ?? '')
+    const other = !OWN_KIND_BEFORE.test(paper) || PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
+    return other ? paper : null
+  }
+  const bare = BARE_PAPER_EN.exec(head)
+  if (!bare) return null
+  const paper = paperKey(bare[2] ?? '')
+  const other = !OWN_KIND_BEFORE.test(paper) || PAPER_NOT_THIS.test(`${bare[1] ?? ''}${paper}`) || /\bdated\b/iu.test(bare[0])
+  return other ? paper : null
 }
 // The same after the reference in Hindi, as in "पैरा 9 आरोप पत्र में", unless it is this paper's own paper.
-const AFTER_HI_PAPER = /(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/gu
+const AFTER_HI_PAPER = /(?:आरोप[\s-]?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/gu
 // The cue right before the paper word that names it as this paper itself, as in "इस शपथपत्र में".
 const AFTER_HI_OWN = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}$/u
-// True when the words after a Hindi paragraph reference name another paper in the same sentence. The cue for this paper
-// counts only right before that paper word: "पैरा 99 आदेश में नहीं है। यह इस पत्र में है।" is the order's paragraph.
-const afterNamesOtherPaperHi = (after: string): boolean => {
+// The key of another paper named after a Hindi paragraph reference, or null.
+const afterOtherPaperKeyHi = (after: string): string | null => {
   const stop = after.search(/[।;]/u)
   const window = stop === -1 ? after : after.slice(0, stop)
   for (const hit of window.matchAll(AFTER_HI_PAPER)) {
     const at = hit.index ?? 0
     if (at > 25) break
-    if (!AFTER_HI_OWN.test(window.slice(0, at))) return true
+    const between = window.slice(0, at)
+    if (DESCRIBED_BEFORE_PAPER.test(between)) continue
+    if (!AFTER_HI_OWN.test(between)) return hit[0].replace(/\s*(?:का|की|के|में|पर|से).*$/u, '').trim()
   }
-  return false
+  return null
 }
 // A cue that the same sentence is about this paper itself, not a cited judgment.
 const OWN_SENTENCE = /\b(?:this|the\s+(?:present|instant|aforesaid))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|लिखित\s+कथन|कागज़|कागज|पत्र|कथन)/iu
@@ -300,12 +319,12 @@ const sentenceAround = (text: string, at: number, end: number): Span => {
 // or the sentence leaves it open ('open').
 const standingOf = (safe: string, at: number, end: number, citations: readonly { start: number; end: number }[]): 'own' | 'other' | 'open' => {
   const after = safe.slice(end)
-  if (AFTER_JUDGMENT.test(after) || afterNamesOtherPaperHi(after)) return 'other'
-  const before = safe.slice(Math.max(0, at - 70), at)
-  const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
-  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeNamesOtherPaper(before))) return 'other'
+  if (afterOtherPaperKeyEn(after) || afterOtherPaperKeyHi(after)) return 'other'
   const bounds = sentenceAround(safe, at, end)
   const sentence = safe.slice(bounds.at, bounds.end)
+  const before = safe.slice(Math.max(0, at - 70), at)
+  const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
+  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at)))) return 'other'
   if (OWN_SENTENCE.test(sentence)) return 'own'
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
   const closest = prior[prior.length - 1]
@@ -324,13 +343,59 @@ const standingOf = (safe: string, at: number, end: number, citations: readonly {
   return 'own'
 }
 
-const referencesIn = (safe: string, display: string, carried: Set<number>): FinalWordFinding[] => {
+// The key of the other paper a paragraph reference belongs to, as found by standingOf.
+const otherPaperKey = (safe: string, at: number, end: number): string | null => {
+  const after = safe.slice(end)
+  const afterKey = afterOtherPaperKeyEn(after) ?? afterOtherPaperKeyHi(after)
+  if (afterKey) return afterKey
+  const bounds = sentenceAround(safe, at, end)
+  const before = safe.slice(Math.max(0, at - 70), at)
+  if (OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)) return null
+  const beforeHi = BEFORE_JUDGMENT.exec(before)
+  if (beforeHi) return beforeHi[1] ?? null
+  return beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at))
+}
+
+interface OtherReferencePool {
+  papers: Set<string>
+  counts: Map<string, number>
+}
+
+const otherReferencesOf = (safe: string): { paper: string; numbers: string }[] => {
+  const citations = findCitations(safe)
+  const found: { paper: string; numbers: string }[] = []
+  for (const hit of safe.matchAll(REFERENCE)) {
+    const at = hit.index ?? 0
+    const end = at + hit[0].length
+    if (standingOf(safe, at, end, citations) !== 'other') continue
+    const paper = otherPaperKey(safe, at, end)
+    if (!paper) continue
+    const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
+    found.push({ paper, numbers })
+  }
+  return found
+}
+
+const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool): FinalWordFinding[] => {
   const citations = findCitations(safe)
   const found: FinalWordFinding[] = []
   for (const hit of safe.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    if (standingOf(safe, at, end, citations) === 'other') continue
+    const standing = standingOf(safe, at, end, citations)
+    if (standing === 'other') {
+      if (changedOther) {
+        const paper = otherPaperKey(safe, at, end)
+        if (paper && changedOther.papers.has(paper)) {
+          const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
+          const key = `${paper}\u0000${numbers}`
+          const left = changedOther.counts.get(key) ?? 0
+          if (left > 0) changedOther.counts.set(key, left - 1)
+          else found.push({ kind: 'reference', words: hit[0], line: display })
+        }
+      }
+      continue
+    }
     const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
     if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
   }
@@ -394,7 +459,15 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   }
   const referencesChecked = numbered >= 3
   if (referencesChecked) {
-    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried))
+    const changedOther: OtherReferencePool = { papers: new Set(), counts: new Map() }
+    for (const line of draftLines) {
+      for (const ref of otherReferencesOf(line.safe)) {
+        changedOther.papers.add(ref.paper)
+        const key = `${ref.paper}\u0000${ref.numbers}`
+        changedOther.counts.set(key, (changedOther.counts.get(key) ?? 0) + 1)
+      }
+    }
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }
