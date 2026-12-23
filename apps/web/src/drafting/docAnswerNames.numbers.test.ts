@@ -34,6 +34,7 @@ describe('a long number beside a colon', () => {
     ['Customer ID:4567~8901~234 was noted.'],
     ['Account:1234~5678~90123:- closed.'],
     ['Account 1234~5678~90123:A was closed.'],
+    ['Account 1234~5678~90123:- closed.'],
     ['Card:4111 ~1111 ~1111 ~1111 was used.'],
     ['Aadhaar:2345-~6789-~1123 was noted.'],
     ['खाता संख्या:१२३४~५६७८~९०१२ दर्ज है।'],
@@ -46,6 +47,12 @@ describe('a long number beside a colon', () => {
     expect(digitsIn(sent)).toBe('');
     expect(back).toEqual(requestOf(texts));
     expect(refused).toEqual([]);
+  });
+
+  it('is hidden before a colon and one more digit', () => {
+    const texts = [whole('Account 1234~5678~90123:5 was closed.')];
+    expect(digitsIn(run(texts).sent)).toBe('5');
+    expect(run(texts).back).toEqual(requestOf(texts));
   });
 
   it('leaves a time, a paragraph, a sum and a case number as typed', () => {
@@ -65,6 +72,8 @@ describe('a colon beside a number that is no account number', () => {
     ['The sum was Rs:4111~1111~1111~1111 only.'],
     ['Suit No.:4111~1111~1111~1111 was filed.'],
     ['Account:1234~56789 was credited. He paid Rs. 5123~4567~89000 in all.'],
+    ['Account:1234~56789 was credited. Amount: 5123~4567~89000 in all.'],
+    ['Account:1234~56789 was credited, then 5123~4567~89000/- in all.'],
     ['Account:1234~56789 was credited. W.P. No. 99123~4567~89 of 2019 is pending.'],
   ])('stays as typed: %s', (broken) => {
     expect(run([whole(broken)]).sent).toEqual([whole(broken)]);
@@ -120,6 +129,11 @@ describe('the pasted text of an extraction', () => {
     ['UTR:5670~12345&#160;678 was noted.', '5670~1234~5678'],
     ['UTR:5670~12345%20678901 was noted.', '5670~1234~5678~901'],
     ['Account:1234~56789<h1>0123~45678 was noted.', '1234~5678~9012~345678'],
+    ['UTR:5670~12345&#54;78 was noted. Ref 5670~1234~5678 again.', '5670~1234~5678'],
+    ['UTR:5670~12345\n\n2\n\n678 was noted.', '5670~1234~5678'],
+    ['UTR:5670~12345\nPage 3 of 10\n678 Earlier slip 5670~1234~5678.', '5670~1234~5678'],
+    ['UTR:5670~12345\nA&#160;B\n678 Earlier slip 5670~1234~5678.', '5670~1234~5678'],
+    ['UTR:9812~34567<br>0 seen. Call 0 98123 ~45670.', '0~98123~45670'],
   ])('still refuses a number of the register that would be hidden in part: %s', (broken, hidden) => {
     expect(paste(broken, hidden).refused).not.toEqual([]);
   });

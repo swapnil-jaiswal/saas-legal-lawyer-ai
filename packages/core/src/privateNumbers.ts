@@ -477,6 +477,9 @@ const nextFreeNumber = (entries: readonly MaskEntry[], texts: readonly string[])
   return highest + 1;
 };
 
+// Labels of a sum or a case number that the rule above does not read, looked for beside a longer run only.
+const SUM_BEFORE = /(?:^|[^\p{L}\p{M}])(?:amount(?:ing\s+to)?|sum|total|fee|price|cost|value|usd|complaint|petition|diary|\(\s*(?:rs\.?|₹|inr)\s*\))(?:\s+(?:of|is|no\.?|number))?[\s:\uff1a-]*$/iu;
+const SUM_AFTER = /^\s*\/-/u;
 const DIGIT_RUN = /[0-9०-९]+/gu;
 const BESIDE_COLON = /(?:[:\uff1a]|\u0903)[ \t]*$/u;
 
@@ -527,7 +530,9 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
       const run = digitKey(match[0]);
       runs.add(run);
       const start = match.index ?? 0;
-      if (moneyOrCaseNear(text, start, start + match[0].length, true)) sums.add(run);
+      const end = start + match[0].length;
+      if (moneyOrCaseNear(text, start, end, true) || SUM_AFTER.test(text.slice(end, end + 8))
+        || SUM_BEFORE.test(text.slice(Math.max(0, start - 40), start))) sums.add(run);
     }
   }
   const byStart = new Map<string, string[]>();
