@@ -411,8 +411,12 @@ interface YearRange {
   bareCandidate: number | null
   // The two digits the tail ends with, whenever the end is written in two digits ('-25', 'to 25', '2019-20').
   shortEnd: number | null
+  // A single four-digit end ('से 2020 तक', 'to 2020'), held when a cited fact states that year as a year of its own.
+  yearEnd: number | null
 }
-const NO_RANGE: YearRange = { years: [], counted: false, short: false, bothEnds: false, bareCandidate: null, shortEnd: null }
+const NO_RANGE: YearRange = {
+  years: [], counted: false, short: false, bothEnds: false, bareCandidate: null, shortEnd: null, yearEnd: null,
+}
 const rangeAfter = (text: string, end: number, year: number): YearRange => {
   if (year < 1000) return NO_RANGE
   const slice = text.slice(end, end + 32)
@@ -422,7 +426,10 @@ const rangeAfter = (text: string, end: number, year: number): YearRange => {
     const named = hindi[2] !== undefined
     const last = named ? fullYear(hindi[2] ?? '') : first
     const years = named ? (last >= first ? [first, last] : []) : (last >= year ? [year, last] : [])
-    return { years, counted: false, short: false, bothEnds: named, bareCandidate: null, shortEnd: null }
+    return {
+      years, counted: false, short: false, bothEnds: named, bareCandidate: null, shortEnd: null,
+      yearEnd: named ? null : first,
+    }
   }
   const match = YEAR_RANGE_AFTER_DATE.exec(slice)
   if (match === null) return NO_RANGE
@@ -441,7 +448,12 @@ const rangeAfter = (text: string, end: number, year: number): YearRange => {
     else if (dashForm && /^\d{2}$/.test(match[5] ?? '')) bareCandidate = Number(match[5])
   }
   const shortEnd = short ? Number(match[0].slice(-2)) : null
-  return { years: rangeYearsOf(match, year), counted: short && countsSomething(after), short, bothEnds, bareCandidate, shortEnd }
+  const yearEnd = match[1] !== undefined && match[2] === undefined && /^\d{4}$/.test(match[1])
+    ? Number(match[1]) : null
+  return {
+    years: rangeYearsOf(match, year), counted: short && countsSomething(after), short, bothEnds, bareCandidate,
+    shortEnd, yearEnd,
+  }
 }
 const rangeYearsOf = (match: RegExpExecArray, year: number): number[] => {
   if (match[1] !== undefined) {
@@ -637,8 +649,9 @@ const SCALE_WORDS: readonly (readonly [string, number])[] = [
   ['hundred', 100], ['hundreds', 100], ['thousand', 1e3], ['thousands', 1e3], ['million', 1e6],
   ['millions', 1e6], ['lakh', 1e5], ['lakhs', 1e5], ['lac', 1e5], ['lacs', 1e5], ['crore', 1e7],
   ['crores', 1e7], ['cr', 1e7], ['crs', 1e7], ['k', 1e3],
-  ['सौ', 100], ['सो', 100], ['हजार', 1e3], ['हज़ार', 1e3], ['लाख', 1e5], ['लक्ष', 1e5],
-  ['करोड़', 1e7], ['करोड', 1e7],
+  ['सौ', 100], ['सो', 100], ['सैकड़ों', 100], ['हजार', 1e3], ['हज़ार', 1e3], ['हजारों', 1e3], ['हज़ारों', 1e3],
+  ['लाख', 1e5], ['लक्ष', 1e5], ['लाखों', 1e5], ['लक्षों', 1e5],
+  ['करोड़', 1e7], ['करोड', 1e7], ['करोड़ों', 1e7], ['करोडों', 1e7],
 ]
 
 const keyed = (rows: readonly (readonly [string, number])[]): Map<string, number> => {
@@ -1070,34 +1083,95 @@ const hasBadToken = (text: string, known: ReadonlySet<string>): boolean => {
   return false
 }
 
-const REFERENCE_BEFORE_HINDI = /(?:धारा|नियम|खंड|परिच्छेद|अनुच्छेद|क्रमांक|संख्या|नंबर|नम्बर)\.?\s*$/u
+// A label naming a number, for the bare-number check only. The date readers keep their own narrower list, so a word
+// added here never changes which dates are read.
+const BARE_LABEL_BEFORE = new RegExp(
+  '(?:\\b(?:sub-?clause|clause|para|paragraph|rule|section|sec|order|item|article|schedule|annexure|exhibit|ex'
+  + '|version|nos?|no|ss?|cl|reg|regulation|art|r|p|pp|page|sheet|column)\\.?\\s*|u/s\\.?\\s*)$', 'i')
+const REFERENCE_BEFORE_HINDI =
+  /(?:धारा|नियम|खंड|परिच्छेद|अनुच्छेद|क्रमांक|संख्या|नंबर|नम्बर|सेक्शन|सैक्शन|कलम|पैरा|पृष्ठ|प्रदर्श)\.?\s*$/u
 const overlap = (spans: readonly { start: number; end: number }[], start: number, end: number): boolean =>
   spans.some((span) => start < span.end && end > span.start)
 
-// Every number a text states as a number of its own: a bare figure (Latin or Devanagari, folded) or a number word up
-// to ninety nine. Not one that is part of a date, a section number, a money sum or a longer number.
-const bareNumbers = (raw: string): Set<number> => {
+// A figure joined to another figure by a dash (with or without spaces) or a slash is part of a range, not a bare number.
+const FIGURE_JOIN_BEFORE = /\d\s*[-–—/]\s*$/
+const FIGURE_JOIN_AFTER = /^\s*[-–—/]\s*\d/
+const joinedFigure = (text: string, token: Token): boolean => {
+  const before = text.slice(Math.max(0, token.start - 32), token.start)
+  const after = text.slice(token.end, token.end + 32)
+  return FIGURE_JOIN_BEFORE.test(before) || FIGURE_JOIN_AFTER.test(after) || /\d\.$/.test(before)
+}
+
+// A quick hint that a text may hold a sum at all: a money mark or a scale word (the single 'k' only right after a
+// figure). Without one the bare-number check skips the sum pass.
+const SUM_HINT = new RegExp(
+  `(?:${MONEY})|(?:${[...SCALE_WORD.keys()].filter((word) => word.length > 1).map(escapeRegExp).join('|')})`
+  + '|(?:\\d\\s*k(?![\\p{L}\\p{M}]))', 'iu')
+
+// Marks every character of a figure this check treats as a sum: money, a '/-', or any scale word (with or without a
+// money mark). A lighter pass than amountSpans, since the bare-number check only needs what is covered.
+const sumCoverage = (text: string, tokens: readonly Token[]): Uint8Array => {
+  const covered = new Uint8Array(text.length)
+  if (!SUM_HINT.test(text)) return covered
+  for (let at = 0; at < tokens.length; at += 1) {
+    const group = readSum(text, tokens, at)
+    if (group === null) continue
+    at = group.last
+    const first = tokens[group.first]
+    const last = tokens[group.last]
+    if (first === undefined || last === undefined) continue
+    const before = markBefore(text, tokens, group.first)
+    const after = markAfter(text, tokens, group.last)
+    const marked = before !== undefined || after !== undefined
+    if (!group.digits && !group.scale && !marked) continue
+    if ((marked || !group.digits) && unreadScale(text, tokens, group.last)) continue
+    const next = tokens[group.last + 1]
+    const prior = tokens[group.first - 1]
+    const slashAfter = next !== undefined && next.text === '/-' && adjacent(text, last, next)
+    const slashBefore = prior !== undefined && prior.text === '/-'
+      && /^\s*-?\s*$/.test(text.slice(prior.end, first.start))
+    const cls: FigureClass = !group.digits ? 'B' : marked ? 'A'
+      : slashAfter || slashBefore || group.big || group.kilo ? 'B' : 'C'
+    if (cls === 'C' && !group.scale) continue
+    const start = before !== undefined ? before.start : first.start
+    const end = after !== undefined ? after.end : slashAfter ? (next as Token).end : last.end
+    covered.fill(1, start, end)
+  }
+  return covered
+}
+
+interface BareReading {
+  // Bare numbers up to ninety nine: a figure or number word of its own.
+  numbers: Set<number>
+  // Bare four-digit years: a figure of its own that is no date, range, section or case number.
+  years: Set<number>
+}
+
+// Every number a text states as a number of its own, read in one pass: a bare figure (Latin or Devanagari, folded)
+// or a number word up to ninety nine, and every four-digit year. Not one that is part of a date, a range (a dash or
+// slash joins two figures), a section or other label, a money or scale sum, or a longer number.
+const bareReading = (raw: string, stated?: readonly StatedSpan[]): BareReading => {
   const text = plainForReading(raw)
-  const dates = readStatedDates(raw)
+  const dates = stated ?? readStatedDates(raw)
   const tokens = tokensOf(text)
-  const amounts = amountSpans(text, tokens)
-  const money = amounts.filter((span) => span.cls !== 'C')
-  const out = new Set<number>()
-  const referenceBefore = (at: number): boolean =>
-    isReferenceNumber(text, at) || REFERENCE_BEFORE_HINDI.test(text.slice(Math.max(0, at - 40), at))
+  const sums = sumCoverage(text, tokens)
+  const numbers = new Set<number>()
+  const years = new Set<number>()
+  const referenceBefore = (at: number): boolean => {
+    const before = text.slice(Math.max(0, at - 40), at)
+    return BARE_LABEL_BEFORE.test(before) || REFERENCE_BEFORE_HINDI.test(before)
+  }
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]
     if (token === undefined) continue
     if (token.kind === 'num') {
       if (!/^\d+$/.test(token.text)) continue
-      if (overlap(dates, token.start, token.end) || overlap(money, token.start, token.end)) continue
+      if (overlap(dates, token.start, token.end) || sums[token.start] === 1) continue
       if (referenceBefore(token.start)) continue
-      const before = text[token.start - 1] ?? ''
-      const after = text[token.end] ?? ''
-      if ((before === '-' || before === '/' || before === '.') && /\d/.test(text[token.start - 2] ?? '')) continue
-      if ((after === '-' || after === '/') && /\d/.test(text[token.end + 1] ?? '')) continue
+      if (joinedFigure(text, token)) continue
       const value = Number(token.text)
-      if (Number.isInteger(value) && value >= 1 && value <= 99) out.add(value)
+      if (token.text.length === 4 && value >= 1000) years.add(value)
+      if (Number.isInteger(value) && value >= 1 && value <= 99) numbers.add(value)
       continue
     }
     if (token.kind !== 'word') continue
@@ -1109,12 +1183,12 @@ const bareNumbers = (raw: string): Set<number> => {
     const first = tokens[group.first]
     const last = tokens[group.last]
     if (first === undefined || last === undefined) continue
-    if (overlap(money, first.start, last.end)) continue
+    if (sums[first.start] === 1) continue
     if (markBefore(text, tokens, group.first) !== undefined || markAfter(text, tokens, group.last) !== undefined) continue
     if (referenceBefore(first.start)) continue
-    out.add(group.value)
+    numbers.add(group.value)
   }
-  return out
+  return { numbers, years }
 }
 
 const DROP_MESSAGES: Record<GroundingResult['dropped'][number]['reason'], string> = {
@@ -1155,6 +1229,32 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
     readings.set(text, reading)
     return reading
   }
+  // Each text's stated dates and reference numbers are read once for the whole section, and each fact's bare numbers
+  // and bare years once too, not once per paragraph that cites it.
+  const statedCache = new Map<string, StatedSpan[]>()
+  const statedOf = (text: string): StatedSpan[] => {
+    const known = statedCache.get(text)
+    if (known !== undefined) return known
+    const stated = readStatedDates(text)
+    statedCache.set(text, stated)
+    return stated
+  }
+  const refsCache = new Map<string, string[]>()
+  const refsOf = (text: string): string[] => {
+    const known = refsCache.get(text)
+    if (known !== undefined) return known
+    const refs = referenceNumbers(text)
+    refsCache.set(text, refs)
+    return refs
+  }
+  const bareReadings = new Map<string, BareReading>()
+  const bareOf = (text: string): BareReading => {
+    const known = bareReadings.get(text)
+    if (known !== undefined) return known
+    const reading = bareReading(text, statedOf(text))
+    bareReadings.set(text, reading)
+    return reading
+  }
 
   for (const para of out.paragraphs) {
     let reason: GroundingResult['dropped'][number]['reason'] | null = null
@@ -1176,21 +1276,13 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       // A date no fact holds is unsupported, and so is a written date no calendar holds. A reference number that
       // only looks like a triple ('Letter No. 28/36/2020', 'Khasra Nos. 12/34/56') is no date when a cited fact
       // holds the same characters: the paragraph is grounded as written and stays.
-      const factStated = factTexts.flatMap((text) => readStatedDates(text))
+      const factStated = factTexts.flatMap(statedOf)
       const held = factStated.flatMap(({ date }) => date).filter((date): date is ParsedDate => date !== null)
-      const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
+      const factRefs = new Set(factTexts.flatMap(refsOf))
       // A range a paragraph states is compared with the range carried by the same cited fact that carries that date;
       // a year mentioned by another date in a cited fact does not carry the range.
       // A fact whose two digits surely count something states no range, but it still holds the same two digits ('2019-20
       // returns were filed' and '2019-20 are on record'). A paragraph's own count needs no range.
-      const bareCache = new Map<string, Set<number>>()
-      const bareIn = (text: string): Set<number> => {
-        const known = bareCache.get(text)
-        if (known !== undefined) return known
-        const bare = bareNumbers(text)
-        bareCache.set(text, bare)
-        return bare
-      }
       const rangeHeld = (date: ParsedDate, range: YearRange): boolean => {
         if (range.years.length === 0) return true
         const ranges = factStated.flatMap((fact) =>
@@ -1206,16 +1298,20 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
         }
         if (ranges.some(sameEnd)) return true
         // Rule b: a two-digit tail after 'to' or a spaced dash with a word after it is held by the bare number in a fact.
-        if (range.bareCandidate !== null && factTexts.some((text) => bareIn(text).has(range.bareCandidate ?? -1))) return true
+        if (range.bareCandidate !== null
+          && factTexts.some((text) => bareOf(text).numbers.has(range.bareCandidate ?? -1))) return true
         // Rule c: a fact tail for the same date naming another end drops the paragraph, whatever words follow.
         if (ranges.length > 0) return false
+        // Rule f: no fact tail for that date, but the fact states the single four-digit end as a year of its own
+        // ('01.04.2019 से 2020 तक', '01.04.2019 to 2020' against 'ended in 2020').
+        if (range.yearEnd !== null && factTexts.some((text) => bareOf(text).years.has(range.yearEnd ?? -1))) return true
         // Rule d: no fact tail for that date: a bare number in a fact holds the two digits in every spelling, the tight
         // hyphen included; otherwise only a word in the explicit COUNTED list keeps the paragraph.
         if (range.short && !range.bothEnds && range.shortEnd !== null
-          && factTexts.some((text) => bareIn(text).has(range.shortEnd ?? -1))) return true
+          && factTexts.some((text) => bareOf(text).numbers.has(range.shortEnd ?? -1))) return true
         return range.counted
       }
-      const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null
+      const unheld = statedOf(para.text).some(({ date, written, range }) => date === null
         ? !(isReferenceTriple(written) && factRefs.has(written))
         : !holdsDate(held, date) || !rangeHeld(date, range))
       if (unheld) reason = 'unsupported_date'
