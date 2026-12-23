@@ -45,6 +45,19 @@ describe('what holds back the pay and complaint rows', () => {
   })
 })
 
+describe('a receipt date that cannot be used', () => {
+  it('is not a hold and leaves the pay and complaint rows without a day', () => {
+    const view = chequeDates({ bank_information_date: '2026-10-01', notice_received_date: '2027-01-05' }, TODAY)
+    expect(view.problems).toEqual([{ key: 'notice_received_date', problem: 'after_today' }])
+    expect(view.hold).toBeNull()
+    expect(view.heldAlso).toBeNull()
+    expect(view.steps.find((row) => row.id === 'pay'))
+      .toMatchObject({ day: null, needs: 'notice_received_date', status: 'missing' })
+    expect(view.steps.find((row) => row.id === 'complaint_by'))
+      .toMatchObject({ day: null, needs: 'notice_received_date', status: 'missing' })
+  })
+})
+
 describe('a return memo inside the disputed days', () => {
   it('leaves the presentation in doubt, as a typed presentation on that day does', () => {
     expect(view({ cheque_date: '2026-04-30', return_memo_date: '2026-07-31', bank_information_date: '2026-07-31', notice_date: '2026-08-05' }).hold).toBe('maybe_late')

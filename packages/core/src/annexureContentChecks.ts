@@ -76,7 +76,19 @@ const storeOf = (m: M.MatterBodyV1): Record<string, unknown> | null => {
   return isObj(raw.byId) ? raw.byId : null
 }
 
-const rowsOf = (m: M.MatterBodyV1): readonly M.Annexure[] => (Array.isArray(m.annexures) ? m.annexures : [])
+// One row of the list as these checks read it: an entry that is not an object, or holds no text id, is a damaged row
+// and is dropped on its own (annexureRuleFormat.ts, decisions 2 and 7), never a throw.
+const rowsOf = (m: M.MatterBodyV1): { readonly id: string; readonly label: string }[] => {
+  if (!Array.isArray(m.annexures)) return []
+  const rows: { readonly id: string; readonly label: string }[] = []
+  for (const entry of m.annexures as readonly unknown[]) {
+    if (entry === null || typeof entry !== 'object') continue
+    const row = entry as { id?: unknown; label?: unknown }
+    if (typeof row.id !== 'string') continue
+    rows.push({ id: row.id, label: typeof row.label === 'string' ? row.label : '' })
+  }
+  return rows
+}
 
 export const annexureRecordsOf: ReadAnnexureRecordsFn = (m) => {
   const records = new Map<string, AnnexureRecord>()
@@ -127,8 +139,6 @@ const recordOf = (records: ReadonlyMap<string, AnnexureRecord>, id: string): Ann
   return records.get(id) ?? EMPTY_ANNEXURE_RECORD
 }
 
-const labelOf = (row: M.Annexure): string => (typeof row.label === 'string' ? row.label : '')
-
 type Row = { readonly id: string; readonly label: string; readonly record: AnnexureRecord }
 
 const warning = (id: AnnexureRuleId, kind: AnnexureWarning['kind'], key: string, wordKey: string,
@@ -137,7 +147,7 @@ const warning = (id: AnnexureRuleId, kind: AnnexureWarning['kind'], key: string,
 
 export const annexureContentWarnings: AnnexureContentWarningsFn = (m, records) => {
   const found: AnnexureWarning[] = []
-  const rows: Row[] = rowsOf(m).map((row) => ({ id: row.id, label: labelOf(row), record: recordOf(records, row.id) }))
+  const rows: Row[] = rowsOf(m).map((row) => ({ id: row.id, label: row.label, record: recordOf(records, row.id) }))
   if (rows.length === 0) return found
 
   // translation_missing: a single line while no annexure records its language, then one line per copy to translate.

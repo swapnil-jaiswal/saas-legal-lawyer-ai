@@ -89,6 +89,21 @@
   display: none;
 }
 
+/* On a narrow screen the label and its value stand one above the other, with the sheet's side padding at 16 px. */
+@media (max-width: 479.98px) {
+  .hearing-sheet {
+    padding: 24px 16px;
+  }
+
+  .hearing-sheet dl {
+    grid-template-columns: 1fr;
+  }
+
+  .hearing-sheet dd {
+    grid-column: 1;
+  }
+}
+
 @media print {
   /* The page's own height and margin would add a second, empty sheet of paper. */
   html.printing-hearing-sheet,
@@ -110,7 +125,7 @@
 
   .hearing-sheet-print .hearing-sheet {
     max-width: none;
-    padding: 0;
+    padding: 0 16px;
     border: 0;
     box-shadow: none;
     font-size: 12pt;

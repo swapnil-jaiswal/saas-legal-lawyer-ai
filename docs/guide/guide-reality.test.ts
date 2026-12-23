@@ -1,0 +1,75 @@
+// The quote check in pages.test.ts only proves that a word appears somewhere in the source.
+// These checks prove the guide names the screens the app actually draws, and lists every
+// document type the question really belongs to.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, '..', '..');
+const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
+const flatten = (text: string): string => text.replace(/\s+/g, ' ');
+
+describe('the step names the guide quotes', () => {
+  it('calls the facts step by the label the rail and the fold draw', () => {
+    // EntrySteps maps the facts step to the polish label; the rail, the fold head, the Next
+    // button and Overview all print that label.
+    const entrySteps = readFileSync(join(ROOT, 'apps/web/src/features/entry/EntrySteps.tsx'), 'utf8');
+    const polish = readFileSync(join(ROOT, 'packages/core/src/i18n-areas/polish_entry.ts'), 'utf8');
+    expect(entrySteps).toContain("id === 'facts' ? 'polish_entry.step.facts'");
+    expect(polish).toContain("'polish_entry.step.facts': { en: 'Check facts and dates'");
+    for (const file of ['01-first-petition.md', '03-order-and-facts.md']) {
+      const text = flatten(read(file));
+      expect(text, file).toContain('"Check facts and dates"');
+      expect(text, file).not.toContain('"Facts and dates"');
+    }
+  });
+});
+
+describe('the types that ask Filed under', () => {
+  const asking = ALL_DEFINITIONS.filter((definition) =>
+    definition.questions.some((question) => question.key === 'filed_under'),
+  ).map((definition) => definition.title);
+
+  // The new papers sit behind the setting that is off, so this page does not list them yet.
+  const OFF = new Set(['other_party_application', 'interim_order_application', 'criminal_application', 'writ_rejoinder_affidavit']);
+  const liveAsking = ALL_DEFINITIONS.filter((definition) => !OFF.has(definition.id) &&
+    definition.questions.some((question) => question.key === 'filed_under')).map((definition) => definition.title);
+  const liveApplications = ALL_DEFINITIONS.filter((definition) => !OFF.has(definition.id) &&
+    definition.family === 'application' && definition.title !== 'Stay application').map((definition) => definition.title);
+
+  it('lists the Application for temporary injunction among the types that ask', () => {
+    expect(asking).toContain('Application for temporary injunction');
+    const text = read('23-filed-under.md');
+    const applications = liveAsking.filter((title) => liveApplications.includes(title));
+    expect(applications.length).toBe(7);
+    for (const title of applications) expect(text, title).toContain(`"${title}"`);
+  });
+});
+
+describe('the tracker due column', () => {
+  it('says the Due column shows the draft’s own due date, not the nearer of the two', () => {
+    const table = readFileSync(join(ROOT, 'apps/web/src/features/drafts/TrackerTable.tsx'), 'utf8');
+    expect(table).toContain("The draft's own due date, never the nearer of the two dates the row is sorted by.");
+    expect(table).toContain("{row.meta.dueDate ?? ''}");
+    const text = flatten(read('19-tracker-and-week.md'));
+    expect(text).toContain("The \"Due\" column itself shows the draft's own due date.");
+    expect(text).toContain('A "Due date" that is today is picked out in bold.');
+  });
+});
+
+describe('the interim relief application', () => {
+  it('does not say it asks no question of its own', () => {
+    const interim = ALL_DEFINITIONS.find((definition) => definition.id === 'interim_relief_application');
+    expect(interim).toBeDefined();
+    const docQuestions = interim!.questions.filter((question) => question.interviewKey === null);
+    expect(docQuestions.length).toBe(3);
+    const text = flatten(read('18-document-types.md'));
+    expect(text).not.toContain('asks no question of its own');
+    expect(text).toContain('"Questions this document type asks"');
+    expect(text).toContain('asks three questions of its own');
+    expect(text).toContain('(25-interim-relief-application.md)');
+  });
+});

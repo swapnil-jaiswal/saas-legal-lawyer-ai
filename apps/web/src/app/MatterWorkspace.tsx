@@ -3252,7 +3252,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
         <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
-          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
