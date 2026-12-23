@@ -36,6 +36,8 @@ const LATIN = [
   'Asha Kumari Rao',
   'Asha Rao',
   'Dev Meena Asrin Rao',
+  'Kavita K. B.',
+  'Kavita K. B. Rao',
   'Kavita K. एस.',
   'Ramesh K. S. Rao',
   'Mirel Tandakar',
@@ -43,6 +45,22 @@ const LATIN = [
   'Naren P. Qalmi',
   'Zorvan K. Quillfeather',
 ];
+
+// Names that hold an initial, Latin or Devanagari, so the generator can cut the name at or beside one.
+const INITIAL_NAMES = [
+  'Kavita K. B.',
+  'Kavita K. B. Rao',
+  'Kavita K. एस.',
+  'Ramesh K. S. Rao',
+  'कमल के. यादव',
+  'रमेश के. एस. राव',
+];
+
+// Names whose words can stand alone beside the cut: a first word inside a sentence before it and the last word
+// inside a sentence after it, with the whole name written out later on the last page.
+const STANDALONE_NAMES = ['Sunita Kumar Singh', 'सुनीता कुमार सिंह', 'रमेश के. एस. राव', 'Asha Kumari Rao'];
+
+const HYPHEN_NAMES = ['Sunita Kumar- Singh', 'Kavita K. B. Rao- Singh'];
 
 const HINDI = [
   'असरिन देव पोलकर',
@@ -171,6 +189,101 @@ const initialPaper = (random: () => number): Paper => {
   return buildPaper('initial', [name], chunks, random);
 };
 
+// An initial at the end of the first page, alone on a middle page or at the start of the last page.
+const initialEdgePaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(INITIAL_NAMES);
+  const words = wordsOfName(name);
+  const first = words[0] as string;
+  const rest = words.slice(1);
+  const roll = random();
+  if (rest.length >= 2 && roll < 0.5) {
+    // The initial stands alone on the middle page, the rest starts the last page.
+    const mid = rest[0] as string;
+    const tail = rest.slice(1).join(' ');
+    return {
+      kind: 'initial-edge', names: [name],
+      pages: [
+        `The clerk said to ${first}`,
+        mid,
+        `${tail} was heard.`,
+      ],
+    };
+  }
+  if (rest.length >= 2 && roll < 0.75) {
+    // The initial ends the first page, the rest starts the last page.
+    const mid = rest[0] as string;
+    const tail = rest.slice(1).join(' ');
+    return {
+      kind: 'initial-edge', names: [name],
+      pages: [`The clerk said to ${first} ${mid}`, `${tail} was heard.`],
+    };
+  }
+  // Two initials on the middle page, or a run of four pages holding the name's words in order.
+  const mid = rest.slice(0, 2).join(' ');
+  const tail = rest.slice(2).join(' ') || (words[words.length - 1] as string);
+  return {
+    kind: 'initial-edge', names: [name],
+    pages: [
+      `The clerk said to ${first}`,
+      mid,
+      `${tail} was heard.`,
+    ],
+  };
+};
+
+// A name whose first word also stands inside a sentence earlier on the first page and whose last word also
+// stands inside a sentence later on the last page, the whole name written out there too.
+const standalonePaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(STANDALONE_NAMES);
+  const words = wordsOfName(name);
+  const first = words[0] as string;
+  const last = words[words.length - 1] as string;
+  const middle = words.slice(1, words.length - 1).join(' ');
+  const pages = [
+    `Notice was given. Shri ${first} was heard.`,
+    middle,
+    `Counsel for ${last} was examined. ${name} was present.`,
+  ];
+  if (random() < 0.5) pages[0] = `Notice was given. ${first} was heard by Shri ${first}.`;
+  // A cover page before the cut: the name's words stand on the later pages only.
+  if (random() < 0.5) pages.unshift(pick(FURNITURE));
+  return { kind: 'standalone', names: [name], pages };
+};
+
+// A sentence stop just before the cut and a middle page holding more than one word of the name, the whole name
+// written out later on the last page so main masks that page on its own and restores it exactly.
+const stopPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(['Dev Meena Asrin Rao', 'Kavita K. B. Rao', 'Ramesh K. S. Rao', 'असरिन देव पोलकर राव']);
+  const words = wordsOfName(name);
+  const first = words[0] as string;
+  const rest = words.slice(1);
+  const midCount = 2 + Math.floor(random() * Math.max(1, rest.length - 2));
+  const mid = rest.slice(0, Math.min(midCount, rest.length - 1)).join(' ');
+  const tail = rest.slice(Math.min(midCount, rest.length - 1)).join(' ');
+  const pages = [
+    `The clerk met ${first}.`,
+    `${pick(FURNITURE)}\n${mid}\nTRUE COPY`,
+    `${tail} said. ${name} was present.`,
+  ];
+  return { kind: 'stop', names: [name], pages };
+};
+
+// A hyphenated word of a name across a page edge.
+const hyphenPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(HYPHEN_NAMES);
+  const words = wordsOfName(name);
+  const at = words.findIndex((word) => word.endsWith('-'));
+  if (at < 1 || at >= words.length - 1) return { kind: 'hyphen', names: [name], pages: [`The clerk met ${name}.`] };
+  const pages = random() < 0.5
+    ? [`The clerk said to ${words.slice(0, at).join(' ')}`, `${words[at] as string}`, `${words.slice(at + 1).join(' ')} was heard.`]
+    : [`The clerk said to ${words.slice(0, at + 1).join(' ')}`, `${words.slice(at + 1).join(' ')} was heard.`];
+  return { kind: 'hyphen', names: [name], pages };
+};
+
 const hindiPaper = (random: () => number): Paper => {
   const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
   const name = pick(HINDI);
@@ -198,11 +311,15 @@ const paperAt = (index: number, random: () => number, cuts: { name: string; size
     return buildPaper('cut', [cut.name], chunksOf(wordsOfName(cut.name), cut.sizes), random);
   }
   const roll = random();
-  if (roll < 0.32) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
-  if (roll < 0.48) return hindiPaper(random);
-  if (roll < 0.64) return sharedPaper(random);
-  if (roll < 0.78) return initialPaper(random);
-  if (roll < 0.9) return chancePaper(random);
+  if (roll < 0.26) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
+  if (roll < 0.38) return hindiPaper(random);
+  if (roll < 0.5) return sharedPaper(random);
+  if (roll < 0.58) return initialPaper(random);
+  if (roll < 0.66) return chancePaper(random);
+  if (roll < 0.78) return initialEdgePaper(random);
+  if (roll < 0.86) return standalonePaper(random);
+  if (roll < 0.92) return stopPaper(random);
+  if (roll < 0.96) return hyphenPaper(random);
   const first = LATIN[Math.floor(random() * LATIN.length)] as string;
   const second = LATIN[Math.floor(random() * LATIN.length)] as string;
   const names = first === second ? [first] : [first, second];
