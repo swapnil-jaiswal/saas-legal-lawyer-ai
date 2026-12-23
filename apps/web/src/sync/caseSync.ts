@@ -8,6 +8,7 @@ import { isNewCaseId } from '@arzi/core/caseState';
 import { asStored } from '@arzi/core/caseStored';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import { DriveAccountError } from '../contract';
+import { DamagedCaseFile } from './caseDrive';
 import type { CaseSyncReport, CaseDriveApi, CaseStore, RemoteCaseFile, SyncCases } from '../contractCaseRegister';
 
 /** A Drive file and the record it held when this run downloaded it. */
@@ -88,7 +89,15 @@ export const syncCases: SyncCases = async (store: CaseStore, drive: CaseDriveApi
     try {
       for (const file of remoteGroups.get(id) ?? []) {
         if (aborted()) break;
-        const record = await drive.downloadCase(file.fileId);
+        let record: CaseRecord | null;
+        try {
+          record = await drive.downloadCase(file.fileId);
+        } catch (error) {
+          if (!(error instanceof DamagedCaseFile)) throw error;
+          // Damaged for good: it is counted and left where it is, and must not keep this device's entries from going up.
+          report.failed += 1;
+          continue;
+        }
         // null: another device removed the file meanwhile, so it holds nothing to keep.
         if (record === null) continue;
         // The file id only: the words of the file are never quoted in an error.
