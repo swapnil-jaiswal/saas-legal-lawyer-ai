@@ -68,22 +68,28 @@ beforeEach(() => {
 })
 
 describe('Go on after a name left the register', () => {
-  it('sends nothing without a fresh preview: the name was hidden in what was approved', async () => {
+  const goOnWith = async (names: string[]) => {
     const relay = fakeRelay(2)
     const h = setup(relay.fetchImpl)
-    act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
+    act(() => h.result.current.reading.onRun({ doc, docHidden: ['tenant'], task: 'summary' }))
     await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
     const before = relay.sent.length
-    expect(JSON.stringify(relay.sent)).not.toContain('Harbans')
-
-    h.rerender({ names: [] })
+    h.rerender({ names })
     clock = new Date(UNTIL).toISOString()
     act(() => h.result.current.reading.goOn(h.result.current.readings[0]!.id))
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
-
-    expect(relay.sent.slice(before)).toEqual([])
-    expect(h.result.current.reading.open).toBe(true)
-    expect(readingShared.get().repreview).toBe(1)
+    await waitFor(() => expect(h.result.current.readings[0]!.results[0]?.stopped).toBeUndefined())
+    return { h, all: JSON.stringify(relay.sent), sent: relay.sent, later: relay.sent.slice(before) }
+  }
+  it.each([['taken out', []], ['changed', ['Zorawar Singh']]])('a name %s stays hidden in the parts still to be sent, and the reading ends under its one id', async (_name, names) => {
+    const { h, all, sent, later } = await goOnWith(names)
+    expect(later.length).toBeGreaterThan(0)
+    expect(all).not.toContain('Harbans')
+    expect(all).not.toContain('Tolwalkar')
+    expect(new Set(sent.map((body) => body.docId))).toEqual(new Set([IDS[0]]))
+    // The word that the advocate hid for this paper stays hidden and stays on the record.
+    expect(all).not.toContain('tenant')
+    expect(h.result.current.readings).toHaveLength(1)
+    expect(h.result.current.readings[0]!.docHidden).toEqual(['tenant'])
   })
 })
 
