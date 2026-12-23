@@ -294,7 +294,8 @@ interface Occluder { start: number; end: number }
 const occurrencesOf = (text: string, needle: string): Occluder[] => {
   const trimmed = needle.trim()
   if (trimmed === '') return []
-  const matcher = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{N}])`, 'giu')
+  // A mark is part of the word it sits on: "राम कुमार" is not found inside "राम कुमारी".
+  const matcher = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{M}\\p{N}])`, 'giu')
   const hits: Occluder[] = []
   for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
     hits.push({ start: match.index, end: match.index + match[0].length })
@@ -333,13 +334,39 @@ type RoleClaim = { claimed: PartyRole; registered: PartyRole } | null
 const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyMap<string, number>): RoleClaim => {
   const mentions = roleMentionsIn(text)
   if (mentions.length === 0) return null
-  for (const party of parties) {
+  // A party whose role is not chosen yet holds only a placeholder role and is no party of it.
+  const active = parties.filter((party) => party.roleChosen !== false)
+  const hitsOf = new Map<string, Occluder[]>()
+  const hitsOfParty = (party: Party): Occluder[] => {
+    const kept = hitsOf.get(party.id)
+    if (kept !== undefined) return kept
     const hits = [
       ...occurrencesOf(text, party.name),
       ...party.aliases.flatMap((alias) => occurrencesOf(text, alias)),
       ...occurrencesOfToken(text, places.get(party.id) ?? 0),
     ]
-    for (const hit of hits) {
+    hitsOf.set(party.id, hits)
+    return hits
+  }
+  // The parties that own an occurrence: a name standing inside a longer party's name belongs to the longer name, and
+  // two parties with one name share it.
+  const ownersOf = (hit: Occluder): Party[] => {
+    let longest = 0
+    let owners: Party[] = []
+    for (const other of active) {
+      for (const span of hitsOfParty(other)) {
+        if (span.start > hit.start || span.end < hit.end) continue
+        const length = span.end - span.start
+        if (length > longest) { longest = length; owners = [] }
+        if (length === longest && !owners.some((one) => one.id === other.id)) owners.push(other)
+      }
+    }
+    return longest > hit.end - hit.start ? [] : owners
+  }
+  for (const party of active) {
+    for (const hit of hitsOfParty(party)) {
+      const owners = ownersOf(hit)
+      if (owners.length === 0) continue
       let nearest: { mention: RoleMention; distance: number } | null = null
       for (const mention of mentions) {
         const after = mention.start >= hit.end
@@ -354,10 +381,12 @@ const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyM
       const mention = nearest?.mention
       if (mention === undefined) continue
       if (mention.number !== null) {
-        const named = parties.find((other) => other.role === mention.role && placeWithinRole(parties, other) === mention.number)
+        const named = active.find((other) => other.role === mention.role && placeWithinRole(active, other) === mention.number)
         // A numbered mention that no party holds says nothing about this party.
-        if (named !== undefined && named.id !== party.id) return { claimed: mention.role, registered: party.role }
-      } else if (mention.role !== party.role) {
+        if (named !== undefined && !owners.some((one) => one.id === named.id)) {
+          return { claimed: mention.role, registered: party.role }
+        }
+      } else if (!owners.some((one) => one.role === mention.role)) {
         return { claimed: mention.role, registered: party.role }
       }
     }

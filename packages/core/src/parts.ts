@@ -67,7 +67,9 @@ interface Register { petitioners: Party[]; respondents: Party[]; proforma: Party
 // The party register in register order, without the hidden words: a hidden word is no party and is never printed.
 // filter and slice copy, so the matter is never sorted in place.
 function registerOrder(m: MatterBodyV1): Register {
-  const of = (role: PartyRole): Party[] => realParties(m.parties).filter((p) => p.role === role).slice().sort(byRegisterOrder);
+  // A party whose role is not chosen yet holds only a placeholder role: it is no party of it and is never printed.
+  const real = realParties(m.parties).filter((p) => p.roleChosen !== false)
+  const of = (role: PartyRole): Party[] => real.filter((p) => p.role === role).slice().sort(byRegisterOrder);
   return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent'),
     otherPerson: of('other_person') };
 }
