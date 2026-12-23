@@ -79,7 +79,9 @@ export const describePlaces: DescribePlaces = (t, refs) => {
 
 /** The line at the top: "Pages 4 and 9 were not read", or the place words when pages and paragraphs are mixed. */
 const describeUnread = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[]): string => {
-  if (refs.length === 0) return ''
+  const [only] = refs
+  if (only === undefined) return ''
+  if (refs.length === 1) return t(`reading_result.unread_one_${only.kind}`, { n: only.n })
   if (refs.every((ref) => ref.kind === 'page'))
     return t('reading_result.unread', { numbers: placeNumbers(t, refs.map((ref) => ref.n)) })
   return t('reading_result.unread_places', { places: describePlaces(t, refs) })

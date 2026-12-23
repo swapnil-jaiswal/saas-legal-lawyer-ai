@@ -15,6 +15,7 @@ import { ScanPageCard } from './ScanPageCard';
 import { ScanSettings, readLimit } from './ScanSettings';
 import { usePagePictures } from './usePagePictures';
 import type { PictureView } from './usePagePictures';
+import { FileButton } from '../../ui/FileButton';
 import './scans.css';
 
 const ACCEPT = '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
@@ -363,17 +364,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       <h2 id={headingId} className="scans__heading">{t('scans.open')}</h2>
       <p className="scans__intro">{t('scans.intro')}</p>
       <p className="scans__kept">{t('scans.not_kept')}</p>
-      <label htmlFor={inputId} className="scans__label">{t('scans.add')}</label>
-      <input
-        id={inputId}
-        ref={fileInput}
-        type="file"
-        multiple
-        accept={ACCEPT}
-        className="scans__file"
-        disabled={reading !== null || busy}
-        onChange={(e) => { void choose(e.currentTarget.files); }}
-      />
+      {/* The browser's own file control writes English on a Hindi screen, so the shared button carries the words. */}
+      <div className="scans__file">
+        <FileButton label={t('scans.add')} id={inputId} inputRef={fileInput} multiple accept={ACCEPT}
+          disabled={reading !== null || busy} onChange={(e) => { void choose(e.currentTarget.files); }} />
+      </div>
       {refusals.length > 0 && (
         <div role="alert" className="scans__alert">
           {refusals.map((text, i) => <p key={i}>{text}</p>)}

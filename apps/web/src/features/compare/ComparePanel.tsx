@@ -44,6 +44,8 @@ const controlStyle: CSSProperties = {
 }
 const legendRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, margin: '0 0 12px', padding: 0, border: 0 }
 const radioRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12 }
+// The whole label is what a finger lands on, so it is as tall as the other controls.
+const choiceStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44 }
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' }
 const paragraphStyle: CSSProperties = { margin: '0 0 12px', padding: '8px 0', borderTop: '1px solid var(--line)', minWidth: 0 }
 const textStyle: CSSProperties = { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5 }
@@ -233,7 +235,7 @@ export const ComparePanel = ({
           <fieldset style={legendRowStyle}>
             <legend style={labelStyle}>{word(t, 'compare.against')}</legend>
             <div style={radioRowStyle}>
-              <label>
+              <label style={choiceStyle}>
                 <input
                   type="radio"
                   name={`${fieldId}-against`}
@@ -243,7 +245,7 @@ export const ComparePanel = ({
                 {word(t, 'compare.against_revision')}
               </label>
               {(copies ?? []).length === 0 ? null : (
-                <label>
+                <label style={choiceStyle}>
                   <input
                     type="radio"
                     name={`${fieldId}-against`}
