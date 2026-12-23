@@ -17,4 +17,16 @@ describe('a stored library with two sets of one id', () => {
     expect(read.dropped).toBe(1)
     expect(read.library.defaults).toEqual({ petition: 'dup' })
   })
+
+  it('keeps the first set of two with one name and counts the second as dropped', () => {
+    const raw = {
+      kind: 'arzi-page-sets', version: 1, defaults: {}, sets: [
+        { id: 'a', name: 'One', values: {}, updatedAt: NOW },
+        { id: 'b', name: 'One', values: {}, updatedAt: NOW },
+      ],
+    }
+    const read = parsePageSetLibrary(raw)
+    expect(read.library.sets.map((set) => [set.id, set.name])).toEqual([['a', 'One']])
+    expect(read.dropped).toBe(1)
+  })
 })
