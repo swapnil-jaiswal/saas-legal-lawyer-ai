@@ -1,7 +1,5 @@
 // Review rv-crn3 H2: every Devanagari spelling of a hidden person's stored name hides in a later text, and a Hindi
-// phrase that names the person hides whole. The caps that drop readings today (MAX_WORD_READINGS, MAX_SCRIPT_PRELOAD,
-// MAX_PRELOAD_READINGS, MAX_PHRASE_READINGS) are the subject of ~/projects/cr-names-lazy.design.md. Each test below
-// states the expected behaviour and uses it.fails so the suite stays green until the lazy readings land.
+// phrase that names the person hides whole. The readings are carried without the old per-word and phrase caps.
 import { describe, expect, it } from 'vitest'
 import { factOf, matterOf, personOf, stampOf, versionOf } from './caseFixtures'
 import { putRegisterWords, withCaseNames } from './caseWords'
@@ -19,7 +17,7 @@ const expectFullyHidden = (masked: string, words: readonly string[], rest: strin
 }
 
 describe('Devanagari readings of a stored hidden name', () => {
-  it.fails('hides टन्डाकर after a stored paper names Mirel Tandakar', () => {
+  it('hides टन्डाकर after a stored paper names Mirel Tandakar', () => {
     const result = stored('Mirel Tandakar', 'Mirel Tandakar signed the deed.')
     expect(result.hiddenAdded).toEqual(['Mirel Tandakar'])
     const map = buildMaskMapFromParties(result.matter.parties)
@@ -28,7 +26,7 @@ describe('Devanagari readings of a stored hidden name', () => {
     expect(findUnmasked(sent, map)).toEqual([])
   })
 
-  it.fails('hides ज़ज़फर when the stored person is जज़फ़र', () => {
+  it('hides ज़ज़फर when the stored person is जज़फ़र', () => {
     const guarded = withCaseNames(registerMatter(), ['ज़ज़फर ने कहा।'], [personOf('p1', 'जज़फ़र')], stampOf().newId)
     expect(guarded.added).toEqual(['जज़फ़र'])
     const map = buildMaskMapFromParties(guarded.matter.parties)
@@ -37,7 +35,7 @@ describe('Devanagari readings of a stored hidden name', () => {
     expect(findUnmasked(sent, map)).toEqual([])
   })
 
-  it.fails.each([
+  it.each([
     ['Ram Prasad', 'राम प्रसाद', ['राम', 'प्रसाद']],
     ['Raj Kumar', 'राज कुमार', ['राज', 'कुमार']],
     ['Zamin Khan', 'ज़मीन खान', ['ज़मीन', 'खान']],
