@@ -2,4 +2,78 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const vakalatnamaWords: UiCatalogue = {
+  // translator: check
+  'vakalatnama.open': { en: 'Vakalatnama', hi: 'वकालतनामा' },
+  // translator: check
+  'vakalatnama.intro': {
+    en: 'Arzi fills in this one-page paper from the draft: the cause title, the parties and the advocate. Read it before your client signs.',
+    hi: 'Arzi इस एक पन्ने के काग़ज़ को मसौदे से भरता है: वाद शीर्षक, पक्षकार और अधिवक्ता। मुवक्किल के हस्ताक्षर से पहले इसे पढ़ लें।',
+  },
+  // translator: check
+  'vakalatnama.unconfirmed': {
+    en: 'A lawyer has not yet confirmed this wording. Compare it with the form your court uses.',
+    hi: 'इस शब्दावली की पुष्टि अभी किसी अधिवक्ता ने नहीं की है। इसकी तुलना अपने न्यायालय के प्रपत्र से कर लें।',
+  },
+  // translator: check
+  'vakalatnama.who_signs': { en: 'Who signs?', hi: 'कौन हस्ताक्षर करेगा?' },
+  // translator: check
+  'vakalatnama.no_parties': { en: 'Add the parties to the draft first.', hi: 'पहले मसौदे में पक्षकार जोड़ें।' },
+  // translator: check
+  'vakalatnama.advocates': { en: 'Advocates (one on each line)', hi: 'अधिवक्ता (प्रत्येक पंक्ति में एक)' },
+  // translator: check
+  'vakalatnama.address': { en: 'Your address for service', hi: 'तामील के लिए आपका पता' },
+  // translator: check
+  'vakalatnama.mobile': { en: 'Mobile', hi: 'मोबाइल' },
+  // translator: check
+  'vakalatnama.email': { en: 'E-mail (optional)', hi: 'ई-मेल (वैकल्पिक)' },
+  // translator: check
+  'vakalatnama.signatory': { en: 'Who signs for a company or an office? (optional)', hi: 'कंपनी या कार्यालय की ओर से कौन हस्ताक्षर करेगा? (वैकल्पिक)' },
+  // translator: check
+  'vakalatnama.signatory_hint': { en: 'Name and designation', hi: 'नाम और पदनाम' },
+  // translator: check
+  'vakalatnama.place': { en: 'Place', hi: 'स्थान' },
+  // translator: check
+  'vakalatnama.date': { en: 'Date', hi: 'दिनांक' },
+  // translator: check
+  'vakalatnama.powers_legend': { en: 'Extra powers (off unless you tick them)', hi: 'अतिरिक्त अधिकार (चिह्नित करने पर ही लागू)' },
+  // translator: check
+  'vakalatnama.settle': { en: 'Settle, compromise or withdraw the case', hi: 'वाद में समझौता करना, राजीनामा करना या वाद वापस लेना' },
+  // translator: check
+  'vakalatnama.settle_hint': {
+    en: "Take the client's clear instructions before you use this power.",
+    hi: 'इस अधिकार का उपयोग करने से पहले मुवक्किल के स्पष्ट निर्देश लें।',
+  },
+  // translator: check
+  'vakalatnama.money': { en: 'Receive money for the client', hi: 'मुवक्किल के लिए राशि प्राप्त करना' },
+  // translator: check
+  'vakalatnama.witness': { en: 'Add a line for a witness', hi: 'साक्षी के लिए एक पंक्ति जोड़ें' },
+  // translator: check
+  'vakalatnama.stamps': {
+    en: "Check the court fee, the advocates' welfare stamp and any roll number your court asks for. Arzi does not add them.",
+    hi: 'न्यायालय शुल्क, अधिवक्ता कल्याण टिकट और आपके न्यायालय द्वारा माँगी गई रोल संख्या जाँच लें। Arzi इन्हें नहीं जोड़ता।',
+  },
+  // translator: check
+  'vakalatnama.gaps': { en: 'These will print as a blank line: {list}.', hi: 'ये हाथ से भरने के लिए खाली रेखा के रूप में छपेंगे: {list}।' },
+  // translator: check
+  'vakalatnama.gap.clients': { en: 'Who signs', hi: 'कौन हस्ताक्षर करेगा' },
+  // translator: check
+  'vakalatnama.gap.advocates': { en: 'Advocates', hi: 'अधिवक्ता' },
+  // translator: check
+  'vakalatnama.gap.address': { en: 'Address for service', hi: 'तामील का पता' },
+  // translator: check
+  'vakalatnama.gap.mobile': { en: 'Mobile', hi: 'मोबाइल नंबर' },
+  // translator: check
+  'vakalatnama.gap.place': { en: 'Place', hi: 'स्थान' },
+  // translator: check
+  'vakalatnama.gap.date': { en: 'Date', hi: 'दिनांक' },
+  // translator: check
+  'vakalatnama.download': { en: 'Download the vakalatnama (Word)', hi: 'वकालतनामा डाउनलोड करें (Word)' },
+  // translator: check
+  'vakalatnama.downloaded': { en: 'Downloaded.', hi: 'डाउनलोड हो गया।' },
+  // translator: check
+  'vakalatnama.no_template': { en: 'Choose a court template for this draft first.', hi: 'इस मसौदे के लिए पहले न्यायालय का साँचा चुनें।' },
+  // translator: check
+  'vakalatnama.failed': { en: 'The file could not be made. Try again.', hi: 'फ़ाइल नहीं बन सकी। फिर से प्रयास करें।' },
+  // translator: check
+  'vakalatnama.close': { en: 'Close', hi: 'बंद करें' },
 }
