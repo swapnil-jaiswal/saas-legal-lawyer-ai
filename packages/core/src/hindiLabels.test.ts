@@ -392,7 +392,7 @@ describe('Hindi buildDocument', () => {
       fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
       special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
       counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
-      writ_rejoinder_affidavit: 'a7ccf37101b47a8ea1e75a93cb716c20a04f642beef6e8daf174c6aa0417932e',
+      writ_rejoinder_affidavit: '58a8f209e72dd2e3ead9862366a57b4f20bfade0b0a210839aeec59b49a10b59',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {
