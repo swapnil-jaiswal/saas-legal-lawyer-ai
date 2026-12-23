@@ -134,7 +134,7 @@ describe('PapersPanel', () => {
     const confirm = screen.getAllByRole('button', { name: 'Remove a.pdf' }).find((one) => one.className === 'papers-panel__confirm')
     expect(confirm).toBeDefined()
     expect(document.activeElement).toBe(confirm)
-    fireEvent.keyDown(confirm, { key: 'Escape' })
+    fireEvent.keyDown(confirm as HTMLElement, { key: 'Escape' })
     expect(screen.queryByText(/The text you typed for it is deleted too/)).toBeNull()
     expect(one.remove).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove a.pdf' }))

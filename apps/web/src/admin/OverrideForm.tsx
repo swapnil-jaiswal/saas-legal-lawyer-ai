@@ -268,7 +268,12 @@ export const OverrideForm: FC<OverrideFormProps> = ({
       }
       pendingRef.current = { key, id };
     }
+    // What was typed before this press is what the press sends (or clears), so the answer may replace it. Only words
+    // typed while the save runs are kept. A failed save keeps the earlier words as typed.
+    const sent = [...editedRef.current];
+    editedRef.current.clear();
     const answer = await onSave({ email, override, idempotencyId: id });
+    if (!answer.ok) for (const field of sent) editedRef.current.add(field);
     busyRef.current = false;
     setBusy(false);
     if (answer.ok) {

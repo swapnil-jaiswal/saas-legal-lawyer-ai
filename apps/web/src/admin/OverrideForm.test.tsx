@@ -111,6 +111,18 @@ describe('OverrideForm', () => {
     expect(screen.getByLabelText('Reviews a month')).toHaveValue('40');
   });
 
+  it('Clear all empties a field typed into before it was pressed', async () => {
+    const onSave = vi.fn(async (): Promise<AdminCall<AdminSetOverrideResponse>> =>
+      ({ ok: true, value: { result: 'applied', before: { draftsPerMonth: 20 }, after: {} } }));
+    render(<OverrideForm email={EMAIL} current={{ draftsPerMonth: 20 }} base={BASE} onSave={onSave}
+      onSaved={onSaved} newId={newId} />);
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(screen.getByLabelText('Drafts a month')).toHaveValue('');
+  });
+
   it('keeps text typed while Clear all runs when its answer arrives', async () => {
     let finish: (value: AdminCall<AdminSetOverrideResponse>) => void = () => undefined;
     const answer = new Promise<AdminCall<AdminSetOverrideResponse>>((resolve) => { finish = resolve; });

@@ -84,16 +84,13 @@ describe('a renumbered sub-paragraph gives no finding', () => {
   })
 })
 
-describe('the page column of an index table gives no finding', () => {
+describe('a number that stands alone on its line or in a table cell is still read', () => {
   it.each([
-    ['English', text('Index', 'The impounding order', 'The fee receipt'), text('Index', 'The impounding order', '12', 'The fee receipt', '15')],
-    ['Hindi', text('अनुक्रमणिका', 'जब्ती का आदेश', 'शुल्क रसीद'), text('अनुक्रमणिका', 'जब्ती का आदेश', '१२', 'शुल्क रसीद', '१५')],
-  ])('%s: page numbers the file alone carries are not read', (_name, draft, edited) => {
-    expect(checkFinalWord(draft, edited).findings).toEqual([])
-  })
-  it('still reads a number inside a sentence', () => {
-    const findings = checkFinalWord('The fee receipt.', 'The fee receipt\n12\nDue in 15 days.').findings
-    expect(findings.map((one) => [one.kind, one.words])).toEqual([['number', '15']])
+    ['an amount cell', 'Item\n5000\nTotal', 'Item\n6000\nTotal'],
+    ['a list number', 'The list\n12\nEnd', 'The list\n13\nEnd'],
+    ['a licence number', 'Licence\n12A\nEnd', 'Licence\n12B\nEnd'],
+  ])('%s that changed is named', (_name, draft, edited) => {
+    expect(checkFinalWord(draft, edited).findings).toHaveLength(2)
   })
 })
 
