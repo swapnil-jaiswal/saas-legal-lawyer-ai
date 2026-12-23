@@ -41,8 +41,11 @@ export const identityFromMeta: IdentityFromMetaFn = (claimed, result, _now) => {
   // An empty citation is a detail that is not known yet, never a difference: a search hit carries none and a lookup
   // by id fills it. A citation the advocate has, and which is not among the document's citations, still differs.
   if (wanted !== '' && !foundCitations.includes(wanted)) differs.citation = true;
-  if (!sameField(claimed.court, meta.court)) differs.court = true;
-  if (!sameField(claimed.date, meta.date)) differs.date = true;
+  // A court or date the search hit did not carry is a detail not known yet, never a difference: a lookup by id
+  // fills it, and there is no place to type the missing value in. A value the advocate has, and which differs,
+  // still differs.
+  if (fieldKey(claimed.court) !== '' && !sameField(claimed.court, meta.court)) differs.court = true;
+  if (fieldKey(claimed.date) !== '' && !sameField(claimed.date, meta.date)) differs.date = true;
   const differingFields = DIFFERING_FIELDS.filter((f) => differs[f] === true);
   return { identity: differingFields.length === 0 ? 'found' : 'details_differ', differingFields: [...differingFields] };
 };
