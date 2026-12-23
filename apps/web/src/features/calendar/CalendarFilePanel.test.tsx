@@ -112,6 +112,30 @@ describe('CalendarFilePanel', () => {
     expect(screen.getByLabelText('2026-12-24 (अगली तिथि)')).toBeChecked();
   });
 
+  it('names and counts only the events the file holds', async () => {
+    const save = vi.fn();
+    const onSaved = vi.fn();
+    render(
+      <CalendarFilePanel
+        cases={[CASE]}
+        items={[
+          { caseId: 'draft-1', date: '2026-12-24', kind: 'next_date' },
+          { caseId: 'gone-case', date: '2026-12-25', kind: 'hearing' },
+        ]}
+        today="2026-12-13"
+        stamp="2026-12-13T10:00:00.000Z"
+        offerNames
+        save={save}
+        onSaved={onSaved}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }));
+    const [name, text] = save.mock.calls[0] as [string, string];
+    expect(text.match(/BEGIN:VEVENT/g)?.length).toBe(1);
+    expect(name).toBe('arzi-hearing-date-2026-12-13.ics');
+    expect(onSaved).toHaveBeenCalledWith(1);
+  });
+
   it('writes only a safe case number part and a safe court by default', async () => {
     const { save } = setup({
       cases: [{

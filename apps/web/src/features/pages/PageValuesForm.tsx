@@ -194,6 +194,7 @@ PageValuesFormProps) => {
   const safe = values.fontFamily !== undefined && SAFE_FONTS.includes(values.fontFamily) ? values.fontFamily : '';
   const otherFont = local.otherFont
     ?? (values.fontFamily !== undefined && !SAFE_FONTS.includes(values.fontFamily) ? values.fontFamily : '');
+  const otherOpen = local.otherFont !== null || safe === '';
   const fontOtherId = `${id}-fontOther`;
   const fontOtherProblem = otherFont.trim() === '' ? null
     : problemOf('fontFamily', withValue(values, 'fontFamily', otherFont.trim()));
@@ -289,11 +290,11 @@ PageValuesFormProps) => {
           <select
             id={`${id}-font`}
             style={controlStyle}
-            value={safe}
+            value={local.otherFont !== null ? '' : safe}
             onChange={(event) => {
               const name = event.target.value;
-              setLocal((prev) => ({ ...prev, otherFont: null }));
-              if (name === '') return;
+              setLocal((prev) => ({ ...prev, otherFont: name === '' ? '' : null }));
+              if (name === '') { send({ fontFamily: undefined }); return; }
               send(picked('fontFamily', name));
             }}
           >
@@ -301,7 +302,7 @@ PageValuesFormProps) => {
             {SAFE_FONTS.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
-        {safe !== '' ? null : (
+        {otherOpen ? (
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={fontOtherId}>{t('pages_form.font_other')}</label>
             <input
@@ -327,7 +328,7 @@ PageValuesFormProps) => {
               </p>
             )}
           </div>
-        )}
+        ) : null}
         {TEXT_FIELDS.map((field) => numberField(field))}
         <div style={fieldStyle}>
           <label style={labelStyle} htmlFor={`${id}-alignment`}>{t('pages_form.alignment')}</label>
