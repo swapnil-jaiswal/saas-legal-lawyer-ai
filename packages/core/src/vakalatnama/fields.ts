@@ -56,18 +56,21 @@ const validDate = (year: number, month: number, day: number): { year: number; mo
   return { year, month, day }
 }
 
-// A two-digit year is read as the century nearest today; a year still in the future is not a date of birth.
-const fullYear = (yy: number, month: number, day: number): number => {
+// A two-digit year is read as the century that puts the date in the past nearest today; a date later this year stays
+// this year, and so is still seen as a date of birth in the future.
+const fullYear = (yy: number, month: number, day: number, today: Date): number | null => {
   const near = 2000 + yy
-  return validDate(near, month, day) !== null ? near : 1900 + yy
+  if (validDate(near, month, day) !== null && near <= today.getFullYear()) return near
+  if (validDate(1900 + yy, month, day) !== null) return 1900 + yy
+  return validDate(near, month, day) !== null ? near : null
 }
 type WrittenDate = { year: number; month: number; day: number }
 
-const dateOfBirthOf = (text: string): WrittenDate | null => {
+const dateOfBirthOf = (text: string, today: Date): WrittenDate | null => {
   const t = text.trim()
   const fold = (y: string, m: number, d: number): WrittenDate | null => {
-    const year = y.length <= 2 ? fullYear(Number(y), m, d) : Number(y)
-    return validDate(year, m, d)
+    const year = y.length <= 2 ? fullYear(Number(y), m, d, today) : Number(y)
+    return year === null ? null : validDate(year, m, d)
   }
   const search = (re: RegExp, pick: (m: RegExpExecArray) => WrittenDate | null): WrittenDate | null => {
     const all = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)
@@ -137,8 +140,9 @@ const todayDateOf = (today: Date | string): Date => {
 export const isAgeUnknown = (p: Party, today: Date | string = new Date()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
-  const born = dateOfBirthOf(latin)
-  if (born !== null) return isAfter(born, todayDateOf(today))
+  const day = todayDateOf(today)
+  const born = dateOfBirthOf(latin, day)
+  if (born !== null) return isAfter(born, day)
   return looksLikeDate(latin)
 }
 
@@ -146,7 +150,7 @@ export const isMinor = (p: Party, today: Date | string = new Date()): boolean =>
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
   const birthToday = todayDateOf(today)
-  const born = dateOfBirthOf(latin)
+  const born = dateOfBirthOf(latin, birthToday)
   if (born !== null) return isUnder18On(born, birthToday)
   // A date that cannot be read is unknown: an unknown age is not a minor.
   if (looksLikeDate(latin)) return false
@@ -239,7 +243,7 @@ const numbersAfter = (counselFor: string, at: number, matched: string,
       i += two[0].length
       const from = Number(one[1])
       const to = Number(two[1])
-      if (from < 1 || to < from || to - from > 99) return undefined
+      if (from < 1 || to < from || to - from > 999) return undefined
       for (let n = from; n <= to; n += 1) numbers.push(n)
     } else {
       const value = Number(one[1])
