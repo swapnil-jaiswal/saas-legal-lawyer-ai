@@ -191,3 +191,31 @@ describe('ComparePanel', () => {
     expect(screen.getByRole('combobox', { name: 'Revision' })).toBeInTheDocument()
   })
 })
+
+describe('ComparePanel after a changed paragraph was taken', () => {
+  it('says the draft holds it and offers no button that would do nothing', () => {
+    const before = matterOf(section([rev(1, ['The notice was served late.'])], 1))
+    const theirs = matterOf(section([rev(1, ['The notice was never served.'])], 1))
+    const records = [record('copy-1', `${TITLE}${CONFLICT_COPY_SUFFIX}`, theirs)]
+    // The draft as it stands after the take: the old paragraph, and the copy's one beside it under a fresh id.
+    const [old] = before.sections.grounds!.revisions[0]!.paragraphs
+    const [taken] = theirs.sections.grounds!.revisions[0]!.paragraphs
+    const after = matterOf(section([{ ...rev(2, []), paragraphs: [old!, { ...taken!, id: 'fresh-1' }] }], 2))
+    render(<ComparePanel {...props({ matter: after, store: store(records) })} />)
+    return screen.findByRole('radio', { name: /A conflict copy of this draft/ }).then((radio) => {
+      fireEvent.click(radio)
+      expect(screen.queryByRole('button', { name: 'Take this paragraph into the draft' })).toBeNull()
+      expect(screen.getByText('This paragraph is already in the draft.')).toBeTruthy()
+    })
+  })
+})
+
+describe('ComparePanel, a last word removed or replaced', () => {
+  it('never prints two words as one', () => {
+    const matter = matterOf(section([rev(1, ['He paid the whole sum.']), rev(2, ['He paid the whole.'])], 2))
+    const { container } = render(<ComparePanel {...props({ matter })} />)
+    const shown = container.querySelector('li .sheet-text')!.cloneNode(true) as HTMLElement
+    shown.querySelectorAll('[aria-hidden="true"]').forEach((sign) => sign.remove())
+    expect(shown.textContent).toBe('He paid the whole sum.')
+  })
+})
