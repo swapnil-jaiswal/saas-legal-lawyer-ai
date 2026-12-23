@@ -28,4 +28,15 @@ export const draftSearchWords: UiCatalogue = {
     en: 'No draft matches the search and the filters.',
     hi: 'इस खोज और इन छन्नियों से कोई ड्राफ्ट नहीं मिला।',
   },
+  // One key for one draft and one for many: the number carries its own agreement. {count} is filled in by the list.
+  // translator: check
+  'draft_search.unreadable_one': {
+    en: '{count} draft on this device could not be read, so it is not listed. It is still stored here. Do not clear this browser\'s data.',
+    hi: 'इस डिवाइस पर {count} मसौदा पढ़ा नहीं जा सका, इसलिए वह सूची में नहीं है। वह अब भी यहाँ सहेजा है। इस ब्राउज़र का डेटा साफ़ न करें।',
+  },
+  // translator: check
+  'draft_search.unreadable_many': {
+    en: '{count} drafts on this device could not be read, so they are not listed. They are still stored here. Do not clear this browser\'s data.',
+    hi: 'इस डिवाइस पर {count} मसौदे पढ़े नहीं जा सके, इसलिए वे सूची में नहीं हैं। वे अब भी यहाँ सहेजे हैं। इस ब्राउज़र का डेटा साफ़ न करें।',
+  },
 }

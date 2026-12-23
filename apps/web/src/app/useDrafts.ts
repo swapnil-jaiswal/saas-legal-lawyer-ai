@@ -121,6 +121,8 @@ export interface UseDraftsOptions {
 export interface DraftsApi {
   account: Account | null;
   drafts: DraftMeta[] | null;
+  /** How many stored drafts on this device cannot be read, so the list leaves them out. */
+  unreadable: number;
   /** Why the last read or write did not work, else null. */
   notice: string | null;
   /** A change that was not saved and is kept on screen so it can be copied, else null. */
@@ -142,6 +144,16 @@ export interface DraftsApi {
   driveDisconnected(): void;
 }
 
+/** How many stored records cannot be read; 0 when the store cannot say or fails, so the list still loads. */
+const unreadableOf = async (store: DraftStore): Promise<number> => {
+  if (typeof store.unreadable !== 'function') return 0;
+  try {
+    return await store.unreadable();
+  } catch {
+    return 0;
+  }
+};
+
 /** True when the account's store holds no record at all; a tombstone counts as a record. */
 const storeIsEmpty = async (store: DraftStore): Promise<boolean> => {
   try {
@@ -158,6 +170,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
   const [account, setAccount] = useState<Account | null>(null);
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
+  const [unreadable, setUnreadable] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<UnsavedChange | null>(null);
   const [sync, setSync] = useState<DraftsSyncSnapshot>(NOT_CONNECTED);
@@ -206,8 +219,12 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     }
     if (accountRef.current?.generation !== current.generation) return;
 
+    const count = await unreadableOf(current.store);
+    if (accountRef.current?.generation !== current.generation) return;
+
     metasRef.current = rows;
     setDrafts(rows);
+    setUnreadable(count);
     // A read that works clears its own failure line, and no other notice.
     setNotice((shown) => (shown === LIST_UNREADABLE ? null : shown));
   }, []);
@@ -223,6 +240,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     accountRef.current = null;
     metasRef.current = [];
     setDrafts(null);
+    setUnreadable(0);
     setOpenId(null);
     setNotice(null);
     setUnsaved(null);
@@ -283,6 +301,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         list: () => store.list(),
         get: (id) => store.get(id),
         all: () => store.all(),
+        // Bound here, so a store without the method keeps it absent.
+        unreadable: store.unreadable?.bind(store),
+        setAsideUnreadable: store.setAsideUnreadable?.bind(store),
         put: async (record) => {
           await store.put(record);
           mark();
@@ -680,6 +701,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   return {
     account,
     drafts,
+    unreadable,
     notice,
     unsaved,
     sync,

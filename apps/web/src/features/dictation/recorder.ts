@@ -517,6 +517,14 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       options.onError?.('failed');
       void stopInternal('stopped');
     };
+    // A piece that never started is marked stopped and its recorder let go first, so none of its late events can act.
+    // It is dropped without a stop() call, so no phantom gap is reported for sound that was never recorded.
+    const dropNext = (): void => {
+      next.recorder.ondataavailable = null;
+      next.recorder.onerror = null;
+      next.recorder.onstop = null;
+      stopSession(next);
+    };
     let next: Session;
     try {
       next = openSession();
@@ -537,6 +545,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
             // later rotation already dropped is gone silently (rv-40c LOW).
             if (next.stopped) return;
             if (active === next) active = null;
+            dropNext();
             if (stopping === null) refuseNextPiece();
           },
         );
@@ -544,6 +553,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
         next.started = true;
       }
     } catch {
+      dropNext();
       refuseNextPiece();
       return;
     }

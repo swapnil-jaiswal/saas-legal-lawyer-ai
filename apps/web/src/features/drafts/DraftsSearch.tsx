@@ -34,6 +34,8 @@ export interface DraftsSearchProps {
   onOpen(id: string, opener?: HTMLElement | null): void
   onUpdateMeta(id: string, patch: MetaPatch): Promise<boolean>
   statuses: DraftStatus[]
+  /** Stored drafts on this device that could not be read; they are not listed and the list says so. */
+  unreadable?: number
   t?: T
 }
 
@@ -137,9 +139,15 @@ const STATE_CHOICES: { value: DraftStateFilter; key: string }[] = [
 // Fable 12: below this many drafts the list is short enough to read whole, so there is no search and no filters.
 export const SEARCH_FROM = 8
 
-export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statuses, t: boundT }: DraftsSearchProps) => {
+export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statuses, unreadable = 0, t: boundT }: DraftsSearchProps) => {
   const fromLang = useT()
   const t = boundT ?? fromLang
+  // Above the list in every state, the empty one too: the drafts that could not be read are still on this device.
+  const unreadableNote = unreadable > 0 ? (
+    <p className="callout callout--info" role="status">
+      {t(unreadable === 1 ? 'draft_search.unreadable_one' : 'draft_search.unreadable_many', { count: unreadable })}
+    </p>
+  ) : null
   const fieldId = useId()
 
   const [query, setQuery] = useState('')
@@ -276,11 +284,12 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   const tools = enough && !panelOpen
 
   if (!tools) {
-    return <div>{body}</div>
+    return <div>{unreadableNote}{body}</div>
   }
 
   return (
     <div>
+      {unreadableNote}
       <div className="card" style={barStyle} role="search">
         <div style={searchFieldStyle}>
           <label style={labelStyle} htmlFor={`${fieldId}-search`}>

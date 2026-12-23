@@ -232,6 +232,34 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       const records = await withTx('readonly', (tx) => tx.store.getAll());
       return readableOnes(records);
     },
+
+    async unreadable() {
+      // Counts the stored records that cannot be read. One set aside counts until a readable draft is stored under its
+      // own id again (the Drive copy): then that draft is listed and nothing is missing from the list or a backup.
+      const [keys, records] = await withTx('readonly', async (tx) => Promise.all([tx.store.getAllKeys(), tx.store.getAll()]));
+      const read = new Set(keys.filter((_key, at) => records[at] !== undefined && readable(records[at]) !== null));
+      return keys.filter((key) => !read.has(key)
+        && ![...read].some((id) => key === `unreadable:${id}` || key.startsWith(`unreadable:${id}:`))).length;
+    },
+
+    async setAsideUnreadable(id) {
+      // Read, copy and delete in one readwrite transaction, so no other write lands between the check and the move.
+      return withTx('readwrite', async (tx) => {
+        const stored = await tx.store.get(id);
+        // Only a record that cannot be read is moved: a readable one, or none, stays where it is.
+        if (stored === undefined || readable(stored) !== null) {
+          await tx.done;
+          return false;
+        }
+        // The first free key: an earlier set-aside record is never overwritten.
+        let key = `unreadable:${id}`;
+        for (let n = 2; (await tx.store.get(key)) !== undefined; n += 1) key = `unreadable:${id}:${n}`;
+        await tx.store.put(stored, key);
+        await tx.store.delete(id);
+        await tx.done;
+        return true;
+      });
+    },
   };
 
   return store;
