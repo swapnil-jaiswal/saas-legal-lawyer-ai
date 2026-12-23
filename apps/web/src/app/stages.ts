@@ -40,7 +40,8 @@ const STAGE_OF: Readonly<Record<string, Stage>> = {
 };
 
 /** The stage a stage id or an old tab id names; null for anything else. */
-export const stageOfTab = (id: string): Stage | null => STAGE_OF[id] ?? null;
+export const stageOfTab = (id: string): Stage | null =>
+  Object.prototype.hasOwnProperty.call(STAGE_OF, id) ? (STAGE_OF[id] ?? null) : null;
 
 /** Every id an address may carry for an open draft: the four stages first, then the old tab ids. */
 export const ADDRESS_TABS: readonly string[] = ['brief', 'draft', 'authorities', 'check',

@@ -30,7 +30,9 @@ const wordsOf = (raw: string | null): KeptWords => {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
     const words: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === 'string' && value.trim() !== '') words[key] = value;
+      if (typeof value === 'string' && value.trim() !== '') {
+        Object.defineProperty(words, key, { value, enumerable: true, configurable: true, writable: true });
+      }
     }
     return words;
   } catch {
@@ -49,7 +51,11 @@ export const createKeptInstructionStore = (accountKey: string, storage: GuardedS
   },
   save: (draftId, words) => {
     const kept: Record<string, string> = {};
-    for (const [sectionId, text] of Object.entries(words)) if (text.trim() !== '') kept[sectionId] = text;
+    for (const [sectionId, text] of Object.entries(words)) {
+      if (text.trim() !== '') {
+        Object.defineProperty(kept, sectionId, { value: text, enumerable: true, configurable: true, writable: true });
+      }
+    }
     try {
       // The key is made inside the try, as load does: an id the encoder refuses (a lone UTF-16 surrogate throws
       // URIError) answers false, as a refusing browser does, instead of throwing (review 25).
