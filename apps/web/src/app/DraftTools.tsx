@@ -55,7 +55,7 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
   // The panel stands under the header, away from the menu that opened it, so the reader is taken to it.
   useEffect(() => {
     place.current?.focus();
-    place.current?.scrollIntoView?.({ block: 'nearest' });
+    place.current?.scrollIntoView?.({ block: 'start' });
   }, []);
   const panel = () => {
     switch (p.tool) {
