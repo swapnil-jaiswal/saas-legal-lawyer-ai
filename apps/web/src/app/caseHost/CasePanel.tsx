@@ -37,6 +37,19 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   useEffect(() => { setLeft(null); }, [paper.draftId]);
   const notFreed = left !== null && left.draftId === paper.draftId ? left.count : 0;
   const register = useRef<HTMLDivElement | null>(null);
+  const back = useRef<HTMLButtonElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  // Opening the panel moves the focus into it, on its first control, so a keyboard user is not left on the button behind.
+  // Closing it gives the focus back to the button that opened it, which stays on the page.
+  useEffect(() => {
+    if (open) {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      back.current?.focus();
+    } else if (opener.current !== null) {
+      opener.current.focus();
+      opener.current = null;
+    }
+  }, [open]);
   const { t } = host;
   const { record, error } = host.state;
   const live = record !== null && record !== 'missing' && !record.deleted ? record : null;
@@ -57,7 +70,8 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const joining = !writing && (free(host) || record === 'missing');
   return (
     <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px', padding: 12 }}>
-      <button type="button" className="btn-quiet" style={quiet} onClick={() => guard(() => { setGiving(false); onClose(); })}>
+      <button type="button" className="btn-quiet" style={quiet} ref={back}
+        onClick={() => guard(() => { setGiving(false); onClose(); })}>
         {t('case_register.back_to_paper')}
       </button>
       {joining && !giving ? (
