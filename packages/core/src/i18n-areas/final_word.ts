@@ -68,7 +68,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.blank': { en: 'Blank left to fill: {words}', hi: 'भरने के लिए छूटी जगह: {words}' },
   // translator: check
-  'final_word.reference': { en: 'No paragraph with this number: {words}', hi: 'इस संख्या का कोई पैरा नहीं है: {words}' },
+  'final_word.reference_check': { en: 'Check this paragraph reference: {words}', hi: 'इस पैरा संदर्भ को देखें: {words}' },
   // translator: check
   'final_word.reference_question': { en: 'Is this paragraph in this paper? {words}', hi: 'क्या यह पैरा इसी दस्तावेज़ का है? {words}' },
   // translator: check

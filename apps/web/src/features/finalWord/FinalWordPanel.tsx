@@ -38,7 +38,7 @@ const excerpt = (line: string, words: string): string => {
 /** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
 const sentenceKey = (finding: FinalWordFinding, asked: (line: string, words: string) => boolean): string => {
   if (finding.kind === 'blank') return 'final_word.blank';
-  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
+  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference_check';
   if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
   return `final_word.${finding.kind}_${finding.change}`;
 };

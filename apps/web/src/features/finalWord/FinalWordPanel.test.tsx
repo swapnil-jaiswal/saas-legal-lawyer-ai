@@ -78,6 +78,14 @@ describe('FinalWordPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This file does not look like this draft.');
     expect(screen.getByText(/References to paragraph numbers were not checked/)).toBeInTheDocument();
   });
+  it('words a paragraph reference finding as a reference to check, not as a missing paragraph', async () => {
+    const draft = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
+    const file = draft.replace('3. The seal stands.', '3. The rule in para 99 applies.');
+    show({ draft, file });
+    choose(docx());
+    expect(await screen.findByText('Check this paragraph reference: para 99')).toBeInTheDocument();
+    expect(screen.queryByText(/No paragraph with this number/)).toBeNull();
+  });
   it('refuses a file of another kind without reading it', async () => {
     const { readFile } = show();
     choose(docx('edited.pdf'));
