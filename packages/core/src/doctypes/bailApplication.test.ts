@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { applicationIdsFor } from '../filingApplications'
 import { buildRegistry } from '../doctypeRegistry'
 import { translate } from '../i18n'
+import { buildCaseDocument } from '../buildDocument'
 import { documentTitleFor } from '../docAnswers'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
@@ -198,5 +199,26 @@ describe('the export gate of the bail application', () => {
     const sections = { ...m.sections }
     delete sections.application_prayer
     expect(gate({ ...m, sections }).canExport).toBe(false)
+  })
+})
+
+describe('the printed title of the bail application', () => {
+  it.each([['en', true], ['hi', true], ['en', false]] as const)('stands above the table in the %s draft, before arrest %s', (lang, before) => {
+    let n = 0
+    const m = filled()
+    const doc = buildCaseDocument({
+      matter: { ...m, draftLanguage: lang, docAnswers: { ...m.docAnswers, before_arrest: before } },
+      document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
+      labels: new Map(), now: NOW, newId: () => `id-${++n}`,
+      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    }, {
+      refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
+      part: () => ({ blocks: [], warnings: [] }),
+      indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
+    })
+    const table = doc.sections.findIndex((s) => s.blocks.some((b) => b.kind === 'table'))
+    const title = doc.sections[table - 1]?.blocks[0]
+    expect(title?.kind === 'heading' ? title.runs.map((r) => r.text).join('') : null)
+      .toBe(before ? 'Application for anticipatory bail' : 'Bail application')
   })
 })

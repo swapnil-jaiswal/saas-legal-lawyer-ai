@@ -112,7 +112,7 @@ export const bailApplicationWords: UiCatalogue = {
   // translator: check
   'doctype.question.criminal_application.proclaimed': {
     en: 'Was the applicant declared a proclaimed offender? Give the details',
-    hi: 'क्या आवेदक को घोषित अपराधी घोषित किया गया था? विवरण दें (Was the applicant declared a proclaimed offender? Give the details)',
+    hi: 'क्या आवेदक को उद्घोषित अपराधी घोषित किया गया था? विवरण दें (Was the applicant declared a proclaimed offender? Give the details)',
   },
   // translator: check
   'doctype.question.criminal_application.co_accused_bail': {

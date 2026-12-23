@@ -909,7 +909,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
   }
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
-  const printedTitle = hindiDraft ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
+  // An answer that renames the paper renames this heading too, so it never disagrees with the rest of the file.
+  const printedTitle = titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
+    : hindiDraft ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
   if (definition.titleHeading === true && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
