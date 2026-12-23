@@ -101,7 +101,6 @@ const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['r
   && a.paragraphs.every((p, i) => {
     const other = b.paragraphs[i];
     return other !== undefined && p.id === other.id && p.text === other.text
-      && p.basis === other.basis
       && p.factIds.length === other.factIds.length
       && p.factIds.every((factId, index) => factId === other.factIds[index]);
   });

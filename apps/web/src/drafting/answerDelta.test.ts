@@ -83,6 +83,22 @@ describe('withSectionAnswer', () => {
     expect(revisionInForce(next?.sections.facts)?.paragraphs[0]?.factIds).toEqual(['f9']);
   });
 
+  it('keeps the advocate basis when an answer repeats the same words and links', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+        revisions: [revision(1, 'a1', 'once'), { ...revision(2, 'a1', 'once'), paragraphs: [{ id: 'a1', text: 'once', factIds: ['f1'], basis: null }] }] } } };
+    const alreadyThere = base({ sections: { facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [{ ...revision(1, 'a1', 'once'), paragraphs: [{ id: 'a1', text: 'once', factIds: ['f1'], basis: 'records' }] }] } } });
+
+    const next = withSectionAnswer(alreadyThere, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(1);
+    const inForce = revisionInForce(next?.sections.facts);
+    expect(inForce?.paragraphs[0]?.basis).toBe('records');
+    expect(next?.sections.facts?.status).toBe('approved');
+  });
+
   it('does not add the same revision twice', () => {
     const sent = base();
     const answer: MatterBodyV1 = { ...sent,
