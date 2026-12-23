@@ -1,16 +1,10 @@
-// A seeded random comparison of the by-sound hook against the repaired base rules (the word the caret touches stays
-// out of the base, the text after the caret stays in it, and a deletion keeps the base only while the base is still
-// the field with one run of typed letters left out). Every string here is invented.
-//
-// The hook runs on two plain textareas. Beside it a small model does the same steps with the same base rules and the
-// same core conversion (hindiSoundCommit), a paste and the app setting the field put the whole field in the base, and
-// one undo straight after a conversion takes it back. The hook's field is read back after every step and must equal
-// the model's text character for character: a character the model holds as typed English text (old text, pasted
-// text, app text, the letters of a word not yet finished) is never changed, so no character the advocate did not
-// type by sound ever changes.
+// A seeded random check of the by-sound hook against the one rule: only the word just typed ever changes.
+// Old text is written in letters that are never typed, so any rewrite of it shows at once. Each step reads the
+// real field and checks that every old letter is still there, byte for byte and in its order; the check never goes
+// through hindiSoundCommit. Sequences type in two fields and in two places of a field, Backspace, forward delete,
+// click, select, and insert a whole word in one event. Every string here is invented.
 import { describe, it } from 'vitest'
 import { act, fireEvent, renderHook } from '@testing-library/react'
-import { hindiSoundCommit } from '@arzi/core/hindiSoundText'
 import { createHindiSoundStore } from '../lib/hindiSoundStore'
 import { useHindiSound } from './useHindiSound'
 
@@ -36,257 +30,161 @@ const random = (seed: number): (() => number) => {
   }
 }
 
-const LETTERS = 'aaaeiiooukmnrstdghlyx bcp'.replace(/[^a-z ]/g, '')
-// Old text is written in capitalised words, as names and headings are, so the scheme leaves it alone either way.
-const APP_TEXTS = ['the old english text', 'invented words here', 'draft text', 'Old Heading Text']
-const PASTES = ['kal ghar ', 'abc def ', 'nyayalaya ']
+/** Letters the generator types: disjoint from OLD_RE, so an old letter can never be a typed one. */
+const TYPED = 'aeioukmnrstdlghy'
+const OLD_LETTERS = 'bcfjpqvwxz0123456789'
+const OLD_RE = new RegExp(`[${OLD_LETTERS}]`)
+const OLD_TEXTS = [
+  'bcfj jpq vwxz',
+  'bqvw xzj fcpj 12',
+  'cfjp pvb zbcq 9',
+  'vwxz bcfq 345',
+  'bfjp bcpq 08 xz',
+]
+const WORDS = ['kal', 'mera', 'ghar', 'tum', 'aadesh', 'nyayalaya']
 
-const beforeCaretWord = (text: string, caret: number): string => {
-  let at = Math.max(0, Math.min(Math.trunc(caret), text.length))
-  while (at > 0 && /\S/.test(text.charAt(at - 1))) at -= 1
-  return text.slice(0, at)
-}
-
-interface UndoRecord {
-  before: string
-  caretBefore: number
-  after: string
-  baseBefore: string
-  restored?: boolean
-}
-
-/** A field as the r/main hook sees it: value, caret and the base the conversion reads from. */
-interface Model {
-  value: string
-  caret: number
-  base: string | undefined
-  undo: UndoRecord | null
-}
-
-const clamp = (value: number, length: number): number =>
-  Math.min(Math.max(Number.isInteger(value) ? value : 0, 0), length)
-
-/** The r/main typing step: one conversion; no write when nothing changed. */
-const modelCommit = (m: Model, final: boolean): void => {
-  if (m.base === undefined) {
-    m.base = m.value
-    return
-  }
-  const text = m.value
-  const base = m.base
-  const caret = clamp(m.caret, text.length)
-  const step = hindiSoundCommit(text, base, caret, { final })
-  if (step.changed === false || step.text === text) return
-  const place = clamp(step.caret, step.text.length)
-  m.base = beforeCaretWord(step.text, place) + step.text.slice(place)
-  m.undo = { before: text, caretBefore: caret, after: step.text, baseBefore: base }
-  m.value = step.text
-  m.caret = place
-}
-
-const modelTyping = (m: Model, text: string): void => {
-  m.undo = null
-  m.value = m.value.slice(0, m.caret) + text + m.value.slice(m.caret)
-  m.caret += text.length
-  modelCommit(m, false)
-}
-
-const modelDelete = (m: Model, forward: boolean): void => {
-  m.undo = null
-  if (forward) {
-    if (m.caret < m.value.length) m.value = m.value.slice(0, m.caret) + m.value.slice(m.caret + 1)
-  } else if (m.caret > 0) {
-    m.value = m.value.slice(0, m.caret - 1) + m.value.slice(m.caret)
-    m.caret -= 1
-  }
-  // The base stays only while it is still the field with one run of typed letters left out.
-  const base = m.base
-  if (base !== undefined) {
-    const limit = Math.min(m.value.length, base.length)
-    let prefix = 0
-    while (prefix < limit && m.value.charAt(prefix) === base.charAt(prefix)) prefix += 1
-    const rest = base.slice(prefix)
-    m.base = m.value.length >= prefix + rest.length && m.value.endsWith(rest) ? base : m.value
-  }
-}
-
-const modelPaste = (m: Model, text: string): void => {
-  m.undo = null
-  m.value = m.value.slice(0, m.caret) + text + m.value.slice(m.caret)
-  m.caret += text.length
-  m.base = m.value
-}
-
-/** The app redraws the field with its own text, with no input event: the base does not move. */
-const modelAppSet = (m: Model, text: string): void => {
-  m.value = text
-  m.caret = text.length
-}
-
-const modelUndo = (m: Model): void => {
-  const record = m.undo
-  if (record === null) return
-  if (m.value !== record.after && m.value !== record.before) {
-    m.undo = null
-    return
-  }
-  if (record.restored === true) return
-  m.undo = { ...record, restored: true }
-  m.base = record.baseBefore
-  m.value = record.before
-  m.caret = Math.min(record.caretBefore, record.before.length)
-}
-
-const modelFocusOut = (m: Model): void => {
-  modelCommit(m, true)
-  m.undo = null
-}
-
-const modelFocusIn = (m: Model): void => {
-  m.base = m.value
-  m.undo = null
-}
-
-/**
- * Reads the hook's field against the model's text: equal character for character. Returns where each offset of the
- * model's text stands in the field.
- */
-const align = (m: Model, got: string): number[] => {
-  const want = m.value
-  if (want !== got) {
-    let at = 0
-    while (at < want.length && at < got.length && want.charAt(at) === got.charAt(at)) at += 1
-    throw new Error(`differs at ${at}: model ${JSON.stringify(want)} got ${JSON.stringify(got)}`)
-  }
-  const map: number[] = []
-  for (let k = 0; k <= want.length; k += 1) map.push(k)
-  return map
-}
+const oldOf = (text: string): string => Array.from(text).filter((ch) => OLD_RE.test(ch)).join('')
+const countOld = (text: string): number => Array.from(text).filter((ch) => OLD_RE.test(ch)).length
 
 interface Field {
-  model: Model
   el: HTMLTextAreaElement
-}
-
-const place = (f: Field, map: number[]): void => {
-  const at = map[clamp(f.model.caret, f.model.value.length)] ?? 0
-  f.el.setSelectionRange(at, at)
-}
-
-/** Offsets of the model's text a caret can stand at, outside the middle of converted Devanagari. */
-const validCarets = (m: Model, map: number[]): number[] => {
-  const out: number[] = []
-  for (let k = 0; k <= m.value.length; k += 1) {
-    const left = k === 0 || (map[k] ?? 0) - (map[k - 1] ?? 0) === 1
-    const right = k === m.value.length || (map[k + 1] ?? 0) - (map[k] ?? 0) === 1
-    if (left && right) out.push(k)
-  }
-  return out
+  /** Every old letter the field should still hold, in order. */
+  old: string
+  caret: number
 }
 
 const runOne = (rng: () => number): void => {
   const pick = (list: readonly string[]): string => list[Math.floor(rng() * list.length)] ?? ''
   const int = (n: number): number => Math.floor(rng() * n)
   const fields: Field[] = [0, 1].map(() => {
-    const text = rng() < 0.5 ? '' : pick(APP_TEXTS)
+    const text = rng() < 0.2 ? '' : pick(OLD_TEXTS)
     const el = document.createElement('textarea')
     el.value = text
     document.body.appendChild(el)
-    return { model: { value: text, caret: text.length, base: undefined, undo: null }, el }
+    return { el, old: oldOf(text), caret: text.length }
   })
-  const first = fields[0] as Field
+  const check = (where: string): void => {
+    for (const f of fields) {
+      const got = oldOf(f.el.value)
+      if (got !== f.old) {
+        throw new Error(`${where}: old text ${JSON.stringify(f.old)} became ${JSON.stringify(got)} in ${JSON.stringify(f.el.value)}`)
+      }
+    }
+  }
   let focused = 0
-  const placeAll = (): void => {
-    for (const item of fields) place(item, align(item.model, item.el.value))
+  const place = (f: Field): void => {
+    const at = Math.min(Math.max(f.caret, 0), f.el.value.length)
+    f.el.setSelectionRange(at, at)
   }
   const focus = (at: number): void => {
     if (focused === at) return
-    const old = fields[focused] as Field
-    const next = fields[at] as Field
-    old.el.blur()
-    modelFocusOut(old.model)
-    align(old.model, old.el.value)
-    next.el.focus()
-    fireEvent.focusIn(next.el)
-    modelFocusIn(next.model)
-    place(next, align(next.model, next.el.value))
+    const from = fields[focused] as Field
+    const to = fields[at] as Field
+    from.el.blur()
+    fireEvent.focusOut(from.el)
+    check('focus out')
+    to.el.focus()
+    fireEvent.focusIn(to.el)
+    to.caret = to.el.selectionStart ?? to.caret
+    place(to)
     focused = at
   }
+  const first = fields[0] as Field
   first.el.focus()
-  modelFocusIn(first.model)
-  placeAll()
   fireEvent.focusIn(first.el)
+  first.caret = first.el.selectionStart ?? first.caret
+  place(first)
+  let oldValue = first.el.value
 
-  const steps = 6 + int(10)
+  const noteRemoval = (f: Field, start: number, end: number): void => {
+    if (end <= start) return
+    const beforeOld = countOld(oldValue.slice(0, start))
+    const removedOld = countOld(oldValue.slice(start, end))
+    f.old = f.old.slice(0, beforeOld) + f.old.slice(beforeOld + removedOld)
+  }
+  const insert = (f: Field, text: string, oneEvent: boolean): void => {
+    oldValue = f.el.value
+    const start = f.el.selectionStart ?? f.caret
+    const end = f.el.selectionEnd ?? start
+    noteRemoval(f, start, end)
+    if (oneEvent) {
+      f.el.value = oldValue.slice(0, start) + text + oldValue.slice(end)
+      f.el.setSelectionRange(start + text.length, start + text.length)
+      fireEvent.input(f.el, { inputType: 'insertText', data: text })
+      f.caret = f.el.selectionStart ?? start + text.length
+      return
+    }
+    let value = oldValue.slice(0, start) + oldValue.slice(end)
+    let at = start
+    for (const ch of text) {
+      value = value.slice(0, at) + ch + value.slice(at)
+      f.el.value = value
+      f.el.setSelectionRange(at + ch.length, at + ch.length)
+      fireEvent.input(f.el, { inputType: 'insertText', data: ch })
+      value = f.el.value
+      at = Math.min(f.el.selectionStart ?? at + ch.length, value.length)
+    }
+    f.caret = at
+  }
+
+  const steps = 8 + int(10)
   for (let step = 0; step < steps; step += 1) {
-    if (rng() < 0.12) focus(1 - focused)
+    if (rng() < 0.14) focus(1 - focused)
     const f = fields[focused] as Field
-    const m = f.model
     const el = f.el
-    const map = align(m, el.value)
-    const valid = validCarets(m, map)
-    if (valid.includes(m.caret) === false) m.caret = valid[0] ?? 0
-    place(f, map)
+    const len = el.value.length
+    if (f.caret > len) f.caret = len
     const roll = rng()
-    if (roll < 0.6) {
-      const count = 1 + int(3)
-      for (let n = 0; n < count; n += 1) {
-        const char = LETTERS.charAt(int(LETTERS.length))
-        const at = map[clamp(m.caret, m.value.length)] ?? 0
-        el.value = el.value.slice(0, at) + char + el.value.slice(at)
-        el.setSelectionRange(at + char.length, at + char.length)
-        fireEvent.input(el, { inputType: 'insertText' })
-        modelTyping(m, char)
-        map.splice(0, map.length, ...align(m, el.value))
-        place(f, map)
-      }
-    } else if (roll < 0.7) {
-      if (m.caret > 0 && (map[m.caret] ?? 0) - (map[m.caret - 1] ?? 0) === 1) {
-        const at = map[m.caret] ?? 0
-        el.value = el.value.slice(0, at - 1) + el.value.slice(at)
+    if (roll < 0.3) {
+      const ch = TYPED.charAt(int(TYPED.length))
+      insert(f, ch, true)
+    } else if (roll < 0.46) {
+      const word = pick(WORDS) + (rng() < 0.5 ? ' ' : '')
+      insert(f, word, true)
+    } else if (roll < 0.62) {
+      const word = pick(WORDS).slice(0, 2 + int(3))
+      place(f)
+      insert(f, word, false)
+    } else if (roll < 0.72) {
+      place(f)
+      f.el.setSelectionRange(f.caret, f.caret)
+      if (f.caret > 0) {
+        oldValue = el.value
+        const at = f.caret
+        noteRemoval(f, at - 1, at)
+        el.value = oldValue.slice(0, at - 1) + oldValue.slice(at)
         el.setSelectionRange(at - 1, at - 1)
         fireEvent.input(el, { inputType: 'deleteContentBackward' })
-        modelDelete(m, false)
-        align(m, el.value)
-        placeAll()
+        f.caret = el.selectionStart ?? at - 1
       }
-    } else if (roll < 0.77) {
-      if (m.caret < m.value.length && (map[m.caret + 1] ?? 0) - (map[m.caret] ?? 0) === 1) {
-        const at = map[m.caret] ?? 0
-        el.value = el.value.slice(0, at) + el.value.slice(at + 1)
+    } else if (roll < 0.79) {
+      if (f.caret < len) {
+        oldValue = el.value
+        const at = f.caret
+        noteRemoval(f, at, at + 1)
+        el.value = oldValue.slice(0, at) + oldValue.slice(at + 1)
         el.setSelectionRange(at, at)
         fireEvent.input(el, { inputType: 'deleteContentForward' })
-        modelDelete(m, true)
-        align(m, el.value)
-        placeAll()
+        f.caret = el.selectionStart ?? at
       }
-    } else if (roll < 0.86) {
-      m.caret = valid[Math.floor(rng() * valid.length)] ?? 0
-      place(f, map)
-    } else if (roll < 0.92) {
-      const text = pick(PASTES)
-      const at = map[clamp(m.caret, m.value.length)] ?? 0
-      el.value = el.value.slice(0, at) + text + el.value.slice(at)
-      el.setSelectionRange(at + text.length, at + text.length)
-      fireEvent.input(el, { inputType: 'insertFromPaste' })
-      modelPaste(m, text)
-      align(m, el.value)
-      placeAll()
-    } else if (roll < 0.95) {
-      fireEvent.keyDown(el, { key: 'z', ctrlKey: true })
-      modelUndo(m)
-      align(m, el.value)
-      placeAll()
-    } else if (roll < 0.975) {
-      const text = pick(APP_TEXTS)
-      el.value = text
-      modelAppSet(m, text)
-      el.setSelectionRange(text.length, text.length)
-      align(m, el.value)
+    } else if (roll < 0.9) {
+      // A click: move the caret, sometimes into the middle of the old text.
+      f.caret = int(len + 1)
+      el.setSelectionRange(f.caret, f.caret)
+    } else if (roll < 0.97) {
+      // A selection, which the next typing step replaces.
+      const start = int(len + 1)
+      const end = start + int(len - start + 1)
+      f.caret = start
+      el.setSelectionRange(start, end)
+      if (rng() < 0.5) insert(f, pick(WORDS) + ' ', true)
     } else {
-      focus(1 - focused)
+      // A key typed at another place in the same field.
+      f.caret = int(len + 1)
+      place(f)
+      insert(f, TYPED.charAt(int(TYPED.length)), true)
     }
-    for (const item of fields) align(item.model, item.el.value)
+    check(`seed step ${step}`)
   }
   for (const f of fields) f.el.remove()
 }
@@ -307,12 +205,12 @@ const runBatch = (seed: number, runs: number): void => {
   }
 }
 
-describe('a random comparison with the r/main deletion base, 3,000 runs in two parts', () => {
-  it('part one: 1,500 runs', () => {
-    runBatch(0x51a7e, 1500)
+describe('the old text never changes: 4,000 seeded sequences in two parts', () => {
+  it('part one: 2,000 sequences', () => {
+    runBatch(0x51a7e, 2000)
   }, 120000)
 
-  it('part two: 1,500 runs', () => {
-    runBatch(0x9c3f1, 1500)
+  it('part two: 2,000 sequences', () => {
+    runBatch(0x9c3f1, 2000)
   }, 120000)
 })

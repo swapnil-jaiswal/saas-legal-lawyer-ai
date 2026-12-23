@@ -38,6 +38,7 @@ import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { sweepAdmin } from './ledgerAdminGate'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
 import { periodHistPrefix, periodHistoryListNeeded } from './ledgerAdminPeriod'
+import { readTextLimited } from './http'
 import { sweepTally } from './admin/tally'
 import type { AdminLaterOp, AdminLaterResults } from './signaturesAdminLater'
 import type {
@@ -102,6 +103,9 @@ const isDictationOp = (op: AnyOp): op is DictationLedgerOp =>
 
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+/** Internal ops come from relay routes, whose own caps are at most 400 KB; anything larger is refused unread. */
+export const MAX_OP_BODY_BYTES = 400_000
 
 /**
  * The caller never chooses a reservation id, a claim id or the time an op runs: the object sets them, so the pure
@@ -261,9 +265,11 @@ export class UsageLedgerDO {
 
   private async handle(req: Request): Promise<Response> {
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
+    const read = await readTextLimited(req, MAX_OP_BODY_BYTES)
+    if (read.kind !== 'ok') return json({ error: 'bad_request' }, 400)
     let raw: unknown
     try {
-      raw = await req.json()
+      raw = JSON.parse(read.text) as unknown
     } catch {
       return json({ error: 'bad_request' }, 400)
     }

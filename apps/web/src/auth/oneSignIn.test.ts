@@ -1893,4 +1893,56 @@ describe('oneSignIn: the sign-out mark and a failed code exchange', () => {
     expect(h.client.oneSignIn).toHaveBeenCalledTimes(1);
     expect(h.client.code).toHaveBeenCalledTimes(1);
   });
+
+  it('after changed, a later init that /config answers true clears the reload and the next press goes to Google', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    expect(h.one.mode()).toBe('redirect');
+    h.setFinish({ kind: 'none' });
+    await h.one.init('client-1');
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(2);
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true });
+    expect(h.reload).not.toHaveBeenCalled();
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'normal' });
+  });
+
+  it('after not_allowed, a failed start keeps the refusal so the next press still chooses without a hint', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.notice()).toBe('not_allowed');
+    h.redirect.start.mockRejectedValueOnce(new Error('storage_blocked'));
+    h.one.begin({ drive: false });
+    await h.flush();
+    expect(h.one.notice()).toBe('storage_blocked');
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+    expect(h.redirect.start.mock.calls[0]?.[0]?.kind).toBe('choose');
+  });
+
+  it('a code return answered not_allowed keeps the refusal across a failed start, and choosing another account clears it', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValueOnce({ ok: false, reason: 'not_allowed' });
+    await h.one.init('client-1');
+    expect(h.one.notice()).toBe('not_allowed');
+    h.redirect.start.mockRejectedValueOnce(new Error('storage_blocked'));
+    h.one.begin({ drive: true });
+    await h.flush();
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true });
+    expect(h.redirect.start.mock.calls[0]?.[0]).toEqual({ drive: true, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true, choose: true });
+    expect(h.redirect.start.mock.calls[0]?.[0]?.kind).toBe('choose');
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'normal' });
+  });
 });

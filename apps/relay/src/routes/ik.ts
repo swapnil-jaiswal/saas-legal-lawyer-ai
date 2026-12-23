@@ -4,11 +4,13 @@ import type { IkCostFn } from '@arzi/core/signatures'
 import type { IkPrices } from '@arzi/core/types'
 import type { HandleIk, IkApi, IkClaimResult, IkConfig, IkRouteDeps, IkUpstream, Reservation, UsageLedger } from '../signatures'
 import { markNotTallied } from '../admin/tally'
+import { readTextLimited } from '../http'
 
 /** Fixed texts only. A query, a doc id or any upstream text never reaches an answer. */
 const MESSAGES = {
   badRequest: 'The request is missing a valid field.',
   methodNotAllowed: 'This route does not take that method.',
+  payloadTooLarge: 'The request is too large.',
   notConfigured: 'This feature is not configured.',
   capReached: 'The monthly lookup allowance is used up.',
   servicePaused: 'This service is paused for now by the person who runs the app. Try again later.',
@@ -56,13 +58,16 @@ const parseRequest = (op: IkOperation, body: unknown): Parsed | null => {
 }
 
 /** A body that does not parse is a bad request like any other malformed field, never a 500. */
-const readJson = async (req: Request): Promise<unknown> => {
+const parseBody = (text: string): unknown => {
   try {
-    return await req.json()
+    return JSON.parse(text) as unknown
   } catch {
     return null
   }
 }
+
+/** The body of a lookup is a query of at most 300 characters and a page number: anything over 8 KB is refused. */
+export const MAX_IK_BODY_BYTES = 8 * 1024
 
 type Looked =
   | { kind: 'found'; body: Record<string, unknown> }
@@ -133,7 +138,10 @@ type IkBaseBody = {
 export const handleIk: HandleIk = async (req, env, deps, op) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  const parsed = parseRequest(op, await readJson(req))
+  const read = await readTextLimited(req, MAX_IK_BODY_BYTES)
+  if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const parsed = parseRequest(op, parseBody(read.text))
   if (parsed === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
 
   // No need is passed: a lookup claims its own price bound through claimIk below.

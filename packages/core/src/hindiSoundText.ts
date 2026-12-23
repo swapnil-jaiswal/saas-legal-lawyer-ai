@@ -165,10 +165,12 @@ const convertWord = (word: string, digits: HindiSoundDigits): string => {
   return out;
 }
 
-// An address being typed (an email with an @, a scheme, or www.) is copied exactly as typed: while the advocate is
-// still typing its first dot or its first letter of the domain, the punctuation rules must not read it by sound.
+// An address being typed (an email with an @, a scheme, www., or a bare domain) is copied exactly as typed: while the
+// advocate is still typing its first dot or its first letter of the domain, the punctuation rules must not read it by
+// sound.
 const ADDRESS_WORD = /@|^https?[:/]|^https?$|^www\./i
-const isAddressWord = (word: string): boolean => ADDRESS_WORD.test(word)
+const DOMAIN_WORD = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/
+const isAddressWord = (word: string): boolean => ADDRESS_WORD.test(word) || DOMAIN_WORD.test(word)
 
 export const convertHindiSound: ConvertHindiSoundFn = (text, options) => {
   if (typeof text !== 'string' || text === '') return ''
@@ -221,24 +223,43 @@ export interface HindiSoundTyped {
 export interface HindiSoundTypedOptions extends HindiSoundOptions {
   /** The advocate is leaving the field (or asking for it): the word the caret touches is converted as well. */
   final?: boolean
+  /**
+   * The length in code units of the run the advocate just typed, ending at the caret (from event.data, a whole word
+   * in one event too). When it is given the run is exactly the text before the caret, never read from `base`.
+   */
+  typed?: number
+  /** Where that typed run ends in the field (default: the caret). A caret moved after typing never extends the run. */
+  runEnd?: number
 }
 
 /**
- * The part of `text` that the advocate typed since `base`, read as the run that differs at its two ends. Text that
- * stood in the field before (base) is never read as a word, so English that was there before the switch stays exactly
- * as it was, even when the caret is put in the middle of it.
+ * The part of `text` that the advocate typed since `base`, as the run ending at `caret`: everything after the caret
+ * must still be the unchanged suffix of `base`, and the prefix is the common prefix capped at the base suffix. Text
+ * that stood in the field before is never read as a word: it stays exactly as it was, even when the caret is put in
+ * the middle of it.
  */
-const typedRegion = (text: string, base: string): readonly [number, number] => {
-  const limit = Math.min(text.length, base.length)
-  let start = 0
-  while (start < limit && text.charAt(start) === base.charAt(start)) start += 1
-  let end = text.length
-  let back = base.length
-  while (end > start && back > start && text.charAt(end - 1) === base.charAt(back - 1)) {
-    end -= 1
-    back -= 1
+const typedRegion = (
+  text: string,
+  base: string,
+  caret: number,
+  typed?: number,
+  runEnd?: number,
+): readonly [number, number] => {
+  const place = caret
+  if (typeof typed === 'number' && Number.isFinite(typed) && typed >= 0) {
+    const end = typeof runEnd === 'number' && Number.isFinite(runEnd)
+      ? Math.min(Math.max(Math.trunc(runEnd), 0), text.length)
+      : place
+    return [Math.max(0, end - Math.trunc(typed)), end]
   }
-  return [start, end]
+  const suffixLen = text.length - place
+  if (suffixLen > base.length) return [place, place]
+  if (text.slice(place) !== base.slice(base.length - suffixLen)) return [place, place]
+  const baseSuffixStart = base.length - suffixLen
+  let start = 0
+  const limit = Math.min(place, baseSuffixStart)
+  while (start < limit && text.charAt(start) === base.charAt(start)) start += 1
+  return [start, place]
 }
 
 /**
@@ -253,11 +274,11 @@ export const hindiSoundCommit = (
   options?: HindiSoundTypedOptions,
 ): HindiSoundTyped => {
   const field = typeof text === 'string' ? text : ''
-  const [start, end] = typedRegion(field, typeof base === 'string' ? base : '')
   const digits: HindiSoundDigits = options?.digits ?? 'latin'
   const final = options?.final === true
   const before = typeof caret === 'number' && !Number.isNaN(caret) ? Math.floor(caret) : field.length
   const place = before < 0 ? 0 : before > field.length ? field.length : before
+  const [start, end] = typedRegion(field, typeof base === 'string' ? base : '', place, options?.typed, options?.runEnd)
 
   let out = ''
   let mapped = -1
@@ -304,10 +325,14 @@ export const hindiSoundCommit = (
       emit(convertWord(word, digits), index, word.length, (offset) => convertWord(word.slice(0, offset), digits).length)
     } else if (typedHere) {
       // The word touches the caret, so it stays as typed. A sign of punctuation inside it ends the part before it,
-      // though: "kal," turns into "कल," and the letters typed after the stop keep waiting.
+      // though: "kal," turns into "कल," and the letters typed after the stop keep waiting. A dot or a hyphen does not
+      // end the word until a space or leaving the field: "a name, a dot, a surname and the at sign" and "a name with a hyphen" stay whole
+      // while they are being typed, and "example.com" stays a bare domain.
       let cut = -1
       for (let at = word.length - 1; at >= 0; at -= 1) {
-        if (isWordEnd(word.charAt(at))) {
+        const char = word.charAt(at)
+        if (char === '.' || char === '-') continue
+        if (isWordEnd(char)) {
           cut = at
           break
         }

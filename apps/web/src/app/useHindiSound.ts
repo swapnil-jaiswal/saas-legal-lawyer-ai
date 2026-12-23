@@ -46,6 +46,9 @@ import type { HindiShortcutKey, HindiSoundStore, HindiSoundHook } from '../contr
 
 type Digits = { digits?: 'latin' | 'devanagari' }
 
+/** One typing step's options: the digit form, and the run the hook has just read from the event. */
+type StepOptions = Digits & { base?: string; runStart?: number }
+
 /** The hook as this file hands it out: the contract's own shape, plus the one call the switch's button makes. */
 export interface HindiSoundTyping extends Omit<HindiSoundHook, 'onKeyDown'> {
   onKeyDown(event: HindiShortcutKey, toggle?: (next: boolean) => void): boolean
@@ -60,8 +63,8 @@ interface Undoable {
   caretBefore: number
   /** The field after the conversion: the undo is offered only while the field still holds exactly this. */
   after: string
-  /** The base the conversion read from, put back with the text so the re-typed word can be converted again. */
-  baseBefore: string
+  /** The run state before the conversion, put back with the text so the re-typed word can be converted again. */
+  stateBefore: RunState
   /**
    * The letters went back already. The record is kept, and the next press of Ctrl+Z or Backspace is answered here with
    * nothing, so the browser's own history cannot put the Devanagari back: a real browser records the hook's write of
@@ -69,6 +72,25 @@ interface Undoable {
    */
   restored?: boolean
 }
+
+/** The typed run of one field: the run ends at the caret, and `base` is the field with that run taken out. */
+interface RunState {
+  /** The field's text after the last step (as the hook left it). */
+  value: string
+  /** The text of the field with the current typed run taken out: text before, after, and the old text between. */
+  base: string
+  /** Where the typed run starts in the field. */
+  runStart: number
+  /** Where the typed run ends: the caret just after the last typing step. */
+  runEnd: number
+}
+
+const freshState = (value: string, caret: number): RunState => ({
+  value,
+  base: value,
+  runStart: caret,
+  runEnd: caret,
+})
 
 /**
  * True only for a plain textarea. The instance check covers the page the hook lives in; the shape check covers a field
@@ -109,30 +131,39 @@ const caretOf = (field: HTMLTextAreaElement): number => {
 }
 
 /**
- * The part of a step's text that lies before the word the caret touches. The word still being typed is not part of
- * the base: a conversion that lands beside the first letter of the next word would otherwise cut that letter away from
- * its word, and the word would stay in English letters (the word put back by an undo converts with the next key).
+ * The run the advocate just typed: it ends at the caret and its length comes from event.data (a whole word in one
+ * event too, as phones send it). When the event carries no data the length is read from the field as it was before
+ * the step, with the old text after the caret held fixed. A key starts a new run when it does not follow on from the
+ * last one, or when the text after the caret is not the end of the base.
  */
-const beforeCaretWord = (text: string, caret: number): string => {
-  let at = Math.max(0, Math.min(Math.trunc(caret), text.length))
-  while (at > 0 && /\S/.test(text.charAt(at - 1))) at -= 1
-  return text.slice(0, at)
-}
-
-/**
- * The base after a deletion. It stays only when the base is still the field with one run of the advocate's own
- * letters left out: the prefix of the base is the prefix of the field and the rest of the base is still its suffix,
- * so the deletion lies inside the run being typed (or after it, at the end of the field). Then the word still being
- * typed stays out of the base, so the rest of it is still read as a typed word when it ends. In every other case (the
- * app set the field, a deletion in the old text) the whole field is the base, so text the advocate did not type by
- * sound is never read or rewritten.
- */
-const baseAfterDelete = (text: string, base: string): string => {
-  const limit = Math.min(text.length, base.length)
-  let prefix = 0
-  while (prefix < limit && text.charAt(prefix) === base.charAt(prefix)) prefix += 1
-  const rest = base.slice(prefix)
-  return text.length >= prefix + rest.length && text.endsWith(rest) ? base : text
+const typedStep = (
+  event: Event,
+  state: RunState | undefined,
+  text: string,
+  caret: number,
+): { base: string; runStart: number } => {
+  const data = (event as InputEvent).data
+  let inserted = typeof data === 'string' ? data.length : -1
+  if (inserted < 0 && state !== undefined) {
+    const prev = state.value
+    const suffixLen = text.length - caret
+    if (suffixLen <= prev.length && text.slice(caret) === prev.slice(prev.length - suffixLen)) {
+      const oldEnd = prev.length - suffixLen
+      let prefix = 0
+      const limit = Math.min(caret, oldEnd)
+      while (prefix < limit && text.charAt(prefix) === prev.charAt(prefix)) prefix += 1
+      inserted = caret - prefix
+    }
+  }
+  if (inserted < 0) inserted = 1
+  if (inserted > caret) inserted = caret
+  const runStart = caret - inserted
+  const continues =
+    state !== undefined &&
+    state.runEnd === runStart &&
+    text.slice(caret) === state.base.slice(state.runStart)
+  if (continues) return { base: state.base, runStart: state.runStart }
+  return { base: text.slice(0, runStart) + text.slice(caret), runStart }
 }
 
 /** True when this press is the shortcut of the switch: Alt and H, and no other key of the browser. */
@@ -169,8 +200,8 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
   const onRef = useRef(on)
   const composingRef = useRef(false)
   const writingRef = useRef(false)
-  /** The text of each field as it stood when the switch was turned on for it, or when the last conversion ran. */
-  const baseOf = useRef(new WeakMap<HTMLTextAreaElement, string>())
+  /** The typed run of each field: the run ending at the caret, and the base it is read against. */
+  const stateOf = useRef(new WeakMap<HTMLTextAreaElement, RunState>())
   /** The one conversion an undo straight after it can take back, per field. */
   const undoOf = useRef(new WeakMap<HTMLTextAreaElement, Undoable>())
   /** The field the advocate typed into last: the one the switch's button converts on request. */
@@ -188,7 +219,7 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
       }
       // Turning it on takes the field in front as it is: everything in it stood there before the switch was on.
       if (value === true && typeof document !== 'undefined' && isField(document.activeElement)) {
-        baseOf.current.set(document.activeElement, document.activeElement.value)
+        stateOf.current.set(document.activeElement, freshState(document.activeElement.value, caretOf(document.activeElement)))
       }
     },
     [store],
@@ -230,26 +261,37 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
    * touches stays as typed. `final` is the advocate leaving the field, which ends that word too.
    */
   const commitStep = useCallback(
-    (field: HTMLTextAreaElement, final: boolean, options?: Digits) => {
+    (field: HTMLTextAreaElement, final: boolean, options?: StepOptions) => {
       if (mayConvert() === false) return
       if (isField(field) === false) return
       try {
         const text = field.value
-        const base = baseOf.current.get(field)
-        if (base === undefined) {
+        const state = stateOf.current.get(field)
+        if (state === undefined) {
           // Nothing is known about what stood here before, so nothing here is read as a word.
-          baseOf.current.set(field, text)
+          stateOf.current.set(field, freshState(text, caretOf(field)))
           return
         }
         const caret = caretOf(field)
-        const step = hindiSoundCommit(text, base, caret, { ...(options ?? {}), final })
+        const base = options?.base ?? state.base
+        const runStart = options?.runStart ?? state.runStart
+        const runEnd = options?.runStart !== undefined ? caret : state.runEnd
+        const typed = Math.max(0, runEnd - runStart)
+        const step = hindiSoundCommit(text, base, caret, { ...(options ?? {}), final, typed, runEnd })
         if (step === null || typeof step !== 'object' || typeof step.text !== 'string') return
-        if (step.changed === false || step.text === text) return
+        if (step.changed === false || step.text === text) {
+          stateOf.current.set(
+            field,
+            final === true ? freshState(text, caret) : { value: text, base, runStart, runEnd: caret },
+          )
+          return
+        }
         const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
-        // The word the caret touches stays out of the base; the text after the caret stays in it, so English that
-        // stands after the caret is never read as typed letters.
-        baseOf.current.set(field, beforeCaretWord(step.text, place) + step.text.slice(place))
-        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, baseBefore: base })
+        stateOf.current.set(
+          field,
+          final === true ? freshState(step.text, place) : { value: step.text, base, runStart, runEnd: place },
+        )
+        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, stateBefore: state })
         // Leaving the field never takes the focus back from where the advocate put it.
         writeField(field, step.text, place, final === false)
       } catch {
@@ -272,7 +314,7 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
         if (edit === null || typeof edit !== 'object' || typeof edit.text !== 'string') return
         if (edit.text === before) return
         const caret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
-        baseOf.current.set(field, edit.text)
+        stateOf.current.set(field, freshState(edit.text, caret))
         undoOf.current.delete(field)
         writeField(field, edit.text, caret, true)
       } catch {
@@ -314,7 +356,7 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
     const active = document.activeElement
     if (isField(active) && mayConvert()) {
       lastField.current = active
-      baseOf.current.set(active, active.value)
+      stateOf.current.set(active, freshState(active.value, caretOf(active)))
       undoOf.current.delete(active)
     }
 
@@ -336,22 +378,40 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
       // made for itself, dictation, an undo or redo. None of it is read as a word, and all of it becomes part of what
       // stood in the field, so the words typed after it are not read against the text before them either.
       if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
-        baseOf.current.set(field, field.value)
+        stateOf.current.set(field, freshState(field.value, caretOf(field)))
         return
       }
-      // A deletion types nothing new: what is left of the base is the base from now on, and a word still being typed
-      // stays out of it so its ending still turns it into Devanagari.
+      // A deletion types nothing new. A deletion inside the run the advocate is typing shrinks the run; any other
+      // deletion (old text, or the app setting the field) starts from the field as it stands now.
       if (/^delete/i.test(inputType)) {
-        const base = baseOf.current.get(field)
-        baseOf.current.set(field, base === undefined ? field.value : baseAfterDelete(field.value, base))
+        const text = field.value
+        const caret = caretOf(field)
+        const state = stateOf.current.get(field)
+        if (state !== undefined) {
+          const prev = state.value
+          const expected = caret < prev.length ? prev.slice(0, caret) + prev.slice(caret + 1) : prev
+          if (expected === text && caret >= state.runStart && caret < state.runEnd) {
+            stateOf.current.set(field, {
+              value: text,
+              base: state.base,
+              runStart: state.runStart,
+              runEnd: Math.max(state.runStart, state.runEnd - 1),
+            })
+            return
+          }
+        }
+        stateOf.current.set(field, freshState(text, caret))
         return
       }
-      if (baseOf.current.has(field) === false) {
+      if (stateOf.current.has(field) === false) {
         // An empty field certainly held nothing before this key: everything in it was typed after the switch was on.
-        baseOf.current.set(field, field.value === '' ? '' : field.value)
+        stateOf.current.set(field, freshState(field.value, caretOf(field)))
         return
       }
-      commitStep(field, false)
+      const text = field.value
+      const caret = caretOf(field)
+      const step = typedStep(event, stateOf.current.get(field), text, caret)
+      commitStep(field, false, step)
     }
 
     /** A conversion straight after it can be taken back once: Ctrl+Z, or Backspace. */
@@ -380,7 +440,7 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
           return
         }
         undoOf.current.set(field, { ...record, restored: true })
-        baseOf.current.set(field, record.baseBefore)
+        stateOf.current.set(field, record.stateBefore)
         writeField(field, record.before, Math.min(record.caretBefore, record.before.length), true)
       } catch {
         // A field that refuses the text keeps what it has.
@@ -394,7 +454,7 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
       if (isField(field) === false) return
       lastField.current = field
       if (mayConvert() === false) return
-      baseOf.current.set(field, field.value)
+      stateOf.current.set(field, freshState(field.value, caretOf(field)))
       undoOf.current.delete(field)
     }
 

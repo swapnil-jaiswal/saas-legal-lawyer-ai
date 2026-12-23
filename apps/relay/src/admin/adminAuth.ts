@@ -22,7 +22,7 @@
 // gate pins the sub on the first call (adminOwner:<email>, written once) and refuses any other sub with no_session.
 // After the DO answers ok the route mirrors {"sub":"<sub>"} to KV, best effort, once (routes/admin.ts, fix AF4,
 // item 3). Any other shape is 404. See packages/core/src/apiAdmin.ts.
-import { allowedOrigin, corsHeaders, errorResponse } from '../http'
+import { allowedOrigin, corsHeaders, errorResponse, readTextLimited } from '../http'
 import type { Env } from '../env'
 import type { AdminGate, AdminSessionClaim, CheckAdmin } from '../signaturesAdmin'
 import { verifyAdminNonce } from './adminNonce'
@@ -117,13 +117,9 @@ export const checkAdmin: CheckAdmin = async (req, env, deps, op) => {
     const contentType = req.headers.get('content-type')
     if (contentType === null || contentType.split(';')[0]?.trim().toLowerCase() !== 'application/json') return refuse
 
-    let text: string
-    try {
-      text = await req.text()
-    } catch {
-      return refuse
-    }
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return refuse
+    const read = await readTextLimited(req, MAX_BODY_BYTES)
+    if (read.kind !== 'ok') return refuse
+    const text = read.text
     let body: unknown
     try {
       body = JSON.parse(text)

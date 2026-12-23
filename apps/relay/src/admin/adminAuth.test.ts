@@ -319,6 +319,33 @@ describe('checkAdmin', () => {
     }
   })
 
+  it('stops reading a chunked body as soon as it passes 16 KB and does not wait for a cancel that never ends', async () => {
+    const { deps } = depsWith()
+    let pulled = 0
+    const chunk = new Uint8Array(4096).fill(0x41)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= 4_000_000) {
+          controller.close()
+          return
+        }
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const request = new Request(BASE + '/v1/admin/overview', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    await expectNotFound(await refused(await checkAdmin(request, envWith(), deps, 'nonce')))
+    expect(pulled).toBeLessThan(40_000)
+  })
+
   it('Bearer only: no header or another scheme is 404', async () => {
     const { deps } = depsWith()
     await expectNotFound(await refused(await checkAdmin(req({}), envWith(), deps, 'overview')))
