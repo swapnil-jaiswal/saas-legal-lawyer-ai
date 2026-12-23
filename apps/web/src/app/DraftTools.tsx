@@ -4,7 +4,7 @@
 // which keeps its own typed particulars in the draft.
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
-import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { buildPart } from '@arzi/core/parts';
@@ -119,6 +119,8 @@ export interface DraftToolPanelProps {
   nextDate: IsoDate | null;
   orderNote: string;
   annexureLabelOf(n: number): string;
+  /** The paper open in the workspace: whose prayer the hearing sheet shows when the draft holds more than one. */
+  document?: DocumentId;
   /** What a download would be made from now, or null while the draft has no valid court template. */
   draftInput(): Parameters<RunExport>[0] | null;
   /** The steps that write this draft's file, with its own language settings. */
@@ -145,7 +147,7 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
     switch (p.tool) {
       case 'hearing_sheet':
         return <HearingSheetPanel t={p.t} matter={p.matter} title={p.title} nextDate={p.nextDate} orderNote={p.orderNote}
-          courtName={p.court} labelOf={p.annexureLabelOf} onClose={p.onClose} />;
+          courtName={p.court} labelOf={p.annexureLabelOf} {...(p.document === undefined ? {} : { document: p.document })} onClose={p.onClose} />;
       case 'final_word':
         return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} onClose={p.onClose}
           readDraft={async () => {

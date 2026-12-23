@@ -43,6 +43,8 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.name_not_restored': { en: 'A hidden name could not be put back', hi: 'छिपाया गया नाम वापस नहीं रखा जा सका' },
   // translator: check
+  'hearing_sheet.not_approved': { en: 'Not approved yet', hi: 'अभी स्वीकृत नहीं' },
+  // translator: check
   'hearing_sheet.choose': { en: 'Choose up to {count} dates', hi: 'ज़्यादा से ज़्यादा {count} तारीखें चुनें' },
   // translator: check
   'hearing_sheet.print': { en: 'Print', hi: 'प्रिंट करें' },
