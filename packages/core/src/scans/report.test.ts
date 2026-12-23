@@ -59,6 +59,10 @@ describe('the plain notes', () => {
     expect(line(facts([page(300), page(null, true)]), 'scans.report.typed_page')).toEqual({ key: 'scans.report.typed_page', params: { pages: '2' }, met: false })
     expect(line(facts([page(null, true), page(null, true)]), 'scans.report.typed_pages')?.params).toEqual({ pages: '1-2' })
   })
+  it('still judges the dots of a scan that has a text layer', () => {
+    expect(line(facts([page(150, true)]), 'scans.report.low_page')?.params).toEqual({ pages: '1' })
+    expect(line(facts([page(300, true)]), 'scans.report.typed_page')?.met).toBe(false)
+  })
   it('names the colour and the paper', () => {
     const keys = scanReport(facts([page(300)], { colour: 'grey', paper: 'a4' })).map((one) => one.key)
     expect(keys).toContain('scans.report.colour_grey')

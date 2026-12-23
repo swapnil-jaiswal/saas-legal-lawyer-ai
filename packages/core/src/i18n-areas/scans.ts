@@ -147,9 +147,9 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.paper_a4': { en: 'The paper is A4.', hi: 'काग़ज़ ए4 है।' },
   // translator: check
-  'scans.report.typed_page': { en: 'Page {pages} had typed text and is now a picture, so its words can’t be searched. If the court wants searchable text, file the original of that page.', hi: 'पृष्ठ {pages} में टाइप किया हुआ पाठ था और अब वह चित्र है, इसलिए उसके शब्द खोजे नहीं जा सकते। यदि न्यायालय खोजने योग्य पाठ माँगे, तो उस पृष्ठ की मूल फ़ाइल दाख़िल करें।' },
+  'scans.report.typed_page': { en: 'Page {pages} had text that could be searched and is now a picture, so its words can’t be searched. If the court wants searchable text, file the original of that page.', hi: 'पृष्ठ {pages} में खोजने योग्य पाठ था और अब वह चित्र है, इसलिए उसके शब्द खोजे नहीं जा सकते। यदि न्यायालय ऐसा पाठ माँगे, तो उस पृष्ठ की मूल फ़ाइल दाख़िल करें।' },
   // translator: check
-  'scans.report.typed_pages': { en: 'Pages {pages} had typed text and are now pictures, so their words can’t be searched. If the court wants searchable text, file the originals of those pages.', hi: 'पृष्ठ {pages} में टाइप किया हुआ पाठ था और अब वे चित्र हैं, इसलिए उनके शब्द खोजे नहीं जा सकते। यदि न्यायालय खोजने योग्य पाठ माँगे, तो उन पृष्ठों की मूल फ़ाइल दाख़िल करें।' },
+  'scans.report.typed_pages': { en: 'Pages {pages} had text that could be searched and are now pictures, so their words can’t be searched. If the court wants searchable text, file the originals of those pages.', hi: 'पृष्ठ {pages} में खोजने योग्य पाठ था और अब वे चित्र हैं, इसलिए उनके शब्द खोजे नहीं जा सकते। यदि न्यायालय ऐसा पाठ माँगे, तो उन पृष्ठों की मूल फ़ाइल दाख़िल करें।' },
   // translator: check
   'scans.report.not_searchable': { en: 'This PDF is made of pictures. Its text can’t be searched and it is not a PDF/A file.', hi: 'यह पीडीएफ चित्रों से बनी है। इसका पाठ खोजा नहीं जा सकता और यह PDF/A फ़ाइल नहीं है।' },
   // translator: check

@@ -33,7 +33,8 @@ const sizeLine = ({ bytes, options }: ScanPdfFacts): ReportLine => {
 export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const numbered = facts.pages.map((page, i) => ({ page, number: i + 1 }))
   const typed = numbered.filter((one) => one.page.hadText).map((one) => one.number)
-  const judged = numbered.filter((one) => !one.page.hadText)
+  // A typed page has no dots of its own. A scan with a text layer has both, so its dots are still judged.
+  const judged = numbered.filter((one) => one.page.dpi !== null || !one.page.hadText)
   const low = judged.filter((one) => one.page.dpi !== null && one.page.dpi < LOW_DPI).map((one) => one.number)
   const unknown = judged.filter((one) => one.page.dpi === null).map((one) => one.number)
   const lines: ReportLine[] = [sizeLine(facts)]
