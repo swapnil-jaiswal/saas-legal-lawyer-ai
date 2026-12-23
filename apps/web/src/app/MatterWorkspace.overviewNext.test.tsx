@@ -68,4 +68,9 @@ describe('Overview next step, with no annexure and no hearing', () => {
   it('offers the Draft stage once every needed step is done', async () => {
     expect((await overviewButton(ready('confirmed'))).textContent).toBe('Continue: Draft');
   });
+
+  it('does not say facts were drafted when the draft holds none', async () => {
+    expect((await overviewButton({ ...ready('confirmed'), facts: [] })).textContent).toBe('Add order and facts');
+    expect(screen.queryByText('Facts drafted · Awaiting review')).toBeNull();
+  });
 });

@@ -2810,6 +2810,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     // Annexures and the hearing diary are optional and never read Done, so they are never the next step.
     const nextStepId = ENTRY_STEPS.find((entry) => !['overview', 'annexures', 'diary'].includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
+    // With no fact yet there is nothing to review: they are got from the order step.
+    if (nextStepId === 'facts' && matter.facts.length === 0) return { kind: 'step', step: 'order' };
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
   const onContinueOverview = useCallback((target: ContinueTarget): void => {
