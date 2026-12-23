@@ -158,12 +158,13 @@ it('says a party in the document’s own word, in the screen language', () => {
   expect(screen.getByText(`(${hindiPartyLabel('Appellant')})`)).toBeTruthy();
 });
 
-it('names the document type own role in the Hindi screen, in the role Hindi word where the type has no Hindi word', () => {
+it('names the document type own role in the Hindi screen, in the Hindi word of its own side label', () => {
   const misc: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application' };
   render(<UiLangProvider value="hi"><VakalatnamaPanel t={(key, params) => translate('hi', key, params)} matter={misc} core={core}
     onFields={onFields} save={save} onClose={onClose} /></UiLangProvider>);
-  expect(screen.getByText(`(${translate('hi', 'workspace.role.petitioner')})`)).toBeTruthy();
-  expect(screen.getByText(`(${translate('hi', 'workspace.role.respondent')})`)).toBeTruthy();
+  expect(screen.getByText('(आवेदक)')).toBeTruthy();
+  expect(screen.getByText('(प्रत्यर्थी)')).toBeTruthy();
+  expect(screen.queryByText(`(${translate('hi', 'workspace.role.petitioner')})`)).toBeNull();
   expect(screen.queryByText('(applicant)')).toBeNull();
   expect(screen.queryByText('(opposite party)')).toBeNull();
 });

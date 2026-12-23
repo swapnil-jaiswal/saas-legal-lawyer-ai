@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { hindiPartyLabel, sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import { VAKALATNAMA_HINDI_SIDES } from '@arzi/core/vakalatnama/wording';
 import { useUiLang } from '../../i18n/language';
 import type {
   ReadVakalatnamaFieldsFn,
@@ -79,7 +80,10 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
     // The document's own word, lowercased as in the English screen; in Hindi the type's own word prints only where
     // a Hindi word exists, else the screen's role word (never English on a Hindi screen).
     const own = named.replace(/^[\s.\u2026]+/, '').toLowerCase();
-    return lang === 'hi' ? (hindiPartyLabel(named) ?? t(key)) : own;
+    return lang === 'hi'
+      ? (VAKALATNAMA_HINDI_SIDES[named.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '')]
+        ?? hindiPartyLabel(named) ?? t(key))
+      : own;
   };
 
   const fields = core.read(matter);

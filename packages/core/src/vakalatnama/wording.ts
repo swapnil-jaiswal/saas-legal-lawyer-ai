@@ -6,6 +6,9 @@ export interface VakalatnamaWording {
   /** {who} the clients, {side} their side in the case, {advocates} the advocates. */
   appointOne: string
   appointMany: string
+  /** The same sentence for a notice, which is not filed in a case. */
+  appointNoticeOne: string
+  appointNoticeMany: string
   through: string
   /** The side of a person who asks to be added to the case. */
   joiningOne: string
@@ -32,6 +35,10 @@ export const VAKALATNAMA_WORDING: Readonly<Record<'en' | 'hi', VakalatnamaWordin
     heading: 'VAKALATNAMA',
     appointOne: 'I, {who}, {side} in the above case, appoint {advocates} as counsel to act for me in this case, and give authority to do the following on my behalf:',
     appointMany: 'We, {who}, {side} in the above case, appoint {advocates} as counsel to act for us in this case, and give authority to do the following on our behalf:',
+    // translator: check
+    appointNoticeOne: 'I, {who}, {side} in the above notice, appoint {advocates} as counsel to act for me in this notice, and give authority to do the following on my behalf:',
+    // translator: check
+    appointNoticeMany: 'We, {who}, {side} in the above notice, appoint {advocates} as counsel to act for us in this notice, and give authority to do the following on our behalf:',
     through: '{who}, through {signatory}',
     joiningOne: 'the person to be added as a party',
     joiningMany: 'the persons to be added as parties',
@@ -59,6 +66,10 @@ export const VAKALATNAMA_WORDING: Readonly<Record<'en' | 'hi', VakalatnamaWordin
     heading: 'वकालतनामा',
     appointOne: 'मैं, {who}, उपर्युक्त मामले में {side}, इस मामले में {advocates} को अपना अधिवक्ता नियुक्त करता/करती हूँ और अपनी ओर से निम्नलिखित कार्य करने का अधिकार देता/देती हूँ:',
     appointMany: 'हम, {who}, उपर्युक्त मामले में {side}, इस मामले में {advocates} को अपना अधिवक्ता नियुक्त करते हैं और अपनी ओर से निम्नलिखित कार्य करने का अधिकार देते हैं:',
+    // translator: check
+    appointNoticeOne: 'मैं, {who}, उपर्युक्त नोटिस में {side}, इस नोटिस में {advocates} को अपना अधिवक्ता नियुक्त करता/करती हूँ और अपनी ओर से निम्नलिखित कार्य करने का अधिकार देता/देती हूँ:',
+    // translator: check
+    appointNoticeMany: 'हम, {who}, उपर्युक्त नोटिस में {side}, इस नोटिस में {advocates} को अपना अधिवक्ता नियुक्त करते हैं और अपनी ओर से निम्नलिखित कार्य करने का अधिकार देते हैं:',
     through: '{who}, द्वारा {signatory}',
     // translator: check
     joiningOne: 'पक्षकार के रूप में जोड़े जाने वाले व्यक्ति',
@@ -84,4 +95,20 @@ export const VAKALATNAMA_WORDING: Readonly<Record<'en' | 'hi', VakalatnamaWordin
     email: 'ई-मेल',
     and: ' और ',
   },
+}
+
+// The Hindi word of a document type's own side label for the vakalatnama, so the cause title and the sentence use
+// one word. A label absent here falls back to the role's Hindi word. Translator: check.
+// translator: check
+export const VAKALATNAMA_HINDI_SIDES: Readonly<Record<string, string>> = {
+  Petitioner: 'याचिकाकर्ता',
+  Respondent: 'प्रतिवादी',
+  'Proforma respondent': 'प्रपत्र प्रतिवादी',
+  Appellant: 'अपीलार्थी',
+  Applicant: 'आवेदक',
+  'Opposite party': 'प्रत्यर्थी',
+  Plaintiff: 'वादी',
+  Defendant: 'प्रतिवादी',
+  Sender: 'याचिकाकर्ता',
+  Addressee: 'प्रतिवादी',
 }
