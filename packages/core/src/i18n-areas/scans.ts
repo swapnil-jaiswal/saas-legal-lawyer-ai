@@ -168,6 +168,10 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.field_pages': { en: 'Pages {pages} have filled form fields with no stored appearance, so their values are not drawn in the PDF. Open the original file to see them.', hi: 'पृष्ठ {pages} पर भरे हुए फ़ॉर्म खाने हैं जिनका कोई संग्रहीत रूप नहीं है, इसलिए उनके मान पीडीएफ में नहीं छपते। उन्हें देखने के लिए मूल फ़ाइल खोलें।' },
   // translator: check
+  'scans.report.lost_page': { en: 'Page {pages} may have lost pale writing or a pale stamp in black and white. Choose Grey to keep it.', hi: 'पृष्ठ {pages} में हल्की लिखावट या हल्की मुहर काले और सफ़ेद में छूट सकती है। उसे रखने के लिए धूसर चुनें।' },
+  // translator: check
+  'scans.report.lost_pages': { en: 'Pages {pages} may have lost pale writing or a pale stamp in black and white. Choose Grey to keep them.', hi: 'पृष्ठ {pages} में हल्की लिखावट या हल्की मुहरें काले और सफ़ेद में छूट सकती हैं। उन्हें रखने के लिए धूसर चुनें।' },
+  // translator: check
   'scans.report.not_searchable': { en: 'This PDF is made of pictures. Its text can’t be searched and it is not a PDF/A file.', hi: 'यह पीडीएफ चित्रों से बनी है। इसका पाठ खोजा नहीं जा सकता और यह PDF/A फ़ाइल नहीं है।' },
   // translator: check
   'scans.report.bookmarks': { en: 'It has no bookmarks and no page numbers. “One PDF for e-filing” can add them when you join it with the draft.', hi: 'इसमें बुकमार्क और पृष्ठ संख्या नहीं है। मसौदे के साथ जोड़ते समय “ई फाइलिंग के लिए एक पीडीएफ” उन्हें जोड़ सकता है।' },

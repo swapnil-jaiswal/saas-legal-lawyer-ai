@@ -103,6 +103,29 @@ describe('the pages whose notes and form values will not be drawn', () => {
   })
 })
 
+describe('the pages that may have lost pale writing or a pale stamp', () => {
+  it('names one page, and several', () => {
+    expect(line(facts([page(300), page(300, false, { lostInk: true })]), 'scans.report.lost_page')).toEqual({ key: 'scans.report.lost_page', params: { pages: '2' }, met: false })
+    expect(line(facts([page(300, false, { lostInk: true }), page(300), page(300, false, { lostInk: true })]), 'scans.report.lost_pages')?.params).toEqual({ pages: '1, 3' })
+  })
+  it('says nothing about lost pale writing when no page lost any', () => {
+    const keys = scanReport(facts([page(300)])).map((one) => one.key)
+    expect(keys.filter((key) => key.includes('lost'))).toEqual([])
+  })
+  it('tells the advocate in English and in Hindi to choose Grey to keep it', () => {
+    const f = facts([page(300, false, { lostInk: true })])
+    const english = translate('en', 'scans.report.lost_page', { pages: '1' })
+    const hindi = translate('hi', 'scans.report.lost_page', { pages: '1' })
+    expect(english).toContain('Grey')
+    expect(hindi).toContain('धूसर')
+    for (const one of scanReport(f)) for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, one.key, one.params)
+      expect(words).not.toContain(one.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+  })
+})
+
 describe('the file name', () => {
   it('comes from the name of the draft', () => {
     expect(scanFileName('Invented Writ: Asha / State')).toBe('invented-writ-asha-state-scans.pdf')

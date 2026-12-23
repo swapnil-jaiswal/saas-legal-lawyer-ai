@@ -75,7 +75,14 @@ export type OpenedScan = { ok: true; pages: ScanPage[]; close(): void } | { ok: 
 export interface ChosenPage { page: ScanPage; edits: PageEdits }
 
 /** What was measured of one finished page. dpi is null when the original's own detail isn't known. */
-export interface PageFacts { dpi: number | null; hadText: boolean; undrawnNote?: boolean; undrawnField?: boolean }
+export interface PageFacts {
+  dpi: number | null
+  hadText: boolean
+  undrawnNote?: boolean
+  undrawnField?: boolean
+  /** Black and white may have left out pale writing or a pale stamp on this page. Grey keeps them. */
+  lostInk?: boolean
+}
 
 export interface ScanPdfFacts { bytes: number; pages: readonly PageFacts[]; options: ScanOptions }
 

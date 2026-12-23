@@ -2,7 +2,7 @@ import { GREY_QUALITIES } from '@arzi/core/scans/contract'
 import type { GreyPlane, PageEdits, PageFacts, ScanOptions, ScanPage } from '@arzi/core/scans/contract'
 import { dpiOf, drawLongSide, packBits, placePicture } from '@arzi/core/scans/layout'
 import type { PlacedPage } from '@arzi/core/scans/layout'
-import { applyEdits, toBlackWhite } from '@arzi/core/scans/pixels'
+import { applyEdits, countLostInk, toBlackWhite } from '@arzi/core/scans/pixels'
 import type { BuildScanDeps, BuildScanPdf } from './contractScans'
 import { planeCanvas } from './planeCanvas'
 
@@ -55,7 +55,9 @@ const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions,
     const jpeg = await (deps?.encodeJpeg ?? encodeJpegOnCanvas)(plane, quality)
     return { kind: 'grey', place, jpeg, facts }
   }
-  const raw = packBits(toBlackWhite(plane))
+  const binary = toBlackWhite(plane)
+  if (countLostInk(plane, binary) > 0) facts.lostInk = true
+  const raw = packBits(binary)
   const deflated = await deflateOf(raw, deps)
   return { kind: 'bits', width: plane.width, height: plane.height, place, bytes: deflated ?? raw, deflated: deflated !== null, facts }
 }

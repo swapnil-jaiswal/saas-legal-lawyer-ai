@@ -159,6 +159,32 @@ describe('stopping and failing', () => {
   })
 })
 
+describe('the pages that may have lost pale writing', () => {
+  const width = 600
+  const height = 840
+  const palePlane = (): GreyPlane => {
+    const data = new Uint8Array(width * height)
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[y * width + x] = y % 24 < 3 ? 242 : 250
+    return { width, height, data }
+  }
+  const darkPlane = (): GreyPlane => {
+    const data = new Uint8Array(width * height).fill(245)
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (y % 40 < 4 && x % 30 < 6) data[y * width + x] = 40
+    return { width, height, data }
+  }
+  const picture = (render: () => GreyPlane) => chosen({ aspect: width / height, nativeLongSide: 840, render: async () => render() })
+
+  it('marks a black and white page that may have lost pale writing, and a clear page not at all', async () => {
+    const { facts } = await made([picture(palePlane), picture(darkPlane)])
+    expect(facts.pages.map((p) => p.lostInk === true)).toEqual([true, false])
+  })
+
+  it('never marks a grey page, because grey keeps pale writing and pale stamps', async () => {
+    const { facts } = await made([picture(palePlane)], { colour: 'grey' })
+    expect(facts.pages[0]!.lostInk).toBeUndefined()
+  })
+})
+
 describe('after the join of the fixes', () => {
   it('carries a note and a form value that are not drawn into the facts of their page', async () => {
     const { facts } = await made([chosen({ undrawnNote: true }), chosen({ undrawnField: true }), chosen()])

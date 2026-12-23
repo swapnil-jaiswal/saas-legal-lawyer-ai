@@ -48,6 +48,8 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const fields = numbered.filter((one) => one.page.undrawnField === true).map((one) => one.number)
   if (notes.length > 0) lines.push({ key: notes.length === 1 ? 'scans.report.note_page' : 'scans.report.note_pages', params: { pages: pageRuns(notes) }, met: false })
   if (fields.length > 0) lines.push({ key: fields.length === 1 ? 'scans.report.field_page' : 'scans.report.field_pages', params: { pages: pageRuns(fields) }, met: false })
+  const lost = numbered.filter((one) => one.page.lostInk === true).map((one) => one.number)
+  if (lost.length > 0) lines.push({ key: lost.length === 1 ? 'scans.report.lost_page' : 'scans.report.lost_pages', params: { pages: pageRuns(lost) }, met: false })
 
   lines.push({ key: facts.options.colour === 'grey' ? 'scans.report.colour_grey' : 'scans.report.colour_bw', params: {}, met: null })
   lines.push({ key: facts.options.paper === 'a4' ? 'scans.report.paper_a4' : 'scans.report.paper_legal', params: {}, met: null })
