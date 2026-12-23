@@ -9,7 +9,7 @@ import { HIDDEN_WORD_DESCRIPTION } from './hiddenWords'
 import { buildMaskMapFromParties, compareForm, findUnmasked, isCommonWord, mask, visibleNameParts } from './masking'
 import { hiddenPeople } from './casePeople'
 import { paperStateOf, withPaperState } from './caseMembership'
-import { HINDI_COMMON_WORDS } from './hindiOrdinaryWords'
+import { HINDI_COMMON_WORDS, isOrdinaryHindiWord } from './hindiOrdinaryWords'
 
 export interface WordsToPut {
   entryId: string; version: CaseVersion
@@ -414,14 +414,74 @@ export const devanagariWordsOfName = (raw: string): string[] => {
   return out
 }
 
+// ---- Preloaded Devanagari aliases of a hidden person ------------------------------------------------------------
+// A word carries only its few most likely readings, never the whole cross product, and a single Devanagari word that is
+// an ordinary Hindi word (राम, राज, ज़मीन, संबंध) is never preloaded: "राम नवमी" and "राज का मामला" are not names. A
+// multi-word Devanagari reading of the full name is always preloaded, so a paper that names the person in Hindi hides
+// the full name even when its words alone are ordinary.
+const MAX_WORD_READINGS = 4
+const MAX_PHRASE_READINGS = 4
+const MAX_SCRIPT_PRELOAD = 8
+const latinWordReadings = (word: string): string[] => {
+  if (!LATIN_WORD.test(word)) return []
+  return devanagariSpellingsOf(word).slice(0, MAX_WORD_READINGS)
+}
+const MAX_PRELOAD_READINGS = 8
+const singlePreloadReadings = (word: string): string[] => {
+  if (DEVANAGARI.test(word)) {
+    return scriptVariantsOf(word).filter((variant) => isStandaloneNameWord(variant))
+      .filter((variant) => !isOrdinaryHindiWord(variant)).slice(0, MAX_SCRIPT_PRELOAD)
+  }
+  const bases = latinWordReadings(word)
+  const out = [...bases]
+  // The nukta and anusvara spellings of each likely reading come along, so a paper that writes ज़ोरवन for Zorvan
+  // still hides it; only these few, never the whole 128-word cross product.
+  for (const base of bases) {
+    for (const variant of scriptVariantsOf(base)) {
+      if (out.length >= MAX_PRELOAD_READINGS) break
+      if (isStandaloneNameWord(variant) && !out.includes(variant)) out.push(variant)
+    }
+  }
+  return out.filter((variant) => !isOrdinaryHindiWord(variant)).slice(0, MAX_PRELOAD_READINGS)
+}
+const devanagariPhraseReadingsOf = (raw: string): string[] => {
+  if (typeof raw !== 'string') return []
+  const tokens = raw.trim().split(/\s+/u).filter((token) => token !== '')
+  if (tokens.length < 2) return []
+  const options: string[][] = []
+  for (const token of tokens) {
+    const readings = LATIN_WORD.test(token) ? latinWordReadings(token)
+      : DEVANAGARI.test(token) ? scriptVariantsOf(token).filter((variant) => isStandaloneNameWord(variant)).slice(0, MAX_WORD_READINGS)
+        : []
+    if (readings.length === 0) return []
+    options.push(readings)
+  }
+  const combos: { text: string; rank: number }[] = []
+  const walk = (at: number, chosen: number[], text: string): void => {
+    if (at === options.length) {
+      combos.push({ text, rank: chosen.reduce((sum, index) => sum + index, 0) })
+      return
+    }
+    ;(options[at] as string[]).forEach((reading, index) => {
+      walk(at + 1, [...chosen, index], at === 0 ? reading : `${text} ${reading}`)
+    })
+  }
+  walk(0, [], '')
+  return combos.sort((a, b) => a.rank - b.rank).slice(0, MAX_PHRASE_READINGS).map((combo) => combo.text)
+}
+
 interface VisibleProtection {
   names: string[]
+  hiddenNames: string[]
+  visibleNames: { partyId: string; raw: string }[]
   exclusiveKeys: Set<string>
   sharedKeys: Set<string>
   exclusiveLatin: Set<string>
   sharedLatin: Set<string>
   exclusiveDevanagari: Set<string>
   sharedDevanagari: Set<string>
+  shieldStates: Map<string, ShieldState>
+  coverageByText: Map<string, { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[] }>
 }
 // A word reads the same in either script when one is Latin and the other its Devanagari reading, or both are
 // Devanagari in another nukta or anusvara spelling.
@@ -432,43 +492,68 @@ const formsMatch = (one: string, two: string): boolean => {
   if (DEVANAGARI.test(one) && DEVANAGARI.test(two)) return sameDevanagari(one, two)
   return false
 }
-// A shared word stays readable only where the visible party's own full name stands around it in a text.
-const shieldedByVisible = (protection: VisibleProtection, raw: string, texts: readonly string[]): boolean => {
-  let seen = false
+interface ShieldState { seen: boolean; exposed: boolean; coveredVisible: boolean }
+// Whether an occurrence of a word is covered by a visible party's full name (it stays readable) or by a hidden
+// person's full name (that full name hides it anyway), or stands exposed on its own (it must hide).
+const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readonly string[]): ShieldState => {
+  const held = protection.shieldStates.get(raw)
+  if (held !== undefined) return held
+  const state: ShieldState = { seen: false, exposed: false, coveredVisible: false }
   for (const text of texts) {
     if (typeof text !== 'string' || text === '') continue
-    const tokens = [...text.matchAll(TEXT_WORD)].map((match) => match[0])
-    if (tokens.length === 0) continue
-    const covered = new Array<boolean>(tokens.length).fill(false)
-    for (const name of protection.names) {
-      const words = [...name.matchAll(TEXT_WORD)].map((match) => match[0])
-      if (words.length === 0) continue
-      for (let at = 0; at + words.length <= tokens.length; at += 1) {
-        let all = true
-        for (let k = 0; k < words.length; k += 1) {
-          if (!formsMatch(words[k] as string, tokens[at + k] as string)) { all = false; break }
+    let coverage = protection.coverageByText.get(text)
+    if (coverage === undefined) {
+      const tokens = [...text.matchAll(TEXT_WORD)].map((match) => match[0])
+      const coveredVisible = new Array<boolean>(tokens.length).fill(false)
+      const coveredHidden = new Array<boolean>(tokens.length).fill(false)
+      const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean): void => {
+        for (const name of names) {
+          const words = [...name.matchAll(TEXT_WORD)].map((match) => match[0])
+          if (words.length === 0) continue
+          for (let at = 0; at + words.length <= tokens.length; at += 1) {
+            let all = true
+            for (let k = 0; k < words.length; k += 1) {
+              if (!match(words[k] as string, tokens[at + k] as string)) { all = false; break }
+            }
+            if (all) for (let k = 0; k < words.length; k += 1) covered[at + k] = true
+          }
         }
-        if (all) for (let k = 0; k < words.length; k += 1) covered[at + k] = true
       }
+      mark(protection.names, coveredVisible, formsMatch)
+      // A hidden person's full name covers its own spelled words as they stand, and a Latin word in its Devanagari
+      // reading, but not another nukta or vowel spelling: that spelling still needs its own hidden entry.
+      const coversHidden = (nameWord: string, token: string): boolean => {
+        if (compareForm(nameWord) === compareForm(token)) return true
+        if (LATIN_WORD.test(nameWord) && DEVANAGARI.test(token)) return devanagariMatches(token, nameWord)
+        if (DEVANAGARI.test(nameWord) && LATIN_WORD.test(token)) return devanagariMatches(nameWord, token)
+        return false
+      }
+      mark(protection.hiddenNames, coveredHidden, coversHidden)
+      coverage = { tokens, coveredVisible, coveredHidden }
+      protection.coverageByText.set(text, coverage)
     }
+    const { tokens, coveredVisible, coveredHidden } = coverage
     for (let at = 0; at < tokens.length; at += 1) {
       if (!formsMatch(raw, tokens[at] as string)) continue
-      seen = true
-      if (covered[at] !== true) return false
+      state.seen = true
+      if (coveredVisible[at] === true) state.coveredVisible = true
+      else if (coveredHidden[at] !== true) state.exposed = true
     }
   }
-  return seen
+  protection.shieldStates.set(raw, state)
+  return state
 }
 // A visible party's own name stays readable, in either script and in every part, except that a name a hidden person
 // also carries is not protected (hiding wins), and a word shared with a hidden person stays readable only where the
-// visible party's own full name stands around it.
+// visible party's own full name stands around every occurrence of it in the given texts.
 const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePerson[]): VisibleProtection => {
   const hiddenFullKeys = new Set<string>()
+  const hiddenNames: string[] = []
   const hiddenWords: string[] = []
   const addHidden = (raw: string, full: boolean): void => {
     if (typeof raw !== 'string' || raw === '') return
     const key = compareForm(raw)
-    if (full && key !== '') hiddenFullKeys.add(key)
+    if (full && key !== '') { hiddenFullKeys.add(key); hiddenNames.push(raw) }
     for (const match of raw.matchAll(WORD_IN_NAME)) hiddenWords.push(match[0])
   }
   for (const person of hidden) {
@@ -480,9 +565,37 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
     addHidden(party.name, true)
     for (const alias of Array.isArray(party.aliases) ? party.aliases : []) addHidden(alias, false)
   }
-  const sharedWord = (word: string): boolean =>
-    hiddenWords.some((other) => formsMatch(word, other))
+  const uniqueHiddenWords = [...new Set(hiddenWords)]
+  const hiddenKeys = new Set<string>()
+  const hiddenLatin: string[] = []
+  const hiddenDevanagari: string[] = []
+  const hiddenDevanagariCanon = new Set<string>()
+  for (const word of uniqueHiddenWords) {
+    const key = compareForm(word)
+    if (key !== '') hiddenKeys.add(key)
+    if (LATIN_WORD.test(word)) hiddenLatin.push(word)
+    else if (DEVANAGARI.test(word)) {
+      hiddenDevanagari.push(word)
+      hiddenDevanagariCanon.add(canonicalDevanagari(word))
+    }
+  }
+  const sharedCache = new Map<string, boolean>()
+  // A word reads the same as a hidden person's word when the compared forms agree, when it is the Devanagari reading
+  // of a hidden Latin word, or when it is a Devanagari spelling of a hidden Devanagari word.
+  const sharedWord = (word: string): boolean => {
+    const cached = sharedCache.get(word)
+    if (cached !== undefined) return cached
+    let shared = hiddenKeys.has(compareForm(word))
+    if (!shared && LATIN_WORD.test(word)) shared = hiddenDevanagari.some((other) => devanagariMatches(other, word))
+    if (!shared && DEVANAGARI.test(word)) {
+      shared = hiddenDevanagariCanon.has(canonicalDevanagari(word))
+      if (!shared) shared = hiddenLatin.some((latin) => devanagariMatches(word, latin))
+    }
+    sharedCache.set(word, shared)
+    return shared
+  }
   const names: string[] = []
+  const visibleNames: { partyId: string; raw: string }[] = []
   const exclusiveKeys = new Set<string>()
   const sharedKeys = new Set<string>()
   const exclusiveLatin = new Set<string>()
@@ -508,13 +621,15 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
       if (key === '') continue
       if (hiddenFullKeys.has(key)) continue
       names.push(raw)
+      visibleNames.push({ partyId: party.id, raw })
       const rawWords = [...raw.matchAll(WORD_IN_NAME)].map((match) => match[0])
       if (rawWords.length > 1) exclusiveKeys.add(key)
       for (const word of rawWords) addWord(word)
       for (const dev of devanagariWordsOfName(raw)) addWord(dev)
     }
   }
-  return { names, exclusiveKeys, sharedKeys, exclusiveLatin, sharedLatin, exclusiveDevanagari, sharedDevanagari }
+  return { names, hiddenNames, visibleNames, exclusiveKeys, sharedKeys, exclusiveLatin, sharedLatin, exclusiveDevanagari, sharedDevanagari,
+    shieldStates: new Map<string, ShieldState>(), coverageByText: new Map() }
 }
 const isProtectedWord = (protection: VisibleProtection, raw: string, texts: readonly string[]): boolean => {
   if (typeof raw !== 'string') return false
@@ -532,7 +647,9 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
       if (DEVANAGARI.test(token) && protection.sharedDevanagari.has(canonicalDevanagari(token))) shared = true
     }
   }
-  return shared && shieldedByVisible(protection, raw, texts)
+  if (!shared) return false
+  const state = shieldStateOf(protection, raw, texts)
+  return state.seen && !state.exposed
 }
 
 /** The aliases a hidden word for this person carries when the person is named in the texts, else null. Every known
@@ -541,31 +658,60 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
  *  Devanagari spellings of a Latin word and the other Devanagari spellings of a Devanagari word, and the single words
  *  of the person's names so a later request that uses one alone still hides it. Too much hidden is safe; one hidden
  *  spelling readable is not. A visible party's name, or any part of it that no hidden person shares, is never hidden. */
-const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], parties: readonly Party[],
-  hidden: readonly CasePerson[]): string[] | null => {
-  const protection = visibleProtectionOf(parties, hidden)
-  const shape = partyShapeOf(person)
-  const map = buildMaskMapFromParties([shape])
+const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protection: VisibleProtection): string[] | null => {
   const words = personNameWords(person)
-  const scriptWords = [...new Set(words.flatMap((word) => devanagariWordsOfName(word)))]
-  const knownWords = [...new Set([...words, ...scriptWords])].filter((word) => !isProtectedWord(protection, word, texts))
+  const fullNames = [person.name, ...aliasesOf(person)].filter((raw): raw is string => typeof raw === 'string')
+  const phraseReadings = [...new Set(fullNames.flatMap((raw) => devanagariPhraseReadingsOf(raw)))]
+  const phraseSet = new Set(phraseReadings)
+  const scriptWords = [...new Set([...words.flatMap((word) => singlePreloadReadings(word)), ...phraseReadings])]
+  const knownWords = [...new Set([...words, ...scriptWords])]
+    .filter((word) => phraseSet.has(word) || !isProtectedWord(protection, word, texts))
   const knownLatinKeys = new Set<string>()
   const knownDevanagariKeys = new Set<string>()
+  const knownPhraseKeys: string[][] = []
   for (const word of knownWords) {
     if (DEVANAGARI.test(word)) knownDevanagariKeys.add(canonicalDevanagari(word))
     else knownLatinKeys.add(compareForm(word))
+    const tokens = [...word.matchAll(TEXT_WORD)].map((match) => match[0])
+    if (tokens.length > 1) {
+      knownPhraseKeys.push(tokens.map((token) => DEVANAGARI.test(token) ? canonicalDevanagari(token) : compareForm(token)))
+    }
   }
   const namesInText = (text: string): boolean => {
     const clean = text.normalize('NFC').replace(/[\u200c-\u200d\u2060\u00ad]/gu, '')
-    for (const match of clean.matchAll(TEXT_WORD)) {
-      const token = match[0]
+    const tokens = [...clean.matchAll(TEXT_WORD)].map((match) => match[0])
+    for (const token of tokens) {
       if (DEVANAGARI.test(token)) {
         if (knownDevanagariKeys.has(canonicalDevanagari(token))) return true
       } else if (knownLatinKeys.has(compareForm(token))) return true
     }
+    for (const phrase of knownPhraseKeys) {
+      for (let at = 0; at + phrase.length <= tokens.length; at += 1) {
+        let all = true
+        for (let k = 0; k < phrase.length; k += 1) {
+          const token = tokens[at + k] as string
+          const key = DEVANAGARI.test(token) ? canonicalDevanagari(token) : compareForm(token)
+          if (key !== phrase[k]) { all = false; break }
+        }
+        if (all) return true
+      }
+    }
     return false
   }
+  // A person whose name does not stand in the texts at all is never added: skip the maps and masks for the rest.
   const latinWords = words.filter((word) => LATIN_WORD.test(word))
+  const devanagariMentions = (text: string): boolean => latinWords.length > 0
+    && [...text.matchAll(TEXT_WORD)].some((match) => DEVANAGARI.test(match[0])
+      && latinWords.some((word) => devanagariMatches(match[0], word)))
+  const compact = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
+  const compactTexts = texts.filter((text): text is string => typeof text === 'string' && text !== '').map(compact)
+  const compactNames = fullNames.map(compact).filter((name) => name.length >= 2)
+  const mentioned = texts.some((text) => typeof text === 'string' && text !== ''
+    && (namesInText(text) || devanagariMentions(text)))
+    || compactTexts.some((text) => compactNames.some((name) => text.includes(name)))
+  if (!mentioned) return null
+  const shape = partyShapeOf(person)
+  const map = buildMaskMapFromParties([shape])
   let named = false
   const extra: string[] = []
   for (const text of texts) {
@@ -593,8 +739,9 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], parties:
   const held = new Set<string>()
   const nameKey = compareForm(person.name)
   if (nameKey !== '') held.add(nameKey)
-  const keep = (raw: string): void => {
-    if (typeof raw !== 'string' || isProtectedWord(protection, raw, texts)) return
+  const keep = (raw: string, always = false): void => {
+    if (typeof raw !== 'string' || raw === '') return
+    if (!always && isProtectedWord(protection, raw, texts)) return
     const key = compareForm(raw)
     if (key === '' || held.has(key)) return
     if (!key.includes(' ') && COMMON_NAME_WORDS.has(key)) return
@@ -606,8 +753,38 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], parties:
   for (const raw of extra) keep(raw)
   for (const part of visibleNameParts([person.name, ...aliasesOf(person)].join(' '), [shape])) keep(part.word)
   for (const word of words) keep(word)
-  for (const word of scriptWords) keep(word)
+  for (const word of scriptWords) keep(word, phraseSet.has(word))
   return aliases
+}
+
+// Where a shared word is hidden on its own occurrence but a visible party's full name stands around another
+// occurrence in the same call, the visible party carries its own Devanagari full-name reading so that the occurrence
+// inside its name keeps the visible party's token while the exposed one hides.
+const applyVisibleShields = (parties: Party[], protection: VisibleProtection, texts: readonly string[],
+  keptAliases: readonly string[]): Party[] => {
+  const additions = new Map<string, string[]>()
+  for (const { partyId, raw } of protection.visibleNames) {
+    for (const phrase of devanagariPhraseReadingsOf(raw)) {
+      const words = phrase.split(/\s+/u)
+      const needed = words.some((word) => {
+        const state = shieldStateOf(protection, word, texts)
+        if (!state.exposed || !state.coveredVisible) return false
+        return keptAliases.some((alias) => formsMatch(alias, word) || compareForm(alias) === compareForm(word))
+      })
+      if (!needed) continue
+      const held = additions.get(partyId) ?? []
+      if (!held.includes(phrase)) held.push(phrase)
+      additions.set(partyId, held)
+    }
+  }
+  if (additions.size === 0) return parties
+  return parties.map((party) => {
+    const extra = additions.get(party.id)
+    if (extra === undefined || party.hidden === true) return party
+    const aliases = Array.isArray(party.aliases) ? party.aliases : []
+    const fresh = extra.filter((alias) => !aliases.some((one) => compareForm(one) === compareForm(alias)))
+    return fresh.length === 0 ? party : { ...party, aliases: [...aliases, ...fresh] }
+  })
 }
 
 const textsOfContent = (content: EntryContent): string[] => {
@@ -699,10 +876,11 @@ export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[
   let nextOrder = parties.reduce((highest, party) => Math.max(highest, party.order), 0) + 1
   const hiddenAdded: string[] = []
   const hidden = hiddenPeople(people)
+  const protection = visibleProtectionOf(parties, hidden)
   for (const person of hidden) {
     const own = ownKeysOf(person)
     // A person already on the paper may still have a further alias (a short surname) that the words now carry.
-    const aliases = hiddenAliasesFor(person, texts, parties, hidden)
+    const aliases = hiddenAliasesFor(person, texts, protection)
     if (aliases === null) continue
     const allCovered = own.length > 0 && own.every((key) => covered.has(key))
     const fresh = aliases.filter((alias) => !covered.has(compareForm(alias)))
@@ -715,8 +893,10 @@ export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[
     for (const alias of fresh) covered.add(compareForm(alias))
   }
 
+  const keptAliases = parties.filter((party) => party.hidden === true).flatMap((party) => party.aliases)
+  const finalParties = applyVisibleShields(parties, protection, texts, keptAliases)
   const next = withPaperState(base, { ...state, links })
-  const nextMatter = { ...(next as Record<string, unknown>), facts, chronology, impugnedOrder, parties } as unknown as CaseMatter
+  const nextMatter = { ...(next as Record<string, unknown>), facts, chronology, impugnedOrder, parties: finalParties } as unknown as CaseMatter
   return { matter: nextMatter, items: placed, hiddenAdded }
 }
 
@@ -773,10 +953,11 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
   let nextOrder = parties.reduce((highest, party) => Math.max(highest, party.order), 0) + 1
   const added: string[] = []
   const hidden = hiddenPeople(people)
+  const protection = visibleProtectionOf(parties, hidden)
   for (const person of hidden) {
     const own = ownKeysOf(person)
     // A person already on the paper may still have a further alias (a short surname) that the texts now carry.
-    const aliases = hiddenAliasesFor(person, texts, parties, hidden)
+    const aliases = hiddenAliasesFor(person, texts, protection)
     if (aliases === null) continue
     const allCovered = own.length > 0 && own.every((key) => covered.has(key))
     const fresh = aliases.filter((alias) => !covered.has(compareForm(alias)))
@@ -801,5 +982,7 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
     added.push(phrase)
   }
   if (added.length === 0) return { matter, added: [] }
-  return { matter: { ...(base as Record<string, unknown>), parties } as unknown as CaseMatter, added }
+  const keptAliases = parties.filter((party) => party.hidden === true).flatMap((party) => party.aliases)
+  const finalParties = applyVisibleShields(parties, protection, texts, keptAliases)
+  return { matter: { ...(base as Record<string, unknown>), parties: finalParties } as unknown as CaseMatter, added }
 }
