@@ -12,8 +12,15 @@ const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u
 const BLANK = /_{2,}|\.{3,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]*(?:[Dd]ate|[Ii]nsert[ \u00A0]+[Dd]ate|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*[Dd]ate[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])[xX]{4,}(?![\p{L}\p{N}])|\{\{/gu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{4,9}$/u
-// A label of a signing line: only its blank is not reported. Any other labelled blank ("Sum claimed: ____") is.
-const SIGNING_LABEL = /^(?:place|date|signature|signed|advocate(?:\s+for\s+(?:the\s+)?[\p{L}]+)?|हस्ताक्षर|स्थान|दिनांक|याचिकाकर्ता\s+के\s+अधिवक्ता)$/iu
+// Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
+const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
+  'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
+  'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित'])
+const isSigningChunk = (text: string): boolean => {
+  const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
+  if (tokens.length === 0) return false
+  return tokens.every((token) => /^[0-9]+$/u.test(token) || SIGNING_WORDS.has(token.replace(/[.:,]+$/u, '')))
+}
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
@@ -482,7 +489,7 @@ const blanksIn = (line: string): FinalWordFinding[] => {
   const labelOk = (chunk: string): boolean => {
     const text = chunk.trim().replace(/[:.-]+$/u, '').trim()
     if (text === '') return true
-    if (SIGNING_LABEL.test(text)) { labelledLabels += 1; return true }
+    if (isSigningChunk(text)) { labelledLabels += 1; return true }
     return false
   }
   for (const hit of hits) {
