@@ -249,6 +249,16 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   verification: { close: 'deponent_signature' },
 };
 
+// What the file of a document type has a line for, so the download gate names no blank the file does not have. The
+// deponent's name is printed by the opening line of an affidavit only; the court, the case number and the parties by a
+// cause title, a stay title or a memo of parties, none of which a notice holds.
+export const printsDeponentName = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
+  (slot) => slot.kind === 'model' && SECTION_LINES[slot.section]?.lead === 'affidavit_opening');
+
+export const printsCauseTitle = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
+  (slot) => slot.kind === 'part'
+    && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
+
 // The last drafted paragraph and every template line that follows it up to the signature stand on one page: each
 // carries keepWithNext except the final line, the deponent's own. Word takes no property for a table or a break.
 function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | undefined): void {

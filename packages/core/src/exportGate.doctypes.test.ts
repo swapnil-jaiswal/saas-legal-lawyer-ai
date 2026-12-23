@@ -72,3 +72,23 @@ describe('the impugned order of an appeal', () => {
       { id: 'impugned_order_missing', status: 'block', detail: ['Impugned order or decree'] })
   })
 })
+
+describe('the blanks the gate names are blanks the file has', () => {
+  const missing = (id: string) => status(gate(id, {}), 'details_missing')?.detail ?? []
+
+  // A notice lays out no cause title and no affidavit: its file holds no line for a court or a party's name.
+  it.each(['notice_tpa_106', 'notice_ni_138'])('names no cause title or deponent blank for %s', (id) => {
+    expect(missing(id)).toEqual(['advocate name', 'advocate enrolment', 'counsel for', 'place', 'date'])
+  })
+
+  it.each(['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'replication', 'counter_affidavit',
+    'writ_rejoinder_affidavit'])('names no deponent for %s, whose file never prints the typed name', (id) => {
+    expect(missing(id)).not.toContain('deponent')
+    expect(missing(id)).toEqual(expect.arrayContaining(['court', 'case number', 'petitioner', 'respondent']))
+  })
+
+  it.each(['petition', 'stay', 'misc_application', 'rejoinder', 'evidence_affidavit', 'criminal_application',
+    'injunction_application'])('still names the deponent for %s, which swears an affidavit', (id) => {
+    expect(missing(id)).toContain('deponent')
+  })
+})
