@@ -85,6 +85,8 @@ const partyKeys = (parties: readonly Party[]): Set<string> => {
 // it has two letters or more and is not a stop word, a title or a common word.
 // Known limit: a surname shared by two hidden people takes the first person's token ("Rao" with hidden Mira Rao and
 // Kiran Rao); unmask restores the exact text.
+// Known limit: a hidden person is mentioned and added when only a visible party's close Devanagari spelling stands in
+// the texts (visible "मिरा राव", hidden "मीरा राव"); hiding wins there and the visible full name keeps its own token.
 const NAME_STOP_WORDS: ReadonlySet<string> = new Set([
   'of', 'and', 'the', 'for', 'at', 'in', 'on', 'to', 'by', 'from', 'with', 'as', 'is', 'was', 'are', 'were', 'be',
   'been', 'being', 'has', 'have', 'had', 'it', 'its', 'this', 'that', 'these', 'those', 'he', 'she', 'they', 'his',
@@ -415,6 +417,20 @@ const sameDevanagari = (one: string, two: string): boolean =>
   compareForm(one) === compareForm(two)
   || (DEVANAGARI.test(one) && DEVANAGARI.test(two)
     && (canonicalDevanagari(one) === canonicalDevanagari(two) || closeDevanagariKey(one) === closeDevanagariKey(two)))
+// A spelling that matches only through closeDevanagariKey: not identical and not the same canonical (nukta or
+// anusvara) key, only the same sound with a short or long vowel or a doubled consonant.
+const isCloseOnlyDevanagari = (token: string, word: string): boolean =>
+  DEVANAGARI.test(token) && DEVANAGARI.test(word)
+  && compareForm(token) !== compareForm(word)
+  && canonicalDevanagari(token) !== canonicalDevanagari(word)
+  && closeDevanagariKey(token) === closeDevanagariKey(word)
+const isCloseOnlyReading = (token: string, latinWord: string): boolean => {
+  if (!DEVANAGARI.test(token) || !LATIN_WORD.test(latinWord)) return false
+  if (devanagariReadings(latinWord).some((reading) => matchesReading(token, reading))) return false
+  const variants = devanagariVariantList(latinWord)
+  if (!variants.some((variant) => closeDevanagariKey(variant) === closeDevanagariKey(token))) return false
+  return !variants.some((variant) => canonicalDevanagari(variant) === canonicalDevanagari(token))
+}
 /** Devanagari words of a Latin name or alias, and the other spellings of a name written in that script. */
 export const devanagariWordsOfName = (raw: string): string[] => {
   if (typeof raw !== 'string') return []
@@ -708,6 +724,7 @@ interface VisibleProtection {
   sharedDevanagari: Set<string>
   shieldStates: Map<string, ShieldState>
   coverageByText: Map<string, { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[]; properVisible: boolean[] }>
+  writtenWords: Set<string>
   index: TextIndex
 }
 // Whether a word reads the same in either script when one is Latin and the other its Devanagari reading, or both are
@@ -850,8 +867,14 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
   const hiddenFullKeys = new Set<string>()
   const hiddenNames: string[] = []
   const hiddenWords: string[] = []
+  const writtenWords = new Set<string>()
+  const addWritten = (raw: string): void => {
+    if (typeof raw !== 'string' || raw === '') return
+    for (const match of raw.matchAll(WORD_IN_NAME)) writtenWords.add(compareForm(match[0]))
+  }
   const addHidden = (raw: string, full: boolean): void => {
     if (typeof raw !== 'string' || raw === '') return
+    addWritten(raw)
     const key = compareForm(raw)
     if (full && key !== '') { hiddenFullKeys.add(key); hiddenNames.push(raw) }
     for (const match of raw.matchAll(WORD_IN_NAME)) hiddenWords.push(match[0])
@@ -929,6 +952,7 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
       if (hiddenFullKeys.has(key)) continue
       names.push(raw)
       visibleNames.push({ partyId: party.id, raw })
+      addWritten(raw)
       const rawWords = [...raw.matchAll(WORD_IN_NAME)].map((match) => match[0])
       if (rawWords.length > 1) exclusiveKeys.add(key)
       for (const word of rawWords) addWord(word)
@@ -936,7 +960,7 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
     }
   }
   return { names, hiddenNames, visibleNames, exclusiveKeys, sharedKeys, exclusiveLatin, sharedLatin, exclusiveDevanagari, sharedDevanagari,
-    shieldStates: new Map<string, ShieldState>(), coverageByText: new Map(), index }
+    shieldStates: new Map<string, ShieldState>(), coverageByText: new Map(), writtenWords, index }
 }
 // Whether a word reads the same as a word of a hidden person (so a visible party's protection of it is shared).
 const sharedWithHidden = (protection: VisibleProtection, raw: string): boolean => {
@@ -995,6 +1019,19 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
   const latinWords = words.filter((word) => LATIN_WORD.test(word))
   const devanagariWords = words.filter((word) => DEVANAGARI.test(word))
   const fullTokenLists = fullNames.map((raw) => [...raw.matchAll(TEXT_WORD)].map((match) => match[0]))
+  const nameParts = [...new Set(fullTokenLists.flat())]
+  const matchesNamePart = (token: string): boolean =>
+    nameParts.some((part) => formsMatch(part, token)
+      || (DEVANAGARI.test(part) && DEVANAGARI.test(token) && sameDevanagari(part, token)))
+  // A word that only reads alike through closeDevanagariKey is a hidden alias only when it is a party's own written
+  // name part or stands beside another part of this hidden person's name in the same text ("मिरा राव" for "मीरा
+  // राव"); an ordinary Hindi word that merely reads alike ("कुल", "पक्का", "दिन") stays as typed.
+  const closeAllowedAt = (token: string, at: number, record: TextRecord): boolean => {
+    if (protection.writtenWords.has(compareForm(token))) return true
+    const before = at > 0 ? record.rawTokens[at - 1] : undefined
+    const after = at + 1 < record.rawTokens.length ? record.rawTokens[at + 1] : undefined
+    return (before !== undefined && matchesNamePart(before)) || (after !== undefined && matchesNamePart(after))
+  }
   // A name is mentioned when one of its words matches a token of a text in either script, or when the full name
   // stands as a run of tokens; this reads the texts before any Devanagari reading is built.
   const textNamed = new Array<boolean>(texts.length).fill(false)
@@ -1061,6 +1098,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
         if (pos.text !== at) continue
         const token = record.rawTokens[pos.at] as string
         if (!DEVANAGARI.test(token) || !devanagariMatches(token, word)) continue
+        if (isCloseOnlyReading(token, word) && !closeAllowedAt(token, pos.at, record)) continue
         if (seen.has(token)) continue
         seen.add(token)
         if (isProtectedWord(protection, token, texts)) continue
@@ -1073,6 +1111,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
         if (pos.text !== at) continue
         const token = record.rawTokens[pos.at] as string
         if (!DEVANAGARI.test(token) || !sameDevanagari(token, word)) continue
+        if (isCloseOnlyDevanagari(token, word) && !closeAllowedAt(token, pos.at, record)) continue
         if (isProtectedWord(protection, token, texts)) continue
         extra.push(token)
         named = true

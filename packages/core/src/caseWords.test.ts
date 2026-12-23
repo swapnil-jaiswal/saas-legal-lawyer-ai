@@ -586,3 +586,76 @@ describe('hidden person beside a close visible spelling', () => {
     expect(findUnmasked(masked, map)).not.toEqual([])
   })
 })
+
+// Review rv-crn8: a Devanagari word that only reads alike through closeDevanagariKey is a hidden alias only when it
+// stands beside another part of that hidden person's name or is a party's own written spelling; an ordinary Hindi word
+// that merely reads alike stays as typed.
+describe('review rv-crn8', () => {
+  const visible = (name: string) => [{ id: 'pa', role: 'petitioner' as const, order: 1, name, aliases: [], description: '' }]
+  const registerMatter = (parties = visible('Mira Rao')) =>
+    matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+
+  it('leaves the ordinary word कुल beside a hidden कूल देव as typed (M1 A)', () => {
+    const texts = ['कूल देव ने कहा।', 'कुल के सदस्य।']
+    const guarded = withCaseNames(registerMatter(visible('Mira Rao')), texts, [personOf('p1', 'कूल देव')], stampOf().newId)
+    expect(guarded.added).toEqual(['कूल देव'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).not.toContain('कुल')
+    expect(hidden?.aliases).toContain('कूल')
+    expect(hidden?.aliases).toContain('देव')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const passage = 'कुल के सदस्य आए।'
+    expect(mask(passage, map)).toBe(passage)
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+    expect(unmask(mask(passage, map), map)).toBe(passage)
+  })
+
+  it('leaves the ordinary word पक्का beside a hidden पका शाह as typed (M1 B)', () => {
+    const texts = ['पका शाह ने कहा।', 'पक्का सौदा हुआ।']
+    const guarded = withCaseNames(registerMatter([]), texts, [personOf('p1', 'पका शाह')], stampOf().newId)
+    expect(guarded.added).toEqual(['पका शाह'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).not.toContain('पक्का')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const passage = 'पक्का सौदा हुआ।'
+    expect(mask(passage, map)).toBe(passage)
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+  })
+
+  it('leaves the ordinary word दिन beside a hidden दीन यादव as typed (M1 C)', () => {
+    const texts = ['दीन यादव ने कहा।', 'दिन को आए।']
+    const guarded = withCaseNames(registerMatter([]), texts, [personOf('p1', 'दीन यादव')], stampOf().newId)
+    expect(guarded.added).toEqual(['दीन यादव'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).not.toContain('दिन')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const passage = 'दिन को आए।'
+    expect(mask(passage, map)).toBe(passage)
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+    expect(unmask(mask(passage, map), map)).toBe(passage)
+  })
+
+  it('hides a close spelling that stands in a phrase with the rest of the hidden name', () => {
+    const texts = ['कूल देव ने कहा।', 'कुल देव ने कहा।']
+    const guarded = withCaseNames(registerMatter([]), texts, [personOf('p1', 'कूल देव')], stampOf().newId)
+    expect(guarded.added).toEqual(['कूल देव'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const passage = 'कुल देव ने कहा।'
+    expect(mask(passage, map)).not.toContain('कुल')
+    expect(findUnmasked(mask(passage, map), map)).toEqual([])
+    expect(unmask(mask(passage, map), map)).toBe(passage)
+  })
+
+  it('mentions and hides a hidden person when only a visible party’s close Devanagari spelling stands (M2)', () => {
+    const texts = ['मिरा राव ने हस्ताक्षर किए।']
+    const guarded = withCaseNames(registerMatter(visible('मिरा राव')), texts, [personOf('p1', 'मीरा राव')], stampOf().newId)
+    expect(guarded.added).toEqual(['मीरा राव'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).toContain('मीरा')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask(texts[0] ?? '', map)).toBe('[[PARTY_1]] ने हस्ताक्षर किए।')
+    const masked = mask('मीरा ने कहा।', map)
+    expect(masked).not.toContain('मीरा')
+    expect(findUnmasked(masked, map)).toEqual([])
+  })
+})
