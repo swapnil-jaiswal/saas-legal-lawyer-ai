@@ -53,7 +53,8 @@ const completeSections = (over: Partial<Partial<Record<SectionId, SectionDraft>>
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
   stay: { sought: false, interimRelief: '' },
-  parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'), party('p-2', 'respondent', 2, 'Mirel Tandakar')],
+  parties: [{ ...party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'), age: '33',
+    parentage: 'son of Invented Father' }, party('p-2', 'respondent', 2, 'Mirel Tandakar')],
   facts: [], chronology: [row('c-1', '2021-04-12', '12 April 2021', 'The made-up order was passed.'),
     row('c-2', '2026-03-03', '3 March 2026', 'The matter was heard by the made-up authority.')],
   annexures: [], interview: [], sections: completeSections(), questions: [], earlierProceedingRefs: [],

@@ -219,6 +219,14 @@ const lineOfPlaceholder = (block: BlockSpec | undefined, name: string): number |
   return at < 0 ? null : at + 1;
 };
 
+// The sections an affidavit's opening line is set in or above: the builder sets it inside the section (SECTION_LINES
+// in buildDocument) or above the first of the narrative sections that has text (SHARED_OPENING). The checks and the
+// notes read this one list for the deponent, his particulars and the blank they leave.
+export const AFFIDAVIT_OPENING_SECTIONS: readonly SectionId[] = [
+  'affidavit', 'stay_affidavit', 'application_affidavit', 'rejoinder_affidavit', 'rejoinder_para_wise',
+  'rejoinder_preliminary', 'deponent_particulars', 'preliminary_submissions', 'para_wise_reply',
+];
+
 // The deponent's particulars, each with the template placeholder that prints it and the words the place names it by.
 const DEPONENT_PARTICULARS: readonly { placeholder: string; field: 'age' | 'parentage' | 'address'; label: string }[] = [
   { placeholder: 'deponent_age', field: 'age', label: 'deponent age' },
@@ -411,11 +419,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const printsCourt = holdsPart('cause_title', 'stay_title');
   const printsAdvocate = holdsPart('advocate_block');
   const printsVerification = holdsPart('verification_block');
-  // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES in
-  // buildDocument) prints it. The verification's closing signature alone does not name anyone.
-  const printsAffidavitOpening = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit'
-    || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'rejoinder_para_wise'
-    || id === 'deponent_particulars');
+  // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES and
+  // SHARED_OPENING in buildDocument) prints it. The verification's closing signature alone does not name anyone.
+  const printsAffidavitOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id));
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
       // A type that asks the court and the suit number itself prints those answers, never these three details.
@@ -436,9 +442,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     && slot.part === 'verification_block'
     && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes },
       (paragraph) => labelsForVerification.get(paragraph.id) ?? null));
-  const affidavitOpeningPrints = sectionsOf(document).some((id) => (id === 'affidavit' || id === 'stay_affidavit'
-    || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'rejoinder_para_wise'
-    || id === 'deponent_particulars')
+  const affidavitOpeningPrints = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && draftedText(id));
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
   // Only a block the builder really prints contributes its heading: a block with no printed body leaves its heading

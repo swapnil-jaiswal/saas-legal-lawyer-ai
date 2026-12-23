@@ -865,11 +865,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
   };
 
-  // The oath two narrative sections share: it prints as its own section before the first of them that has text, so
+  // The oath narrative sections share: it prints as its own section before the first of them that has text, so
   // each model section still starts with its own heading.
   const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
     rejoinder_preliminary: 'affidavit_opening',
     rejoinder_para_wise: 'affidavit_opening',
+    preliminary_submissions: 'affidavit_opening',
+    para_wise_reply: 'affidavit_opening',
   };
   const openingsShown = new Set<StandardPartId>();
 

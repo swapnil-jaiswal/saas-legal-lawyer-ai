@@ -21,7 +21,10 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
-import { PRINTED_ROLES, asciiDigits, byRegisterOrder, chronologyDateText, printedChronology, printedTexts } from './printedTexts'
+import { PRINTED_ROLES, AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
+  printedChronology, printedTexts, sectionsOf } from './printedTexts'
+import { deponentEntry, deponentOnRegister } from './filingChoices'
+import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
@@ -37,6 +40,7 @@ export type NoteKind =
   | 'date_order'            // a date that cannot be right against the filing date or another date
   | 'party_count'           // one petitioner but "petitioners", or the other way round
   | 'party_address'         // a printed party with no address in the register
+  | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -484,6 +488,32 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   return out
 }
 
+// The deponent's three particulars that print in the affidavit's opening line, each as a blank when the register entry
+// does not hold it. The note points at the register row the blank is filled in at, or at the register where no party
+// matches the deponent's printed name.
+const DEPONENT_PARTICULARS = ['age', 'parentage', 'address'] as const
+
+const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
+  const printsOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
+    && sectionHasText(m, id))
+  if (!printsOpening) return []
+  const register = [...realParties(m.parties)].sort(byRegisterOrder)
+  const typed = m.caseDetails?.deponent
+  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
+    : deponentOnRegister(m)?.name ?? null
+  const entry = deponentEntry(m, printedName)
+  const row = entry === null ? -1 : register.findIndex((party) => party.id === entry.id)
+  const place = row >= 0 ? `Party register, row ${String(row + 1)}` : 'Party register'
+  const out: Draft[] = []
+  for (const detail of DEPONENT_PARTICULARS) {
+    const value = entry?.[detail]
+    if (typeof value === 'string' && hasVisibleText(value)) continue
+    out.push(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null, detail,
+      `${printedName ?? ''}\u001f${typeof value === 'string' ? value : ''}`))
+  }
+  return out
+}
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -496,6 +526,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...dateFormNotes(m, input.document, input.template),
     ...dateOrderNotes(m, input.document, input.template),
     ...partyNotes(m, input.document, input.template),
+    ...deponentParticularsNotes(m, input.document),
   ]
 }
 

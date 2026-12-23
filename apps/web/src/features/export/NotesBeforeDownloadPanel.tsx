@@ -99,6 +99,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
       return t(`notes_before_download.kind.party_count.${note.detail === 'many_petitioners' ? 'many_petitioners' : 'one_petitioner'}`)
     case 'party_address':
       return t('notes_before_download.kind.party_address')
+    case 'deponent_particulars':
+      return t(note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
+        : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'
+          : 'notes_before_download.kind.deponent_particulars.age')
     default:
       return ''
   }
@@ -111,7 +115,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
 export const notePlace = (t: T, note: DownloadNote): string => {
   // A part named on its own is a title of the screen, so it is said in the reader's language as well.
   if (note.kind === 'part_missing') return partName(t, note.place)
-  if (note.sectionId === 'party_register') return t('notes_before_download.party_row', { row: note.place.replace(/[^0-9]/g, '') })
+  if (note.sectionId === 'party_register') {
+    const row = note.place.replace(/[^0-9]/g, '')
+    return row === '' ? t('design_m.party_register') : t('notes_before_download.party_row', { row })
+  }
   if (note.sectionId === 'impugned_order') return t('notes_before_download.impugned_order')
   return note.place
 }
