@@ -488,9 +488,9 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
 const SENTENCE_STOP = /[.।॥]/u
 const stopsSentence = (tail: string): boolean =>
   SENTENCE_STOP.test(/[^\p{L}\p{M}\p{N}]+$/u.exec(tail)?.[0] ?? '')
-// A lone initial on the middle page keeps its stop only when the name being hidden itself writes that stop after the
-// word. Any other stop after a one-letter word ends a sentence, and so does a full stop after a multi-letter middle
-// word: the middle page is then no part of the name run.
+// A word of the name on the middle page keeps its stop only when the name being hidden itself writes that stop after
+// the word ("रमेश के. एस. राव" over "के. एस."). Any other stop after a one-letter or multi-letter middle word ends a
+// sentence, and the middle page is then no part of the name run.
 const middleStopOk = (mid: string, original: string): boolean => {
   const trail = /[^\p{L}\p{M}\p{N}]+$/u.exec(mid)?.[0] ?? ''
   if (!trail.includes('.')) return true
@@ -498,7 +498,7 @@ const middleStopOk = (mid: string, original: string): boolean => {
   if (/^[\s.]*$/u.test(trail) && trail.replace(/[^.]/gu, '').length > 1) return true
   const word = /([\p{L}\p{M}]+)[^\p{L}\p{M}\p{N}]*$/u.exec(mid)?.[1]
   if (word === undefined) return true
-  if ((word.match(/\p{L}/gu) ?? []).length > 1) return false
+  if ((word.match(/\p{L}/gu) ?? []).length > 1) return nameWritesStop(original, word)
   // A one-letter word of this name with a stop on the middle page: the stop stays beside the token when the name
   // itself writes no stop ("Mirel K Tandakar"), and inside it when the name writes the stop.
   return nameWords(original).includes(compareForm(word))
