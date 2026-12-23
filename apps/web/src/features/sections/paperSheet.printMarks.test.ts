@@ -1,5 +1,5 @@
-// The printed paper carries the paper only: a section waiting to be drafted, its Draft, Approve, Change section and
-// Review buttons, and the basis picker under a paragraph stay on the screen.
+// Long papers print without a heading left alone at the foot of a page and without a dates row or paragraph split
+// over two pages; the long dates table repeats its header on every page.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -28,11 +28,18 @@ const printBody = (): string => {
 describe('the print view leaves out the drafting controls', () => {
   it('hides the not-drafted row, the section end buttons, the top review row and the basis picker in print', () => {
     const print = printBody();
-    // The rule that hides the screen-only hooks in print names each drafting-only hook.
     const hideRule = print.match(/[^}]*\{\s*display:\s*none;\s*\}/)?.[0] ?? '';
     expect(hideRule).toContain('.paper-sheet__top');
     expect(hideRule).toContain('.paper-sheet__empty-row');
     expect(hideRule).toContain('.paper-sheet__section-end');
     expect(hideRule).toContain('.paper-sheet__basis');
+  });
+
+  it('keeps a heading with its text and a paragraph or dates row whole across a page break', () => {
+    const print = printBody();
+    expect(print).toMatch(/\.paper-sheet__heading\s*\{[^}]*break-after:\s*avoid;/);
+    expect(print).toMatch(/\.paper-sheet__para-row[^{]*\{[^}]*break-inside:\s*avoid;/);
+    expect(print).toMatch(/\.paper-sheet__dates\s+tr[^{]*\{[^}]*break-inside:\s*avoid;/);
+    expect(print).toMatch(/\.paper-sheet__dates\s+thead\s*\{[^}]*display:\s*table-header-group;/);
   });
 });
