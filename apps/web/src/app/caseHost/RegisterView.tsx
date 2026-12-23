@@ -7,7 +7,7 @@ import { closedCase, withTypedNames } from '@arzi/core/caseHostOps';
 import { addEntry, addVersion, settleEntry, withdrawEntry } from '@arzi/core/caseEntries';
 import type { EntryInput, EntryProblem, EntryResult } from '@arzi/core/caseEntries';
 import { lookAlikePairs } from '@arzi/core/caseLookAlike';
-import { papersOfCase, withPaperState } from '@arzi/core/caseMembership';
+import { papersOfCase, paperStateOf, withPaperState } from '@arzi/core/caseMembership';
 import { namesToOffer } from '@arzi/core/casePeople';
 import { entryState } from '@arzi/core/caseState';
 import type { CaseMatter, CasePaperState, CaseRecord, CaseVersion, VersionReason } from '@arzi/core/caseTypes';
@@ -203,7 +203,9 @@ export const RegisterView: FC<RegisterViewProps & {
 
   // The open paper goes through its editor and is flushed; another paper is written in the store. A stored write reloads.
   const onWritePaperState = async (draftId: string, next: CasePaperState): Promise<boolean> => {
-    const change = (body: CaseMatter): CaseMatter => withPaperState(body, next);
+    // The body may hold newer links than the drafts list this state was built from, so only the state is changed.
+    const change = (body: CaseMatter): CaseMatter =>
+      withPaperState(body, { ...(paperStateOf(body as Record<string, unknown>) ?? next), state: next.state });
     try {
       let stored: boolean;
       if (draftId === paper.draftId) {
