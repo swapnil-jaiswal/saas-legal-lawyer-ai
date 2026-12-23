@@ -154,6 +154,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   const [state, setState] = useState<'' | DraftStateFilter>('')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const panelOpen = useDraftPanelOpen()
+  const searchRef = useRef<HTMLInputElement | null>(null)
 
   // The folded text of each draft's body, held here and nowhere else. It is kept per draft with the revision it was
   // read at, so a save reads that one draft again and not the whole store: five hundred drafts stay quick.
@@ -246,6 +247,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
     setDocType('')
     setNextDate('')
     setState('')
+    searchRef.current?.focus()
   }
 
   // Below SEARCH_FROM the tools are gone, so nothing they set may still narrow the list: every live draft shows, and the
@@ -295,6 +297,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
           </label>
           <input
             id={`${fieldId}-search`}
+            ref={searchRef}
             style={controlStyle}
             type="search"
             value={query}
