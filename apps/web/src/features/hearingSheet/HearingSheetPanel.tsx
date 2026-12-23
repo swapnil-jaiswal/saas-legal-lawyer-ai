@@ -115,7 +115,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
         <button type="button" onClick={() => { void copy(); }}>{t('hearing_sheet.copy')}</button>
         <button type="button" onClick={onClose}>{t('hearing_sheet.close')}</button>
       </div>
-      {copyState.kind === 'copied' && copyState.text === hearingSheetText(sheet, t) && <p role="status">{t('hearing_sheet.copied')}</p>}
+      <p role="status">{copyState.kind === 'copied' && copyState.text === hearingSheetText(sheet, t) ? t('hearing_sheet.copied') : ''}</p>
       {copyState.kind === 'failed' && copyState.text === hearingSheetText(sheet, t) && <p role="alert">{t('hearing_sheet.copy_failed')}</p>}
 
       <article ref={paper} className="hearing-sheet" aria-label={t('hearing_sheet.open')}>

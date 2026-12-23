@@ -102,3 +102,63 @@ it('the Hindi copy-failed sentence asks the browser to allow the copy, in gramma
   expect(hi).toBe('ब्राउज़र ने कॉपी करने की अनुमति नहीं दी। पन्ने के शब्द चुनकर कॉपी करें।')
   expect(hi).not.toContain('करने नहीं दिया')
 })
+
+describe('hearingSheet repairs', () => {
+  it('orders parties as the paper prints them: by order then id, side by side, stored in any order', () => {
+    const stored = [
+      party('p3', 'petitioner', 'Third', { order: 3 }),
+      party('p1', 'petitioner', 'First', { order: 1 }),
+      party('p2', 'petitioner', 'Second', { order: 2 }),
+      party('r2', 'respondent', 'Respondent Two', { order: 5 }),
+      party('r1', 'respondent', 'Respondent One', { order: 4 }),
+      party('f1', 'proforma_respondent', 'Proforma One', { order: 1 }),
+    ]
+    expect(hearingSheet(input({ parties: stored })).sides).toEqual({
+      first: ['First', 'Second', 'Third'],
+      second: ['Respondent One', 'Respondent Two', 'Proforma One'],
+    })
+  })
+  it('orders equal order numbers by id and handles a case with twelve parties', () => {
+    const parties: Party[] = Array.from({ length: 12 }, (_, i) => {
+      const n = i + 1
+      const role: Party['role'] = n <= 6 ? 'petitioner' : n <= 10 ? 'respondent' : 'proforma_respondent'
+      return party(`p${n}`, role, `Party ${n}`, { order: n <= 6 ? n : n - 6 })
+    })
+    const reversed = [...parties].reverse()
+    const sheet = hearingSheet(input({ parties: reversed }))
+    expect(sheet.sides.first).toEqual(['Party 1', 'Party 2', 'Party 3', 'Party 4', 'Party 5', 'Party 6'])
+    expect(sheet.sides.second).toEqual(['Party 7', 'Party 8', 'Party 9', 'Party 10', 'Party 11', 'Party 12'])
+    const tied = [party('b', 'petitioner', 'Tie B', { order: 2 }), party('a', 'petitioner', 'Tie A', { order: 2 })]
+    expect(hearingSheet(input({ parties: tied })).sides.first).toEqual(['Tie A', 'Tie B'])
+  })
+  it('chooses the last order and next date across several diary rows', () => {
+    const diary = [
+      entry('1', '2030-03-01', 'Old order.'),
+      entry('2', '2030-06-01', 'Newest order.', { courtOrJudge: 'Court 2' }),
+      entry('3', '2030-05-01', 'Middle order.'),
+    ]
+    expect(hearingSheet(input({ diary }, { nextDate: '2030-06-01' }))).toMatchObject({
+      lastOrder: { date: '2030-06-01', text: 'Newest order.', court: 'Court 2' },
+      nextDate: '2030-06-01',
+    })
+    // A row without a date never beats a dated one, even when held after it.
+    const undated = [...diary, entry('4', null, 'Undated order.')]
+    expect(hearingSheet(input({ diary: undated })).lastOrder).toMatchObject({ date: '2030-06-01', text: 'Newest order.' })
+    // A date in the future is still the newest: no clock is read.
+    expect(hearingSheet(input({ diary: [...diary, entry('5', '2099-01-01', 'Future order.')] })).lastOrder)
+      .toMatchObject({ date: '2099-01-01', text: 'Future order.' })
+    // Equal dates keep the order held: the first one stands.
+    expect(hearingSheet(input({ diary: [entry('a', '2030-04-04', 'First held.'), entry('b', '2030-04-04', 'Second held.')] })).lastOrder)
+      .toMatchObject({ text: 'First held.' })
+    // A damaged or missing next date reads as none.
+    expect(hearingSheet(input({}, { nextDate: '2030-02-30' })).nextDate).toBeNull()
+    expect(hearingSheet(input({}, { nextDate: null })).nextDate).toBeNull()
+  })
+  it('says in Hindi what the draft does not hold, for one item and for several', () => {
+    expect(translate('hi', 'hearing_sheet.missing', { items: 'मुकदमा संख्या' })).toBe('इस मसौदे में नहीं: मुकदमा संख्या')
+    const sheet = hearingSheet(input())
+    const hi = hearingSheetText(sheet, (key, params) => translate('hi', key, params))
+    expect(hi).toContain('इस मसौदे में नहीं: मुकदमा संख्या, अगली तारीख, पिछला आदेश, मुख्य तारीखें, माँगी गई राहत')
+    expect(hi).not.toContain('नहीं है')
+  })
+})

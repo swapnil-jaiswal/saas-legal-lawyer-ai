@@ -38,6 +38,9 @@ export const shownDate = (date: IsoDate | null): string => (date === null ? '' :
 
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
+// The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
+const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
 // The day of a row: the day its written words name in full ("12.03.2030") when they can be read as a date, because
 // those are the words the sheet prints; the picker date only when no words are written or they cannot be read.
 export const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(readWrittenDate(asciiDigits(textOf(row.dateText)))) ?? isoDate(row.date)
@@ -62,8 +65,9 @@ export function choosableDates(matter: MatterBodyV1): ChronologyEntry[] {
 export function hearingSheet(input: HearingSheetInput): HearingSheet {
   const matter = input.matter
   const parties = partiesOf(matter.parties)
-  const side = (roles: PartyRole[]): string[] => realParties(parties)
-    .filter((party) => roles.includes(party.role) && party.roleChosen !== false)
+  // Each role in the order given, sorted as the paper sorts it, so the sheet and the paper name the sides alike.
+  const side = (roles: PartyRole[]): string[] => roles
+    .flatMap((role) => realParties(parties).filter((party) => party.role === role && party.roleChosen !== false).slice().sort(byRegisterOrder))
     .map((party) => textOf(party.name))
     .filter((name) => name !== '')
 

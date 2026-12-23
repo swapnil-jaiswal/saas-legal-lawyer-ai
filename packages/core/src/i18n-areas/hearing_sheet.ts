@@ -37,7 +37,7 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.versus': { en: 'versus', hi: 'बनाम' },
   // translator: check
-  'hearing_sheet.missing': { en: 'Not in this draft: {items}', hi: 'इस मसौदे में नहीं है: {items}' },
+  'hearing_sheet.missing': { en: 'Not in this draft: {items}', hi: 'इस मसौदे में नहीं: {items}' },
   // translator: check
   'hearing_sheet.choose': { en: 'Choose up to {count} dates', hi: 'ज़्यादा से ज़्यादा {count} तारीखें चुनें' },
   // translator: check
