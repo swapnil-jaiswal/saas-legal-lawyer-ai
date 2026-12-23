@@ -1,0 +1,38 @@
+// The stay title prints its own label once, whatever form of the stay application's label the advocate typed in the
+// number box. Invented words only.
+import { describe, expect, it } from 'vitest'
+import { buildPart } from './parts'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { MatterBodyV1 } from './matter'
+import type { PartContext, PartValues } from './export'
+
+const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const matter = (applicationNumber: string): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: true, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+  sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+  caseDetails: { applicationNumber },
+})
+const VALUES: PartValues = { advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-0-0', place: 'Invented Town',
+  date: '2030-01-10', caseNumber: 'Invented Case 1', deponent: 'Zorvan Quillfeather' }
+const lines = (applicationNumber: string): string[] => {
+  let n = 0
+  const ctx: PartContext = { matter: matter(applicationNumber), template: tpl(), labels: new Map(), values: VALUES }
+  return buildPart('stay_title', ctx, () => `id-${++n}`).blocks.flatMap((b) => (b.kind === 'paragraph' || b.kind === 'heading'
+    ? [b.runs.map((r) => r.text).join('')] : []))
+}
+
+describe('the stay title prints the application label once', () => {
+  it('keeps the typed number when it carries the label without No.', () => {
+    expect(lines('Stay Application 12')).toContain('Civil Misc. Stay Application No. 12')
+    expect(lines('Civil Misc. Stay Application 12')).toContain('Civil Misc. Stay Application No. 12')
+  })
+
+  it('keeps the number alone and the forms already handled', () => {
+    for (const input of ['12', 'Stay Application No. 12', 'Civil Misc. Stay Application No. 12',
+      'stay application number 12']) {
+      expect(lines(input), input).toContain('Civil Misc. Stay Application No. 12')
+    }
+  })
+})
