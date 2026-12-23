@@ -21,7 +21,7 @@ const empty = (key: string | null): Held => ({ key, ticks: [], error: null, chan
 
 /** The values of the latest render, read by the callbacks, which may have been made by an older one. */
 interface Live { key: string | null; source: HostPaper | null; replacing: { host: CaseHost; caseId: string } | null
-  ticks: Take[] }
+  held: Take[] }
 
 export const useStartTakes = ({ host, source }: { host: CaseHost | undefined; source: HostPaper | null }): StartTakes => {
   const key = source === null ? null : `${source.draftId}\u0000${host?.caseId ?? ''}`;
@@ -35,12 +35,13 @@ export const useStartTakes = ({ host, source }: { host: CaseHost | undefined; so
   const replacing = host !== undefined && source !== null && caseId !== null && typeof record === 'object' && record !== null
     && !record.deleted ? { host, caseId } : null;
   const drawn: TakeRow[] = replacing === null || typeof record !== 'object' || record === null ? [] : takeRows(record, null);
-  // A tick stays in the state until its row is drawn, and is only sent when the row is there with the same version.
+  // The ticks the list shows: a held tick shows only while its row is drawn with the same version. Held ticks stay in
+  // the state until the lawyer takes them back and apply() sends all of them, so a changed row is refused there.
   const ticks = base.ticks.filter((tick) => drawn.some((row) => row.entryId === tick.entryId && row.way !== 'none'
     && row.version?.id === tick.versionId));
   const notYet = replacing === null || source === null ? [] : offersFromPaper(source.matter).filter((offer) => offer.link === null);
 
-  const current: Live = { key, source, replacing, ticks };
+  const current: Live = { key, source, replacing, held: base.ticks };
   const live = useRef<Live>(current);
   live.current = current;
   const alive = useRef(false);
@@ -57,8 +58,9 @@ export const useStartTakes = ({ host, source }: { host: CaseHost | undefined; so
   };
 
   const onChange = (next: readonly Take[]): void => {
-    const drawnIds = new Set(drawn.map((row) => row.entryId));
-    edit(key, (h) => ({ ...h, ticks: [...next, ...h.ticks.filter((tick) => !drawnIds.has(tick.entryId)
+    // A held tick the list did not show is kept, so Create can say that its entry has changed.
+    const shown = new Set(ticks.map((tick) => tick.entryId));
+    edit(key, (h) => ({ ...h, ticks: [...next, ...h.ticks.filter((tick) => !shown.has(tick.entryId)
       && !next.some((one) => one.entryId === tick.entryId))] }));
   };
 
@@ -124,8 +126,8 @@ export const useStartTakes = ({ host, source }: { host: CaseHost | undefined; so
       edit(start, (x) => ({ ...x, error: h.t('case_register.error.not_read') }));
       return null;
     }
-    if (now.ticks.length === 0) return startBody;
-    const result = takeFromRegister({ matter: startBody, record: fresh, takes: now.ticks, replaceOrder: true, stamp: stampFrom(h) });
+    if (now.held.length === 0) return startBody;
+    const result = takeFromRegister({ matter: startBody, record: fresh, takes: now.held, replaceOrder: true, stamp: stampFrom(h) });
     if (!result.ok) {
       const refused = result.entryIds;
       edit(start, (x) => ({ ...x, changed: refused, ticks: x.ticks.filter((tick) => !refused.includes(tick.entryId)),

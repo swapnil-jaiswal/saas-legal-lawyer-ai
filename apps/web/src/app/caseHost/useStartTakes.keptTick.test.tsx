@@ -41,7 +41,7 @@ it('a corrected entry: Create makes no paper, says the entry has changed, and wo
   const { synced } = start();
   synced([corrected, e2]);
   expect(await apply()).toBeNull();
-  expect(screen.getByRole('alert').textContent).toMatch(/has changed/);
+  expect(latest.error).toMatch(/has changed/);
   expect(box(/The shop was sealed twice/).checked).toBe(false);
   fireEvent.click(box(/The shop was sealed twice/));
   expect((await apply())!.facts).toMatchObject([{ text: 'The shop was sealed twice.' }]);
@@ -51,14 +51,14 @@ it('the tick is still remembered when another entry is ticked after the sync', a
   synced([corrected, e2]);
   fireEvent.click(box(/No notice was given/));
   expect(await apply()).toBeNull();
-  expect(screen.getByRole('alert').textContent).toMatch(/has changed/);
+  expect(latest.error).toMatch(/has changed/);
   expect((await apply())!.facts).toMatchObject([{ text: 'No notice was given.' }]);
 });
 it('an entry the sync took away: Create says so once, then makes the paper without it', async () => {
   const { synced } = start();
   synced([e2]);
   expect(await apply()).toBeNull();
-  expect(screen.getByRole('alert').textContent).toMatch(/has changed/);
+  expect(latest.error).toMatch(/has changed/);
   expect((await apply())!.facts).toEqual([]);
 });
 it('ticking the corrected entry before Create replaces the old tick: nothing is refused', async () => {
