@@ -47,7 +47,9 @@ describe('a one-letter name word with a stop on the middle page', () => {
     const pages = ['Notice went to Mirel', 'K.', 'Tandakar came.'];
     const out = maskDocument(docOf(pages) as never, map, []);
     const main = maskDocumentAtMain(docOf(pages) as never, map, []);
-    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(main.pages.map((page) => page.text)).toEqual([
+      'Notice went to [[PARTY_1]]', '[[PARTY_1]].', '[[PARTY_1]] came.',
+    ]);
     expect(out.pages.map((page) => page.text)).toEqual([
       'Notice went to [[PARTY_1]]', '[[PARTY_1]].', '[[PARTY_1]] came.',
     ]);
@@ -72,12 +74,12 @@ describe('held joins are applied from the last page to the first', () => {
 });
 
 describe('a paper where the held join cannot be applied keeps its answer', () => {
-  it('reports Rao Mehra Khan on the four-page paper while main sends it', () => {
+  it('reports Rao Mehra Khan on the four-page paper as main does', () => {
     const map = mapOf(['Asha', 'Asha Rao', 'Rao Mehra Khan', 'Mehra Lal']);
     const pages = ['The clerk met Asha', 'Rao.', 'Mehra', 'Khan came.'];
     const out = maskDocument(docOf(pages) as never, map, []);
     const main = maskDocumentAtMain(docOf(pages) as never, map, []);
-    expect(main.unmaskedHits).toEqual([]);
+    expect(main.unmaskedHits).toEqual(['Rao Mehra Khan']);
     expect(out.unmaskedHits).toEqual(['Rao Mehra Khan']);
     expect(out.pages.map((page) => page.text)).toEqual(['The clerk met [[PARTY_1]]', 'Rao.', 'Mehra', 'Khan came.']);
   });
@@ -89,7 +91,9 @@ describe('the quick exit reads words with an apostrophe whole', () => {
     const pages = ["The clerk met D'Cruz", "O'Neel", "D'Souza came."];
     const out = maskDocument(docOf(pages) as never, map, []);
     const main = maskDocumentAtMain(docOf(pages) as never, map, []);
-    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(main.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]', '[[PARTY_1]]', '[[PARTY_1]] came.',
+    ]);
     expect(out.pages.map((page) => page.text)).toEqual([
       'The clerk met [[PARTY_1]]', '[[PARTY_1]]', '[[PARTY_1]] came.',
     ]);

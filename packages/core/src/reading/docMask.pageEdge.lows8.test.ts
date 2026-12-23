@@ -24,7 +24,7 @@ describe('restoring an initial at a page edge', () => {
     const main = maskDocumentAtMain(docOf(pages) as never, map, []);
     expect(out.pages[2]?.text).not.toContain('..');
     expect(unmask(out.pages[2]?.text ?? '', out.map)).toBe('Kavita K. एस. was heard.');
-    expect(unmask(main.pages[2]?.text ?? '', main.map)).toBe('एस. was heard.');
+    expect(unmask(main.pages[2]?.text ?? '', main.map)).toBe('Kavita K. एस. was heard.');
     for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
   });
 

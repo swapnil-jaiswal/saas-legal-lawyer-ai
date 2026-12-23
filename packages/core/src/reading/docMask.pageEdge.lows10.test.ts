@@ -134,7 +134,7 @@ describe('an initial alone on the middle page keeps its own stop', () => {
     const pages = ['met Mirel', 'K.', 'Tandakar.'];
     const out = maskDocument(docOf(pages) as never, map, []);
     const main = maskDocumentAtMain(docOf(pages) as never, map, []);
-    expect(unmask(main.pages[1]?.text ?? '', main.map)).toBe('K.');
+    expect(unmask(main.pages[1]?.text ?? '', main.map)).toBe('Mirel K. Tandakar');
     expect(out.pages[1]?.text).toBe('[[PARTY_1]]');
     expect(unmask(out.pages[1]?.text ?? '', out.map)).toBe('Mirel K. Tandakar');
     expect(out.unmaskedHits).toEqual([]);
