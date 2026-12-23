@@ -3593,6 +3593,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           />
           {selfCheckKey === null ? null : (
             <SelfCheckForm
+              key={selfCheckKey}
               citation={authorities.selfCheckCitation(selfCheckKey)}
               place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
               today={liveDay}

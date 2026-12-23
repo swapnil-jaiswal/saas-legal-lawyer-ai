@@ -2,6 +2,7 @@
 // aborting on unmount and the passage lookup the drafting side uses.
 // Fakes of the core are small and faithful; the real blockUnlisted and
 // downloadGate from @arzi/core are used through the hook.
+import { buildOutgoing } from '../drafting/outgoing';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IkDocResponse, IkMetaResponse, SupportCheckRequest } from '@arzi/core/api';
@@ -104,7 +105,7 @@ const deferred = <T,>() => {
 };
 
 const setup = async (o: { matter?: M.MatterBodyV1; doc?: DocAnswer | ((body: unknown) => Promise<DocAnswer>);
-  runChecksFn?: RunChecks; active?: boolean } = {}) => {
+  runChecksFn?: RunChecks; active?: boolean; build?: BuildOutgoing } = {}) => {
   const m = o.matter ?? matter(paragraphText, SLICE);
   const stored = new Map<string, { meta: unknown; text: string }>();
   const cache: JudgmentCache = { get: vi.fn((k: string) => stored.get(k)), set: vi.fn((k: string, v) => void stored.set(k, v)), clear: vi.fn(() => stored.clear()) };
@@ -117,7 +118,7 @@ const setup = async (o: { matter?: M.MatterBodyV1; doc?: DocAnswer | ((body: unk
   const runChecksFn = o.runChecksFn ?? vi.fn(async () => []) as unknown as RunChecks;
   const editWith = vi.fn();
   const options = (next: M.MatterBodyV1): AuthoritiesOptions => ({ matterId: MATTER_ID, matter: next, ik: ik as unknown as IkClient,
-    model: model as never, build, core, runChecksFn, cache, now: () => AT, newId: () => 'new-id',
+    model: model as never, build: o.build ?? build, core, runChecksFn, cache, now: () => AT, newId: () => 'new-id',
     editWith: (change) => { editWith.mock.calls.push([change]); }, refreshMe: () => {}, active: o.active === true });
   const hook = renderHook((p: AuthoritiesOptions) => useAuthorities(p), { initialProps: options(m) });
   return { ...hook, ik, model, cache, runChecksFn, editWith, initial: m, options };
@@ -1634,5 +1635,15 @@ describe('useAuthorities: a fetched judgment records its identity', () => {
     const change = h.editWith.mock.calls[0]![0] as (current: M.MatterBodyV1) => M.MatterBodyV1;
     const next = change(m);
     expect(next.authorities[0]!.identity).toBe('found');
+  });
+});
+
+describe('a search text that is too long', () => {
+  it('is refused as too long, without a call, not as a disagreement between the app and the service', async () => {
+    const h = await setup({ build: buildOutgoing });
+    let result: unknown;
+    await act(async () => { result = await h.result.current.search('rent '.repeat(80).trim(), 0); });
+    expect(result).toMatchObject({ ok: false, code: 'payload_too_large' });
+    expect(h.ik.search).not.toHaveBeenCalled();
   });
 });

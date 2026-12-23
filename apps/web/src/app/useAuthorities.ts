@@ -81,6 +81,7 @@ import type { DocPermissions } from '../authorities/docPermissions';
 import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
 import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
+import { IK_QUERY_TOO_LONG } from '../drafting/outgoing';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest } from '../drafting/caseGuardRequest';
 import { useT } from '../i18n/language';
@@ -1178,7 +1179,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }
     const built = build('search', { query, page }, searchMap);
     if (!built.ok) {
-      return { ok: false, status: 0, code: built.code, message: built.message, retryable: false };
+      const code = built.message === IK_QUERY_TOO_LONG ? 'payload_too_large' : built.code;
+      return { ok: false, status: 0, code, message: built.message, retryable: false };
     }
     if (stopped()) {
       return { ok: false, status: 0, code: 'unauthenticated', message: 'The search could not be made. Try again.', retryable: false };
