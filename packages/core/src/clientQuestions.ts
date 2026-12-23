@@ -49,7 +49,7 @@ export const clientQuestions = (questions: readonly Question[]): ClientQuestion[
       const one = found.get(key)
       if (one === undefined) {
         found.set(key, { id: question.id, text, suggested: fact })
-      } else if (fact) {
+      } else if (fact && !forAdvocate(one.text)) {
         one.suggested = true
       }
     } catch {
