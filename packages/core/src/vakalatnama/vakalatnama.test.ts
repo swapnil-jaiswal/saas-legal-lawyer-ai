@@ -48,8 +48,9 @@ describe('the fields', () => {
     let m = matter({ fieldValues: { court_fee: 'Rs 100' } })
     const put = <K extends keyof VakalatnamaFields>(key: K, value: VakalatnamaFields[K]) => { m = { ...m, fieldValues: writeVakalatnamaField(m, key, value) } }
     put('clients', ['p1']); put('advocates', 'A One\nB Two'); put('place', ''); put('settle', true); put('date', '2026-12-24')
-    const back = parseMatterBody(JSON.parse(JSON.stringify(m)))
-    if (back === null) throw new Error('not read')
+    const read = parseMatterBody(JSON.parse(JSON.stringify(m)))
+    if (!read.ok) throw new Error('not read')
+    const back = read.matter
     expect(readVakalatnamaFields(back)).toMatchObject({ clients: ['p1'], advocates: 'A One\nB Two', place: '', settle: true, money: false, date: '2026-12-24' })
     expect(back.fieldValues?.court_fee).toBe('Rs 100')
     put('clients', []); put('settle', false)
