@@ -1,3 +1,4 @@
+import { hiddenPlaces } from './masking';
 import type { MaskEntry, MaskMap } from './masking';
 
 /**
@@ -101,7 +102,11 @@ const moneyOrCaseNear = (text: string, start: number, end: number): boolean => {
   return CURRENCY_BEFORE.test(before) || CURRENCY_AFTER.test(after) || CASE_BEFORE.test(before);
 };
 
-const cueBefore = (text: string, start: number): boolean => {
+// A colon as Indian papers type it: the plain one, the full-width one and, in Hindi, the visarga after the cue word.
+const COLON = /[:\uff1a]/u;
+const VISARGA_END = /\u0903$/u;
+
+const cueBefore = (text: string, start: number, wide = false): boolean => {
   let from = Math.max(0, start - 180);
   if (from > 0) {
     const code = text.charCodeAt(from);
@@ -131,10 +136,11 @@ const cueBefore = (text: string, start: number): boolean => {
     const token = tokens[at] as string;
     if (/^[0-9०-९]+$/u.test(token)) return false;
     if (!LETTER_START.test(token)) {
-      if (token === ':' || token === '-' || token === '.') continue;
+      if (token === ':' || token === '-' || token === '.' || (wide && COLON.test(token))) continue;
       return false;
     }
-    const word = token.normalize('NFC').toLowerCase();
+    const typed = token.normalize('NFC').toLowerCase();
+    const word = wide ? typed.replace(VISARGA_END, '') : typed;
     if (ADJACENT_HELPERS.has(word)) continue;
     if (CUE_WORDS.has(word)) {
       const before = tokens[at - 1];
@@ -166,7 +172,7 @@ interface ScanResult { occurrences: Occurrence[]; runs: string[] }
  * another entry is kept whole: its digit blocks are never split.
  */
 const scanText = (text: string, keepRanges: readonly { start: number; end: number }[],
-  protectedRanges: readonly { start: number; end: number }[] = []): ScanResult => {
+  protectedRanges: readonly { start: number; end: number }[] = [], colons = false): ScanResult => {
   const occurrences: Occurrence[] = [];
   const runs: string[] = [];
   if (text.length === 0) return { occurrences, runs };
@@ -205,12 +211,12 @@ const scanText = (text: string, keepRanges: readonly { start: number; end: numbe
       const segStart = first.start;
       const segEnd = last.end;
       const after = text[segEnd];
-      if (after === '/' || after === '\\' || after === '_' || after === ':') return;
+      if (after === '/' || after === '\\' || after === '_' || (after === ':' && !colons)) return;
       if ((after === '.' || after === ',') && isDigitChar(text[segEnd + 1] ?? '')) return;
       if (isWordChar(after)) return;
       if (segStart > 0) {
         const prev = text[segStart - 1] as string;
-        if (prev === '.' || prev === '/' || prev === '\\' || prev === ':') return;
+        if (prev === '.' || prev === '/' || prev === '\\' || (prev === ':' && !colons)) return;
       }
       const original = text.slice(segStart, segEnd);
       if (isDateList(original)) return;
@@ -452,4 +458,103 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
   }
   if (added.length > 0) result.entries = [...baseEntries, ...added];
   return result;
+};
+
+const HAS_LETTER = /\p{L}/u;
+const TOKEN_NUMBERS = /\[\[PARTY_(\d+)\]\]/gu;
+
+/** The first token number that no entry of the map uses and no text already carries. */
+const nextFreeNumber = (entries: readonly MaskEntry[], texts: readonly string[]): number => {
+  let highest = 0;
+  for (const text of [...entries.map((entry) => entry.token), ...texts]) {
+    if (typeof text !== 'string') continue;
+    for (const match of text.matchAll(TOKEN_NUMBERS)) highest = Math.max(highest, Number(match[1]));
+  }
+  return highest + 1;
+};
+
+const DIGIT_RUN = /[0-9०-९]+/gu;
+const BESIDE_COLON = /(?:[:\uff1a]|\u0903)[ \t]*$/u;
+
+/**
+ * The hidden entries for the long private numbers that stand beside a colon ("Account:" and the number) and that the
+ * given map leaves readable. Such a number is read only with a cue word before it or in a card or Aadhaar shape, so a
+ * time or a label such as Para:12 stays as typed. Each number is one group: its own entry, in bare digits
+ * or as typed (a grouped number then goes before a shorter hidden number inside its groups), then an
+ * entry for every longer run of digits that holds it ("91" typed against it), because the final check reads the
+ * number inside that run too. The caller decides which groups the map can take, and takes a group whole or not at all.
+ */
+export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asTyped = false): MaskEntry[][] => {
+  const { entries, keepIds } = readMap(map);
+  const found = new Map<string, Set<string>>();
+  for (const text of new Set(texts)) {
+    if (typeof text !== 'string' || text === '') continue;
+    const { occurrences } = scanText(text, keepRangesOf(text, keepIds), protectedRangesOf(text, entries), true);
+    const read = occurrences.filter((occurrence) => (COLON.test(text[occurrence.end] ?? '')
+        || BESIDE_COLON.test(text.slice(Math.max(0, occurrence.start - 6), occurrence.start)))
+      && !moneyOrCaseNear(text, occurrence.start, occurrence.end)
+      && (shapeEvidence(occurrence, text) || cueBefore(text, occurrence.start, true)));
+    if (read.length === 0) continue;
+    const places = hiddenPlaces([text], map)[0] ?? [];
+    for (const { start, end, key, original } of read) {
+      if (places.some((place) => place.start <= start && place.end >= end)) continue;
+      const own = found.get(key) ?? new Set<string>();
+      own.add(asTyped ? original : key);
+      found.set(key, own);
+    }
+  }
+  if (found.size === 0) return [];
+  // The longer runs, looked up by the first digits of each number, so many numbers cost one reading of the texts.
+  const holders = new Map<string, Set<string>>([...found.keys()].map((key) => [key, new Set<string>()]));
+  const runs = new Set(texts.flatMap((text) => (text.match(DIGIT_RUN) ?? []).filter((run) => run.length > MIN_DIGITS).map(digitKey)));
+  const byStart = new Map<string, string[]>();
+  for (const key of found.keys()) byStart.set(key.slice(0, MIN_DIGITS), [...(byStart.get(key.slice(0, MIN_DIGITS)) ?? []), key]);
+  for (const run of runs) {
+    for (let at = 0; at + MIN_DIGITS <= run.length; at += 1) {
+      for (const key of byStart.get(run.slice(at, at + MIN_DIGITS)) ?? []) {
+        if (run.length > key.length && run.startsWith(key, at)) holders.get(key)?.add(run);
+      }
+    }
+  }
+  let next = nextFreeNumber(entries, texts);
+  const made = new Map<string, MaskEntry>();
+  const entryOf = (original: string): MaskEntry => {
+    const known = made.get(original);
+    if (known !== undefined) return known;
+    const entry: MaskEntry = { original, token: `[[PARTY_${String(next)}]]`, hidden: true };
+    next += 1;
+    made.set(original, entry);
+    return entry;
+  };
+  return [...holders].map(([key, longer]) => [...(found.get(key) ?? []), ...longer].map(entryOf));
+};
+
+/**
+ * The map with one typed entry for every spelling of a hidden number that would not come back as it stands in the
+ * texts: another spacing, a bracket or a prefix. A typed entry only chooses the token of a place that is hidden
+ * already, so no other place of any text changes. The same map comes back when there is nothing to add.
+ */
+export const withTypedNumbers = (map: MaskMap, texts: readonly string[], from = 1): MaskMap => {
+  const { entries } = readMap(map);
+  if (!entries.some((entry) => entry.hidden === true && !HAS_LETTER.test(entry.original))) return map;
+  const originals = new Map<string, MaskEntry>();
+  for (const entry of entries) if (!originals.has(entry.token)) originals.set(entry.token, entry);
+  const all = [...new Set(texts)];
+  const spellings = new Set<string>();
+  hiddenPlaces(all, map).forEach((places, index) => {
+    for (const { start, end, token } of places) {
+      const entry = originals.get(token);
+      if (entry === undefined || entry.hidden !== true || HAS_LETTER.test(entry.original)) continue;
+      const spelling = (all[index] as string).slice(start, end);
+      if (spelling !== entry.original) spellings.add(spelling);
+    }
+  });
+  if (spellings.size === 0) return map;
+  let next = Math.max(from, nextFreeNumber(entries, all));
+  const typed = [...spellings].map((original) => {
+    const entry: MaskEntry = { original, token: `[[PARTY_${String(next)}]]`, hidden: true, typed: true };
+    next += 1;
+    return entry;
+  });
+  return { ...map, entries: [...entries, ...typed] };
 };

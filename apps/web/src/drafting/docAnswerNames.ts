@@ -5,9 +5,9 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, findUnmasked, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, findUnmasked, hiddenPlaces, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { MaskEntry, MaskMap } from '@arzi/core/masking';
-import { withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
+import { colonNumberGroups, withPrivateNumbersHidden, withTypedNumbers } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
@@ -732,8 +732,69 @@ export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | 
 };
 
 /** The base map with the added passes, kept to the added entries that keep both conditions of withAddedEntriesKept. */
-const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unknown): MaskMap =>
-  withAddedEntriesKept(base, withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts), texts, subject);
+const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unknown): MaskMap => {
+  const kept = withAddedEntriesKept(base, withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts), texts, subject);
+  // The last two steps only add to that map, and they look at every string the mask will touch.
+  const sent = everyString(subject);
+  return withNumbersAsTyped(withColonNumbers(kept, texts, sent, subject), sent, subject);
+};
+
+const everyString = (value: unknown): string[] => {
+  if (typeof value === 'string') return value === '' ? [] : [value];
+  if (value === null || typeof value !== 'object') return [];
+  return Object.values(value).flatMap(everyString);
+};
+
+/**
+ * The map with the numbers beside a colon hidden too. A number stays added only when every place the map hides
+ * without it is still hidden and the final check refuses nothing new; a set that fails is tried again in halves.
+ */
+const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly string[], subject: unknown): MaskMap => {
+  const added = colonNumberGroups(map, texts);
+  if (added.length === 0) return map;
+  const before = hiddenPlaces(sent, map);
+  const refusedBefore = checkRefuses(subject, map);
+  const keepsAll = (trial: MaskMap): boolean => {
+    const after = hiddenPlaces(sent, trial);
+    return before.every((places, index) => {
+      const now = after[index] ?? [];
+      const text = sent[index] as string;
+      let at = 0;
+      return places.every(({ start, end }) => {
+        for (let place = start; place < end; place += 1) {
+          while (at < now.length && (now[at] as { end: number }).end <= place) at += 1;
+          if (((now[at]?.start ?? Infinity) > place) && !/\s/u.test(text.charAt(place))) return false;
+        }
+        return true;
+      });
+    });
+  };
+  let kept = map;
+  const tryNumbers = (group: readonly MaskEntry[][]): void => {
+    const trial = { ...kept, entries: [...new Set([...kept.entries, ...group.flat()])] };
+    if (keepsAll(trial) && (refusedBefore || !checkRefuses(subject, trial))) {
+      kept = trial;
+      return;
+    }
+    if (group.length === 1) return;
+    const half = Math.ceil(group.length / 2);
+    tryNumbers(group.slice(0, half));
+    tryNumbers(group.slice(half));
+  };
+  tryNumbers(added);
+  // A number that is still not hidden whole has a shorter hidden number inside its groups: it is tried as typed.
+  const left = colonNumberGroups(kept, texts, true);
+  if (left.length > 0) tryNumbers(left);
+  return kept;
+};
+
+/** The map with a token of its own for every typed spelling of a hidden number, unless the final check would then
+ *  refuse a text that it lets go without them. */
+const withNumbersAsTyped = (map: MaskMap, sent: readonly string[], subject: unknown): MaskMap => {
+  const typed = withTypedNumbers(map, sent);
+  if (typed === map || !checkRefuses(subject, typed) || checkRefuses(subject, map)) return typed;
+  return map;
+};
 
 /** True when the final check of the outgoing body would find a name still readable with this map. */
 const checkRefuses = (subject: unknown, map: MaskMap): boolean => {
