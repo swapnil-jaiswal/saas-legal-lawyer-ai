@@ -457,6 +457,14 @@ const MOSTLY_A_NAME: ReadonlySet<string> = new Set(`
 गुरु मंगल राम राज
 `.trim().split(/\s+/u).map(foldKey));
 
+// Words that joined the ordinary list for hiding names only. After a short form such as "के." they still read as the
+// next part of a name, as in release 1.19.0: a cut before "राज कुमार" would drop the "not" of the sentence.
+const NEVER_STARTS_A_SENTENCE: ReadonlySet<string> = new Set(['राम', 'राज'].map(foldKey));
+
+/** True when the word is an ordinary Hindi word that may start a sentence after a short form with a stop. */
+export const isOrdinarySentenceStart = (word: string): boolean =>
+  isOrdinaryHindiWord(word) && !NEVER_STARTS_A_SENTENCE.has(foldKey(word));
+
 /** True when a word that is ordinary as well as a name is mostly met as a name. */
 export const isMostlyName = (word: string): boolean =>
   typeof word === 'string' && word !== '' && MOSTLY_A_NAME.has(foldKey(word));
