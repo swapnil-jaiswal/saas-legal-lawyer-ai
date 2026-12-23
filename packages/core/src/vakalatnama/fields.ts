@@ -19,8 +19,12 @@ const SIDE_ONLY_RESPONDENT = /respondent|opposite\s+party|defendant|प्रत
 const SIDE_ONLY_PETITIONER = /petitioner|appellant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|वादी/i
 // A non-applicant is the other side, not the one applying.
 const APPLICANT_COUNSEL = /(?<!non[\s-]*)applicant|आवेदक/i
-// A yes to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
-const YES_ANSWER = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])/iu
+// A yes or no to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
+// "Yes-no", "yes or no" and "yes/no" are both at once, so they are no answer at all.
+const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu
+const PLAIN_NO = /^\s*(no|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu
+// A non-applicant is the other side, whatever the answer says.
+const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
@@ -29,8 +33,21 @@ const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !==
  * The parties who can sign: petitioners, respondents, then proforma respondents, each in register order. The person to
  * be added comes last, and only in the application that adds them: elsewhere an "other person" is no party to the case.
  */
+// A party under 18 by the register's own age field. The first number read in Latin or Devanagari digits decides; an age
+// with no number in it is unknown; an unknown age is not a minor.
+export const isMinor = (p: Party): boolean => {
+  const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  const found = /\d+/.exec(latin)
+  return found !== null && Number(found[0]) < 18
+}
+
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
   (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
+
+// The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
+export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields): Party[] =>
+  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p)
+    && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
 type StartingSide = 'petitioner' | 'respondent' | 'added'
 
@@ -48,9 +65,12 @@ const startingSide = (matter: MatterBodyV1): StartingSide => {
   }
   if (docType === 'other_party_application') {
     const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
-    const madeByNewParty = answer === true || (typeof answer === 'string' && YES_ANSWER.test(answer))
+    const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer))
+    const no = answer === false || (typeof answer === 'string' && PLAIN_NO.test(answer))
+    if (yes && !NON_APPLICANT.test(counselFor)) return 'added'
+    if (yes || no) return 'petitioner'
     const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(p))
-    return madeByNewParty || (APPLICANT_COUNSEL.test(counselFor) && namedAdded) ? 'added' : 'petitioner'
+    return APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner'
   }
   return RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner'
 }
@@ -127,7 +147,7 @@ export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, valu
   return next
 }
 
-export const vakalatnamaGaps: VakalatnamaGapsFn = (_matter, fields) => {
+export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields) => {
   const gaps: VakalatnamaGap[] = []
   if (fields.clients.length === 0) gaps.push('clients')
   if (fields.advocates.trim() === '') gaps.push('advocates')
@@ -136,5 +156,6 @@ export const vakalatnamaGaps: VakalatnamaGapsFn = (_matter, fields) => {
   if (fields.place.trim() === '') gaps.push('place')
   if (fields.date === '') gaps.push('date')
   if (fields.signatory.trim() !== '' && fields.clients.length > 0 && fields.signatoryFor === '') gaps.push('signatory_for')
+  if (unguardedMinors(matter, fields).length > 0) gaps.push('guardian')
   return gaps
 }

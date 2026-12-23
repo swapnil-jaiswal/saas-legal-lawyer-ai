@@ -37,6 +37,11 @@ export const vakalatnamaWords: UiCatalogue = {
     en: 'Choose who this person signs for. Until then the name is not printed.',
     hi: 'चुनें कि यह व्यक्ति किसकी ओर से हस्ताक्षर करेगा। तब तक नाम नहीं छपेगा।',
   },
+  // translator: check. LAWYER TO CONFIRM the wording: a minor needs a guardian or next friend to sign.
+  'vakalatnama.guardian_gap': {
+    en: '{name} is under 18. Type the guardian or next friend who signs, and choose this client.',
+    hi: '{name} की आयु 18 वर्ष से कम है। वह अभिभावक या अगला मित्र लिखें जो हस्ताक्षर करेगा, और यह मुवक्किल चुनें।',
+  },
   // translator: check
   'vakalatnama.role.other_person': { en: 'person to be added', hi: 'जोड़े जाने वाला व्यक्ति' },
   // translator: check

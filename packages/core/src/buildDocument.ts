@@ -14,14 +14,13 @@ import { affidavitVerificationClauseOf, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
-import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
-import { causeSideLabelsFor } from './causeLabels';
+import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -329,50 +328,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
 
-  // A document type whose answers print as a district or civil court line and suit number: the template's court
-  // heading and case-number line are not printed for it. Every other type leaves these absent and prints as before.
-  const causeTitleQuestions = definition.causeTitleQuestions;
-  const typedAnswer = (key: string): string => {
-    const value = docAnswerOf(m.docAnswers, key);
-    return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
-  };
-  // A notice's own label for the side that sends it: the advocate's answer to the sender_label question, the
-  // question's default Sender when that answer is empty or cleared, else the definition's fixed label. The
-  // question is optional, so an empty answer never blocks the file and never adds a printed line of its own.
-  const answeredSenderLabel = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
-    (role === 'petitioner' && definition.questions.some((one) => one.key === SENDER_LABEL_KEY)
-      ? noticeSenderLabel(m.docAnswers) : undefined);
-  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
-    answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
   const hindiDraft = printLanguageOf(m) === 'hi';
-  const definitionPartyLabels = {
-    petitioner: labelForRole('petitioner') ?? '',
-    respondent: labelForRole('respondent') ?? '',
-    ...(labelForRole('proforma_respondent') === undefined
-      ? {} : { proforma: labelForRole('proforma_respondent') as string }),
-  };
-  // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
-  const causeLabels = causeSideLabelsFor(definition);
-  const followsMainPetition = definition.family === 'application'
-    && definition.id !== 'injunction_application' && definition.id !== 'stay';
-  // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
-  // when the English label is exactly a catalogue word. Every other draft keeps its old path: the template wording
-  // unless the type asks for its own cause-title questions. An appeal prints the appeal pair; an application keeps
-  // the template's Petitioner and Respondent in both languages.
-  const partyLabels = causeLabels !== undefined ? causeLabels
-    : hindiDraft
-      ? (followsMainPetition ? undefined
-        : (definition.parties.length > 0 ? definitionPartyLabels : undefined))
-      : (causeTitleQuestions === undefined ? undefined : definitionPartyLabels);
-  const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
-    ...(causeTitleQuestions === undefined ? {} : {
-      causeTitleLines: {
-        court: typedAnswer(causeTitleQuestions.court),
-        suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
-      },
-    }),
-    ...(partyLabels === undefined ? {} : { partyLabels }),
-  };
+  const causeTitleContext = causeTitleContextFor(definition, m);
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
   // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
@@ -763,7 +720,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     };
     const answerText = (key: string): string => {
       const value = docAnswerOf(m.docAnswers, key);
-      return typeof value === 'boolean' ? yesNoWord(value) : typedAnswer(key);
+      if (typeof value === 'boolean') return yesNoWord(value);
+      return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
     };
     const labelText = (row: { label: string; labelHi: string }): string =>
       applyNumeralScript(hindiDraft ? row.labelHi : row.label, numerals);
