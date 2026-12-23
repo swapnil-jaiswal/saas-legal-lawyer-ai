@@ -2,6 +2,7 @@
 // fact about the file. None says that a court will accept it.
 import type { ReportLine, ScanPdfFacts } from './contract'
 
+
 const MB = 1_000_000
 /** Under this many dots an inch a page counts as low. A rounding of 300 (299.6, say) does not. */
 const LOW_DPI = 299
@@ -43,6 +44,10 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   else if (judged.length > 0 && unknown.length === 0) lines.push({ key: 'scans.report.dpi_ok', params: {}, met: true })
   if (unknown.length > 0) lines.push({ key: unknown.length === 1 ? 'scans.report.dpi_unknown_page' : 'scans.report.dpi_unknown_pages', params: { pages: pageRuns(unknown) }, met: null })
   if (typed.length > 0) lines.push({ key: typed.length === 1 ? 'scans.report.typed_page' : 'scans.report.typed_pages', params: { pages: pageRuns(typed) }, met: false })
+  const notes = numbered.filter((one) => one.page.undrawnNote === true).map((one) => one.number)
+  const fields = numbered.filter((one) => one.page.undrawnField === true).map((one) => one.number)
+  if (notes.length > 0) lines.push({ key: notes.length === 1 ? 'scans.report.note_page' : 'scans.report.note_pages', params: { pages: pageRuns(notes) }, met: false })
+  if (fields.length > 0) lines.push({ key: fields.length === 1 ? 'scans.report.field_page' : 'scans.report.field_pages', params: { pages: pageRuns(fields) }, met: false })
 
   lines.push({ key: facts.options.colour === 'grey' ? 'scans.report.colour_grey' : 'scans.report.colour_bw', params: {}, met: null })
   lines.push({ key: facts.options.paper === 'a4' ? 'scans.report.paper_a4' : 'scans.report.paper_legal', params: {}, met: null })

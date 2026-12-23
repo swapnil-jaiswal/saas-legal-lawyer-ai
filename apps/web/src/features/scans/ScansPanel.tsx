@@ -142,44 +142,53 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       return;
     }
     setReading(file.name);
-    say(t('scans.reading', { name: file.name }));
-    let bytes: Uint8Array;
+    const reading = t('scans.reading', { name: file.name });
+    say(reading);
     try {
-      bytes = new Uint8Array(await file.arrayBuffer());
-    } catch {
-      refuse(file.name, 'damaged');
-      return;
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } catch {
+        refuse(file.name, 'damaged');
+        return;
+      }
+      const now = storeRef.current;
+      const room = MAX_SCAN_PAGES - now.entries.length - (now.removed ? 1 : 0);
+      let result: OpenedScan;
+      try {
+        result = await open({ name: file.name, type: file.type, bytes }, room);
+      } catch {
+        refuse(file.name, 'damaged');
+        return;
+      }
+      // The panel may have gone while the file was opening: the file is closed at once then.
+      if (!alive.current) {
+        if (result.ok) result.close();
+        return;
+      }
+      if (!result.ok) {
+        refuse(file.name, result.reason, MAX_SCAN_PAGES);
+        return;
+      }
+      const opened = result;
+      let shut = false;
+      const close = () => {
+        if (shut) return;
+        shut = true;
+        opened.close();
+      };
+      apply((s) => ({
+        ...s,
+        files: [...s.files, { id, name: file.name, bytes: file.size, close }],
+        entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, fileId: id }))],
+      }));
+    } finally {
+      // Whether the file was added or refused, the screen no longer says that it is being read.
+      if (alive.current) {
+        setReading(null);
+        setNotice((prev) => (prev.text === reading ? { text: '', quiet: false } : prev));
+      }
     }
-    const now = storeRef.current;
-    const room = MAX_SCAN_PAGES - now.entries.length - (now.removed ? 1 : 0);
-    let result: OpenedScan;
-    try {
-      result = await open({ name: file.name, type: file.type, bytes }, room);
-    } catch {
-      refuse(file.name, 'damaged');
-      return;
-    }
-    // The panel may have gone while the file was opening: the file is closed at once then.
-    if (!alive.current) {
-      if (result.ok) result.close();
-      return;
-    }
-    if (!result.ok) {
-      refuse(file.name, result.reason, MAX_SCAN_PAGES);
-      return;
-    }
-    const opened = result;
-    let shut = false;
-    const close = () => {
-      if (shut) return;
-      shut = true;
-      opened.close();
-    };
-    apply((s) => ({
-      ...s,
-      files: [...s.files, { id, name: file.name, bytes: file.size, close }],
-      entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, fileId: id }))],
-    }));
   };
 
   const choose = async (list: FileList | null) => {
@@ -212,13 +221,16 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     const from = storeRef.current.entries.findIndex((e) => e.page.id === id);
     const to = from + step;
     if (from < 0 || to < 0 || to >= storeRef.current.entries.length) return;
+    const hadPdf = outcomeRef.current?.kind === 'ready';
     apply((s) => {
       const list = [...s.entries];
       const moved = list.splice(from, 1)[0]!;
       list.splice(to, 0, moved);
       return { ...s, entries: list };
     });
-    say(t('scans.moved', { n: to + 1 }));
+    const moved = t('scans.moved', { n: to + 1 });
+    // A finished PDF that was not downloaded is taken away, so the lawyer reads both what was done and why it is gone.
+    say(hadPdf ? `${moved} ${t('scans.changed')}` : moved);
     // A move to either end disables the button that was pressed, so the other one takes the focus.
     focusNext.current = step < 0 ? [`${id}:earlier`, `${id}:later`] : [`${id}:later`, `${id}:earlier`];
   };
@@ -227,21 +239,23 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     const index = storeRef.current.entries.findIndex((e) => e.page.id === id);
     if (index < 0) return;
     const entry = storeRef.current.entries[index]!;
+    const hadPdf = outcomeRef.current?.kind === 'ready';
     apply((s) => ({ ...s, entries: s.entries.filter((e) => e.page.id !== id), removed: { entry, index } }));
     setTrimOpen((open) => (open === id ? null : open));
-    say('');
+    say(hadPdf ? `${t('scans.removed', { n: index + 1 })} ${t('scans.changed')}` : '');
     focusNext.current = ['put-back'];
   };
 
   const putBack = () => {
     const removed = storeRef.current.removed;
     if (!removed) return;
+    const hadPdf = outcomeRef.current?.kind === 'ready';
     apply((s) => {
       const list = [...s.entries];
       list.splice(Math.min(removed.index, list.length), 0, removed.entry);
       return { ...s, entries: list, removed: null };
     });
-    say('');
+    say(hadPdf ? `${t('scans.put_back_done')} ${t('scans.changed')}` : '');
     focusNext.current = [`${removed.entry.page.id}:remove`];
   };
 

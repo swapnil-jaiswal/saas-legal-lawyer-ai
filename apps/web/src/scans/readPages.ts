@@ -103,11 +103,16 @@ const decodeInBrowser = async (bytes: Uint8Array, type: string, width: number, h
 type Matrix = [number, number, number, number, number, number]
 interface PdfViewport { width: number; height: number }
 /** The pictures the reader holds: a picture it could not decode is held as null. */
-interface PdfObjectsLike { has(id: string): boolean; get(id: string): unknown }
+interface PdfObjectsLike {
+  has(id: string): boolean
+  /** With a callback, pdfjs calls it when a picture that has not arrived yet is decoded. */
+  get(id: string, callback?: (data: unknown) => void, errorCallback?: (reason: unknown) => void): unknown
+}
 interface PdfPageLike {
   getViewport(options: { scale: number }): PdfViewport
   getTextContent(): Promise<{ items: readonly unknown[] }>
   getOperatorList(): Promise<{ fnArray: readonly number[]; argsArray: readonly unknown[] }>
+  getAnnotations?(): Promise<readonly unknown[]>
   render(params: Record<string, unknown>): { promise: Promise<unknown> }
   objs: PdfObjectsLike
   commonObjs: PdfObjectsLike
@@ -171,8 +176,9 @@ const hasWords = (raw: unknown): boolean => {
   return typeof str === 'string' && str.trim() !== ''
 }
 
-// One picture a page paints: its pixels and its drawn size in points.
-interface DrawnPicture { pixels: [number, number]; points: [number, number] }
+// One picture a page paints: its pixels, its drawn size in points, the id it is held under and whether a mask hides its
+// sharpest layer. The paint call carries only the base picture's size, never the /SMask or /Mask beside it.
+interface DrawnPicture { pixels: [number, number]; points: [number, number]; id: string | null; masked: boolean }
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 const PICTURE_OPS = ['paintImageXObject', 'paintInlineImageXObject', 'paintImageMaskXObject']
 // Painting that is not a picture. A scan has none of it; a clip (constructPath with endPath) is not painting.
@@ -223,41 +229,53 @@ const pictureIdOf = (args: unknown): string | null => {
   return typeof data === 'string' ? data : null
 }
 
-/** What one page paints, from its operator list: its pictures, whether anything else is painted and their ids. */
-interface PageDrawing { pictures: DrawnPicture[]; otherPaint: boolean; pictureIds: string[] }
+/** Whether a setGState call is the one pdfjs wraps a masked picture in: it asks for no soft mask in the canvas. */
+const hidesSoftMask = (args: unknown): boolean => {
+  const states = firstOf(args)
+  return Array.isArray(states) && states.some((pair) => Array.isArray(pair) && pair[0] === 'SMask' && pair[1] === false)
+}
+
+/** What one page paints, from its operator list: its pictures and whether anything else is painted. */
+interface PageDrawing { pictures: DrawnPicture[]; otherPaint: boolean }
 
 const drawingOf = (fnArray: readonly number[], argsArray: readonly unknown[], ops: Record<string, number>): PageDrawing => {
   const is = (fn: number | undefined, names: readonly string[]): boolean => names.some((name) => ops[name] === fn)
-  const drawing: PageDrawing = { pictures: [], otherPaint: false, pictureIds: [] }
+  const drawing: PageDrawing = { pictures: [], otherPaint: false }
   let ctm: Matrix = IDENTITY
   let textMode = 0
-  // Saving the state keeps the matrix and the text rendering mode. A form's drawing is saved the same way.
-  const saved: { ctm: Matrix; textMode: number }[] = []
+  let masked = false
+  // Saving the state keeps the matrix, the text rendering mode and whether a masked picture is being painted. A
+  // form's drawing is saved the same way.
+  const saved: { ctm: Matrix; textMode: number; masked: boolean }[] = []
   for (let i = 0; i < fnArray.length; i += 1) {
     const fn = fnArray[i]
     const args = argsArray[i]
     if (fn === ops.save || fn === ops.paintFormXObjectBegin) {
-      saved.push({ ctm, textMode })
+      saved.push({ ctm, textMode, masked })
       // A form's own matrix is null when it has none. It is applied as the form's drawing begins.
       if (fn === ops.paintFormXObjectBegin && isMatrix(firstOf(args))) ctm = multiply(toMatrix(firstOf(args) as ArrayLike<number>), ctm)
     } else if (fn === ops.restore || fn === ops.paintFormXObjectEnd) {
       const state = saved.pop()
       ctm = state?.ctm ?? IDENTITY
       textMode = state?.textMode ?? 0
+      masked = state?.masked ?? false
     } else if (fn === ops.transform && isMatrix(args)) ctm = multiply(toMatrix(args), ctm)
-    else if (fn === ops.setTextRenderingMode) textMode = Number(firstOf(args))
+    else if (fn === ops.setGState) {
+      if (hidesSoftMask(args)) masked = true
+    } else if (fn === ops.setTextRenderingMode) textMode = Number(firstOf(args))
     else if (is(fn, TEXT_OPS)) {
       if (!UNSEEN_TEXT_MODES.includes(textMode)) drawing.otherPaint = true
     } else if (fn === ops.constructPath) {
       if (firstOf(args) !== ops.endPath) drawing.otherPaint = true
     } else if (is(fn, OTHER_PAINT_OPS)) drawing.otherPaint = true
     else if (is(fn, PICTURE_OPS)) {
-      const id = pictureIdOf(args)
-      if (id !== null) drawing.pictureIds.push(id)
       const pixels = pixelsOf(args)
       if (pixels === null) continue
       // A unit square is drawn as the matrix says: its sides are the lengths of the matrix's two columns.
-      drawing.pictures.push({ pixels, points: [Math.hypot(ctm[0], ctm[1]), Math.hypot(ctm[2], ctm[3])] })
+      drawing.pictures.push({
+        pixels, id: pictureIdOf(args), masked,
+        points: [Math.hypot(ctm[0], ctm[1]), Math.hypot(ctm[2], ctm[3])],
+      })
     }
   }
   return drawing
@@ -276,8 +294,9 @@ const longSideOf = (view: PdfViewport, drawing: PageDrawing): number | null => {
     const [drawnWidth, drawnHeight] = points
     if (!(drawnWidth > 0 && drawnHeight > 0)) return null
     covered += drawnWidth * drawnHeight
-    // Dots per inch on each side, averaged: a picture drawn a little out of true keeps its detail.
-    dpis.push((pixels[0] / (drawnWidth / 72) + pixels[1] / (drawnHeight / 72)) / 2)
+    // The sharper of the two directions: a fax page has far more dots across than down, and the average would lose
+    // the sideways detail. A picture drawn a little out of true keeps its detail.
+    dpis.push(Math.max(pixels[0] / (drawnWidth / 72), pixels[1] / (drawnHeight / 72)))
   }
   if (covered * 2 < view.width * view.height) return null
   if (Math.max(...dpis) > Math.min(...dpis) * 1.1) return null
@@ -285,16 +304,81 @@ const longSideOf = (view: PdfViewport, drawing: PageDrawing): number | null => {
   return Math.round((dpi / 72) * Math.max(view.width, view.height))
 }
 
+/** The size the reader holds a picture at: for a picture with a mask, the larger of the picture and its mask. */
+const heldPictureSize = (page: PdfPageLike, id: string): Promise<[number, number] | null> => {
+  const store = id.startsWith('g_') ? page.commonObjs : page.objs
+  const sizeOf = (data: unknown): [number, number] | null => {
+    if (typeof data !== 'object' || data === null) return null
+    const width = (data as { width?: unknown }).width
+    const height = (data as { height?: unknown }).height
+    return typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0 ? [width, height] : null
+  }
+  if (store.has(id)) return Promise.resolve(sizeOf(store.get(id)))
+  // The reader decodes pictures in the background: wait for this one to arrive, as the draw itself would.
+  return new Promise((resolve) => {
+    try {
+      store.get(id, (data) => resolve(sizeOf(data)), () => resolve(null))
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
 const nativeLongSideOf = async (page: PdfPageLike, ops: Record<string, number>, view: PdfViewport): Promise<number | null> => {
   try {
     const { fnArray, argsArray } = await page.getOperatorList()
-    return longSideOf(view, drawingOf(fnArray, argsArray, ops))
+    const drawing = drawingOf(fnArray, argsArray, ops)
+    if (drawing.otherPaint || drawing.pictures.length === 0) return null
+    for (const picture of drawing.pictures) {
+      if (!picture.masked) continue
+      const held = picture.id === null ? null : await heldPictureSize(page, picture.id)
+      // A masked picture whose sharpest layer cannot be measured is not plainly a scan: the page is drawn whole.
+      if (held === null) return null
+      picture.pixels = [Math.max(picture.pixels[0], held[0]), Math.max(picture.pixels[1], held[1])]
+    }
+    return longSideOf(view, drawing)
   } catch {
     return null
   }
 }
 
-interface PageShape { aspect: number; hasText: boolean; nativeLongSide: number | null }
+// ---- what lies beside the pictures: notes and form values that are not drawn -------------------------------------------
+interface AnnotationFacts { undrawnNote: boolean; undrawnField: boolean; typedField: boolean }
+const NO_ANNOTATIONS: AnnotationFacts = { undrawnNote: false, undrawnField: false, typedField: false }
+
+const fieldHasValue = (annotation: Record<string, unknown>): boolean => {
+  const type = annotation.fieldType
+  const one = (value: unknown): boolean => typeof value === 'string'
+    ? value.trim() !== '' && !(type === 'Btn' && value === 'Off')
+    : typeof value === 'boolean' ? value : false
+  const value = annotation.fieldValue
+  return Array.isArray(value) ? value.some(one) : one(value)
+}
+
+const annotationFactsOf = async (page: PdfPageLike): Promise<AnnotationFacts> => {
+  try {
+    if (typeof page.getAnnotations !== 'function') return NO_ANNOTATIONS
+    const list = await page.getAnnotations()
+    const facts: AnnotationFacts = { ...NO_ANNOTATIONS }
+    for (const raw of list) {
+      if (typeof raw !== 'object' || raw === null) continue
+      const annotation = raw as Record<string, unknown>
+      const drawn = annotation.hasAppearance === true
+      if (annotation.subtype === 'Text') {
+        if (!drawn) facts.undrawnNote = true
+      } else if (annotation.subtype === 'Widget' && fieldHasValue(annotation)) {
+        if (!drawn) facts.undrawnField = true
+        // A filled text or choice field pdfjs draws is typed text that a picture of the page loses.
+        else if (annotation.fieldType === 'Tx' || annotation.fieldType === 'Ch') facts.typedField = true
+      }
+    }
+    return facts
+  } catch {
+    return NO_ANNOTATIONS
+  }
+}
+
+interface PageShape { aspect: number; hasText: boolean; nativeLongSide: number | null; annotations: AnnotationFacts }
 
 // One page is read and then let go, so only one page's picture list is held at a time.
 const shapeOf = async (doc: PdfDocumentLike, n: number, ops: Record<string, number>): Promise<PageShape> => {
@@ -303,10 +387,12 @@ const shapeOf = async (doc: PdfDocumentLike, n: number, ops: Record<string, numb
     const view = page.getViewport({ scale: 1 })
     if (!(view.width > 0 && view.height > 0)) throw new Error('no size')
     const content = await page.getTextContent()
+    const annotations = await annotationFactsOf(page)
     return {
       aspect: view.width / view.height,
-      hasText: content.items.some(hasWords),
+      hasText: content.items.some(hasWords) || annotations.typedField,
       nativeLongSide: await nativeLongSideOf(page, ops, view),
+      annotations,
     }
   } finally {
     page.cleanup()
@@ -321,6 +407,30 @@ const readerHolds = (page: PdfPageLike, id: string): boolean => {
   return data !== null && data !== undefined
 }
 
+/** The picture ids of the draw's own list, as pdfjs executes it, including the shapes its optimizer folds pictures into. */
+const collectPictureIds = (
+  ops: Record<string, number>, index: number, list: unknown, add: (id: string) => void,
+): void => {
+  if (typeof list !== 'object' || list === null) return
+  const fn = (list as { fnArray?: readonly number[] }).fnArray?.[index]
+  const args = (list as { argsArray?: readonly unknown[] }).argsArray?.[index]
+  if (typeof fn !== 'number') return
+  if (ops.paintImageMaskXObjectGroup === fn) {
+    const images = firstOf(args)
+    if (!Array.isArray(images)) return
+    for (const image of images) {
+      const id = typeof image === 'object' && image !== null ? (image as { data?: unknown }).data : undefined
+      if (typeof id === 'string') add(id)
+    }
+    return
+  }
+  const names = ['paintImageXObject', 'paintImageXObjectRepeat', 'paintImageMaskXObject', 'paintImageMaskXObjectRepeat']
+  if (names.some((name) => ops[name] === fn)) {
+    const id = pictureIdOf(args)
+    if (id !== null) add(id)
+  }
+}
+
 const renderPdfPage = async (
   doc: PdfDocumentLike, n: number, shape: PageShape, longSide: number, newCanvas: (w: number, h: number) => PageCanvas,
   ops: Record<string, number>,
@@ -332,17 +442,24 @@ const renderPdfPage = async (
   try {
     canvas = newCanvas(width, height)
     const base = page.getViewport({ scale: 1 })
-    // Read just before the draw: the ids are those the draw uses, since cleanup clears the reader's store.
-    const { fnArray, argsArray } = await page.getOperatorList()
-    const { pictureIds } = drawingOf(fnArray, argsArray, ops)
+    // The draw makes its own operator list, with its own object ids: take them from that list as it runs, never from
+    // a separate listing whose ids another run gave.
+    const drawnIds: string[] = []
+    const seen = new Set<string>()
     await page.render({
       canvasContext: canvas.context,
       canvas: canvas.canvas,
       viewport: page.getViewport({ scale: width / base.width }),
       background: 'rgb(255, 255, 255)',
+      operationsFilter: (index: number, list: unknown): boolean => {
+        collectPictureIds(ops, index, list, (id) => {
+          if (!seen.has(id)) { seen.add(id); drawnIds.push(id) }
+        })
+        return true
+      },
     }).promise
     // A picture the reader could not decode is left out of the draw without a word, which would give a blank page.
-    if (pictureIds.some((id) => !readerHolds(page, id))) throw new Error('a picture of this page could not be read')
+    if (drawnIds.some((id) => !readerHolds(page, id))) throw new Error('a picture of this page could not be read')
     const picture = canvas.read()
     return greyFromRgba(picture.rgba, picture.width, picture.height)
   } finally {
@@ -432,23 +549,28 @@ const openPdf = async (
     last = mine.catch(() => undefined)
     return mine
   }
-  const pages: ScanPage[] = shapes.map((shape, index) => ({
-    id: `scan${id}-${index + 1}`,
-    fileName: file.name,
-    pageNumber: index + 1,
-    pagesInFile: shapes.length,
-    kind: 'pdf',
-    aspect: shape.aspect,
-    nativeLongSide: shape.nativeLongSide,
-    hasText: shape.hasText,
-    render: async (longSide: number): Promise<GreyPlane> => {
-      if (closed) throw new Error('file closed')
-      return inTurn(() => {
+  const pages: ScanPage[] = shapes.map((shape, index) => {
+    const page: ScanPage = {
+      id: `scan${id}-${index + 1}`,
+      fileName: file.name,
+      pageNumber: index + 1,
+      pagesInFile: shapes.length,
+      kind: 'pdf',
+      aspect: shape.aspect,
+      nativeLongSide: shape.nativeLongSide,
+      hasText: shape.hasText,
+      undrawnNote: shape.annotations.undrawnNote,
+      undrawnField: shape.annotations.undrawnField,
+      render: async (longSide: number): Promise<GreyPlane> => {
         if (closed) throw new Error('file closed')
-        return renderPdfPage(doc, index + 1, shape, longSide, newCanvas, lib.OPS)
-      })
-    },
-  }))
+        return inTurn(() => {
+          if (closed) throw new Error('file closed')
+          return renderPdfPage(doc, index + 1, shape, longSide, newCanvas, lib.OPS)
+        })
+      },
+    }
+    return page
+  })
   return {
     ok: true,
     pages,
