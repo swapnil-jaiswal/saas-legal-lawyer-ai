@@ -31,12 +31,34 @@ To change them, press "Edit dates" inside the row. Five fields open and a change
 - "Status": "In progress", "Ready", "Filed" or "Archived". An archived draft is greyed and its word "Archived" shows beside the title.
 - "Due date": the date the work is due, if it has one. This is what the "Due" view reads.
 - "Urgent": a tick, for a draft that jumps ahead.
-- "Next date": the next date in the matter, such as a listing date.
+- "Next date": the next date in the matter, such as a listing date. The hearing diary can fill it, as the section on the diary says.
 - "Note": one short line of your own, such as the stage the matter has reached.
 
 Every date box shows its date in words below it, such as 4 March 2026, so a day and a month cannot be mixed up.
 
 None of these is read by the draft. They are for you and for the calendar in your head.
+
+## The hearing diary
+
+The "Hearing diary" step of the "Brief" holds the hearings of the matter, one entry for each. Press "Case diary" to open the list. It is closed until you press it. The panel says first: "These entries stay in your own Drive with the draft and are not printed in the Word file". It adds: "The saved text is not sent to the service". Speech you dictate into an entry goes through Arzi's server to a speech service and comes back as text.
+
+Each entry has five boxes: "Date of hearing", "Order in short", "Next date", "Court or judge" and "What is to be done". Press "Add an entry" for a new one and "Delete" to remove one. Under the list, "Undo delete" brings back the entry you deleted last, with its date beside it. Only the last deletion can be undone. An empty list says "No diary entries yet.".
+
+The newest hearing comes first. An entry with no date of hearing comes last. An order in short keeps up to 280 characters. A court or a to do line keeps up to 120. Longer text is cut at that length, not refused.
+
+While the cursor is in the list, the rows keep their order, so a date you are typing stays on its own row. They take their order again when you click outside the list or close the panel.
+
+The first row, "Next date and note saved with the draft", shows the next date and the order note the draft held before the diary. It has no boxes. The diary does not change it.
+
+The latest next date in the diary fills the draft's "Next date" under "Edit dates". The latest is the entry with the latest date of hearing that names a next date. The diary keeps that date current. When no entry names a next date any more, it clears the date it filled. If you type a next date yourself, or clear it, the diary leaves it alone. The app does not work out any date from a hearing date.
+
+## Damaged drafts
+
+Some drafts on this device cannot be opened. They are named in a box above the list, on "Due" and on "Drafts". On "Drafts" the box sits above the search and the filters. Its first sentence says: "These drafts on this device are damaged and can't be opened." The next one says: "Their words are still stored here." The last one says: "Do not clear this browser's data."
+
+Each damaged draft is one row. The row shows its title. It shows "Draft without a title" when there is none. It also shows the day it was last changed, in words, when the app has that day. Press "Save its words as a file" to save the draft as a text file. The file name starts with "damaged draft". Then comes the title, or the row number when there is no title. It ends in .txt. The file holds each text of the draft under its field name. The whole draft follows as JSON.
+
+After you have saved the file in this visit to the app, the row also shows "I have the file: stop showing this". Press it once you have the file. The draft then leaves the box. Nothing is deleted: its words stay on this device. The button waits for a save in the same visit, so a fresh visit to the app shows the box with the save button only.
 
 ## Opening and closing
 
@@ -68,6 +90,6 @@ Give a new draft a title with the party and the year in it, such as Bail plea, Z
 
 ## What the dates are not
 
-A date in a draft is not a diary and not an alarm. The app does not send a reminder and it does not count down to a listing on its own. The "Due" view is a list you open, nothing more. When you save the dates as a calendar file, you can tick "Remind me at 9 AM the day before". Most calendars then show a reminder at 9 AM the day before; it is your calendar that reminds you, not Arzi. The reminder shows the event's title: the case reference and the party names only if you chose to show them. Some calendars drop reminders from a file. There, set that calendar's own notification for all-day events.
+A date in a draft is not an alarm. The app does not send a reminder and it does not count down to a listing on its own. The "Due" view is a list you open, nothing more. When you save the dates as a calendar file, you can tick "Remind me at 9 AM the day before". Most calendars then show a reminder at 9 AM the day before; it is your calendar that reminds you, not Arzi. The reminder shows the event's title: the case reference and the party names only if you chose to show them. Some calendars drop reminders from a file. There, set that calendar's own notification for all-day events.
 
 Next: [the phone and the laptop](12-phone-and-laptop.md).

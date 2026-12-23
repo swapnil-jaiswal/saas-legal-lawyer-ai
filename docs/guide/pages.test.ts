@@ -39,7 +39,11 @@ const walk = (dir: string): string[] => {
 
 /** Every source file, read once, with its path so a failure names the file. */
 const SOURCES: readonly { path: string; text: string }[] = SOURCE_TREES.flatMap((tree) =>
-  walk(join(ROOT, tree)).map((path) => ({ path: path.slice(ROOT.length + 1), text: readFileSync(path, 'utf8') })),
+  walk(join(ROOT, tree)).map((path) => ({
+    path: path.slice(ROOT.length + 1),
+    // A string written in single quotes holds an apostrophe as \' in the source; the screen prints the plain mark.
+    text: readFileSync(path, 'utf8').replace(/\\'/g, "'"),
+  })),
 );
 
 /**
@@ -256,13 +260,31 @@ export const PAGES: readonly PageSpec[] = [
       'Blocked',
       'The file was written. It still needs this before you file it:',
       'Back up from the Backup view before you clear this browser. Nothing leaves this device.',
+      'Print a page number on every page',
+      'Place of the page number',
+      'Number printed on the first page',
+      'Bottom centre',
+      'On pages {pages} the label or the page number was left off.',
     ],
   },
   {
     file: '11-drafts-list-and-dates.md',
     subject: 'the drafts list and the dates',
-    mustSay: ['Due', 'Due date', 'Next date'],
-    mustQuote: ['Due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Due today', 'Overdue', 'Nothing due', 'Create and open draft', 'Draft language'],
+    mustSay: ['Due', 'Due date', 'Next date', 'Hearing diary', 'damaged'],
+    mustQuote: [
+      'Due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Due today', 'Overdue', 'Nothing due',
+      'Create and open draft', 'Draft language', 'Edit dates', 'Hearing diary', 'Case diary', 'Date of hearing',
+      'Order in short', 'Court or judge', 'What is to be done', 'Add an entry', 'Delete', 'Undo delete',
+      'No diary entries yet.', 'Next date and note saved with the draft',
+      'These entries stay in your own Drive with the draft and are not printed in the Word file',
+      'The saved text is not sent to the service',
+      'These drafts on this device are damaged and can\'t be opened.',
+      'Their words are still stored here.',
+      'Do not clear this browser\'s data.',
+      'Draft without a title',
+      'Save its words as a file',
+      'I have the file: stop showing this',
+    ],
   },
   {
     file: '12-phone-and-laptop.md',
@@ -337,6 +359,11 @@ export const PAGES: readonly PageSpec[] = [
       'Close without saving the last change',
       'Check and download',
       'Authorities',
+      "Arzi couldn't check for damaged drafts on this device.",
+      'The file could not be saved. Try again.',
+      'This could not be changed. Try again.',
+      'Save its words as a file',
+      'I have the file: stop showing this',
     ],
   },
   {
@@ -430,12 +457,18 @@ export const PAGES: readonly PageSpec[] = [
       'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
       'What will be sent',
       'This request asks for the text in Hindi.',
+      'इस डिवाइस पर ये मसौदे खराब हो गए हैं और खुल नहीं सकते।',
+      'इसके शब्द फ़ाइल में सहेजें',
+      'केस डायरी',
+      'प्रविष्टि जोड़ें',
+      'हटाना वापस लें',
+      'हर पृष्ठ पर पृष्ठ संख्या छापें',
     ],
   },
   {
     file: '21-reading-a-document.md',
     subject: 'reading a document',
-    mustSay: ['150 pages', '15 a month', 'addresses', 'spellings', 'follow-ups', 'judgment'],
+    mustSay: ['150 pages', '15 a month', 'addresses', 'spellings', 'follow-ups', 'judgment', 'over the foot of a PDF page'],
     mustQuote: [
       'Read a document',
       'Summary',
@@ -1181,6 +1214,16 @@ describe('the quote check, attacked', () => {
   it('holds the example budget, so no page can excuse its way out', () => {
     const excused = PAGES.reduce((total, page) => total + (page.examples?.length ?? 0), 0);
     expect(excused).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('the diary sentences the screen never shows', () => {
+  // The app holds two diary sentences that no screen prints. The quote check finds them in the catalogue, so only this
+  // test keeps the guide from quoting them as the screen's words.
+  it('does not quote the next-date sentence or the limitation sentence as screen words', () => {
+    const text = read('11-drafts-list-and-dates.md');
+    expect(text).not.toContain('"The latest next date fills the tracker next date unless you set another."');
+    expect(text).not.toContain('"The app does not work out a limitation date from a hearing. Check it yourself."');
   });
 });
 
