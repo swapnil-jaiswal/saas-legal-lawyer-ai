@@ -218,6 +218,21 @@ describe('paragraph numbers of cited judgments and other papers', () => {
       expect(refs(EN, line), line).toEqual([])
     }
   })
+  it('leaves alone a paragraph of a notification, an application named by its date or the original application', () => {
+    for (const line of [
+      '4. In the notification, para 99 is denied.',
+      '4. In the application dated 12.03.2030, para 99 is denied.',
+      '4. In the original application, para 99 is denied.',
+      `4. The facts in para 99 of ${cite(9055)} are denied.`,
+    ]) {
+      expect(refs(EN, line), line).toEqual([])
+    }
+  })
+  it('still names a missing paragraph of this paper after another sentence names an order, or after a see before it', () => {
+    expect(refs(HI, '४. पैरा 99 इस याचिका में नहीं है। आदेश में यह बात है।')).toEqual(['पैरा 99'])
+    expect(refs(HI, '४. पैरा 99 इसी शपथपत्र में नहीं है।')).toEqual(['पैरा 99'])
+    expect(refs(EN, `4. In ${cite(9055)} see para 99 above.`)).toEqual(['para 99'])
+  })
   it('leaves the paragraph of an order named in Hindi when another sentence on the line names this paper', () => {
     for (const line of [
       '४. पैरा 99 आदेश में नहीं है। यह इस पत्र में स्पष्ट है।',
