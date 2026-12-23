@@ -36,38 +36,90 @@ const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !==
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
   (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
 
-type StartingSide = 'petitioner' | 'respondent' | 'added'
+/** The first named party whose role the advocate has not chosen yet, or null when every named party has one. */
+export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null => {
+  const waiting = matter.parties
+    .filter((p) => p.roleChosen === false && p.name.trim() !== '' && !isHiddenWord(p))
+    .sort(byRegisterOrder)
+  return waiting[0]?.name.trim() ?? null
+}
+
+type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'
+interface StartingChoice { side: StartingSide; numbers?: readonly number[] }
+
+// The numbers written after the side word that won, such as "Respondent No. 2" or "Opposite Parties No. 1 and 2".
+// A number that belongs to the other side, or a word such as "against", gives no list: the whole side starts ticked.
+const numbersAfter = (counselFor: string, at: number, matched: string): readonly number[] | undefined => {
+  const rest = counselFor.slice(at + matched.length).replace(/^[\p{L}]*/u, '')
+  const found = /^\s*(?:nos?\.?|no\s*\.?|numbers?|नं\.?|संख्या)?\s*(\d+(?:\s*(?:,|and|&|\/|to|-|–)\s*\d+)*)(?![\p{L}\p{M}])/iu.exec(rest)
+  if (found === null) return undefined
+  const numbers: number[] = []
+  for (const part of (found[1] ?? '').split(/\s*(?:,|and|&|\/)\s*/iu)) {
+    const range = /^(\d+)\s*(?:to|-|–)\s*(\d+)$/iu.exec(part.trim())
+    if (range !== null) {
+      const from = Number(range[1])
+      const to = Number(range[2])
+      if (from < 1 || to < from || to - from > 99) return []
+      for (let n = from; n <= to; n += 1) numbers.push(n)
+      continue
+    }
+    const one = Number(part.trim())
+    if (!Number.isInteger(one) || one < 1) return []
+    numbers.push(one)
+  }
+  return numbers
+}
 
 // The side the clients start on. A side the advocate typed wins; the type of the paper answers when neither is named.
 // In the two papers that read "counsel for" by side only, a person to be added starts ticked when the question
 // made_by_new_party was answered yes, or when counsel for says "applicant" and a person to be added is named.
-const startingSide = (matter: MatterBodyV1): StartingSide => {
+// A side typed in words the paper does not read (State, Government, CBI, Complainant, Prosecution or any other) ticks
+// nobody: no side is guessed.
+const startingSide = (matter: MatterBodyV1): StartingChoice => {
   const docType = matter.docTypeId ?? ''
   const sideOnly = SIDE_ONLY_TYPES.has(docType)
-  const counselFor = matter.caseDetails?.counselFor ?? ''
-  const respondentAt = counselFor.search(sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL)
-  const petitionerAt = counselFor.search(sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL)
-  if (respondentAt !== -1 || petitionerAt !== -1) {
-    return respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt) ? 'respondent' : 'petitioner'
+  const counselFor = (matter.caseDetails?.counselFor ?? '').trim()
+  const named = counselFor !== ''
+  const respondent = (sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL).exec(counselFor)
+  const petitioner = (sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL).exec(counselFor)
+  if (respondent !== null || petitioner !== null) {
+    const respondentFirst = respondent !== null && (petitioner === null || (respondent.index ?? 0) < (petitioner.index ?? 0))
+    const won = respondentFirst ? respondent : petitioner
+    const side = respondentFirst ? 'respondent' : 'petitioner'
+    return { side, numbers: won === null ? undefined : numbersAfter(counselFor, won.index ?? 0, won[0]) }
   }
   if (docType === 'other_party_application') {
+    if (named && !APPLICANT_COUNSEL.test(counselFor) && !NON_APPLICANT_COUNSEL.test(counselFor)) return { side: 'none' }
     const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
     const saidNo = answer === false || (typeof answer === 'string' && NO_ANSWER.test(answer))
     // An explicit No, or counsel named for the non-applicant, stops the person to be added default.
-    if (saidNo || NON_APPLICANT_COUNSEL.test(counselFor)) return 'petitioner'
+    if (saidNo || NON_APPLICANT_COUNSEL.test(counselFor)) return { side: 'petitioner' }
     const madeByNewParty = answer === true || (typeof answer === 'string' && YES_ANSWER.test(answer))
     const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(p))
-    return madeByNewParty || (APPLICANT_COUNSEL.test(counselFor) && namedAdded) ? 'added' : 'petitioner'
+    return { side: madeByNewParty || (APPLICANT_COUNSEL.test(counselFor) && namedAdded) ? 'added' : 'petitioner' }
   }
-  return RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner'
+  if (named) {
+    if (docType === 'interim_order_application' && (APPLICANT_COUNSEL.test(counselFor) || NON_APPLICANT_COUNSEL.test(counselFor))) {
+      return { side: 'respondent' }
+    }
+    return { side: 'none' }
+  }
+  return { side: RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner' }
 }
 
-// The parties who start ticked: the petitioners, the respondents, or the person to be added (see startingSide).
+// The parties who start ticked: the petitioners, the respondents, the person to be added, or the numbered party on a
+// named side (see startingSide).
 const startingClients = (matter: MatterBodyV1): string[] => {
-  const side = startingSide(matter)
-  return vakalatnamaClients(matter)
-    .filter((p) => (side === 'added' ? p.role === 'other_person'
-      : side === 'respondent' ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
+  const choice = startingSide(matter)
+  if (choice.side === 'none') return []
+  const clients = vakalatnamaClients(matter)
+  if (choice.numbers !== undefined && (choice.side === 'petitioner' || choice.side === 'respondent')) {
+    const sideRole = choice.side === 'petitioner' ? 'petitioner' : 'respondent'
+    return clients.filter((p) => p.role === sideRole).filter((_, at) => choice.numbers?.includes(at + 1)).map((p) => p.id)
+  }
+  return clients
+    .filter((p) => (choice.side === 'added' ? p.role === 'other_person'
+      : choice.side === 'respondent' ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
     .map((p) => p.id)
 }
 

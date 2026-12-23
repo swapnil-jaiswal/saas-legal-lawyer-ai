@@ -60,13 +60,14 @@ function fillLine(line: string, values: Readonly<Record<string, string | null>>,
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-interface Register { petitioners: Party[]; respondents: Party[]; proforma: Party[] }
+interface Register { petitioners: Party[]; respondents: Party[]; proforma: Party[]; otherPerson: Party[] }
 
 // The party register in register order, without the hidden words: a hidden word is no party and is never printed.
 // filter and slice copy, so the matter is never sorted in place.
 function registerOrder(m: MatterBodyV1): Register {
   const of = (role: PartyRole): Party[] => realParties(m.parties).filter((p) => p.role === role).slice().sort(byRegisterOrder);
-  return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent') };
+  return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent'),
+    otherPerson: of('other_person') };
 }
 
 const names = (parties: readonly Party[]): string =>
@@ -146,19 +147,22 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
 
   // The English side label this part would print: the document type's own label when it supplies one that means a
   // different word from the template's side, else the template's side wording with its ellipsis and plural bracket.
-  const templateSide = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+  // The proposed party has no template side, so its own label is printed as the type gives it.
+  type SideRole = 'petitioner' | 'respondent' | 'proforma' | 'otherPerson';
+  const templateSide = (role: SideRole): string => {
     const c = t.causeTitle;
+    if (role === 'otherPerson') return '';
     if (c.partyLayout !== undefined) {
       return role === 'petitioner' ? c.partyLayout.petitionerSide
         : role === 'respondent' ? c.partyLayout.respondentSide : c.partyLayout.proformaSide;
     }
     return role === 'petitioner' ? c.petitionerLabel : role === 'respondent' ? c.respondentLabel : c.proformaLabel;
   };
-  const englishSide = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+  const englishSide = (role: SideRole): string => {
     const fallback = templateSide(role);
     const given = ctx.partyLabels?.[role];
     if (given === undefined) return fallback;
-    return sameEnglishLabel(given, fallback) ? fallback : given;
+    return fallback === '' || !sameEnglishLabel(given, fallback) ? given : fallback;
   };
   const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => p.name.trim() !== '');
   const presentRoles = ([
@@ -168,7 +172,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   ].filter((role) => role !== null)) as ('petitioner' | 'respondent' | 'proforma')[];
   // The language of every side label of one document type is decided by the type's own side labels when the type
   // supplies them, not by which party happens to have a name now.
-  const allRoles = ['petitioner', 'respondent', 'proforma'] as const;
+  const allRoles: readonly SideRole[] = ['petitioner', 'respondent', 'proforma', 'otherPerson'];
   const typeRoles = allRoles.filter((role) => ctx.partyLabels?.[role] !== undefined);
   const languageRoles = ctx.partyLabels !== undefined ? typeRoles : presentRoles;
   // A pair never prints half in Hindi and half in English: every side of the type must have its exact Hindi word,
@@ -179,7 +183,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   }
   const sidesHindi = hindiDraft && languageRoles.length > 0
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
-  const sideLabel = (role: 'petitioner' | 'respondent' | 'proforma'): string => {
+  const sideLabel = (role: SideRole): string => {
     if (sidesHindi) {
       const held = hindiSides.get(role);
       if (held !== undefined) return held as string;
@@ -242,14 +246,16 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     };
     const petitioned = which === 'respondents' ? [] : register.petitioners;
     const answered = which === 'petitioners' ? [] : onTheOtherSide(register);
-    const label = (role: 'petitioner' | 'respondent' | 'proforma'): string => sideLabel(role);
+    const showOtherPerson = which === 'both' && ctx.partyLabels?.otherPerson !== undefined;
+    const other = [...answered, ...(showOtherPerson ? register.otherPerson : [])].filter((p) => p.name.trim() !== '');
+    const label = (role: SideRole): string => sideLabel(role);
     const last = side(petitioned, label('petitioner'), 0);
-    const other = answered.filter((p) => p.name.trim() !== '');
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
       out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
     }
     const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent'), 0);
     side(which === 'petitioners' ? [] : register.proforma, label('proforma'), lastRespondent);
+    if (showOtherPerson) side(register.otherPerson, label('otherPerson'), 0);
     return out;
   };
 
@@ -338,7 +344,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         blocks.push(...partyBlock('both'));
         return done(blocks);
       }
-      const group = (parties: readonly Party[], role: 'petitioner' | 'respondent' | 'proforma'): void => {
+      const group = (parties: readonly Party[], role: SideRole): void => {
         const named = parties.filter((p) => p.name.trim() !== '').length;
         const chosen = ctx.partyLabels?.[role] !== undefined && !hindiDraft ? ctx.partyLabels[role] : sideLabel(role);
         const label = byCount ? partyLabel(chosen, named) : chosen;
@@ -348,11 +354,14 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         }
       };
       // Only a side with a named party prints, so a blank row never leaves a stray "versus" between empty sides.
-      const both = namedParties(register.petitioners) && namedParties(onTheOtherSide(register));
+      const showOtherPerson = ctx.partyLabels?.otherPerson !== undefined;
+      const both = namedParties(register.petitioners)
+        && namedParties([...onTheOtherSide(register), ...(showOtherPerson ? register.otherPerson : [])]);
       group(register.petitioners, 'petitioner');
       if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
       group(register.respondents, 'respondent');
       group(register.proforma, 'proforma');
+      if (showOtherPerson) group(register.otherPerson, 'otherPerson');
       return done(blocks);
     }
 

@@ -245,6 +245,7 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   stay_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   application_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   rejoinder_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  rejoinder_para_wise: { lead: 'affidavit_opening' },
   deponent_particulars: { lead: 'affidavit_opening' },
   verification: { close: 'deponent_signature' },
 };
@@ -302,7 +303,7 @@ function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pa
 // the court and suit lines a type asks for in its own questions. Shared by the builder and the vakalatnama, so the
 // one-page authority opens with the same cause title as the draft's own paper.
 export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBodyV1): {
-  partyLabels?: { petitioner: string; respondent: string; proforma?: string };
+  partyLabels?: { petitioner: string; respondent: string; proforma?: string; otherPerson?: string };
   causeTitleLines?: { court: string; suitNumber: string };
 } => {
   const typed = (key: string): string => {
@@ -312,7 +313,7 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   // A notice's own label for the side that sends it: the advocate's answer to the sender_label question, the
   // question's default Sender when that answer is empty or cleared, else the definition's fixed label. The
   // question is optional, so an empty answer never blocks the file and never adds a printed line of its own.
-  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent' | 'other_person'): string | undefined =>
     (role === 'petitioner' && definition.questions.some((one) => one.key === SENDER_LABEL_KEY)
       ? noticeSenderLabel(m.docAnswers) : undefined)
     ?? definition.parties.find((side) => side.role === role)?.label;
@@ -321,7 +322,10 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
     respondent: labelForRole('respondent') ?? '',
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
+    ...(labelForRole('other_person') === undefined
+      ? {} : { otherPerson: labelForRole('other_person') as string }),
   };
+  const hasOtherPersonSide = labelForRole('other_person') !== undefined;
   // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
   const causeLabels = causeSideLabelsFor(definition);
   const followsMainPetition = definition.family === 'application'
@@ -333,9 +337,10 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   // appeal pair; an application keeps the template's Petitioner and Respondent in both languages.
   const partyLabels = causeLabels !== undefined ? causeLabels
     : printLanguageOf(m) === 'hi'
-      ? (followsMainPetition ? undefined
+      ? (followsMainPetition && !hasOtherPersonSide ? undefined
         : (definition.parties.length > 0 ? definitionPartyLabels : undefined))
-      : (causeTitleQuestions === undefined && definition.family !== 'notice' ? undefined : definitionPartyLabels);
+      : (causeTitleQuestions === undefined && definition.family !== 'notice' && !hasOtherPersonSide
+        ? undefined : definitionPartyLabels);
   return {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {

@@ -81,6 +81,12 @@ export const vakalatnamaWords: UiCatalogue = {
   'vakalatnama.downloaded': { en: 'Downloaded.', hi: 'डाउनलोड हो गया।' },
   // translator: check
   'vakalatnama.no_template': { en: 'Choose a court template for this draft first.', hi: 'इस मसौदे के लिए पहले न्यायालय का साँचा चुनें।' },
+  // A party whose role was never chosen stops the download; the message names that party. Hindi waits for a check.
+  // translator: check
+  'vakalatnama.role_not_chosen': {
+    en: 'Choose a role for {party} before downloading the vakalatnama.',
+    hi: 'वकालतनामा डाउनलोड करने से पहले {party} के लिए भूमिका चुनें।',
+  },
   // translator: check
   'vakalatnama.failed': { en: 'The file could not be made. Try again.', hi: 'फ़ाइल नहीं बन सकी। फिर से प्रयास करें।' },
   // The same sentence the ordinary export gives for a name that was never put back (messages.ts, messagesHi.ts).
