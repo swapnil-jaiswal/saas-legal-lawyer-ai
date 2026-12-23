@@ -98,7 +98,13 @@ const highestRev = (draft: SectionDraft | undefined): number =>
 
 const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['revisions'][number]): boolean =>
   a.paragraphs.length === b.paragraphs.length
-  && a.paragraphs.every((p, i) => p.id === b.paragraphs[i]?.id && p.text === b.paragraphs[i]?.text);
+  && a.paragraphs.every((p, i) => {
+    const other = b.paragraphs[i];
+    return other !== undefined && p.id === other.id && p.text === other.text
+      && p.basis === other.basis
+      && p.factIds.length === other.factIds.length
+      && p.factIds.every((factId, index) => factId === other.factIds[index]);
+  });
 
 /** Facts that differ, by id or text, between the snapshot the call used and the newest body. */
 const changedFactIds = (sent: MatterBodyV1, current: MatterBodyV1): string[] => {
