@@ -502,6 +502,16 @@ describe('exportGate: the texts the file prints', () => {
     expect(g.canExport).toBe(false)
   })
 
+  it('blocks when a reference names a paragraph that holds no visible text', () => {
+    const facts = section('facts', [para('f-1', 'records'),
+      { id: 'blank-1', text: '\u00A0', factIds: [], basis: 'records' }])
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-ref',
+      text: 'As stated in {{para:blank-1}} above.', factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ facts, grounds })) }))
+    expect(item(g, 'refs_missing')?.status).toBe('block')
+    expect(item(g, 'refs_missing')?.detail).toEqual(['Grounds: 1 reference'])
+  })
+
   it('counts the references of each section, and passes when every one resolves', () => {
     const grounds = section('grounds', [para('g-1', null), { id: 'g-ref',
       text: 'As stated in {{para:gone-1}} and {{para:gone-2}} above.', factIds: [], basis: null }])
@@ -1150,6 +1160,14 @@ describe('exportGate: the dates the document type asks for', () => {
   it('says nothing for a document type that asks for no dates', () => {
     const m = notice({ dateValues: { cheque_date: '2026-10-13' } })
     expect(item(gateFor(m, 'petition'), 'dates_not_printed')?.status).toBe('pass')
+  })
+})
+
+// ---- an incomplete annexure report warns even when every listed row is attached --------------------------------
+describe('exportGate: the annexure report', () => {
+  it('warns while the report is incomplete even when every row is attached', () => {
+    const g = exportGate(input({ annexures: { ...completeReport, complete: false } }))
+    expect(item(g, 'annexures')).toEqual({ id: 'annexures', status: 'warn', detail: [] })
   })
 })
 
