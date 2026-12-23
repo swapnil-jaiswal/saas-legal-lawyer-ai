@@ -26,8 +26,8 @@ import { READING_PATH } from '@arzi/core/apiReading'
 import type { ReadingRequest, ReadingResponse } from '@arzi/core/apiReading'
 import type { IsoDateTime } from '@arzi/core/types'
 import type { ReadingTransport, RunReadingOutcome } from '../contractReading'
-import { createReadingPendingStore, hasPendingForDoc, runReading } from '../reading/readingClient'
-import type { ReadingPendingStore } from '../reading/readingClient'
+import { createReadingPendingStore, hasPendingForDoc, maskInputKey, runReading } from '../reading/readingClient'
+import type { PreparedMasks, ReadingPendingStore } from '../reading/readingClient'
 import { maskFocus } from '../reading/focusMask'
 import { buildReadingDocx } from '../reading/readingDocx'
 import { readDocumentFile } from '../reading/pdfRead'
@@ -278,10 +278,14 @@ interface DocumentSnapshot {
   surnameWords: string[]
   maskMap: MaskMap
   signature: string
+  /** Content key of the pages, map and hidden words this snapshot was masked from (see maskInputKey). */
+  key: string
 }
 
 /** The one snapshot of a document's masked pages and their warnings, for preview, retry and send. */
 const snapshotDocument = (map: MaskMap, doc: ReadDocument, docHidden: string[]): DocumentSnapshot => {
+  // Read before masking, so a page changed while masking is still seen as changed by whoever reuses this snapshot.
+  const key = maskInputKey(doc, map, docHidden)
   const masked = maskDocument(doc, map, docHidden)
   const surnames = surnameWords(masked.pages, masked.map)
   // The warnings are read with the real map, hidden words included, so the end of a hidden landline is seen here too.
@@ -289,7 +293,7 @@ const snapshotDocument = (map: MaskMap, doc: ReadDocument, docHidden: string[]):
     previewMask(page.text, masked.map).warnings])
   return {
     pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnames, maskMap: masked.map,
-    signature: JSON.stringify([masked.pages, masked.unmaskedHits, surnames, numbers]),
+    signature: JSON.stringify([masked.pages, masked.unmaskedHits, surnames, numbers]), key,
   }
 }
 
@@ -299,6 +303,28 @@ const documentSnapshotWith = (map: MaskMap, doc: ReadDocument, docHidden: string
   } catch {
     return null
   }
+}
+
+/** One press's masked pages, kept so the same document is masked once for approval, the ticked snapshot and send. */
+interface PreparedRun {
+  main: DocumentSnapshot | null
+  ref: DocumentSnapshot | null
+  refDoc?: ReadDocument
+  /** The trimmed focus the snapshot was taken with ('' for none). */
+  focus: string
+  /** The signature Try again compares against, or null when masking failed. */
+  ticked: string | null
+}
+
+/** True when a prepared mask is still the mask of these exact pages, map, hidden words, focus and second paper. */
+const runMatchesPrepared = (prepared: PreparedRun, doc: ReadDocument, docHidden: string[],
+  reference: ReadDocument | undefined, focus: string | undefined, map: MaskMap): boolean => {
+  if (prepared.main === null) return false
+  if (prepared.main.key !== maskInputKey(doc, map, docHidden)) return false
+  if (prepared.focus !== (focus ?? '')) return false
+  if (reference === undefined) return prepared.refDoc === undefined
+  if (prepared.refDoc !== reference) return false
+  return prepared.ref === null || prepared.ref.key === maskInputKey(reference, prepared.main.maskMap, docHidden)
 }
 
 interface AskSnapshot {
@@ -455,6 +481,15 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const uiLang = useUiLang()
   const newUuid = useMemo((): (() => string) => o.newUuid ?? (() => crypto.randomUUID()), [o.newUuid])
   const now = useMemo((): (() => IsoDateTime) => o.now ?? (() => new Date().toISOString()), [o.now])
+  // The sign-in token as a run sees it, or null when signed out (a token that cannot be read is no token).
+  const currentToken = useCallback((): string | null => {
+    try {
+      const token = getIdToken()
+      return token === null || token === '' ? null : token
+    } catch {
+      return null
+    }
+  }, [getIdToken])
   const readDocument: ReadDocumentFile = o.readFile ?? readDocumentFile
 
   const [open, setOpen] = useState(false)
@@ -489,7 +524,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The last run or question, so Try again repeats that one call and no other. It repeats only when pressed.
   const lastAction = useRef<null
     | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null;
-      refDoc?: ReadDocument; focus?: string }
+      tickedKey: string | null; refDoc?: ReadDocument; focus?: string }
     | { kind: 'ask'; live: LiveReading; record: ReadingRecord; asked: string;
       docHidden: string[]; checked: string }
   >(null)
@@ -767,28 +802,28 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       maskMap: masked.maskMap }
   }, [maskMap])
 
-  /** The snapshot of this document and its warnings, for send and for Try again. With a second paper of a review, one
-   *  snapshot covers both papers, because the one tick in the panel covered both. A summary's focus is part of the
-   *  same snapshot: its masked text, doubtful words, visible name parts and number warnings. */
-  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument,
-    focus?: string): string | null => {
+  /** The snapshot of this document and its warnings, masked once for send and for Try again. With a second paper of
+   *  a review, one snapshot covers both papers, because the one tick in the panel covered both. A summary's focus is
+   *  part of the same snapshot: its masked text, doubtful words, visible name parts and number warnings. */
+  const prepareRun = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument,
+    focus?: string): PreparedRun => {
     const main = documentSnapshotWith(maskMapRef.current, doc, docHidden)
-    if (main === null) return null
-    let signature = main.signature
     const asked = typeof focus === 'string' ? focus.trim() : ''
+    if (main === null) return { main: null, ref: null, refDoc, focus: asked, ticked: null }
+    let ticked: string | null = main.signature
     if (asked !== '') {
       let fm: ReturnType<typeof maskFocus>
       try {
         fm = maskFocus(asked, main.maskMap)
       } catch {
-        return null
+        return { main, ref: null, refDoc, focus: asked, ticked: null }
       }
-      signature = JSON.stringify([signature, fm.masked, fm.doubtful, fm.visibleParts, fm.warnings,
+      ticked = JSON.stringify([ticked, fm.masked, fm.doubtful, fm.visibleParts, fm.warnings,
         fm.unmaskedHits, fm.tooLong])
     }
-    if (refDoc === undefined) return signature
+    if (refDoc === undefined) return { main, ref: null, refDoc, focus: asked, ticked }
     const ref = documentSnapshotWith(main.maskMap, refDoc, docHidden)
-    return ref === null ? null : JSON.stringify([signature, ref.signature])
+    return { main, ref, refDoc, focus: asked, ticked: ref === null ? null : JSON.stringify([ticked, ref.signature]) }
   }, [])
 
   /**
@@ -812,26 +847,77 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
   }, [])
 
+  /** A signed-out press refuses before any masking: the same outcome runReading would give for want of a token, with
+   *  the kept parts untouched. The notice, fault, failed flag and retry document are what today's refusal leaves. */
+  const refuseSignedOutRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
+    refDoc?: ReadDocument; focus?: string }, reference: ReadDocument | undefined,
+    focus: string | undefined): void => {
+    showNotice(null)
+    setFault(null)
+    readingShared.update({ failed: false })
+    // A ticked snapshot already held for the very same request still stands while the pages and map are unchanged;
+    // a changed page means the old tick no longer stands, and Try again asks for a fresh one. Nothing is masked here.
+    const prior = lastAction.current
+    const sameInput = prior !== null && prior.kind === 'run' && prior.doc === args.doc && prior.task === args.task
+      && sameHidden(prior.docHidden, args.docHidden) && (prior.refDoc ?? undefined) === (reference ?? undefined)
+      && prior.focus === focus && prior.tickedKey !== null
+      && prior.tickedKey === maskInputKey(args.doc, maskMapRef.current, args.docHidden)
+    const ticked = sameInput ? prior.ticked : null
+    lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
+      tickedKey: sameInput ? prior.tickedKey : null,
+      ...(reference === undefined ? {} : { refDoc: reference }),
+      ...(focus === undefined ? {} : { focus }) }
+    askFlow.clear()
+    const last = lastRun.current
+    const goingOn = goesOnWith(last, args)
+    const docId = goingOn ? last.id : newUuid()
+    lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: true, stopped: goingOn && last.stopped,
+      ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
+      ...(args.focus === undefined ? {} : { focus: args.focus }) }
+    readingShared.update({ failed: true, retryDoc: args.doc })
+    setFault(relayFault('reading', 'unauthenticated'))
+    onRelayCall?.()
+    loadLimits()
+  }, [loadLimits, newUuid, onRelayCall, showNotice])
+
   const sendRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }): void => {
+    refDoc?: ReadDocument; focus?: string }, preparedRun?: PreparedRun | null): void => {
     // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
     const reference = args.task === 'review' ? args.refDoc : undefined
     // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
     const focus = args.task === 'summary' && typeof args.focus === 'string' && args.focus.trim() !== ''
       ? args.focus.trim() : undefined
+    // Signed out: refuse at once, before any masking, and leave the kept parts as they are.
+    let token: string | null
+    try {
+      token = getIdToken()
+    } catch {
+      token = null
+    }
+    if (token === null || token === '') {
+      refuseSignedOutRun(args, reference, focus)
+      return
+    }
     busyRef.current = true
     setBusy(true)
     showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
+    const map = maskMapRef.current
+    // One mask of the document per press: reuse the snapshot made for approval (or the one Try again just checked)
+    // only while the pages, map, hidden words, focus and second paper are still the same; a change masks afresh.
+    let prepared = preparedRun ?? null
+    if (prepared !== null && !runMatchesPrepared(prepared, args.doc, args.docHidden, reference, focus, map)) {
+      prepared = null
+    }
+    if (prepared === null) prepared = prepareRun(args.doc, args.docHidden, reference, focus)
     // The first paper's own pages and warnings are what a later follow-up compares its page approval with; the focus
     // is part of the ticked run snapshot only, so Try again compares like with like. The ticked snapshot covers both
     // papers of a review when there is a second one.
-    const approved = documentSnapshotWith(maskMapRef.current, args.doc, args.docHidden)?.signature ?? null
-    const ticked = reference === undefined
-      ? runSnapshot(args.doc, args.docHidden, undefined, focus)
-      : runSnapshot(args.doc, args.docHidden, reference)
+    const approved = prepared.main?.signature ?? null
+    const ticked = prepared.ticked
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked,
+      tickedKey: prepared.main?.key ?? null,
       ...(reference === undefined ? {} : { refDoc: reference }),
       ...(focus === undefined ? {} : { focus }) }
     askFlow.clear()
@@ -842,15 +928,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const goingOn = goesOnWith(last, args)
     const docId = goingOn ? last.id : newUuid()
     const docHidden = [...args.docHidden]
-    const map = maskMapRef.current
-    let token: string | null
-    try {
-      token = getIdToken()
-    } catch {
-      token = null
-    }
-    // Signed out: no kept entry is deleted until a request can really go out with a token.
-    if (token !== null && token !== '' && (last === null || last.doc !== args.doc)) {
+    // Signed in: a different document clears every kept entry before this reading starts.
+    if (last === null || last.doc !== args.doc) {
       pendingReadings.current.pending.clear()
     }
     // A stopped reading stays stopped until it is read in full, also when a try to go on fails in between.
@@ -858,6 +937,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     const sentFlag = { sent: false }
+    // The pages already masked for this press, with their content keys: runReading reuses them only while the same
+    // pages, map and hidden words are in hand, so what is sent is always the document as it is now.
+    const masksFor: PreparedMasks | undefined = prepared.main === null ? undefined : {
+      main: { key: prepared.main.key,
+        masked: { pages: prepared.main.pages, map: prepared.main.maskMap, unmaskedHits: prepared.main.unmaskedHits } },
+      ...(reference !== undefined && prepared.ref !== null
+        ? { reference: { key: prepared.ref.key,
+          masked: { pages: prepared.ref.pages, map: prepared.ref.maskMap, unmaskedHits: prepared.ref.unmaskedHits } } }
+        : {}),
+    }
     void runReading({
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(reference === undefined ? {} : { refDoc: reference }),
@@ -870,6 +959,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       approve: async (): Promise<boolean> => true,
       pending: pendingReadings.current,
       account: accountOf(token),
+      ...(masksFor === undefined ? {} : { masks: masksFor }),
     }).then((outcome) => {
       if (!outcome.ok) {
         if (registerMovedNow(outcome)) {
@@ -933,8 +1023,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, runSnapshot,
-    showNotice, stopNotice])
+  }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, prepareRun,
+    refuseSignedOutRun, showNotice, stopNotice])
 
   const onCostGoOn = useCallback((): void => {
     const pending = pendingCost.current
@@ -950,7 +1040,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }): void => {
+    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null): void => {
     if (busyRef.current) return
     // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
     pendingCost.current = null
@@ -962,12 +1052,20 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       showNotice(RUN_MONTH_USED_UP)
       return
     }
+    // Signed out: refuse before the estimate and any masking; the kept parts stay for Retry after sign-in.
+    if (currentToken() === null) {
+      const reference = args.task === 'review' ? args.refDoc : undefined
+      const focus = args.task === 'summary' && typeof args.focus === 'string' && args.focus.trim() !== ''
+        ? args.focus.trim() : undefined
+      refuseSignedOutRun(args, reference, focus)
+      return
+    }
     // Going on with a stopped reading was agreed to when it began, and only what is missing is sent: no second question.
     const agreed = again && lastRun.current?.stopped === true
     // Every page the document holds counts, also one that could not be read.
     const pages = documentPages(args.doc)
     if (agreed || !needsCostNotice(pages)) {
-      sendRun(args)
+      sendRun(args, prepared)
       return
     }
     const seq = costSeq.current
@@ -981,7 +1079,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       if (estimate === null) {
         busyRef.current = false
         setBusy(false)
-        sendRun(args)
+        sendRun(args, prepared)
         return
       }
       busyRef.current = false
@@ -996,9 +1094,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       estimateInFlight.current = false
       busyRef.current = false
       setBusy(false)
-      sendRun(args)
+      sendRun(args, prepared)
     })
-  }, [requestEstimate, estimatePlanOf, sendRun, showNotice])
+  }, [requestEstimate, estimatePlanOf, sendRun, showNotice, currentToken, refuseSignedOutRun])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -1183,10 +1281,25 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         && (task !== 'summary' || (panelFocus ?? '') === (last.focus ?? ''))
         && (last.task !== 'review' || (selection.refDoc ?? null) === (last.refDoc ?? null))
         && sameHidden(selection.docHidden, last.docHidden))
-      const now = unchanged && doc !== null ? runSnapshot(doc, docHidden, refDoc, focus) : null
-      if (unchanged && doc !== null && now !== null && now === last.ticked) {
-        onRun({ doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }),
-          ...(focus === undefined ? {} : { focus }) })
+      const runArgs = doc === null ? null : { doc, docHidden, task, ...(refDoc === undefined ? {} : { refDoc }),
+        ...(focus === undefined ? {} : { focus }) }
+      // Signed out: refuse at once, before any masking, with the same outcome as Run; the kept parts stay. A page or
+      // register changed since the tick means the old tick no longer stands, so the fresh preview is shown instead.
+      if (currentToken() === null) {
+        const inputSame = unchanged && runArgs !== null && doc !== null && last.ticked !== null
+          && last.tickedKey !== null
+          && last.tickedKey === maskInputKey(doc, maskMapRef.current, docHidden)
+        if (inputSame && runArgs !== null) {
+          onRun(runArgs)
+          return
+        }
+        setOpen(true)
+        readingShared.update({ repreview: readingShared.get().repreview + 1 })
+        return
+      }
+      const now = unchanged && doc !== null ? prepareRun(doc, docHidden, refDoc, focus) : null
+      if (unchanged && runArgs !== null && now !== null && now.ticked !== null && now.ticked === last.ticked) {
+        onRun(runArgs, now)
         return
       }
       setOpen(true)
@@ -1202,7 +1315,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     openAskPreview(record.id, live, last.asked, docHidden, true)
-  }, [onRun, askNow, openAskPreview, runSnapshot, snapshotFor, showNotice])
+  }, [onRun, askNow, openAskPreview, prepareRun, currentToken, snapshotFor, showNotice])
 
   // PLAN3 3c: Go on is offered only while the hook still holds the stopped run itself: the kept parts in this hook,
   // the same document still in memory under the same docId, and the stopped result on this draft. A reload, or
