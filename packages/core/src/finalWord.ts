@@ -509,7 +509,7 @@ const isQuotedEllipsis = (line: string, at: number, end: number): boolean => {
   const quotes = (before.match(/["“”]/g) ?? []).length
   if (quotes % 2 === 1 && /["“”]/.test(line.slice(end))) return true
   const window = line.slice(Math.max(0, at - 40), at)
-  return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b[^.;]{0,20}$/iu.test(window)
+  return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
 const blanksIn = (line: string): FinalWordFinding[] => {
