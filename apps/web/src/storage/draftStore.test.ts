@@ -96,6 +96,14 @@ describe('openDraftStore', () => {
     expect((await store.get('d1'))?.meta.deleted).toBe(true);
   });
 
+  it('put rejects an id of spaces only and writes nothing', async () => {
+    const store = await openDraftStore(freshKey());
+    await expect(store.put(record('   '))).rejects.toThrow(TypeError);
+    await expect(store.put(record('\t\n'))).rejects.toThrow(TypeError);
+    expect(await store.all()).toEqual([]);
+    expect(await store.unreadable?.()).toEqual([]);
+  });
+
   it('returns null for a missing id', async () => {
     const store = await openDraftStore(freshKey());
     expect(await store.get('nope')).toBeNull();
