@@ -43,6 +43,11 @@ describe('a rejoinder names the counter affidavit\'s paragraphs with a possessiv
     expect(warnings('The contents of the counter affidavit’s paragraph 5 are denied.')).toEqual([])
   })
 
+  it('gives no warning for a paragraph of several counter affidavits after the plural possessive', () => {
+    expect(warnings('The contents of the counter affidavits\' paragraph 5 are denied.')).toEqual([])
+    expect(warnings('The contents of the counter affidavits’ paragraph 5 are denied.')).toEqual([])
+  })
+
   it('gives no warning for the respondents\' counter affidavit, plural possessive, before the number', () => {
     expect(warnings('I deny paragraph 5 of the respondents\' counter affidavit.')).toEqual([])
     expect(warnings('I deny paragraph 5 of the respondents’ counter affidavit.')).toEqual([])
