@@ -3,8 +3,9 @@ import { statedDates, statedSums } from './grounding'
 import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './finalWordTypes'
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText'
 
-// Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030".
-const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
+// Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030", and not a line
+// that holds only a figure with a full stop ("65000."), which is a value.
+const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])(?=[^\n]*\S)/u
 // Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
