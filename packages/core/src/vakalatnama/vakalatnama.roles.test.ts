@@ -132,4 +132,14 @@ describe('numbers read from the cause title whole', () => {
       expect(ticked(words), words).toEqual(['r1', 'r2', 'pr1'])
     }
   })
+  it('stops the list at the other side’s word', () => {
+    const p3 = party('p3', 'petitioner', 3, 'Invented Kiran')
+    const tick = (counselFor: string): readonly string[] =>
+      readVakalatnamaFields({ ...emptyMatter(), parties: [P1, P2, p3, R1, R2, proforma],
+        caseDetails: { counselFor } }).clients
+    expect(tick('Petitioner No. 1 and Respondent No. 2')).toEqual(['p1'])
+    expect(tick('Petitioners No. 1 and 2 and Respondent No. 3')).toEqual(['p1', 'p2'])
+    expect(tick('याचिकाकर्ता सं. 1 एवं प्रतिवादी सं. 2')).toEqual(['p1'])
+    expect(tick('Respondent No. 1 and Petitioner No. 2')).toEqual(['r1'])
+  })
 })
