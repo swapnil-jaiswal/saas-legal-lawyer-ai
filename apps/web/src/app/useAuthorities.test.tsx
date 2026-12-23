@@ -1060,7 +1060,8 @@ describe('useAuthorities: every mark in one judgment reads the same one request'
     const doc = vi.fn(() => held.promise);
     const h = await setup({ matter: m, doc, runChecksFn: vi.fn(async () => []) as unknown as RunChecks, active: true });
     // The read pass starts the one request; the advocate presses Open while it is still running.
-    await act(async () => { await new Promise((r) => setTimeout(r, 5)); h.result.current.open('a1'); });
+    await waitFor(() => expect(doc).toHaveBeenCalled());
+    await act(async () => { h.result.current.open('a1'); });
     await act(async () => { held.resolve(docWith(SLICE, NO_CACHE)); await held.promise; });
     await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
     await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
