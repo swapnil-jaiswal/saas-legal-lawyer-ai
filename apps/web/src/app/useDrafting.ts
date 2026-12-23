@@ -784,7 +784,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const calls: { added: boolean; questions: number; stale: boolean }[] = [];
       const change = (current: MatterBodyV1): MatterBodyV1 => {
         const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON,
-            chosenDocType ?? sending.basedOn.docTypeId);
+            chosenDocType ?? sending.basedOn.docTypeId, passageText);
         if (next === null) {
           calls.push({ added: false, questions: 0, stale: false });
           return current;
