@@ -20,9 +20,11 @@ interface ReadRow {
 }
 
 const readRow = (numbers: ReadonlyMap<string, number>, annexure: { id: string; label: string }): ReadRow => {
-  // A row of a damaged draft holds no label or a label that is not text: it names no number, and nothing here throws.
-  const label = typeof annexure.label === 'string' ? annexure.label : ''
-  return { id: annexure.id, label, number: numberOfLabel(numbers, label) }
+  // A row of a damaged draft may not be an object at all, or hold no label or a label that is not text: it names
+  // no number, and nothing here throws.
+  const row = (annexure ?? {}) as { id?: unknown; label?: unknown }
+  const label = typeof row.label === 'string' ? row.label : ''
+  return { id: typeof row.id === 'string' ? row.id : '', label, number: numberOfLabel(numbers, label) }
 }
 
 // Two annexures carry one number: one warning, against the later row, naming both labels. The row that took the number
@@ -142,6 +144,10 @@ export const annexureNumberWarnings: AnnexureNumberWarningsFn = (m, template, fo
   // The places are read only when a list is there at all, because the reader of the places reads the list itself.
   const list = Array.isArray(m.annexures) ? m.annexures : []
   const rows = list.map((annexure) => readRow(numbers, annexure))
-  const order = rows.length === 0 ? [] : orderOfMentionOf(rows, firstMentionRanks(m, labelOf, numbers))
+  // The place reader prints the index of the list, so it is handed only the rows that are objects at all.
+  const listed = list.filter((annexure): annexure is (typeof list)[number] =>
+    annexure !== null && typeof annexure === 'object')
+  const order = rows.length === 0 ? [] : orderOfMentionOf(rows,
+    firstMentionRanks({ ...m, annexures: listed }, labelOf, numbers))
   return [...duplicatesOf(rows), ...skippedOf(rows, labelOf), ...order]
 }

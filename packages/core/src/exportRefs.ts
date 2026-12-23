@@ -15,9 +15,9 @@ const MARKER_SOURCE = `${PARA_MARKER_SOURCE}|${CITE_MARKER_SOURCE}`;
 
 // A whole token: two braces, no brace inside, and bounded so a runaway brace cannot swallow a paragraph.
 const TOKEN_PAIR = /\{\{[^{}]{0,200}\}\}/g;
-// A half token: an opening pair and the word it still holds, with no closing pair. It becomes one blank, so no
-// fragment of a marker ("cite:a1#p1") is left in the file.
-const HALF_TOKEN = /\{\{[^\s{}]{0,200}/g;
+// A half token: an opening pair and the word it still holds, with no closing pair, and a lone closing brace beside it.
+// It becomes one blank, so no fragment of a marker ("cite:a1#p1") is left in the file.
+const HALF_TOKEN = /\{\{[^\s{}]{0,200}\}?/g;
 // A pair of double brackets with words between them: only the brackets go, the words the advocate typed stay. One
 // pair is one report.
 const BRACKET_PAIR = /\[\[[^[\]]{0,200}\]\]/g;
@@ -112,11 +112,14 @@ export const resolveExportRefs: ResolveExportRefsFn = (
 
   const missingRefs: string[] = [];
   const citations: CitationRender[] = [];
+  const extraBraces: string[] = [];
 
-  // One pass, so paragraph labels and citations are replaced in the order they appear in the text.
+  // One pass, so paragraph labels and citations are replaced in the order they appear in the text. A marker wrapped
+  // in one more brace on either side is settled as the marker it holds, and the brace is reported as damage.
   const resolved = text.replace(
-    new RegExp(MARKER_SOURCE, 'g'),
+    new RegExp(`\\{?(?:${MARKER_SOURCE})\\}?`, 'g'),
     (marker: string, paraId: string | undefined, authorityId: string | undefined, passageId: string | undefined): string => {
+      if (marker.startsWith('{{{') || marker.endsWith('}}}')) extraBraces.push(TOKEN_SHAPE);
       if (paraId !== undefined) {
         const label = labels.get(paraId);
         if (label !== undefined) return label;
@@ -139,5 +142,5 @@ export const resolveExportRefs: ResolveExportRefsFn = (
   // brackets, a stray delimiter. Each piece taken out is reported once, by its shape.
   const swept = scrubExportText(resolved);
 
-  return { text: swept.text, missingRefs, citations, damaged: swept.removed.map(shapeOf) };
+  return { text: swept.text, missingRefs, citations, damaged: [...swept.removed.map(shapeOf), ...extraBraces] };
 };
