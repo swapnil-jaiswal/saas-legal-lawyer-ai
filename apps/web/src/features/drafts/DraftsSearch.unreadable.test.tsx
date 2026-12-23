@@ -1,5 +1,5 @@
-// The drafts list says above the drafts and also when there are none, how many stored drafts on this device could not be
-// read and so are not listed. No such line when every draft reads. Made-up names only.
+// The drafts list names above the drafts and also when there are none, the stored drafts on this device that could not be
+// read. No such region when every draft reads. Made-up names only.
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftMeta } from '@arzi/core/types';
@@ -21,20 +21,21 @@ const props = {
   statuses: [],
 };
 
+const damaged = (key: string) => ({ key, title: null, updatedAt: null, record: { body: { text: key } } });
+
 describe('the drafts list and the drafts that cannot be read', () => {
-  it('says how many cannot be read, above an empty list', () => {
-    render(<DraftsSearch {...props} drafts={[]} unreadable={2} />);
-    expect(screen.getByRole('status')).toHaveTextContent('2 drafts on this device could not be read, so they are not listed.');
-    expect(screen.getByRole('status')).toHaveTextContent('Do not clear this browser');
+  it('names them above an empty list, and above a list with drafts', () => {
+    render(<DraftsSearch {...props} drafts={[]} damaged={[damaged('a'), damaged('b')]} />);
+    expect(screen.getByText(/Their words are still stored here/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Save its words as a file' })).toHaveLength(2);
+    cleanup();
+    render(<DraftsSearch {...props} drafts={[meta('d1')]} damaged={[damaged('a')]} />);
+    expect(screen.getAllByRole('button', { name: 'Save its words as a file' })).toHaveLength(1);
   });
 
-  it('says it in the singular for one draft', () => {
-    render(<DraftsSearch {...props} drafts={[meta('d1')]} unreadable={1} />);
-    expect(screen.getByRole('status')).toHaveTextContent('1 draft on this device could not be read, so it is not listed.');
-  });
-
-  it('shows no such line when every stored draft reads', () => {
-    render(<DraftsSearch {...props} drafts={[meta('d1')]} unreadable={0} />);
+  it('shows no such region when every stored draft reads', () => {
+    render(<DraftsSearch {...props} drafts={[meta('d1')]} damaged={[]} />);
+    expect(screen.queryByText(/damaged/)).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });

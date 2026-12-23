@@ -32,7 +32,7 @@ import { useStartTakes } from './caseHost/useStartTakes';
 import { restoreCases } from './restoreCases';
 import { startPaper } from './startPaper';
 import type {
-  DraftStore,
+  DraftStore, UnreadableDraft,
   GoogleAuth,
   GoogleSession,
   RelayClient,
@@ -683,8 +683,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
-  // Drafts the last backup file left out because they could not be read.
-  const [exportUnreadable, setExportUnreadable] = useState(0);
+  // Drafts the last backup file left out because they could not be read; null when that could not be checked.
+  const [exportUnreadable, setExportUnreadable] = useState<UnreadableDraft[] | null>([]);
 
   // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
   // nothing typed into it and no request it has running is lost when a view comes in front of it.
@@ -1496,8 +1496,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (account === null) throw new Error('No account is open');
       const store = account.store;
       const records = await store.all();
-      // Drafts that cannot be read are not in the file; the backup screen says how many. A store that cannot count leaves none to say.
-      const unreadable = typeof store.unreadable === 'function' ? await store.unreadable().catch(() => 0) : 0;
+      // Drafts that cannot be read are not in the file; the backup screen names them, or says it could not check.
+      const unreadable = typeof store.unreadable === 'function' ? await store.unreadable().catch(() => null) : [];
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
@@ -3062,7 +3062,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onOpen={openDraftRow}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
-        unreadable={drafts.unreadable}
+        damaged={drafts.damaged}
+        onKeepDamaged={drafts.keepDamaged}
         t={t}
       />
     ) : draftView === 'tracker' ? (
@@ -3249,7 +3250,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <h1 id="backup-heading" className="view-heading">{t('nav.backup')}</h1>
         <BackupPanel
           onExport={exportBackup}
-          unreadableInFile={exportUnreadable}
+          unreadableInFile={exportUnreadable === null ? null : exportUnreadable.length}
+          unreadableTitles={exportUnreadable?.map((draft) => draft.title)}
           onImport={importBackup}
           persistence={persistence}
           onRequestPersistence={askForPersistence}

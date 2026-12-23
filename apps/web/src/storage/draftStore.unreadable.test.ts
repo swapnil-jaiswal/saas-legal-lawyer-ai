@@ -38,7 +38,7 @@ const openWith = async (raw: Array<[string, unknown]>) => {
 describe('the store counts and sets aside a draft that cannot be read', () => {
   it('counts the unreadable records and lists only the readable ones', async () => {
     const { store } = await openWith([['ok', draft('ok')], ['bad', damaged()]]);
-    expect(await store.unreadable?.()).toBe(1);
+    expect(await store.unreadable?.()).toHaveLength(1);
     expect((await store.list()).map((meta) => meta.id)).toEqual(['ok']);
   });
 
@@ -47,9 +47,18 @@ describe('the store counts and sets aside a draft that cannot be read', () => {
     expect(await store.setAsideUnreadable?.('bad')).toBe(true);
     expect(await raw('bad')).toBeUndefined();
     expect(await raw('unreadable:bad')).toEqual(damaged());
-    expect(await store.unreadable?.()).toBe(1);
+    expect(await store.unreadable?.()).toHaveLength(1);
     expect(await store.list()).toEqual([]);
     expect(await store.all()).toEqual([]);
+  });
+
+  it('keeps naming a set-aside record when a readable draft or a deletion mark is stored under its id', async () => {
+    const { store } = await openWith([['bad', damaged()], ['worse', damaged()]]);
+    await store.setAsideUnreadable?.('bad');
+    await store.setAsideUnreadable?.('worse');
+    await store.put(draft('bad'));
+    await store.put(draft('worse', { deleted: true }));
+    expect((await store.unreadable?.())?.map((one) => one.key)).toEqual(['unreadable:bad', 'unreadable:worse']);
   });
 
   it('leaves a readable record and a missing one where they are', async () => {
@@ -68,7 +77,7 @@ describe('the store counts and sets aside a draft that cannot be read', () => {
     expect(await store.setAsideUnreadable?.('bad')).toBe(true);
     expect(await raw('unreadable:bad')).toEqual(damaged());
     expect(await raw('unreadable:bad:2')).toEqual(second);
-    expect(await store.unreadable?.()).toBe(2);
+    expect(await store.unreadable?.()).toHaveLength(2);
   });
 });
 

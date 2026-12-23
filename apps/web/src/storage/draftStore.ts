@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { DeviceId, DraftRecord } from '@arzi/core/types';
 import { repairDraft } from '@arzi/core/draftRepair';
-import { UnreadableDraftError, type DraftStore, type OpenDraftStore } from '../contract';
+import { UnreadableDraftError, type DraftStore, type OpenDraftStore, type UnreadableDraft } from '../contract';
 
 /** The single object store in a draft database. */
 interface DraftDb extends DBSchema {
@@ -64,6 +64,14 @@ const readable = (stored: DraftRecord): DraftRecord | null => {
 
 const readableOnes = (records: DraftRecord[]): DraftRecord[] =>
   records.map(readable).filter((record): record is DraftRecord => record !== null);
+
+/** The damaged record with the title and date it still holds, for the advocate to know it by. */
+const damagedOf = (key: string, record: unknown): UnreadableDraft => {
+  const meta = (record as { meta?: { title?: unknown; updatedAt?: unknown } | null } | null)?.meta;
+  const title = typeof meta?.title === 'string' && meta.title.trim() !== '' ? meta.title.trim() : null;
+  const updatedAt = typeof meta?.updatedAt === 'string' && Number.isFinite(Date.parse(meta.updatedAt)) ? meta.updatedAt : null;
+  return { key, title, updatedAt, record };
+};
 
 /**
  * Opens (or creates) the draft database for one account. The name comes from
@@ -234,9 +242,31 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
     },
 
     async unreadable() {
-      // Counts every stored record, set-aside ones included, so a draft that cannot be read is never silently forgotten.
-      const records = await withTx('readonly', (tx) => tx.store.getAll());
-      return records.filter((record) => readable(record) === null).length;
+      // A set-aside record stays named until the advocate deals with it: a readable copy or a deletion under the same
+      // id may be older than its words, so neither clears it.
+      const [keys, records] = await withTx('readonly', async (tx) => Promise.all([tx.store.getAllKeys(), tx.store.getAll()]));
+      return keys.flatMap((key, at) => {
+        const record = records[at] as DraftRecord;
+        if (key.startsWith('kept:') || (!key.startsWith('unreadable:') && readable(record) !== null)) return [];
+        return [damagedOf(key, record)];
+      });
+    },
+
+    async markUnreadableKept(key) {
+      return withTx('readwrite', async (tx) => {
+        const stored = await tx.store.get(key);
+        // Only a damaged record is moved, and only once.
+        if (stored === undefined || key.startsWith('kept:') || (!key.startsWith('unreadable:') && readable(stored) !== null)) {
+          await tx.done;
+          return false;
+        }
+        let to = `kept:${key}`;
+        for (let n = 2; (await tx.store.get(to)) !== undefined; n += 1) to = `kept:${key}:${n}`;
+        await tx.store.put(stored, to);
+        await tx.store.delete(key);
+        await tx.done;
+        return true;
+      });
     },
 
     async setAsideUnreadable(id) {

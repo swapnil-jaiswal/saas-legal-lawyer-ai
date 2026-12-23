@@ -245,6 +245,35 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
   return groups;
 };
 
+// Fields the app fills in by itself: a string under one of them is not the advocate's words.
+const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|id|ids)$|(Id|Ids|At)$/;
+
+const holdsText = (value: unknown, field = ''): boolean => {
+  if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== '';
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.entries(value).some(([key, inner]) => holdsText(inner, Array.isArray(value) ? field : key));
+};
+
+/** A Drive copy good enough to stand in for a damaged record here: live, nothing to repair and holding typed words.
+ *  A title alone does not count, since a repair or a new draft gives one too. */
+const canStandIn = (record: DraftRecord, id: string): boolean => record.schemaVersion === 1 && record.meta?.id === id
+  && record.meta.deleted === false && repairDraft(record) === record && clearBadDraftDates(record) === record
+  && (holdsText(record.body) || holdsText(record.meta.orderNote));
+
+/** The damaged record, as far as it can still be read, says that it is newer than the Drive copy or holds saves that
+ *  copy never saw. With no usable versions and no usable date it says nothing, and it stays named either way. */
+const seemsNewer = (damaged: unknown, copy: DraftRecord): boolean => {
+  const meta = (damaged as { meta?: { versions?: unknown; updatedAt?: unknown } | null } | null)?.meta;
+  const versions = meta?.versions;
+  const counts = typeof versions === 'object' && versions !== null && !Array.isArray(versions) ? Object.entries(versions) : [];
+  const sound = counts.filter((entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && (entry[1] as number) >= 0);
+  if (sound.some(([device, count]) => count > (copy.meta.versions[device] ?? 0))) return true;
+  // Every save the damaged record names is in the copy: a clock that ran ahead changes nothing.
+  if (counts.length > 0 && sound.length === counts.length) return false;
+  const saved = typeof meta?.updatedAt === 'string' ? Date.parse(meta.updatedAt) : NaN;
+  return Number.isFinite(saved) && saved > Date.parse(copy.meta.updatedAt);
+};
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
@@ -306,10 +335,13 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       } catch (err) {
         if (!(err instanceof UnreadableDraftError)) throw err;
         if (aborted()) return null;
-        // The record on this device cannot be read. When Drive holds a copy of the draft, the damaged record is set aside
-        // unchanged and the draft goes on as if this device had none: the Drive copy is stored and the sync ends well.
-        // Otherwise nothing is merged with it or stored beside it and the other drafts sync as usual.
-        if (downloaded.length > 0 && store.setAsideUnreadable && (await store.setAsideUnreadable(id))) {
+        // The record on this device cannot be read and may hold the newest words. It is set aside, unchanged and still
+        // named, only when a Drive copy can stand in for it. A deletion mark, or an older, damaged or empty copy, cannot: then
+        // nothing is moved, stored or uploaded for this draft and the other drafts sync as usual.
+        const damaged = (await store.unreadable?.())?.find((one) => one.key === id)?.record;
+        if (aborted()) return null;
+        if (downloaded.some(({ record }) => canStandIn(record, id) && !seemsNewer(damaged, record)) && store.setAsideUnreadable
+          && (await store.setAsideUnreadable(id))) {
           rawLocal = null;
         } else {
           skipped.push(id);

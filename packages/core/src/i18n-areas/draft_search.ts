@@ -28,15 +28,39 @@ export const draftSearchWords: UiCatalogue = {
     en: 'No draft matches the search and the filters.',
     hi: 'इस खोज और इन छन्नियों से कोई ड्राफ्ट नहीं मिला।',
   },
-  // One key for one draft and one for many: the number carries its own agreement. {count} is filled in by the list.
   // translator: check
-  'draft_search.unreadable_one': {
-    en: '{count} draft on this device could not be read, so it is not listed. It is still stored here. Do not clear this browser\'s data.',
-    hi: 'इस डिवाइस पर {count} मसौदा पढ़ा नहीं जा सका, इसलिए वह सूची में नहीं है। वह अब भी यहाँ सहेजा है। इस ब्राउज़र का डेटा साफ़ न करें।',
+  'draft_search.damaged_intro': {
+    en: 'These drafts on this device are damaged and can\'t be opened. Their words are still stored here. Save each one as a file.',
+    hi: 'इस डिवाइस पर ये मसौदे खराब हो गए हैं और खुल नहीं सकते। इनके शब्द अब भी यहाँ सहेजे हैं। हर एक को फ़ाइल के रूप में सहेजें।',
   },
   // translator: check
-  'draft_search.unreadable_many': {
-    en: '{count} drafts on this device could not be read, so they are not listed. They are still stored here. Do not clear this browser\'s data.',
-    hi: 'इस डिवाइस पर {count} मसौदे पढ़े नहीं जा सके, इसलिए वे सूची में नहीं हैं। वे अब भी यहाँ सहेजे हैं। इस ब्राउज़र का डेटा साफ़ न करें।',
+  'draft_search.damaged_untitled': {
+    en: 'Draft without a title',
+    hi: 'बिना शीर्षक का मसौदा',
+  },
+  // translator: check
+  'draft_search.damaged_save': {
+    en: 'Save its words as a file',
+    hi: 'इसके शब्द फ़ाइल में सहेजें',
+  },
+  // translator: check
+  'draft_search.damaged_kept': {
+    en: 'I have the file: stop showing this',
+    hi: 'फ़ाइल मेरे पास है: इसे दिखाना बंद करें',
+  },
+  // translator: check
+  'draft_search.damaged_save_failed': {
+    en: 'The file could not be saved. Try again.',
+    hi: 'फ़ाइल सहेजी नहीं जा सकी। फिर कोशिश करें।',
+  },
+  // translator: check
+  'draft_search.damaged_keep_failed': {
+    en: 'This could not be changed. Try again.',
+    hi: 'यह बदला नहीं जा सका। फिर कोशिश करें।',
+  },
+  // translator: check
+  'draft_search.damaged_unknown': {
+    en: 'Arzi couldn\'t check for damaged drafts on this device.',
+    hi: 'Arzi इस डिवाइस पर खराब मसौदों की जाँच नहीं कर सका।',
   },
 }
