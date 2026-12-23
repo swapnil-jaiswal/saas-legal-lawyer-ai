@@ -162,9 +162,11 @@ export const decideFlag = (i: { matter: CaseMatter; record: CaseRecord; flag: Ca
         : (as === 'impugned_order' ? 'order' : 'date')
     const put = putRegisterWords(matter, [{ entryId: flag.link.entryId, version, as, replaces }], record.people, stamp)
     let next = put.matter
+    // A new date, order or chronology row lands in the paper in both choices, so the sections that rest on it are
+    // marked stale in both. A fact names its sections by id, so a new fact marks none.
+    const placed = put.items[0]
+    if (placed !== undefined) next = markRestingOn(next, slotKind, placed.itemId)
     if (choice === 'use_new') {
-      const placed = put.items[0]
-      if (placed !== undefined) next = markRestingOn(next, slotKind, placed.itemId)
       const state = paperStateOf(next as Record<string, unknown>)
       if (state !== null && placed !== undefined) {
         const rowSlot = slotKind !== 'fact' && placed.itemId !== 'order'
