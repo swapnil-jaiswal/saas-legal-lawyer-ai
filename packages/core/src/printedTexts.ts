@@ -5,7 +5,12 @@ import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBody
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { TEMPLATE_PLACEHOLDERS } from './courtFormat';
 import type { IsoDate } from './types';
+import type { NumeralScript } from './signaturesNext';
+import { isIsoDate } from './drafts';
 import { revisionInForce } from './sections';
+import { formatPaperDate, paperChoicesOf } from './paperChoices';
+import type { PaperDateStyle } from './paperChoices';
+import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { definitionFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
@@ -113,6 +118,18 @@ export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
 export const unconfirmedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
   (m.chronology ?? []).filter((entry) => !chronologyPrints(entry)
     && (hasVisibleText(entry.dateText) || hasVisibleText(entry.event)));
+
+/**
+ * The date one row of the list of dates prints: the words the advocate wrote when that box is filled, and otherwise
+ * the date chosen in the calendar, written the way this document writes the dates it makes itself (its date style,
+ * draft language and numerals). One rule for the file and for every reader of the printed texts.
+ */
+export const chronologyDateText = (entry: ChronologyEntry, style: PaperDateStyle | undefined,
+  lang: 'en' | 'hi', numerals: NumeralScript): string => {
+  if (hasVisibleText(entry.dateText)) return entry.dateText;
+  const date = entry.date;
+  return typeof date === 'string' && isIsoDate(date) ? formatPaperDate(date, style, lang, numerals) : '';
+};
 
 // ---- the written forms of one date -------------------------------------------------------------------------------
 // The reader behind one export check: does a printed text hold this date in a form an advocate writes it in? It reads
@@ -541,7 +558,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       const label = m.annexures.find((annexure) => annexure.id === entry.annexureId)?.label ?? '';
       for (const field of fields) {
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
-        const text = field === 'dateText' ? entry.dateText : field === 'event' ? entry.event
+        const text = field === 'dateText'
+          ? chronologyDateText(entry, paperChoicesOf(m).dateStyle, m.draftLanguage ?? 'en', draftNumerals(m))
+          : field === 'event' ? entry.event
           : field === 'annexure' ? label : '';
         if (typeof text === 'string' && hasVisibleText(text)) out.push({ place, section: 'List of dates', text, sectionId: 'list_of_dates', itemId: entry.id, checked: false,
           ...(field === 'annexure' ? { refsResolved: false } : {}) });

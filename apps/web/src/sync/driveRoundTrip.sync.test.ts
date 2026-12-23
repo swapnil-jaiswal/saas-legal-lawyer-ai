@@ -313,8 +313,9 @@ describe('Drive round trip of drafts (fake fetch)', () => {
     const server = driveServer();
     server.fail('about', 401, 99);
     const api = apiOf(server);
-    await expect(api.listRemote()).rejects.toThrow(/Drive account check failed/);
-    await expect(api.upload(rec('d1', { devA: 1 }, 'x'))).rejects.toThrow(/Drive account check failed/);
+    // BUG 26: a 401 is the token refused (reason 'unauthorized'), not a check that could not run.
+    await expect(api.listRemote()).rejects.toThrow(/Drive refused the access token/);
+    await expect(api.upload(rec('d1', { devA: 1 }, 'x'))).rejects.toThrow(/Drive refused the access token/);
     expect(server.workCalls()).toEqual([]);
   });
 

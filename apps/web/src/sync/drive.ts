@@ -29,8 +29,9 @@ interface DriveFilePage {
 }
 
 const failure = async (action: string, response: Response): Promise<Error> => {
-  // 401 means the token is no longer usable: treat it like a failed account check so the session revokes it.
-  if (response.status === 401) return new DriveAccountError('check_failed');
+  // 401 means Google refused the token: its own reason, so the session forgets the token. Other statuses
+  // leave the token in hand.
+  if (response.status === 401) return new DriveAccountError('unauthorized');
   let detail = '';
   try {
     const body = (await response.json()) as { error?: { message?: string } } | null;
@@ -168,6 +169,8 @@ export const createDriveApi: CreateDriveApi = (d) => {
     } catch (error) {
       // A timeout is an ordinary failed sync, not a wrong account: the connection stays and the next sync tries again.
       if (error instanceof DriveTimeoutError) throw error;
+      // A 401 keeps its own reason, so the session forgets the token instead of keeping it.
+      if (error instanceof DriveAccountError) throw error;
       // No answer, a non-2xx answer and an answer without an email all mean "not checked".
       throw new DriveAccountError('check_failed');
     }

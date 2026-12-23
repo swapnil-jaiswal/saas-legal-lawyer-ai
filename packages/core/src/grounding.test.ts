@@ -404,11 +404,14 @@ describe('enforceGrounding a date written with a comma and no space', () => {
     })
   }
 
-  it('reads a short year after a comma and no space', async () => {
+  it('reads a short year after a comma and no space, with or without an apostrophe', async () => {
     const shortYear = 'The order is dated 15 March 1998.'
     expect((await draft(shortYear, 'It was passed on 15 March,99.')).dropped)
       .toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
     expect((await draft(shortYear, 'It was passed on 15 March,98.')).dropped).toEqual([])
+    expect((await draft(shortYear, "It was passed on 15 March,'99.")).dropped)
+      .toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+    expect((await draft(shortYear, "It was passed on 15 March,'98.")).dropped).toEqual([])
   })
 
   it('refuses a date-shaped text it cannot read whole, whatever the year', async () => {
@@ -596,24 +599,27 @@ describe('enforceGrounding a two-digit year after a Hindi date', () => {
     for (const text of HINDI) {
       expect({ text, dropped: (await draftFor(fact, text)).dropped }).toEqual({ text, dropped: UNSUPPORTED })
     }
-    // The English twin of every one of them: a year the fact does not carry.
-    for (const text of ['It was passed on 13 October 31.', 'It was passed on 13 Oct. 31.']) {
+    // The English twin of every one of them: a year the fact does not carry, with or without an apostrophe.
+    for (const text of ['It was passed on 13 October 31.', 'It was passed on 13 Oct. 31.',
+      "It was passed on 13 October '31.", "It was passed on 13 Oct. '31."]) {
       expect({ text, dropped: (await draftFor(fact, text)).dropped }).toEqual({ text, dropped: UNSUPPORTED })
     }
     // A fact that does carry that year keeps the same paragraph, in either script.
     const later = 'The order is dated 13 October 2031.'
     for (const text of ['आदेश १३ अक्टूबर ३१ को पारित हुआ।', 'आदेश १३ अक्टूबर ईस्वी सन् ३१ को पारित हुआ।',
-      'आदेश १३ अक्टूबर सन् ३१ को पारित हुआ।', 'It was passed on 13 October 31.']) {
+      'आदेश १३ अक्टूबर सन् ३१ को पारित हुआ।', 'It was passed on 13 October 31.', "It was passed on 13 October '31."]) {
       expect({ text, kept: (await draftFor(later, text)).dropped }).toEqual({ text, kept: [] })
     }
   })
 
   it('reads a two-digit year before 70 as the last century, as the English one is read', async () => {
     const fact = 'The order is dated 13 October 1998.'
-    for (const text of ['आदेश १३ अक्टूबर ९८ को पारित हुआ।', 'It was passed on 13 October 98.']) {
+    for (const text of ['आदेश १३ अक्टूबर ९८ को पारित हुआ।', 'It was passed on 13 October 98.',
+      "It was passed on 13 October '98."]) {
       expect({ text, kept: (await draftFor(fact, text)).dropped }).toEqual({ text, kept: [] })
     }
-    for (const text of ['आदेश १३ अक्टूबर ९८ को पारित हुआ।', 'It was passed on 13 October 98.']) {
+    for (const text of ['आदेश १३ अक्टूबर ९८ को पारित हुआ।', 'It was passed on 13 October 98.',
+      "It was passed on 13 October '98."]) {
       expect({ text, refused: (await draftFor('The order is dated 13 October 2098.', text)).dropped })
         .toEqual({ text, refused: UNSUPPORTED })
     }

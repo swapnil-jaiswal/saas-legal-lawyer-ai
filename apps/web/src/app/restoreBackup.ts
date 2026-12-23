@@ -8,8 +8,8 @@
 // second draft would otherwise be read as an older save of the first and its text would never be written. Restoring
 // a later save of the same draft listed twice is not that case: the merge brings the draft up to date.
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
-import { DEFAULT_RESTORE_PAPER_SIZE, duplicateDraftRefusal, duplicateDraftTitles, normalizeDraftForRestore, wasRestoredWithClearedDate, wasRestoredWithDefaultPaper } from '@arzi/core/backup';
-import { bumpVersion } from '@arzi/core/drafts';
+import { DEFAULT_RESTORE_PAPER_SIZE, badStoredDate, duplicateDraftRefusal, duplicateDraftTitles, normalizeDraftForRestore, wasRestoredWithClearedDate, wasRestoredWithDefaultPaper } from '@arzi/core/backup';
+import { bumpVersion, clearBadDraftDates } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
 import { editedKey, withoutRestoredAt } from '../sync/sync';
@@ -87,9 +87,9 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
   const remoteClearedDate = wasRestoredWithClearedDate(remote);
 
   const giveUp = (): OneDraft => ({ written: 0, copies: kept.size, failed: true, defaultedPaper: false, clearedDate: false });
-  const done = (written: number, defaultedPaper: boolean): OneDraft => ({
+  const done = (written: number, defaultedPaper: boolean, localBadDate: boolean): OneDraft => ({
     written, copies: kept.size, failed: false, defaultedPaper: defaultedPaper && written > 0,
-    clearedDate: remoteClearedDate && written > 0,
+    clearedDate: (remoteClearedDate || localBadDate) && written > 0,
   });
 
   for (let attempt = 0; attempt < MAX_WRITES; attempt += 1) {
@@ -104,8 +104,12 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
     if (!d.isCurrent()) return giveUp();
     // A restore marker already on the device is local-only: the merge sees the ordinary record and keeps the marker
     // only when it writes the draft again, so importing the same file twice changes nothing.
-    const local = storedLocal === null ? null : withoutRestoredAt(storedLocal);
-    const localMark = local === null ? undefined : storedLocal?.meta.restoredAt;
+    const stored = storedLocal === null ? null : withoutRestoredAt(storedLocal);
+    const localMark = storedLocal === null ? undefined : storedLocal.meta.restoredAt;
+    // A saved date that is not a stored date is cleared on both sides before the merge: a bad date already on this
+    // device is repaired with the rest, never kept as the winner or copied into a conflict copy.
+    const localBadDate = stored !== null && (badStoredDate(stored.meta.dueDate) || badStoredDate(stored.meta.nextDate));
+    const local = stored === null ? null : clearBadDraftDates(stored);
 
     // Fill a missing size from the copy that has one, before merging. The device size wins when the backup says
     // nothing; a size the backup states keeps its usual merge rule. Only neither side having one gets A4.
@@ -144,13 +148,13 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
     }
 
     let record = merged.record;
-    if (record === null) return done(0, false);
+    if (record === null) return done(0, false, false);
     // The draft was deleted after the backup was made. The advocate asks for it back, so the draft of the file is
     // written as a new save on top of the deletion, which every other device then follows.
     if (local !== null && local.meta.deleted && record.meta.deleted && !remote.meta.deleted && d.deviceId !== undefined) {
       record = { ...remoteForMerge, meta: bumpVersion({ ...remoteForMerge.meta, versions: record.meta.versions }, d.deviceId, d.now()) };
     }
-    if (local !== null && sameRecord(local, record)) return done(0, false);
+    if (stored !== null && !localBadDate && sameRecord(stored, record)) return done(0, false, false);
 
     // A draft brought back where the device had no record must survive the first sync against a deletion on Drive
     // made before the restore. The sync reads this mark once and then removes it.
@@ -169,7 +173,7 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
     // A deletion that replaces a live draft on screen is reported by its title, so the advocate knows it went away.
     if (written) {
       const removedTitle = record.meta.deleted && local !== null && !local.meta.deleted ? local.meta.title : undefined;
-      return { ...done(record.meta.deleted ? 0 : 1, defaultedPaper), removedTitle };
+      return { ...done(record.meta.deleted ? 0 : 1, defaultedPaper, localBadDate), removedTitle };
     }
     // Another tab saved first: read the draft again and merge onto that copy.
   }
