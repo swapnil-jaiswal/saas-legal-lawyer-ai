@@ -425,13 +425,15 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
       const dates = datesOf(sentence)
       if (dates.length === 0) continue
       const allAfter = dates.every((date) => date > filing)
-      const anyBefore = dates.some((date) => date < filing)
+      // Its last day is before the filing date only when every date the sentence names is before it: a sentence that
+      // also gives the day the licence or lease began, or any later day, does not say a thing has run out.
+      const allBefore = dates.every((date) => date < filing)
       if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain)) {
         out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
           'hearing_after_filing', printed.text))
         continue
       }
-      if (anyBefore && STILL_VALID.test(plain) && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
+      if (allBefore && STILL_VALID.test(plain) && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
         out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
           'valid_ended', printed.text))
       }
