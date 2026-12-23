@@ -33,7 +33,9 @@ export interface SpellingsFormProps { t: T; person: NamePerson
   /** The words of the name and of every spelling handed in. Asked again whenever the list on the form changes. */
   wordsOf(spellings: readonly string[]): NameWords
   /** true: stored, and the host closes the form. false or a rejection: the form keeps everything and says so. */
-  onSave(answer: SpellingsAnswer): Promise<boolean>; onCancel(): void }
+  onSave(answer: SpellingsAnswer): Promise<boolean>
+  /** The form keeps its unsaved words for the guard, as EntryForm does, so the host closes it through that guard. */
+  onCancel(): void }
 
 /** NamesList.tsx: the people of the case, those still to be checked first, with the way into each form. */
 export interface NamesListProps { t: T; people: readonly NamePerson[]; onOpen(personId: string): void }

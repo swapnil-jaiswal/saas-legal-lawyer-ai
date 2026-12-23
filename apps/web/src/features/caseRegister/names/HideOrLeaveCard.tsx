@@ -15,7 +15,7 @@ const AskRowItem = ({ t, row, busy, onAnswer }: RowProps) => {
   const asked = row.joined.length > 0 ? row.joined.join(', ') : row.word;
   return (
     <li>
-      <fieldset className={open ? 'case-names__item case-names__item--open' : 'case-names__item'}>
+      <fieldset aria-describedby={`${name}-text`} className={open ? 'case-names__item case-names__item--open' : 'case-names__item'}>
         <legend className="case-names__legend">{t('case_names.ask.group', { word: asked })}</legend>
         {row.people.length === 1 ? <p>{t('case_names.ask.may_be', { name: row.people.join('') })}</p> : null}
         {row.people.length >= 2 ? <p>{t('case_names.ask.shared', { names: joinNames(row.people, t) })}</p> : null}
@@ -25,7 +25,7 @@ const AskRowItem = ({ t, row, busy, onAnswer }: RowProps) => {
         <p>{row.sentences.length === 1
           ? t('case_names.ask.sentences_one')
           : t('case_names.ask.sentences_many', { count: row.sentences.length })}</p>
-        <ul className="case-names__list">
+        <ul id={`${name}-text`} className="case-names__list">
           {row.sentences.map((piece, index) => (
             <li key={index} className="case-names__sentence">
               <MarkedSentence piece={piece} />

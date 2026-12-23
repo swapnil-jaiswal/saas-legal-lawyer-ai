@@ -70,3 +70,7 @@ it('leaves no English on the Hindi screen', () => {
     places={[{ ...other, where: 'पृष्ठ 2', piece: { text: 'मिरेल आया।', marks: [] } }, { ...own, where: 'तथ्य 3', piece: { text: 'मिरेल गया।', marks: [] } }]} />);
   expect(englishLeft(container)).toEqual([]);
 });
+it('ties the text to its question for a screen reader', () => {
+  setup();
+  expect(group('Facts, item 3')).toHaveAccessibleDescription(expect.stringContaining('Mirel Tandakar came home.'));
+});

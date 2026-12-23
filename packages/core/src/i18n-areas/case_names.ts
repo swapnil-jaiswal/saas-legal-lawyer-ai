@@ -8,8 +8,8 @@ export const caseNamesWords: UiCatalogue = {
   // The list of people.
   'case_names.list.heading': { en: 'Names in this case', hi: 'इस मुकदमे के नाम' },
   'case_names.list.help': {
-    en: 'Check how each name is spelt, once for the whole case. The app then hides these spellings in every paper of the case.',
-    hi: 'हर नाम की वर्तनी पूरे मुकदमे के लिए एक बार जाँचें। फिर ऐप मुकदमे के हर मसौदे में ये वर्तनियाँ छिपाता है।',
+    en: 'Check how each name is spelt, once for the whole case. In every paper of the case, the app then hides these spellings or asks you about a single word.',
+    hi: 'हर नाम की वर्तनी पूरे मुकदमे के लिए एक बार जाँचें। फिर मुकदमे के हर मसौदे में ऐप ये वर्तनियाँ छिपाता है या अकेले शब्द के बारे में आपसे पूछता है।',
   },
   'case_names.list.empty': {
     en: 'No name is hidden in this case yet. A name appears here when a paper of the case has a party or a hidden word.',
@@ -26,12 +26,12 @@ export const caseNamesWords: UiCatalogue = {
 
   // The notice in a paper.
   'case_names.notice.one': {
-    en: 'One name of this case is not checked yet. Check its spellings, so that the app can hide it in each form.',
-    hi: 'इस मुकदमे का एक नाम अभी जाँचा नहीं गया है। उसकी वर्तनी जाँचें, ताकि ऐप उसे हर रूप में छिपा सके।',
+    en: 'One name of this case is not checked yet. Check its spellings, so that the app can find it.',
+    hi: 'इस मुकदमे का एक नाम अभी जाँचा नहीं गया है। उसकी वर्तनी जाँचें, ताकि ऐप उसे ढूँढ सके।',
   },
   'case_names.notice.many': {
-    en: '{count} names of this case are not checked yet. Check their spellings, so that the app can hide them in each form.',
-    hi: 'इस मुकदमे के {count} नाम अभी जाँचे नहीं गए हैं। उनकी वर्तनी जाँचें, ताकि ऐप उन्हें हर रूप में छिपा सके।',
+    en: '{count} names of this case are not checked yet. Check their spellings, so that the app can find them.',
+    hi: 'इस मुकदमे के {count} नाम अभी जाँचे नहीं गए हैं। उनकी वर्तनी जाँचें, ताकि ऐप उन्हें ढूँढ सके।',
   },
 
   // One person's form.
@@ -79,15 +79,15 @@ export const caseNamesWords: UiCatalogue = {
     en: 'Each word below may be a name in this case or an ordinary word. Nothing is sent until every word has an answer.',
     hi: 'नीचे का हर शब्द इस मुकदमे का कोई नाम हो सकता है या आम शब्द। जब तक हर शब्द का जवाब न हो, कुछ भी नहीं भेजा जाता।',
   },
-  'case_names.ask.may_be': { en: 'May stand for {name}', hi: 'इसका अर्थ {name} हो सकता है' },
+  'case_names.ask.may_be': { en: 'May stand for {name}', hi: 'यह {name} के लिए हो सकता है' },
   'case_names.ask.shared': { en: 'More than one name has this word: {names}', hi: 'यह शब्द एक से अधिक नामों में है: {names}' },
   'case_names.ask.also_visible': {
     en: '{name}, whose name is shown openly, also uses this word.',
     hi: '{name} का नाम खुला दिखता है और उसमें भी यह शब्द है।',
   },
   'case_names.ask.joined': {
-    en: 'A longer word that begins with {word}, which you chose to hide.',
-    hi: '{word} से शुरू होने वाला बड़ा शब्द; {word} को छिपाना आपने चुना है।',
+    en: 'This begins with {word}, which is already hidden.',
+    hi: 'यह {word} से शुरू होता है, जो पहले से छिपाया जाता है।',
   },
   'case_names.ask.again': {
     en: 'You answered this before. A sentence is new or has changed, so please answer again.',
@@ -114,7 +114,7 @@ export const caseNamesWords: UiCatalogue = {
   'case_names.places.none': { en: 'Nothing is left to choose here.', hi: 'यहाँ चुनने के लिए कुछ बाकी नहीं है।' },
   'case_names.places.not_own': {
     en: 'These words are not your own, so they are not changed. Hide all of it or leave it out.',
-    hi: 'ये शब्द आपके अपने नहीं हैं, इसलिए इन्हें बदला नहीं जाता। पूरा हिस्सा छिपाएँ या इसे छोड़ दें।',
+    hi: 'ये शब्द आपके अपने नहीं हैं, इसलिए इन्हें बदला नहीं जाता। पूरा हिस्सा छिपाएँ या इसे अनुरोध में शामिल न करें।',
   },
   'case_names.places.group': { en: 'What to do with this place: {where}', hi: 'इस जगह का क्या करें: {where}' },
   'case_names.places.hide_words': { en: 'Hide these words here', hi: 'यहाँ ये शब्द छिपाएँ' },

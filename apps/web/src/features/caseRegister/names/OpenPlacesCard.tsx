@@ -18,9 +18,9 @@ const PlaceRow = ({ t, place, busy, onAnswer }: RowProps) => {
   const open = !isAnswered(place);
   return (
     <li>
-      <fieldset className={open ? 'case-names__item case-names__item--open' : 'case-names__item'}>
+      <fieldset aria-describedby={`${name}-text`} className={open ? 'case-names__item case-names__item--open' : 'case-names__item'}>
         <legend className="case-names__legend">{t('case_names.places.group', { where: place.where })}</legend>
-        <p className="case-names__sentence">
+        <p id={`${name}-text`} className="case-names__sentence">
           <MarkedSentence piece={place.piece} />
         </p>
         {place.own ? null : <p>{t('case_names.places.not_own')}</p>}

@@ -5,6 +5,7 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { UnsavedEditsContext, useReportUnsaved } from '../../../app/unsavedEdits';
 import type { NamePerson, NameWords, SpellingsAnswer, SpellingsFormProps, WordChoice } from './contract';
+import { useCardFocus } from './cardParts';
 import './names.css';
 
 interface FormState {
@@ -45,15 +46,19 @@ type Shape = ReturnType<typeof shapeOf>;
 
 const tickedOf = (v: FormState, shape: Shape): string[] => shape.proposals.filter((p) => v.ticked.includes(p));
 
+// What was typed, and what was ticked and is no longer proposed; never a spelling that is stored by now.
+const addedOf = (v: FormState, shape: Shape): string[] =>
+  uniqueOf([...v.ticked.filter((p) => !shape.proposals.includes(p)), ...v.added]).filter((a) => !shape.listed.has(keyOf(a)));
+
 const wordsFor = (v: FormState, shape: Shape, wordsOf: SpellingsFormProps['wordsOf']): NameWords =>
-  wordsOf(uniqueOf([...shape.storedList, ...tickedOf(v, shape), ...v.added]));
+  wordsOf(uniqueOf([...shape.storedList, ...tickedOf(v, shape), ...addedOf(v, shape)]));
 
 const answerOf = (v: FormState, person: NamePerson, shape: Shape,
   wordsOf: SpellingsFormProps['wordsOf']): SpellingsAnswer => {
   const on = new Set(wordsFor(v, shape, wordsOf).words.map((w) => w.key));
   const choices: Record<string, WordChoice> = {};
   for (const [key, choice] of Object.entries(v.pressed)) if (on.has(key)) choices[key] = choice;
-  return { personId: person.id, added: [...tickedOf(v, shape), ...v.added], choices };
+  return { personId: person.id, added: [...tickedOf(v, shape), ...addedOf(v, shape)], choices };
 };
 
 // The typed text taken in as an Add press does it: blank does nothing, a listed one is refused, a proposal is ticked.
@@ -61,7 +66,7 @@ const takeTyped = (v: FormState, shape: Shape): Taken => {
   const clean = cleanOf(v.typed);
   if (clean === '') return { kind: 'empty' };
   const key = keyOf(clean);
-  if (shape.listed.has(key) || v.added.some((a) => keyOf(a) === key)) return { kind: 'already' };
+  if (shape.listed.has(key) || addedOf(v, shape).some((a) => keyOf(a) === key)) return { kind: 'already' };
   const proposal = shape.proposals.find((p) => keyOf(p) === key);
   if (proposal !== undefined) {
     const ticked = v.ticked.includes(proposal) ? v.ticked : [...v.ticked, proposal];
@@ -70,7 +75,7 @@ const takeTyped = (v: FormState, shape: Shape): Taken => {
   return { kind: 'taken', next: { ...v, typed: '', added: [...v.added, clean] } };
 };
 
-export const SpellingsForm = ({ t, person, wordsOf, onSave, onCancel }: SpellingsFormProps) => {
+const PersonForm = ({ t, person, wordsOf, onSave, onCancel }: SpellingsFormProps) => {
   const base = useId();
   // This form's own key for the guard, so a closed form's late answer cannot take another form's entry away.
   const entryId = `caseRegister:spellings:${base}`;
@@ -89,6 +94,10 @@ export const SpellingsForm = ({ t, person, wordsOf, onSave, onCancel }: Spelling
   const epoch = useRef(0);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // Focus goes to the heading when the form opens and back to the control that opened it when it goes away.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const boxRef = useRef<HTMLInputElement>(null);
+  useCardFocus(headingRef);
 
   const commit = (next: FormState) => {
     latest.current = next;
@@ -145,20 +154,27 @@ export const SpellingsForm = ({ t, person, wordsOf, onSave, onCancel }: Spelling
   };
 
   const shownTicked = tickedOf(s, shape);
+  const shownAdded = addedOf(s, shape);
   const words = wordsFor(s, shape, wordsOf);
-  const pressedChanged = Object.entries(s.pressed).some(([key, choice]) => choice !== (person.choices[key] ?? 'ask'));
-  const dirty = !s.stored && (s.typed !== '' || shownTicked.length > 0 || s.added.length > 0 || pressedChanged);
+  const pressedChanged = words.words.some(({ key }) => s.pressed[key] !== undefined && s.pressed[key] !== (person.choices[key] ?? 'ask'));
+  const dirty = !s.stored && (s.typed !== '' || shownTicked.length > 0 || shownAdded.length > 0 || pressedChanged);
 
   // Words typed or changed here are held for the unsaved-words guard until they are saved or discarded.
   useReportUnsaved(entryId, dirty ? { save: submit, discard } : null, t('case_names.form.heading', { name: person.name }));
 
   const toggle = (p: string) => edit({ ticked: s.ticked.includes(p) ? s.ticked.filter((x) => x !== p) : [...s.ticked, p] });
   const press = (key: string, choice: WordChoice) => edit({ pressed: { ...s.pressed, [key]: choice } });
-  const removeAdded = (spelling: string) => edit({ added: s.added.filter((a) => a !== spelling) });
+  // The pressed button goes away with its spelling, so the focus moves to the box beside it.
+  const removeAdded = (spelling: string) => {
+    const others = (list: readonly string[]) => list.filter((a) => keyOf(a) !== keyOf(spelling));
+    edit({ added: others(s.added), ticked: others(s.ticked) });
+    boxRef.current?.focus();
+  };
 
+  // Enter on a tick box or a radio submits a form in a browser, so only the button itself confirms.
   return (
-    <form className="case-names" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <h3 className="section-title">{t('case_names.form.heading', { name: person.name })}</h3>
+    <form className="case-names" noValidate onSubmit={(e) => e.preventDefault()}>
+      <h3 ref={headingRef} tabIndex={-1} className="section-title">{t('case_names.form.heading', { name: person.name })}</h3>
       <p>{t('case_names.form.help')}</p>
       <h4>{t('case_names.form.stored')}</h4>
       <ul className="case-names__list" aria-label={t('case_names.form.stored')}>
@@ -181,20 +197,20 @@ export const SpellingsForm = ({ t, person, wordsOf, onSave, onCancel }: Spelling
       <div className="case-names__field">
         <label htmlFor={`${base}-add`}>{t('case_names.form.add_label')}</label>
         <div className="case-names__choices">
-          <input id={`${base}-add`} type="text" value={s.typed} disabled={saving}
+          <input ref={boxRef} id={`${base}-add`} type="text" value={s.typed} disabled={saving}
             onChange={(e) => edit({ typed: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addPress(); }
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); addPress(); }
             }} />
           <button type="button" disabled={saving} onClick={() => addPress()}>{t('case_names.form.add')}</button>
         </div>
         {s.already && <p role="alert">{t('case_names.form.already')}</p>}
       </div>
-      {s.added.length > 0 && (
+      {shownAdded.length > 0 && (
         <div className="case-names__field">
           <h4>{t('case_names.form.added')}</h4>
           <ul className="case-names__list">
-            {s.added.map((a) => (
+            {shownAdded.map((a) => (
               <li key={a} className="case-names__row">
                 <span>{a}</span>
                 <button type="button" aria-label={t('case_names.form.remove_of', { spelling: a })}
@@ -234,7 +250,7 @@ export const SpellingsForm = ({ t, person, wordsOf, onSave, onCancel }: Spelling
       )}
       {s.notSaved && <p role="alert">{t('case_names.form.not_saved')}</p>}
       <div className="case-names__actions">
-        <button type="submit" className="btn-primary" aria-disabled={saving}>
+        <button type="button" className="btn-primary" aria-disabled={saving} onClick={() => submit()}>
           {saving ? t('case_names.form.saving') : t('case_names.form.confirm')}
         </button>
         <button type="button" onClick={() => onCancel()}>{t('case_names.cancel')}</button>
@@ -242,3 +258,6 @@ export const SpellingsForm = ({ t, person, wordsOf, onSave, onCancel }: Spelling
     </form>
   );
 };
+
+/** One form for each person: another person starts a new form, so no word or choice is ever carried over. */
+export const SpellingsForm = (props: SpellingsFormProps) => <PersonForm key={props.person.id} {...props} />;

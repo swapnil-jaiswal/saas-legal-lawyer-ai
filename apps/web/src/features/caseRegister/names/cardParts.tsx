@@ -1,10 +1,10 @@
-// Parts the two question cards share: focus in and out, the way on, the answer radios and the joined names.
+// Parts the name screens share: focus in and out, the way on, the answer radios and the joined names.
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
 import type { T } from '../../../contractNext';
 
 /** Focus goes into the card when it opens and back to the control that opened it when it goes away. */
-export const useCardFocus = (boxRef: RefObject<HTMLDivElement | null>) => {
+export const useCardFocus = (boxRef: RefObject<HTMLElement | null>) => {
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     boxRef.current?.focus();

@@ -64,7 +64,7 @@ it('says whose word it is, when names share it, when an open party uses it, whic
   expect(screen.getByText('May stand for Mirel Tandakar')).toBeInTheDocument();
   expect(screen.getByText('More than one name has this word: Kestrin Vayalor and Orlen Vayalor')).toBeInTheDocument();
   expect(screen.getByText('Vayalor Traders, whose name is shown openly, also uses this word.')).toBeInTheDocument();
-  expect(screen.getByText('A longer word that begins with Vayalor, which you chose to hide.')).toBeInTheDocument();
+  expect(screen.getByText('This begins with Vayalor, which is already hidden.')).toBeInTheDocument();
   expect(group('Vayalorpur, Vayalorwala')).toBeInTheDocument();
   expect(screen.getAllByText(/^You answered this before/)).toHaveLength(1);
 });
@@ -97,4 +97,8 @@ it('leaves no English on the Hindi screen', () => {
     rows={[row({ word: 'मिरेल', people: ['मिरेल टंडाकर', 'मिरेल पेलिथ'], alsoVisible: 'मिरेल ट्रेडर्स', joined: ['मिरेलपुर'], askedAgain: true,
       sentences: [{ text: 'मिरेल आया।', marks: [[0, 5]] }, { text: 'मिरेल गया।', marks: [] }] })]} />);
   expect(englishLeft(container)).toEqual([]);
+});
+it('ties the text to its question for a screen reader', () => {
+  setup();
+  expect(group('Mirel')).toHaveAccessibleDescription(expect.stringContaining('Mirel came home.'));
 });

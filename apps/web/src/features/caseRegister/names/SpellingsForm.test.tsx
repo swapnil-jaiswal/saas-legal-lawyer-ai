@@ -186,3 +186,73 @@ it('leaves no English on the Hindi screen', () => {
     wordsOf={wordsOf} onSave={() => Promise.resolve(true)} onCancel={() => {}} />);
   expect(englishLeft(container)).toEqual([]);
 });
+
+it('confirms only by its own button: Enter on a tick box or a radio, which submits a form, saves nothing', () => {
+  const { onSave, container } = setup();
+  fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+  expect(onSave).not.toHaveBeenCalled();
+});
+const formFor = (p: NamePerson, onSave: (a: SpellingsAnswer) => Promise<boolean>) =>
+  <SpellingsForm t={t} person={p} wordsOf={wordsOf} onSave={onSave} onCancel={() => {}} />;
+it('never carries words or choices over to another person', async () => {
+  const onSave = vi.fn(() => Promise.resolve(true));
+  const { rerender } = render(formFor(person(), onSave));
+  type('Zorvane Tandakar');
+  fireEvent.click(radio('Mirel', HIDE));
+  fireEvent.change(screen.getByLabelText('Another spelling'), { target: { value: 'half' } });
+  rerender(formFor(person({ id: 'p2', name: 'Mirel Pellith' }), onSave));
+  confirm();
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ personId: 'p2', added: [], choices: {} }));
+});
+it('keeps a ticked spelling that is no longer proposed, and it can be taken off', async () => {
+  const onSave = vi.fn(() => Promise.resolve(false));
+  const { rerender } = render(formFor(person(), onSave));
+  type('Mirel Tandekar');
+  rerender(formFor(person({ proposed: [] }), onSave));
+  confirm();
+  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith({ personId: 'p1', added: ['Mirel Tandekar'], choices: {} }));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Mirel Tandekar' }));
+  confirm();
+  await waitFor(() => expect(onSave).toHaveBeenLastCalledWith({ personId: 'p1', added: [], choices: {} }));
+});
+it('drops an added spelling once it is stored by another device, so it is shown and handed over once', async () => {
+  const onSave = vi.fn(() => Promise.resolve(true));
+  const { rerender } = render(formFor(person(), onSave));
+  type('Zorvane Tandakar');
+  rerender(formFor(person({ spellings: ['मिरेल टंडाकर', 'Zorvane Tandakar'] }), onSave));
+  expect(screen.getAllByText('Zorvane Tandakar')).toHaveLength(1);
+  confirm();
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ personId: 'p1', added: [], choices: {} }));
+});
+it('has nothing unsaved when a choice belonged only to a spelling that was taken off again', () => {
+  const held = new Map<string, UnsavedEntry>();
+  const edits = { report: (id: string, entry: UnsavedEntry | null) => { if (entry === null) held.delete(id); else held.set(id, entry); },
+    pending: () => [...held.keys()] };
+  render(<UnsavedEditsContext.Provider value={edits}>{formFor(person(), () => Promise.resolve(true))}</UnsavedEditsContext.Provider>);
+  type('Zorvane Tandakar');
+  fireEvent.click(radio('Zorvane', HIDE));
+  expect(held.size).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Zorvane Tandakar' }));
+  expect(held.size).toBe(0);
+});
+it('takes the focus on opening, gives it back on closing and never drops it after Remove', () => {
+  const opener = document.createElement('button');
+  document.body.append(opener);
+  opener.focus();
+  const { unmount } = setup();
+  expect(screen.getByRole('heading', { name: 'Spellings of Mirel Tandakar' })).toHaveFocus();
+  type('Zorvane Tandakar');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Zorvane Tandakar' }));
+  expect(screen.getByLabelText('Another spelling')).toHaveFocus();
+  unmount();
+  expect(opener).toHaveFocus();
+  opener.remove();
+});
+it('does not take the Enter of an input method that reports it only by its key code', () => {
+  setup();
+  const box = screen.getByLabelText('Another spelling') as HTMLInputElement;
+  fireEvent.change(box, { target: { value: 'मिरे' } });
+  fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 });
+  expect(box.value).toBe('मिरे');
+});
