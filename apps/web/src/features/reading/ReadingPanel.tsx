@@ -217,11 +217,23 @@ const surnamesIn = (shown: Shown | null): string[] =>
 
 // Final design check, item 8: in the Brief the "Read a document" button sits in one column with "Check what will be
 // sent", 8 px under it, so the caller may draw the button and let the panel draw only its open card.
-export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => (
-  <button type="button" style={buttonStyle} aria-expanded={false} onClick={onToggle}>
-    {t('reading.open')}
-  </button>
-)
+export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => {
+  const ref = useRef<HTMLButtonElement>(null)
+  // Closing the panel takes its button away: this one, drawn in its place, takes the focus.
+  useEffect(() => {
+    if (!closedByKeyboardOrClick) return
+    closedByKeyboardOrClick = false
+    ref.current?.focus()
+  }, [])
+  return (
+    <button type="button" ref={ref} style={buttonStyle} aria-expanded={false} onClick={onToggle}>
+      {t('reading.open')}
+    </button>
+  )
+}
+
+// Set by "Close this panel" and read once by the button that comes back, which the caller may draw outside the panel.
+let closedByKeyboardOrClick = false
 
 
 // The hook's own preview takes the first paper's extended mask map as a third argument and the other texts of the
@@ -339,6 +351,14 @@ export function ReadingPanel({
     setShown(pair.shown)
     setRefShown(pair.refShown)
   }, [shared.repreview, doc, docHidden, open, preview, task, refDoc, focus])
+
+  // Opening takes away the button that was pressed, so the panel's own Close takes the focus.
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (open && !wasOpen.current) closeRef.current?.focus({ preventScroll: true })
+    wasOpen.current = open
+  }, [open])
 
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
   useEffect(() => {
@@ -537,7 +557,8 @@ export function ReadingPanel({
           <Icon name="file-text" size={18} />
           {t('reading.heading')}
         </h2>
-        <button type="button" style={buttonStyle} aria-expanded={true} onClick={onToggle}>
+        <button type="button" ref={closeRef} style={buttonStyle} aria-expanded={true}
+          onClick={() => { closedByKeyboardOrClick = true; onToggle() }}>
           {t('reading.close')}
         </button>
       </div>
@@ -843,7 +864,8 @@ export function ReadingPanel({
           ) : null}
           <CheckedTick state={checked} t={t} disabled={waiting} />
           <div style={actionRowStyle}>
-            <button type="button" style={iconButtonStyle} disabled={!canConfirm} onClick={confirm}>
+            <button type="button" style={iconButtonStyle} disabled={!canConfirm}
+              onClick={() => { sentRef.current?.focus({ preventScroll: true }); confirm() }}>
               <Icon name="check" size={18} />
               {busy ? t('reading.working') : t('reading.confirm')}
             </button>
