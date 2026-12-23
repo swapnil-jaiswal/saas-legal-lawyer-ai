@@ -526,7 +526,7 @@ const isIncomplete = (result: ReadingResult): boolean =>
  * ones before it. A complete review has none.
  */
 export const notAssessedHeadings = (result: ReadingResult): PointHeading[] => {
-  if (result.task !== 'review' || !isIncomplete(result)) return []
+  if (result.task !== 'review' || (!isIncomplete(result) && result.stopped === undefined)) return []
   const named = new Set(result.points.map((point) => point.heading))
   return HEADINGS[result.task].filter((heading) => !named.has(heading))
 }
