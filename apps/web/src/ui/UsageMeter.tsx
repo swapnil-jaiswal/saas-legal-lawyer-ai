@@ -61,8 +61,10 @@ export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({
   const draftsAtLimit = usage.drafts.used >= usage.drafts.limit;
   const summaryAtLimit = usage.summaryReview.used >= usage.summaryReview.limit;
   const notices = [
-    draftsAtLimit ? t('frame.usage.drafts_at_limit') : null,
-    summaryAtLimit ? t('frame.usage.summaries_at_limit') : null,
+    draftsAtLimit ? t(usage.drafts.limit === 0 ? 'frame.usage.drafts_none' : 'frame.usage.drafts_at_limit') : null,
+    summaryAtLimit
+      ? t(usage.summaryReview.limit === 0 ? 'frame.usage.summaries_none' : 'frame.usage.summaries_at_limit')
+      : null,
   ].filter((notice): notice is string => notice !== null);
 
   // The quiet form sits in the status row of Due and Drafts: the same words, without the bars. The full card stays in

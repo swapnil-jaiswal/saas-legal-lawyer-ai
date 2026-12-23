@@ -34,6 +34,15 @@ export const frameWords: UiCatalogue = {
     en: 'Summary and review limit reached for this month.',
     hi: 'इस महीने सारांश और समीक्षाओं की सीमा पूरी हो गई है।',
   },
+  // A monthly limit of zero means none at all: there is no month whose turn would allow it.
+  'frame.usage.drafts_none': {
+    en: 'Drafts are not allowed on this account.',
+    hi: 'इस खाते पर मसौदे अनुमत नहीं हैं।',
+  },
+  'frame.usage.summaries_none': {
+    en: 'Summaries and reviews are not allowed on this account.',
+    hi: 'इस खाते पर सारांश और समीक्षाएँ अनुमत नहीं हैं।',
+  },
 
   // Sync with Drive. {time} is a time as the clock shows it, not a word.
   'frame.sync.not_connected': {
