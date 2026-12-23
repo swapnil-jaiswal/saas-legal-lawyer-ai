@@ -29,6 +29,9 @@ const MAX_TEXT_CHARS = 2000
 const MAX_POINTS = 200
 /** Results kept per document: the summary or review plus its follow-ups, with room to spare. */
 const MAX_RESULTS = 200
+/** Places named for one result. A long Word file has thousands of paragraphs, and every one looked at or not read is
+ *  named: this cap only stops a damaged list. */
+const MAX_REFS = 20_000
 
 const SUMMARY_HEADINGS: readonly PointHeading[] = ['ratio', 'facts', 'issues', 'findings', 'order']
 const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
@@ -363,7 +366,7 @@ const isOnSecondPaper = (refDoc: ReadDocument | undefined, point: ReadingPoint):
 /** Keeps only the refs that name a place: a stored or sent value never becomes a place it was not. */
 const readRefs = (value: unknown): PlaceRef[] | null => {
   if (value === null || value === undefined) return null
-  const list = readList(value, MAX_POINTS)
+  const list = readList(value, MAX_REFS)
   if (list === null) return null
   const refs: PlaceRef[] = []
   for (let i = 0; i < list.count; i += 1) {
