@@ -89,11 +89,13 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.disputed_note': { en: 'Some may count this month to {date}. Use the earlier day.', hi: 'कुछ लोग इस महीने की गिनती {date} तक मानते हैं। पहला वाला दिन इस्तेमाल करें।' },
   // translator: check
-  'cheque.present_note': { en: 'The cheque must reach the drawer’s own bank by this day. Giving it to your bank on this day may be too late.', hi: 'चेक इसी दिन तक चेक जारी करने वाले के अपने बैंक तक पहुँचना चाहिए। इस दिन अपने बैंक को देना देर हो सकता है।' },
+  'cheque.present_note': { en: 'The cheque must reach the drawer’s own bank by this day. Giving it to your bank on this day may be too late.', hi: 'चेक इसी दिन तक चेक जारी करने वाले के अपने बैंक तक पहुँचना चाहिए। इस दिन अपने बैंक को देने पर देर हो सकती है।' },
   // translator: check
   'cheque.warning.information_before_memo': { en: 'The bank’s information is dated before the return memo. Arzi counts from the information. Check both dates.', hi: 'बैंक की सूचना वापसी ज्ञापन से पहले की तिथि की है। Arzi सूचना से गिनती करता है। दोनों तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.warning.notice_planned_late': { en: 'The notice is dated after its last day. Send it earlier.', hi: 'माँग नोटिस की तिथि उसके अंतिम दिन के बाद की है। इसे पहले भेजें।' },
+  // translator: check
+  'cheque.warning.notice_planned_late_passed': { en: 'The notice is dated after the last day shown, and that day has passed. Check the dates you typed.', hi: 'माँग नोटिस की तिथि नीचे दिखाए गए अंतिम दिन के बाद की है, और वह दिन बीत चुका है। टाइप की गई तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.sunday_notice': { en: 'This is a Sunday. Send the notice before it.', hi: 'यह रविवार है। नोटिस इससे पहले भेज दें।' },
   // translator: check
@@ -102,6 +104,10 @@ export const chequeDatesWords: UiCatalogue = {
   'cheque.status.not_yet': { en: 'A complaint filed before this day is premature.', hi: 'इस दिन से पहले दाखिल परिवाद समय-पूर्व होगा।' },
   // translator: check
   'cheque.status.from': { en: 'A complaint can be filed from this day if the amount has not been paid.', hi: 'यदि राशि का भुगतान नहीं हुआ है, तो इस दिन से परिवाद दाखिल किया जा सकता है।' },
+  // translator: check
+  'cheque.status.from_disputed': { en: 'The time to file may be over: see the last day below.', hi: 'परिवाद दाखिल करने का समय बीत चुका हो सकता है: नीचे अंतिम दिन देखें।' },
+  // translator: check
+  'cheque.status.notice_received_by_then': { en: 'The notice was received by this day, going by the date you typed, so it was sent in time.', hi: 'आपकी टाइप की गई तिथि के अनुसार नोटिस इस दिन तक मिल गया था, इसलिए वह समय पर भेजा गया था।' },
   // translator: check
   'cheque.status.pay_running': { en: 'The drawer still has time to pay.', hi: 'चेक जारी करने वाले के पास अभी भुगतान का समय है।' },
   // translator: check

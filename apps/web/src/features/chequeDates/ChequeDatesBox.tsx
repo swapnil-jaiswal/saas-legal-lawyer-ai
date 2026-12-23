@@ -99,12 +99,14 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
 
 // One event for each step that still has a day to come, and one for its safe day when that is still to come too.
 // The event names are English whatever the screen language, so the file is the same in both.
-const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings, held: boolean) => {
+const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings, held: boolean,
+  noticeSent: boolean) => {
   const cases: CalendarCase[] = [];
   const items: CalendarDateItem[] = [];
   for (const step of steps) {
     const day = step.day;
-    if (day === null || day < today || isDone(step) || (held && restsOnTime(step))) continue;
+    if (day === null || day < today || isDone(step) || (held && restsOnTime(step))
+      || (noticeSent && step.id === 'notice')) continue;
     const name = `${translate('en', stepKey(step, settings))} (section 138)`;
     const caseId = `${draftId}-s138-${step.id}`;
     cases.push({ id: caseId, reference: name, court: null, parties: [] });
@@ -139,7 +141,15 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     than: problem.than === undefined ? '' : fieldName(problem.than),
   });
 
-  const plan = calendarPlan(view.steps, today, draftId, settings, view.hold !== null);
+  // A receipt by the notice's last day shows it was sent, though its own date box is blank (see ChequeHold). Not
+  // over a notice date that can't be used: that one has to be corrected first.
+  const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
+  const received = (values.notice_received_date ?? '').trim();
+  const noticeSent = noticeLast !== null && received !== '' && received <= noticeLast
+    && !firstProblem.has('notice_received_date') && !firstProblem.has('notice_date');
+  const lastComplaint = view.steps.find((step) => step.id === 'complaint_by');
+
+  const plan = calendarPlan(view.steps, today, draftId, settings, view.hold !== null, noticeSent);
 
   const copyDay = async (day: IsoDate): Promise<void> => {
     try {
@@ -201,7 +211,13 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
 
       {view.warnings.length === 0 ? null : (
         <ul role="note" className="cheque__warnings">
-          {view.warnings.map((warning) => <li key={warning}><p className="cheque__note">{t(`cheque.warning.${warning}`)}</p></li>)}
+          {view.warnings.map((warning) => (
+            <li key={warning}>
+              {/* "Send it earlier" can't be followed once the day has gone. */}
+              <p className="cheque__note">{t(warning === 'notice_planned_late' && view.steps.some((step) => step.id === 'notice'
+                && step.day !== null && step.day < today) ? 'cheque.warning.notice_planned_late_passed' : `cheque.warning.${warning}`)}</p>
+            </li>
+          ))}
         </ul>
       )}
 
@@ -212,7 +228,12 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
           // A pay or complaint row rests on an earlier step, so while that is held it shows no day to rely on.
           const heldSentence = view.hold !== null && restsOnTime(step) ? HELD_SENTENCE[view.hold] : null;
           const held = heldSentence !== null;
-          const sentence = heldSentence !== null ? t(heldSentence) : statusSentence(step, today, settings, t, lang);
+          const sent = step.id === 'notice' && noticeSent;
+          // Past the earlier reading of the last day, no row may say flatly that a complaint can still be filed.
+          const fromDisputed = step.id === 'complaint_from' && step.status === 'ahead' && lastComplaint?.status === 'disputed';
+          const sentence = heldSentence !== null ? t(heldSentence)
+            : sent ? t('cheque.status.notice_received_by_then')
+              : fromDisputed ? t('cheque.status.from_disputed') : statusSentence(step, today, settings, t, lang);
           const counting = countLines(step, t, lang);
           return (
             <li key={step.id} className="cheque__step">
@@ -228,13 +249,13 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
                     <p className="cheque__note">{t('cheque.disputed_note', { date: words(step.disputedUntil) })}</p>
                   )}
                   {/* An aim is only useful while the step is still to be done and the safe day has not gone. */}
-                  {step.safeDay === null || step.status !== 'ahead' || held ? null : (
+                  {step.safeDay === null || step.status !== 'ahead' || held || sent ? null : (
                     <p className="cheque__safe">{t('cheque.safe_day', { date: words(step.safeDay) })}</p>
                   )}
                   {sentence === null ? null : <p className="cheque__status">{sentence}</p>}
                   {step.id === 'complaint_by' && !held ? <p className="cheque__note">{t('cheque.only_if_unpaid')}</p> : null}
                   {step.id === 'complaint_by' && step.sunday && !held ? <p className="cheque__note">{t('cheque.sunday')}</p> : null}
-                  {step.id === 'notice' && step.sunday ? <p className="cheque__note">{t('cheque.sunday_notice')}</p> : null}
+                  {step.id === 'notice' && step.sunday && !sent && (step.status === 'ahead' || step.status === 'near') ? <p className="cheque__note">{t('cheque.sunday_notice')}</p> : null}
                   <button type="button" className="cheque__copy" aria-label={`${t('cheque.copy')} (${name})`}
                     onClick={() => void copyDay(day)}>
                     {t('cheque.copy')}
