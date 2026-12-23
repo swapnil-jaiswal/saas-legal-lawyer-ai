@@ -92,6 +92,16 @@ describe('case name forms: one-word and two-word confirmed spellings', () => {
     }
   })
 
+  it('finds both one-word spellings marked hide', () => {
+    for (const [latin, hindi] of pairs) {
+      const people = [person('p1', latin, [hindi])]
+      const choices: ChoicesIn = { p1: { [latin]: 'hide', [hindi]: 'hide' } }
+      const text = `${latin} आए। ${hindi} आए।`
+      const out = forms.run(people, choices, text)
+      expect(out.hide.map((p) => p.text), latin).toEqual([latin, hindi])
+      expect(out.hide.every((p) => p.kind === 'word' && p.personId === 'p1'), latin).toBe(true)
+    }
+  })
 })
 
 describe('case name forms: a word marked ask gives a row', () => {
@@ -217,6 +227,13 @@ describe('case name forms: joined words and cuts', () => {
     const out = forms.run(people, {}, text)
     expect(out.hide.map((p) => p.text)).toEqual(['Mirel Tanda-\nkar'])
     expect(text.slice(out.hide[0]!.start, out.hide[0]!.end)).toBe('Mirel Tanda-\nkar')
+  })
+
+  it('reads a name written with a hyphen as the registered form', () => {
+    const people = [person('p1', 'Kamal Sarkar')]
+    const text = 'Kamal-Sarkar signed.'
+    const out = forms.run(people, {}, text)
+    expect(out.hide.map((p) => p.text)).toEqual(['Kamal-Sarkar'])
   })
 
   it('records the result for spaced letters, a file name and an address', () => {
