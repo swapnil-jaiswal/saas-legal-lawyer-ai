@@ -140,5 +140,8 @@ describe('a minor named in the opening sentence, and short answers', () => {
     const m = matter({ docTypeId: 'other_party_application', parties: [P1, P2, R1, NEW], docAnswers: { made_by_new_party: 'N' },
       caseDetails: { ...CASE, counselFor: 'Applicant' } })
     expect(readVakalatnamaFields(m).clients).toEqual(['p2', 'p1'])
+    // "N.A." answers nothing, so it reads as a blank does.
+    const read = (answer: string): string[] => readVakalatnamaFields({ ...m, docAnswers: { made_by_new_party: answer } }).clients
+    for (const answer of ['N.A.', 'NA', 'n a', 'N/A']) expect(read(answer), answer).toEqual(read(''))
   })
 })

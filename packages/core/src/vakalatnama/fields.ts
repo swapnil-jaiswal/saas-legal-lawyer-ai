@@ -22,7 +22,7 @@ const APPLICANT_COUNSEL = /(?<!non[\s-]*)applicant|आवेदक/i
 // A yes or no to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
 // "Yes-no", "yes or no" and "yes/no" are both at once, so they are no answer at all.
 const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu
-const PLAIN_NO = /^\s*(no|n|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu
+const PLAIN_NO = /^\s*(no|n(?!\.?\s*a\b)|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu
 // A non-applicant is the other side, whatever the answer says.
 const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 
