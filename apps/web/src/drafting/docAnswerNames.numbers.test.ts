@@ -5,6 +5,7 @@ import { buildMaskMapFromParties, findUnmasked, hiddenPlaces, maskDeep, unmaskDe
 import type { MaskMap } from '@arzi/core/masking';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { withRequestHidden, withRequestHiddenBase } from './docAnswerNames';
+import { extractMaskMap, extractText } from './runExtract';
 
 const PARTIES = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
 const REGISTER = buildMaskMapFromParties(PARTIES);
@@ -52,6 +53,72 @@ describe('a long number beside a colon', () => {
   });
 });
 
+describe('a colon beside a number that is no account number', () => {
+  it.each([
+    ['A/c 31-03-2019 23:59 closing balance.'],
+    ['Passport 12-03-2019 10:30 slot.'],
+    ['Aadhaar: 12-03-2019 11:30 was the slot.'],
+    ['Account No. 1234567 10:30 hrs entry.'],
+    ['UID 2019-12-12 10:30:45 was logged.'],
+    ['The sum was Rs:4111~1111~1111~1111 only.'],
+    ['Suit No.:4111~1111~1111~1111 was filed.'],
+  ])('stays as typed: %s', (broken) => {
+    expect(run([whole(broken)]).sent).toEqual([whole(broken)]);
+  });
+});
+
+describe('a number that the final check would then refuse', () => {
+  it.each([
+    ['Account:1234~56789 noted. Ref 1234~5&#54;789.'],
+    ['Account:1234~56789 noted. Ref 1234~5<b>6789</b>.'],
+  ])('is left out alone, and the numbers beside it stay hidden: %s', (broken) => {
+    const texts = [whole(broken), whole('A/c:98~76~54~321 was closed.')];
+    const { sent, back, refused } = run(texts);
+    expect(refused).toEqual([]);
+    expect(sent[0]).toBe(texts[0]);
+    expect(digitsIn([sent[1] as string])).toBe('');
+    expect(back).toEqual(requestOf(texts));
+  });
+
+  it('takes little time for 100 such numbers', () => {
+    const text = Array.from({ length: 100 }, (_none, at) =>
+      `Account:${String(123_456 + at)}7654321 noted. Copy ${String(123_456 + at)}<b>7654321</b>. `).join('');
+    const started = performance.now();
+    expect(run([text]).refused).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(5000);
+  }, 60_000);
+});
+
+describe('the pasted text of an extraction', () => {
+  const paste = (broken: string, hidden: string): { pasted: string; masked: string; back: string; refused: string[] } => {
+    const matter = { ...emptyMatter(), bareFacts: whole(broken), parties: [...PARTIES,
+      { id: 'p2', role: 'petitioner' as const, order: 2, name: whole(hidden), aliases: [], description: '', hidden: true as const }] };
+    const map = extractMaskMap(matter, buildMaskMapFromParties(matter.parties), maskDeep);
+    const pasted = extractText(matter);
+    const masked = maskDeep(pasted, map);
+    return { pasted, masked, back: unmaskDeep(masked, map), refused: findUnmasked(JSON.stringify({ maskedText: masked }), map) };
+  };
+
+  it('keeps a number of the register hidden whole beside a longer number', () => {
+    const { pasted, masked, back, refused } = paste('Account:4321~0123~45678 noted. Call 98765 ~43210 ~12345678 seen.', '98765~43210');
+    expect(masked).toMatch(/Call \[\[PARTY_\d+\]\] \d+ seen/u);
+    expect(back).toBe(pasted);
+    expect(refused).toEqual([]);
+  });
+
+  it('keeps a number of the register hidden whole where a longer number runs into it', () => {
+    const { masked, back, pasted } = paste('Account:3333~4444~55556 noted. Slip 9999 ~2222 ~3333 ~4444 ~5555 ~6 seen.', '9999~2222~3333');
+    expect(masked).toMatch(/Slip \[\[PARTY_\d+\]\] /u);
+    expect(back).toBe(pasted);
+  });
+
+  it('gives every number back as it was typed', () => {
+    const { pasted, masked, back } = paste('Call 98765 ~43210 or +91 98765 ~43210. Account:1234 ~5678 ~90123.', '98765~43210');
+    expect(digitsIn([masked])).toBe('');
+    expect(back).toBe(pasted);
+  });
+});
+
 describe('every number comes back as it was typed', () => {
   it.each([
     [['ph 00 91 5  6  4  3  8  1  3  1  5  4. Aadhaar 56438 ~13154 and mobile 56438~13154, Rs. +91 56438~13154.']],
@@ -76,7 +143,9 @@ describe('every number comes back as it was typed', () => {
     expect(digitsIn(sent)).toBe('');
   });
 
-  it('gives no token that a text already carries', () => {
+  it('gives no token that a text already carries, and counts on from no token of absurd length', () => {
+    const odd = [whole('Token [[PARTY_90071~99254~740992]] kept. Account:1234~5678~90123. Card:9876~5432~10987.')];
+    expect(run(odd).back).toEqual(requestOf(odd));
     const texts = [whole('Earlier [[PARTY_40]] was noted. Account:1234~5678~9012 and ref 1234 ~5678 ~9012.')];
     const { map, back } = run(texts);
     expect(map.entries.map((entry) => entry.token)).not.toContain('[[PARTY_40]]');
@@ -114,7 +183,9 @@ describe('generated papers', () => {
         + pick(['', '', '(']) + spell(pick(pool)) + pick(['. ', ': ', '; ', ') ', '/2020 '])).join(''));
       const request = requestOf(texts);
       const base = withRequestHiddenBase(REGISTER, null, emptyMatter(), request);
-      const { map, back } = run(texts);
+      const { map, back, refused } = run(texts);
+      // The final check refuses only what it refuses with the map of the earlier steps.
+      if (refused.length > 0) expect(findUnmasked(JSON.stringify(maskDeep(request, base)), base), JSON.stringify(texts)).not.toEqual([]);
       expect(back, JSON.stringify(texts)).toEqual(request);
       const before = hiddenPlaces(texts, base);
       const after = hiddenPlaces(texts, map);
@@ -130,11 +201,11 @@ describe('generated papers', () => {
     }
   }, 120_000);
 
-  it('prints the time for 1,000 numbers that share their last digits', () => {
+  it('takes little time for 1,000 numbers that share their last digits', () => {
     const text = Array.from({ length: 1000 }, (_none, at) => `Account:${String(100000 + at)}${'55~44~33'.replaceAll('~', '')} noted.`).join(' ');
     const started = performance.now();
     const { sent, back } = run([text]);
-    process.stdout.write(`1,000 numbers beside a colon: ${(performance.now() - started).toFixed(0)} ms\n`);
+    expect(performance.now() - started).toBeLessThan(10_000);
     expect(digitsIn(sent)).toBe('');
     expect(back).toEqual(requestOf([text]));
   }, 120_000);

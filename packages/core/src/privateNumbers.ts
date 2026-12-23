@@ -96,8 +96,9 @@ const CURRENCY_BEFORE = /(?:^|[^\p{L}\p{N}])(?:rs\.?|₹|inr|rupees|रुपय
 const CURRENCY_AFTER = /^(?:rs\.?|₹|inr|rupees|रुपये|रु\.?|राशि)(?![\p{L}\p{M}])/iu;
 const CASE_BEFORE = /(?:^|[^\p{L}\p{M}])(?:(?:w\.?\s*p\.?|writ\s+petition|o\.?\s*s\.?|suit|case|appeal|fir|crl)(?:\s*\([a-z.\s]{1,10}\))?(?:\s+(?:no\.?|number))?)\s*$/iu;
 
-const moneyOrCaseNear = (text: string, start: number, end: number): boolean => {
-  const before = text.slice(Math.max(0, start - 40), start).replace(/[ \t]+$/u, '');
+const moneyOrCaseNear = (text: string, start: number, end: number, pastColon = false): boolean => {
+  const typed = text.slice(Math.max(0, start - 40), start).replace(/[ \t]+$/u, '');
+  const before = pastColon ? typed.replace(/[ \t]*[:\uff1a][ \t]*$/u, '') : typed;
   const after = text.slice(end, Math.min(text.length, end + 24)).replace(/^[ \t]+/u, '');
   return CURRENCY_BEFORE.test(before) || CURRENCY_AFTER.test(after) || CASE_BEFORE.test(before);
 };
@@ -468,7 +469,10 @@ const nextFreeNumber = (entries: readonly MaskEntry[], texts: readonly string[])
   let highest = 0;
   for (const text of [...entries.map((entry) => entry.token), ...texts]) {
     if (typeof text !== 'string') continue;
-    for (const match of text.matchAll(TOKEN_NUMBERS)) highest = Math.max(highest, Number(match[1]));
+    for (const match of text.matchAll(TOKEN_NUMBERS)) {
+      // A number of ten digits or more is none this app counted up to, and counting on from it would lose its last digit.
+      if ((match[1] as string).length < 10) highest = Math.max(highest, Number(match[1]));
+    }
   }
   return highest + 1;
 };
@@ -487,22 +491,30 @@ const BESIDE_COLON = /(?:[:\uff1a]|\u0903)[ \t]*$/u;
 export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asTyped = false): MaskEntry[][] => {
   const { entries, keepIds } = readMap(map);
   const found = new Map<string, Set<string>>();
+  const readIn: { text: string; read: Occurrence[] }[] = [];
   for (const text of new Set(texts)) {
     if (typeof text !== 'string' || text === '') continue;
     const { occurrences } = scanText(text, keepRangesOf(text, keepIds), protectedRangesOf(text, entries), true);
-    const read = occurrences.filter((occurrence) => (COLON.test(text[occurrence.end] ?? '')
-        || BESIDE_COLON.test(text.slice(Math.max(0, occurrence.start - 6), occurrence.start)))
-      && !moneyOrCaseNear(text, occurrence.start, occurrence.end)
-      && (shapeEvidence(occurrence, text) || cueBefore(text, occurrence.start, true)));
-    if (read.length === 0) continue;
-    const places = hiddenPlaces([text], map)[0] ?? [];
-    for (const { start, end, key, original } of read) {
+    const read = occurrences.filter((occurrence) => {
+      const colonAfter = COLON.test(text[occurrence.end] ?? '');
+      // The hour of a time ("31-03-2019 23:59") stands before a colon and a digit, and is no number of its own.
+      if (colonAfter && isDigitChar(text[occurrence.end + 1] ?? '')) return false;
+      if (!colonAfter && !BESIDE_COLON.test(text.slice(Math.max(0, occurrence.start - 6), occurrence.start))) return false;
+      // An ungrouped number after "Rs:" is a sum; one in card or Aadhaar groups is not, as after "Rs: ".
+      if (moneyOrCaseNear(text, occurrence.start, occurrence.end, occurrence.groups.length === 1)) return false;
+      return shapeEvidence(occurrence, text) || cueBefore(text, occurrence.start, true);
+    });
+    if (read.length > 0) readIn.push({ text, read });
+  }
+  if (readIn.length === 0) return [];
+  hiddenPlaces(readIn.map(({ text }) => text), map).forEach((places, index) => {
+    for (const { start, end, key, original } of (readIn[index] as { read: Occurrence[] }).read) {
       if (places.some((place) => place.start <= start && place.end >= end)) continue;
       const own = found.get(key) ?? new Set<string>();
       own.add(asTyped ? original : key);
       found.set(key, own);
     }
-  }
+  });
   if (found.size === 0) return [];
   // The longer runs, looked up by the first digits of each number, so many numbers cost one reading of the texts.
   const holders = new Map<string, Set<string>>([...found.keys()].map((key) => [key, new Set<string>()]));
@@ -530,13 +542,13 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
 };
 
 /**
- * The map with one typed entry for every spelling of a hidden number that would not come back as it stands in the
- * texts: another spacing, a bracket or a prefix. A typed entry only chooses the token of a place that is hidden
- * already, so no other place of any text changes. The same map comes back when there is nothing to add.
+ * One typed entry for every spelling of a hidden number that would not come back as it stands in the texts: another
+ * spacing, a bracket or a prefix. A typed entry only chooses the token of a place that is hidden already, so no other
+ * place of any text changes.
  */
-export const withTypedNumbers = (map: MaskMap, texts: readonly string[], from = 1): MaskMap => {
+export const typedNumberEntries = (map: MaskMap, texts: readonly string[]): MaskEntry[] => {
   const { entries } = readMap(map);
-  if (!entries.some((entry) => entry.hidden === true && !HAS_LETTER.test(entry.original))) return map;
+  if (!entries.some((entry) => entry.hidden === true && !HAS_LETTER.test(entry.original))) return [];
   const originals = new Map<string, MaskEntry>();
   for (const entry of entries) if (!originals.has(entry.token)) originals.set(entry.token, entry);
   const all = [...new Set(texts)];
@@ -549,12 +561,7 @@ export const withTypedNumbers = (map: MaskMap, texts: readonly string[], from = 
       if (spelling !== entry.original) spellings.add(spelling);
     }
   });
-  if (spellings.size === 0) return map;
-  let next = Math.max(from, nextFreeNumber(entries, all));
-  const typed = [...spellings].map((original) => {
-    const entry: MaskEntry = { original, token: `[[PARTY_${String(next)}]]`, hidden: true, typed: true };
-    next += 1;
-    return entry;
-  });
-  return { ...map, entries: [...entries, ...typed] };
+  const next = nextFreeNumber(entries, all);
+  return [...spellings].map((original, at) =>
+    ({ original, token: `[[PARTY_${String(next + at)}]]`, hidden: true, typed: true }));
 };
