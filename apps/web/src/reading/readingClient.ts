@@ -156,13 +156,14 @@ const docFingerprint = (doc: ReadDocument | null | undefined): string => {
     return `${ref}:${status}:${text}`
   }).join(',')
 }
-// Everything maskDocument reads: the pages, the map's entries and the words hidden for this document. A masked
+// Everything maskDocument reads: the pages, the map's entries and kept codes and the words hidden for this document. A masked
 // result is reused only when this key is the same, so a page, a register entry or a hidden word changed in between
 // is noticed and the document is masked again.
 const mapKeyOf = (map: MaskMap | null | undefined): string => {
   const entries = isRecord(map) && Array.isArray(map.entries) ? map.entries : []
-  return entries.map((entry) => `${hashText(String(entry.original ?? ''))}:${String(entry.token)}:${entry.hidden === true}`)
-    .join(',')
+  const keep = isRecord(map) && Array.isArray(map.keepIds) ? map.keepIds : []
+  return [...entries.map((entry) => `${hashText(String(entry.original ?? ''))}:${String(entry.token)}:${entry.hidden === true}`),
+    'keep', ...keep.map((id) => hashText(String(id)))].join(',')
 }
 const hiddenKeyOf = (docHidden: readonly string[] | null | undefined): string => {
   const words = Array.isArray(docHidden) ? docHidden.filter((word): word is string => typeof word === 'string') : []
