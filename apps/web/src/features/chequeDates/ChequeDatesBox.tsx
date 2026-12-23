@@ -155,12 +155,13 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     conflictKeys.add(problem.than);
   }
   const good = (key: string): boolean => (values[key] ?? '').trim() !== '' && !firstProblem.has(key);
-  // Under 'ask' the return memo is not a stand-in for the bank's information date.
+  // The pay and complaint days rest only on the receipt date and on the notice having a date; the cheque and
+  // presentation dates are not needed for them, and under the default the bank's information date stands in for
+  // the return memo. Under 'ask' the return memo is not a stand-in for the bank's information date.
   const chainInfoOk = settings.withoutInformationDate === 'ask'
     ? good('bank_information_date') : good('return_memo_date') || good('bank_information_date');
   const chainMissing = good('notice_received_date')
-    && (!good('cheque_date') || !good('presentation_date')
-      || !chainInfoOk
+    && (!chainInfoOk
       || !(settings.noticeMustBe === 'received' ? good('notice_received_date') : good('notice_date')));
   const rowDates = (step: ChequeStep): string[] => {
     if (step.id === 'present') return ['cheque_date', 'presentation_date'];

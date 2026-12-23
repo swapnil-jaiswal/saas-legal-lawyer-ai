@@ -72,6 +72,16 @@ describe('a complaint date resting on earlier dates that are not typed yet', () 
     expect(stepRow(hi('cheque.step.complaint_by'))).toHaveTextContent(hi('cheque.status.held_missing'));
   });
 
+  it('shows the notice, pay and complaint days when the information, notice and receipt dates are typed', () => {
+    renderBox({ values: { bank_information_date: '2026-01-05', notice_date: '2026-01-20',
+      notice_received_date: '2026-02-12' }, today: '2026-03-01' });
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+    expect(screen.queryByText(en('cheque.status.held_missing'))).toBeNull();
+    for (const name of [en('cheque.step.notice'), en('cheque.step.pay'), en('cheque.step.complaint_by')]) {
+      expect(stepRow(name).querySelector('time')).not.toBeNull();
+    }
+  });
+
   it('does not hold when the earlier dates in the chain are typed', () => {
     renderBox({ values: { cheque_date: '2025-12-01', presentation_date: '2025-12-05', return_memo_date: '2025-12-10',
       bank_information_date: '2026-01-05', notice_date: '2026-01-20', notice_received_date: '2026-02-12' }, today: '2026-03-01' });
