@@ -35,6 +35,8 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | |
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |
 | Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन (Interim relief application) — choose अंतरिम राहत आवेदन or अंतरिम राहत हेतु आवेदन | |
+| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |
+| Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |
 | Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | |
 | No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | |
 | It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | |
