@@ -30,7 +30,7 @@ const config = configWith({ 'model-a': 200_000, 'model-b': 100_000 })!
 /** The same sum the reserve uses, written out independently: the test's own copy of the definition. */
 const boundOf = (model: string, ceiling: number, output: number): number =>
   estimateMaxCost({
-    maxInputTokens: reserveInputTokens({ systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling }),
+    maxInputTokens: ceiling,
     maxOutputTokens: output,
     price: prices.models[model]!,
   })
@@ -49,14 +49,15 @@ describe('largestCallMicroUsdOf: legacy MODEL_CONFIG_JSON path', () => {
     expect(largestCallMicroUsdOf({ prices, config, models: null, promptLimits: unknownTier(4_000, 800) })).toBe(a)
   })
 
-  it('caps the measured request at the input ceiling, and lets the measured-request bound cap a larger ceiling', () => {
+  it('prices the input ceiling itself, also when it is above the body limit', () => {
     // Ceiling 200_000 below the 400_000-byte body cap: the bound reserves the ceiling itself.
     expect(reserveInputTokens({ systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling: 200_000 }))
       .toBe(200_000)
-    // Ceiling 1_000_000 above it: the bound reserves body cap + envelope (400_000 + 1_000), not the ceiling.
+    // Ceiling 1_000_000 above it: the system text and the tool come on top of the body, so a real call can reserve
+    // more than the body limit and its envelope. Only the ceiling is never exceeded.
     const big = configWith({ 'model-a': 1_000_000, 'model-b': 100_000 })!
-    expect(reserveInputTokens({ systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling: 1_000_000 }))
-      .toBe(401_000)
+    expect(reserveInputTokens({ systemBytes: 60_000, userBytes: MAX_MODEL_BODY_BYTES, toolBytes: 5_000, ceiling: 1_000_000 }))
+      .toBe(466_000)
     expect(largestCallMicroUsdOf({ prices, config: big, models: null, promptLimits: unknownTier(4_000) }))
       .toBe(boundOf('model-a', 1_000_000, 4_000))
   })
@@ -210,11 +211,11 @@ describe('largestCallMicroUsdOf: damaged output limits', () => {
 })
 
 describe('largestCallMicroUsdOf: safe arithmetic at and above the measured-request bound', () => {
-  it('prices a ceiling above the measured-request bound with the 401_000-token body bound', () => {
-    for (const ceiling of [401_000, 401_001, 500_000, Number.MAX_SAFE_INTEGER]) {
+  it('prices a ceiling above the body limit with the ceiling itself', () => {
+    for (const ceiling of [401_000, 401_001, 500_000, 2_000_000]) {
       const wide = configWith({ 'model-a': ceiling, 'model-b': 100_000 })!
       expect(largestCallMicroUsdOf({ prices, config: wide, models: null, promptLimits: unknownTier(4_000) }))
-        .toBe(Math.max(boundOf('model-a', 401_000, 4_000), boundOf('model-b', 100_000, 4_000)))
+        .toBe(Math.max(boundOf('model-a', ceiling, 4_000), boundOf('model-b', 100_000, 4_000)))
     }
   })
 

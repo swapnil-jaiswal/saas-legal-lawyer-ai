@@ -1,6 +1,5 @@
 // PLAN3 3b: the largest reserve of one model call, for the admin Spending answer's `largestCallMicroUsd`.
-// Pure: configured prices, input ceiling, output limit and the measured-request bound in, one whole number of
-// micro-USD or null out. The sum is the reserve's own: reserveInputTokens caps the measured request at the input
+// Pure: configured prices, input ceiling and output limit in, one whole number of micro-USD or null out. The sum is the reserve's own: reserveInputTokens caps the measured request at the input
 // ceiling, and estimateMaxCost prices that input with the output limit. Never a second copy of the formula.
 // The output limit of every choice is the one a real call of it uses: its own maxOutputTokens when the configuration
 // gives one, otherwise the prompt record the call reads (its tier's use, or its task's record). A prompt record read
@@ -8,9 +7,7 @@
 // its task cannot reach. Where a setting is damaged the higher figure is kept, so the bound is never under-counted.
 // A setting that is missing or damaged leaves nothing this call can use; when no use can be bounded the answer is
 // null and the field is left out of the answer, so the form shows the "Largest call unknown" note instead of the warning.
-import { MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
 import { estimateMaxCost } from '@arzi/core/prices'
-import { reserveInputTokens } from '@arzi/core/reserve'
 import type { ModelPrice, Prices } from '@arzi/core/types'
 import { MAX_OUTPUT_TOKENS } from './signaturesProvider'
 import type { ModelChoice, ModelTaskName, ModelsConfig } from './signaturesProvider'
@@ -99,7 +96,7 @@ const PROMPT_READERS: Readonly<Record<ModelTaskName, (name: string) => boolean>>
 /** What a task named outside the known list may read: every record (in doubt, keep the higher figure). */
 const ANY_PROMPT = (): boolean => true
 
-/** The reserve of one call: the measured-request bound capped by the input ceiling, priced by estimateMaxCost. */
+/** The most one call can reserve: the input ceiling with the output limit, priced by estimateMaxCost. */
 function reserveOf(price: ModelPrice | undefined, ceiling: unknown, outputLimit: unknown): number | null {
   if (!isObject(price)) return null
   if (typeof ceiling !== 'number' || !Number.isSafeInteger(ceiling) || ceiling <= 0) return null
@@ -107,12 +104,9 @@ function reserveOf(price: ModelPrice | undefined, ceiling: unknown, outputLimit:
   const limit = usableOutputLimitOf(outputLimit)
   if (limit === null) return null
   try {
-    // The largest measured request the routes accept (MAX_MODEL_BODY_BYTES); reserveInputTokens caps it at the
-    // configured input ceiling exactly as the routes do before estimateMaxCost. A ceiling above the measured-request
-    // bound is capped by that bound (MAX_MODEL_BODY_BYTES + envelope = 401_000 tokens), never priced as itself.
-    const maxInputTokens = reserveInputTokens({
-      systemBytes: MAX_MODEL_BODY_BYTES, userBytes: 0, toolBytes: 0, ceiling,
-    })
+    // The input ceiling itself: reserveInputTokens never returns more, whatever the request holds. The body limit
+    // of the routes is no bound, because they add the system text and the tool to the body before they reserve.
+    const maxInputTokens = ceiling
     // Safe whole numbers only: anything that would leave the exact-integer range is unknown, not a wrong figure.
     if (!Number.isSafeInteger(maxInputTokens) || maxInputTokens <= 0) return null
     if (!Number.isSafeInteger(maxInputTokens + limit)) return null
