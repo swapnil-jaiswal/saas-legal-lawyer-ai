@@ -10,7 +10,7 @@ import type { CSSProperties } from 'react'
 import type { MatterBodyV1, Paragraph, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter'
 import { revisionInForce, SECTION_CATALOGUE } from '@arzi/core/sections'
 import { compareSections, paragraphTexts } from '@arzi/core/sectionDiff'
-import type { DiffRun, ParagraphDiff } from '@arzi/core/sectionDiff'
+import type { DiffRun, ParagraphDiff, SectionDiff } from '@arzi/core/sectionDiff'
 import { conflictCopiesOf } from '@arzi/core/conflictCopies'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { DraftStore } from '../../contract'
@@ -153,33 +153,25 @@ export const ComparePanel = ({
   const shownIndex = revIndex !== null && revIndex > 0 && revIndex < revisions.length ? revIndex : fallbackIndex
   const copy = (copies ?? []).find((one) => one.id === copyId) ?? (copies ?? [])[0]
 
-  const diff = useMemo((): ParagraphDiff[] | null => {
+  const comparison = useMemo((): SectionDiff | null => {
     if (section === undefined) return null
     if (against === 'revision') {
       const after = revisions[shownIndex]
       const before = revisions[shownIndex - 1]
       if (after === undefined || before === undefined) return null
-      return compareSections(paragraphTexts(before.paragraphs), paragraphTexts(after.paragraphs)).paragraphs
+      return compareSections(paragraphTexts(before.paragraphs), paragraphTexts(after.paragraphs))
     }
     if (copy === undefined) return null
     const draftParagraphs = revisionInForce(matter.sections[section.id])?.paragraphs ?? []
     const copyParagraphs = revisionInForce(copy.matter.sections[section.id])?.paragraphs ?? []
-    return compareSections(paragraphTexts(draftParagraphs), paragraphTexts(copyParagraphs)).paragraphs
+    return compareSections(paragraphTexts(draftParagraphs), paragraphTexts(copyParagraphs))
   }, [section, against, revisions, shownIndex, copy, matter])
+  const diff: ParagraphDiff[] | null = comparison === null ? null : comparison.paragraphs
 
-  const counts = useMemo((): { added: number; removed: number } => {
-    const total = { added: 0, removed: 0 }
-    for (const paragraph of diff ?? []) {
-      for (const run of paragraph.words) {
-        const trimmed = run.text.trim()
-        if (trimmed === '') continue
-        const words = trimmed.split(/\s+/u).length
-        if (run.change === 'added') total.added += words
-        if (run.change === 'removed') total.removed += words
-      }
-    }
-    return total
-  }, [diff])
+  const counts = useMemo((): { added: number; removed: number } => ({
+    added: comparison?.addedWords ?? 0,
+    removed: comparison?.removedWords ?? 0,
+  }), [comparison])
 
   const copyParagraph = (id: string): Paragraph | undefined => {
     if (copy === undefined || section === undefined) return undefined

@@ -276,13 +276,30 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     return true
   })
 
-  const labelPrefixes = new Map<string, string>()
-  liveRows.forEach((item, at) => {
+  // Each row keeps its own key and DOM ids. A stored entry may carry the id 'legacy' or a repeated id, so the
+  // legacy row and the entry rows are keyed in separate namespaces, and only a repeated stored id gets a suffix.
+  const idTotals = new Map<string, number>()
+  for (const item of liveRows) idTotals.set(item.id, (idTotals.get(item.id) ?? 0) + 1)
+  const seenIds = new Map<string, number>()
+  let liveAt = -1
+  const rowViews = rows.map((item) => {
+    if (item.legacy) return { item, key: 'legacy:row', rowId: '', labelPrefix: '' }
+    liveAt += 1
+    const seen = (seenIds.get(item.id) ?? 0) + 1
+    seenIds.set(item.id, seen)
+    const repeated = (idTotals.get(item.id) ?? 0) > 1
+    const suffix = repeated ? `-${seen}` : ''
     const date = item.hearingDate ?? item.nextDate ?? ''
-    const number = at + 1
-    if (date === '') labelPrefixes.set(item.id, `${word('diary.entry')} ${number}`)
-    else if ((dateCounts.get(date) ?? 0) > 1) labelPrefixes.set(item.id, `${date} (${number})`)
-    else labelPrefixes.set(item.id, date)
+    const number = liveAt + 1
+    const labelPrefix = date === ''
+      ? `${word('diary.entry')} ${number}`
+      : (dateCounts.get(date) ?? 0) > 1 ? `${date} (${number})` : date
+    return {
+      item,
+      key: repeated ? `entry:${item.id}#${seen}` : `entry:${item.id}`,
+      rowId: `${baseId}-row-${item.id}${suffix}`,
+      labelPrefix,
+    }
   })
 
   return (
@@ -304,11 +321,10 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             {word('diary.notice')}
           </p>
           <ul id={listId} aria-label={word('diary.list')} style={list}>
-            {rows.map((item, index) => {
-              const rowId = `${baseId}-row-${index}`
+            {rowViews.map(({ item, key, rowId, labelPrefix }) => {
               if (item.legacy) {
                 return (
-                  <li key={`${item.id}-${index}`} style={rowStyle}>
+                  <li key={key} style={rowStyle}>
                     <p style={legacyWords}>{word('diary.legacy')}</p>
                     {item.nextDate === null ? null : <p style={legacyLine}>{item.nextDate}</p>}
                     {item.orderNote.trim() === '' ? null : <p style={legacyLine}>{item.orderNote}</p>}
@@ -317,11 +333,11 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               }
               return (
                 <DiaryEntryRow
-                  key={`${item.id}-${index}`}
+                  key={key}
                   entry={item}
                   idBase={rowId}
                   lang={lang}
-                  labelPrefix={labelPrefixes.get(item.id) ?? ''}
+                  labelPrefix={labelPrefix}
                   undoable={item.id === undoableId}
                   onChange={onChange}
                   onRemove={onRemove}

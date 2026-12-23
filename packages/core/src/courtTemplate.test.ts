@@ -68,6 +68,14 @@ describe('parseCourtTemplate', () => {
     const ok = mut(); ok.index.columns[0].widthPct += 0.4; expectOk(ok)
   })
 
+  it('rejects a column width of zero or less, naming the column', () => {
+    for (const width of [0, -10]) {
+      const t = mut(); t.index.columns[0].widthPct = width
+      const errs = errorsOf(t)
+      expect(errs.some((e) => e.includes('index.columns.0.widthPct'))).toBe(true)
+    }
+  })
+
   it('gives one error per fault, naming the path and never the value', () => {
     const t = mut(); t.margins.rightMm = 93.123; t.body.fontSizePt = 41.777
     const errs = errorsOf(t)

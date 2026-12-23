@@ -105,7 +105,8 @@ function tableColumns(out: string[], path: string, v: unknown): void {
     strField(out, at(p, 'label'), col.label);
     blockAlign(out, at(p, 'align'), col.align);
     if (!isNum(col.widthPct)) out.push(fault(at(p, 'widthPct'), 'not a number'));
-    else { total += col.widthPct; if (col.widthPct <= 0) widthsOk = false; }
+    else if (col.widthPct <= 0) { out.push(fault(at(p, 'widthPct'), 'out of range')); widthsOk = false; }
+    else total += col.widthPct;
   });
   if (widthsOk && Math.abs(total - WIDTH_TOTAL) > WIDTH_TOLERANCE) out.push(fault(path, 'widths do not sum to 100'));
 }
