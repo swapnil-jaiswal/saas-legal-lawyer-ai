@@ -59,7 +59,11 @@ const readable = (stored: DraftRecord): DraftRecord | null => {
   const meta: unknown = (stored as { meta?: unknown } | null)?.meta;
   if (typeof meta !== 'object' || meta === null) return null;
   const { id } = meta as { id?: unknown };
-  return typeof id === 'string' && id.trim() !== '' ? repairDraft(stored) : null;
+  if (typeof id !== 'string' || id.trim() === '') return null;
+  const repaired = repairDraft(stored);
+  // A record of another schema version cannot be listed, opened, backed up or synced: repairDraft leaves its form
+  // alone, so it is named damaged like any other record this build cannot read.
+  return (repaired as { schemaVersion?: unknown }).schemaVersion === 1 ? repaired : null;
 };
 
 const readableOnes = (records: DraftRecord[]): DraftRecord[] =>
