@@ -222,3 +222,27 @@ describe('period-history through the real DO, edge cases', () => {
     expect(read.value).toEqual({ email: EMAIL, periods: [] })
   })
 })
+
+describe('a claim with the current period missing through the real DO', () => {
+  it('numbers the new period after the highest stored history row', async () => {
+    const data = new Map<string, unknown>([
+      [periodHistKey(ACC, 1), hist(1)],
+      [periodHistKey(ACC, 2), hist(2)],
+      [periodHistKey(ACC, 3), hist(3)],
+    ])
+    const { post } = makeDo(data)
+    const limits = {
+      draftsPerMonth: 2, summaryReviewPerMonth: 2, pagesPerDocument: 40, followUpsPerDocument: 2,
+      followUpWarnRemaining: 1, modelSpendCeilingMicroUsd: 10_000, ikSpendCapMicroUsdPerAccount: 5_000,
+      ikSpendCapMicroUsdTotal: 12_000, draftPeriod: { rule: 'on', ...setting },
+    }
+    const result = await post<{ ok: boolean; reservation?: { period?: number } }>({
+      op: 'claim', account: ACC, month: '2030-01',
+      need: { kind: 'draft', matterId: '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e01', maxCostMicroUsd: 100 },
+      limits, reservationId: 'res-1', nowMs: NOW,
+    })
+    expect(result.ok).toBe(true)
+    expect(result.reservation?.period).toBe(4)
+    expect((data.get(periodKey(ACC)) as PeriodRecord).n).toBe(4)
+  })
+})

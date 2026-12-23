@@ -489,10 +489,14 @@ export class UsageLedgerDO {
     // PLAN3 3b relay fixes: when period:<account> is missing or damaged the period-history window cannot come
     // from its n, so the history keys are listed by prefix (as reset-counter lists paperCost keys), at most
     // PREFIX_KEYS_MAX in batches of STORAGE_BATCH_KEYS. The read itself says a damaged period (unreadable).
-    if (op.op === 'adminLaterRead' && op.read.view === 'periodHistory'
-      && typeof op.read.account === 'string' && op.read.account.length > 0
-      && periodHistoryListNeeded(values, op.read.account)) {
-      for (const [key, value] of await this.listPrefix(periodHistPrefix(op.read.account))) {
+    // A renewal also needs the highest stored history number when the current record is missing: without
+    // listing the history rows the renewal restarts at n 1 and reuses a stored history number.
+    let periodListAccount: string | null = null
+    if (op.op === 'adminLaterRead' && op.read.view === 'periodHistory') periodListAccount = op.read.account
+    else if (op.op === 'adminLaterAct' && op.act.act === 'renewPeriod') periodListAccount = op.act.advocate.account
+    if (periodListAccount !== null && typeof periodListAccount === 'string' && periodListAccount.length > 0
+      && periodHistoryListNeeded(values, periodListAccount)) {
+      for (const [key, value] of await this.listPrefix(periodHistPrefix(periodListAccount))) {
         if (!values.has(key)) values.set(key, value)
       }
     }
@@ -551,6 +555,14 @@ export class UsageLedgerDO {
       if (extra.length > 0) {
         const got = await this.storage.get(extra)
         for (const [key, value] of got) values.set(key, value)
+      }
+      // A claim that numbers a new period needs the highest stored history number when the current record is
+      // missing: without listing the history rows it restarts at n 1 and reuses a stored history number.
+      if (op.op === 'claim' && typeof op.account === 'string' && op.account.length > 0
+        && periodHistoryListNeeded(values, op.account)) {
+        for (const [key, value] of await this.listPrefix(periodHistPrefix(op.account))) {
+          if (!values.has(key)) values.set(key, value)
+        }
       }
     }
     const { result, writes } = doc ? applyDocLedgerOp(values, op) : applyLedgerOp(values, op)
