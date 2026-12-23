@@ -361,23 +361,33 @@ const widenDate = (text: string, start: number, end: number, date: ParsedDate | 
 }
 
 // A year range that follows a date, in every common spelling: '-2024', '-31', '–2031', ' - 2031', ' 2030-31',
-// ' 2030-2031', ' to 2024', ' to 2030-31', ', 2030-31', ' (2030-31)'. It names two years, and a range is the pair
-// it names. Anything else after the date is not a range and is read as before.
+// ' 2030-2031', ' to 2024', ' to 2030-31', ' to 31', " to '31", ', 2030-31', ' (2030-31)'. It names two years, and
+// a range is the pair it names. Anything else after the date is not a range and is read as before.
 const YEAR_RANGE_AFTER_DATE = new RegExp(
   '^(?:\\s*(?:[,;(\\[]\\s*)?)'
-  + '(?:to\\s+(\\d{4})(?:\\s*[-–—]\\s*(\\d{4}|\\d{2}))?'
+  + '(?:to\\s+(\\d{4}|[\\u0027\\u2019]?\\d{2})(?:\\s*[-–—]\\s*(\\d{4}|\\d{2}))?'
   + '|(\\d{4})\\s*[-–—]\\s*(\\d{4}|\\d{2})'
   + '|[-–—]\\s*(\\d{4}|\\d{2}))'
   + '(?![0-9])(?![./-]\\d)',
 )
+// Two digits at the end of a range are a year only where the clause can go on after them: it ends there, or a verb
+// or a linking word follows ('2030-31 is noted', '2030-31 and 2035-36'). A word that a day or a count takes with it
+// ('30 June', '21 workers') makes the two digits a day or a count, so a dash before it names no range.
+const SHORT_RANGE_AFTER = /^(?:\s*(?:$|[;)\]\n।]|[.,:!?](?!\s*\d))|\s+(?:is|are|was|were|be|been|being|has|have|had|does|do|did|will|shall|would|can|could|may|might|must|and|or|to|of|in|for|on|at|by|with|from|under|as|that|which|who|the|a|an|it|this|these|those|both|only|not|also|respectively|applies|apply|applied|falls|relates|refers|ran|runs|run|covers|covered|cover|stands|stood|stand|remains|remained|remain|extends|extended|extend|continues|continued|continue|ends|ended|begins|began|starts|started|lasts|lasted|held|holds|hold|है|हैं|था|थी|थे|से|तक|को|का|की|के|में|और|तथा)\b)/i
+// The last year a range match names, and whether it was written in two digits.
+const shortYearsEnd = (match: RegExpExecArray): boolean => {
+  const digits = /(\d+)$/.exec(match[0])?.[1]
+  return digits !== undefined && digits.length === 2
+}
 const rangeYearsAfter = (text: string, end: number, year: number): number[] => {
   if (year < 1000) return []
   const match = YEAR_RANGE_AFTER_DATE.exec(text.slice(end, end + 24))
   if (match === null) return []
+  if (shortYearsEnd(match) && !SHORT_RANGE_AFTER.test(text.slice(end + match[0].length))) return []
   if (match[1] !== undefined) {
     // 'to 2024' names the end only, so the range starts at the date's own year; 'to 2030-31' names both ends.
-    const from = match[2] === undefined ? year : Number(match[1])
-    const last = match[2] === undefined ? Number(match[1]) : fullYear(match[2])
+    const from = match[2] === undefined ? year : fullYear(match[1])
+    const last = fullYear(match[2] ?? match[1])
     return last >= from ? [from, last] : []
   }
   if (match[3] !== undefined) {
