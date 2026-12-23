@@ -53,9 +53,12 @@ const restsOnTime = (step: ChequeStep): boolean => step.id === 'pay' || step.id 
 
 // The held sentence and the line above the rows, by what holds the later rows back (see ChequeHold).
 const HELD_SENTENCE: Record<ChequeHold, string> = {
-  late: 'cheque.status.held', maybe_late: 'cheque.status.held_maybe_late', not_shown: 'cheque.status.held_not_shown',
+  late: 'cheque.status.held', date_problem: 'cheque.status.held_date_problem', maybe_late: 'cheque.status.held_maybe_late',
+  not_shown: 'cheque.status.held_not_shown',
 };
-const HOLD_LINE: Record<ChequeHold, string> = { late: 'cheque.late', maybe_late: 'cheque.maybe_late', not_shown: 'cheque.not_shown' };
+const HOLD_LINE: Record<ChequeHold, string> = {
+  late: 'cheque.late', date_problem: 'cheque.date_problem', maybe_late: 'cheque.maybe_late', not_shown: 'cheque.not_shown',
+};
 
 // The status sentence in words. Null when there is none to say: a missing date, or no typed date to tell it by.
 const statusSentence = (step: ChequeStep, today: IsoDate, settings: ChequeDateSettings, t: T, lang: 'en' | 'hi'): string | null => {

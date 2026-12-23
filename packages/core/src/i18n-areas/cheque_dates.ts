@@ -41,9 +41,13 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.held': { en: 'Do not rely on this day: an earlier step was late.', hi: 'इस दिन पर भरोसा न करें: इससे पहले का एक चरण विलंब से हुआ।' },
   // translator: check
+  'cheque.status.held_date_problem': { en: 'Do not rely on this day yet: an earlier date needs correcting.', hi: 'इस दिन पर अभी भरोसा न करें: एक पिछली तिथि को सुधारना होगा।' },
+  // translator: check
   'cheque.status.held_maybe_late': { en: 'Do not rely on this day yet: an earlier step may be late.', hi: 'इस दिन पर अभी भरोसा न करें: इससे पहले का एक चरण विलंब से हो सकता है।' },
   // translator: check
   'cheque.status.held_not_shown': { en: 'Do not rely on this day yet: an earlier step is not shown as done in time.', hi: 'इस दिन पर अभी भरोसा न करें: इससे पहले का एक चरण समय पर पूरा हुआ नहीं दिखता।' },
+  // translator: check
+  'cheque.date_problem': { en: 'A date above cannot be used. Correct it before you rely on the days below.', hi: 'ऊपर की एक तिथि का उपयोग नहीं किया जा सकता। नीचे के दिनों पर भरोसा करने से पहले उसे सुधारें।' },
   // translator: check
   'cheque.maybe_late': { en: 'An earlier step may be late, going by the dates you typed. Check it before you rely on the days below.', hi: 'आपकी टाइप की गई तिथियों के अनुसार एक पिछला चरण विलंब से हो सकता है। नीचे की तिथियों पर भरोसा करने से पहले उसकी जाँच कर लें।' },
   // translator: check

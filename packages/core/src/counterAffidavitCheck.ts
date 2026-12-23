@@ -24,9 +24,16 @@ interface CheckedDocument {
   readonly paraWiseTitle: string;
   readonly otherAfter: RegExp | null;
   readonly otherBefore: RegExp | null;
+  // Words that name this very document. They win over the other document's words.
+  readonly ownAfter: RegExp | null;
+  readonly ownBefore: RegExp | null;
 }
 const COUNTER_AFTER = /^\s*(?:(?:of|in|under|from)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:(?:respondents?|opposite\s+party)(?:['’]s)?\s+)?|(?:के|की|का|में|से)\s+)?(?:counter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)(?![a-z])/i;
 const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+// "of this rejoinder (affidavit)", "of the present rejoinder" and the like, after the numbers.
+const OWN_AFTER = /^\s*(?:of|in)\s+(?:this|the\s+(?:present|instant))\s+(?:rejoinder(?:\s*\(\s*affidavit\s*\))?|affidavit)(?![a-z])/i;
+// "इस प्रत्युत्तर (शपथपत्र) के", "इस शपथपत्र में" and the like, before the paragraph word.
+const OWN_BEFORE = /इस\s+(?:प्रत्युत्तर(?:\s*\(?\s*शपथपत्र\s*\)?)?|शपथपत्र)\s*(?:के|में)\s*[:,:-]?\s*$/;
 const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
   ['counter_affidavit', {
     preliminaryKey: 'preliminary_submissions',
@@ -35,6 +42,8 @@ const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
     paraWiseTitle: 'Para-wise reply to the writ petition',
     otherAfter: null,
     otherBefore: null,
+    ownAfter: null,
+    ownBefore: null,
   }],
   ['writ_rejoinder_affidavit', {
     preliminaryKey: 'rejoinder_preliminary',
@@ -43,6 +52,8 @@ const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
     paraWiseTitle: 'Para-wise reply to the counter affidavit',
     otherAfter: COUNTER_AFTER,
     otherBefore: COUNTER_BEFORE,
+    ownAfter: OWN_AFTER,
+    ownBefore: OWN_BEFORE,
   }],
 ]);
 
@@ -136,7 +147,9 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
   if (spans.length === 0) return null;
   const after = rest.slice(cursor, cursor + 120);
   if (OTHER_THING.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after)) return null;
-  if (checked.otherAfter?.test(after) === true || checked.otherBefore?.test(before) === true) return null;
+  // "I have read the counter affidavit, paragraphs 1 to 40 of this rejoinder": the numbers are this paper's own.
+  const ownPaper = checked.ownAfter?.test(after) === true || checked.ownBefore?.test(before) === true;
+  if (!ownPaper && (checked.otherAfter?.test(after) === true || checked.otherBefore?.test(before) === true)) return null;
   if (PARAWISE_AFTER.test(after) || PARAWISE_BEFORE.test(before)) part = PARA_WISE;
   else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
   return { spans, part };
