@@ -377,13 +377,16 @@ const SENTENCE_STOP = /[.।॥]/u
 const stopsSentence = (tail: string): boolean =>
   SENTENCE_STOP.test(/[^\p{L}\p{M}\p{N}]+$/u.exec(tail)?.[0] ?? '')
 // A lone initial on the middle page keeps its stop only when the name being hidden itself writes that stop after the
-// word. Any other stop after a one-letter word ends a sentence, so the middle page is no part of a three-page name run.
+// word. Any other stop after a one-letter word ends a sentence, and so does a full stop after a multi-letter middle
+// word: the middle page is then no part of the name run.
 const middleStopOk = (mid: string, original: string): boolean => {
   const trail = /[^\p{L}\p{M}\p{N}]+$/u.exec(mid)?.[0] ?? ''
   if (!trail.includes('.')) return true
+  // A run of dots after the middle word is page dressing, not a full stop that ends a sentence.
+  if (/^[\s.]*$/u.test(trail) && trail.replace(/[^.]/gu, '').length > 1) return true
   const word = /([\p{L}\p{M}]+)[^\p{L}\p{M}\p{N}]*$/u.exec(mid)?.[1]
   if (word === undefined) return true
-  if ((word.match(/\p{L}/gu) ?? []).length > 1) return true
+  if ((word.match(/\p{L}/gu) ?? []).length > 1) return false
   // A one-letter word of this name with a stop on the middle page: the stop stays beside the token when the name
   // itself writes no stop ("Mirel K Tandakar"), and inside it when the name writes the stop.
   return nameWords(original).includes(compareForm(word))
@@ -518,8 +521,8 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
 // ---- A name run over four pages, one word on each --------------------------------------------------------------
 // A four-word name may be cut one word a page: the first word ends page 1, the second is the whole body of page 2, the
 // third is the whole body of page 3 and the last word starts page 4. As with a three-page run, only page furniture
-// may stand beside those words, no other registered name may start at a middle word, and a sentence full stop after
-// the first words ends the run there.
+// may stand beside those words, a full stop after a middle word ends the run there, and another registered name that
+// reads across the same page edges in order leaves the paper to main. A name over five pages stays as main leaves it.
 interface QuadSplit {
   tail: RegExp; mid1: RegExp; mid2: RegExp; head: RegExp; token: string; original: string
 }
@@ -544,7 +547,9 @@ const quadSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): QuadSplit[] => {
           splits.push({
             tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
             mid1: mid(mid1Words), mid2: mid(mid2Words),
-            head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+            // An initial (a letter and its stop) may stand before the last words on the last page and stays beside the
+            // token; the first group holds everything before the name's own words so the token starts at those words.
+            head: new RegExp(`^((?:[^\\p{L}]{0,12})(?:[\\p{L}]\\p{M}*\\.\\s*)?)${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
             token: entry.token, original: entry.original,
           })
         }
@@ -557,27 +562,48 @@ const quadSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): QuadSplit[] => {
 const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[], wideQuads: readonly QuadSplit[],
   map: MaskMap, names: ReadonlySet<string>, edge: EdgeTokens): void => {
   if (quads.length === 0) return
-  const nameStarts = new Map<string, string[]>()
-  for (const entry of map.entries) {
-    if (entry.hidden === true || !TOKEN.test(entry.token)) continue
-    const first = nameWords(entry.original ?? '')[0]
-    if (first === undefined) continue
-    const key = compareForm(entry.original ?? '')
-    nameStarts.set(first, [...(nameStarts.get(first) ?? []), key])
-  }
-  const anotherStarts = (split: QuadSplit, word: string): boolean => {
-    const starts = nameStarts.get(word) ?? []
-    return starts.some((other) => other !== compareForm(split.original))
-  }
-  // Another registered name that shares any word with this one fits the same words: the paper gets main's answer.
-  const sharedWithOther = (split: QuadSplit): boolean => {
-    const mine = nameWords(split.original)
+  // The body words of every page with the page they stand on, to ask whether another registered name reads in order
+  // across the page edges of the window.
+  const bodyWords: { word: string; page: number; atStart: boolean; atEnd: boolean }[] = []
+  pages.forEach((page, index) => {
+    const text = textOf(page)
+    if (text === '') return
+    const win = bodyWindow(text)
+    if (win.end <= win.start) return
+    // A token already made stands for its party's words, so the original words of the body are read back when they can be.
+    const source = originalOfSlice(text, win.start, win.end, edge.tokensOf(index)) ?? text.slice(win.start, win.end)
+    const found = [...source.matchAll(/[\p{L}\p{M}]+/gu)].map((match) => compareForm(match[0]))
+    found.forEach((word, at) => {
+      bodyWords.push({ word, page: index, atStart: at === 0, atEnd: at === found.length - 1 })
+    })
+  })
+  // Another registered name that shares a word is a risk only where it could fit the same page-edge words in order:
+  // its words stand next to each other in the pages' bodies, cross at least one page boundary (or are a single word
+  // at a page edge) and touch the pages of this window. Then the paper gets main's answer.
+  const anotherFits = (split: QuadSplit, windowPages: readonly number[]): boolean => {
     const key = compareForm(split.original)
-    return map.entries.some((entry) => entry.hidden !== true && TOKEN.test(entry.token)
-      && compareForm(entry.original ?? '') !== key
-      && nameWords(entry.original ?? '').some((word) => mine.includes(word)))
+    const from = Math.min(...windowPages)
+    const to = Math.max(...windowPages)
+    for (const entry of map.entries) {
+      if (entry.hidden === true || !TOKEN.test(entry.token)) continue
+      if (compareForm(entry.original ?? '') === key) continue
+      const words = nameWords(entry.original ?? '')
+      if (words.length === 0) continue
+      for (let at = 0; at + words.length <= bodyWords.length; at += 1) {
+        if (!words.every((word, offset) => bodyWords[at + offset]?.word === word)) continue
+        const first = bodyWords[at] as { page: number; atStart: boolean; atEnd: boolean }
+        const last = bodyWords[at + words.length - 1] as { page: number; atStart: boolean; atEnd: boolean }
+        const spansPages = last.page > first.page
+        const edgeWord = words.length === 1 && (first.atStart || first.atEnd)
+        if (!spansPages && !edgeWord) continue
+        if (last.page < from || first.page > to) continue
+        return true
+      }
+    }
+    return false
   }
   const nonEmpty = pages.map((page, index) => (textOf(page) === '' ? -1 : index)).filter((index) => index >= 0)
+  // Only a four-page window is joined: a name over five pages, one word a page, is left as main leaves it.
   for (let at = 0; at + 3 < nonEmpty.length; at += 1) {
     const i1 = nonEmpty[at] as number
     const i2 = nonEmpty[at + 1] as number
@@ -598,7 +624,7 @@ const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[],
       const startText = p4.text.slice(rightWindow.start)
       const fits: { split: QuadSplit; tail: RegExpExecArray; mid1: RegExpExecArray; mid2: RegExpExecArray; head: RegExpExecArray }[] = []
       for (const split of splits) {
-        if (sharedWithOther(split) || anotherStarts(split, nameWords(split.original)[1] ?? '')) continue
+        if (anotherFits(split, [i1, i2, i3, i4])) continue
         const tail = split.tail.exec(endText)
         if (tail === null) continue
         const mid1 = split.mid1.exec(mid1Text)
@@ -638,7 +664,7 @@ const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[],
       }
       const m1 = midSpan(mid1Window, mid1)
       const m2 = midSpan(mid2Window, mid2)
-      const headLead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
+      const headLead = (head[1] ?? '').length
       const cFrom = rightWindow.start + headLead
       let cTo = rightWindow.start + head[0].length
       if (startText[head[0].length] === '.' && initialStop(head[0], split.original)) cTo += 1

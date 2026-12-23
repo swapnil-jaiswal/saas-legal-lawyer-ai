@@ -73,4 +73,132 @@ describe('a name over four pages with one word on each', () => {
     ]);
     expect(out.unmaskedHits).toEqual([]);
   });
+
+  it('leaves a five-page name as main does', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao Sharma']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar', 'Rao', 'Sharma said no.'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
+    expect(out.unmaskedHits).toEqual(main.unmaskedHits);
+  });
+
+  it('gives main\'s answer when the second page ends a middle word with a full stop', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao']);
+    const pages = ['The clerk met Asrin', 'Dev.', 'Polkar', 'Rao said no.'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
+    expect(out.unmaskedHits).toEqual(main.unmaskedHits);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+  });
+
+  it('gives main\'s answer when the third page ends a middle word with a full stop', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar.', 'Rao said no.'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
+    expect(out.unmaskedHits).toEqual(main.unmaskedHits);
+  });
+
+  it('still joins a one-letter middle word whose stop the register writes', () => {
+    const map = mapOf(['Asrin K. Polkar Rao']);
+    const pages = ['The clerk met Asrin', 'K.', 'Polkar', 'Rao said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] said no.',
+    ]);
+    expect(out.unmaskedHits).toEqual([]);
+  });
+
+  it('hides the four pages when the last page starts with an initial before the last word', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar', 'A. Rao said no.'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]]',
+      'A. [[PARTY_1]] said no.',
+    ]);
+    expect(out.unmaskedHits).toEqual([]);
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+  });
+});
+
+describe('a four-page name beside another registered name sharing a word', () => {
+  it('hides all four pages when another name shares the second word but does not fit the pages', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao', 'Dev Lal']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar', 'Rao said no.'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] said no.',
+    ]);
+    expect(out.unmaskedHits).toEqual([]);
+  });
+
+  it('hides all four pages when another name shares only the surname', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao', 'Zorvan Quillfeather Mint Rao']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar', 'Rao said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] said no.',
+    ]);
+    expect(out.unmaskedHits).toEqual([]);
+  });
+
+  it('hides all four pages when another name shares the second and last words but does not fit the pages', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao', 'Dev Lal Kumar Rao']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar', 'Rao said no.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'The clerk met [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] said no.',
+    ]);
+    expect(out.unmaskedHits).toEqual([]);
+  });
+
+  it('hides the four Hindi pages when another name shares a word', () => {
+    const map = mapOf(['मिरेल देव टंडाकर राव', 'देव लाल कुमार राव']);
+    const pages = ['आदेश पढ़ा गया। मिरेल', 'देव', 'टंडाकर', 'राव ने कहा।'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual([
+      'आदेश पढ़ा गया। [[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]]',
+      '[[PARTY_1]] ने कहा।',
+    ]);
+    expect(out.unmaskedHits).toEqual([]);
+  });
+
+  it('keeps main\'s answer when another name fits the same page-edge words in order', () => {
+    const map = mapOf(['Asrin Dev Polkar Rao', 'Asrin Dev Polkar Rao Lal']);
+    const pages = ['The clerk met Asrin', 'Dev', 'Polkar', 'Rao Lal said no.'];
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(main.pages.map((page) => page.text)).toEqual(pages);
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
+    expect(out.unmaskedHits).toEqual(main.unmaskedHits);
+  });
 });
