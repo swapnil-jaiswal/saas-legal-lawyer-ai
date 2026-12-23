@@ -141,6 +141,8 @@ const HINDI_SENTENCE_NOUNS: ReadonlySet<string> = new Set([
   'दोष', 'दोषी', 'हुक्म', 'पेश', 'पेशी', 'दलील', 'दलीलें', 'जुर्म', 'जुर्माना', 'सज़ा', 'सजा', 'गवाही', 'बयान', 'बहस', 'फैसला',
   'फ़ैसला', 'मुकदमा', 'मुक़दमा', 'अर्ज़ी', 'अर्जी', 'दावा', 'दस्तावेज़', 'दस्तावेज', 'तारीख', 'तारीख़', 'नोटिस', 'आदेश', 'ज़मानत',
   'जमानत', 'गिरफ्तारी', 'गिरफ़्तारी', 'कब्ज़ा', 'कब्जा', 'क़ब्ज़ा', 'किराया', 'रसीद', 'शपथपत्र', 'वकालतनामा', 'सुनवाई',
+  'भवन', 'धन', 'मकान', 'ज़मीन', 'जमीन', 'भूमि', 'संपत्ति', 'सम्पत्ति', 'दुकान', 'खेत', 'पैसे', 'रुपये', 'राशि', 'नाम', 'साथ', 'पास',
+  'हिस्से', 'हस्ताक्षर', 'काग़ज़', 'कागज', 'गवाह', 'वारिस', 'भाई', 'बहन', 'पुत्र', 'पुत्री', 'पत्नी', 'माता', 'पिता',
 ])
 
 // Scan 6 46d: the next word is a Devanagari word neither list knows, so a name; a number or an ordinary Hindi word
@@ -169,6 +171,13 @@ const SENTENCE_OPENERS: ReadonlySet<string> = new Set([
   'neither', 'none', 'in', 'on', 'at', 'by', 'for', 'from', 'to', 'with', 'without', 'after', 'before', 'since', 'when', 'where',
   'while', 'if', 'as', 'but', 'and', 'or', 'however', 'therefore', 'thereafter', 'thus', 'hence', 'moreover', 'further',
   'accordingly', 'both', 'all', 'each', 'every', 'any', 'some', 'his', 'her', 'its', 'their', 'our',
+  'my', 'your', 'you', 'what', 'who', 'which', 'here', 'now', 'then', 'later', 'so', 'yet', 'once', 'until', 'under', 'upon',
+  'during', 'despite', 'although', 'though', 'because', 'only', 'even', 'also', 'such', 'same', 'other', 'another', 'several',
+  'many', 'most', 'few', 'more', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'first', 'second',
+  'third', 'nobody', 'everyone', 'subsequently', 'consequently', 'finally', 'admittedly', 'meanwhile', 'heard', 'perused', 'having',
+  'notice', 'notices', 'summons', 'arguments', 'counsel', 'witness', 'witnesses', 'evidence', 'bail', 'charge', 'charges', 'order',
+  'orders', 'judgment', 'court', 'petitioner', 'petitioners', 'respondent', 'respondents', 'accused', 'appellant', 'applicant',
+  'complainant', 'prosecution', 'defence', 'copies', 'copy', 'proceedings', 'hearing', 'trial', 'investigation', 'learned',
 ])
 
 // Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl. (unless a
@@ -191,6 +200,8 @@ const citationTitleContinues = (text: string, at: number, segmentStart: number):
   const next = text.slice(i, end)
   // "No." or "No 12" is a number; "No notice was given." is a new sentence.
   if (/^no$/iu.test(next) && !/^(?:\.|\s*\p{N})/u.test(text.slice(end, end + 20))) return /^\p{Ll}/u.test(first)
+  // "PW-1", "Ex-3" and "PW1" are a witness or an exhibit, never the prosecutor's name.
+  if (/^\p{Lu}[\p{L}]{0,3}-?\p{N}/u.test(text.slice(i))) return false
   // "A. K. Quill" and "I. Quill" are a name's initials, not the words "A" and "I".
   if (titled && !(/^\p{Lu}/u.test(next) && text.charAt(end) !== '.' && SENTENCE_OPENERS.has(next.toLowerCase()))) return true
   if (CITATION_TITLE_FOLLOWERS.has(next.toLowerCase())) return true
