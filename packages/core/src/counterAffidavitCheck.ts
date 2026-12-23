@@ -25,8 +25,8 @@ interface CheckedDocument {
   readonly otherAfter: RegExp | null;
   readonly otherBefore: RegExp | null;
 }
-const COUNTER_AFTER = /^\s*(?:(?:of|in|under|from)\s+(?:the\s+)?(?:(?:respondents?|opposite\s+party)(?:['’]s)?\s+)?|(?:के|की|का|में|से)\s+)?(?:counter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)\s+शपथपत्र)(?![a-z])/i;
-const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)\s+शपथपत्र)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+const COUNTER_AFTER = /^\s*(?:(?:of|in|under|from)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:(?:respondents?|opposite\s+party)(?:['’]s)?\s+)?|(?:के|की|का|में|से)\s+)?(?:counter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)(?![a-z])/i;
+const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
 const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
   ['counter_affidavit', {
     preliminaryKey: 'preliminary_submissions',

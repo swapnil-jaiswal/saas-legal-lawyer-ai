@@ -8,8 +8,10 @@ import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, typ
 const ROLE_ORDER: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent']
 const TICKS: ReadonlySet<string> = new Set(['settle', 'money', 'witness'])
 // A document type a respondent files: its counsel appears for the respondents by default.
-const RESPONDENT_FILED: ReadonlySet<string> = new Set(['counter_affidavit'])
-const RESPONDENT_COUNSEL = /respondent|प्रतिवादी/i
+const RESPONDENT_FILED: ReadonlySet<string> = new Set(['counter_affidavit', 'interim_order_application'])
+// The two sides as an advocate may word them in "counsel for". The side named first is the one appeared for.
+const RESPONDENT_COUNSEL = /respondent|opposite\s+part|defendant|non[\s-]*applicant|प्रतिवादी|प्रत्यर्थी|विपक्ष|अनावेदक/i
+const PETITIONER_COUNSEL = /petitioner|appellant|applicant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|आवेदक|वादी/i
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
@@ -20,8 +22,12 @@ export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
 
 // The parties who start ticked: the petitioners, or the respondents when the advocate appears for them.
 const startingClients = (matter: MatterBodyV1): string[] => {
-  const forRespondents = RESPONDENT_FILED.has(matter.docTypeId ?? '')
-    || RESPONDENT_COUNSEL.test(matter.caseDetails?.counselFor ?? '')
+  const counselFor = matter.caseDetails?.counselFor ?? ''
+  const respondentAt = counselFor.search(RESPONDENT_COUNSEL)
+  const petitionerAt = counselFor.search(PETITIONER_COUNSEL)
+  // A side the advocate typed wins; the type of the paper only answers when neither is named.
+  const forRespondents = respondentAt === -1 && petitionerAt === -1 ? RESPONDENT_FILED.has(matter.docTypeId ?? '')
+    : respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt)
   return vakalatnamaClients(matter)
     .filter((p) => (forRespondents ? p.role !== 'petitioner' : p.role === 'petitioner'))
     .map((p) => p.id)
@@ -36,7 +42,10 @@ const isRealDate = (text: string): boolean => {
   const year = Number(found[1])
   const month = Number(found[2])
   const day = Number(found[3])
-  const at = new Date(Date.UTC(year, month - 1, day))
+  // setUTCFullYear, because Date.UTC reads a year under 100 as 19xx: the date box holds such a year while it is typed,
+  // and reading it as blank would empty the box under the advocate's fingers.
+  const at = new Date(0)
+  at.setUTCFullYear(year, month - 1, day)
   return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day
 }
 
