@@ -86,7 +86,7 @@ const generateRequests = (r: () => number): Record<string, unknown>[] => {
 const runWith = async (useOld: boolean, requests: Record<string, unknown>[]): Promise<string[]> => {
   vi.resetModules();
   if (useOld) {
-    vi.doMock('@arzi/core/masking', async () => await import('../../../../packages/core/src/masking.oldGuard'));
+    vi.doMock('@arzi/core/masking', async () => await import('../../../../packages/core/test-support/masking.oldGuard'));
   } else {
     vi.doUnmock('@arzi/core/masking');
   }

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { findUnmasked, mask, unmask } from './masking';
 import type { MaskMap } from './masking';
-import { findUnmasked as oldFindUnmasked, mask as oldMask, unmask as oldUnmask } from './masking.oldGuard';
+import { findUnmasked as oldFindUnmasked, mask as oldMask, unmask as oldUnmask } from '../test-support/masking.oldGuard';
 
 // ---- generated input, fixed seed ----
 
