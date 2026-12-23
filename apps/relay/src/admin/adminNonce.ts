@@ -42,7 +42,7 @@ function base64url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/** Strict base64url decode: no padding, no other characters, and the length must be a whole byte count. */
+/** Strict base64url decode: no padding, no other characters, a whole byte count and the one standard spelling. */
 function fromBase64url(text: string): Uint8Array | null {
   if (text === '' || !BASE64URL.test(text)) return null
   const base64 = text.replace(/-/g, '+').replace(/_/g, '/')
@@ -56,6 +56,8 @@ function fromBase64url(text: string): Uint8Array | null {
   }
   const bytes = new Uint8Array(binary.length)
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  // Spare trailing bits decode to the same bytes but do not encode back to this text.
+  if (base64url(bytes) !== text) return null
   return bytes
 }
 
