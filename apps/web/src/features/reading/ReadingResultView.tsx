@@ -87,9 +87,11 @@ const lookedAtLine = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[])
 /** The line at the top: "Pages 4 and 9 were not read", or the place words when pages and paragraphs are mixed. */
 const describeUnread = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[]): string => {
   if (refs.length === 0) return ''
+  const one = placeCount(refs) === 1
   if (refs.every((ref) => ref.kind === 'page'))
-    return t('reading_result.unread', { numbers: placeNumbers(t, refs.map((ref) => ref.n)) })
-  return t('reading_result.unread_places', { places: describePlaces(t, refs) })
+    return t(one ? 'reading_result.unread_one' : 'reading_result.unread',
+      { numbers: placeNumbers(t, refs.map((ref) => ref.n)) })
+  return t(one ? 'reading_result.unread_places_one' : 'reading_result.unread_places', { places: describePlaces(t, refs) })
 }
 
 // ---- The text that Copy and Download carry ----
@@ -440,7 +442,8 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
           ) : null}
           {result.task === 'review' && result.stopped !== undefined ? (
             <p className="callout callout--warn" style={lineStyle}>
-              {t('reading_result.stopped_review', { done: result.stopped.partsDone, of: result.stopped.of })}
+              {t(result.stopped.of === 1 ? 'reading_result.stopped_review_one' : 'reading_result.stopped_review',
+                { done: result.stopped.partsDone, of: result.stopped.of })}
             </p>
           ) : null}
 

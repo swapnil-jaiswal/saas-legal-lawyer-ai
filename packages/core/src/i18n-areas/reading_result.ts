@@ -19,6 +19,9 @@ export const readingResultWords: UiCatalogue = {
   // read"), and a place list that mixes pages and paragraphs is named with the words the list itself carries.
   'reading_result.unread': { en: 'Pages {numbers} were not read', hi: 'पृष्ठ {numbers} नहीं पढ़े गए' },
   'reading_result.unread_places': { en: '{places} were not read', hi: '{places} नहीं पढ़े जा सके' },
+  // One page, one place: a count of one reads in the singular.
+  'reading_result.unread_one': { en: 'Page {numbers} was not read', hi: 'पृष्ठ {numbers} नहीं पढ़ा गया' },
+  'reading_result.unread_places_one': { en: '{places} was not read', hi: '{places} नहीं पढ़ा जा सका' },
   // A result whose answer was cut at the output limit: its points are shown, with this one plain line.
   'reading_result.incomplete': {
     en: 'This result is not complete because the answer was cut off before its end.',
@@ -78,6 +81,15 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.stopped_review': {
     en: '{done} of {of} parts were read. The headings without a point were not assessed.',
     hi: '{of} में से {done} भाग पढ़े गए। जिन शीर्षकों के अंतर्गत कोई बिंदु नहीं है, उनकी जाँच नहीं हुई।',
+  },
+  // One part in all: the same two lines with a count of one.
+  'reading_result.stopped_parts_one': {
+    en: 'Stopped by a limit: {done} of {of} part was read.',
+    hi: 'एक सीमा के कारण रुका: {of} में से {done} भाग पढ़ा गया।',
+  },
+  'reading_result.stopped_review_one': {
+    en: '{done} of {of} part was read. The headings without a point were not assessed.',
+    hi: '{of} में से {done} भाग पढ़ा गया। जिन शीर्षकों के अंतर्गत कोई बिंदु नहीं है, उनकी जाँच नहीं हुई।',
   },
 
   // What a result is: the first one and the follow-up answers after it.
