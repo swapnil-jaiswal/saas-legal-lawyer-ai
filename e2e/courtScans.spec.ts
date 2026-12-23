@@ -191,13 +191,13 @@ const setUp = async (page: Page, width: number, height: number) => {
   await openNewDraft(page, TITLE);
   return world;
 };
-const addFiles = async (page: Page, say = en): Promise<void> => {
+const addFiles = async (page: Page, say = en, waitForPictures = true): Promise<void> => {
   await page.getByLabel(say('scans.add')).setInputFiles([
     { name: 'phone-photo.jpg', mimeType: 'image/jpeg', buffer: await photo(page) },
     { name: 'scanned-bundle.pdf', mimeType: 'application/pdf', buffer: await bundle() },
   ]);
   await expect(page.getByTestId('scan-page')).toHaveCount(5);
-  await expect(panelOf(page).getByRole('img')).toHaveCount(5);
+  if (waitForPictures) await expect(panelOf(page).getByRole('img')).toHaveCount(5);
 };
 const download = async (page: Page): Promise<Uint8Array> => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: en('scans.download') }).click()]);
@@ -270,7 +270,8 @@ test.describe('prepare scans for filing', () => {
   test('a grey PDF keeps to the size limit', async ({ page }) => {
     await setUp(page, 1280, 800);
     await openTool(page);
-    await addFiles(page);
+    // Make is pressed while the small pictures are still being drawn.
+    await addFiles(page, en, false);
     await page.getByLabel(en('scans.colour_grey')).check();
     await page.getByRole('button', { name: en('scans.make') }).click();
     const open = await download(page);

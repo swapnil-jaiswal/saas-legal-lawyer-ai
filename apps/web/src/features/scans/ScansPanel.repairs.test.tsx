@@ -167,3 +167,14 @@ describe('making', () => {
     expect(build).toHaveBeenCalledTimes(1);
   });
 });
+
+it('finishing the PDF does not take the focus from the draft', async () => {
+  let finish: (r: BuiltScan) => void = () => undefined;
+  const area = document.body.appendChild(document.createElement('textarea'));
+  await withPages({ build: () => new Promise((done) => { finish = done; }) });
+  press(en('scans.make'));
+  area.focus();
+  await act(async () => { finish({ ok: true, bytes: PDF, facts: { bytes: 1, pages: [{ dpi: 300, hadText: false }], options: DEFAULT_OPTIONS } }); });
+  expect(document.activeElement).toBe(area);
+  area.remove();
+});

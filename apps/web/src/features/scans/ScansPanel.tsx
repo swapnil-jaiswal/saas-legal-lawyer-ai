@@ -82,6 +82,9 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     const keys = focusNext.current;
     if (!keys) return;
     focusNext.current = null;
+    // Someone who went on typing in the draft while the PDF was made is left there.
+    const now = document.activeElement;
+    if (now !== null && now !== document.body && !rootRef.current?.contains(now)) return;
     for (const key of keys) {
       const button = rootRef.current?.querySelector<HTMLButtonElement>(`[data-focus="${key}"]`);
       if (button && !button.disabled) {
@@ -96,11 +99,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     setOutcomeState(next);
   };
 
-  /** Something the PDF was made from has changed: the finished PDF is taken away and the screen says so. */
   const say = (text: string, quiet = false) => {
     setNotice({ text, quiet });
   };
 
+  /** Something the PDF was made from has changed: the finished PDF is taken away and the screen says so. */
   const touch = () => {
     if (outcomeRef.current?.kind === 'ready') say(t('scans.changed'));
     setOutcome(null);

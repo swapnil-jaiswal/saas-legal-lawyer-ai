@@ -220,3 +220,25 @@ describe('the reader package', () => {
     expect(await refusedWith(async () => ({ notPdfjs: true }))).toEqual({ ok: false, reason: 'no_reader' })
   })
 })
+
+describe('two draws of one file at the same moment', () => {
+  it('take turns, so the clean-up after one never takes the pictures from the other, and a failed one holds up nothing', async () => {
+    const { opened, canvases } = await openPages([{}, { fails: true }, {}])
+    const held = () => canvases.filter((one) => !one.released).length
+    let most = 0
+    const watch = async (n: number, size: number) => { try { return await opened.pages[n]!.render(size) } finally { most = Math.max(most, held()) } }
+    const results = await Promise.allSettled([watch(0, 480), watch(1, 480), watch(0, 2000), watch(2, 2000)])
+    expect(results.map((one) => one.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled'])
+    expect(canvases.map((one) => one.height)).toEqual([480, 480, 2000, 2000])
+    expect(most).toBe(0)
+  })
+  it('a draw that was waiting when the file was closed is refused', async () => {
+    const { opened, canvases } = await openPages([{}, {}])
+    const first = opened.pages[0]!.render(480)
+    const second = opened.pages[1]!.render(480)
+    opened.close()
+    await expect(second).rejects.toThrow('file closed')
+    await first.catch(() => undefined)
+    expect(canvases.length).toBeLessThanOrEqual(1)
+  })
+})

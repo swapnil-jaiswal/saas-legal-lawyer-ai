@@ -424,6 +424,14 @@ const openPdf = async (
 
   let closed = false
   const newCanvas = deps.newCanvas ?? defaultNewCanvas
+  // One draw at a time in each file. The small pictures and the finished PDF may ask for a page at the same moment, and
+  // the clean-up after one draw would take the pictures away from the other.
+  let last: Promise<unknown> = Promise.resolve()
+  const inTurn = (draw: () => Promise<GreyPlane>): Promise<GreyPlane> => {
+    const mine = last.then(draw)
+    last = mine.catch(() => undefined)
+    return mine
+  }
   const pages: ScanPage[] = shapes.map((shape, index) => ({
     id: `scan${id}-${index + 1}`,
     fileName: file.name,
@@ -435,7 +443,10 @@ const openPdf = async (
     hasText: shape.hasText,
     render: async (longSide: number): Promise<GreyPlane> => {
       if (closed) throw new Error('file closed')
-      return renderPdfPage(doc, index + 1, shape, longSide, newCanvas, lib.OPS)
+      return inTurn(() => {
+        if (closed) throw new Error('file closed')
+        return renderPdfPage(doc, index + 1, shape, longSide, newCanvas, lib.OPS)
+      })
     },
   }))
   return {
