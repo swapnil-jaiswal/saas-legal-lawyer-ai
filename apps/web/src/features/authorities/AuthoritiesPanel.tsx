@@ -236,9 +236,18 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   // Each search takes a ticket; only the latest one's answer is shown, so an older answer that arrives later never
   // overwrites a newer query's results.
   const searchSeq = useRef(0);
+  // The search last sent and the search whose results stand on screen. Try again repeats the first and Next page goes
+  // on with the second, whatever has been typed in the box since.
+  const asked = useRef<{ text: string; page: number; confirmed?: string }>({ text: '', page: 0 });
+  const shown = useRef<{ text: string; confirmed?: string }>({ text: '' });
+  /** The tick that goes with a repeated text: the one on screen when the box still holds it, else the one it went with. */
+  const tickFor = (sent: { text: string; confirmed?: string }): string | undefined =>
+    (sent.text !== query ? sent.confirmed : ticket !== null && checked.checked ? ticket : undefined);
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     const seq = searchSeq.current + 1;
     searchSeq.current = seq;
+    const sent = { text, page: wantedPage, ...(confirmed === undefined ? {} : { confirmed }) };
+    asked.current = sent;
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
@@ -247,6 +256,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         : await onSearch(text, wantedPage, confirmed);
       if (seq !== searchSeq.current) return;
       if (answer.ok) {
+        shown.current = sent;
         setResults(answer.data);
         setPage(wantedPage);
         if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
@@ -348,7 +358,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       const answer = await onAddLink(url);
       if (answer.ok) {
         const already = (answer as { alreadyListed?: boolean }).alreadyListed === true;
-        if (!already) setLink('');
+        // Only the address that was looked up is cleared: another typed while it ran stays in the box.
+        if (!already) setLink((typed) => (typed.trim() === url ? '' : typed));
         setLinkNotice({ key: already ? 'authorities.link.duplicate' : 'authorities.link.added' });
       } else {
         setLinkError(linkErrorLine(answer));
@@ -433,7 +444,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : null}
         {searchError ? ('keys' in searchError ? (
           <RelayFaultNotice fault={searchError} onTryAgain={() =>
-            void runSearch(query, page, ticket !== null && checked.checked ? ticket : undefined)} />
+            void runSearch(asked.current.text, asked.current.page, tickFor(asked.current))} />
         ) : (
           <p role="alert" style={alertStyle}>
             {lineText(searchError, t)}
@@ -499,8 +510,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             <p className="muted" style={emptyStyle}>{t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results')}</p>
           ) : null}
           {results.hits.length === 0 ? null : (
-            <button type="button" disabled={searching || (held !== null && !checked.checked)}
-              onClick={() => void runSearch(query, page + 1, ticket !== null && checked.checked ? ticket : undefined)}>
+            <button type="button"
+              disabled={searching || (shown.current.text === query && held !== null && !checked.checked)}
+              onClick={() => void runSearch(shown.current.text, page + 1, tickFor(shown.current))}>
               {t('authorities.search.next_page')}
             </button>
           )}
