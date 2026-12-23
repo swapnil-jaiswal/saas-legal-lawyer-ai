@@ -53,7 +53,12 @@ const pickStamp = (own: unknown, other: unknown): string => readableStamp(own) ?
 /** The draft with its damaged details repaired, as a new record; the same record when nothing is damaged. */
 export const repairDraft = (draft: DraftRecord): DraftRecord => {
   const input: unknown = draft
-  if (!isPlainObject(input) || input.schemaVersion !== 1 || !isPlainObject(input.meta)) return draft
+  if (!isPlainObject(input) || !isPlainObject(input.meta)) return draft
+  // A version written as the text "1" is version 1, so it is repaired and returned as 1 like any other.
+  if (typeof input.schemaVersion === 'string' && input.schemaVersion.trim() === '1') {
+    return repairDraft({ ...input, schemaVersion: 1 } as unknown as DraftRecord)
+  }
+  if (input.schemaVersion !== 1) return draft
   const meta = input.meta
   if (typeof meta.id !== 'string' || meta.id.trim() === '') return draft
 
