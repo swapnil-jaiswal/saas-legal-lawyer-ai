@@ -312,16 +312,24 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
     } else if (wordPrev && !wordNext) closers += 1
   }
   if (open <= 0) return true
+  let laterPossessive = false
   for (let k = i + 1; k < text.length; k += 1) {
     const char = text.charAt(k)
-    if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) return !closesBeforeContinuation(text, i)
+    if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) {
+      // "...all of the landlords' and the tenants' claims fail.'": the mark after the stop is the closing one.
+      if (laterPossessive && isSingleQuoteMark(text.charAt(k + 1))) return true
+      return !closesBeforeContinuation(text, i)
+    }
     if (!isSingleQuoteMark(char) || certainApostropheAt(text, k)) continue
     const prev = text.charAt(k - 1)
     if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(k + 1))) {
       // Scan 6 46d LOW: a later possessive after s ("the landlords' and the tenants' claims") shows the first mark
       // is a possessive too, not the closing quote. Only for a phrase that short: after a quoted clause ("'the order
-      // binds the parties' and the tenants' claims") the first mark did close it.
-      if (!closesBeforeContinuation(text, k) && wordsBetween(text, openedAt, i) < 4) return true
+      // binds the parties' and the tenants' claims") the first mark did close it, unless a closing mark still follows.
+      if (!closesBeforeContinuation(text, k)) {
+        if (wordsBetween(text, openedAt, i) < 4) return true
+        laterPossessive = true
+      }
       continue
     }
     const wordPrev = isWordish(prev)
@@ -369,6 +377,20 @@ const CONTINUATION_AFTER_QUOTE: ReadonlySet<string> = new Set([
   'extend', 'extends', 'restrict', 'restricts',
 ])
 
+// Words that are a verb after a closed quotation ("'binds the parties' means that both are liable") and a noun or an
+// adjective after a possessive ("the tenants' notes"). They carry the sentence on only before one of the words below.
+const VERB_OR_NOUN_AFTER_QUOTE: ReadonlySet<string> = new Set([
+  'notes', 'note', 'record', 'records', 'states', 'uses', 'use', 'needs', 'need', 'shows', 'show', 'finds', 'find',
+  'calls', 'call', 'holds', 'reads', 'means', 'deal', 'deals', 'fall', 'falls', 'change', 'changes', 'limit', 'limits',
+  'cover', 'covers', 'support', 'supports', 'grant', 'grants', 'mention', 'mentions', 'own', 'further', 'many', 'few',
+  'other', 'past', 'back',
+])
+const AFTER_A_VERB: ReadonlySet<string> = new Set([
+  'that', 'the', 'a', 'an', 'this', 'these', 'those', 'no', 'not', 'only', 'any', 'every', 'both', 'how', 'what', 'when',
+  'where', 'whether', 'why', 'it', 'them', 'him', 'her', 'us', 'its', 'their', 'his', 'our', 'to', 'for', 'within', 'under',
+  'as', 'with', 'nothing', 'clearly', 'directly', 'up',
+])
+
 const closesBeforeContinuation = (text: string, i: number): boolean => {
   let at = i + 1
   while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
@@ -379,7 +401,11 @@ const closesBeforeContinuation = (text: string, i: number): boolean => {
   let end = at
   while (end < text.length && /\p{L}/u.test(text.charAt(end))) end += 1
   if (end === at) return false
-  return CONTINUATION_AFTER_QUOTE.has(text.slice(at, end).toLowerCase())
+  const word = text.slice(at, end).toLowerCase()
+  if (CONTINUATION_AFTER_QUOTE.has(word)) return true
+  if (!VERB_OR_NOUN_AFTER_QUOTE.has(word)) return false
+  const next = /^\s+(\p{L}+)/u.exec(text.slice(end, end + 30))?.[1]
+  return next !== undefined && AFTER_A_VERB.has(next.toLowerCase())
 }
 
 // An apostrophe, not a quotation mark: between two letters, after a word before a space when the word ends in s

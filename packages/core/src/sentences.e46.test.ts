@@ -15,6 +15,10 @@ describe('a Hindi title or short form holds before any name, in either script', 
   });
 });
 
+it('ends after "500 रु." before a new sentence', () => {
+  expect(splitSentences('उसने दिए 500 रु. वह नहीं आया।')).toEqual(['उसने दिए 500 रु.', 'वह नहीं आया।']);
+});
+
 describe('"learned APP." and "Ld. APP."', () => {
   it.each(['The reply was filed by learned APP.', 'The reply was filed by the Ld. APP.', 'Heard the learned App.'])(
     'end before a new sentence: %s', (first) => {
@@ -24,6 +28,7 @@ describe('"learned APP." and "Ld. APP."', () => {
     },
   );
   it.each([
+    'It is not the case of the learned APP. A. K. Quill that notice was given.', 'It is not the case of the Ld. APP. I. Quill that notice was given.',
     'It is not the case of the learned APP. Quill that notice was given.', 'It is not the case of Ld. APP. that notice is required.',
     'It is not the case of the Ld. Add. Sessions Judge that notice is required.', 'The learned Add. District Judge heard the matter.',
     'The Crl. App. No. 12/2026 is listed.',
@@ -66,4 +71,19 @@ describe('a plural possessive beside a quotation that ends in s', () => {
       expect(indexDraftQuotations(`He referred to 'the tenants' ${rest} ${M}.`).spans.map((span) => span.unclosed)).toEqual([true]);
     },
   );
+  it.each(['means that both', 'holds the field', 'states a rule', 'shows how it', 'supports the view', 'covers this case', 'notes that both'])(
+    "a verb after the closed quotation: 'binds the parties' %s", (rest) => {
+      for (const quoted of ["'binds the parties'", '\u2018binds the parties\u2019']) {
+        expect(indexDraftQuotations(`The words ${quoted} ${rest} ${M}.`).spans.map((span) => [span.text, span.unclosed]))
+          .toEqual([[quoted, false]]);
+      }
+    },
+  );
+  it.each([
+    "'the order binds all of the landlords' and the tenants' claims fail.'",
+    "'the rights of the landlords' as well as the tenants' duties.'",
+    "'the order binds all of the landlords' and the tenants' claims fail'",
+  ])('two possessives inside one closed quotation: %s', (quoted) => {
+    expect(indexDraftQuotations(`He said ${quoted} ${M}`).spans.map((span) => span.text)).toEqual([quoted]);
+  });
 });

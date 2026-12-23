@@ -167,7 +167,7 @@ const SENTENCE_OPENERS: ReadonlySet<string> = new Set([
   'the', 'a', 'an', 'it', 'he', 'she', 'they', 'we', 'i', 'this', 'that', 'these', 'those', 'there', 'no', 'not', 'nothing',
   'neither', 'none', 'in', 'on', 'at', 'by', 'for', 'from', 'to', 'with', 'without', 'after', 'before', 'since', 'when', 'where',
   'while', 'if', 'as', 'but', 'and', 'or', 'however', 'therefore', 'thereafter', 'thus', 'hence', 'moreover', 'further',
-  'accordingly', 'both', 'all', 'each', 'every', 'any', 'some', 'his', 'her', 'its', 'their', 'our', 'heard', 'notice', 'time',
+  'accordingly', 'both', 'all', 'each', 'every', 'any', 'some', 'his', 'her', 'its', 'their', 'our',
 ])
 
 // Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl. (unless a
@@ -190,7 +190,8 @@ const citationTitleContinues = (text: string, at: number, segmentStart: number):
   const next = text.slice(i, end)
   // "No." or "No 12" is a number; "No notice was given." is a new sentence.
   if (/^no$/iu.test(next) && !/^(?:\.|\s*\p{N})/u.test(text.slice(end, end + 20))) return /^\p{Ll}/u.test(first)
-  if (titled && !(/^\p{Lu}/u.test(next) && SENTENCE_OPENERS.has(next.toLowerCase()))) return true
+  // "A. K. Quill" and "I. Quill" are a name's initials, not the words "A" and "I".
+  if (titled && !(/^\p{Lu}/u.test(next) && text.charAt(end) !== '.' && SENTENCE_OPENERS.has(next.toLowerCase()))) return true
   if (CITATION_TITLE_FOLLOWERS.has(next.toLowerCase())) return true
   return /^\p{Ll}/u.test(first)
 }
@@ -250,7 +251,9 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
       // Scan 6 46d LOW: a bare consonant or vowel letter (ए., व., क., ख.) is an initial or a list mark; a
       // single-cluster word with a vowel sign (कि., वे., ये., मैं., ना., पे.) ends the sentence unless it is an
       // initial before a name.
-      // A listed title or short form (डॉ., मो., रु.) holds before any word, in either script.
+      // रु. holds before its sum only: "500 रु. वह नहीं आया" ends there.
+      if (segment === 'रु') return /\p{N}/u.test(nextCharAtOrAfter(text, at + 1))
+      // A listed title or short form (डॉ., मो.) holds before any word, in either script.
       if (!/\p{M}/u.test(segment) || SENTENCE_SHORT_FORMS.has(segment)) return true
       return nextWordIsDevanagariInitial(text, at)
         || previousWordIsDevanagariInitial(text, at - segment.length)
