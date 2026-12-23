@@ -1313,9 +1313,13 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }
   }, [readPassage, stopped]);
 
+  /** Which press of Open the screen is waiting for: a later press, or closing the viewer, leaves an older one behind. */
+  const viewerSeq = useRef(0);
   const open = useCallback((authorityId: string): void => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
+    viewerSeq.current += 1;
+    const seq = viewerSeq.current;
     const docId = entry.authority.ikDocId;
     // Q5: a manually confirmed judgment has no Indian Kanoon text to open; the list shows its source link instead.
     if (docId.trim() === '') {
@@ -1340,6 +1344,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       // A judgment already being fetched for this visit is the same request, not a second one.
       const outcome = await fetchOnce(docId);
       if (stopped()) return;
+      if (seq !== viewerSeq.current) {
+        // Another judgment is on screen by now. What arrived still reads this one's marks, if it may be held.
+        if (heldText(docId) !== null) await readAgain(entry);
+        return;
+      }
       if (outcome.status !== 'ok') {
         setViewer({ authorityId, status: outcome.status === 'not_found' ? 'not_found' : 'lookup_failed', text: null });
         return;
@@ -1351,6 +1360,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas, readAgain]);
 
   const closeViewer = useCallback((): void => {
+    viewerSeq.current += 1;
     inView.current = null;
     setViewer({ authorityId: null, status: 'loading', text: null });
   }, []);
