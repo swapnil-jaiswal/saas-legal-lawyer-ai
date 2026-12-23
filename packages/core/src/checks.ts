@@ -312,12 +312,12 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
     } else if (wordPrev && !wordNext) closers += 1
   }
   if (open <= 0) return true
-  let laterPossessive = false
   for (let k = i + 1; k < text.length; k += 1) {
     const char = text.charAt(k)
     if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) {
-      // "...all of the landlords' and the tenants' claims fail.'": the mark after the stop is the closing one.
-      if (laterPossessive && isSingleQuoteMark(text.charAt(k + 1))) return true
+      // "...the claims of the tenants' under the Act are barred.'": a mark right after the stop is the closing one,
+      // so the earlier mark is a possessive inside the quotation, even when no later possessive was seen.
+      if (isSingleQuoteMark(text.charAt(k + 1))) return true
       return !closesBeforeContinuation(text, i)
     }
     if (!isSingleQuoteMark(char) || certainApostropheAt(text, k)) continue
@@ -326,10 +326,7 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
       // Scan 6 46d LOW: a later possessive after s ("the landlords' and the tenants' claims") shows the first mark
       // is a possessive too, not the closing quote. Only for a phrase that short: after a quoted clause ("'the order
       // binds the parties' and the tenants' claims") the first mark did close it, unless a closing mark still follows.
-      if (!closesBeforeContinuation(text, k)) {
-        if (wordsBetween(text, openedAt, i) < 4) return true
-        laterPossessive = true
-      }
+      if (!closesBeforeContinuation(text, k) && wordsBetween(text, openedAt, i) < 4) return true
       continue
     }
     const wordPrev = isWordish(prev)
