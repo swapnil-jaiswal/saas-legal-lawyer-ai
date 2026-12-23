@@ -19,6 +19,15 @@ describe('stay title lines', () => {
     expect(saved?.lines).toEqual(['Kept line'])
   })
 
+  it('reads an override whose lines hold only a blank line as no override', () => {
+    const raw = { kind: STAY_TITLE_KIND, version: STAY_TITLE_VERSION, lines: [''] }
+    expect(parseStayTitleOverride(raw)).toBeNull()
+    expect(readStayTitleOverride({ stayTitle: raw })).toBeNull()
+    const blanks = { kind: STAY_TITLE_KIND, version: STAY_TITLE_VERSION, lines: ['   ', '\t'] }
+    expect(parseStayTitleOverride(blanks)).toBeNull()
+    expect(readStayTitleOverride({ stayTitle: blanks })).toBeNull()
+  })
+
   it('reads an override with an empty lines list as damaged', () => {
     const raw = { kind: STAY_TITLE_KIND, version: STAY_TITLE_VERSION, lines: [] }
     expect(parseStayTitleOverride(raw)).toBeNull()
