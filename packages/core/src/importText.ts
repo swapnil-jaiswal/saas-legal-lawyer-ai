@@ -4,6 +4,7 @@
 // file name or a name: the result holds the kind, the text, a paragraph count, an annexure and a message key.
 import type * as E from './export';
 import type { ClassifyImportFn, ExtractImportTextFn } from './signatures45';
+import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText';
 
 const BOM_CODE = 0xfeff;
 const DOCX_DOCUMENT_PART = 'word/document.xml';
@@ -393,7 +394,93 @@ const mapSymbolCharacters = (text: string, font: string | null): string => {
   return out;
 };
 
-const documentParagraphs = (xml: string, start: number): string[] | null => {
+// A paragraph of the part as it is read, with the table cell it stands in when it is in a table. The cell is kept so
+// the page column of the app's own index table can be found by its structure (its heading and its page column), never
+// by a line that merely holds a number.
+interface ReadParagraph {
+  text: string;
+  table: number | null;
+  row: number;
+  cell: number;
+}
+
+interface ReadTableRow {
+  header: boolean;
+  cells: number;
+}
+
+interface ReadTable {
+  id: number;
+  rows: ReadTableRow[];
+  row: number;
+  cell: number;
+}
+
+// The page fields whose printed result is a page number: PAGEREF, PAGE and NUMPAGES. A TOC field is kept apart: only
+// its own page number, the text a TOC entry prints after its tab, is marked, never the headings it lists.
+type FieldKind = 'page' | 'toc' | 'other';
+
+const fieldKind = (instruction: string): FieldKind => {
+  const first = instruction.trim().split(/[\s\\]+/)[0]?.toUpperCase() ?? '';
+  if (first === 'PAGEREF' || first === 'PAGE' || first === 'NUMPAGES') return 'page';
+  if (first === 'TOC') return 'toc';
+  return 'other';
+};
+
+interface OpenField {
+  instruction: string;
+  state: 'instruction' | 'result';
+  kind: FieldKind;
+}
+
+// The heading and page-column labels the app writes for its index. A page column the app filled by hand is found by
+// these, only beside the index heading; a rewritten index matches neither and its numbers are compared as before.
+const INDEX_HEADINGS: readonly string[] = ['INDEX', 'अनुक्रमणिका'];
+const PAGE_COLUMN_HEADING = /^(?:page|pg\.?|पृष्ठ|पेज)\.?(?:\s*(?:no\.?|nos\.?|number|संख्या|सं\.?|नं\.?))?\.?$/iu;
+
+const plain = (text: string): string => stripPageMarks(text).replace(/\s+/g, ' ').trim();
+
+// Marks every paragraph of the page column of an index table the app wrote: a table right after the index heading
+// whose first row carries a page column heading. An unrecognised index is left as it is.
+const markIndexPageColumns = (paragraphs: ReadParagraph[], tables: readonly ReadTable[]): void => {
+  if (paragraphs.length === 0 || tables.length === 0) return;
+  const cells = new Map<string, ReadParagraph[]>();
+  paragraphs.forEach((paragraph) => {
+    if (paragraph.table === null) return;
+    const key = `${paragraph.table}:${paragraph.row}:${paragraph.cell}`;
+    const list = cells.get(key);
+    if (list === undefined) cells.set(key, [paragraph]);
+    else list.push(paragraph);
+  });
+  for (const table of tables) {
+    const firstAt = paragraphs.findIndex((paragraph) => paragraph.table === table.id);
+    if (firstAt < 1) continue;
+    let headingAt = firstAt - 1;
+    while (headingAt >= 0 && paragraphs[headingAt]?.table === table.id) headingAt -= 1;
+    while (headingAt >= 0 && plain(paragraphs[headingAt]?.text ?? '') === '') headingAt -= 1;
+    if (headingAt < 0 || paragraphs[headingAt]?.table !== null) continue;
+    if (!INDEX_HEADINGS.includes(plain(paragraphs[headingAt]?.text ?? '').toUpperCase())) continue;
+    const header = table.rows[0];
+    if (header === undefined) continue;
+    let pageColumn = -1;
+    for (let column = 0; column < header.cells; column += 1) {
+      const label = plain((cells.get(`${table.id}:0:${column}`) ?? []).map((paragraph) => paragraph.text).join(' '));
+      if (PAGE_COLUMN_HEADING.test(label)) { pageColumn = column; break; }
+    }
+    if (pageColumn < 0) continue;
+    for (let row = 1; row < table.rows.length; row += 1) {
+      for (const paragraph of cells.get(`${table.id}:${row}:${pageColumn}`) ?? []) {
+        if (paragraph.text.trim() !== '') paragraph.text = `${PAGE_MARK_OPEN}${paragraph.text}${PAGE_MARK_CLOSE}`;
+      }
+    }
+  }
+};
+
+// The marks around a page field's text, per line so a break inside a field never carries a mark into the next line.
+const markPageText = (text: string): string => text.split('\n').map((part) =>
+  part.trim() === '' ? part : `${PAGE_MARK_OPEN}${part}${PAGE_MARK_CLOSE}`).join('\n');
+
+const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null => {
   const namespaces = new Map<string, string>([['xml', XML_NAMESPACE]]);
   const declared: NamespaceChange[][] = [];
   const open: string[] = [];               // every element still open, outermost first
@@ -402,18 +489,25 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
   const suppressAdds: number[] = [];       // for each open element, how many suppressions it added
   const attrNames: string[] = [];          // the attributes of the tag being read
   const attrValues: string[] = [];
-  const paragraphs: string[] = [];
+  const paragraphs: ReadParagraph[] = [];
+  const tables: ReadTable[] = [];
+  const openTables: ReadTable[] = [];
+  const structureActions: (string | null)[] = [];
+  let nextTable = 0;
   // One frame for each mc:AlternateContent still open: `choosing` is true until a branch has been taken, and
   // `depth` is the place the AlternateContent itself holds in `open`, so a branch is told from a grandchild.
   const frames: { choosing: boolean; depth: number }[] = [];
   // One frame for each w:p whose text is being collected, innermost last. A paragraph that sits inside another
   // paragraph — the words of a text box, a table cell, a content control or a footnote body — is a paragraph of its
   // own, and its words stand after the paragraph that holds it: they are kept in `after` and written out when the
-  // holding paragraph closes, so they are never joined onto its last word.
-  const paraFrames: { text: string; after: string[] }[] = [];
+  // holding paragraph closes, so they are never joined onto its last word. `afterTab` is set when a typed tab has
+  // been written in this paragraph: inside a TOC field result the text after that tab is the entry's page number.
+  const paraFrames: { text: string; after: string[]; afterTab: boolean }[] = [];
   // The font of the run being read, one entry for each open w:r, so a private-use character of a symbol font can be
   // read by the font that wrote it.
   const runFonts: (string | null)[] = [];
+  const fields: OpenField[] = [];
+  let insideInstr = 0;
   let insideText = 0;
   let insideDeleted = 0;
   let insideSuppressed = 0;
@@ -421,16 +515,76 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
   let sawBody = false;
   let roots = 0;
 
-  const currentFrame = (): { text: string; after: string[] } | null =>
-    paraFrames.length === 0 ? null : (paraFrames[paraFrames.length - 1] as { text: string; after: string[] });
+  const currentFrame = (): { text: string; after: string[]; afterTab: boolean } | null =>
+    paraFrames.length === 0 ? null : (paraFrames[paraFrames.length - 1] as { text: string; after: string[]; afterTab: boolean });
 
   const runFont = (): string | null => (runFonts.length === 0 ? null : (runFonts[runFonts.length - 1] ?? null));
 
   const inParagraph = (): boolean => paraFrames.length > 0 && insideDeleted === 0 && insideSuppressed === 0;
 
+  const attribute = (prefix: string, local: string): string | null => {
+    const qualified = prefix === '' ? local : `${prefix}:${local}`;
+    for (let i = 0; i < attrNames.length; i += 1) if (attrNames[i] === qualified) return attrValues[i] as string;
+    return null;
+  };
+
+  const insideTocResult = (): boolean => fields.some((field) => field.state === 'result' && field.kind === 'toc');
+
+  const shouldMarkText = (frame: { text: string; after: string[]; afterTab: boolean }): boolean =>
+    fields.some((field) => field.state === 'result' && field.kind === 'page')
+    || (frame.afterTab && insideTocResult());
+
   const appendText = (text: string): void => {
     const frame = currentFrame();
-    if (frame !== null) frame.text += text;
+    if (frame !== null) frame.text += shouldMarkText(frame) ? markPageText(text) : text;
+  };
+
+  // The cell a paragraph stands in, when it is in a table and its cell is open.
+  const cellContext = (): { table: number | null; row: number; cell: number } => {
+    const table = openTables[openTables.length - 1];
+    return table === undefined || table.cell < 0 || table.row < 0
+      ? { table: null, row: -1, cell: -1 } : { table: table.id, row: table.row, cell: table.cell };
+  };
+
+  const structureEnter = (local: string): string | null => {
+    const table = openTables[openTables.length - 1];
+    if (local === 'tbl') {
+      const record: ReadTable = { id: nextTable, rows: [], row: -1, cell: -1 };
+      nextTable += 1;
+      openTables.push(record);
+      tables.push(record);
+      return 'tbl';
+    }
+    if (local === 'tr') {
+      if (table !== undefined) {
+        table.row += 1;
+        table.rows.push({ header: false, cells: 0 });
+        table.cell = -1;
+      }
+      return 'tr';
+    }
+    if (local === 'tblHeader') {
+      const row = table?.rows[table.row];
+      if (row !== undefined) row.header = true;
+      return null;
+    }
+    if (local === 'tc') {
+      if (table !== undefined && table.row >= 0) {
+        table.cell += 1;
+        const row = table.rows[table.row];
+        if (row !== undefined) row.cells = table.cell + 1;
+      }
+      return 'tc';
+    }
+    return null;
+  };
+
+  const structureLeave = (action: string | null): void => {
+    if (action === 'tbl') openTables.pop();
+    else if (action === 'tr') {
+      const table = openTables[openTables.length - 1];
+      if (table !== undefined) table.cell = -1;
+    }
   };
 
   // The character a w:sym stands for, read by the font it names: a symbol of a font this reader knows is the mark
@@ -479,7 +633,7 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       if (local === 'p') {
         const collects = insideDeleted === 0 && insideSuppressed === 0;
         openCollects.push(collects);
-        if (collects) paraFrames.push({ text: '', after: [] });
+        if (collects) paraFrames.push({ text: '', after: [], afterTab: false });
       }
       if (local === 't') {
         const counted = insideDeleted === 0 && insideSuppressed === 0;
@@ -488,12 +642,29 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       }
     }
     if (local === T_DELETED || local === T_MOVED_AWAY) insideDeleted += 1;
+    // Fields are read whatever branch of mc:AlternateContent holds them, so their stack stays balanced; only text
+    // of the branch actually taken reaches the paragraph. A simple field's own content is its result. A complex
+    // field collects the instruction in w:instrText until w:fldChar separate and its result runs after that.
+    if (local === 'fldSimple') {
+      const instruction = attribute(prefix, 'instr') ?? '';
+      fields.push({ instruction, state: 'result', kind: fieldKind(instruction) });
+    } else if (local === 'fldChar') {
+      const type = attribute(prefix, 'fldCharType');
+      if (type === 'begin') fields.push({ instruction: '', state: 'instruction', kind: 'other' });
+      else if (type === 'separate') {
+        const field = fields[fields.length - 1];
+        if (field !== undefined) { field.state = 'result'; field.kind = fieldKind(field.instruction); }
+      } else if (type === 'end') fields.pop();
+    } else if (local === 'instrText') insideInstr += 1;
     if (insideDeleted > 0 || insideSuppressed > 0 || paraFrames.length === 0) return;
     // A tab is typed text only as a run's own child, after the paragraph's first word: the same w:tab name in a
     // paragraph's tab-stop list (w:pPr/w:tabs) defines layout, and a tab before the first word is leading layout.
     if (local === T_TAB) {
       const frame = currentFrame();
-      if (runFonts.length > 0 && frame !== null && frame.text.length > 0) appendText('\t');
+      if (runFonts.length > 0 && frame !== null && frame.text.length > 0) {
+        appendText('\t');
+        if (insideTocResult()) frame.afterTab = true;
+      }
       return;
     }
     if (local === T_BREAK || local === T_CARRIAGE_RETURN) { appendText('\n'); return; }
@@ -506,6 +677,8 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
   // paragraph that held another one gives its own words first, then the paragraphs of the block it held.
   const leave = (local: string): void => {
     if (local === 'r' && runFonts.length > 0) runFonts.pop();
+    if (local === 'instrText' && insideInstr > 0) insideInstr -= 1;
+    if (local === 'fldSimple') fields.pop();
     if (BALANCED.has(local)) {
       if (local === 'p') {
         const collects = openCollects.pop() ?? false;
@@ -514,8 +687,10 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
           if (frame !== undefined) {
             const written = frame.text.length > 0 || frame.after.length === 0 ? [frame.text, ...frame.after] : frame.after;
             const parent = currentFrame();
-            if (parent === null) paragraphs.push(...written);
-            else parent.after.push(...written);
+            if (parent === null) {
+              const context = cellContext();
+              for (const text of written) paragraphs.push({ text, ...context });
+            } else parent.after.push(...written);
           }
         }
       }
@@ -572,6 +747,10 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
     if (FORBIDDEN_CHAR.test(chunk)) return false;
     if (chunk.includes('&') && !referencesAreWellFormed(chunk)) return false;
     if (insideText > 0 && inParagraph()) appendText(mapSymbolCharacters(decodeEntities(chunk), runFont()));
+    if (insideInstr > 0 && insideDeleted === 0 && insideSuppressed === 0) {
+      const field = fields[fields.length - 1];
+      if (field !== undefined && field.state === 'instruction') field.instruction += decodeEntities(chunk);
+    }
     return true;
   };
 
@@ -637,11 +816,13 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       const isWml = address === WML_NAMESPACE || address === WML_STRICT_NAMESPACE;
       restoreNamespaces(changes, namespaces);
       if (open.pop() !== name) return null;
+      const structure = structureActions.pop() ?? null;
       // The branch that was not taken gives its words back, and an AlternateContent frame closes with its element.
       const suppressed = suppressAdds.pop() ?? 0;
       if (suppressed > 0 && insideSuppressed > 0) insideSuppressed -= suppressed;
       if (address === MC_NAMESPACE && local === 'AlternateContent' && frames.length > 0) frames.pop();
       if (isWml) leave(local);
+      structureLeave(structure);
       continue;
     }
 
@@ -749,15 +930,20 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
     const address = namespaces.get(prefix) ?? '';
     const isWml = address === WML_NAMESPACE || address === WML_STRICT_NAMESPACE;
     const suppressed = enterMarkup(local, address);
+    const structure = isWml && suppressed === 0 && insideSuppressed === 0 && insideDeleted === 0
+      ? structureEnter(local) : null;
     open.push(name);
     declared.push(changes);
     suppressAdds.push(suppressed);
+    structureActions.push(structure);
     if (suppressed > 0) insideSuppressed += suppressed;
     if (isWml) enter(local, prefix);
     if (selfClosing) {
       declared.pop();
       open.pop();
+      structureActions.pop();
       if (isWml) leave(local);
+      structureLeave(structure);
       const added = suppressAdds.pop() ?? 0;
       if (added > 0 && insideSuppressed > 0) insideSuppressed -= added;
       if (address === MC_NAMESPACE && local === 'AlternateContent' && frames.length > 0) frames.pop();
@@ -768,17 +954,19 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
   if (open.length > 0 || paraFrames.length > 0 || declared.length > 0) return null;
   if (openCollects.length > 0 || textOpens.length > 0 || suppressAdds.length > 0 || runFonts.length > 0) return null;
   if (roots !== 1 || !sawDocument || !sawBody) return null;
+  markIndexPageColumns(paragraphs, tables);
   return paragraphs;
 };
 
-const docxText = (xml: string, encoding: PartText['encoding']): string | null => {
+const docxText = (xml: string, encoding: PartText['encoding'], marked = false): string | null => {
   const start = declarationStart(xml, encoding);
   if (start < 0) return null;
   const paragraphs = documentParagraphs(xml, start);
-  return paragraphs === null ? null : paragraphs.join('\n');
+  if (paragraphs === null) return null;
+  return paragraphs.map((paragraph) => (marked ? paragraph.text : stripPageMarks(paragraph.text))).join('\n');
 };
 
-export const extractImportText: ExtractImportTextFn = async (input, deps) => {
+const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn }, marked: boolean): Promise<E.ImportResult> => {
   switch (classifyImport(input)) {
     case 'pasted':
       return textOnly('pasted', input.pasted ?? '');
@@ -791,7 +979,7 @@ export const extractImportText: ExtractImportTextFn = async (input, deps) => {
       if (part === null) return unreadable('docx');
       const decoded = decodePart(part);
       if (decoded === null) return unreadable('docx');
-      const text = docxText(decoded.text, decoded.encoding);
+      const text = docxText(decoded.text, decoded.encoding, marked);
       if (text === null) return unreadable('docx');
       return textOnly('docx', text);
     }
@@ -804,3 +992,8 @@ export const extractImportText: ExtractImportTextFn = async (input, deps) => {
       return { kind: 'unsupported', text: '', paragraphCount: 0, annexure: null, messageKey: 'unsupported' };
   }
 };
+
+export const extractImportText: ExtractImportTextFn = (input, deps) => extractMarked(input, deps, false);
+
+/** The .docx reader for the final Word check, which keeps the marks around the text of page fields. */
+export const extractFinalWordText: ExtractImportTextFn = (input, deps) => extractMarked(input, deps, true);

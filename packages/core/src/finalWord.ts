@@ -1,6 +1,7 @@
 import { citationKey, findCitations } from './citations'
 import { statedDates, statedSums } from './grounding'
 import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './finalWordTypes'
+import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText'
 
 // Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030".
 const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
@@ -38,10 +39,39 @@ interface Occurrence {
   norm: string
 }
 
-// Splits on line ends, drops control and format characters, and keeps lines with visible text.
+// One line of either text: what it shows, and the same line with the text of every page field blanked out, so the
+// numbers Word printed from a PAGEREF, PAGE, NUMPAGES or TOC field never enter the comparison.
+interface ReadLine {
+  display: string
+  safe: string
+  norm: string
+}
+
+// Splits on line ends and drops control and format characters. The marks the .docx reader puts around page field text
+// are read here and removed from what is shown; a line with no visible text left (the blank page field of the draft)
+// is dropped.
 const cleanLines = (text: string): string[] => text.split(/\r?\n/)
   .map((line) => line.replace(/\p{Cc}/gu, ' ').replace(/\p{Cf}/gu, '').trim())
-  .filter((line) => /\S/.test(line))
+  .filter((line) => /\S/.test(stripPageMarks(line)))
+
+const readLine = (raw: string): ReadLine => {
+  let shown = ''
+  let safe = ''
+  let marked = 0
+  for (const ch of raw) {
+    if (ch === PAGE_MARK_OPEN) { marked += 1; continue }
+    if (ch === PAGE_MARK_CLOSE) { if (marked > 0) marked -= 1; continue }
+    shown += ch
+    safe += marked > 0 ? ' ' : ch
+  }
+  let start = 0
+  let end = shown.length
+  while (start < end && /\s/.test(shown[start] as string)) start += 1
+  while (end > start && /\s/.test(shown[end - 1] as string)) end -= 1
+  const display = shown.slice(start, end)
+  const quiet = safe.slice(start, end)
+  return { display, safe: quiet, norm: norm(quiet) }
+}
 
 // The line without its typed number and with spaces collapsed, for comparing lines across the two texts.
 const norm = (line: string): string => line.replace(TYPED, '').replace(/\s+/g, ' ').trim()
@@ -92,14 +122,15 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
   return { at: hit.index, end: hit.index + hit[0].length }
 }
 
-const readValues = (lines: string[]): Occurrence[] => {
+const readValues = (lines: ReadLine[]): Occurrence[] => {
   const found: Occurrence[] = []
-  lines.forEach((text, line) => {
-    const key = norm(text)
-    let masked = text
+  lines.forEach((line, at) => {
+    const text = line.display
+    const key = line.norm
+    let masked = line.safe
     // Citations first, so the figures inside them are never read as a date or an amount.
-    for (const cite of findCitations(text)) {
-      found.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, line, pos: cite.start, text, norm: key })
+    for (const cite of findCitations(masked)) {
+      found.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, line: at, pos: cite.start, text, norm: key })
       masked = blankSpan(masked, cite.start, cite.end)
     }
     const typed = TYPED.exec(masked)
@@ -116,13 +147,13 @@ const readValues = (lines: string[]): Occurrence[] => {
       stated.push(span)
       // The words are quoted in the line's own spelling, so a month written with a nukta keeps it.
       const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : text.slice(span.at, span.end)
-      found.push({ kind: 'date', key: value, words, line, pos: span.at, text, norm: key })
+      found.push({ kind: 'date', key: value, words, line: at, pos: span.at, text, norm: key })
     }
     const amountCursors = new Map<string, number>()
     for (const item of statedSums(masked)) {
       const span = inLine(place(folded.folded, item.written, amountCursors))
       stated.push(span)
-      found.push({ kind: 'amount', key: String(item.value), words: item.written, line, pos: span.at, text, norm: key })
+      found.push({ kind: 'amount', key: String(item.value), words: item.written, line: at, pos: span.at, text, norm: key })
     }
     // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
     for (const span of stated) {
@@ -140,7 +171,7 @@ const readValues = (lines: string[]): Occurrence[] => {
       if (/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(masked.slice(end))) masked = blankSpan(masked, end, masked.length)
     }
     for (const figure of masked.matchAll(FIGURE)) {
-      found.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], line, pos: figure.index ?? 0, text, norm: key })
+      found.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], line: at, pos: figure.index ?? 0, text, norm: key })
     }
   })
   return found
@@ -201,18 +232,18 @@ const blanksIn = (line: string): FinalWordFinding[] => {
     .map((hit) => ({ kind: 'blank', words: hit[0], line }))
 }
 
-const referencesIn = (line: string, carried: Set<number>): FinalWordFinding[] => {
-  const citations = findCitations(line)
+const referencesIn = (safe: string, display: string, carried: Set<number>): FinalWordFinding[] => {
+  const citations = findCitations(safe)
   const found: FinalWordFinding[] = []
-  for (const hit of line.matchAll(REFERENCE)) {
+  for (const hit of safe.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    if (citations.some((cite) => cite.end <= at && RIGHT_BEHIND.test(line.slice(cite.end, at)))) continue
-    if (AFTER_JUDGMENT.test(line.slice(end))) continue
-    const before = line.slice(Math.max(0, at - 60), at)
+    if (citations.some((cite) => cite.end <= at && RIGHT_BEHIND.test(safe.slice(cite.end, at)))) continue
+    if (AFTER_JUDGMENT.test(safe.slice(end))) continue
+    const before = safe.slice(Math.max(0, at - 60), at)
     if (BEFORE_JUDGMENT.test(before) && !OWN_PAPER.test(before)) continue
     const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
-    if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line })
+    if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
   }
   return found
 }
@@ -246,24 +277,24 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
 }
 
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
-  const draftLines = cleanLines(draft)
-  const editedLines = cleanLines(edited)
-  const draftNorms = draftLines.map(norm)
-  const editedNorms = editedLines.map(norm)
+  const draftLines = cleanLines(draft).map(readLine)
+  const editedLines = cleanLines(edited).map(readLine)
+  const draftNorms = draftLines.map((line) => line.norm)
+  const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
-  for (const line of editedLines) findings.push(...blanksIn(line))
+  for (const line of editedLines) findings.push(...blanksIn(line.display))
   // References are checked only when the edited paragraphs carry typed numbers.
   const carried = new Set<number>()
   let numbered = 0
   for (const line of editedLines) {
-    const typed = TYPED.exec(line)
+    const typed = TYPED.exec(line.safe)
     if (!typed) continue
     numbered++
     carried.add(Number(asAscii(typed[1] ?? '')))
   }
   const referencesChecked = numbered >= 3
   if (referencesChecked) {
-    for (const line of editedLines) findings.push(...referencesIn(line, carried))
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }
