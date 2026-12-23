@@ -461,6 +461,24 @@ const FIXED_PAPERS: Paper[] = [
   { kind: 'fixed-short-last-stop', names: ['Mirel Li'], pages: ['He met Mirel', 'Li. Then he left.'] },
 ];
 
+// Two or more names that write one word with and without a stop ("Pvt." / "Pvt", "K." / "K", "Ltd." / "Ltd"): the
+// stop at the page edge belongs inside the token only where the name being hidden itself writes it.
+const STOPPED_PAIRS: readonly (readonly [string, string])[] = [
+  ['Zorvan Traders Pvt. Ltd.', 'Mirel Stores Pvt Ltd'],
+  ['Mirel K. Tandakar', 'Zorvan K'],
+  ['Asrin Trading Co. Ltd.', 'Dev Works Co Ltd'],
+];
+const stoppedWordPaper = (random: () => number): Paper => {
+  const pair = STOPPED_PAIRS[Math.floor(random() * STOPPED_PAIRS.length)] as readonly [string, string];
+  const names = random() < 0.5 ? [pair[0], pair[1]] : [pair[1], pair[0]];
+  const words = wordsOfName(names[0] as string);
+  const at = 1 + Math.floor(random() * Math.max(1, words.length - 1));
+  return {
+    kind: 'stopped-word', names,
+    pages: [`Notice went to ${words.slice(0, at).join(' ')}`, `${words.slice(at).join(' ')}. The court rose.`],
+  };
+};
+
 const paperAt = (index: number, random: () => number, cuts: { name: string; sizes: number[] }[]): Paper => {
   const specials = specialPapers();
   if (index < specials.length) return specials[index] as Paper;
@@ -481,7 +499,8 @@ const paperAt = (index: number, random: () => number, cuts: { name: string; size
   if (roll < 0.86) return firstWordStartPaper(random);
   if (roll < 0.89) return shortLastStopPaper(random);
   if (roll < 0.94) return sharedRunPaper(random);
-  if (roll < 0.98) return stopAfterCutPaper(random);
+  if (roll < 0.96) return stopAfterCutPaper(random);
+  if (roll < 0.98) return stoppedWordPaper(random);
   const first = LATIN[Math.floor(random() * LATIN.length)] as string;
   const second = LATIN[Math.floor(random() * LATIN.length)] as string;
   const names = first === second ? [first] : [first, second];

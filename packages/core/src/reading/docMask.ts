@@ -100,13 +100,23 @@ const registerStopWords = (map: MaskMap): ReadonlySet<string> => {
 }
 const stopWordCache = new WeakMap<MaskMap, ReadonlySet<string>>()
 
-// A full stop at a page edge belongs inside the token only when the registered name itself writes a stop after that
-// word ("Kavita K. एस.", "Ramesh K. S. Rao", "कमल के. यादव"). Every other stop ends a sentence and stays outside the
-// token, exactly as main leaves it.
-const initialStop = (text: string, map: MaskMap): boolean => {
+// True when the name being hidden itself writes this word with a full stop after it in the register.
+const nameWritesStop = (original: string, word: string): boolean => {
+  const lower = word.toLowerCase()
+  for (const match of original.matchAll(/([\p{L}\p{M}]+)\./gu)) {
+    if ((match[1] as string).toLowerCase() === lower) return true
+  }
+  return false
+}
+
+// A full stop at a page edge belongs inside the token only when the registered name being hidden itself writes a stop
+// after that word ("Kavita K. एस.", "Ramesh K. S. Rao", "कमल के. यादव"). Another name's stopped word ("Pvt." of one
+// party beside "Pvt" of the other) says nothing about this name. Every other stop ends a sentence and stays outside
+// the token, exactly as main leaves it.
+const initialStop = (text: string, original: string): boolean => {
   const word = /(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]+)$/u.exec(text)?.[1]
   if (word === undefined) return false
-  return registerStopWords(map).has(word.toLowerCase())
+  return nameWritesStop(original, word)
 }
 
 /** One way to cut a name in two, with the half that ends a page and the half that begins the next. */
@@ -283,7 +293,7 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       let aTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
       // An initial's own full stop ends the name and stays inside the token, so no extra stop is left beside it.
       if (aTrail > 0 && endText[left.end - aTrail] === '.'
-        && initialStop(endText.slice(0, left.end - aTrail), map)) aTrail -= 1
+        && initialStop(endText.slice(0, left.end - aTrail), split.original)) aTrail -= 1
       const aTo = left.end - aTrail
       const before = endText.slice(Math.max(0, at - 80), at)
       const after = startText.slice(head[0].length, head[0].length + 80)
@@ -299,7 +309,7 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       const bFrom = right.start + lead
       // An initial's own full stop belongs to its word and stays inside the token, never left beside it.
       let bTo = right.start + head[0].length
-      if (startText[head[0].length] === '.' && initialStop(head[0], map)) bTo += 1
+      if (startText[head[0].length] === '.' && initialStop(head[0], split.original)) bTo += 1
       const bTokens = edge.tokensOf(bIndex)
       const bWords = originalOfSlice(b.text, bFrom, bTo, bTokens)
       b.text = `${b.text.slice(0, bFrom)}${token}${b.text.slice(bTo)}`
@@ -366,15 +376,17 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
 const SENTENCE_STOP = /[.।॥]/u
 const stopsSentence = (tail: string): boolean =>
   SENTENCE_STOP.test(/[^\p{L}\p{M}\p{N}]+$/u.exec(tail)?.[0] ?? '')
-// A lone initial on the middle page keeps its stop only when the register writes that stop after the word. Any other
-// stop after a one-letter word ends a sentence, so the middle page is no part of a three-page name run.
-const middleStopOk = (mid: string, map: MaskMap): boolean => {
+// A lone initial on the middle page keeps its stop only when the name being hidden itself writes that stop after the
+// word. Any other stop after a one-letter word ends a sentence, so the middle page is no part of a three-page name run.
+const middleStopOk = (mid: string, original: string): boolean => {
   const trail = /[^\p{L}\p{M}\p{N}]+$/u.exec(mid)?.[0] ?? ''
   if (!trail.includes('.')) return true
   const word = /([\p{L}\p{M}]+)[^\p{L}\p{M}\p{N}]*$/u.exec(mid)?.[1]
   if (word === undefined) return true
   if ((word.match(/\p{L}/gu) ?? []).length > 1) return true
-  return initialStop(word, map)
+  // A one-letter word of this name with a stop on the middle page: the stop stays beside the token when the name
+  // itself writes no stop ("Mirel K Tandakar"), and inside it when the name writes the stop.
+  return nameWords(original).includes(compareForm(word))
 }
 // A sentence stop between the words matched on one page: punctuation after the last word is not inside the name.
 const stopsInsideName = (matched: string): boolean =>
@@ -441,7 +453,7 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const sentenceOk = (fit: { split: TripleSplit; tail: RegExpExecArray }): boolean =>
         !stopsSentence(fit.tail[0]) || (fit.split.midWords === 1 && !anotherStarts(fit.split))
       const allowed = fits.filter((fit) => (uniqueOnly ? !anotherStarts(fit.split) : true)
-        && sentenceOk(fit) && middleStopOk(fit.mid[0], map)
+        && sentenceOk(fit) && middleStopOk(fit.mid[0], fit.split.original)
         && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
       const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
@@ -452,7 +464,7 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const tailAt = tail.index ?? 0
       let tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
       if (tailTrail > 0 && endText[leftWindow.end - tailTrail] === '.'
-        && initialStop(endText.slice(0, leftWindow.end - tailTrail), map)) tailTrail -= 1
+        && initialStop(endText.slice(0, leftWindow.end - tailTrail), split.original)) tailTrail -= 1
       const aFrom = tailAt
       const aTo = leftWindow.end - tailTrail
       const midAt = (mid.index ?? 0)
@@ -466,7 +478,7 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const headFirst = /[\p{L}\p{M}]+/u.exec(head[0])?.[0] ?? ''
       if (midTrail > 0 && mid[0][mid[0].length - midTrail] === '.'
         && (midWordCount > 1 || !registerStopWords(map).has(headFirst.toLowerCase()))
-        && initialStop(mid[0].slice(0, mid[0].length - midTrail), map)) {
+        && initialStop(mid[0].slice(0, mid[0].length - midTrail), split.original)) {
         midTrail -= 1
       }
       const bFrom = midWindow.start + midAt + midLead
@@ -475,7 +487,7 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const cFrom = rightWindow.start + headLead
       // An initial's own full stop at the start of the last page stays inside the token, never left beside it.
       let cTo = rightWindow.start + head[0].length
-      if (startText[head[0].length] === '.' && initialStop(head[0], map)) cTo += 1
+      if (startText[head[0].length] === '.' && initialStop(head[0], split.original)) cTo += 1
       const before = endText.slice(Math.max(0, aFrom - 80), aFrom)
       const after = startText.slice(head[0].length, head[0].length + 80)
       const chosenToken = maskWithContext(split.original, map, before, after)
@@ -583,6 +595,10 @@ const edgeTripleWords = (map: MaskMap): ReadonlySet<string> => {
   for (const entry of map.entries) for (const word of nameWords(entry.original)) words.add(word)
   return words
 }
+// The words of a body edge as the register writes them: letters and marks, with the joiners and any apostrophe inside
+// a word kept with it ("D'Cruz" is one word), so a name word with an apostrophe is seen at the page edge.
+const SEAM_EDGE_WORD = new RegExp(
+  `[\\p{L}\\p{M}]+(?:${JOINER_RUN}(?:${ANY_APOSTROPHE}${JOINER_RUN})?[\\p{L}\\p{M}]+)*`, 'gu')
 const edgeHasNameWord = (pages: readonly MaskedPage[], names: ReadonlySet<string>,
   words: ReadonlySet<string>): boolean => {
   if (words.size === 0) return false
@@ -593,7 +609,9 @@ const edgeHasNameWord = (pages: readonly MaskedPage[], names: ReadonlySet<string
       if (window.end <= window.start) continue
       const body = text.slice(window.start, window.end)
       for (const part of [body.slice(0, 120), body.slice(-120)]) {
-        for (const token of part.match(/[\p{L}\p{M}]+/gu) ?? []) if (words.has(compareForm(token))) return true
+        for (const token of part.match(SEAM_EDGE_WORD) ?? []) {
+          if (words.has(compareForm(token))) return true
+        }
       }
     }
   }
@@ -674,7 +692,7 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
           if (head === null) continue
           const mid = split.mid.exec(middle)
           if (mid === null) continue
-          if (!middleStopOk(mid[0], map)) continue
+          if (!middleStopOk(mid[0], split.original)) continue
           const tailText = tail[0]
           // A full stop after the first words ends a sentence: several words on the middle page after it are not
           // read as the rest of this name.
@@ -1068,7 +1086,9 @@ const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: Mas
           continue
         }
         // The filter held back the only join that fits. If no later pass hides or reports those words, make main's
-        // own join after all, so the result is never less hidden than main and no new refusal is added.
+        // own join after all, so the result is never less hidden than main. One new refusal is possible: on
+        // "Rao Mehra Khan" over "The clerk met Asha" | "Rao." | "Mehra" | "Khan came." the held join cannot be
+        // applied and the name is reported where main joins it.
         if (fits.length === 0 && allFits.length === 1) {
           const fit = allFits[0] as { token: string; candidate: RawCandidate }
           const rightFrom = rightWin.start + fit.candidate.start
@@ -1214,7 +1234,9 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
     }
     let later = readLater()
     let joined = false
-    for (const apply of heldJoins) if (apply(later)) joined = true
+    // From the last page to the first: a join changes the text of the page on its right, and an earlier page's join
+    // would move the position the next join reads on that page.
+    for (let index = heldJoins.length - 1; index >= 0; index -= 1) if ((heldJoins[index] as (hits: readonly string[]) => boolean)(later)) joined = true
     if (joined) later = readLater()
     for (const hit of later) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
   }
