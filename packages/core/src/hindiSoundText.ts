@@ -165,6 +165,11 @@ const convertWord = (word: string, digits: HindiSoundDigits): string => {
   return out;
 }
 
+// An address being typed (an email with an @, a scheme, or www.) is copied exactly as typed: while the advocate is
+// still typing its first dot or its first letter of the domain, the punctuation rules must not read it by sound.
+const ADDRESS_WORD = /@|^https?[:/]|^https?$|^www\./i
+const isAddressWord = (word: string): boolean => ADDRESS_WORD.test(word)
+
 export const convertHindiSound: ConvertHindiSoundFn = (text, options) => {
   if (typeof text !== 'string' || text === '') return ''
   const digits: HindiSoundDigits = options?.digits ?? 'latin'
@@ -292,7 +297,10 @@ export const hindiSoundCommit = (
     const word = field.slice(index, wordEnd)
     const typedHere = index >= start && wordEnd <= end
     const ended = wordEnd === field.length ? final : true
-    if (typedHere && ended) {
+    if (typedHere && isAddressWord(word)) {
+      // An address typed one key at a time stays exactly as typed, from its first letter to its last.
+      emit(word, index, word.length)
+    } else if (typedHere && ended) {
       emit(convertWord(word, digits), index, word.length, (offset) => convertWord(word.slice(0, offset), digits).length)
     } else if (typedHere) {
       // The word touches the caret, so it stays as typed. A sign of punctuation inside it ends the part before it,

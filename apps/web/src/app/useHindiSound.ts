@@ -119,6 +119,22 @@ const beforeCaretWord = (text: string, caret: number): string => {
   return text.slice(0, at)
 }
 
+/**
+ * The base after a deletion. It stays only when the base is still the field with one run of the advocate's own
+ * letters left out: the prefix of the base is the prefix of the field and the rest of the base is still its suffix,
+ * so the deletion lies inside the run being typed (or after it, at the end of the field). Then the word still being
+ * typed stays out of the base, so the rest of it is still read as a typed word when it ends. In every other case (the
+ * app set the field, a deletion in the old text) the whole field is the base, so text the advocate did not type by
+ * sound is never read or rewritten.
+ */
+const baseAfterDelete = (text: string, base: string): string => {
+  const limit = Math.min(text.length, base.length)
+  let prefix = 0
+  while (prefix < limit && text.charAt(prefix) === base.charAt(prefix)) prefix += 1
+  const rest = base.slice(prefix)
+  return text.length >= prefix + rest.length && text.endsWith(rest) ? base : text
+}
+
 /** True when this press is the shortcut of the switch: Alt and H, and no other key of the browser. */
 const isShortcut = (event: HindiShortcutKey): boolean => {
   if (event === null || typeof event !== 'object' || typeof event.key !== 'string') return false
@@ -230,7 +246,9 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
         if (step === null || typeof step !== 'object' || typeof step.text !== 'string') return
         if (step.changed === false || step.text === text) return
         const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
-        baseOf.current.set(field, beforeCaretWord(step.text, place))
+        // The word the caret touches stays out of the base; the text after the caret stays in it, so English that
+        // stands after the caret is never read as typed letters.
+        baseOf.current.set(field, beforeCaretWord(step.text, place) + step.text.slice(place))
         undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, baseBefore: base })
         // Leaving the field never takes the focus back from where the advocate put it.
         writeField(field, step.text, place, final === false)
@@ -321,9 +339,11 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
         baseOf.current.set(field, field.value)
         return
       }
-      // A deletion types nothing new: what is left is the text that stood there, so it is the base from now on.
+      // A deletion types nothing new: what is left of the base is the base from now on, and a word still being typed
+      // stays out of it so its ending still turns it into Devanagari.
       if (/^delete/i.test(inputType)) {
-        baseOf.current.set(field, field.value)
+        const base = baseOf.current.get(field)
+        baseOf.current.set(field, base === undefined ? field.value : baseAfterDelete(field.value, base))
         return
       }
       if (baseOf.current.has(field) === false) {
