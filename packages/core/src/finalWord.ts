@@ -515,6 +515,8 @@ const blanksIn = (line: string): FinalWordFinding[] => {
   const labelOk = (chunk: string, leading = false): boolean => {
     const text = chunk.trim().replace(/[:.-]+$/u, '').trim()
     if (text === '') return !leading
+    // Digits alone are a paragraph or item number, not a signing label.
+    if (/^[0-9\u0966-\u096F]+$/u.test(text)) return false
     if (isSigningChunk(text)) { labelledLabels += 1; return true }
     return false
   }
@@ -533,7 +535,6 @@ const blanksIn = (line: string): FinalWordFinding[] => {
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
-    .filter(({ labelled: isLabelled }) => !isLabelled)
     .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
 }
 
