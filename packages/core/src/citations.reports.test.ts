@@ -228,8 +228,17 @@ describe('neutral citation directly after a slash', () => {
     const insc = colon(2033, 'INSC', 4)
     const air = ['AIR', 2033, 'SC', 5].join(' ')
     const scc = ['(2033)', 4, 'SCC', 9].join(' ')
-    expect(findCitations(`${insc}/${air}`).map((span) => span.text)).toContain(insc)
+    const manu = ['MANU', 'UP', '0012', 2033].join('/')
     expect(findCitations(`${scc}/${insc}/${air}`).map((span) => span.text)).toContain(insc)
+    for (const first of [insc, colon(2033, 'AHC', 12345), ['2033:AHC-LKO', 12].join(':'), `${colon(2033, 'AHC', 12)}-DB`]) {
+      for (const next of [air, scc, manu, [2033, 'SCC OnLine', 'All', 12].join(' ')]) {
+        expect(findCitations(`held in ${first}/${next} that`).map((span) => span.text)).toEqual([first, next])
+        // Only the first is on the list, so the second one must be stopped.
+        expect(blockUnlisted(`held in ${first}/${next} that`, [{ id: 'a1', ikDocId: '1', title: 'Made up', citation: first, court: 'Made-up Court', date: '2031-01-01', fetchedAt: '' }] as never).blocked).toHaveLength(1)
+      }
+    }
+    // A file number or a path still starts none.
+    expect(findCitations(`FIR/${air} and 12/${scc}`)).toEqual([])
   })
 
   it('still leaves a date, a letter number, a slash-form year after a slash and a URL path alone', () => {

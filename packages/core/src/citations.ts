@@ -91,18 +91,26 @@ const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|(?:' + SPACE + '
 // The page is a whole number: never the start of a lettered part ("3B") or an ordinal ("45th").
 const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + '(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
 
+// The fixed court codes that do not end in HC. The Delhi code DHC and the Kerala code KER are confirmed forms; the
+// Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
+const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
+const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
+// A slash before a report belongs to a file number or a path, so no citation starts there. The one exception is the slash
+// after a neutral citation, where lawyers write the same judgment's report ("neutral citation/AIR ...").
+const REPORT_START = '(?:(?<![\\w/])|(?<=/)(?<=' + NEUTRAL_COURT_CODES + '(?:[-:/][A-Z0-9]{1,6})?[:/]\\d{1,8}(?:-[A-Z0-9]{1,6})?/))'
+
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
 // A year that ends a case number (123/2031) or a date (12.03.2031) starts no citation; one after an opening bracket may,
 // because a whole citation is often set in brackets.
-const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const YEAR_FIRST_SOURCE = [REPORT_START, '(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = [REPORT_START, '(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
-const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
+const MANU_SOURCE = REPORT_START + 'MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
 
 // ---- Hindi -------------------------------------------------------------------------------------------------------
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges of a Hindi citation are
@@ -131,10 +139,6 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // and a date such as 2031/12/05 has digits where the code belongs, so both stay where they are.
 const NEUTRAL_GAP = SPACE + '*'
 const NEUTRAL_SEP = '[:/]'
-// The fixed court codes that do not end in HC. The Delhi code DHC and the Kerala code KER are confirmed forms; the
-// Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
-const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
-const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
 // A bench code such as DB, LKO or DB2 carries at least one letter. A bare number after the case number is prose
 // (such as a dash and five weeks), never a bench part.
 const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
