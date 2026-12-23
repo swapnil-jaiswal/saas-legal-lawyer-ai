@@ -304,11 +304,11 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             {word('diary.notice')}
           </p>
           <ul id={listId} aria-label={word('diary.list')} style={list}>
-            {rows.map((item, index) => {
-              const rowId = `${baseId}-row-${index}`
+            {rows.map((item) => {
+              const rowId = `${baseId}-row-${item.id}`
               if (item.legacy) {
                 return (
-                  <li key={`${item.id}-${index}`} style={rowStyle}>
+                  <li key={item.id} style={rowStyle}>
                     <p style={legacyWords}>{word('diary.legacy')}</p>
                     {item.nextDate === null ? null : <p style={legacyLine}>{item.nextDate}</p>}
                     {item.orderNote.trim() === '' ? null : <p style={legacyLine}>{item.orderNote}</p>}
@@ -317,7 +317,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               }
               return (
                 <DiaryEntryRow
-                  key={`${item.id}-${index}`}
+                  key={item.id}
                   entry={item}
                   idBase={rowId}
                   lang={lang}
