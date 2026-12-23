@@ -253,7 +253,17 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
   const baseId = useId()
   const listId = `${baseId}-list`
   const word = (key: DiaryKey): string => diaryWord(lang, key)
-  const rows = diaryRows(entries, legacy)
+  // The rows stay where they are while the advocate works in the list: a row that moved under the cursor could send the
+  // next key of a date to another part of it, and the wrong day would be stored. They take their order again when the
+  // cursor goes to something outside the list, or when the panel is closed.
+  const [heldOrder, setHeldOrder] = useState<readonly string[] | null>(null)
+  const sortedRows = diaryRows(entries, legacy)
+  const placeOf = (item: DiaryRow): number => {
+    if (item.legacy) return -1
+    const at = heldOrder?.indexOf(item.id) ?? -1
+    return at === -1 ? Number.MAX_SAFE_INTEGER : at
+  }
+  const rows = heldOrder === null ? sortedRows : [...sortedRows].sort((a, b) => placeOf(a) - placeOf(b))
   const liveRows = rows.filter((item) => !item.legacy)
   // Every diary box is named by its entry's date, then its field (DDEC 2). An entry with no date, and two entries
   // that share a date, add their place among the live entries so no two boxes on the screen carry the same label.
@@ -288,7 +298,8 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     const seen = (seenIds.get(item.id) ?? 0) + 1
     seenIds.set(item.id, seen)
     const repeated = (idTotals.get(item.id) ?? 0) > 1
-    const suffix = repeated ? `-${seen}` : ''
+    // The stored id is encoded, so a space or a mark in it never breaks a DOM id, and '#' stands only before a count.
+    const own = `${encodeURIComponent(item.id)}${repeated ? `#${seen}` : ''}`
     const date = item.hearingDate ?? item.nextDate ?? ''
     const number = liveAt + 1
     const labelPrefix = date === ''
@@ -296,11 +307,16 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
       : (dateCounts.get(date) ?? 0) > 1 ? `${date} (${number})` : date
     return {
       item,
-      key: repeated ? `entry:${item.id}#${seen}` : `entry:${item.id}`,
-      rowId: `${baseId}-row-${item.id}${suffix}`,
+      key: `entry:${own}`,
+      rowId: `${baseId}-row-${own}`,
       labelPrefix,
     }
   })
+
+  // The entry just deleted has no row, so its Undo stands under the list and names the entry by its date.
+  const removed = undoableId === null || liveRows.some((item) => item.id === undoableId)
+    ? undefined : entries.find((entry) => entry.id === undoableId)
+  const removedDate = removed?.hearingDate ?? removed?.nextDate ?? ''
 
   return (
     <div className="card" style={panel}>
@@ -309,7 +325,10 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
         style={toggle}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => {
+          setHeldOrder(null)
+          setOpen((was) => !was)
+        }}
       >
         <Icon name="scroll-text" size={18} />
         {word('diary.summary')}
@@ -320,7 +339,17 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
           <p role="note" className="muted" style={notice}>
             {word('diary.notice')}
           </p>
-          <ul id={listId} aria-label={word('diary.list')} style={list}>
+          <ul
+            id={listId}
+            aria-label={word('diary.list')}
+            style={list}
+            onFocus={() => setHeldOrder((held) => held ?? liveRows.map((item) => item.id))}
+            onBlur={(event) => {
+              const to = event.relatedTarget
+              // No target means a press on plain text or another window: the rows stay, so a press never misses.
+              if (to instanceof Node && !event.currentTarget.contains(to)) setHeldOrder(null)
+            }}
+          >
             {rowViews.map(({ item, key, rowId, labelPrefix }) => {
               if (item.legacy) {
                 return (
@@ -346,6 +375,14 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               )
             })}
           </ul>
+          {removed === undefined ? null : (
+            <div style={buttonRow}>
+              <button type="button" style={button} onClick={() => onUndo(removed.id)}>
+                {word('diary.undo')}
+                {removedDate === '' ? null : <span>{removedDate}</span>}
+              </button>
+            </div>
+          )}
           {liveRows.length === 0 ? <EmptyState icon="scroll-text" text={word('diary.empty')} /> : null}
           <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => onAdd({ ...EMPTY_INPUT })}>
             <Icon name="plus" size={16} />

@@ -241,9 +241,11 @@ export const addEntry: AddDiaryEntryFn = (entries, input, now, newId) => {
  * it, whole. A screen that re-renders its box names that note back unchanged, and cutting it here would turn a
  * re-render into a real change: the advocate's own words would be lost and the idle save would win the next merge
  * against another device's real text. A value that is already stored is not a change, so it is kept as it is.
+ * A text that was already longer than the limit may be edited and may get shorter, but it is never cut to the limit by a
+ * small correction: only what goes past its own length is refused.
  */
 const patchedText = (value: string | undefined, held: string, max: number): string =>
-  value === undefined || value === held ? held : cleanText(value, max)
+  value === undefined || value === held ? held : cleanText(value, Math.max(max, held.length))
 
 /**
  * Changes the fields the patch names and restamps updatedAt. An empty patch changes nothing and returns the array as
