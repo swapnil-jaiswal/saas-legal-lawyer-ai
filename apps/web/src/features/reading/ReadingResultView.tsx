@@ -266,21 +266,25 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     }
   }
 
-  // A question that was taken but brought no answer (the call failed, or the advocate cancelled) comes back into the
-  // box, unless new words stand there. When Try again brings its answer after all, the box is cleared again.
+  // A question that was taken stands in the box again while its preview waits, so it can be reworded, and when it
+  // brought no answer (the call failed). It leaves the box while it is on its way. Words typed since are never
+  // replaced, and a box the advocate cleared stays clear.
   useEffect(() => {
     const own = askedNow.current
     if (own === null) return
-    if (results.length > own.results) {
-      askedNow.current = null
-      if (own.back) setQuestion((now) => (now === own.text ? '' : now))
-    } else if (busy || pendingAsk !== null) {
+    const answered = results.length > own.results
+    if (answered) askedNow.current = null
+    if (answered || busy) {
       own.going = true
-    } else if (own.going && !own.back) {
+      if (question !== own.text) return
+      own.back = false
+      setQuestion('')
+    } else if ((pendingAsk !== null || own.going) && !own.back) {
+      own.going = true
       own.back = true
-      setQuestion((now) => (now === '' ? own.text : now))
+      if (question === '') setQuestion(own.text)
     }
-  }, [busy, pendingAsk, results.length])
+  }, [busy, pendingAsk, results.length, question])
 
   return (
     <div style={pageStyle}>

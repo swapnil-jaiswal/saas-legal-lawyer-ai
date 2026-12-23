@@ -1190,11 +1190,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
   // of a name, is the advocate's choice: nothing is sent, the question is shown as it would go out, and the same
   // question is sent once they choose. Whatever text left the browser is the text the screen shows.
+  // False when nothing was started, so the question stays in its box.
   const askNow = useCallback((live: LiveReading, record: ReadingRecord, asked: string,
-    docHidden: string[]): void => {
-    if (caseBlocked !== null) { showBlocked(); return }
+    docHidden: string[]): boolean => {
+    if (caseBlocked !== null) { showBlocked(); return false }
     const map = mapFor(live.doc, [asked], undefined)
-    if (map === null) return
+    if (map === null) return false
     const checked = snapshotFor(live, asked, docHidden).signature
     // The pages just approved at this send or tick stay approved for the next unchanged question.
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
@@ -1269,6 +1270,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       loadLimits()
     })
+    return true
   }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice,
     caseBlocked, mapFor, showBlocked])
 
@@ -1330,8 +1332,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return true
     }
     askFlow.sent(record.id, null)
-    askNow(live, record, asked, docHidden)
-    return true
+    return askNow(live, record, asked, docHidden)
   }, [snapshotFor, openAskPreview, askNow, showNotice, caseBlocked, showBlocked])
 
   const onCopy = useCallback((text: string): void => {

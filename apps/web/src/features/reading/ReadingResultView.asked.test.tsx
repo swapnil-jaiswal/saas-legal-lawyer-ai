@@ -60,6 +60,7 @@ describe('a follow-up question that was taken', () => {
     rerender(<ReadingResultView {...props({ busy: true })} />)
     rerender(<ReadingResultView {...props()} />)
     await userEvent.clear(box())
+    rerender(<ReadingResultView {...props({ busy: true })} />)
     rerender(<ReadingResultView {...props()} />)
     expect(box()).toHaveValue('')
   })
@@ -68,9 +69,28 @@ describe('a follow-up question that was taken', () => {
     const id = record([]).id
     const onAsk = vi.fn(() => { askFlow.wait(id, { masked: QUESTION, doubtful: ['rent'] }, () => undefined); return true })
     render(<ReadingResultView {...props({ onAsk })} />)
-    await ask()
+    await userEvent.type(box(), QUESTION)
+    await userEvent.click(screen.getByRole('button', { name: t('reading_result.ask') }))
     act(() => askFlow.choose('cancel'))
     expect(box()).toHaveValue(QUESTION)
+  })
+
+  it('can be reworded while its preview waits, and leaves the box when it is sent', async () => {
+    const id = record([]).id
+    const onAsk = vi.fn(() => { askFlow.wait(id, { masked: QUESTION, doubtful: ['rent'] }, () => undefined); return true })
+    const { rerender } = render(<ReadingResultView {...props({ onAsk })} />)
+    await userEvent.type(box(), QUESTION)
+    await userEvent.click(screen.getByRole('button', { name: t('reading_result.ask') }))
+    expect(box()).toHaveValue(QUESTION)
+    await userEvent.type(box(), '!')
+    expect(box()).toHaveValue(`${QUESTION}!`)
+    await userEvent.clear(box())
+    expect(box()).toHaveValue('')
+    await userEvent.type(box(), QUESTION)
+    await userEvent.click(screen.getByRole('button', { name: t('reading_result.ask') }))
+    act(() => askFlow.choose('send'))
+    rerender(<ReadingResultView {...props({ onAsk, busy: true })} />)
+    expect(box()).toHaveValue('')
   })
 })
 
