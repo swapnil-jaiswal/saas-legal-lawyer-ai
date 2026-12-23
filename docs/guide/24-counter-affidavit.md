@@ -4,7 +4,7 @@ A "Counter affidavit" is the reply of a respondent to a writ petition. It opens 
 
 ## Making the draft
 
-1. Press "Create and open draft".
+1. Press "+ New draft". With no drafts yet, the form is already open.
 2. Choose "Other document types".
 3. Choose "Counter affidavit" in the "Document type" list.
 4. Give the draft a "Title" and press "Create and open draft".
@@ -25,12 +25,9 @@ The cause title comes first. The two reply sections follow it. The "Verification
 
 ## The questions it asks
 
-In the "Brief" stage, open the step "Questions about the case". The panel headed "Questions this document type asks" holds two boxes:
+In the "Brief" stage, open the step "Questions about the case". The panel headed "Questions this document type asks" holds one box, "Which writ petition this answers". Type your answer in it. The answer is kept with the draft.
 
-1. "Which writ petition this answers".
-2. "Whether the deponent is the respondent or an officer authorised by the respondent".
-
-Type your answer in each box. The answer is kept with the draft.
+Whether the deponent is the respondent or an officer authorised by the respondent is asked by the interview on the same step, under "Deponent's authority".
 
 The same stage carries one date in the step "Court and counsel". Under "Dates this document type asks for" the field is "Date of filing". Type the date as a year, a month and a day. The app stores the date and prints it and it does not work out any period from it.
 
