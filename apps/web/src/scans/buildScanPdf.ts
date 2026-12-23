@@ -2,6 +2,7 @@ import { GREY_QUALITIES } from '@arzi/core/scans/contract'
 import type { GreyPlane, PageEdits, PageFacts, ScanOptions, ScanPage } from '@arzi/core/scans/contract'
 import { dpiOf, drawLongSide, packBits, placePicture } from '@arzi/core/scans/layout'
 import type { PlacedPage } from '@arzi/core/scans/layout'
+import { isPhoto } from '@arzi/core/scans/photo'
 import { applyEdits, countLostInk, toBlackWhite } from '@arzi/core/scans/pixels'
 import type { BuildScanDeps, BuildScanPdf } from './contractScans'
 import { planeCanvas } from './planeCanvas'
@@ -43,7 +44,8 @@ const deflateOf = async (bytes: Uint8Array, deps?: BuildScanDeps): Promise<Uint8
 
 /** One page: drawn once, cleaned up, and pressed. The picture is let go when this returns. */
 const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions, quality: number, deps?: BuildScanDeps): Promise<Pressed> => {
-  const plane = applyEdits(await page.render(drawLongSide(page.aspect, edits, options.paper)), edits)
+  const drawn = await page.render(drawLongSide(page.aspect, edits, options.paper))
+  const plane = applyEdits(drawn, edits)
   const place = placePicture(plane.width / plane.height, options.paper)
   const facts: PageFacts = {
     dpi: page.nativeLongSide === null ? null : dpiOf(plane.width, place.width),
@@ -51,7 +53,9 @@ const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions,
     ...(page.undrawnNote === true ? { undrawnNote: true } : {}),
     ...(page.undrawnField === true ? { undrawnField: true } : {}),
   }
-  if (options.colour === 'grey') {
+  // Straightening smooths grain away and adds white corners, so a tilted page is judged as it was before that.
+  if (options.colour === 'black_white' && isPhoto(edits.tilt === 0 ? plane : applyEdits(drawn, { ...edits, tilt: 0 }))) facts.keptGrey = true
+  if (options.colour === 'grey' || facts.keptGrey === true) {
     const jpeg = await (deps?.encodeJpeg ?? encodeJpegOnCanvas)(plane, quality)
     return { kind: 'grey', place, jpeg, facts }
   }
@@ -100,15 +104,16 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
   }
   if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
 
-  // Only grey pages with a limit try more than one quality, and a lower quality is pressed only when the one above it,
+  // Only grey pages with a limit try more than one quality (photos kept in grey among black and white ones too), and a lower quality is pressed only when the one above it,
   // made whole and saved, is over the limit. Each try draws a page again and its old JPEG is let go at once, so one
   // JPEG of each page is held, not three. The pages are pressed in the order of GREY_QUALITIES, so the file is the same.
   const limit = options.sizeLimitMb === null ? null : options.sizeLimitMb * 1_000_000
   let bytes = await assemble(pressed)
-  if (options.colour === 'grey' && limit !== null) {
+  if (limit !== null && pressed.some((one) => one.kind === 'grey')) {
     for (let pick = 1; pick < GREY_QUALITIES.length && bytes.length > limit; pick += 1) {
       const quality = GREY_QUALITIES[pick]!
       for (const [index, { page, edits }] of pages.entries()) {
+        if (pressed[index]!.kind !== 'grey') continue
         if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
         progress.onPage(index + 1)
         try {

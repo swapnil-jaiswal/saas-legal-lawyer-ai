@@ -1,0 +1,140 @@
+// Is this page a photo rather than a clean scan? Black and white is safe only on a clean scan: in the grain of a camera
+// or in falling light, no rule tells faint writing from the picture itself. Such a page is kept in grey, and a page that
+// is in doubt counts as a photo.
+import type { GreyPlane } from './contract'
+import { readGround, SOLID_SHARE, WRITING_SHARE } from './pixels'
+import type { Ground } from './pixels'
+
+/** Grain is measured in this many parts along each side, because it can show in a shadow or a dark seal alone. */
+const PARTS = 8
+/** Grain is the difference between pixels so far apart: a phone smooths its grain into clumps, so neighbours are alike. */
+const APARTS = [3, 9]
+/** One row in so many is read, which leaves thousands of pixels in each part. */
+const ROW_STEP = 7
+/** A part is asked only when this share of it is neither writing nor burnt out to white, where no grain can show. */
+const PART_SHARE = 0.1
+const WHITE_FROM = 252
+/** So many grainy parts make a photo: one or two can be a pasted picture or a patterned mark. */
+const GRAINY_PARTS = 3
+/** The grain from which a page is a photo, in levels. A flatbed scan stays near 1. */
+export const GRAIN_FROM = 1.5
+
+/** The grain between pixels `apart` from each other and darker than `below`, in levels: that of the third grainiest part. */
+const grainUnder = (plane: GreyPlane, ground: Ground, apart: number, below: number): number => {
+  const { width, height, data } = plane
+  const { under, scale } = ground
+  const counts = new Uint32Array(PARTS * PARTS * 256)
+  const seen = new Uint32Array(PARTS * PARTS)
+  const plain = (x: number, y: number): boolean => {
+    const v = data[y * width + x]!
+    return v < below && v >= under[((y / scale) | 0) * ground.width + ((x / scale) | 0)]! * WRITING_SHARE
+  }
+  for (let y = 0; y < height; y += ROW_STEP) {
+    const row = Math.floor((y * PARTS) / height) * PARTS
+    for (let x = apart; x + 2 * apart < width; x += 2) {
+      if (!plain(x, y) || !plain(x + apart, y) || !plain(x - apart, y) || !plain(x + 2 * apart, y)) continue
+      const part = row + Math.floor((x * PARTS) / width)
+      const at = y * width + x
+      counts[part * 256 + Math.abs(data[at]! - data[at + apart]!)]! += 1
+      seen[part]! += 1
+    }
+  }
+  const asked = ((width * height) / 2 / ROW_STEP / PARTS / PARTS) * PART_SHARE
+  const grains: number[] = []
+  for (let part = 0; part < seen.length; part += 1) {
+    if (seen[part]! < asked) continue
+    // The middle difference, between two whole levels, as the spread that such a middle belongs to.
+    const half = seen[part]! / 2
+    let sum = 0
+    let level = 0
+    while (sum + counts[part * 256 + level]! < half) { sum += counts[part * 256 + level]!; level += 1 }
+    const middle = level === 0 ? 0 : level - 0.5 + (half - sum) / counts[part * 256 + level]!
+    grains.push(middle / 0.954)
+  }
+  grains.sort((a, b) => b - a)
+  return grains[GRAINY_PARTS - 1] ?? 0
+}
+
+/** The grain of the page. On burnt out paper half of it is cut off, and in a dark mark on such paper it is whole. */
+export const grainOf = (plane: GreyPlane, ground: Ground): number =>
+  Math.max(...APARTS.flatMap((apart) => [grainUnder(plane, ground, apart, 256), grainUnder(plane, ground, apart, WHITE_FROM)]))
+
+/** Light is followed over these parts of the longer side: a shadow can fall off in a finger's breadth or over the page. */
+const FALL_LENGTHS = [0.06, 0.18, 0.5]
+/** Light falls when the ground gets darker by this share and so many levels... */
+const FALL_SHARE = 0.95
+const FALL_LEVELS = 8
+/** ...little by little: a printed band, a seal or an edge does most of it in one step. */
+const STEP_SHARE = 0.4
+/** So much of the page in falling light makes a photo. */
+export const FALL_FROM = 0.03
+
+/** The share of the page where the light falls off, along or down it. */
+export const fallOf = (ground: Ground): number => {
+  const { cols, rows, means } = ground
+  const marks = new Uint8Array(cols * rows)
+  const longer = Math.max(cols, rows)
+  for (const side of ['x', 'y'] as const) {
+    const [length, lines, step, next] = side === 'x' ? [cols, rows, 1, cols] : [rows, cols, cols, 1]
+    const tones = new Float32Array(length)
+    for (let line = 0; line < lines; line += 1) {
+      for (let n = 0; n < length; n += 1) {
+        // The middle of three, so a single block that writing dimmed is no fall.
+        const at = line * next + n * step
+        const a = means[n > 0 ? at - step : at]!
+        const b = means[at]!
+        const c = means[n < length - 1 ? at + step : at]!
+        tones[n] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+      }
+      for (const share of FALL_LENGTHS) {
+        const reach = Math.round(share * longer)
+        for (let n = 0; n + reach < length; n += 2) {
+          const from = tones[n]!
+          const to = tones[n + reach]!
+          const drop = Math.abs(from - to)
+          if (drop < FALL_LEVELS || Math.min(from, to) > Math.max(from, to) * FALL_SHARE) continue
+          let steepest = 0
+          for (let i = n; i + 2 <= n + reach; i += 1) steepest = Math.max(steepest, Math.abs(tones[i + 2]! - tones[i]!))
+          if (steepest > drop * STEP_SHARE) continue
+          for (let i = n; i <= n + reach; i += 1) marks[line * next + i * step] = 1
+        }
+      }
+    }
+  }
+  let falling = 0
+  for (const mark of marks) falling += mark
+  return falling / marks.length
+}
+
+/** Writing in a dark patch is darker than the patch by this share and so many levels, over this share of the patch. */
+const DARK_WRITING_SHARE = 0.92
+const DARK_WRITING_LEVELS = 6
+const DARK_WRITTEN = 0.02
+/** A smaller patch is a thick stroke or a blot, as a share of the page. */
+const DARK_FROM = 0.002
+
+/** True when writing stands in a hard shadow, a dark seal or a picture: black and white can keep only one of the two. */
+export const isWrittenInDark = (ground: Ground): boolean => {
+  const { width, height, small, under, block, cols, means, paper } = ground
+  let dark = 0
+  let written = 0
+  for (let y = 0; y < height; y += 1) {
+    const row = ((y / block) | 0) * cols
+    for (let x = 0; x < width; x += 1) {
+      const at = row + ((x / block) | 0)
+      if (means[at]! >= paper[at]! * SOLID_SHARE) continue
+      const i = y * width + x
+      // The soft edge of a mark is lighter than the mark, so only what is under the paper's cut is asked.
+      if (under[i]! >= paper[at]! * SOLID_SHARE) continue
+      dark += 1
+      if (small[i]! < under[i]! * DARK_WRITING_SHARE && under[i]! - small[i]! >= DARK_WRITING_LEVELS) written += 1
+    }
+  }
+  return dark >= width * height * DARK_FROM && written >= dark * DARK_WRITTEN
+}
+
+/** True when the page has the grain of a camera, falling light or writing in the dark, so only grey keeps all of it. */
+export const isPhoto = (plane: GreyPlane): boolean => {
+  const ground = readGround(plane)
+  return grainOf(plane, ground) >= GRAIN_FROM || fallOf(ground) >= FALL_FROM || isWrittenInDark(ground)
+}
