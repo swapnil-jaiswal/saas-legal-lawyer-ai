@@ -99,7 +99,7 @@ const highestRev = (draft: SectionDraft | undefined): number =>
 const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['revisions'][number]): boolean =>
   a.paragraphs.length === b.paragraphs.length
   && a.paragraphs.every((p, i) => p.id === b.paragraphs[i]?.id && p.text === b.paragraphs[i]?.text
-    && p.basis === b.paragraphs[i]?.basis && p.factIds.length === b.paragraphs[i]?.factIds.length
+    && p.factIds.length === b.paragraphs[i]?.factIds.length
     && p.factIds.every((id, j) => id === b.paragraphs[i]?.factIds[j]));
 
 /** Facts that differ, by id or text, between the snapshot the call used and the newest body. */
