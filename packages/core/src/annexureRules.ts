@@ -257,7 +257,7 @@ export const putCourtRules: PutCourtRulesFn = (library, courtId, name, settings,
 export const clearCourtRules: ClearCourtRulesFn = (library, courtId) => {
   const defaults = copyDefaults(library === null || library === undefined ? null : library.defaults)
   const court = typeof courtId === 'string' ? courtId.trim() : ''
-  if (court !== '' && Object.prototype.hasOwnProperty.call(defaults, courtId)) delete defaults[courtId]
+  if (court !== '' && Object.prototype.hasOwnProperty.call(defaults, court)) delete defaults[court]
   return { ...library, sets: Array.isArray(library.sets) ? library.sets : [], defaults }
 }
 
