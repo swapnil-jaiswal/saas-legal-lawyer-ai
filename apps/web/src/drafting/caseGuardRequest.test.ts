@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { personOf, stampOf } from '@arzi/core/caseFixtures';
+import { buildMaskMapFromParties, mask } from '@arzi/core/masking';
 import { guardLinkedRequest, guardMatterOf } from './caseGuardRequest';
 
 const AT = '2026-12-13T10:00:00.000Z';
@@ -41,6 +42,33 @@ describe('guardLinkedRequest', () => {
     } as unknown as Partial<MatterBodyV1>);
 
     expect(guardMatterOf(matter)).toBe(matter);
+  });
+
+  it('still hides a hidden case person while keeping an unreadable register as stored', () => {
+    const link = { itemKind: 'fact' as const, itemId: 'f1', entryId: 'e1', versionId: 'v1',
+      words: { kind: 'fact' as const, text: 'Mirel Tandakar signed.' }, direction: 'given' as const, at: AT,
+      decision: null, declined: null };
+    const registers = [
+      { version: 2, state: 'in', links: [link] },
+      'damaged',
+      { version: 1, state: 'weird', links: [link] },
+    ];
+    for (const register of registers) {
+      const matter = base({
+        caseLink: { root: 'c1', sourceDraftId: 'c1' },
+        caseRegister: register,
+      } as unknown as Partial<MatterBodyV1>);
+      const guarded = guardLinkedRequest({
+        matter, people: [personOf('p2', 'Mirel Tandakar')],
+        build: () => ({ text: 'Mirel Tandakar signed.' }), newId: stampOf('g').newId,
+      });
+      expect(guarded.added, JSON.stringify(register)).toContain('Mirel Tandakar');
+      const masked = mask(guarded.request.text, buildMaskMapFromParties(guarded.matter.parties));
+      expect(masked, JSON.stringify(register)).not.toContain('Mirel Tandakar');
+      expect(masked, JSON.stringify(register)).toMatch(/^\[\[PARTY_\d+\]\] signed\.$/);
+      expect((guarded.matter as unknown as { caseRegister?: unknown }).caseRegister, JSON.stringify(register))
+        .toEqual(register);
+    }
   });
 
   it('gives an empty default to a linked paper that holds no caseRegister state', () => {
