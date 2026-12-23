@@ -218,6 +218,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   const notice = statusKey(status);
 
   const handleMark = (): void => {
+    // The limit holds whichever way a passage is marked: the button is disabled and the keyboard path must stop too.
+    if (passages.length >= MAX_MARKED_PASSAGES) return;
     const container = textRef.current;
     if (!container) return;
     const offsets = selectionOffsets(container);
