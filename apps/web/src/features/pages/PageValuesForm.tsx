@@ -82,6 +82,8 @@ interface LocalText {
   editing: NumberFieldName | 'font' | 'paper' | null;
   /** What the number box being typed in held before the typing began. */
   before?: number | undefined;
+  /** The paper that stood before the typing in the custom size boxes began. */
+  beforePaper?: PageValues['paper'] | undefined;
 }
 
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
@@ -111,6 +113,7 @@ PageValuesFormProps) => {
       paper: editing === 'paper' ? local.paper : null,
       editing,
       before: local.before,
+      beforePaper: local.beforePaper,
     });
   }
   // Leaving a box: a text that was sent, or an empty number, gives way to the stored value; a text with a problem stays.
@@ -210,12 +213,17 @@ PageValuesFormProps) => {
 
   const changeCustomNumber = (which: 'width' | 'height', raw: string): void => {
     const next = { ...custom, [which]: raw };
-    setLocal((prev) => ({ ...prev, paper: next, editing: 'paper' }));
+    const beforePaper = local.editing === 'paper' ? local.beforePaper : values.paper;
+    setLocal((prev) => ({ ...prev, paper: next, editing: 'paper', beforePaper }));
     const width = numberOf(next.width);
     const height = numberOf(next.height);
     if (width === null || height === null) return;
     const paper = { size: 'custom' as const, widthMm: width, heightMm: height };
-    if (problemOf('paper', withValue(values, 'paper', paper)) !== null) return;
+    if (problemOf('paper', withValue(values, 'paper', paper)) !== null) {
+      // As with the other numbers: a refused size must not leave its first digits in force.
+      if (values.paper !== beforePaper) send({ paper: beforePaper });
+      return;
+    }
     send({ paper });
   };
 

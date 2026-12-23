@@ -35,4 +35,12 @@ describe('a refused number leaves nothing of itself behind', () => {
     expect(box.value).toBe('300')
     expect(now.topMm).toBe(40)
   })
+  it('a refused custom paper keeps the paper that stood before the typing', async () => {
+    render(<Form start={{ paper: { size: 'custom', widthMm: 203, heightMm: 330 } }} />)
+    const box = screen.getByLabelText('[pages_form.paper_height]') as HTMLInputElement
+    await userEvent.tripleClick(box)
+    await userEvent.keyboard('3000')
+    expect(box.value).toBe('3000')
+    expect(now.paper).toEqual({ size: 'custom', widthMm: 203, heightMm: 330 })
+  })
 })

@@ -24,4 +24,7 @@ describe('compareQuotation: what a square bracket may stand for', () => {
       + 'then fixed; later the court below allowed it'
     expect(exact('the court [there] allowed it', source)).toBe(true)
   })
+  it('does not read the "No." of a number as a negation', () => {
+    expect(compareQuotation('the duty under [the Act] is absolute', 'the duty under Act No. 45 of 1860 is absolute').exact).toBe(true)
+  })
 })

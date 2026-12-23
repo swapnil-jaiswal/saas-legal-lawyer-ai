@@ -574,7 +574,7 @@ const matchForm = (words: string, from: number, normalisedSource: string, bounda
 }
 
 /** Words that turn a statement round, in English and Hindi. */
-const NEGATION = /(?<![\p{L}\p{M}])(?:not|no|never|nor|neither|without|cannot|नहीं|नही|न|मत|बिना)(?![\p{L}\p{M}])|n['\u2019]t(?![\p{L}])/iu
+const NEGATION = /(?<![\p{L}\p{M}])(?:not|no(?!s?\.?\s*\p{N})|never|nor|neither|without|cannot|नहीं|नही|न|मत|बिना)(?![\p{L}\p{M}])|n['\u2019]t(?![\p{L}])/iu
 
 /** The most words of the judgment one editorial bracket may replace. */
 const MAX_BRACKETED_WORDS = 12
