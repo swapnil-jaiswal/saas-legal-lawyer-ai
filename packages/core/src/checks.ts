@@ -18,7 +18,7 @@ const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
 type DifferingField = (typeof DIFFERING_FIELDS)[number];
 
 const FINGERPRINT_FIELDS = ['key', 'passageId', 'paragraphId', 'authorityId', 'ikDocId',
-  'paragraphHash', 'propositionHash', 'passageHash'] as const;
+  'paragraphHash', 'passageHash'] as const;
 
 // Fields compare as printed text: NFC, one space between words, no leading or trailing space, case kept.
 function fieldKey(value: string | null): string {
@@ -1185,7 +1185,10 @@ export const withQuotationFindings = <T extends object>(body: T, findings: reado
   return copy as T
 }
 
-// A confirmation is current while every id (including ikDocId) and all three hashes still match. There is no
+// A confirmation is current while every id (including ikDocId) and the paragraph and passage hashes still match.
+// propositionHash is stored but not compared: the sentence is cut from the paragraph, whose own hash is
+// compared, so it can differ alone only when the rule that cuts sentences has changed.
+// There is no
 // session or time expiry: age alone never lapses a confirmation.
 export const confirmationState: ConfirmationStateFn = (confirmation, current) => {
   if (confirmation === undefined) return 'missing';

@@ -180,9 +180,10 @@ describe('confirmationState', () => {
   it('is current when everything matches, however old the confirmation', () => {
     expect(confirmationState(conf, fp)).toBe('current')
   })
-  it('lapses when any hash changes', () => {
-    for (const k of ['paragraphHash', 'propositionHash', 'passageHash'] as const)
+  it('lapses when the paragraph or the passage changes, not when only the sentence rule does', () => {
+    for (const k of ['paragraphHash', 'passageHash'] as const)
       expect(confirmationState(conf, { ...fp, [k]: 'd'.repeat(64) })).toBe('lapsed')
+    expect(confirmationState(conf, { ...fp, propositionHash: 'd'.repeat(64) })).toBe('current')
   })
   it('lapses when ikDocId or another id changes', () => {
     expect(confirmationState(conf, { ...fp, ikDocId: '54321' })).toBe('lapsed')

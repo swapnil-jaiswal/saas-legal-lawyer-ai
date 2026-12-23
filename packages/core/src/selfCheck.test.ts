@@ -192,9 +192,11 @@ describe('selfCheckState', () => {
   it('missing, current and lapsed on every field', () => {
     expect(selfCheckState(undefined, fp)).toBe('missing')
     expect(selfCheckState(record(), fp)).toBe('current')
-    for (const field of ['key', 'paragraphId', 'citationHash', 'paragraphHash', 'propositionHash'] as const) {
+    for (const field of ['key', 'paragraphId', 'citationHash', 'paragraphHash'] as const) {
       expect(selfCheckState(record(), { ...fp, [field]: 'other' })).toBe('lapsed')
     }
+    // Only the rule that cuts sentences can change this one alone.
+    expect(selfCheckState(record(), { ...fp, propositionHash: 'other' })).toBe('current')
   })
   it('age alone never lapses it', () => {
     expect(selfCheckState(record({ recordedAt: '2001-01-01T00:00:00.000Z', checkedOn: '2001-01-01' }), fp)).toBe('current')

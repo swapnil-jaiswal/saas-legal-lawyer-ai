@@ -278,7 +278,9 @@ export const selfCheckFingerprint = async (o: { key: string; paragraphId: string
   }
 }
 
-const STATE_FIELDS = ['key', 'paragraphId', 'paragraphHash', 'propositionHash'] as const
+// propositionHash is stored but not compared: the sentence is cut from the paragraph, whose own hash is
+// compared, so it can differ alone only when the rule that cuts sentences has changed.
+const STATE_FIELDS = ['key', 'paragraphId', 'paragraphHash'] as const
 
 /** missing / lapsed / current, the same rule as confirmationState. */
 export const selfCheckState = (record: SelfCheckRecord | undefined, current: SelfCheckFingerprint): ConfirmationState => {

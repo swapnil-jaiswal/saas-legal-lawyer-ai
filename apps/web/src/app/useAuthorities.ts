@@ -1834,8 +1834,10 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   };
 };
 
+// propositionHash is stored but not compared: the sentence is cut from the paragraph, whose own hash is
+// compared, so it can differ alone only when the rule that cuts sentences has changed.
 const FINGERPRINT_FIELDS = ['key', 'passageId', 'paragraphId', 'authorityId', 'ikDocId', 'paragraphHash',
-  'propositionHash', 'passageHash'] as const;
+  'passageHash'] as const;
 
 /** Local copy of the contract rule, so the hook reads it without another module's state. */
 const confirmationStateOf = (stored: CitationConfirmation | undefined, current: ConfirmationFingerprint): ConfirmationState => {
