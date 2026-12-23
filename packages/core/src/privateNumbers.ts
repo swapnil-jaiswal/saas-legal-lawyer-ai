@@ -1,3 +1,4 @@
+import { numberSpellings } from './masking';
 import type { MaskEntry, MaskMap } from './masking';
 
 /**
@@ -331,6 +332,10 @@ interface Span { start: number; end: number }
 export const longNumberSpans = (text: string): Span[] =>
   scanText(text, []).occurrences.map((occurrence) => ({ start: occurrence.start, end: occurrence.end }));
 
+// The shortest local part of a landline: a text without these last digits of a number can't hold a spelling of it.
+const LOCAL_DIGITS = 6;
+// The digits of the longest number, with the longest prefix and one digit more to show where another number ends.
+const WINDOW_DIGITS = MAX_DIGITS + 6;
 const SPELL_CANDIDATE = /(?<![\p{Nd}])[0-9०-९]+(?:[\s\u2010-\u2015\u2212\-./()]{0,5}[0-9०-९]+)*(?![\p{Nd}])/gu;
 
 /** The digit keys a spelling can stand for: the whole run, or the ten digits behind a prefix. */
@@ -343,13 +348,32 @@ const candidateKeys = (digits: string): string[] => {
   return keys;
 };
 
-/** The ten digits of a telephone stored with its prefix, read as the mask reads them; null for any other number. */
-const phoneBehindPrefix = (key: string, spellings: Iterable<string>): string | null => {
-  if (key.length === 11 && key.startsWith('0')) return key.slice(1);
-  if (key.length === 14 && key.startsWith('0091')) return key.slice(4);
-  if (key.length !== 12 || !/^91[6-9]/u.test(key)) return null;
-  for (const spelling of spellings) if (/^[9९][1१][^0-9०-९]/u.test(spelling)) return key.slice(2);
-  return null;
+/**
+ * The places in the texts where one of these digit endings stands, each with the text around it that a prefix and its
+ * separators can take. One pass over the digits, so many numbers in a long paper don't each read the whole paper.
+ */
+const windowsAround = (texts: readonly string[], endings: ReadonlySet<string>): Map<string, Set<string>> => {
+  const found = new Map<string, Set<string>>();
+  if (endings.size === 0) return found;
+  for (const text of texts) {
+    const places: number[] = [];
+    let digits = '';
+    for (let at = 0; at < text.length; at += 1) {
+      if (!isDigitChar(text[at] as string)) continue;
+      places.push(at);
+      digits += asciiDigit(text[at] as string);
+    }
+    for (let at = 0; at + LOCAL_DIGITS <= digits.length; at += 1) {
+      const ending = digits.slice(at, at + LOCAL_DIGITS);
+      if (!endings.has(ending)) continue;
+      const last = places[at + LOCAL_DIGITS - 1] as number;
+      const first = places[Math.max(0, at + LOCAL_DIGITS - WINDOW_DIGITS)] as number;
+      const windows = found.get(ending) ?? new Set<string>();
+      windows.add(text.slice(Math.max(0, first - 8, last - 120), last + 3));
+      found.set(ending, windows);
+    }
+  }
+  return found;
 };
 
 /** Runs already hidden by an entry of the map, so the scan never cuts into one of them. */
@@ -432,13 +456,6 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
 
   const hiddenKeys = new Set<string>();
   for (const key of evidenceKeys) if (!contained.has(key)) hiddenKeys.add(key);
-  // The mask reads a telephone with and without its prefix, so the ten digits behind a hidden prefix are the same
-  // number to it. Every spelling of those ten digits needs an entry too, or it would come back with the prefix.
-  const keysOfPhone = new Map<string, string[]>();
-  for (const key of hiddenKeys) {
-    const phone = phoneBehindPrefix(key, spellingsByKey.get(key) ?? []);
-    if (phone !== null) keysOfPhone.set(phone, [...(keysOfPhone.get(phone) ?? []), key]);
-  }
   // Every other spelling the mask would match across separators gets an entry of its own, so a restore is exact.
   for (const [text, keep] of textRuns) {
     const insideKeep = (start: number, end: number): boolean =>
@@ -451,17 +468,28 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
       if (insideKeep(start, end)) continue;
       // The mask ends a number at a slash, a full stop or a bracket too, so "98.../2020" holds a spelling of its own.
       const pieces = new Set([raw, ...raw.split(/\s*[/.()]+\s*/u)]);
-      // A plus sign before the country code belongs to the number the mask replaces.
-      if (text[start - 1] === '+') for (const piece of [...pieces].filter((each) => raw.startsWith(each))) pieces.add(`+${piece}`);
       for (const piece of pieces) {
-        const direct = candidateKeys(digitKey(piece));
-        for (const key of new Set([...direct, ...direct.flatMap((each) => keysOfPhone.get(each) ?? [])])) {
+        for (const key of candidateKeys(digitKey(piece))) {
           if (!hiddenKeys.has(key)) continue;
           const spellings = spellingsByKey.get(key) ?? new Set<string>();
           spellings.add(piece);
           spellingsByKey.set(key, spellings);
         }
       }
+    }
+  }
+
+  // The mask also takes a bracket, a plus sign or a prefix along with a telephone number. What it takes is asked of the
+  // mask's own rule, spelling by spelling, so each comes back exactly as typed.
+  const wanted = new Set([...hiddenKeys].map((key) => key.slice(-LOCAL_DIGITS)));
+  const around = windowsAround([...textRuns.keys()], wanted);
+  for (const key of hiddenKeys) {
+    const spellings = spellingsByKey.get(key);
+    const near = around.get(key.slice(-LOCAL_DIGITS));
+    if (spellings === undefined || near === undefined) continue;
+    // A set gives what is added to it during the loop too, so a new spelling is asked about in its turn.
+    for (const spelling of spellings) {
+      for (const text of near) for (const found of numberSpellings(text, spelling)) spellings.add(found);
     }
   }
 
