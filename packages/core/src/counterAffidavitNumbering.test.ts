@@ -224,6 +224,12 @@ describe('counter affidavit numbering does not change any other document type', 
       ['special_appeal', { facts: { group: 'facts', style: 'arabic' },
         grounds_of_appeal: { group: 'grounds_of_appeal', style: 'arabic' },
         prayer: { group: 'prayer', style: 'arabic' } }],
+      ['impleadment_application', { application: { group: 'application', style: 'arabic' },
+        application_prayer: { group: 'application_prayer', style: 'arabic' },
+        application_affidavit: { group: 'application_affidavit', style: 'arabic' } }],
+      ['stay_vacation_application', { application: { group: 'application', style: 'arabic' },
+        application_prayer: { group: 'application_prayer', style: 'arabic' },
+        application_affidavit: { group: 'application_affidavit', style: 'arabic' } }],
     ])
   })
 })

@@ -35,6 +35,8 @@ const def = (id: string): DocTypeDefinition => {
 }
 // The three kinds this build learned after version 1, one from each family it added.
 const AFTER_V1 = ['misc_application', 'notice_ni_138', 'second_appeal'] as const
+// The two case applications, which block an empty section or a missing required answer.
+const CASE_APPLICATION_IDS = ['impleadment_application', 'stay_vacation_application']
 
 const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: null })
 const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
@@ -159,6 +161,15 @@ describe('the export gate of another document type', () => {
   const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
       answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
+    // Decision (case-applications): the two applications block when a section or a required answer is empty, so a
+    // clean matter of each carries its sections, its required answers and the provision it is filed under.
+    if (CASE_APPLICATION_IDS.includes(definition.id)) {
+      const sections = Object.fromEntries(definition.sections.map((one) => [one.key,
+        sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
+      const docAnswers = Object.fromEntries(definition.questions.filter((q) => q.required === true)
+        .map((q) => [q.key, 'Invented answer.']))
+      return { ...emptyMatter(), docTypeId: definition.id, sections, docAnswers, ...filedUnder }
+    }
     // Decision (injunction-app-2): the three Order XXXIX conditions block when empty, and the court and suit number
     // are required answers, so a clean injunction matter carries its sections and those two answers.
     if (definition.id === 'injunction_application') {
@@ -204,8 +215,8 @@ describe('the export gate of another document type', () => {
     for (const definition of ALL_DEFINITIONS) {
       const g = gate({ matter: gateMatter(definition), documentId: definition.id })
       expect(g.canExport, definition.id).toBe(true)
-      // A clean injunction matter has all its sections written, so none is reported missing.
-      const missing = definition.id === 'injunction_application' ? [] : requiredSectionsOf(definition)
+      // A clean injunction or case application matter has all its sections written, so none is reported missing.
+      const missing = [...CASE_APPLICATION_IDS, 'injunction_application'].includes(definition.id) ? [] : requiredSectionsOf(definition)
       expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id).toEqual(missing)
     }
   })
