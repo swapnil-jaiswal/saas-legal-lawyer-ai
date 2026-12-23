@@ -171,6 +171,17 @@ describe('annexureNumberWarnings, hard cases', () => {
     expect(run(noList)).toEqual([])
   })
 
+  it('reads a null row in a damaged annexure list without throwing, and still runs the other rules', () => {
+    const onlyNull = { ...matter([]), annexures: [null] as unknown as Annexure[] }
+    expect(() => run(onlyNull)).not.toThrow()
+    expect(run(onlyNull)).toEqual([])
+    const withRows = [null, annex('a1', L(2)), annex('a2', L(2))] as unknown as Annexure[]
+    const found = run(matter(withRows))
+    expect(ofRule(found, 'number_duplicate')).toHaveLength(1)
+    expect(ofRule(found, 'number_duplicate')[0]?.annexureId).toBe('a2')
+    expect(ofRule(found, 'number_skipped').map((w) => w.params.label)).toEqual([L(1)])
+  })
+
   it('leaves the list unread and unchanged: no label, no id and no text of the draft is touched', () => {
     const list = [annex('a1', L(2)), annex('a2', L(2)), annex('a3', '')]
     const before = structuredClone(list)

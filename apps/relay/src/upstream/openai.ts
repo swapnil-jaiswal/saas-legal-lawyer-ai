@@ -133,7 +133,7 @@ const mapReply = (reply: unknown): ProviderOutcome => {
   if (status === 'incomplete' && reason === 'max_output_tokens') {
     // A cut-off answer keeps its cutoff mark whatever it left behind, so earlier parts are kept by the reading route.
     if (!parsed.parsed) return failureCutoff(usage)
-    if (usage === null) return failureOfUnknownBilling('bad_response', 200, false)
+    if (usage === null) return failureCutoff(usage)
     return { ok: true, toolInput: parsed.value, truncated: true, usage }
   }
   if (status !== 'completed') return failureWithUsage('bad_response', 200, false, usage)

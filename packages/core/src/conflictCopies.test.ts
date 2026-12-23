@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { MatterBodyV1, Paragraph, SectionDraft } from './matter'
 import { CONFLICT_COPY_SUFFIX, conflictCopiesOf, isConflictCopyOf, takeParagraphIntoSection } from './conflictCopies'
 import { mergeDrafts, validateMeta } from './drafts'
+import { hasAdvocateEdits } from './paragraphEdit'
 import type { DraftRecord } from './types'
 
 const AT = '2026-12-13T10:00:00.000Z'
@@ -30,6 +31,33 @@ const record = (id: string, title: string, body: Record<string, unknown> = {}, o
   meta: { id, title, status: 'in_progress', dueDate: null, urgent: false, nextDate: null, orderNote: '',
     paperSize: 'A4', createdAt: AT, updatedAt: AT, versions: { [id]: 1 }, revision: 1, deleted: false, ...over },
   body,
+})
+
+describe('taking a paragraph from another draft', () => {
+  it('keeps the edited mark on a paragraph taken from a conflict copy', () => {
+    const source = para('p2', 'The notice was served on 1 March 2027.', {
+      factIds: ['f1'], editedBy: 'advocate', editedAt: AT,
+    })
+    const m = matter({
+      sections: {
+        grounds: section([rev(1, [para('p1', 'The order was not complied with.')])], 1),
+      },
+    })
+    const next = takeParagraphIntoSection(m, 'grounds', source, { at: LATER }, () => 'fresh')
+    const taken = next.sections.grounds?.revisions.at(-1)?.paragraphs[1]
+    expect(taken).toMatchObject({ editedBy: 'advocate', editedAt: AT })
+    expect(hasAdvocateEdits(next, 'grounds')).toBe(true)
+  })
+
+  it('keeps the edited mark on the paragraphs already in the section', () => {
+    const held = para('p1', 'The order was not complied with.', { editedBy: 'advocate', editedAt: AT })
+    const source = para('p2', 'The notice was served on 1 March 2027.')
+    const m = matter({ sections: { grounds: section([rev(1, [held])], 1) } })
+    const next = takeParagraphIntoSection(m, 'grounds', source, { at: LATER }, () => 'fresh')
+    const kept = next.sections.grounds?.revisions.at(-1)?.paragraphs[0]
+    expect(kept).toMatchObject({ editedBy: 'advocate', editedAt: AT })
+    expect(hasAdvocateEdits(next, 'grounds')).toBe(true)
+  })
 })
 
 describe('isConflictCopyOf', () => {
