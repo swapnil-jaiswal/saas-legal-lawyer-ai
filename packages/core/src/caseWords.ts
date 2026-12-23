@@ -24,6 +24,11 @@ const aliasesOf = (person: CasePerson): string[] =>
   (Array.isArray(person.aliases) ? person.aliases : []).filter((raw): raw is string => typeof raw === 'string')
 
 const fold = (text: string): string => text.replace(/\s+/gu, ' ').trim()
+// A text or word folded to letters, marks and digits only, with the old letter forms read as their letters, so a word
+// spelled with joiners or another letter form still reads as present in the texts.
+const foldCompactOf = (text: string): string => text.normalize('NFKC').toLowerCase()
+  .replace(/\u017f/gu, 's').replace(/\u03c2/gu, '\u03c3')
+  .replace(/[^\p{L}\p{M}\p{N}]/gu, '')
 
 // The words of a name as the guard compares them (carried from newPaperParties.ts, the rule of carryParties), so a
 // spelling split by a comma or a line end is found in the text.
@@ -286,15 +291,6 @@ const devanagariMatches = (candidate: string, latinWord: string): boolean => {
   return devanagariReadings(latinWord).some((reading) => matchesReading(candidate, reading))
 }
 const TEXT_WORD = /[\p{L}\p{M}\p{N}]+/gu
-const devanagariSpellingsIn = (text: string, word: string): string[] => {
-  if (text === '' || !LATIN_WORD.test(word)) return []
-  const out: string[] = []
-  for (const match of text.matchAll(TEXT_WORD)) {
-    const found = match[0]
-    if (devanagariMatches(found, word) && !out.includes(found)) out.push(found)
-  }
-  return out
-}
 const spellingCache = new Map<string, string[]>()
 const devanagariSpellingsOf = (word: string): string[] => {
   const cached = spellingCache.get(word)
@@ -470,25 +466,171 @@ const phraseReadingsInScript = (raw: string): string[] => {
   }
   return combos
 }
+// One reading of the texts for a whole call: the words of every text, the positions of each word by compared form and
+// by Devanagari key, and the phrase runs. Every person looks words up in it instead of reading the texts again.
+interface TextPos { text: number; at: number }
+interface TextRecord {
+  text: string; rawTokens: string[]; normalized: string[]; compact: string; starts: number[]; ends: number[]
+}
+interface TextIndex {
+  records: (TextRecord | null)[]
+  compacts: string[]
+  byFormNorm: Map<string, TextPos[]>
+  byCanonNorm: Map<string, TextPos[]>
+  byTokenNorm: Map<string, TextPos[]>
+  latinNorm: string[]
+  devNorm: string[]
+  byFormRaw: Map<string, TextPos[]>
+  byCanonRaw: Map<string, TextPos[]>
+  byTokenRaw: Map<string, TextPos[]>
+  latinRaw: string[]
+  devRaw: string[]
+  foldCompacts: string[]
+  wordPresent: Map<string, boolean>
+  matchingNorm: Map<string, TextPos[]>
+  matchingRaw: Map<string, TextPos[]>
+}
+const addTextPos = (map: Map<string, TextPos[]>, key: string, pos: TextPos): void => {
+  const held = map.get(key)
+  if (held === undefined) map.set(key, [pos])
+  else held.push(pos)
+}
+const buildTextIndex = (texts: readonly string[]): TextIndex => {
+  const index: TextIndex = { records: [], compacts: [], byFormNorm: new Map(), byCanonNorm: new Map(),
+    byTokenNorm: new Map(), latinNorm: [], devNorm: [], byFormRaw: new Map(), byCanonRaw: new Map(),
+    byTokenRaw: new Map(), latinRaw: [], devRaw: [], foldCompacts: [], wordPresent: new Map(),
+    matchingNorm: new Map(), matchingRaw: new Map() }
+  const latinNorm = new Set<string>()
+  const devNorm = new Set<string>()
+  const latinRaw = new Set<string>()
+  const devRaw = new Set<string>()
+  texts.forEach((text, at) => {
+    if (typeof text !== 'string' || text === '') { index.records.push(null); return }
+    const rawMatches = [...text.matchAll(TEXT_WORD)]
+    const rawTokens = rawMatches.map((match) => match[0])
+    const starts = rawMatches.map((match) => match.index ?? 0)
+    const ends = rawMatches.map((match, k) => (match.index ?? 0) + (rawTokens[k] as string).length)
+    const normalized = [...text.normalize('NFC').replace(/[\u200c-\u200d\u2060\u00ad]/gu, '').matchAll(TEXT_WORD)]
+      .map((match) => match[0])
+    const compact = text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
+    index.records.push({ text, rawTokens, normalized, compact, starts, ends })
+    index.compacts.push(compact)
+    index.foldCompacts.push(foldCompactOf(text))
+    normalized.forEach((token, pos) => {
+      addTextPos(index.byTokenNorm, token, { text: at, at: pos })
+      addTextPos(index.byFormNorm, compareForm(token), { text: at, at: pos })
+      if (DEVANAGARI.test(token)) {
+        devNorm.add(token)
+        addTextPos(index.byCanonNorm, canonicalDevanagari(token), { text: at, at: pos })
+      } else if (LATIN_WORD.test(token)) latinNorm.add(token)
+    })
+    rawTokens.forEach((token, pos) => {
+      addTextPos(index.byTokenRaw, token, { text: at, at: pos })
+      addTextPos(index.byFormRaw, compareForm(token), { text: at, at: pos })
+      if (DEVANAGARI.test(token)) {
+        devRaw.add(token)
+        addTextPos(index.byCanonRaw, canonicalDevanagari(token), { text: at, at: pos })
+      } else if (LATIN_WORD.test(token)) latinRaw.add(token)
+    })
+  })
+  index.latinNorm = [...latinNorm]
+  index.devNorm = [...devNorm]
+  index.latinRaw = [...latinRaw]
+  index.devRaw = [...devRaw]
+  return index
+}
+// Every token position a word reads the same as, in text and word order, with the same rules as formsMatch.
+const matchingPositions = (index: TextIndex, kind: 'norm' | 'raw', word: string): TextPos[] => {
+  const cache = kind === 'norm' ? index.matchingNorm : index.matchingRaw
+  const cached = cache.get(word)
+  if (cached !== undefined) return cached
+  const byForm = kind === 'norm' ? index.byFormNorm : index.byFormRaw
+  const byCanon = kind === 'norm' ? index.byCanonNorm : index.byCanonRaw
+  const byToken = kind === 'norm' ? index.byTokenNorm : index.byTokenRaw
+  const latin = kind === 'norm' ? index.latinNorm : index.latinRaw
+  const dev = kind === 'norm' ? index.devNorm : index.devRaw
+  const found: TextPos[] = []
+  const seen = new Set<string>()
+  const pushAll = (list: readonly TextPos[] | undefined): void => {
+    if (list === undefined) return
+    for (const pos of list) {
+      const key = `${pos.text}:${pos.at}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      found.push(pos)
+    }
+  }
+  pushAll(byForm.get(compareForm(word)))
+  if (LATIN_WORD.test(word)) {
+    for (const token of dev) if (devanagariMatches(token, word)) pushAll(byToken.get(token))
+  } else if (DEVANAGARI.test(word)) {
+    for (const token of latin) if (devanagariMatches(word, token)) pushAll(byToken.get(token))
+    pushAll(byCanon.get(canonicalDevanagari(word)))
+  }
+  found.sort((one, two) => one.text - two.text || one.at - two.at)
+  cache.set(word, found)
+  return found
+}
 // A phrase of a name written in the texts, in the script the text uses, matched word by word with the same rules as
 // the masker (Latin compareForm, a Latin word against a Devanagari reading, two Devanagari spellings of one sound).
-const phraseRunsInTexts = (raw: string, texts: readonly string[]): string[] => {
+const phraseRunsIn = (raw: string, index: TextIndex, onlyText?: number): string[] => {
   const words = [...raw.matchAll(TEXT_WORD)].map((match) => match[0])
   if (words.length < 2) return []
   const out: string[] = []
-  for (const text of texts) {
-    if (typeof text !== 'string' || text === '') continue
-    const tokens = [...text.matchAll(TEXT_WORD)].map((match) => match[0])
-    for (let at = 0; at + words.length <= tokens.length; at += 1) {
-      let all = true
-      for (let k = 0; k < words.length; k += 1) {
-        if (!formsMatch(words[k] as string, tokens[at + k] as string)) { all = false; break }
-      }
-      if (!all) continue
-      const phrase = tokens.slice(at, at + words.length).join(' ')
-      if (!out.includes(phrase)) out.push(phrase)
+  for (const start of matchingPositions(index, 'raw', words[0] as string)) {
+    if (onlyText !== undefined && start.text !== onlyText) continue
+    const record = index.records[start.text]
+    if (record === null || record === undefined) continue
+    const tokens = record.rawTokens
+    if (start.at + words.length > tokens.length) continue
+    let all = true
+    for (let k = 0; k < words.length; k += 1) {
+      if (!formsMatch(words[k] as string, tokens[start.at + k] as string)) { all = false; break }
     }
+    if (!all) continue
+    const phrase = tokens.slice(start.at, start.at + words.length).join(' ')
+    if (!out.includes(phrase)) out.push(phrase)
   }
+  return out
+}
+// Whether the letters of a word stand anywhere in the texts: as a whole token in either script, or inside a longer
+// spelling with joiners or another letter form.
+const wordInTexts = (index: TextIndex, word: string): boolean => {
+  const cached = index.wordPresent.get(word)
+  if (cached !== undefined) return cached
+  let present = matchingPositions(index, 'raw', word).length > 0 || matchingPositions(index, 'norm', word).length > 0
+  if (!present) {
+    const folded = foldCompactOf(word)
+    if (folded !== '') present = index.foldCompacts.some((text) => text.includes(folded))
+  }
+  index.wordPresent.set(word, present)
+  return present
+}
+// Whether any name of the map can be read in the texts at all. When no name can, mask() leaves every text as it is
+// and the guard has nothing to report, so the person needs no read of the texts.
+const entriesMayMatch = (index: TextIndex, map: { entries: readonly { original: string }[] }): boolean =>
+  map.entries.some((entry) => {
+    const words = [...entry.original.matchAll(TEXT_WORD)].map((match) => match[0])
+    return words.length > 0 && words.every((word) => wordInTexts(index, word))
+  })
+// The words of the visible parties that stand in each text as whole words, read once for the whole call; the same
+// answer visibleNameParts(text, [shape]) gives when mask() leaves the text as it is.
+type PartRef = { partyId: string; word: string }
+type TextParts = Map<number, Map<string, PartRef[]>>
+const visiblePartsForShapes = (texts: readonly string[], shapes: readonly Party[]): TextParts => {
+  const out: TextParts = new Map()
+  if (shapes.length === 0) return out
+  texts.forEach((text, at) => {
+    if (typeof text !== 'string' || text === '') return
+    const byParty = new Map<string, PartRef[]>()
+    for (const part of visibleNameParts(text, [...shapes])) {
+      const ref = { partyId: part.partyId, word: part.word }
+      const held = byParty.get(part.partyId)
+      if (held === undefined) byParty.set(part.partyId, [ref])
+      else held.push(ref)
+    }
+    out.set(at, byParty)
+  })
   return out
 }
 
@@ -504,6 +646,7 @@ interface VisibleProtection {
   sharedDevanagari: Set<string>
   shieldStates: Map<string, ShieldState>
   coverageByText: Map<string, { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[]; properVisible: boolean[] }>
+  index: TextIndex
 }
 // A word reads the same in either script when one is Latin and the other its Devanagari reading, or both are
 // Devanagari in another nukta or anusvara spelling.
@@ -518,112 +661,118 @@ interface ShieldState { seen: boolean; exposed: boolean; coveredVisible: boolean
   properVisible: boolean; literalVisible: boolean; literalHidden: boolean }
 // Whether an occurrence of a word is covered by a visible party's full name (it stays readable) or by a hidden
 // person's full name (that full name hides it anyway), or stands exposed on its own (it must hide).
-const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readonly string[]): ShieldState => {
+// A hidden person's full name covers its own spelled words as they stand, and a Latin word in its Devanagari reading,
+// but not another nukta or vowel spelling: that spelling still needs its own hidden entry.
+const coversHiddenWord = (nameWord: string, token: string): boolean => {
+  if (compareForm(nameWord) === compareForm(token)) return true
+  if (LATIN_WORD.test(nameWord) && DEVANAGARI.test(token)) return devanagariMatches(token, nameWord)
+  if (DEVANAGARI.test(nameWord) && LATIN_WORD.test(token)) return devanagariMatches(nameWord, token)
+  return false
+}
+type TextCoverage = { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[]; properVisible: boolean[] }
+// The words of one text covered by a visible party's name or a hidden person's name, read once for the whole call.
+const coverageFor = (protection: VisibleProtection, at: number): TextCoverage => {
+  const index = protection.index
+  const record = index.records[at] as TextRecord
+  const existing = protection.coverageByText.get(record.text)
+  if (existing !== undefined) return existing
+  const text = record.text
+  const tokens = record.rawTokens
+  const starts = record.starts
+  const ends = record.ends
+  const coveredVisible = new Array<boolean>(tokens.length).fill(false)
+  const coveredHidden = new Array<boolean>(tokens.length).fill(false)
+  const properVisible = new Array<boolean>(tokens.length).fill(false)
+  // A name covers its words only where mask() itself reads the gap between them: the same separator the masker
+  // joins a name's words with (masking.ts PLAIN_SEPARATOR / DOTTED_SEPARATOR, and an apostrophe inside a word), so
+  // a full stop before a space splits the name here as it does there, and "Anil.Rao" or "Anil O'Rao" joins as
+  // mask() joins it.
+  const APOSTROPHE_RUN = /^['\u2018\u2019\u02bc`\u00b4]+$/u
+  const nameWordsOf = (name: string): { words: string[]; gaps: string[] } => {
+    const matches = [...name.matchAll(TEXT_WORD)]
+    const words = matches.map((match) => match[0])
+    const gaps: string[] = []
+    for (let k = 1; k < matches.length; k += 1) {
+      const prev = matches[k - 1] as RegExpMatchArray
+      gaps.push(name.slice((prev.index ?? 0) + prev[0].length, (matches[k] as RegExpMatchArray).index ?? 0))
+    }
+    return { words, gaps }
+  }
+  const gapCovered = (nameGap: string, from: number, to: number, dotted: boolean): boolean => {
+    if (to <= from) return nameGap === ''
+    if (APOSTROPHE_RUN.test(nameGap)) {
+      const gap = text.slice(from, to)
+      return gap.length === nameGap.length
+        && [...gap].every((char) => /^['\u2018\u2019\u02bc`\u00b4]$/u.test(char))
+    }
+    for (let cursor = from; cursor < to; cursor += 1) {
+      const char = text[cursor] as string
+      if (/[\s\u00a0_/\-\u200b\ufeff]/u.test(char)) continue
+      if (char === '.') {
+        if (dotted) continue
+        const next = text[cursor + 1] ?? ''
+        const prev = text[cursor - 1] ?? ''
+        // mask() reads a stop followed by anything but a space, or a stop that follows no letter, digit or mark.
+        if (/\s/u.test(next) && /[\p{L}\p{M}\p{N}]/u.test(prev)) return false
+        continue
+      }
+      return false
+    }
+    return true
+  }
+  const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean,
+    gapped: boolean, proper?: boolean[]): void => {
+    for (const name of names) {
+      const { words, gaps } = nameWordsOf(name)
+      if (words.length === 0) continue
+      const dotted = /\./u.test(name)
+      for (const start of matchingPositions(index, 'raw', words[0] as string)) {
+        if (start.text !== at) continue
+        const from = start.at
+        if (from + words.length > tokens.length) continue
+        let all = true
+        let plain = true
+        for (let k = 0; k < words.length; k += 1) {
+          if (!match(words[k] as string, tokens[from + k] as string)) { all = false; break }
+          if (k > 0 && !gapCovered(gaps[k - 1] ?? '', ends[from + k - 1] as number, starts[from + k] as number, dotted)) {
+            plain = false
+            if (gapped) { all = false; break }
+          }
+        }
+        if (all) for (let k = 0; k < words.length; k += 1) {
+          covered[from + k] = true
+          if (plain && proper !== undefined) proper[from + k] = true
+        }
+      }
+    }
+  }
+  // A visible party's own name covers its words as the masker reads them, whatever stands between them;
+  // a hidden person's full name covers only a plain gap, so a sentence stop splits it as mask() splits it.
+  mark(protection.names, coveredVisible, formsMatch, false, properVisible)
+  mark(protection.hiddenNames, coveredHidden, coversHiddenWord, true)
+  const coverage: TextCoverage = { tokens, coveredVisible, coveredHidden, properVisible }
+  protection.coverageByText.set(text, coverage)
+  return coverage
+}
+const shieldStateOf = (protection: VisibleProtection, raw: string, _texts: readonly string[]): ShieldState => {
   const held = protection.shieldStates.get(raw)
   if (held !== undefined) return held
   const state: ShieldState = { seen: false, exposed: false, coveredVisible: false, coveredHidden: false,
     properVisible: false, literalVisible: false, literalHidden: false }
-  for (const text of texts) {
-    if (typeof text !== 'string' || text === '') continue
-    let coverage = protection.coverageByText.get(text)
-    if (coverage === undefined) {
-      const matches = [...text.matchAll(TEXT_WORD)]
-      const tokens = matches.map((match) => match[0])
-      const starts = matches.map((match) => match.index ?? 0)
-      const ends = matches.map((match, at) => (match.index ?? 0) + tokens[at]!.length)
-      const coveredVisible = new Array<boolean>(tokens.length).fill(false)
-      const coveredHidden = new Array<boolean>(tokens.length).fill(false)
-      const properVisible = new Array<boolean>(tokens.length).fill(false)
-      // A name covers its words only where mask() itself reads the gap between them: the same separator the masker
-      // joins a name's words with (masking.ts PLAIN_SEPARATOR / DOTTED_SEPARATOR, and an apostrophe inside a word), so
-      // a full stop before a space splits the name here as it does there, and "Anil.Rao" or "Anil O'Rao" joins as
-      // mask() joins it.
-      const APOSTROPHE_RUN = /^['\u2018\u2019\u02bc`\u00b4]+$/u
-      const nameWordsOf = (name: string): { words: string[]; gaps: string[] } => {
-        const matches = [...name.matchAll(TEXT_WORD)]
-        const words = matches.map((match) => match[0])
-        const gaps: string[] = []
-        for (let k = 1; k < matches.length; k += 1) {
-          const prev = matches[k - 1] as RegExpMatchArray
-          gaps.push(name.slice((prev.index ?? 0) + prev[0].length, (matches[k] as RegExpMatchArray).index ?? 0))
-        }
-        return { words, gaps }
-      }
-      const gapCovered = (nameGap: string, from: number, to: number, dotted: boolean): boolean => {
-        if (to <= from) return nameGap === ''
-        if (APOSTROPHE_RUN.test(nameGap)) {
-          const gap = text.slice(from, to)
-          return gap.length === nameGap.length
-            && [...gap].every((char) => /^['\u2018\u2019\u02bc`\u00b4]$/u.test(char))
-        }
-        for (let at = from; at < to; at += 1) {
-          const char = text[at] as string
-          if (/[\s\u00a0_/\-\u200b\ufeff]/u.test(char)) continue
-          if (char === '.') {
-            if (dotted) continue
-            const next = text[at + 1] ?? ''
-            const prev = text[at - 1] ?? ''
-            // mask() reads a stop followed by anything but a space, or a stop that follows no letter, digit or mark.
-            if (/\s/u.test(next) && /[\p{L}\p{M}\p{N}]/u.test(prev)) return false
-            continue
-          }
-          return false
-        }
-        return true
-      }
-      const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean,
-        gapped: boolean, proper?: boolean[]): void => {
-        for (const name of names) {
-          const { words, gaps } = nameWordsOf(name)
-          if (words.length === 0) continue
-          const dotted = /\./u.test(name)
-          for (let at = 0; at + words.length <= tokens.length; at += 1) {
-            let all = true
-            let plain = true
-            for (let k = 0; k < words.length; k += 1) {
-              if (!match(words[k] as string, tokens[at + k] as string)) { all = false; break }
-              if (k > 0 && !gapCovered(gaps[k - 1] ?? '', ends[at + k - 1] as number, starts[at + k] as number, dotted)) {
-                plain = false
-                if (gapped) { all = false; break }
-              }
-            }
-            if (all) for (let k = 0; k < words.length; k += 1) {
-              covered[at + k] = true
-              if (plain && proper !== undefined) proper[at + k] = true
-            }
-          }
-        }
-      }
-      // A visible party's own name covers its words as the masker reads them, whatever stands between them;
-      // a hidden person's full name covers only a plain gap, so a sentence stop splits it as mask() splits it.
-      mark(protection.names, coveredVisible, formsMatch, false, properVisible)
-      // A hidden person's full name covers its own spelled words as they stand, and a Latin word in its Devanagari
-      // reading, but not another nukta or vowel spelling: that spelling still needs its own hidden entry.
-      const coversHidden = (nameWord: string, token: string): boolean => {
-        if (compareForm(nameWord) === compareForm(token)) return true
-        if (LATIN_WORD.test(nameWord) && DEVANAGARI.test(token)) return devanagariMatches(token, nameWord)
-        if (DEVANAGARI.test(nameWord) && LATIN_WORD.test(token)) return devanagariMatches(nameWord, token)
-        return false
-      }
-      mark(protection.hiddenNames, coveredHidden, coversHidden, true)
-      coverage = { tokens, coveredVisible, coveredHidden, properVisible }
-      protection.coverageByText.set(text, coverage)
+  for (const pos of matchingPositions(protection.index, 'raw', raw)) {
+    const coverage = coverageFor(protection, pos.text)
+    const at = pos.at
+    const token = coverage.tokens[at] as string
+    state.seen = true
+    if (coverage.coveredHidden[at] === true) {
+      state.coveredHidden = true
+      if (compareForm(token) === compareForm(raw)) state.literalHidden = true
     }
-    const { tokens, coveredVisible, coveredHidden, properVisible } = coverage
-    for (let at = 0; at < tokens.length; at += 1) {
-      if (!formsMatch(raw, tokens[at] as string)) continue
-      state.seen = true
-      const token = tokens[at] as string
-      if (coveredHidden[at] === true) {
-        state.coveredHidden = true
-        if (compareForm(token) === compareForm(raw)) state.literalHidden = true
-      }
-      if (properVisible[at] === true) state.properVisible = true
-      if (coveredVisible[at] === true) {
-        state.coveredVisible = true
-        if (compareForm(token) === compareForm(raw)) state.literalVisible = true
-      } else if (coveredHidden[at] !== true) state.exposed = true
-    }
+    if (coverage.properVisible[at] === true) state.properVisible = true
+    if (coverage.coveredVisible[at] === true) {
+      state.coveredVisible = true
+      if (compareForm(token) === compareForm(raw)) state.literalVisible = true
+    } else if (coverage.coveredHidden[at] !== true) state.exposed = true
   }
   protection.shieldStates.set(raw, state)
   return state
@@ -631,7 +780,7 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
 // A visible party's own name stays readable, in either script and in every part, except that a name a hidden person
 // also carries is not protected (hiding wins), and a word shared with a hidden person stays readable only where the
 // visible party's own full name stands around every occurrence of it in the given texts.
-const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePerson[]): VisibleProtection => {
+const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePerson[], index: TextIndex): VisibleProtection => {
   const hiddenFullKeys = new Set<string>()
   const hiddenNames: string[] = []
   const hiddenWords: string[] = []
@@ -714,7 +863,7 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
     }
   }
   return { names, hiddenNames, visibleNames, exclusiveKeys, sharedKeys, exclusiveLatin, sharedLatin, exclusiveDevanagari, sharedDevanagari,
-    shieldStates: new Map<string, ShieldState>(), coverageByText: new Map() }
+    shieldStates: new Map<string, ShieldState>(), coverageByText: new Map(), index }
 }
 // Whether a word reads the same as a word of a hidden person (so a visible party's protection of it is shared).
 const sharedWithHidden = (protection: VisibleProtection, raw: string): boolean => {
@@ -762,7 +911,8 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
  *  Devanagari spellings of a Latin word and the other Devanagari spellings of a Devanagari word, and the single words
  *  of the person's names so a later request that uses one alone still hides it. Too much hidden is safe; one hidden
  *  spelling readable is not. A visible party's name, or any part of it that no hidden person shares, is never hidden. */
-const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protection: VisibleProtection): string[] | null => {
+const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protection: VisibleProtection,
+  index: TextIndex, sharedParts: TextParts): string[] | null => {
   const words = personNameWords(person)
   const fullNames = [person.name, ...aliasesOf(person)].filter((raw): raw is string => typeof raw === 'string')
   const activeWords = words.filter((word) => (sharedWithHidden(protection, word)
@@ -773,33 +923,27 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
   const fullTokenLists = fullNames.map((raw) => [...raw.matchAll(TEXT_WORD)].map((match) => match[0]))
   // A name is mentioned when one of its words matches a token of a text in either script, or when the full name
   // stands as a run of tokens; this reads the texts before any Devanagari reading is built.
-  const tokenLists = texts.map((text) => typeof text === 'string' && text !== ''
-    ? [...text.normalize('NFC').replace(/[\u200c-\u200d\u2060\u00ad]/gu, '').matchAll(TEXT_WORD)].map((match) => match[0])
-    : [])
-  const namesInText = (text: string): boolean => {
-    const at = texts.indexOf(text)
-    if (at < 0) return false
-    const tokens = tokenLists[at] as string[]
-    for (const token of tokens) {
-      if (activeWords.some((word) => formsMatch(word, token))) return true
-    }
-    for (const nameWords of fullTokenLists) {
-      if (nameWords.length < 2) continue
-      for (let start = 0; start + nameWords.length <= tokens.length; start += 1) {
-        let all = true
-        for (let k = 0; k < nameWords.length; k += 1) {
-          if (!formsMatch(nameWords[k] as string, tokens[start + k] as string)) { all = false; break }
-        }
-        if (all) return true
+  const textNamed = new Array<boolean>(texts.length).fill(false)
+  for (const word of activeWords) {
+    for (const pos of matchingPositions(index, 'norm', word)) textNamed[pos.text] = true
+  }
+  for (const nameWords of fullTokenLists) {
+    if (nameWords.length < 2) continue
+    for (const start of matchingPositions(index, 'norm', nameWords[0] as string)) {
+      const record = index.records[start.text]
+      if (record === null || record === undefined) continue
+      if (start.at + nameWords.length > record.normalized.length) continue
+      let all = true
+      for (let k = 0; k < nameWords.length; k += 1) {
+        if (!formsMatch(nameWords[k] as string, record.normalized[start.at + k] as string)) { all = false; break }
       }
+      if (all) textNamed[start.text] = true
     }
-    return false
   }
   const compact = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
-  const compactTexts = texts.filter((text): text is string => typeof text === 'string' && text !== '').map(compact)
   const compactNames = fullNames.map(compact).filter((name) => name.length >= 2)
-  const mentioned = texts.some((text) => typeof text === 'string' && text !== '' && namesInText(text))
-    || compactTexts.some((text) => compactNames.some((name) => text.includes(name)))
+  const mentioned = textNamed.some((one) => one === true)
+    || index.compacts.some((text) => compactNames.some((name) => text.includes(name)))
   if (!mentioned) return null
   const needsPhrase = (token: string): boolean => {
     const readings = wordReadings(token)
@@ -812,31 +956,48 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
   const scriptWords = [...new Set([...words.flatMap((word) => singleReadings(word)), ...phraseReadings])]
   const shape = partyShapeOf(person)
   const map = buildMaskMapFromParties([shape])
+  // Where no name of the map can be read in the texts, mask() leaves the texts and the guard reports nothing; the
+  // visible parts of the shape standing in the texts come from the shared reading instead.
+  const needsOwnMask = entriesMayMatch(index, map)
   let named = false
   const extra: string[] = []
   const phraseRuns: string[] = []
-  for (const text of texts) {
+  for (let at = 0; at < texts.length; at += 1) {
+    const text = texts[at] as string
     if (typeof text !== 'string' || text === '') continue
-    const found = findUnmasked(text, map)
-    const masked = mask(text, map)
-    if (found.length > 0 || masked !== text) named = true
-    if (namesInText(text)) named = true
+    const record = index.records[at] as TextRecord
+    let found: string[] = []
+    let masked = text
+    if (needsOwnMask) {
+      found = findUnmasked(text, map)
+      masked = mask(text, map)
+      if (found.length > 0 || masked !== text) named = true
+    }
+    if (textNamed[at] === true) named = true
     for (const original of found) extra.push(...missedSpellings(text, masked, original))
-    for (const part of visibleNameParts(masked, [shape])) {
+    const parts = needsOwnMask ? visibleNameParts(masked, [shape]) : (sharedParts.get(at)?.get(shape.id) ?? [])
+    for (const part of parts) {
       if (!isStandaloneNameWord(part.word) || isProtectedWord(protection, part.word, texts)) continue
       extra.push(part.word)
       named = true
     }
     for (const word of latinWords) {
-      for (const match of devanagariSpellingsIn(text, word)) {
-        if (isProtectedWord(protection, match, texts)) continue
-        extra.push(match)
+      const seen = new Set<string>()
+      for (const pos of matchingPositions(index, 'raw', word)) {
+        if (pos.text !== at) continue
+        const token = record.rawTokens[pos.at] as string
+        if (!DEVANAGARI.test(token) || !devanagariMatches(token, word)) continue
+        if (seen.has(token)) continue
+        seen.add(token)
+        if (isProtectedWord(protection, token, texts)) continue
+        extra.push(token)
         named = true
       }
     }
     for (const word of devanagariWords) {
-      for (const match of text.matchAll(TEXT_WORD)) {
-        const token = match[0]
+      for (const pos of matchingPositions(index, 'raw', word)) {
+        if (pos.text !== at) continue
+        const token = record.rawTokens[pos.at] as string
         if (!DEVANAGARI.test(token) || !sameDevanagari(token, word)) continue
         if (isProtectedWord(protection, token, texts)) continue
         extra.push(token)
@@ -845,7 +1006,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
     }
     for (const nameWords of fullTokenLists) {
       if (nameWords.length < 2) continue
-      for (const phrase of phraseRunsInTexts(nameWords.join(' '), [text])) {
+      for (const phrase of phraseRunsIn(nameWords.join(' '), index, at)) {
         if (!DEVANAGARI.test(phrase)) continue
         if (!phraseRuns.includes(phrase)) phraseRuns.push(phrase)
         named = true
@@ -880,11 +1041,11 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
 // occurrence in the same call, the visible party carries its own Devanagari full-name reading so that the occurrence
 // inside its name keeps the visible party's token while the exposed one hides.
 const applyVisibleShields = (parties: Party[], protection: VisibleProtection, texts: readonly string[],
-  keptAliases: readonly string[]): Party[] => {
+  keptAliases: readonly string[], index: TextIndex): Party[] => {
   const additions = new Map<string, string[]>()
   const keptKeys = new Set(keptAliases.map((alias) => compareForm(alias)))
   for (const { partyId, raw } of protection.visibleNames) {
-    for (const phrase of [...phraseRunsInTexts(raw, texts), ...phraseReadingsInScript(raw)]) {
+    for (const phrase of [...phraseRunsIn(raw, index), ...phraseReadingsInScript(raw)]) {
       // Where the phrase reads as a hidden person's own name, hiding wins: the visible party is not given it.
       if (keptKeys.has(compareForm(phrase))) continue
       const words = phrase.split(/\s+/u)
@@ -998,11 +1159,13 @@ export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[
   let nextOrder = parties.reduce((highest, party) => Math.max(highest, party.order), 0) + 1
   const hiddenAdded: string[] = []
   const hidden = hiddenPeople(people)
-  const protection = visibleProtectionOf(parties, hidden)
+  const index = buildTextIndex(texts)
+  const protection = visibleProtectionOf(parties, hidden, index)
+  const sharedParts = visiblePartsForShapes(texts, hidden.map((person) => partyShapeOf(person)))
   for (const person of hidden) {
     const own = ownKeysOf(person)
     // A person already on the paper may still have a further alias (a short surname) that the words now carry.
-    const aliases = hiddenAliasesFor(person, texts, protection)
+    const aliases = hiddenAliasesFor(person, texts, protection, index, sharedParts)
     if (aliases === null) continue
     const allCovered = own.length > 0 && own.every((key) => covered.has(key))
     const fresh = aliases.filter((alias) => !covered.has(compareForm(alias)))
@@ -1016,7 +1179,7 @@ export const putRegisterWords = (matter: CaseMatter, items: readonly WordsToPut[
   }
 
   const keptAliases = parties.filter((party) => party.hidden === true).flatMap((party) => party.aliases)
-  const finalParties = applyVisibleShields(parties, protection, texts, keptAliases)
+  const finalParties = applyVisibleShields(parties, protection, texts, keptAliases, index)
   const next = withPaperState(base, { ...state, links })
   const nextMatter = { ...(next as Record<string, unknown>), facts, chronology, impugnedOrder, parties: finalParties } as unknown as CaseMatter
   return { matter: nextMatter, items: placed, hiddenAdded }
@@ -1075,11 +1238,13 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
   let nextOrder = parties.reduce((highest, party) => Math.max(highest, party.order), 0) + 1
   const added: string[] = []
   const hidden = hiddenPeople(people)
-  const protection = visibleProtectionOf(parties, hidden)
+  const index = buildTextIndex(texts)
+  const protection = visibleProtectionOf(parties, hidden, index)
+  const sharedParts = visiblePartsForShapes(texts, hidden.map((person) => partyShapeOf(person)))
   for (const person of hidden) {
     const own = ownKeysOf(person)
     // A person already on the paper may still have a further alias (a short surname) that the texts now carry.
-    const aliases = hiddenAliasesFor(person, texts, protection)
+    const aliases = hiddenAliasesFor(person, texts, protection, index, sharedParts)
     if (aliases === null) continue
     const allCovered = own.length > 0 && own.every((key) => covered.has(key))
     const fresh = aliases.filter((alias) => !covered.has(compareForm(alias)))
@@ -1105,6 +1270,6 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
   }
   if (added.length === 0) return { matter, added: [] }
   const keptAliases = parties.filter((party) => party.hidden === true).flatMap((party) => party.aliases)
-  const finalParties = applyVisibleShields(parties, protection, texts, keptAliases)
+  const finalParties = applyVisibleShields(parties, protection, texts, keptAliases, index)
   return { matter: { ...(base as Record<string, unknown>), parties: finalParties } as unknown as CaseMatter, added }
 }

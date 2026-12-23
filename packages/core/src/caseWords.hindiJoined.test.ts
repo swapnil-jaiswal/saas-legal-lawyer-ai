@@ -108,8 +108,9 @@ describe('ordinary Hindi words beside a hidden name', () => {
 })
 
 describe('a long mixed text with many hidden people', () => {
-  // Measured on 9f3326d1: withCaseNames + mask took about 35 seconds for the text below.
-  it.fails('guards and masks a 200,000-character mixed Hindi and English text for 200 hidden people under 10 seconds', () => {
+  // Measured on f17b015d: withCaseNames + mask took about 35 seconds for the text below. After the texts are read once
+  // for all people it takes about 3.3 seconds on this machine.
+  it('guards and masks a 200,000-character mixed Hindi and English text for 200 hidden people under 10 seconds', () => {
     const people = Array.from({ length: 200 }, (_, index) => personOf(`h${index}`, `Person${String(index).padStart(3, '0')} Rao`))
     const sentence = 'The clerk read the statement of Person007 Rao and Person123 Rao in the court today and recorded it in the file. '
     const hindi = 'श्री राम ने कहा कि यह दस्तावेज़ पढ़ा गया और राज का मामला सुनाया गया। '
