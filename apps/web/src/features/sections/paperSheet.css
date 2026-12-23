@@ -526,6 +526,10 @@
   .paper-sheet-layout .fold,
   .paper-sheet__edit,
   .paper-sheet__para-row--editing button,
+  .paper-sheet__top,
+  .paper-sheet__basis,
+  .paper-sheet__empty-row,
+  .paper-sheet__section-end,
   .draft-view-switch {
     display: none;
   }
