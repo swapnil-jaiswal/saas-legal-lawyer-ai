@@ -76,6 +76,8 @@ import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
 import { createPageSetStore } from '../lib/pageSetStore';
 import { UiLangProvider, showInLang, useT } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
+import { UI_LANG_STORAGE_KEY } from '../contractNext';
+import { PAGE_SETS_STORAGE_KEY } from '../contractPages';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
 
@@ -843,6 +845,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setPageLibrary(next);
     pageSetStore().save(next);
   }, []);
+
+  // Settings kept in this browser follow a change made in another tab of the same browser.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === UI_LANG_STORAGE_KEY) setUiLang(uiLanguageStore().load());
+      if (event.key === null || event.key === DRAFT_LANGUAGE_KEY) setDraftLanguage(readDraftLanguage());
+      if (event.key === null || event.key === DEVANAGARI_NUMERALS_KEY) setDevanagariNumerals(readDevanagariNumerals());
+      if (event.key === null || event.key === PAGE_SETS_STORAGE_KEY) setPageLibrary(pageSetStore().load());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [setUiLang]);
 
   // An account approved on this device before opens at once, also offline: the relay is
   // asked again in the background and its answer can still close the workspace.
