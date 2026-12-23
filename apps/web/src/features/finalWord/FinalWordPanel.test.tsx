@@ -62,14 +62,14 @@ describe('FinalWordPanel', () => {
   it('keeps the sentence about proof beside an empty result', async () => {
     show({ file: DRAFT });
     choose(docx());
-    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found. A value that moved to another paragraph and is not paired, a reference that still exists after renumbering and a number written in words are not found. Headers and footers are not read.')).toBeInTheDocument();
+    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering and a number written in words are not found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
   it('says a file too long to compare was not checked, never that nothing was found', async () => {
     show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file is too long to compare here, so nothing was checked.');
-    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found. A value that moved to another paragraph and is not paired, a reference that still exists after renumbering and a number written in words are not found. Headers and footers are not read.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering and a number written in words are not found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).not.toBeInTheDocument();
     expect(screen.queryByText(/does not look like this draft/)).not.toBeInTheDocument();
   });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {
@@ -190,8 +190,10 @@ describe('FinalWordPanel', () => {
   it('says in its limits what is still not found', () => {
     show();
     const limits = screen.getByText(/Finding nothing is no proof/);
-    expect(limits).toHaveTextContent('A value that moved to another paragraph and is not paired');
+    expect(limits).toHaveTextContent('A value moved between table cells may not be found, because the Word reader puts each cell on its own line');
+    expect(limits).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
     expect(limits).toHaveTextContent('A reference that still exists after renumbering');
+    expect(limits).toHaveTextContent('Signing lines and lines with only signs are not reported');
     expect(limits).toHaveTextContent('Numbers written in words');
     expect(limits).toHaveTextContent('Headers and footers are not read');
   });
@@ -199,8 +201,10 @@ describe('FinalWordPanel', () => {
     show({ file: DRAFT });
     choose(docx());
     const none = await screen.findByText(/No changed citation/);
-    expect(none).toHaveTextContent('A value that moved to another paragraph and is not paired');
-    expect(none).toHaveTextContent('a reference that still exists after renumbering');
+    expect(none).toHaveTextContent('A value moved between table cells may not be found');
+    expect(none).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
+    expect(none).toHaveTextContent('A reference that still exists after renumbering');
+    expect(none).toHaveTextContent('Signing lines and lines with only signs are not reported');
     expect(none).toHaveTextContent('a number written in words');
     expect(none).toHaveTextContent('Headers and footers are not read');
   });
