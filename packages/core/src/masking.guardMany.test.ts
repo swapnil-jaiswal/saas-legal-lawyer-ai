@@ -1,142 +1,10 @@
-// The guard reads a hidden number written in ASCII digits off the digit fold, without a regular expression for each
-// entry. Its answer must not move: the earlier findUnmasked is kept here as a copy and compared with the present one
-// on 20,000 generated (text, map) pairs with a fixed seed, and the time of the earlier problem is printed.
-// Invented names, numbers and facts only.
+// The one-pass number reading in masking.ts must give the same answers as the earlier code. Its mask(), findUnmasked()
+// and unmask() are compared with a copy of the earlier module kept beside it on 20,000 generated (text, map) pairs
+// with a fixed seed, and the time with 2,000 number entries is printed. Invented names, numbers and facts only.
 import { describe, expect, it } from 'vitest';
-import { findUnmasked, guardTestInternals as I } from './masking';
+import { findUnmasked, mask, unmask } from './masking';
 import type { MaskMap } from './masking';
-
-// ---- earlier findUnmasked (kept for comparison only) ----
-
-interface OldNeedle { mode: 'letter' | 'digit'; text: string }
-interface OldItem { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: OldNeedle[];
-  margin: number; patterns: RegExp[] | null; wholeText: boolean }
-
-const oldNamesIn = (text: string, map: MaskMap): string[] => {
-  if (text === '') return [];
-  const readings = I.readingsOf(text);
-  const items: OldItem[] = [];
-  const seen = new Set<string>();
-  for (const entry of map.entries) {
-    const original = I.collapse(entry.original);
-    if (original === '') continue;
-    const key = I.keyOf(original);
-    if (key === '' || seen.has(key)) continue;
-    seen.add(key);
-    const spellings = [...new Set([original, original.replace(I.DRAWS_NOTHING, ''), original.normalize('NFKC')])]
-      .filter((name) => name.trim() !== '');
-    const hiddenDigits = entry.hidden === true ? I.numericDigitsOf(original) : null;
-    const needles: OldNeedle[] = [];
-    const seenNeedle = new Set<string>();
-    const addNeedle = (needle: OldNeedle): void => {
-      const id = `${needle.mode}:${needle.text}`;
-      if (needle.text === '' || seenNeedle.has(id)) return;
-      seenNeedle.add(id);
-      needles.push(needle);
-    };
-    for (const name of spellings) for (const needle of I.needlesOf(name)) addNeedle(needle);
-    if (hiddenDigits !== null) {
-      const digits = I.digitsOfKey(hiddenDigits).slice(-6);
-      if (digits !== '') addNeedle({ mode: 'digit', text: digits });
-    }
-    items.push({ original, raw: entry.original, spellings, hiddenDigits, needles,
-      margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: I.needsWholeText(original) });
-  }
-  const patternsOf = (item: OldItem): RegExp[] => {
-    if (item.patterns !== null) return item.patterns;
-    const sources = [...(item.hiddenDigits === null ? [] : [I.numericPattern(item.hiddenDigits, item.original)]),
-      ...item.spellings.flatMap((name) => (/^\p{N}/u.test(name)
-        ? [I.namePattern(name, true)] : [I.namePattern(name, true), I.gappedPattern(name), I.gluedPattern(name)]))];
-    item.patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
-    return item.patterns;
-  };
-  const wanted: Record<'letter' | 'digit', Set<string>> = { letter: new Set(), digit: new Set() };
-  for (const item of items) for (const needle of item.needles) I.prefers(wanted[needle.mode], [needle]);
-  const found = new Set<OldItem>();
-  for (const reading of readings) {
-    const squeezedBy: Record<'letter' | 'digit', { text: string; starts: number[]; ends: number[] } | null> =
-      { letter: null, digit: null };
-    const gramsBy: Record<'letter' | 'digit', Map<string, number[]> | null> = { letter: null, digit: null };
-    const squeezedFor = (mode: 'letter' | 'digit'): { text: string; starts: number[]; ends: number[] } => {
-      if (squeezedBy[mode] === null) squeezedBy[mode] = I.squeezeOf(reading, mode);
-      return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
-    };
-    const readingWhole = I.needsWholeText(reading);
-    for (const item of items) {
-      if (found.has(item)) continue;
-      const patterns = (): RegExp[] => patternsOf(item);
-      if (item.needles.length === 0 || item.wholeText || readingWhole) {
-        if (patterns().some((pattern) => pattern.test(reading))) found.add(item);
-        continue;
-      }
-      let hit = false;
-      for (const needle of item.needles) {
-        if (needle.text.length < I.GRAM) {
-          if (patterns().some((pattern) => pattern.test(reading))) hit = true;
-          if (hit) break;
-          continue;
-        }
-        const squeezed = squeezedFor(needle.mode);
-        if (gramsBy[needle.mode] === null) gramsBy[needle.mode] = I.gramIndexFor(squeezed.text, wanted[needle.mode]);
-        for (const at of I.occurrencesOf(squeezed.text, needle.text, gramsBy[needle.mode])) {
-          const start = squeezed.starts[at] as number;
-          const end = squeezed.ends[at + needle.text.length - 1] as number;
-          if (patterns().some((pattern) => I.matchesAround(reading, pattern, start, end, item.margin).length > 0)) {
-            hit = true;
-            break;
-          }
-        }
-        if (hit) break;
-      }
-      if (hit) found.add(item);
-    }
-  }
-  return items.filter((item) => found.has(item)).map((item) => item.raw);
-};
-
-const oldWithPartyTokens = (text: string, map: MaskMap): string => {
-  const first = new Map<string, string>();
-  const second = new Map<string, string>();
-  for (const entry of map.entries) {
-    if (entry.hidden === true) continue;
-    const key = I.keyOf(entry.original);
-    const held = first.get(key);
-    if (held === undefined) first.set(key, entry.token);
-    else if (held !== entry.token) second.set(entry.token, held);
-  }
-  return second.size === 0 ? text : text.replace(I.TOKEN_REFERENCE, (token) => second.get(token) ?? token);
-};
-
-const oldFindIn = (text: string, map: MaskMap): string[] => {
-  const hits = oldNamesIn(text, map);
-  for (const original of [...I.besideHidden(text, map), ...I.brokenHidden(text, map)]) {
-    if (!hits.includes(original)) hits.push(original);
-  }
-  return hits;
-};
-
-const oldFindUnmasked = (text: string, map: MaskMap): string[] => {
-  const keep = I.keepIdsOf(map);
-  const blankIn = (chunk: string): string => {
-    let out = chunk;
-    for (const id of [...keep].sort((a, b) => b.length - a.length)) {
-      const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-      out = out.replace(new RegExp(escaped, 'giu'), ' ');
-    }
-    return out;
-  };
-  let readable: string;
-  const trimmed = text.trim().toLowerCase();
-  if (keep.some((id) => id.toLowerCase() === trimmed)) readable = ' ';
-  else {
-    readable = text.replace(/\{\{[^{}]*\}\}/gu, blankIn);
-    for (const id of [...keep].sort((a, b) => b.length - a.length)) {
-      const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-      readable = readable.replace(new RegExp(`"${escaped}"`, 'giu'), ' ');
-    }
-  }
-  return oldFindIn(oldWithPartyTokens(readable, map), map);
-};
+import { findUnmasked as oldFindUnmasked, mask as oldMask, unmask as oldUnmask } from './masking.oldGuard';
 
 // ---- generated input, fixed seed ----
 
@@ -167,6 +35,9 @@ const GAPS = [' ', '-'];
 const GAP_SIZES = [1, 499, 500, 501, 700];
 const DEV_DIGITS = '\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f';
 const CIRCLED = '\u2460\u2461\u2462\u2463\u2464\u2465\u2466\u2467\u2468\u2469';
+// What can stand at a number's edge: another digit, a joiner or separator, a Devanagari digit or a letter.
+const NUMBER_EDGES = ['7', '1234', ' ', '-', '.', '/', '\u00a0', '\u200b', '\u200c', '\u200d', '\ufeff', '\u00ad',
+  '\u096b', '\u0967\u0968', 'a', '\u0928', '\u00e9'];
 
 const toDevanagari = (digits: string): string => digits.replace(/[0-9]/gu, (d) => DEV_DIGITS.charAt(Number(d)));
 
@@ -231,13 +102,11 @@ const generate = (r: () => number): Generated => {
       if (r() > 0.55 && r() < 0.85) { original = digits; tags.add('number-hidden-plain'); }
       add(original, r() < 0.5);
       tags.add('number');
-      const kinds = ['spaced', 'dashed', 'superscript', 'circled', 'devanagari'];
       if (original.includes(' ')) tags.add('number-spaced');
       if (original.includes('-')) tags.add('number-dashed');
       if (original.includes('\u00b2')) tags.add('number-superscript');
       if ([...original].some((c) => CIRCLED.includes(c))) tags.add('number-circled');
       if ([...original].some((c) => DEV_DIGITS.includes(c))) tags.add('number-devanagari');
-      if (kinds.length === 0) tags.add('nothing');
       if (r() < 0.3 && entries.length > 0) { add(original, true); tags.add('alias'); }
     }
     if (entries.length > 0 && (entries[entries.length - 1]!.hidden === true)) tags.add('hidden');
@@ -257,15 +126,43 @@ const generate = (r: () => number): Generated => {
     const choice = r();
     if (choice < 0.45 && entries.length > 0) {
       const entry = entries[Math.floor(r() * entries.length)] as { original: string };
-      pieces.push(typedNumber(entry.original));
+      let number = typedNumber(entry.original);
+      if (r() < 0.6) {
+        const kind = Math.floor(r() * 4);
+        const digits = r() < 0.5 ? '7' : '1234';
+        if (kind === 0) { number = `${digits}${number}${digits}`; tags.add('number-in-longer'); }
+        else if (kind === 1) { number = `${digits}${number}`; tags.add('number-in-longer'); }
+        else if (kind === 2) { number = `${number}${digits}`; tags.add('number-in-longer'); }
+        else {
+          const edge = (): string => r() < 0.5 ? NUMBER_EDGES[Math.floor(r() * NUMBER_EDGES.length)] as string : '';
+          number = `${edge()}${number}${edge()}`;
+        }
+        tags.add('number-edge');
+      }
+      pieces.push(number);
       tags.add('entry-in-text');
     } else if (choice < 0.55) {
       pieces.push(gapOf(r));
       tags.add('gap');
-    } else if (choice < 0.65) {
+    } else if (choice < 0.62) {
+      // A very long run of joiners, inside or beside a number: the earlier code read such a text as a whole.
+      const joiner = JOINERS[Math.floor(r() * JOINERS.length)] as string;
+      const run = joiner.repeat(500 + Math.floor(r() * 30));
+      if (entries.length > 0 && r() < 0.5) {
+        const entry = entries[Math.floor(r() * entries.length)] as { original: string };
+        const digits = entry.original.replace(/\D/gu, '');
+        if (digits.length >= 2 && r() < 0.5) {
+          const at = 1 + Math.floor(r() * (digits.length - 1));
+          pieces.push(`${digits.slice(0, at)}${run}${digits.slice(at)}`);
+        } else {
+          pieces.push(`${run}${entry.original}${run}`);
+        }
+      } else pieces.push(run);
+      tags.add('long-joiners');
+    } else if (choice < 0.7) {
       pieces.push(`[[PARTY_${String(1 + Math.floor(r() * 4))}]]`);
       tags.add('token');
-    } else if (choice < 0.72) {
+    } else if (choice < 0.78) {
       const digits = randomDigits(r);
       pieces.push(numberSpelling(r, digits).split(' ').slice(0, 2).join(' '));
     } else {
@@ -277,24 +174,47 @@ const generate = (r: () => number): Generated => {
   return { text: pieces.join(r() < 0.5 ? '' : ' '), map: { entries }, tags };
 };
 
-describe('the guard reads many number entries without a pattern for each', () => {
-  it('gives the same answer as the earlier findUnmasked on 20,000 generated pairs', () => {
+describe('the one-pass number reading keeps the same answers', () => {
+  it('leaves a hidden number inside a longer number as the earlier code does', () => {
+    const map: MaskMap = { entries: [{ original: '123456789012', token: '[[PARTY_1]]', hidden: true }] };
+    const text = 'Card 1234567890123456 was used.';
+    expect(oldMask(text, map)).toBe(text);
+    expect(mask(text, map)).toBe(text);
+    expect(findUnmasked(text, map)).toEqual(oldFindUnmasked(text, map));
+    expect(findUnmasked(text, map)).toEqual(['123456789012']);
+  });
+
+  it('gives the same mask, guard and unmask answers as the earlier code on 20,000 generated pairs', () => {
     const r = rng(0x5eed1234);
     const tags = new Set<string>();
     let compared = 0;
     for (let pair = 0; pair < 20000; pair += 1) {
       const { text, map, tags: seen } = generate(r);
       for (const tag of seen) tags.add(tag);
-      const before = oldFindUnmasked(text, map);
-      const after = findUnmasked(text, map);
+      const before = {
+        masked: oldMask(text, map),
+        found: oldFindUnmasked(text, map),
+        unmasked: oldUnmask(oldMask(text, map), map),
+      };
+      const after = {
+        masked: mask(text, map),
+        found: findUnmasked(text, map),
+        unmasked: unmask(mask(text, map), map),
+      };
       if (JSON.stringify(before) !== JSON.stringify(after)) {
         throw new Error(`pair ${String(pair)} differs: ${JSON.stringify({ text, map, before, after })}`);
+      }
+      const maskedFoundBefore = oldFindUnmasked(before.masked, map);
+      const maskedFoundAfter = findUnmasked(after.masked, map);
+      if (JSON.stringify(maskedFoundBefore) !== JSON.stringify(maskedFoundAfter)) {
+        throw new Error(`pair ${String(pair)} masked guard differs: ${JSON.stringify({ text, map, maskedFoundBefore, maskedFoundAfter })}`);
       }
       compared += 1;
     }
     expect(compared).toBe(20000);
     for (const needed of ['name', 'number', 'alias', 'hidden', 'not-hidden', 'number-spaced', 'number-dashed',
-      'number-superscript', 'number-circled', 'number-devanagari', 'title', 'gap', 'token', 'entry-in-text']) {
+      'number-superscript', 'number-circled', 'number-devanagari', 'title', 'gap', 'token', 'entry-in-text',
+      'number-edge', 'number-in-longer', 'long-joiners']) {
       expect(tags.has(needed), needed).toBe(true);
     }
   }, 600000);

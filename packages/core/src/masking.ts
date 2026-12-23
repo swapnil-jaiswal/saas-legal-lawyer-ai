@@ -487,6 +487,9 @@ const MASK_JOINERS_ONLY = /^[\u200c-\u200d\u2060\u00ad]*$/u;
 const GUARD_JOINERS_ONLY = /^[\u200b-\u200d\u2060\ufeff\u00ad]*$/u;
 const NUMBER_EDGE = /\p{Nd}/u;
 const NAME_EDGE = /[\p{L}\p{M}]/u;
+const WORD_EDGE_RE = /[\p{L}\p{M}\p{N}]/u;
+const isMaskJoiner = (code: number): boolean =>
+  (code >= 0x200c && code <= 0x200d) || code === 0x2060 || code === 0xad;
 const codePointEndingAt = (text: string, end: number): number => {
   if (end <= 0) return -1;
   const low = text.charCodeAt(end - 1);
@@ -520,7 +523,17 @@ const pureNumberSpanAt = (text: string, squeezed: { text: string; starts: number
   const before = codePointEndingAt(text, from);
   const after = codePointStartingAt(text, to);
   if (numericGaps && !isEdge(NUMBER_EDGE, before) && !isEdge(NUMBER_EDGE, after)) return { from, to };
-  if (asciiDigits && joinersOnly && !isEdge(NAME_EDGE, before) && !isEdge(NAME_EDGE, after)) return { from, to };
+  if (!asciiDigits || !joinersOnly) return null;
+  // The guard's name pattern checks the neighbouring character alone; the masker's skips joiners at either edge
+  // and refuses any word character (letter, mark or number) beyond them.
+  if (guard) return !isEdge(NAME_EDGE, before) && !isEdge(NAME_EDGE, after) ? { from, to } : null;
+  let back = from;
+  while (back > 0 && isMaskJoiner(text.charCodeAt(back - 1))) back -= 1;
+  let ahead = to;
+  while (ahead < text.length && isMaskJoiner(text.charCodeAt(ahead))) ahead += 1;
+  if (!isEdge(WORD_EDGE_RE, codePointEndingAt(text, back)) && !isEdge(WORD_EDGE_RE, codePointStartingAt(text, ahead))) {
+    return { from, to };
+  }
   return null;
 };
 
@@ -2101,10 +2114,3 @@ export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'na
   return found;
 }
 
-/** The helpers the earlier findUnmasked used, kept for the comparison test that checks the guard's answers have not
- *  moved. Not part of the masker's contract and not used by the app. */
-export const guardTestInternals = {
-  collapse, keyOf, DRAWS_NOTHING, numericDigitsOf, digitsOfKey, needlesOf, prefers, GRAM, squeezeOf, gramIndexFor,
-  occurrencesOf, matchesAround, readingsOf, needsWholeText, numericPattern, namePattern, gappedPattern, gluedPattern,
-  TOKEN_REFERENCE, keepIdsOf, besideHidden, brokenHidden,
-};
