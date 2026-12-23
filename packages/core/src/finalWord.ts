@@ -13,7 +13,7 @@ const BLANK = /_{3,}|\.{4,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]{0,3}\]|\[[●•
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{6,9}$/u
 // A label of a signing line: only its blank is not reported. Any other labelled blank ("Sum claimed: ____") is.
-const SIGNING_LABEL = /^(?:place|date|signature|signed|advocate(?:\s+for\s+(?:the\s+)?[\p{L}]+)?|हस्ताक्षर|स्थान|दिनांक|याचिकाकर्ता\s+के\s+अधिवक्ता)$/iu
+const SIGNING_LABEL = /^(?:place|date|(?:signature|signed)(?:\s+(?:of|by)\s+(?:the\s+)?(?:deponent|petitioner|respondent|applicant|advocate))?|advocate(?:\s+for\s+(?:the\s+)?[\p{L}]+)?|हस्ताक्षर|स्थान|दिनांक|याचिकाकर्ता\s+के\s+अधिवक्ता)$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
