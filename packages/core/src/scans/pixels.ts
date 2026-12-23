@@ -121,7 +121,7 @@ const BLOCK_MIN = 4
 const DARKER_SHARE = 0.8
 const SHADOW_TEXT_SHARE = 0.02
 /** No paper anywhere on the page: an all-dark page stays dark. */
-const PAPERLESS_BELOW = 100
+export const PAPERLESS_BELOW = 100
 
 type Side = 'x' | 'y'
 

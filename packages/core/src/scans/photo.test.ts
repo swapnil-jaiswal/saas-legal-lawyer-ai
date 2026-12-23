@@ -110,6 +110,28 @@ describe('one line of writing in a flat dark patch is enough', () => {
       expect(isPhoto(made(corner, spread)), `corner, grain ${spread}`).toBe(true)
     }
   })
+  it('also when it is only 7% darker than a hard shadow, and on a page that is dark all over', () => {
+    const line: Tone = (x, y) => (x > 320 && x < 580 && y > 420 && y < 880 && y % 40 < 5 ? 0.93 : 1)
+    const pencil: Tone = (x, y) => (x > 300 && x < 600 && y > 400 && y < 900 ? 132 * line(x, y) : 240)
+    for (const spread of [0, 1]) expect(isPhoto(made(pencil, spread)), `pencil, grain ${spread}`).toBe(true)
+    expect(isPhoto(made(page(90, 30)))).toBe(true)
+  })
+  it('but thick letters, the squares of a QR code and a ring are ink, not writing in the dark', () => {
+    // Softened edges, as a scanner leaves them.
+    const soft = (ink: (x: number, y: number) => boolean): Tone => (x, y) => {
+      let dark = 0
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (ink(x + dx, y + dy)) dark += 1
+      return 245 - (215 * dark) / 9
+    }
+    const block = dice(5)
+    const cells = Array.from({ length: 900 }, () => block() < 0.5)
+    const code = soft((x, y) => x >= 300 && x < 600 && y >= 300 && y < 600 && cells[Math.floor((y - 300) / 10) * 30 + Math.floor((x - 300) / 10)]!)
+    const bigRing = soft((x, y) => { const r = Math.hypot(x - 430, y - 660); return r > 90 && r < 125 })
+    const heading = soft((x, y) => y > 200 && y < 260 && Math.hypot((x % 70) - 35, y - 230) > 10 && Math.hypot((x % 70) - 35, y - 230) < 29)
+    for (const [name, tone] of [['code', code], ['ring', bigRing], ['heading', heading]] as const) {
+      for (const spread of [0, 1]) expect(isPhoto(made(tone, spread)), `${name}, grain ${spread}`).toBe(false)
+    }
+  })
   it('but the same patch without writing is no photo', () => {
     for (const tone of [60, 100, 130]) expect(isPhoto(made((x, y) => (patch(x, y) === 1 ? tone : page(240)(x, y)), 1))).toBe(false)
   })

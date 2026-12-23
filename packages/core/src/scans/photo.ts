@@ -2,7 +2,7 @@
 // or in falling light, no rule tells faint writing from the picture itself. Such a page is kept in grey, and a page that
 // is in doubt counts as a photo.
 import type { GreyPlane } from './contract'
-import { readGround, SOLID_SHARE, WRITING_SHARE } from './pixels'
+import { PAPERLESS_BELOW, readGround, SOLID_SHARE, WRITING_SHARE } from './pixels'
 import type { Ground } from './pixels'
 
 /** Grain is measured in this many parts along each side, because it can show in a shadow or a dark seal alone. */
@@ -118,10 +118,13 @@ export const fallOf = (ground: Ground): number => {
 /** A patch this much darker than the paper turns black, or half black where the grain crosses the cut. */
 const DARK_SHARE = SOLID_SHARE + 0.05
 /** Writing in a dark patch is darker than the patch by this share and so many levels. */
-const DARK_WRITING_SHARE = 0.92
+const DARK_WRITING_SHARE = 0.94
 const DARK_WRITING_LEVELS = 6
 /** So many joined pixels of the page are a stroke of it. One stroke is enough: it may be a signature. */
 const DARK_STROKE = 24
+/** A stroke stands on its patch: so much of the place around it has the tone it stands on, give or take a share of it. */
+const DARK_GROUND = 0.3
+const DARK_GROUND_TONE = 0.1
 
 /** True when writing stands in a hard shadow, a dark seal or a picture: black and white can keep only one of the two. */
 export const isWrittenInDark = (ground: Ground): boolean => {
@@ -135,6 +138,27 @@ export const isWrittenInDark = (ground: Ground): boolean => {
       if (under[i]! >= paper[row + ((x / block) | 0)]! * DARK_SHARE) continue
       marks[i] = small[i]! < under[i]! * DARK_WRITING_SHARE && under[i]! - small[i]! >= DARK_WRITING_LEVELS ? 2 : 1
     }
+  }
+  // In the round corners of thick letters, a QR code or a ring there is ink, but no patch of an even tone under it.
+  const standsOnPatch = (run: readonly number[]): boolean => {
+    let left = width
+    let right = 0
+    let tone = 0
+    for (const at of run) {
+      left = Math.min(left, at % width)
+      right = Math.max(right, at % width)
+      tone += under[at]! / run.length
+    }
+    const rows = run.reduce(([top, bottom], at) => [Math.min(top, (at / width) | 0), Math.max(bottom, (at / width) | 0)] as const, [height, 0] as const)
+    let all = 0
+    let even = 0
+    for (let y = Math.max(0, rows[0] - away); y <= Math.min(height - 1, rows[1] + away); y += 1) {
+      for (let x = Math.max(0, left - away); x <= Math.min(width - 1, right + away); x += 1) {
+        all += 1
+        if (Math.abs(small[y * width + x]! - tone) <= Math.max(DARK_WRITING_LEVELS, tone * DARK_GROUND_TONE)) even += 1
+      }
+    }
+    return even >= all * DARK_GROUND
   }
   // The soft edge of a mark is darker inside than outside, all along it, so a stroke is asked only away from the edge.
   const away = Math.ceil(stroke / 2)
@@ -160,13 +184,14 @@ export const isWrittenInDark = (ground: Ground): boolean => {
         }
       }
     }
-    if (inside * scale * scale >= DARK_STROKE) return true
+    if (inside * scale * scale >= DARK_STROKE && standsOnPatch(run)) return true
   }
   return false
 }
 
-/** True when the page has the grain of a camera, falling light or writing in the dark, so only grey keeps all of it. */
+/** True when the page is dark all over or has the grain of a camera, falling light or writing in the dark, so only grey keeps all of it. */
 export const isPhoto = (plane: GreyPlane): boolean => {
   const ground = readGround(plane)
-  return grainOf(plane, ground) >= GRAIN_FROM || fallOf(ground) >= FALL_FROM || isWrittenInDark(ground)
+  // A page without any light paper would turn black as a whole.
+  return ground.brightest < PAPERLESS_BELOW || grainOf(plane, ground) >= GRAIN_FROM || fallOf(ground) >= FALL_FROM || isWrittenInDark(ground)
 }
