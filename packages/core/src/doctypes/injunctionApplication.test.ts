@@ -27,7 +27,7 @@ import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from '..
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const ID = 'injunction_application'
-const CASE_APPLICATION_IDS = ['other_party_application', 'interim_order_application']
+const CASE_APPLICATION_IDS = ['other_party_application', 'interim_order_application', 'criminal_application']
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const def = (id: string): Def => {
   const found = ALL_DEFINITIONS.find((d) => d.id === id)
@@ -663,6 +663,7 @@ describe('the forum and High Court leftovers', () => {
       counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
       other_party_application: '7e609b3e059bdb626ddf81436549dcde8f8382135f54766ecde8afba888497bc',
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
+      criminal_application: 'a83f7c1efa71fe4f63dd33d9ee9767f855a70dca925c8f7ab1364b3ae8e6c51b',
       writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label

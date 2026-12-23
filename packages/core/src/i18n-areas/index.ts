@@ -34,6 +34,7 @@ import { relayFaultWords } from './relay_faults'
 import { calendarWords } from './calendar'
 import { doctypeWords } from './doctypes'
 import { caseApplicationWords } from './case_applications'
+import { bailApplicationWords } from './bail_application'
 import { writRejoinderWords } from './writ_rejoinder'
 import { vakalatnamaWords } from './vakalatnama'
 import { designUWords } from './design_u'
@@ -118,7 +119,7 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   relay_fault: relayFaultWords,
   calendar: calendarWords,
   // The papers on trial keep their words in files of their own; every key still starts with "doctype.".
-  doctype: { ...doctypeWords, ...caseApplicationWords, ...writRejoinderWords },
+  doctype: { ...doctypeWords, ...caseApplicationWords, ...bailApplicationWords, ...writRejoinderWords },
   vakalatnama: vakalatnamaWords,
   design_u: designUWords,
   design_n: designNWords,
