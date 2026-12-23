@@ -68,11 +68,11 @@ describe('ClientQuestionsPanel', () => {
     expect(screen.queryByRole('region', { name: 'The message' })).toBeNull();
     expect(screen.getByText('Tick at least one question.')).toBeInTheDocument();
   });
-  it('keeps a question with a missing name out of the message and says a name is missing and can be edited', () => {
+  it('keeps a question with a missing name out of the message and says a name is missing', () => {
     const named = 'When did [[PARTY_9]] get the notice?';
     show([ask('q1', named), ask('q2', 'When was the shop sealed?')]);
     expect(screen.getByRole('checkbox', { name: named })).toBeDisabled();
-    expect(screen.getByText('A name is missing in this question, so it will not go into the message. You can edit the question to put the name in.')).toBeInTheDocument();
+    expect(screen.getByText('A name is missing in this question, so it will not go into the message.')).toBeInTheDocument();
     expect(message()).not.toContain('[[PARTY_9]]');
     expect(message()).toContain('When was the shop sealed?');
     expect(screen.queryByText('Tick at least one question.')).toBeNull();
@@ -80,7 +80,7 @@ describe('ClientQuestionsPanel', () => {
   it('shows no tick hint when every question carries a missing name', () => {
     show([ask('q1', 'When did [[PARTY_9]] get the notice?')]);
     expect(screen.getByRole('checkbox', { name: 'When did [[PARTY_9]] get the notice?' })).toBeDisabled();
-    expect(screen.getByText('A name is missing in this question, so it will not go into the message. You can edit the question to put the name in.')).toBeInTheDocument();
+    expect(screen.getByText('A name is missing in this question, so it will not go into the message.')).toBeInTheDocument();
     expect(screen.queryByText('Tick at least one question.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy the message' })).toBeDisabled();
   });

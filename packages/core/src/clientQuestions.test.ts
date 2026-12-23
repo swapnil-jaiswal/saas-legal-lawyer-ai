@@ -41,6 +41,16 @@ describe('clientQuestions', () => {
     const ordinary = ['Is THIRDPARTY_2 a party?', 'Has the THIRDPARTY_2 record been sealed?']
     expect(clientQuestions(ordinary.map((text, i) => ask(`o${i}`, text))).map((one) => one.suggested)).toEqual([true, true])
   })
+  it('treats only PARTY stand-ins as a missing name, and keeps a bare PARTY_3 out of the message', () => {
+    const list = clientQuestions([
+      ask('a', 'Was the [A] signed?'),
+      ask('b', 'Was the [FIR] registered before the notice?'),
+      ask('c', 'Did PARTY_3 sign?'),
+    ])
+    expect(list.map((one) => one.suggested)).toEqual([true, true, false])
+    expect(clientQuestionText(list, ['a', 'b', 'c'], 'Please answer:'))
+      .toBe('Please answer:\n\n1. Was the [A] signed?\n2. Was the [FIR] registered before the notice?')
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])
