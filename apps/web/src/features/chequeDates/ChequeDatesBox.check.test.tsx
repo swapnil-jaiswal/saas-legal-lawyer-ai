@@ -47,6 +47,17 @@ describe('a notice shown as sent by the day it was received', () => {
   });
 });
 
+describe('a receipt by the notice’s last day stands for its date', () => {
+  it('shows the pay and complaint days with no earlier-dates hold', () => {
+    renderBox({ values: { cheque_date: '2026-12-01', bank_information_date: '2026-12-04', notice_received_date: '2026-12-10' } });
+    expect(screen.getByRole('alert')).not.toHaveTextContent(en('cheque.missing_earlier'));
+    expect(stepRow(en('cheque.step.pay'))).not.toHaveTextContent(en('cheque.status.held_missing'));
+    expect(stepRow(en('cheque.step.pay'))).toHaveTextContent(words('2026-12-25'));
+    expect(stepRow(en('cheque.step.complaint_from'))).toHaveTextContent(words('2026-12-26'));
+    expect(stepRow(en('cheque.step.complaint_by'))).toHaveTextContent(words('2027-01-26'));
+  });
+});
+
 describe('advice that can no longer be followed, or is not certain', () => {
   it('does not say to send a notice before a Sunday once it is dated as sent', () => {
     renderBox({ values: { bank_information_date: '2026-10-02', notice_date: '2026-10-20' } });

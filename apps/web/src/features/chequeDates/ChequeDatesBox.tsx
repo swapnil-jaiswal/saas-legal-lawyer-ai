@@ -155,14 +155,20 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     conflictKeys.add(problem.than);
   }
   const good = (key: string): boolean => (values[key] ?? '').trim() !== '' && !firstProblem.has(key);
-  // The pay and complaint days rest only on the receipt date and on the notice having a date; the cheque and
-  // presentation dates are not needed for them, and under the default the bank's information date stands in for
-  // the return memo. Under 'ask' the return memo is not a stand-in for the bank's information date.
+  // A receipt by the notice's last day shows it was sent, though its own date box is blank (see ChequeHold). Not
+  // over a notice date that can't be used: that one has to be corrected first.
+  const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
+  const received = (values.notice_received_date ?? '').trim();
+  const noticeSent = noticeLast !== null && received !== '' && received <= noticeLast
+    && !firstProblem.has('notice_received_date') && !firstProblem.has('notice_date');
+  // The pay and complaint days rest only on the receipt date and on the notice having a date (or showing it was
+  // sent in time); the cheque and presentation dates are not needed for them, and under the default the bank's
+  // information date stands in for the return memo. Under 'ask' the return memo is not a stand-in for that date.
   const chainInfoOk = settings.withoutInformationDate === 'ask'
     ? good('bank_information_date') : good('return_memo_date') || good('bank_information_date');
-  const chainMissing = good('notice_received_date')
-    && (!chainInfoOk
-      || !(settings.noticeMustBe === 'received' ? good('notice_received_date') : good('notice_date')));
+  const noticeDated = settings.noticeMustBe === 'received' ? good('notice_received_date')
+    : good('notice_date') || noticeSent;
+  const chainMissing = good('notice_received_date') && (!chainInfoOk || !noticeDated);
   const rowDates = (step: ChequeStep): string[] => {
     if (step.id === 'present') return ['cheque_date', 'presentation_date'];
     if (step.id === 'notice') return [step.counted?.fromKey ?? 'bank_information_date',
@@ -184,12 +190,6 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     : Array.from(rowHolds.values()).includes('date_problem') ? 'date_problem'
       : chainMissing && view.steps.some((step) => restsOnTime(step)) ? 'missing_earlier' : null;
 
-  // A receipt by the notice's last day shows it was sent, though its own date box is blank (see ChequeHold). Not
-  // over a notice date that can't be used: that one has to be corrected first.
-  const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
-  const received = (values.notice_received_date ?? '').trim();
-  const noticeSent = noticeLast !== null && received !== '' && received <= noticeLast
-    && !firstProblem.has('notice_received_date') && !firstProblem.has('notice_date');
   const lastComplaint = view.steps.find((step) => step.id === 'complaint_by');
 
   const plan = calendarPlan(view.steps, today, draftId, settings, new Set(rowHolds.keys()), noticeSent);
