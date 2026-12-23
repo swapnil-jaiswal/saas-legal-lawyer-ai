@@ -1566,7 +1566,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The cases of the file are merged, never written over. A file that holds none changes no case.
       const cases = payload.cases ?? [];
       const restored = cases.length === 0 ? null
-        : await withCases((held) => restoreCases(cases, held, () => isOpen(store))).catch(() => ({ restored: 0, failed: cases.length }));
+        : await withCases((held) => restoreCases(cases, held, () => isOpen(store))).catch(() => ({ restored: 0, deleted: 0, failed: cases.length }));
       // No answer: the case register is switched off on this device, so the cases stay in the file only and that is said.
       const casesLeft = cases.length > 0 && restored === undefined;
 
@@ -1582,8 +1582,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
       if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
-      else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored > 0) {
-        setRestoreNotice(t('case_register.restored', { count: restored.restored }));
+      else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored + restored.deleted > 0) {
+        setRestoreNotice([
+          ...(restored.restored > 0 ? [t('case_register.restored', { count: restored.restored })] : []),
+          ...(restored.deleted > 0 ? [t('case_register.stays_deleted', { count: restored.deleted })] : []),
+        ].join('. '));
       } else if (isOpen(store) && casesLeft) setRestoreNotice(t('case_register.not_restored_off'));
       return {
         imported: outcome.imported,

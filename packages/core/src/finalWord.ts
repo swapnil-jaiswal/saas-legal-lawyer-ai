@@ -107,6 +107,11 @@ const readValues = (lines: string[]): Occurrence[] => {
       const at = hit.index ?? 0
       masked = blankSpan(masked, at, at + hit[0].length)
     }
+    // The page numbers of an index move with every edit, so those behind dot leaders are not read.
+    for (const hit of [...masked.matchAll(BLANK)]) {
+      const end = (hit.index ?? 0) + hit[0].length
+      if (/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(masked.slice(end))) masked = blankSpan(masked, end, masked.length)
+    }
     for (const figure of masked.matchAll(FIGURE)) {
       found.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], line, pos: figure.index ?? 0, text, norm: key })
     }

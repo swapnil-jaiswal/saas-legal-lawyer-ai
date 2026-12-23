@@ -48,7 +48,7 @@ describe('FinalWordPanel', () => {
   it('keeps the sentence about proof beside an empty result', async () => {
     show({ file: DRAFT });
     choose(docx());
-    expect(await screen.findByText('No changed citation, date or amount and no blank was found.')).toBeInTheDocument();
+    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {

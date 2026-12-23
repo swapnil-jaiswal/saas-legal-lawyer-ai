@@ -173,6 +173,11 @@ export const caseRegisterWords: UiCatalogue = {
   },
   // translator: check
   'case_register.read_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  'case_register.stays_deleted': {
+    en: 'Deleted case registers in the backup that stay deleted: {count}',
+    hi: 'बैकअप के हटाए गए रजिस्टर जो हटे ही रहेंगे: {count}',
+  },
+  // translator: check
   'case_register.restored': {
     en: 'Restored {count} case registers from the backup',
     hi: 'बैकअप से {count} मुकदमों के रजिस्टर वापस लाए गए',
