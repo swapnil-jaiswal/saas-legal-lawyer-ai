@@ -2844,6 +2844,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           sectionsDrafted={sectionsDrafted}
           sectionsTotal={docSections.length}
           empty={emptyDraft}
+          factsExist={matter.facts.length > 0}
           continueTo={continueTo}
           onContinue={onContinueOverview}
         />

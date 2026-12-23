@@ -36,6 +36,8 @@ const matterBeforeFacts = (): MatterBodyV1 => ({
   interview: answered(),
   caseDetails: caseDetails(),
   docTypeId: 'petition',
+  facts: [{ id: 'f1', text: 'The order was passed on 3 March 2026.', source: 'bare_facts', status: 'proposed',
+    quote: null, createdAt: NOW }],
 });
 
 const matterWithFacts = (): MatterBodyV1 => ({
