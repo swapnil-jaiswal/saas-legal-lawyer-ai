@@ -10,12 +10,14 @@ const HELD = [
   '[PARTY 3]', '[[PARTY]]', '[[PARTY_1A]]', '[[PARTY_12AB]]', '[[PARTY_ONE]]',
   'party_3', 'Party-3', '[[Party_3]]', 'Party3', 'party3',
   '[[Party 3]]', '[Party 3]',
+  'PARTY\u200B_1', 'PA\u200DRTY_3', '[[PARTY\u2060_1]]', 'Party\uFEFF3',
 ]
 
 const ORDINARY = [
   'party 3 days before', 'third party 3', 'opposite party 2', 'third-party-2 insurer',
   'Party 1 or party 2', 'PARTY_WISE',
   'WHICH PARTY PAID THE FEE?', 'THIRD PARTY INSURANCE', 'PARTY WISE', 'PARTY NAME', 'PARTY LIST',
+  'third\u200B party 3',
 ]
 
 describe('clientQuestions stand-in table', () => {

@@ -25,8 +25,10 @@ const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
 // FEE?, THIRD PARTY INSURANCE, PARTY WISE, PARTY NAME, PARTY LIST), lowercase PARTY_WISE and party wise, partywise,
 // "party 3 days before", "third party 3", "opposite party 2" and "Party 1 or party 2" are not stand-ins.
 const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]*)?|[Pp][Aa][Rr][Tt][Yy](?:[ \t\u00A0]*_[ \t\u00A0]*[A-Za-z0-9]*|[ \t\u00A0]*\d+[A-Za-z]?))\]{0,2}|(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]*\d+[A-Z]*|[ \t\u00A0]+[A-Z](?![A-Z0-9])|[ \t\u00A0]+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)(?![A-Z0-9]))|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?))(?![A-Za-z0-9])/u;
-/** True when the words still hold a stand-in for a hidden name, which the client cannot read. */
-export const holdsStandIn = (text: string): boolean => STAND_IN.test(text)
+/** True when the words still hold a stand-in for a hidden name, which the client cannot read. Invisible format
+ * characters (U+200B, U+200D, U+2060, U+FEFF and the rest of Cf) are left out before the test. */
+const FORMAT_CHARS = /\p{Cf}/gu
+export const holdsStandIn = (text: string): boolean => STAND_IN.test(text.replace(FORMAT_CHARS, ''))
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
 
 const questionKey = (text: string): string =>
@@ -40,7 +42,7 @@ export const clientQuestions = (questions: readonly Question[]): ClientQuestion[
     try {
       if (typeof question !== 'object' || question === null) continue
       if (typeof question.id !== 'string' || question.status !== 'open') continue
-      const text = typeof question.text === 'string' ? question.text.replace(/\s+/gu, ' ').trim() : ''
+      const text = typeof question.text === 'string' ? question.text.replace(/[^\S\p{Cf}]+/gu, ' ').trim() : ''
       if (!hasVisibleText(text)) continue
       // A question the model or the extraction asked about a fact is suggested, unless the draft left it out.
       // The app's own notes and a question that still holds a stand-in for a name are not.
