@@ -1,4 +1,5 @@
 import type { CreateGoogleAuth, GoogleSession } from '../contract';
+import { sessionFromIdToken } from './tokenPayload';
 
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
@@ -22,22 +23,9 @@ const readGoogleId = (getGoogle: () => unknown): GoogleId | null => {
 };
 
 /**
- * Reads the payload of an ID token without checking its signature: the relay
- * verifies the token, the browser only needs the email, the account id and the expiry.
+ * The older Google button: the relay verifies the ID token; the browser reads the email, the account id and the
+ * expiry from it with the same checks as the one sign-in path.
  */
-const readTokenPayload = (token: string): Record<string, unknown> | null => {
-  const part = token.split('.')[1];
-  if (!part) return null;
-  const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
-  try {
-    const parsed: unknown = JSON.parse(atob(padded));
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-};
-
 export const createGoogleAuth: CreateGoogleAuth = ({ loadScript, nowMs, getGoogle }) => {
   // The session lives in this closure only. It is never written to storage.
   let session: GoogleSession | null = null;
@@ -57,16 +45,14 @@ export const createGoogleAuth: CreateGoogleAuth = ({ loadScript, nowMs, getGoogl
 
   const acceptCredential = (credential: string | undefined) => {
     if (!credential) return;
-    const payload = readTokenPayload(credential);
-    const email = payload?.email;
-    const sub = payload?.sub;
-    const exp = payload?.exp;
-    if (typeof email !== 'string' || email === '') return;
-    if (typeof sub !== 'string' || sub === '') return;
-    if (typeof exp !== 'number' || !Number.isFinite(exp)) return;
-    // An unverified address cannot open the workspace, so it is not a session.
-    if (payload?.email_verified === false) return;
-    session = { idToken: credential, email, sub, expiresAtMs: exp * 1000 };
+    const parsed = sessionFromIdToken(credential, nowMs());
+    if (!parsed || parsed.expiresAtMs <= nowMs()) return;
+    session = {
+      idToken: credential,
+      email: parsed.email,
+      sub: parsed.sub,
+      expiresAtMs: parsed.expiresAtMs,
+    };
     notify();
   };
 

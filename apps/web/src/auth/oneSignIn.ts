@@ -736,6 +736,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (startedEpoch !== epoch) return;
     if (!result.ok) {
       if (result.reason === 'unavailable' || result.reason === 'changed') exchangeFailed = true;
+      if (result.reason === 'changed') relayChanged = true;
       if (result.reason === 'not_allowed') removeRemembered();
       updateNotice(
         result.reason === 'refused' ? 'refused' : result.reason === 'not_allowed' ? 'not_allowed' : 'unavailable',
@@ -963,7 +964,9 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       return;
     }
     const remembered = readRemembered();
-    const wantChoose = o.choose === true || signedOutHere || (remembered !== null && remembered.kind === 'choose');
+    const wantChoose =
+      o.choose === true || signedOutHere || noticeState === 'not_allowed'
+      || (remembered !== null && remembered.kind === 'choose');
     const kind: RedirectKind = wantChoose ? 'choose' : pendingConsent ? 'consent' : 'normal';
     // login_hint carries the account id (sub), never the email. A choose request needs Google's account list.
     const hint =

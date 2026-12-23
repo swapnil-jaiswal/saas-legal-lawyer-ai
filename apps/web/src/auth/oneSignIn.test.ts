@@ -904,6 +904,18 @@ describe('oneSignIn: begin', () => {
     expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'consent', accountHint: 'sub-0001' });
   });
 
+  it('uses choose without a hint after a renewal was not allowed, so another account can be picked', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(true);
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: false, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+  });
+
   it('reports storage_blocked, tells state listeners and leaves the page usable when start rejects', async () => {
     const h = await signedInHarness();
     const stateCb = vi.fn();
@@ -1560,6 +1572,15 @@ describe('oneSignIn: disconnectDrive', () => {
     await h.one.init('client-1');
     expect(h.one.notice()).toBe('unavailable');
     expect(h.one.mode()).toBe('redirect');
+  });
+
+  it('after a code return answered changed, begin reloads instead of going to Google again', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    h.one.begin({ drive: true });
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start).not.toHaveBeenCalled();
   });
 
   it('a confirmed Disconnect ends Drive whatever a renewal answers afterwards', async () => {
