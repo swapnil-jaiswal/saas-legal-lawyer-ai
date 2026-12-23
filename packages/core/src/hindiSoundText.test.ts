@@ -37,6 +37,13 @@ describe('a whole field by sound', () => {
     expect(convertHindiSound('Kal')).toBe('Kal')
   })
 
+  it('keeps a capitalised word with an apostrophe whole', () => {
+    expect(convertHindiSound("Hon'ble Court")).toBe("Hon'ble Court")
+    expect(convertHindiSound("Sharma's")).toBe("Sharma's")
+    expect(convertHindiSound("Petitioner's")).toBe("Petitioner's")
+    expect(convertHindiSound("State's")).toBe("State's")
+  })
+
   it('follows the draft for the digits and leaves them alone by default', () => {
     expect(convertHindiSound('din 3')).toBe('दिन 3')
     expect(convertHindiSound('din 3', { digits: 'devanagari' })).toBe('दिन ३')
