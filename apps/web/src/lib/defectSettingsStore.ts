@@ -42,6 +42,15 @@ export const createDefectSettingsStore = (
 })
 
 let cachedStore: DefectSettingsStore | null = null
+let watchingStorage = false
+const watchStorage = (): void => {
+  if (watchingStorage || typeof window === 'undefined') return
+  watchingStorage = true
+  window.addEventListener('storage', (event) => {
+    if (event.key !== null && event.key !== DEFECT_SETTINGS_STORAGE_KEY) return
+    reloadDefectSettings()
+  })
+}
 const browserStore = (): DefectSettingsStore =>
   (cachedStore ??= createDefectSettingsStore((() => {
     try {
@@ -58,10 +67,14 @@ const emit = (): void => {
 }
 
 /** The settings in force on this device, read once and then kept in step with every save. */
-export const getDefectSettings = (): DefectSettings => (snapshot ??= browserStore().load())
+export const getDefectSettings = (): DefectSettings => {
+  watchStorage()
+  return (snapshot ??= browserStore().load())
+}
 
 /** Stores the whole settings object and tells every screen that reads it. */
 export const saveDefectSettings = (next: DefectSettings): void => {
+  watchStorage()
   const clean = parseDefectSettings(next)
   snapshot = clean
   browserStore().save(clean)
@@ -70,11 +83,13 @@ export const saveDefectSettings = (next: DefectSettings): void => {
 
 /** Reads the settings again from storage: used after a restored backup writes them. */
 export const reloadDefectSettings = (): void => {
+  watchStorage()
   snapshot = browserStore().load()
   emit()
 }
 
 export const subscribeDefectSettings = (listener: () => void): (() => void) => {
+  watchStorage()
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
