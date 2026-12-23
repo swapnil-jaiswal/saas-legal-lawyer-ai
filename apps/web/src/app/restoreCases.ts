@@ -9,7 +9,7 @@ import type { CaseRestoreOutcome, RestoreCases } from '../contractCaseRegister';
 const asStored = (record: CaseRecord): CaseRecord => JSON.parse(JSON.stringify(record)) as CaseRecord;
 
 export const restoreCases: RestoreCases = async (cases, store, isCurrent) => {
-  const outcome: CaseRestoreOutcome = { restored: 0, failed: 0 };
+  const outcome: CaseRestoreOutcome = { restored: 0, deleted: 0, failed: 0 };
   const list: readonly unknown[] = Array.isArray(cases) ? cases : [];
   for (const value of list) {
     try {
@@ -24,7 +24,7 @@ export const restoreCases: RestoreCases = async (cases, store, isCurrent) => {
         continue;
       }
       let skipped = false;
-      await store.update(incoming.id, (stored) => {
+      const written = await store.update(incoming.id, (stored) => {
         // Checked again inside the transaction, so a sign-out or account switch cannot slip a write through.
         if (!isCurrent()) {
           skipped = true;
@@ -43,7 +43,9 @@ export const restoreCases: RestoreCases = async (cases, store, isCurrent) => {
         outcome.failed += 1;
         continue;
       }
-      outcome.restored += 1;
+      // A case that is deleted after the merge stays deleted, so it is not counted as restored.
+      if (written?.deleted) outcome.deleted += 1;
+      else outcome.restored += 1;
     } catch {
       outcome.failed += 1;
     }

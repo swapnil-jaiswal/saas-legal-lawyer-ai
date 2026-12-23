@@ -209,6 +209,8 @@ export const useReferencePapers: UseReferencePapers = ({ enabled, draftId, store
       return
     }
     keepTexts(key, fresh.paper.fingerprint, fresh.texts)
+    // The new reading is kept, so the notice that asked for it is over.
+    setNotices((prev) => prev.filter((one) => one.kind !== 'read_differently' || one.key !== key))
     write((list) => {
       const next = applyNewReading(list, key, fresh.paper)
       return next.ok ? next.entries : list

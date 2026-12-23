@@ -3,13 +3,18 @@
 // stored.
 //
 // Decisions:
-// 1. It compares, it never judges. It says which citation, date or amount is new or gone, and never that one is right.
+// 1. It compares, it never judges. It says which citation, date, amount or other number is new or gone, and never that
+//    one is right. Names, other words and removed paragraphs are not compared, and the panel says so.
 // 2. Values are counted over the whole text, so a paragraph that only moved gives no finding, and one value written two
 //    ways ("Rs. 5,00,000/-" and "Rs 5 lakh", "12.03.2030" and "12 March 2030") is one value.
 // 3. Finding nothing is no proof. The panel always says what was not read.
-// 4. A paragraph number is checked only when the paragraphs of the edited file begin with typed numbers.
+// 4. A 'number' is every run of digits, Devanagari digits included, that no citation, date or amount of its line holds: a
+//    section number, the first day of "2 to 5 March 2030", a sum without a rupee sign. The number typed at the start of
+//    a paragraph is not one, and neither is the number of a paragraph reference ("para 9"), since both move when a
+//    paragraph is added.
+// 5. A paragraph number is checked only when the paragraphs of the edited file begin with typed numbers.
 
-export type FinalWordValueKind = 'citation' | 'date' | 'amount'
+export type FinalWordValueKind = 'citation' | 'date' | 'amount' | 'number'
 
 export type FinalWordFinding =
   /** The edited file states the value more often ('added') or less often ('gone') than the draft. */
