@@ -21,7 +21,7 @@ export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1
   // heading and case-number line. Absent for every type but the injunction application.
   causeTitleLines?: { court: string; suitNumber: string }
   // The party role labels of the document type; absent means the template's own side labels.
-  partyLabels?: { petitioner: string; respondent: string; proforma?: string } }
+  partyLabels?: { petitioner: string; respondent: string; proforma?: string; otherPerson?: string } }
 
 export type AnnexureStatus = 'attached' | 'not_attached' | 'scanned_not_read' | 'referenced_not_listed' | 'listed_not_referenced';
 export interface AnnexureReportItem { annexureId: string | null; label: string; status: AnnexureStatus;
