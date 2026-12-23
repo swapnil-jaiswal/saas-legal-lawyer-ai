@@ -4,7 +4,7 @@
 // file name or a name: the result holds the kind, the text, a paragraph count, an annexure and a message key.
 import type * as E from './export';
 import type { ClassifyImportFn, ExtractImportTextFn } from './signatures45';
-import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText';
+import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, markPageNumbers, stripPageMarks } from './pageFieldText';
 
 const BOM_CODE = 0xfeff;
 const DOCX_DOCUMENT_PART = 'word/document.xml';
@@ -428,9 +428,18 @@ const fieldKind = (instruction: string): FieldKind => {
 };
 
 interface OpenField {
-  instruction: string;
-  state: 'instruction' | 'result';
-  kind: FieldKind;
+  instruction: string
+  state: 'instruction' | 'result'
+  kind: FieldKind
+  startFrame: number
+  stopped: boolean
+}
+
+interface ParaFrame {
+  text: string
+  after: string[]
+  afterTab: boolean
+  id: number
 }
 
 // The heading and page-column labels the app writes for its index. A page column the app filled by hand is found by
@@ -445,16 +454,18 @@ const plain = (text: string): string => stripPageMarks(text).replace(/\s+/g, ' '
 const markIndexPageColumns = (paragraphs: ReadParagraph[], tables: readonly ReadTable[]): void => {
   if (paragraphs.length === 0 || tables.length === 0) return;
   const cells = new Map<string, ReadParagraph[]>();
-  paragraphs.forEach((paragraph) => {
+  const firstAtByTable = new Map<number, number>();
+  paragraphs.forEach((paragraph, at) => {
     if (paragraph.table === null) return;
+    if (!firstAtByTable.has(paragraph.table)) firstAtByTable.set(paragraph.table, at);
     const key = `${paragraph.table}:${paragraph.row}:${paragraph.cell}`;
     const list = cells.get(key);
     if (list === undefined) cells.set(key, [paragraph]);
     else list.push(paragraph);
   });
   for (const table of tables) {
-    const firstAt = paragraphs.findIndex((paragraph) => paragraph.table === table.id);
-    if (firstAt < 1) continue;
+    const firstAt = firstAtByTable.get(table.id);
+    if (firstAt === undefined || firstAt < 1) continue;
     let headingAt = firstAt - 1;
     while (headingAt >= 0 && paragraphs[headingAt]?.table === table.id) headingAt -= 1;
     while (headingAt >= 0 && plain(paragraphs[headingAt]?.text ?? '') === '') headingAt -= 1;
@@ -470,7 +481,7 @@ const markIndexPageColumns = (paragraphs: ReadParagraph[], tables: readonly Read
     if (pageColumn < 0) continue;
     for (let row = 1; row < table.rows.length; row += 1) {
       for (const paragraph of cells.get(`${table.id}:${row}:${pageColumn}`) ?? []) {
-        if (paragraph.text.trim() !== '') paragraph.text = `${PAGE_MARK_OPEN}${paragraph.text}${PAGE_MARK_CLOSE}`;
+        if (paragraph.text.trim() !== '') paragraph.text = markPageText(paragraph.text);
       }
     }
   }
@@ -480,7 +491,7 @@ const markIndexPageColumns = (paragraphs: ReadParagraph[], tables: readonly Read
 const markPageText = (text: string): string => text.split('\n').map((part) =>
   part.trim() === '' ? part : `${PAGE_MARK_OPEN}${part}${PAGE_MARK_CLOSE}`).join('\n');
 
-const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null => {
+const documentParagraphs = (xml: string, start: number, marked: boolean): ReadParagraph[] | string[] | null => {
   const namespaces = new Map<string, string>([['xml', XML_NAMESPACE]]);
   const declared: NamespaceChange[][] = [];
   const open: string[] = [];               // every element still open, outermost first
@@ -489,11 +500,13 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
   const suppressAdds: number[] = [];       // for each open element, how many suppressions it added
   const attrNames: string[] = [];          // the attributes of the tag being read
   const attrValues: string[] = [];
-  const paragraphs: ReadParagraph[] = [];
+  const markedParagraphs: ReadParagraph[] | null = marked ? [] : null;
+  const plainParagraphs: string[] | null = marked ? null : [];
   const tables: ReadTable[] = [];
   const openTables: ReadTable[] = [];
   const structureActions: (string | null)[] = [];
   let nextTable = 0;
+  let nextFrame = 0;
   // One frame for each mc:AlternateContent still open: `choosing` is true until a branch has been taken, and
   // `depth` is the place the AlternateContent itself holds in `open`, so a branch is told from a grandchild.
   const frames: { choosing: boolean; depth: number }[] = [];
@@ -502,7 +515,7 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
   // own, and its words stand after the paragraph that holds it: they are kept in `after` and written out when the
   // holding paragraph closes, so they are never joined onto its last word. `afterTab` is set when a typed tab has
   // been written in this paragraph: inside a TOC field result the text after that tab is the entry's page number.
-  const paraFrames: { text: string; after: string[]; afterTab: boolean }[] = [];
+  const paraFrames: ParaFrame[] = [];
   // The font of the run being read, one entry for each open w:r, so a private-use character of a symbol font can be
   // read by the font that wrote it.
   const runFonts: (string | null)[] = [];
@@ -515,8 +528,8 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
   let sawBody = false;
   let roots = 0;
 
-  const currentFrame = (): { text: string; after: string[]; afterTab: boolean } | null =>
-    paraFrames.length === 0 ? null : (paraFrames[paraFrames.length - 1] as { text: string; after: string[]; afterTab: boolean });
+  const currentFrame = (): ParaFrame | null =>
+    paraFrames.length === 0 ? null : (paraFrames[paraFrames.length - 1] as ParaFrame);
 
   const runFont = (): string | null => (runFonts.length === 0 ? null : (runFonts[runFonts.length - 1] ?? null));
 
@@ -530,13 +543,13 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
 
   const insideTocResult = (): boolean => fields.some((field) => field.state === 'result' && field.kind === 'toc');
 
-  const shouldMarkText = (frame: { text: string; after: string[]; afterTab: boolean }): boolean =>
-    fields.some((field) => field.state === 'result' && field.kind === 'page')
+  const shouldMarkText = (frame: ParaFrame): boolean =>
+    fields.some((field) => field.state === 'result' && field.kind === 'page' && !field.stopped)
     || (frame.afterTab && insideTocResult());
 
   const appendText = (text: string): void => {
     const frame = currentFrame();
-    if (frame !== null) frame.text += shouldMarkText(frame) ? markPageText(text) : text;
+    if (frame !== null) frame.text += marked && shouldMarkText(frame) ? markPageText(text) : text;
   };
 
   // The cell a paragraph stands in, when it is in a table and its cell is open.
@@ -633,7 +646,7 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
       if (local === 'p') {
         const collects = insideDeleted === 0 && insideSuppressed === 0;
         openCollects.push(collects);
-        if (collects) paraFrames.push({ text: '', after: [], afterTab: false });
+        if (collects) paraFrames.push({ text: '', after: [], afterTab: false, id: marked ? nextFrame++ : 0 });
       }
       if (local === 't') {
         const counted = insideDeleted === 0 && insideSuppressed === 0;
@@ -645,17 +658,20 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
     // Fields are read whatever branch of mc:AlternateContent holds them, so their stack stays balanced; only text
     // of the branch actually taken reaches the paragraph. A simple field's own content is its result. A complex
     // field collects the instruction in w:instrText until w:fldChar separate and its result runs after that.
-    if (local === 'fldSimple') {
-      const instruction = attribute(prefix, 'instr') ?? '';
-      fields.push({ instruction, state: 'result', kind: fieldKind(instruction) });
-    } else if (local === 'fldChar') {
-      const type = attribute(prefix, 'fldCharType');
-      if (type === 'begin') fields.push({ instruction: '', state: 'instruction', kind: 'other' });
-      else if (type === 'separate') {
-        const field = fields[fields.length - 1];
-        if (field !== undefined) { field.state = 'result'; field.kind = fieldKind(field.instruction); }
-      } else if (type === 'end') fields.pop();
-    } else if (local === 'instrText') insideInstr += 1;
+    if (marked) {
+      if (local === 'fldSimple') {
+        const instruction = attribute(prefix, 'instr') ?? '';
+        fields.push({ instruction, state: 'result', kind: fieldKind(instruction), startFrame: currentFrame()?.id ?? -1, stopped: false });
+      } else if (local === 'fldChar') {
+        const type = attribute(prefix, 'fldCharType');
+        if (type === 'begin') {
+          fields.push({ instruction: '', state: 'instruction', kind: 'other', startFrame: currentFrame()?.id ?? -1, stopped: false });
+        } else if (type === 'separate') {
+          const field = fields[fields.length - 1];
+          if (field !== undefined) { field.state = 'result'; field.kind = fieldKind(field.instruction); }
+        } else if (type === 'end') fields.pop();
+      } else if (local === 'instrText') insideInstr += 1;
+    }
     if (insideDeleted > 0 || insideSuppressed > 0 || paraFrames.length === 0) return;
     // A tab is typed text only as a run's own child, after the paragraph's first word: the same w:tab name in a
     // paragraph's tab-stop list (w:pPr/w:tabs) defines layout, and a tab before the first word is leading layout.
@@ -663,7 +679,7 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
       const frame = currentFrame();
       if (runFonts.length > 0 && frame !== null && frame.text.length > 0) {
         appendText('\t');
-        if (insideTocResult()) frame.afterTab = true;
+        if (marked && insideTocResult()) frame.afterTab = true;
       }
       return;
     }
@@ -678,18 +694,27 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
   const leave = (local: string): void => {
     if (local === 'r' && runFonts.length > 0) runFonts.pop();
     if (local === 'instrText' && insideInstr > 0) insideInstr -= 1;
-    if (local === 'fldSimple') fields.pop();
+    if (marked && local === 'fldSimple') fields.pop();
     if (BALANCED.has(local)) {
       if (local === 'p') {
         const collects = openCollects.pop() ?? false;
         if (collects) {
           const frame = paraFrames.pop();
           if (frame !== undefined) {
+            if (marked) {
+              for (const field of fields) {
+                if (field.kind === 'page' && field.startFrame === frame.id) field.stopped = true;
+              }
+            }
             const written = frame.text.length > 0 || frame.after.length === 0 ? [frame.text, ...frame.after] : frame.after;
             const parent = currentFrame();
             if (parent === null) {
-              const context = cellContext();
-              for (const text of written) paragraphs.push({ text, ...context });
+              if (markedParagraphs !== null) {
+                const context = cellContext();
+                for (const text of written) markedParagraphs.push({ text, ...context });
+              } else if (plainParagraphs !== null) {
+                plainParagraphs.push(...written);
+              }
             } else parent.after.push(...written);
           }
         }
@@ -747,7 +772,7 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
     if (FORBIDDEN_CHAR.test(chunk)) return false;
     if (chunk.includes('&') && !referencesAreWellFormed(chunk)) return false;
     if (insideText > 0 && inParagraph()) appendText(mapSymbolCharacters(decodeEntities(chunk), runFont()));
-    if (insideInstr > 0 && insideDeleted === 0 && insideSuppressed === 0) {
+    if (marked && insideInstr > 0 && insideDeleted === 0 && insideSuppressed === 0) {
       const field = fields[fields.length - 1];
       if (field !== undefined && field.state === 'instruction') field.instruction += decodeEntities(chunk);
     }
@@ -816,13 +841,13 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
       const isWml = address === WML_NAMESPACE || address === WML_STRICT_NAMESPACE;
       restoreNamespaces(changes, namespaces);
       if (open.pop() !== name) return null;
-      const structure = structureActions.pop() ?? null;
+      const structure = marked ? structureActions.pop() ?? null : null;
       // The branch that was not taken gives its words back, and an AlternateContent frame closes with its element.
       const suppressed = suppressAdds.pop() ?? 0;
       if (suppressed > 0 && insideSuppressed > 0) insideSuppressed -= suppressed;
       if (address === MC_NAMESPACE && local === 'AlternateContent' && frames.length > 0) frames.pop();
       if (isWml) leave(local);
-      structureLeave(structure);
+      if (marked) structureLeave(structure);
       continue;
     }
 
@@ -930,20 +955,20 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
     const address = namespaces.get(prefix) ?? '';
     const isWml = address === WML_NAMESPACE || address === WML_STRICT_NAMESPACE;
     const suppressed = enterMarkup(local, address);
-    const structure = isWml && suppressed === 0 && insideSuppressed === 0 && insideDeleted === 0
+    const structure = marked && isWml && suppressed === 0 && insideSuppressed === 0 && insideDeleted === 0
       ? structureEnter(local) : null;
     open.push(name);
     declared.push(changes);
     suppressAdds.push(suppressed);
-    structureActions.push(structure);
+    if (marked) structureActions.push(structure);
     if (suppressed > 0) insideSuppressed += suppressed;
     if (isWml) enter(local, prefix);
     if (selfClosing) {
       declared.pop();
       open.pop();
-      structureActions.pop();
+      if (marked) structureActions.pop();
       if (isWml) leave(local);
-      structureLeave(structure);
+      if (marked) structureLeave(structure);
       const added = suppressAdds.pop() ?? 0;
       if (added > 0 && insideSuppressed > 0) insideSuppressed -= added;
       if (address === MC_NAMESPACE && local === 'AlternateContent' && frames.length > 0) frames.pop();
@@ -954,16 +979,20 @@ const documentParagraphs = (xml: string, start: number): ReadParagraph[] | null 
   if (open.length > 0 || paraFrames.length > 0 || declared.length > 0) return null;
   if (openCollects.length > 0 || textOpens.length > 0 || suppressAdds.length > 0 || runFonts.length > 0) return null;
   if (roots !== 1 || !sawDocument || !sawBody) return null;
+  if (!marked) return plainParagraphs;
+  const paragraphs = markedParagraphs ?? [];
   markIndexPageColumns(paragraphs, tables);
+  for (const paragraph of paragraphs) paragraph.text = markPageNumbers(paragraph.text);
   return paragraphs;
 };
 
 const docxText = (xml: string, encoding: PartText['encoding'], marked = false): string | null => {
   const start = declarationStart(xml, encoding);
   if (start < 0) return null;
-  const paragraphs = documentParagraphs(xml, start);
+  const paragraphs = documentParagraphs(xml, start, marked);
   if (paragraphs === null) return null;
-  return paragraphs.map((paragraph) => (marked ? paragraph.text : stripPageMarks(paragraph.text))).join('\n');
+  if (!marked) return (paragraphs as string[]).join('\n');
+  return (paragraphs as ReadParagraph[]).map((paragraph) => paragraph.text).join('\n');
 };
 
 const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn }, marked: boolean): Promise<E.ImportResult> => {
