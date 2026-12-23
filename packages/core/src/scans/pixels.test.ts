@@ -304,7 +304,7 @@ describe('black and white on real papers and marks', () => {
     expect(countLostInk(p, out)).toBe(0)
   })
 
-  it('keeps only the words black over a pale stamp', () => {
+  it('keeps only the words black over a pale stamp and reports the stamp', () => {
     const width = 1275
     const height = 2100
     const stamp = (x: number, y: number): boolean => Math.hypot((x - 640) / 220, (y - 1050) / 160) <= 1
@@ -314,11 +314,11 @@ describe('black and white on real papers and marks', () => {
     expect(blackInside(out, (x, y) => stamp(x, y) && !text(x, y))).toBeLessThan(0.005)
     expect(blackInside(out, text)).toBeGreaterThan(0.95)
     expect(blackInside(out, (x, y) => !stamp(x, y))).toBeLessThan(0.002)
-    expect(countLostInk(p, out)).toBe(0)
+    expect(countLostInk(p, out)).toBeGreaterThan(0)
   })
 
-  // In grey a flat pale seal is the same as a highlighter band, so it goes white; its lettering is kept or reported.
-  it('leaves a flat pale seal white, keeps dark words on it and reports light lettering cut out of it', () => {
+  // In grey a flat pale seal is the same as a highlighter band, so it goes white; the loss is reported.
+  it('leaves a flat pale seal white, keeps dark words on it and reports the seal', () => {
     const width = 1275
     const height = 2100
     const seal = (x: number, y: number): boolean => Math.hypot(x - 640, y - 1050) <= 120
@@ -328,8 +328,25 @@ describe('black and white on real papers and marks', () => {
       const out = toBlackWhite(p)
       expect(blackInside(out, (x, y) => !word(x, y))).toBeLessThan(0.001)
       if (ink === 40) expect(blackInside(out, word)).toBeGreaterThan(0.98)
-      expect(countLostInk(p, out) > 0).toBe(ink === 245)
+      expect(countLostInk(p, out)).toBeGreaterThan(0)
     }
+  })
+
+  it('reports a solid seal over words and a photo whose ground goes white, but no shadow from an edge', () => {
+    const width = 1275
+    const height = 2100
+    const word = (x: number, y: number): boolean => y % 50 < 24 && x % 22 < 4 && x > 80 && x < width - 80 && y > 80 && y < height - 80
+    const lost = (at: (x: number, y: number) => number): number => {
+      const p = made(width, height, at)
+      const out = toBlackWhite(p)
+      expect(blackInside(out, word)).toBeGreaterThan(0.95)
+      return countLostInk(p, out)
+    }
+    expect(lost((x, y) => (word(x, y) ? 40 : 246))).toBe(0)
+    expect(lost((x, y) => (word(x, y) ? 40 : Math.hypot(x - 640, y - 1000) < 130 ? 95 : 246))).toBeGreaterThan(10000)
+    expect(lost((x, y) => (word(x, y) ? 40 : 246) * (Math.hypot(x - width, y - 900) < 300 ? 0.5 : 1))).toBe(0)
+    const photo = made(width, height, (x, y) => (x >= 150 && x < 1100 && y >= 600 && y < 1500 ? 40 + 25 * Math.sin(x / 60) * Math.cos(y / 90) : 246))
+    expect(countLostInk(photo, toBlackWhite(photo))).toBeGreaterThan(10000)
   })
 
   it('never turns the edge of a shadow into a black band over the words', () => {

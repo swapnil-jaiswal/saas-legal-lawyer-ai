@@ -103,6 +103,7 @@ export const applyEdits = (plane: GreyPlane, edits: PageEdits): GreyPlane => {
 //    still follows a shadow. A dark patch with darker strokes in it is a shadow over writing, not a mark, so only its
 //    strokes are kept: a dark patch never swallows words.
 // A flat pale mark looks in grey exactly like a highlighter band, so it becomes white: words on it are never risked.
+// countLostInk reports a round one.
 
 /** The thickest stroke of writing, as a part of the longer side: about 2.2 mm on a legal page. */
 const STROKE_DIVISOR = 160
@@ -175,6 +176,7 @@ interface Ground {
   block: number
   cols: number
   rows: number
+  means: Uint8Array
   paper: Uint8Array
   brightest: number
 }
@@ -222,11 +224,15 @@ const readGround = (plane: GreyPlane): Ground => {
     }
   }
   const paper = closing(means, cols, rows, Math.max(3, Math.round((0.4 * longer) / scale / block)))
-  return { scale, width, height, small, under, stroke, block, cols, rows, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
+  return { scale, width, height, small, under, stroke, block, cols, rows, means, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
 }
 
-/** The blocks whose dark patch is a shadow over writing: only the writing in them is kept. */
-const shadowBlocks = (plane: GreyPlane, ground: Ground): Uint8Array => {
+/**
+ * The blocks whose dark patch is a shadow over writing: only the writing in them is kept. A solid seal over words and a
+ * photo look the same in grey. A shadow falls in from an edge of the page, so a patch that touches none is counted in
+ * `inside`, in pixels, for the report.
+ */
+const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; inside: number } => {
   const { cols, rows, paper, scale, under, width } = ground
   const size = ground.block * scale
   const shadow = new Uint8Array(cols * rows)
@@ -243,6 +249,7 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): Uint8Array => {
     }
   }
   let any = false
+  let inside = 0
   for (let at = 0; at < patch.length; at += 1) {
     const cut = paper[at]! * SOLID_SHARE
     const bx = at % cols
@@ -251,7 +258,7 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): Uint8Array => {
     const middle = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, bx * ground.block + (ground.block >> 1))]!
     if (middle < cut) { patch[at] = 1; any = true }
   }
-  if (!any) return shadow
+  if (!any) return { shadow, inside }
   for (let start = 0; start < patch.length; start += 1) {
     if (patch[start] !== 1) continue
     const members = [start]
@@ -273,6 +280,8 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): Uint8Array => {
       eachPixel(at, (v, _i, writing) => { all += 1; if (writing && v < tone * DARKER_SHARE) strokes += 1 })
     }
     if (strokes / all < SHADOW_TEXT_SHARE) continue
+    const atEdge = members.some((at) => at < cols || at >= cols * (rows - 1) || at % cols === 0 || at % cols === cols - 1)
+    if (!atEdge) inside += all - strokes
     for (const at of members) {
       const x = at % cols
       const y = (at / cols) | 0
@@ -281,7 +290,45 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): Uint8Array => {
       }
     }
   }
-  return shadow
+  return { shadow, inside }
+}
+
+/** A pale mark is darker than the paper by this much, and lighter than the inside of a solid mark. */
+const PALE_SHARE = 0.92
+/** The pixels of flat, pale, round marks, such as a faded stamp. Bands and boxes fill their frame, so they stay out. */
+const paleStamps = (ground: Ground): number => {
+  const { cols, rows, means, paper, block, scale, width, height } = ground
+  const marks = means.map((v, at) => (v < paper[at]! * PALE_SHARE && v >= paper[at]! * SOLID_SHARE ? 1 : 0))
+  const longer = Math.max(width, height) / block
+  let total = 0
+  for (let start = 0; start < marks.length; start += 1) {
+    if (marks[start] !== 1) continue
+    const run = [start]
+    marks[start] = 2
+    let left = cols
+    let right = 0
+    let bottom = 0
+    const top = (start / cols) | 0
+    for (let next = 0; next < run.length; next += 1) {
+      const at = run[next]!
+      const x = at % cols
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      bottom = Math.max(bottom, (at / cols) | 0)
+      const look = (to: number, ok: boolean): void => { if (ok && marks[to] === 1) { marks[to] = 2; run.push(to) } }
+      look(at - 1, x > 0)
+      look(at + 1, x < cols - 1)
+      look(at - cols, at >= cols)
+      look(at + cols, at + cols < marks.length)
+    }
+    const w = right - left + 1
+    const h = bottom - top + 1
+    if (left === 0 || top === 0 || right === cols - 1 || bottom === rows - 1) continue
+    if (Math.min(w, h) < longer / 40 || Math.max(w, h) > longer / 3 || Math.max(w, h) > 1.6 * Math.min(w, h)) continue
+    const full = run.length / (w * h)
+    if (full > 0.6 && full < 0.9) total += run.length * (block * scale) ** 2
+  }
+  return total
 }
 
 /** Only 0 and 255: writing on whatever it stands on, and the inside of solid marks. */
@@ -290,7 +337,7 @@ export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
   const out = new Uint8Array(width * height)
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return { width, height, data: out }
-  const shadow = shadowBlocks(plane, ground)
+  const { shadow } = shadowBlocks(plane, ground)
   const { scale, block, cols, rows, paper, under } = ground
   const size = block * scale
   // The paper is smoothed between the middles of the blocks. In a shadow over writing nothing is a solid mark.
@@ -327,8 +374,9 @@ const PATTERN_SHARE = 0.2
 const LOST_MIN_RUN = 32
 
 /**
- * How many pixels of marks black and white had to leave white: strokes too faint to keep, and light lettering in a
- * pale stamp. 0 for grain, shadows, highlighter bands, table shading and the pattern of stamp paper. `plane` is the
+ * How many pixels of marks black and white had to leave white: strokes too faint to keep, a pale round stamp and light
+ * lettering in one, and the ground of a photo or of a solid seal over words. 0 for grain, shadows from an edge,
+ * highlighter bands, table shading and the pattern of stamp paper. `plane` is the
  * picture as it came in and `binary` what toBlackWhite returned.
  */
 export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
@@ -362,7 +410,7 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
       if (v < under[i]! * FAINT_SHARE && under[i]! - v >= FAINT_LEVELS && !kept(x, y)) { faint[i] = 1; faintAll += 1 }
       const tone = 255 - over[i]!
       const sheet = paper[((y / block) | 0) * cols + ((x / block) | 0)]!
-      if (tone > sheet * SOLID_SHARE && tone < sheet * 0.92 && v * WRITING_SHARE > tone
+      if (tone > sheet * SOLID_SHARE && tone < sheet * PALE_SHARE && v * WRITING_SHARE > tone
         && nearInk[Math.max(0, y - stroke) * width + Math.max(0, x - stroke)] === 0) letters[i] = 1
     }
   }
@@ -397,5 +445,5 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
     }
     return total
   }
-  return joined(faint, false) + joined(letters, true)
+  return joined(faint, false) + joined(letters, true) + paleStamps(ground) + shadowBlocks(plane, ground).inside
 }
