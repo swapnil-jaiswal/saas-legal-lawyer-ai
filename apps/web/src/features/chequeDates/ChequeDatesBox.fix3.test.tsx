@@ -36,13 +36,16 @@ describe('a date that cannot be used holds the pay and complaint rows', () => {
   it('says so above the rows and holds each row that rests on the date', () => {
     renderBox(WRONG);
     expect(screen.getByRole('alert')).toHaveTextContent(en('cheque.date_problem'));
-    expect(screen.getAllByText(en('cheque.status.held_date_problem'))).toHaveLength(3);
+    expect(screen.getAllByText(en('cheque.status.held_date_problem'))).toHaveLength(4);
+    expect(stepRow(en('cheque.step.present'))).toHaveTextContent(en('cheque.status.held_date_problem'));
     expect(stepRow(en('cheque.step.pay')).querySelector('.cheque__safe')).toBeNull();
     expect(stepRow(en('cheque.step.complaint_by')).querySelector('.cheque__safe')).toBeNull();
   });
 
   it('keeps the calendar file free of pay and complaint events', () => {
-    const save = renderBox(WRONG);
+    // The notice date is before the bank's information: the present row is not on that date and keeps its event.
+    const save = renderBox({ ...WRONG, presentation_date: '', return_memo_date: '2026-11-10',
+      notice_date: '2026-11-05', bank_information_date: '2026-11-11' });
     fireEvent.click(screen.getByRole('button', { name: en('cheque.calendar') }));
     const body = unfolded(save.mock.calls[0]?.[1] ?? '');
     expect(body).toContain('draft-1-s138-present');
@@ -58,7 +61,7 @@ describe('a date that cannot be used holds the pay and complaint rows', () => {
       </UiLangProvider>,
     );
     expect(screen.getByRole('alert')).toHaveTextContent(hi('cheque.date_problem'));
-    expect(screen.getAllByText(hi('cheque.status.held_date_problem'))).toHaveLength(3);
+    expect(screen.getAllByText(hi('cheque.status.held_date_problem'))).toHaveLength(4);
   });
 
   it('clears the hold once the date is corrected', () => {
