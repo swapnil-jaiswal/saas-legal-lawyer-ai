@@ -26,7 +26,7 @@ The list of dates is on the "Brief" step "Facts and dates". Each row has a box "
 
 The file prints the words in "Date as written" when that box is filled. When it is empty, the file prints the calendar date, in the date style of the draft.
 
-If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. Words that do not name a whole day are not checked.
+If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021. With other words in the box, or a full stop at the end, the app does not compare the two.
 
 ## Bringing the text in from a file
 
