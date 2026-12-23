@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import { emptyMatter } from '../matterOps'
+import { buildPart } from '../parts'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { DocBlock } from '../document'
+import type { MatterBodyV1, Party } from '../matter'
+import type { VakalatnamaFields } from './contract'
+import { readVakalatnamaFields } from './fields'
+import { buildVakalatnama } from './build'
+
+const party = (id: string, role: Party['role'], order: number, name: string, over: Partial<Party> = {}): Party =>
+  ({ id, role, order, name, aliases: [], description: '', ...over })
+const P1 = party('p1', 'petitioner', 1, 'Invented Rohan')
+const P2 = party('p2', 'petitioner', 2, 'Invented Vaidehi')
+const R1 = party('r1', 'respondent', 1, 'State of Invented Pradesh')
+const R2 = party('r2', 'respondent', 2, 'Invented Board')
+const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+let n = 0
+const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {},
+  document: Parameters<typeof buildVakalatnama>[0]['document'] = 'petition') =>
+  buildVakalatnama({ matter: m, document, template, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'Invented draft', labels: new Map(), now: '2026-12-23T09:00:00.000Z',
+    values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    newId: () => `id${(n += 1)}` }, { ...readVakalatnamaFields(m), ...fields }, buildPart)
+const textOf = (block: DocBlock): string => (block.kind === 'pageBreak' ? '' : block.kind === 'table'
+  ? block.rows.map((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')).join(' | ')).join('\n')
+  : `${block.label === null ? '' : `${block.label} `}${block.runs.map((r) => r.text).join('')}`)
+const lines = (doc: ReturnType<typeof build>): string[] => doc.sections.flatMap((s) => s.blocks.map(textOf))
+const causeOf = (doc: ReturnType<typeof build>): string => (doc.sections[0]?.blocks ?? []).map(textOf).join('\n')
+const openingOf = (doc: ReturnType<typeof build>): string => lines(doc).find((line) => line.startsWith('I, ')
+  || line.startsWith('We, ') || line.startsWith('मैं, ') || line.startsWith('हम, ')) ?? ''
+
+describe('one role word throughout the vakalatnama', () => {
+  it('names an English general application with the title’s words Petitioner in cause title and sentence', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application', parties: [P1, P2, R1, R2] }
+    const doc = build(m, { clients: ['r1', 'r2'] }, 'misc_application')
+    expect(causeOf(doc)).toContain('Respondent')
+    expect(openingOf(doc)).toContain('the respondents in the above case')
+    expect(openingOf(doc)).not.toContain('the opposite parties')
+  })
+
+  it('names an English replication Petitioner and Respondent in cause title and sentence', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'replication', parties: [P1, P2, R1, R2] }
+    const doc = build(m, { clients: ['p1'] }, 'replication')
+    expect(causeOf(doc)).toContain('Petitioner')
+    expect(causeOf(doc)).toContain('Respondent')
+    expect(openingOf(doc)).toContain('the petitioner in the above case')
+    expect(openingOf(doc)).not.toContain('the plaintiff')
+  })
+
+  it('names a Hindi suit वादी and प्रतिवादी in cause title and sentence, never याचिकाकर्ता', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'replication', draftLanguage: 'hi', parties: [P1, R1] }
+    const doc = build(m, { clients: ['p1'] }, 'replication')
+    expect(causeOf(doc)).toContain('वादी')
+    expect(causeOf(doc)).not.toContain('याचिकाकर्ता')
+    expect(openingOf(doc)).toContain('वादी')
+    expect(openingOf(doc)).not.toContain('याचिकाकर्ता')
+    expect(causeOf(doc)).not.toMatch(/Petitioner|Respondent|Plaintiff|Defendant|Applicant|Opposite party/)
+  })
+
+  it('names a Hindi bail application आवेदक and प्रत्यर्थी in cause title and sentence, never याचिकाकर्ता', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'criminal_application', draftLanguage: 'hi', parties: [P1, R1] }
+    const doc = build(m, { clients: ['p1'] }, 'criminal_application')
+    expect(causeOf(doc)).not.toMatch(/Petitioner|Respondent|Applicant|Opposite party/)
+    expect(causeOf(doc)).toContain('आवेदक')
+    expect(causeOf(doc)).not.toContain('याचिकाकर्ता')
+    expect(openingOf(doc)).toContain('आवेदक')
+    expect(openingOf(doc)).not.toContain('याचिकाकर्ता')
+  })
+})
+
+describe('counsel for a numbered side', () => {
+  const ticked = (counselFor: string): readonly string[] =>
+    readVakalatnamaFields({ ...emptyMatter(), parties: [P1, P2, R1, R2], caseDetails: { counselFor } }).clients
+  it('ticks only respondent number 2 when counsel is for Respondent No. 2', () => {
+    expect(ticked('Respondent No. 2')).toEqual(['r2'])
+  })
+  it('ticks only the numbered petitioner when counsel is for Petitioner No. 2', () => {
+    expect(ticked('Petitioner No. 2')).toEqual(['p2'])
+  })
+  it('ticks nobody when the number names no party on that side', () => {
+    expect(ticked('Respondent No. 4')).toEqual([])
+    expect(ticked('Petitioner No. 3')).toEqual([])
+  })
+  it('still ticks every party of a side named without a number, or with a list of numbers', () => {
+    expect(ticked('Respondent')).toEqual(['r1', 'r2'])
+    expect(ticked('Opposite Parties No. 1 and 2')).toEqual(['r1', 'r2'])
+  })
+})
+
+describe('the sentence with no client ticked and on a notice', () => {
+  it('uses notice wording on a section 138 notice instead of the case wording', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'notice_ni_138', parties: [P1, R1] }
+    const opening = openingOf(build(m, { clients: ['p1'] }, 'notice_ni_138'))
+    expect(opening).toContain('in the above notice')
+    expect(opening).not.toContain('in the above case')
+  })
+
+  it('uses notice wording in Hindi on a notice', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'notice_ni_138', draftLanguage: 'hi', parties: [P1, R1] }
+    const opening = openingOf(build(m, { clients: ['p1'] }, 'notice_ni_138'))
+    expect(opening).toContain('उपर्युक्त नोटिस में')
+    expect(opening).toContain('इस नोटिस में')
+    expect(opening).not.toContain('उपर्युक्त मामले में')
+  })
+})

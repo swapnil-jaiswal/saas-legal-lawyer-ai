@@ -18,6 +18,9 @@ export const caseApplicationWords: UiCatalogue = {
   'doctype.short.other_party_application': { en: 'Impleadment', hi: 'पक्षकार बनाना (Impleadment)' },
   // translator: check
   'doctype.short.interim_order_application': { en: 'Vacate order', hi: 'आदेश निरस्त (Vacate order)' },
+  // The cause-title label of the person to be added in an impleadment application. Hindi waits for a native speaker.
+  // translator: check
+  'doctype.side.other_person': { en: 'Person to be added', hi: 'जोड़े जाने वाला व्यक्ति' },
   // translator: check
   'doctype.date.interim_order_date': { en: 'Date of the interim order', hi: 'अंतरिम आदेश की तिथि (Date of the interim order)' },
   // translator: check
