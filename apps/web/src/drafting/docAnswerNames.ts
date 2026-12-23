@@ -791,14 +791,16 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
 
   /**
    * True when a number the check found before is found no more only because a part of it was hidden. Every added token
-   * that does not hold the whole number is put back as typed, and the check itself reads the text again.
+   * that does not hold the whole number is put back exactly as typed, and the check itself reads the text again. A
+   * name that holds a piece of a token was read across one, so its refusal always stays.
    */
   const hiddenInPart = (name: string, trial: MaskMap): boolean => {
     const digits = digitsOfNumber(name);
-    if (digits === null || digits === '') return true;
+    if (digits === null || digits === '' || /\[\[|\]\]/u.test(name)) return true;
     const known = new Set(map.entries);
-    const others = trial.entries.filter((entry) => !known.has(entry) && digitsOfNumber(entry.original)?.includes(digits) !== true);
-    return findUnmasked(JSON.stringify(unmaskDeep(maskDeep(subject, trial), { entries: others })) ?? '', map).includes(name);
+    const spelled = { ...trial, entries: [...trial.entries, ...typedNumberEntries(trial, sent)] };
+    const others = spelled.entries.filter((entry) => !known.has(entry) && digitsOfNumber(entry.original)?.includes(digits) !== true);
+    return findUnmasked(JSON.stringify(unmaskDeep(maskDeep(subject, spelled), { entries: others })) ?? '', map).includes(name);
   };
 
   /** What a trial does wrong: the tokens and names at fault, and whether something is wrong that names no entry. */
@@ -853,13 +855,17 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
 };
 
 /** The map with a token of its own for every typed spelling of a hidden number, except a spelling with which the
- *  final check would refuse a text that it lets go without it. */
+ *  final check would refuse something else, more or less, than it refuses without it. */
 const withNumbersAsTyped = (map: MaskMap, sent: readonly string[], subject: unknown): MaskMap => {
   const typed = typedNumberEntries(map, sent);
   if (typed.length === 0) return map;
   const withTyped = (some: readonly MaskEntry[]): MaskMap => ({ ...map, entries: [...map.entries, ...some] });
-  if (!checkRefuses(subject, withTyped(typed)) || checkRefuses(subject, map)) return withTyped(typed);
-  return withTyped(takenInHalves(typed, (some) => !checkRefuses(subject, withTyped(some))));
+  const before = new Set(namesRefused(subject, map));
+  const refusesTheSame = (some: readonly MaskEntry[]): boolean => {
+    const now = new Set(namesRefused(subject, withTyped(some)));
+    return now.size === before.size && [...now].every((name) => before.has(name));
+  };
+  return withTyped(takenInHalves(typed, refusesTheSame));
 };
 
 /** True when the final check of the outgoing body would find a name still readable with this map. */

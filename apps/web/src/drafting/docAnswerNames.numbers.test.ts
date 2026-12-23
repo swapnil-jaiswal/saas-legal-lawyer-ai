@@ -119,10 +119,10 @@ describe('the pasted text of an extraction', () => {
     expect(refused).toEqual([]);
   });
 
-  it('keeps a number of the register hidden whole where a longer number runs into it', () => {
-    const { masked, back, pasted } = paste('Account:3333~4444~55556 noted. Slip 9999 ~2222 ~3333 ~4444 ~5555 ~6 seen.', '9999~2222~3333');
+  it('still refuses a number of the register that runs into more digits', () => {
+    const { masked, refused } = paste('Account:3333~4444~55556 noted. Slip 9999 ~2222 ~3333 ~4444 ~5555 ~6 seen.', '9999~2222~3333');
     expect(masked).toMatch(/Slip \[\[PARTY_\d+\]\] /u);
-    expect(back).toBe(pasted);
+    expect(refused).not.toEqual([]);
   });
 
   it.each([
@@ -133,6 +133,11 @@ describe('the pasted text of an extraction', () => {
     ['UTR:5670~12345\n\n2\n\n678 was noted.', '5670~1234~5678'],
     ['UTR:5670~12345\nPage 3 of 10\n678 Earlier slip 5670~1234~5678.', '5670~1234~5678'],
     ['UTR:5670~12345\nA&#160;B\n678 Earlier slip 5670~1234~5678.', '5670~1234~5678'],
+    ['UTR:7098~0588~577 4377 4537 2: UTR:5057~0980~5885~77 noted.', '7098~0588~577'],
+    ['UTR:91 98123 45&#160;670 noted.', '98123 ~45670'],
+    ['UTR:91 98123 45\nPage 3 of 10\n670 noted.', '0 98123 ~45670'],
+    ['Account No.:91 98123~45%20670 noted.', '98123~45670'],
+    ['UTR:९१ ९८१२~३४५<br>६७० noted.', '+91 98123 ~45670'],
     ['UTR:9812~34567<br>0 seen. Call 0 98123 ~45670.', '0~98123~45670'],
   ])('still refuses a number of the register that would be hidden in part: %s', (broken, hidden) => {
     expect(paste(broken, hidden).refused).not.toEqual([]);

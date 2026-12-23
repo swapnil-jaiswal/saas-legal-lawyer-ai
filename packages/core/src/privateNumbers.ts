@@ -478,7 +478,7 @@ const nextFreeNumber = (entries: readonly MaskEntry[], texts: readonly string[])
 };
 
 // Labels of a sum or a case number that the rule above does not read, looked for beside a longer run only.
-const SUM_BEFORE = /(?:^|[^\p{L}\p{M}])(?:amount(?:ing\s+to)?|sum|total|fee|price|cost|value|usd|complaint|petition|diary|\(\s*(?:rs\.?|₹|inr)\s*\))(?:\s+(?:of|is|no\.?|number))?[\s:\uff1a-]*$/iu;
+const SUM_BEFORE = /(?:^|[^\p{L}\p{M}])(?:amount(?:ing\s+to)?|sum|total|fee|price|cost|value|balance|consideration|usd|complaint|petition|diary|\(\s*(?:rs\.?|₹|inr)\s*\))(?:\s+(?:of|is|no\.?|number))?[\s:\uff1a-]*$/iu;
 const SUM_AFTER = /^\s*\/-/u;
 const DIGIT_RUN = /[0-9०-९]+/gu;
 const BESIDE_COLON = /(?:[:\uff1a]|\u0903)[ \t]*$/u;
