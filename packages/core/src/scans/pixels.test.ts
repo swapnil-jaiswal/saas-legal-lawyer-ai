@@ -317,17 +317,37 @@ describe('black and white on real papers and marks', () => {
     expect(countLostInk(p, out)).toBe(0)
   })
 
-  it('keeps a pale blue seal of 223 on paper of 245 black and whole', () => {
+  // In grey a flat pale seal is the same as a highlighter band, so it goes white; its lettering is kept or reported.
+  it('leaves a flat pale seal white, keeps dark words on it and reports light lettering cut out of it', () => {
     const width = 1275
     const height = 2100
     const seal = (x: number, y: number): boolean => Math.hypot(x - 640, y - 1050) <= 120
-    const ink = greyOf(215, 222, 245)
-    const p = made(width, height, (x, y) => (seal(x, y) ? ink : 245))
-    const out = toBlackWhite(p)
-    expect(out.data[1050 * width + 640]).toBe(0)
-    expect(blackInside(out, seal)).toBeGreaterThan(0.95)
-    expect(blackInside(out, (x, y) => !seal(x, y))).toBeLessThan(0.002)
-    expect(countLostInk(p, out)).toBe(0)
+    const word = (x: number, y: number): boolean => Math.abs(x - 640) < 70 && Math.abs(y - 1050) < 12 && x % 40 < 6
+    for (const [tone, ink] of [[223, 40], [200, 245]] as const) {
+      const p = made(width, height, (x, y) => (word(x, y) ? ink : seal(x, y) ? tone : 245))
+      const out = toBlackWhite(p)
+      expect(blackInside(out, (x, y) => !word(x, y))).toBeLessThan(0.001)
+      if (ink === 40) expect(blackInside(out, word)).toBeGreaterThan(0.98)
+      expect(countLostInk(p, out) > 0).toBe(ink === 245)
+    }
+  })
+
+  it('never turns the edge of a shadow into a black band over the words', () => {
+    const width = 1240
+    const height = 1750
+    const word = (x: number, y: number): boolean => y % 50 < 24 && x % 22 < 4
+    // Four shadows: a ramp from the middle, a sharp half, a narrow dark band and a hand at the edge.
+    const shades: ((x: number, y: number) => number)[] = [
+      (x, y) => (x + y / 6 < 700 ? 1 : 1 - 0.45 * Math.min(1, (x + y / 6 - 700) / 700)),
+      (x) => (x < 620 ? 1 : 0.55),
+      (x) => (x > 500 && x < 700 ? 0.5 : 1),
+      (x, y) => (Math.hypot(x - 1240, y - 900) < 300 ? 0.5 : 1),
+    ]
+    for (const shade of shades) {
+      const out = toBlackWhite(made(width, height, (x, y) => (word(x, y) ? 40 : 243) * shade(x, y)))
+      expect(blackInside(out, (x, y) => !word(x, y))).toBeLessThan(0.01)
+      expect(blackInside(out, word)).toBeGreaterThan(0.95)
+    }
   })
 
   it('keeps grey strokes of 165 beside a dark table edge, within 36 px of it and beyond', () => {
