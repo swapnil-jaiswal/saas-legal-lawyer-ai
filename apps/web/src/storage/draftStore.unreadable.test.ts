@@ -52,17 +52,6 @@ describe('the store counts and sets aside a draft that cannot be read', () => {
     expect(await store.all()).toEqual([]);
   });
 
-  it('stops counting a set-aside record once a readable draft is stored under its id again', async () => {
-    const { store, db } = await openWith([['bad', damaged()], ['worse', damaged()]]);
-    await store.setAsideUnreadable?.('bad');
-    await store.put(draft('bad'));
-    expect(await store.unreadable?.()).toBe(1);
-    await store.setAsideUnreadable?.('worse');
-    expect(await store.unreadable?.()).toBe(1);
-    await db.put('drafts', damaged(), 'bad');
-    expect(await store.unreadable?.()).toBe(3);
-  });
-
   it('leaves a readable record and a missing one where they are', async () => {
     const { store, raw } = await openWith([['ok', draft('ok')]]);
     expect(await store.setAsideUnreadable?.('ok')).toBe(false);

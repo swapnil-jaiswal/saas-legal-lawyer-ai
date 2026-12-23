@@ -234,12 +234,9 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
     },
 
     async unreadable() {
-      // Counts the stored records that cannot be read. One set aside counts until a readable draft is stored under its
-      // own id again (the Drive copy): then that draft is listed and nothing is missing from the list or a backup.
-      const [keys, records] = await withTx('readonly', async (tx) => Promise.all([tx.store.getAllKeys(), tx.store.getAll()]));
-      const read = new Set(keys.filter((_key, at) => records[at] !== undefined && readable(records[at]) !== null));
-      return keys.filter((key) => !read.has(key)
-        && ![...read].some((id) => key === `unreadable:${id}` || key.startsWith(`unreadable:${id}:`))).length;
+      // Counts every stored record, set-aside ones included, so a draft that cannot be read is never silently forgotten.
+      const records = await withTx('readonly', (tx) => tx.store.getAll());
+      return records.filter((record) => readable(record) === null).length;
     },
 
     async setAsideUnreadable(id) {
