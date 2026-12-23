@@ -246,6 +246,25 @@ describe('downloadGate', () => {
 
 // ---- Second round: a passage that cannot be found is not_found, never found. ----
 
+describe('a row still waiting for the judgment check keeps a defect of its passage', () => {
+  it('reports a gone passage as not_found before the identity has been checked', () => {
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'not_found', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('not_found')
+  })
+  it('reports a changed passage and a differing quotation before the identity has been checked', () => {
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'changed', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('found_details_differ')
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'available', quotation: 'differs', firstDifferenceAt: 2, support: 'not_checked' })))
+      .toBe('found_details_differ')
+  })
+  it('still waits for the judgment check when the passage itself is sound', () => {
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'available', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('not_checked')
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'available', quotation: 'exact', support: 'not_checked' })))
+      .toBe('not_checked')
+  })
+})
+
 describe('a passage that cannot be found', () => {
   it('is not_found overall, above unsupported and differing details', () => {
     expect(overallStatus(check({ passageStatus: 'not_found', support: 'unsupported', supportOutcome: 'does_not_support' })))

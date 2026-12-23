@@ -116,13 +116,14 @@ export const differingDetailsOf = (check: unknown): readonly DifferingDetail[] =
 export const overallStatus: OverallStatusFn = (check) => {
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed'
     || check.supportOutcome === 'lookup_failed') return 'lookup_failed';
-  if (check.identity === 'not_checked') return 'not_checked';
   if (check.identity === 'not_found') return 'not_found';
   // A confirmed passage that can no longer be located in the judgment is not_found too: the citation is not shown as
-  // found, whatever the confirmation says.
+  // found, whatever the confirmation says, even before the judgment itself has been checked.
   if (check.passageStatus === 'not_found') return 'not_found';
+  if (check.passageStatus === 'changed') return 'found_details_differ';
+  if (check.identity === 'not_checked' && check.quotation !== 'differs') return 'not_checked';
   if (check.support === 'unsupported') return 'found_passage_unsupported';
-  if (check.identity === 'details_differ' || check.quotation === 'differs' || check.passageStatus === 'changed') {
+  if (check.identity === 'details_differ' || check.quotation === 'differs') {
     return 'found_details_differ';
   }
   return 'found';
