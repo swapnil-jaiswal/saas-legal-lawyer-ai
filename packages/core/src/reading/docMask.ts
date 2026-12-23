@@ -257,7 +257,10 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       const at = tail.index ?? 0
       // Punctuation beside the name stays outside the token, so a full stop at a page edge is not lost and restores;
       // a hyphen or soft hyphen at the page end is the split mark itself and is hidden with the name word.
-      const aTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
+      let aTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
+      // An initial's own full stop ends the name and stays inside the token, so no extra stop is left beside it.
+      if (aTrail > 0 && endText[left.end - aTrail] === '.'
+        && /(?:^|[^\p{L}\p{M}])[\p{L}]$/u.test(endText.slice(0, left.end - aTrail))) aTrail -= 1
       const aTo = left.end - aTrail
       const before = endText.slice(Math.max(0, at - 80), at)
       const after = startText.slice(head[0].length, head[0].length + 80)
@@ -402,7 +405,9 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const chosen = surviving[0] as { split: TripleSplit; tail: RegExpExecArray; mid: RegExpExecArray; head: RegExpExecArray }
       const { split, tail, mid, head } = chosen
       const tailAt = tail.index ?? 0
-      const tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
+      let tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
+      if (tailTrail > 0 && endText[leftWindow.end - tailTrail] === '.'
+        && /(?:^|[^\p{L}\p{M}])[\p{L}]$/u.test(endText.slice(0, leftWindow.end - tailTrail))) tailTrail -= 1
       const aFrom = tailAt
       const aTo = leftWindow.end - tailTrail
       const midAt = (mid.index ?? 0)
@@ -522,10 +527,27 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySe
 // Between the words of the name a bounded run of text is allowed, and every word keeps its own edges: text on one
 // page does not lend its letters to a word on another page.
 const TRIPLE_READ_GAP = SEAM_SLACK
+// What may stand beside the name's words on the middle page: page furniture such as Annexure P-3, Page 2 or CONTD,
+// and punctuation or marks, never free text.
+const TRIPLE_FURNITURE = /^(?:(?:Annexure|Page|CONTD|ORDER|SHEET)\b|[^\p{L}\p{M}])*$/iu
+// The middle page holds only some of the name's words, in order, with nothing else that carries letters beside them.
+// A name is never read over three pages through a middle page of free text: the same structure hideThreePage needs.
+const middleHoldsOnlyWords = (middle: string, words: string[]): boolean => {
+  for (let from = 0; from < words.length; from += 1) {
+    for (let to = from + 1; to <= words.length; to += 1) {
+      const slice = words.slice(from, to).map((word) => seamWord(word))
+      const shape = new RegExp(`^[^\\p{L}\\p{M}]{0,40}${slice.join('[^\\p{L}\\p{M}]{0,40}')}[^\\p{L}\\p{M}]{0,40}$`, 'iu')
+      if (!shape.test(middle)) continue
+      const rest = middle.replace(new RegExp(slice.join('[^\\p{L}\\p{M}]{0,40}'), 'iu'), '')
+      if (TRIPLE_FURNITURE.test(rest)) return true
+    }
+  }
+  return false
+}
 const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySet<string>): string[] => {
   const found: string[] = []
   const seen = new Set<string>()
-  const watches: { original: string; regex: RegExp }[] = []
+  const watches: { original: string; regex: RegExp; words: string[] }[] = []
   for (const entry of map.entries) {
     const words = nameWords(entry.original)
     if (words.length < 2) continue
@@ -534,6 +556,7 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
     seen.add(key)
     watches.push({
       original: entry.original,
+      words,
       regex: new RegExp(words.map((word, index) => `${HEAD_EDGE_PLAIN}${seamWord(word)}${index === words.length - 1
         ? seamNameEnd() : TAIL_EDGE_PLAIN}`).join(TRIPLE_READ_GAP), 'iu'),
     })
@@ -567,6 +590,7 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
       const secondBreak = left.length + 1 + middle.length
       for (const watch of watches) {
         if (found.includes(watch.original)) continue
+        if (!middleHoldsOnlyWords(middle, watch.words)) continue
         const straddles = [...joined.matchAll(new RegExp(watch.regex.source, 'giu'))]
           .some((match) => {
             const from = match.index ?? 0
