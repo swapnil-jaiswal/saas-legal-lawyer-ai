@@ -173,7 +173,10 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   }
 
   const existing = current.sections[sectionId];
-  if (existing !== undefined && existing.revisions.some((revision) => sameParagraphs(revision, incoming))) {
+  // Only the revision in force is compared: words the model brings back that match an older, replaced revision are a
+  // new draft of the section, while the same words as the text on screen are the same revision asked twice.
+  const inForce = revisionInForce(existing);
+  if (inForce !== null && sameParagraphs(inForce, incoming)) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
     const fresh = freshQuestions(current.questions, adding.questions);
