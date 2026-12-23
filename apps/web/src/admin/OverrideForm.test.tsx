@@ -1,6 +1,9 @@
 // Admin page LATER item (3), piece AL-5. Contract tests (AL-0), red until AL-5 builds OverrideForm.tsx.
+import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { AdminSetOverrideResponse, LimitOverride } from '@arzi/core/apiAdminLater';
+import type { AdminCall } from '../contractAdmin';
 import { OverrideForm } from './OverrideForm';
 
 const EMAIL = 'advocate@example.com';
@@ -81,5 +84,49 @@ describe('OverrideForm', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     expect(onSave).toHaveBeenNthCalledWith(1, { email: EMAIL, override: {}, idempotencyId: ID1 });
     expect(onSave).toHaveBeenNthCalledWith(2, { email: EMAIL, override: {}, idempotencyId: ID1 });
+  });
+
+  it('keeps text typed in another field while a save runs, even when the stored override reloads', async () => {
+    let finish: (value: AdminCall<AdminSetOverrideResponse>) => void = () => undefined;
+    const answer = new Promise<AdminCall<AdminSetOverrideResponse>>((resolve) => { finish = resolve; });
+    const onSave = vi.fn(() => answer);
+    const Host = (): ReactElement => {
+      const [current, setCurrent] = useState<LimitOverride>({});
+      return (
+        <OverrideForm email={EMAIL} current={current} base={BASE} onSave={onSave}
+          onSaved={() => { setCurrent({ draftsPerMonth: 20 }); }} newId={newId} />
+      );
+    };
+    render(<Host />);
+    fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Reviews a month'), { target: { value: '40' } });
+    await act(async () => {
+      finish({ ok: true, value: { result: 'applied', before: {}, after: { draftsPerMonth: 20 } } });
+      await answer;
+    });
+    expect(screen.getByLabelText('Drafts a month')).toHaveValue('20');
+    expect(screen.getByLabelText('Reviews a month')).toHaveValue('40');
+  });
+
+  it('keeps text typed while Clear all runs when its answer arrives', async () => {
+    let finish: (value: AdminCall<AdminSetOverrideResponse>) => void = () => undefined;
+    const answer = new Promise<AdminCall<AdminSetOverrideResponse>>((resolve) => { finish = resolve; });
+    const onSave = vi.fn(() => answer);
+    render(<OverrideForm email={EMAIL} current={{ draftsPerMonth: 20 }} base={BASE} onSave={onSave}
+      onSaved={onSaved} newId={newId} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Reviews a month'), { target: { value: '40' } });
+    await act(async () => {
+      finish({ ok: true, value: { result: 'applied', before: { draftsPerMonth: 20 }, after: {} } });
+      await answer;
+    });
+    expect(screen.getByLabelText('Reviews a month')).toHaveValue('40');
+    expect(screen.getByLabelText('Drafts a month')).toHaveValue('');
+    expect(screen.getByRole('status')).toHaveTextContent('Saved.');
   });
 });
