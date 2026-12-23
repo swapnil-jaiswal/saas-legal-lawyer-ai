@@ -296,7 +296,7 @@ describe('Hindi buildDocument', () => {
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    criminal_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+  criminal_application: ['…Applicant(s)', '…Opposite party'],
     injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
@@ -341,7 +341,7 @@ describe('Hindi buildDocument', () => {
     const englishSideLabels = new Set([
       'Petitioner', 'Respondent', 'Proforma respondent', '…Petitioner', '…Respondent', '…Proforma Respondent',
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
-      'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
+      '…Applicant(s)', '…Opposite party', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
     const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी)/
     for (const def of ALL_DEFINITIONS) {
@@ -376,7 +376,7 @@ describe('Hindi buildDocument', () => {
       interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
-      criminal_application: '49e4032323520fc8e9acf9fc6cb35d2b3fbff12dabeaf22b46a8844de738da8d',
+      criminal_application: 'e513b79803a10df7d98e4ce482518155c8a3b823944e514d3e974fd9929952b3',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
       notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
       notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',

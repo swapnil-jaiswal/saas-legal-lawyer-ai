@@ -2,7 +2,7 @@
 // client, the scans for filing and the vakalatnama. Each has a switch of its own, off by default, and then neither its
 // button nor its panel is drawn. All of them read the draft in this browser and write nothing, except the vakalatnama,
 // which keeps its own typed particulars in the draft.
-import { Suspense, lazy, useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
@@ -10,7 +10,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import { buildPart } from '@arzi/core/parts';
 import type { IsoDate } from '@arzi/core/types';
 import { buildVakalatnama } from '@arzi/core/vakalatnama/build';
-import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, writeVakalatnamaField } from '@arzi/core/vakalatnama/fields';
+import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, vakalatnamaRoleNotChosen, writeVakalatnamaField } from '@arzi/core/vakalatnama/fields';
 import type { RunExport } from '../contract45';
 import type { T } from '../contractNext';
 import { runExport } from '../export/runExport';
@@ -49,6 +49,7 @@ const VAKALATNAMA_CORE: VakalatnamaCore = { read: readVakalatnamaFields, write: 
  */
 export const saveVakalatnama = async (matter: MatterBodyV1, input: Parameters<RunExport>[0] | null,
   steps: Parameters<RunExport>[1]): Promise<VakalatnamaSaveResult> => {
+  if (vakalatnamaRoleNotChosen(matter) !== null) return 'failed';
   if (input === null) return 'no_template';
   const answer = await runExport({ ...input, fileName: `${input.fileName.replace(/\.docx$/i, '')} vakalatnama.docx` }, { ...steps,
     gate: () => ({ canExport: true, items: [], blockedBy: [] }),
@@ -56,6 +57,34 @@ export const saveVakalatnama = async (matter: MatterBodyV1, input: Parameters<Ru
   if (answer.ok) return 'saved';
   // The refusal the ordinary export gives for a name that was never put back: said in its own words, not as "failed".
   return answer.reason === 'gate_blocked' && answer.blockedBy.includes('token_unknown') ? 'hidden_name' : 'failed';
+};
+
+interface VakalatnamaToolProps {
+  t: T;
+  matter: MatterBodyV1;
+  draftInput: () => Parameters<RunExport>[0] | null;
+  steps: Parameters<RunExport>[1];
+  onFieldValues(next: Record<string, string>): void;
+  onClose(): void;
+}
+
+// A party whose role is not chosen stops the paper before it is made, and the panel's own status line says which party.
+const VakalatnamaTool: FC<VakalatnamaToolProps> = ({ t, matter, draftInput, steps, onFieldValues, onClose }) => {
+  const [blockedParty, setBlockedParty] = useState<string | null>(null);
+  const save = async (): Promise<VakalatnamaSaveResult> => {
+    const waiting = vakalatnamaRoleNotChosen(matter);
+    if (waiting !== null) {
+      setBlockedParty(waiting);
+      return 'failed';
+    }
+    setBlockedParty(null);
+    return saveVakalatnama(matter, draftInput(), steps);
+  };
+  const tForPanel: T = (key, params) =>
+    blockedParty !== null && key === 'vakalatnama.failed'
+      ? t('vakalatnama.role_not_chosen', { party: blockedParty })
+      : t(key, params);
+  return <VakalatnamaPanel t={tForPanel} matter={matter} core={VAKALATNAMA_CORE} onFields={onFieldValues} onClose={onClose} save={save} />;
 };
 
 /** The tools a draft of this type is offered. A legal notice is no petition or application: it gets no vakalatnama. */
@@ -130,8 +159,8 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
       case 'scans':
         return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} /></Suspense>;
       case 'vakalatnama':
-        return <VakalatnamaPanel t={p.t} matter={p.matter} core={VAKALATNAMA_CORE} onFields={p.onFieldValues} onClose={p.onClose}
-          save={() => saveVakalatnama(p.matter, p.draftInput(), p.steps)} />;
+        return <VakalatnamaTool t={p.t} matter={p.matter} draftInput={p.draftInput} steps={p.steps}
+          onFieldValues={p.onFieldValues} onClose={p.onClose} />;
     }
   };
   return <div ref={place} tabIndex={-1} data-testid="draft-tool" style={{ outline: 'none', margin: '0 0 16px' }}>{panel()}</div>;

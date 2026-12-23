@@ -66,6 +66,9 @@ describe('the side of several clients', () => {
   it('is plural in a type that names its sides itself', () => {
     expect(paper(matter(), 'first_appeal', ['p1', 'p2'])).toContain('the appellants in the above case')
     expect(paper(matter(), 'misc_application', ['r1', 'r2'])).toContain('the opposite parties in the above case')
+    expect(paper(matter(), 'criminal_application', ['r1', 'r2'])).toContain('the opposite parties in the above case')
+    expect(paper(matter(), 'criminal_application', ['p1'])).toContain('the applicant in the above case')
+    expect(paper(matter({ draftLanguage: 'hi' }), 'criminal_application', ['p1'])).not.toContain('Applicant')
     expect(paper(matter(), 'first_appeal', ['p1'])).toContain('the appellant in the above case')
   })
   it('counts and names each side in Hindi when the clients stand on both', () => {

@@ -424,9 +424,10 @@ describe('the three necessary conditions and the court heading', () => {
   it('no other document type gains a blocking condition, but the rejoinder para-wise reply blocks as its own definition says', () => {
     for (const definition of ALL_DEFINITIONS) {
       if (definition.id === ID) continue
-      // The case applications and the rejoinder affidavit block an empty section too (their own tests say which).
-      if (CASE_APPLICATION_IDS.includes(definition.id)) continue
-      const blocking = definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
+      // The case applications block an empty section, each of their own sections. The rejoinder affidavit blocks an
+      // empty section too (its own tests say which).
+      const blocking = CASE_APPLICATION_IDS.includes(definition.id) ? definition.sections.map((section) => section.key)
+        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
       for (const section of definition.sections) {
         if (blocking.includes(section.key)) expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBe(true)
         else expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
