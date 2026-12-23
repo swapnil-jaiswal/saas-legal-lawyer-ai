@@ -175,6 +175,89 @@ describe('ds review 2: a dash end after a complete date', () => {
   })
 })
 
+describe('a two-digit year after a day and month before a comma, slash or full stop and more digits', () => {
+  it('drops the review example against a 2021 fact', () => {
+    expect(kept('The tenancy began on 08.03.21 – 2018. Writ Petition 317 of 2023 was filed.',
+      'With the suit filed on 8 March, 19, 2029-30, the claim stood.')).toEqual(UNSUPPORTED)
+  })
+
+  it('drops "15 March 21, 50,000 rupees" against a 2030 fact', () => {
+    expect(kept('The order is dated 15 March 2030. He paid Rs. 50,000 on 15 March 2030.',
+      'He paid on 15 March 21, 50,000 rupees.')).toEqual(UNSUPPORTED)
+  })
+
+  it('keeps a fact two-digit year before a comma and digits', () => {
+    expect(kept('The suit was filed on 22 June 26, 2026-27.', 'The order dated June 2026, 2026-27 was passed.'))
+      .toEqual([])
+    expect(kept('The order is dated 28 January, 23, 2025-26.', 'The order dated 28-01-2023 was passed.'))
+      .toEqual([])
+  })
+})
+
+describe('the end date joined to a start date is the next date in text order', () => {
+  it('drops "to 2023" against a joined "31 March 2021"', () => {
+    expect(kept('The lease ran from 01.04.2019 to 31 March 2021.', 'The lease ran from 01.04.2019 to 2023.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('drops "to 2023" against a joined "31.03.2021"', () => {
+    expect(kept('The lease ran from 01.04.2019 to 31.03.2021.', 'The lease ran from 01.04.2019 to 2023.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('drops "to 2023" against a joined end after "1 April 2019"', () => {
+    expect(kept('The lease ran from 1 April 2019 to 31.03.2021.', 'The lease ran from 1 April 2019 to 2023.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('drops a Hindi "से 2020 तक" against a joined "31 मार्च 2021"', () => {
+    expect(kept('पट्टा 01.04.2019 से 31 मार्च 2021 तक था।', 'पट्टा 01.04.2019 से 2020 तक था।'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('keeps the same end in every spelling', () => {
+    expect(kept('The lease ran from 01.04.2019 to 31 March 2021.', 'The lease ran from 01.04.2019 to 2021.'))
+      .toEqual([])
+    expect(kept('पट्टा 01.04.2019 से 31 मार्च 2021 तक था।', 'पट्टा 01.04.2019 से 2021 तक था।')).toEqual([])
+  })
+})
+
+describe('till, until, through, upto and up to are range words in paragraph and fact', () => {
+  const fact = 'The lease ran from 01.04.2019 to 31.03.2021.'
+  it.each(['till 2020', 'until 2020', 'through 2020', 'upto 2020', 'up to 2020'])(
+    'drops "from 01.04.2019 %s" against a joined end of 2021', (tail) => {
+      expect(kept(fact, `The lease ran from 01.04.2019 ${tail}.`)).toEqual(UNSUPPORTED)
+    })
+
+  it.each(['till 2021', 'until 2021', 'through 2021', 'upto 2021', 'up to 2021'])(
+    'keeps "from 01.04.2019 %s" against a joined end of 2021', (tail) => {
+      expect(kept(fact, `The lease ran from 01.04.2019 ${tail}.`)).toEqual([])
+    })
+
+  it.each(['till', 'until', 'through', 'upto', 'up to'])('reads "%s" in a fact as a range tail', (word) => {
+    expect(kept(`The lease ran from 01.04.2019 ${word} 2020.`, 'The lease ran from 01.04.2019 to 2025.'))
+      .toEqual(UNSUPPORTED)
+    expect(kept(`The lease ran from 01.04.2019 ${word} 2020.`, 'The lease ran from 01.04.2019 to 2020.'))
+      .toEqual([])
+  })
+})
+
+describe('"2 April 15, 2020" is read as live reads it', () => {
+  it('reads 15 April 2020', () => {
+    expect(statedDates('The order dated 2 April 15, 2020 was passed.'))
+      .toEqual([{ date: { day: 15, month: 4, year: 2020 }, written: 'April 15, 2020' }])
+  })
+
+  it('keeps the paragraph when the fact holds 15 April 2020', () => {
+    expect(kept('The order is dated 15 April 2020.', 'The order dated 2 April 15, 2020 was passed.')).toEqual([])
+  })
+
+  it('drops the paragraph when the fact holds another date', () => {
+    expect(kept('The order is dated 2 April 2015.', 'The order dated 2 April 15, 2020 was passed.'))
+      .toEqual(UNSUPPORTED)
+  })
+})
+
 describe('a fact range for the same start date with another end is the one new drop', () => {
   it('drops "01.04.2019-25" against a fact range "01.04.2019-20"', () => {
     expect(kept('For 01.04.2019-20 returns were filed late.', 'For 01.04.2019-25 returns were filed late.'))
@@ -247,22 +330,37 @@ describe('a two-digit count after a day and month is no year', () => {
     'In March, 12 workers were engaged for the repair.',
     'By 15 March, 12% of the work was done.',
     'On 15 March 12-worker shifts began.',
-    'On 15 March, 12/15 of the site was cleared.',
-    'On 15 March, 12, 15 workers were present.',
-    'By 15 March, 12.5 lakh workers were engaged.',
     'In March, 12% of the site was cleared.',
+    'On 15 March, 12 flats were sold.',
+    'On 15 March 5 lakh workers were engaged.',
   ])('keeps "%s"', (text) => {
     expect(kept(fact, text)).toEqual([])
   })
 
+  it.each([
+    'On 15 March, 12/15 of the site was cleared.',
+    'On 15 March, 12, 15 workers were present.',
+    'By 15 March, 12.5 lakh workers were engaged.',
+  ])('reads "%s" as live does, a comma, slash or full stop before digits never a count', (text) => {
+    expect(kept(fact, text)).toEqual(UNSUPPORTED)
+  })
+
   it('reads the count forms as a date with no year', () => {
     for (const text of ['By 15 March, 12% of the work was done.', 'On 15 March 12-worker shifts began.',
-      'On 15 March, 12/15 of the site was cleared.', 'On 15 March, 12, 15 workers were present.']) {
+      'On 15 March, 12 flats were sold.']) {
       expect({ text, stated: statedDates(text) })
         .toEqual({ text, stated: [{ date: { day: 15, month: 3, year: null }, written: '15 March' }] })
     }
     expect(statedDates('In March, 12 workers were engaged for the repair.'))
       .toEqual([{ date: { day: null, month: 3, year: null }, written: 'March' }])
+  })
+
+  it('keeps the year when a comma, slash or full stop comes before more digits', () => {
+    for (const text of ['On 15 March, 12/15 of the site was cleared.', 'On 15 March, 12, 15 workers were present.',
+      'By 15 March, 12.5 lakh workers were engaged.']) {
+      expect({ text, stated: statedDates(text) })
+        .toEqual({ text, stated: [{ date: { day: 15, month: 3, year: 2012 }, written: '15 March, 12' }] })
+    }
   })
 
   it('keeps a Hindi two-digit count after a day and month with the date', () => {
