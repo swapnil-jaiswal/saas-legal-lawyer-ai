@@ -77,7 +77,7 @@ const emailRun = (text: string, index: number): number => {
   while (cursor < text.length && cursor - index <= MAX_EMAIL) {
     const char = text.charAt(cursor)
     if (DOMAIN_CHAR.test(char)) label += char
-    else if (char === '.' && label !== '') {
+    else if (char === '.' && label !== '' && DOMAIN_CHAR.test(text.charAt(cursor + 1))) {
       dots += 1
       label = ''
     } else break
@@ -272,13 +272,15 @@ export const hindiSoundCommit = (
     const run = protectedRunAt(field, index)
     if (run > 0) {
       const kept = field.slice(index, index + run)
-      emit(onlyDigits(kept) ? applyNumeralScript(kept, digits) : kept, index, run)
+      const typedHere = index >= start && index + run <= end
+      emit(typedHere && onlyDigits(kept) ? applyNumeralScript(kept, digits) : kept, index, run)
       index += run
       continue
     }
     const char = field.charAt(index)
     if (isWordEnd(char)) {
-      emit(char === '|' ? '।' : char, index, 1)
+      const typedHere = index >= start && index < end
+      emit(typedHere && char === '|' ? '।' : char, index, 1)
       index += 1
       continue
     }

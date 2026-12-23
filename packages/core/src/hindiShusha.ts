@@ -677,8 +677,11 @@ export const shushaTypedRun = (text: string, base: string, caret: number): Shush
   const typed = field.slice(start, end)
   const removed = beforeText.slice(start, baseSuffixStart)
   if (typed.length === 0) return { ok: false, start, end: start }
-  // A whole-field replacement is the app changing the text, not keys typed over a selection.
-  if (removed.length > 0 && start === 0 && suffixLen === 0) return { ok: false, start, end }
+  // A whole-field replacement is the app changing the text, not keys typed over a selection. One typed character over
+  // a selection is the advocate's own key (the rest of the word follows on its own input events).
+  if (removed.length > 0 && start === 0 && suffixLen === 0 && Array.from(typed).length > 1) {
+    return { ok: false, start, end }
+  }
   return { ok: true, start, end }
 }
 

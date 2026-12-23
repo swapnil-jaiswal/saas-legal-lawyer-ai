@@ -119,6 +119,23 @@ const beforeCaretWord = (text: string, caret: number): string => {
   return text.slice(0, at)
 }
 
+/**
+ * The base after a deletion: the text that was in the base before stays in it and the word still being typed stays out
+ * of it, so the rest of that word is still read as a typed word when it ends.
+ */
+const baseAfterDelete = (text: string, base: string): string => {
+  const limit = Math.min(text.length, base.length)
+  let start = 0
+  while (start < limit && text.charAt(start) === base.charAt(start)) start += 1
+  let end = text.length
+  let back = base.length
+  while (end > start && back > start && text.charAt(end - 1) === base.charAt(back - 1)) {
+    end -= 1
+    back -= 1
+  }
+  return text.slice(0, start) + text.slice(end)
+}
+
 /** True when this press is the shortcut of the switch: Alt and H, and no other key of the browser. */
 const isShortcut = (event: HindiShortcutKey): boolean => {
   if (event === null || typeof event !== 'object' || typeof event.key !== 'string') return false
@@ -292,6 +309,13 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
 
   useEffect(() => {
     if (typeof document === 'undefined') return
+    // A field focused before the hook mounted received no focusin: take its text as the base now.
+    const active = document.activeElement
+    if (isField(active) && mayConvert()) {
+      lastField.current = active
+      baseOf.current.set(active, active.value)
+      undoOf.current.delete(active)
+    }
 
     const onInput = (event: Event): void => {
       if (writingRef.current === true) return
@@ -314,9 +338,11 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
         baseOf.current.set(field, field.value)
         return
       }
-      // A deletion types nothing new: what is left is the text that stood there, so it is the base from now on.
+      // A deletion types nothing new: what is left of the base is the base from now on, and a word still being typed
+      // stays out of it so its ending still turns it into Devanagari.
       if (/^delete/i.test(inputType)) {
-        baseOf.current.set(field, field.value)
+        const base = baseOf.current.get(field)
+        baseOf.current.set(field, base === undefined ? field.value : baseAfterDelete(field.value, base))
         return
       }
       if (baseOf.current.has(field) === false) {
