@@ -22,7 +22,7 @@ const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
 const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem|annexure)'
 // Papers that are another paper, and papers of the draft's own kind: a plain "the application" is this paper itself.
 const OTHER_PAPER_BEFORE = 'judgment|judgement|order|counter(?:\\s+affidavit)?|notice|FIR|complaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|deed|agreement|contract|notification|case\\s+diary|sanction'
-const OWN_PAPER_BEFORE = 'application|petition|affidavit|reply|rejoinder|plaint|memorandum'
+const OWN_PAPER_BEFORE = 'application|petition|affidavit|reply|rejoinder|plaint|memorandum|counter(?:\\s+affidavit)?'
 const AFTER_OF = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)((?:\\S+\\s+){0,3}?)(${PAPER_AFTER})\\b`, 'i')
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
 const BEFORE_JUDGMENT = /((?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप[\s-]?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत))\s+(?:के|की|का|में)\s+$/u
@@ -55,9 +55,18 @@ const draftKindOf = (lines: ReadLine[]): string | null => {
   }
   return null
 }
-// Petition, reply, plaint and rejoinder name this paper only when the draft itself is that kind; unknown keeps them own.
+// Petition, reply, plaint, rejoinder, application and counter affidavit name this paper only when the draft itself is
+// that kind; unknown keeps them own.
+const kindKey = (paper: string): string => {
+  const key = paperKey(paper)
+  return key === 'counter' || key === 'counter affidavit' ? 'counter_affidavit' : key
+}
 const ownKindIsThis = (paper: string, draftKind: string | null): boolean =>
-  draftKind === null || !/^(?:petition|reply|plaint|rejoinder|application)$/i.test(paper) || draftKind === paper
+  draftKind === null || !/^(?:petition|reply|plaint|rejoinder|application|counter_affidavit)$/i.test(kindKey(paper))
+  || draftKind === kindKey(paper)
+// The draft is itself the paper named beside the reference.
+const matchesDraftKind = (paper: string, draftKind: string | null): boolean =>
+  draftKind !== null && kindKey(paper) === draftKind
 // Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply",
 // or an application or petition of another kind: "the interim application", "the execution petition".
 const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned|interim|stay|amendment|execution|earlier|previous|prior|former|original|separate|fresh|interlocutory|main)\b|['’]s\b/iu
@@ -68,20 +77,30 @@ const afterOtherPaperKeyEn = (after: string, draftKind: string | null = null): s
   const hit = AFTER_OF.exec(after)
   if (!hit) return null
   const paper = paperKey(hit[2] ?? '')
-  if (paper === 'application' && ownKindIsThis(paper, draftKind) && !PAPER_NOT_THIS.test(`${hit[1] ?? ''}${paper}`) && !/\bdated\b/iu.test(hit[0])) return null
+  const ownKind = paper === 'application' ? ownKindIsThis(paper, draftKind) : matchesDraftKind(paper, draftKind)
+  if (ownKind && !PAPER_NOT_THIS.test(`${hit[1] ?? ''}${paper}`) && !/\bdated\b/iu.test(hit[0])) return null
   return paper
 }
 // A paper word attached right before the reference: "the complaint at para 99", "the order at para 12".
 const ADJACENT_BEFORE = new RegExp(`(?:^|[\\s,(;:])((?:(?:\\S+)\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b\\s*(?:(?:at|in|on|from|under|of|para|paragraph)\\s*)?$`, 'iu')
 // Words after the reference that show the order or notice itself speaks in that paragraph ("The order at para 12 records ...").
-const SPEAKS_AFTER = /^\s*(?:(?:that|the|as)\s+)?(?:records?|recorded|states?|stated|says?|said|reads?|holds?|held|observes?|observed|notes?|noted|mentions?|mentioned|provides?|provided|declares?|declared|concludes?|concluded|directs?|directed)\b/iu
+const SPEAKS_AFTER = /^(?:\s*[,;:-]?\s*(?:(?:that|the|as|which|who|and|also|further|furthermore|moreover|clearly|expressly|specifically|similarly|likewise|however|therefore|thus|then|indeed|even|still|already|plainly|merely|only|just|simply|directly|therein|there|here)\b)){0,5}\s*(?:records?|recorded|states?|stated|says?|said|reads?|holds?|held|observes?|observed|notes?|noted|mentions?|mentioned|provides?|provided|declares?|declared|concludes?|concluded|directs?|directed)\b/iu
+// A pointing word standing right before the reference, as in "in the above para 99".
+const POINTING_BEFORE = /\b(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\s+(?:the\s+)?$/iu
+// Hindi paper words that are a draft's own kind.
+const HI_PAPER_KINDS: Record<string, string> = {
+  'याचिका': 'petition', 'जवाब': 'reply', 'शपथपत्र': 'affidavit',
+  'प्रत्युत्तर': 'rejoinder', 'वादपत्र': 'plaint', 'वाद पत्र': 'plaint',
+}
 // The key of another paper named before a paragraph reference, or null when this paper's own is named.
 const beforeOtherPaperKeyEn = (before: string, head: string, draftKind: string | null = null, after = ''): string | null => {
   if (ANNEXURE_BEFORE.test(before)) return 'annexure'
+  if (POINTING_BEFORE.test(before)) return null
   const adjacent = ADJACENT_BEFORE.exec(before)
   if (adjacent) {
     const paper = paperKey(adjacent[2] ?? '')
     const markedOther = PAPER_NOT_THIS.test(`${adjacent[1] ?? ''}${paper}`) || /\bdated\b/iu.test(adjacent[0])
+    if (matchesDraftKind(paper, draftKind) && !markedOther) return null
     if (/^(?:order|notice)$/i.test(paper) && !markedOther && !SPEAKS_AFTER.test(after.slice(0, 80))) return null
     return paper
   }
@@ -396,7 +415,14 @@ const sentenceFlags = (scan: LineScan, bounds: Span): SentenceFlags => {
 }
 
 // A pointing word standing right after the paragraph number points back to this paper's own paragraph.
-const IMMEDIATE_POINTING = /^\s*(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\b|^\s*(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\b|^\s*(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+// The key of a Hindi paper named before the reference, or null when it is this paper's own kind.
+const hiBeforeOther = (before: string, draftKind: string | null): string | null => {
+  const hit = BEFORE_JUDGMENT.exec(before)
+  if (!hit) return null
+  const kind = HI_PAPER_KINDS[paperKey(hit[1] ?? '')]
+  return kind && draftKind === kind ? null : hit[1] ?? null
+}
 
 // Whether a paragraph reference belongs to this paper ('own'), to a cited judgment or another paper ('other'),
 // or the sentence leaves it open ('open').
@@ -408,7 +434,7 @@ const standingOf = (scan: LineScan, at: number, end: number, draftKind: string |
   const flags = sentenceFlags(scan, bounds)
   const before = safe.slice(Math.max(0, at - 70), at)
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
-  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
+  if (!ownBefore && (hiBeforeOther(before, draftKind) !== null || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
   if (flags.ownSentence) return 'own'
   const citations = scan.citations
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
@@ -416,7 +442,7 @@ const standingOf = (scan: LineScan, at: number, end: number, draftKind: string |
   const gap = closest ? safe.slice(closest.end, at) : ''
   // A paragraph named behind a law report citation is that judgment's, even beside aforesaid or ऊपर.
   if (flags.ownPointing) {
-    if (IMMEDIATE_POINTING.test(after.slice(0, 24))) return 'own'
+    if (IMMEDIATE_POINTING.test(after.slice(0, 24)) || POINTING_BEFORE.test(before)) return 'own'
     if (!closest) return flags.aboveEn || flags.aboveHi ? 'other' : 'own'
     if (CITE_BEHIND.test(gap)) return 'other'
   }
@@ -438,8 +464,8 @@ const otherPaperKey = (scan: LineScan, at: number, end: number, draftKind: strin
   const bounds = sentenceAround(scan, at, end)
   const before = safe.slice(Math.max(0, at - 70), at)
   if (OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)) return null
-  const beforeHi = BEFORE_JUDGMENT.exec(before)
-  if (beforeHi) return beforeHi[1] ?? null
+  const beforeHi = hiBeforeOther(before, draftKind)
+  if (beforeHi) return beforeHi
   return beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after)
 }
 

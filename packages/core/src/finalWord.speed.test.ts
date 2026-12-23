@@ -16,6 +16,6 @@ describe('a long line is read quickly', () => {
     const elapsed = Math.round(performance.now() - started)
     console.log(`checkFinalWord on one 80,000-character line: ${elapsed} ms`)
     expect(result.findings.filter((one) => one.kind === 'reference')).toHaveLength(10000)
-    expect(elapsed).toBeLessThan(6000)
+    expect(elapsed).toBeLessThan(2800)
   }, 30000)
 })

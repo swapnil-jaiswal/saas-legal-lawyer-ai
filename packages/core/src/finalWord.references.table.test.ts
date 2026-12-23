@@ -11,6 +11,7 @@ const HI_BASE = ['१. दुकान १२.०३.२०३० को सी�
   `३. नियम ${cite(9055)} में है।`, '४. मालिक की बात नहीं सुनी गई।']
 const TITLE: Record<string, string> = {
   reply: 'REPLY', counter: 'COUNTER AFFIDAVIT', petition: 'WRIT PETITION', application: 'APPLICATION',
+  rejoinder: 'REJOINDER',
 }
 
 interface Row {
@@ -251,6 +252,28 @@ const rows: Row[] = [
   // The writ petition paragraph inside another kind of draft.
   { line: '4. In the writ petition, para 44 is denied.', warn: false, kind: 'counter' },
   { line: '4. In the writ petition, para 44 is denied.', warn: true, kind: 'petition' },
+  // A paper word attached right before the reference, in a draft of that kind.
+  { line: '4. The facts stated in the petition at para 44 are denied.', warn: true, kind: 'petition' },
+  { line: '4. The plea in the reply at para 99 is denied.', warn: true, kind: 'reply' },
+  { line: '4. The claim in the application at para 14 is denied.', warn: true, kind: 'application' },
+  // A counter affidavit draft is its own kind.
+  { line: '4. In the counter affidavit, para 99 is denied.', warn: true, kind: 'counter' },
+  { line: '4. The statement in para 9 of the counter affidavit is denied.', warn: true, kind: 'counter' },
+  { line: '4. The counter affidavit at para 5 is denied.', warn: true, kind: 'counter' },
+  // An order or notice that records or states something at the paragraph is another paper.
+  { line: '4. The order at para 12 also records the findings.', warn: false },
+  { line: '4. The notice at para 9 also states the demand.', warn: false },
+  { line: '4. The order at para 12, which records the findings, is challenged.', warn: false },
+  // A paper named after the reference, in a draft of that kind.
+  { line: '4. The facts in para 9 of the reply are denied.', warn: true, kind: 'reply' },
+  { line: '4. The facts in para 9 of the petition are denied.', warn: true, kind: 'petition' },
+  { line: '4. The facts in para 9 of the rejoinder are denied.', warn: true, kind: 'rejoinder' },
+  // A pointing phrase right beside the reference.
+  { line: '4. The impugned order mentioned in para 99 as above.', warn: true },
+  { line: '4. The impugned order mentioned in the above para 99.', warn: true },
+  // A Hindi paper named before the reference inside a draft of that kind; an unknown draft keeps the earlier answer.
+  { line: '४. जवाब के पैरा 99 में कहा गया है।', warn: true, kind: 'reply' },
+  { line: '४. जवाब के पैरा 99 में कहा गया है।', warn: false },
   // A changed number of another paper.
   { line: '4. para 19 of the charge sheet is denied.', warn: true, inDraft: '4. Para 9 of the charge sheet is denied.' },
   { line: '5. As stated in para 9 of the charge sheet, he was there.', warn: false,
