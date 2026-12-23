@@ -6,7 +6,7 @@
 // The rules live on this device, one library for all drafts (annexureRuleLibrary.ts / annexureRuleStore.ts): a set
 // named for a court, made that court's default. A draft never carries a copy, so two drafts read the same set and a
 // dismissal in one is never seen in the other. Nothing here is sent anywhere and no body is written to a log.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MatterBodyV1 } from '@arzi/core/matter'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
 import type { IsoDateTime } from '@arzi/core/types'
@@ -32,6 +32,19 @@ const freshId = (): string => {
 }
 
 const freshTime = (): IsoDateTime => new Date().toISOString()
+
+// One device has one rule library, read by more than one hook: the settings screen saves a court's rules and the open
+// draft's page, hidden behind that screen and never unmounted, keeps showing its warnings. A save therefore tells
+// every mounted hook of the change, so the open draft's rules are the rules in force at once. The change carries the
+// store that made it, so a hook over the same store takes it as written even where the browser refused the write.
+interface LibraryChange {
+  readonly store: AnnexureRuleStore
+  readonly library: AnnexureRuleLibrary
+}
+const libraryListeners = new Set<(change: LibraryChange) => void>()
+const announceLibrary = (change: LibraryChange): void => {
+  for (const listener of [...libraryListeners]) listener(change)
+}
 
 export interface AnnexureRuleLibraryOptions {
   /** The store of this device. The hook builds the browser's own when none is handed in. */
@@ -63,16 +76,28 @@ export const useAnnexureRuleLibrary = (
   const now = options.now ?? freshTime
   const [library, setLibrary] = useState<AnnexureRuleLibrary>(() => store.load())
 
+  useEffect(() => {
+    const listener = (change: LibraryChange): void => {
+      setLibrary(change.store === store ? change.library : store.load())
+    }
+    libraryListeners.add(listener)
+    return () => { libraryListeners.delete(listener) }
+  }, [store])
+
   const settings = useMemo(() => courtRuleSettings(library, courtId), [library, courtId])
 
   const saveCourtRules = useCallback((next: readonly AnnexureRuleSetting[]): void => {
     if (courtId === '') return
-    setLibrary(store.saveCourtRules(courtId, courtName, next, newId(), now()))
+    const saved = store.saveCourtRules(courtId, courtName, next, newId(), now())
+    setLibrary(saved)
+    announceLibrary({ store, library: saved })
   }, [store, courtId, courtName, newId, now])
 
   const resetCourtRules = useCallback((): void => {
     if (courtId === '') return
-    setLibrary(store.resetCourtRules(courtId))
+    const saved = store.resetCourtRules(courtId)
+    setLibrary(saved)
+    announceLibrary({ store, library: saved })
   }, [store, courtId])
 
   return { ruleSets: library.sets, settings, saveCourtRules, resetCourtRules }
