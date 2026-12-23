@@ -138,8 +138,7 @@ describe('the same answers as the earlier reading of case names', () => {
       expect(putMapTwo).toEqual(putMapOne)
       for (const text of texts) expect(mask(text, putMapTwo)).toBe(mask(text, putMapOne))
     }
-    const totalMs = performance.now() - started
+    const totalMs = performance.now() - started // reported only: this test checks answers, the speed test checks time
     process.stdout.write(`\n60 seeded registers, fast and slow reading: ${totalMs.toFixed(0)} ms\n`)
-    expect(totalMs).toBeLessThan(5_000)
   }, 60_000)
 })
