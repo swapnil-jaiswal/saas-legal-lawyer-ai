@@ -219,19 +219,25 @@ export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): bo
 
 /** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
 const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, rev: number,
-  edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => ({
-  ...m,
-  sections: {
-    ...m.sections,
-    [draft.sectionId]: {
-      ...draft,
-      // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
-      status: 'drafted',
-      staleBecause: null,
-      revisions: draft.revisions.map((revision) => revision.rev !== rev ? revision : {
-        ...revision,
-        paragraphs: edit(revision.paragraphs),
-      }),
+  edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => {
+  // Older matters may hold two revisions with the same number: revisionInForce reads the later one, so only that
+  // revision is edited and the earlier text stays as it was stored.
+  let target = -1;
+  draft.revisions.forEach((revision, index) => { if (revision.rev === rev) target = index; });
+  return {
+    ...m,
+    sections: {
+      ...m.sections,
+      [draft.sectionId]: {
+        ...draft,
+        // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
+        status: 'drafted',
+        staleBecause: null,
+        revisions: draft.revisions.map((revision, index) => index !== target ? revision : {
+          ...revision,
+          paragraphs: edit(revision.paragraphs),
+        }),
+      },
     },
-  },
-});
+  };
+};
