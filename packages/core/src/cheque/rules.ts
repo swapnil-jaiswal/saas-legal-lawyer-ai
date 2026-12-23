@@ -173,11 +173,14 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const noticeRow = steps.find((step) => step.id === 'notice')
   const presentLast = presentRow?.disputedUntil ?? presentRow?.day ?? null
   const noticeLast = noticeRow?.day ?? null
-  const presentedByThen = presentLast !== null && [memo, info].some((date) => date !== undefined && date <= presentLast)
+  const shownBy = (last: IsoDate | null): boolean => last !== null && [memo, info].some((date) => date !== undefined && date <= last)
+  const presentedByThen = shownBy(presentLast)
+  // Shown only by a disputed day: as doubtful as a presentation typed on that day.
+  const presentDisputed = presentRow?.doneOn === null && presentRow.status !== 'ahead' && presentedByThen && !shownBy(presentRow.day)
   const noticeShownInTime = noticeLast !== null && received !== undefined && received <= noticeLast
   const certainlyLate = presentRow?.status === 'done_late'
     || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
-  const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed'
+  const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed' || presentDisputed
   const notShown = (presentRow?.status === 'passed' && !presentedByThen) || (noticeRow?.status === 'passed' && !noticeShownInTime)
   const hold: ChequeHold | null = certainlyLate ? 'late' : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
 

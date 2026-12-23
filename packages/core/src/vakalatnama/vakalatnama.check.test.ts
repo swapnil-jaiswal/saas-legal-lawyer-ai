@@ -3,7 +3,7 @@ import { emptyMatter } from '../matterOps'
 import { buildPart } from '../parts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import type { CourtTemplateV1 } from '../courtFormat'
-import type { DocumentId } from '../document'
+import type { BuildVakalatnamaFn } from './contract'
 import type { MatterBodyV1, Party } from '../matter'
 import { readVakalatnamaFields } from './fields'
 import { buildVakalatnama } from './build'
@@ -16,7 +16,7 @@ const R1 = party('r1', 'respondent', 1, 'Invented Board')
 const R2 = party('r2', 'respondent', 2, 'Invented Trust')
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1, R2], ...over })
 let n = 0
-const paper = (m: MatterBodyV1, document: DocumentId, clients: string[]): string => buildVakalatnama({ matter: m, document,
+const paper = (m: MatterBodyV1, document: Parameters<BuildVakalatnamaFn>[0]['document'], clients: string[]): string => buildVakalatnama({ matter: m, document,
   template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, usedFallback: false, unconfirmed: [], paperSize: 'A4',
   title: 'Invented draft', labels: new Map(), now: '2026-12-23T09:00:00.000Z',
   values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },

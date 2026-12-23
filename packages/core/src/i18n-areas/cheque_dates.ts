@@ -9,9 +9,9 @@ export const chequeDatesWords: UiCatalogue = {
   'cheque.intro': { en: 'Arzi counts these days from the dates you type. Check each one before you rely on it.', hi: 'Arzi आपकी टाइप की गई तिथियों से ये दिन गिनता है। किसी भी तिथि पर भरोसा करने से पहले उसकी जाँच कर लें।' },
   // translator: check
   // translator: check
-  'cheque.unconfirmed': { en: 'A lawyer has not yet confirmed these rules: how the 30 days for the notice are counted, the use of the return memo when the information date is blank, and the {days}-day margin. Do your own count too and send the notice early.', hi: 'किसी अधिवक्ता ने अभी तक इन नियमों की पुष्टि नहीं की है: माँग नोटिस के 30 दिन कैसे गिने जाते हैं, सूचना की तिथि खाली हो तो वापसी ज्ञापन का उपयोग, और {days} दिन का अंतर। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
+  'cheque.unconfirmed': { en: 'A lawyer has not yet confirmed these rules: how the 30 days for the notice are counted, the use of the return memo when the information date is blank, and the {days}-day margin. Do your own count too and send the notice early.', hi: 'किसी अधिवक्ता ने अभी तक इन नियमों की पुष्टि नहीं की है: माँग नोटिस के 30 दिन कैसे गिने जाते हैं, सूचना की तिथि खाली हो तो वापसी मेमो का उपयोग, और {days} दिन का अंतर। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
   // translator: check
-  'cheque.unconfirmed_no_margin': { en: 'A lawyer has not yet confirmed these rules: how the 30 days for the notice are counted and the use of the return memo when the information date is blank. Do your own count too and send the notice early.', hi: 'किसी अधिवक्ता ने अभी तक इन नियमों की पुष्टि नहीं की है: माँग नोटिस के 30 दिन कैसे गिने जाते हैं, और सूचना की तिथि खाली हो तो वापसी ज्ञापन का उपयोग। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
+  'cheque.unconfirmed_no_margin': { en: 'A lawyer has not yet confirmed these rules: how the 30 days for the notice are counted and the use of the return memo when the information date is blank. Do your own count too and send the notice early.', hi: 'किसी अधिवक्ता ने अभी तक इन नियमों की पुष्टि नहीं की है: माँग नोटिस के 30 दिन कैसे गिने जाते हैं, और सूचना की तिथि खाली हो तो वापसी मेमो का उपयोग। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
   // translator: check
   'cheque.field.cheque_date': { en: 'the date on the cheque', hi: 'चेक की तिथि' },
   // translator: check
@@ -77,7 +77,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.done_late': { en: 'You typed {date}, which is after this day.', hi: 'आपने {date} टाइप किया है, जो इस दिन के बाद है।' },
   // translator: check
-  'cheque.status.done_late_memo': { en: 'You typed {date}, which is late if counted from the return memo.', hi: 'आपने {date} टाइप किया है, जो वापसी ज्ञापन से गिनने पर विलंब है।' },
+  'cheque.status.done_late_memo': { en: 'You typed {date}, which is late if counted from the return memo.', hi: 'आपने {date} टाइप किया है, जो वापसी मेमो से गिनने पर विलंब है।' },
   // translator: check
   'cheque.status.done_disputed': { en: 'You typed {date}. Whether that is in time is disputed.', hi: 'आपने {date} टाइप किया है। वह समय पर है या नहीं, यह विवादित है।' },
   // translator: check
@@ -85,13 +85,13 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.closed': { en: 'The time to file has closed: see the last day below.', hi: 'परिवाद दाखिल करने का समय बंद हो चुका है: नीचे अंतिम दिन देखें।' },
   // translator: check
-  'cheque.memo_note': { en: 'Counted from the return memo, because the date of the bank’s information is blank.', hi: 'वापसी ज्ञापन से गिनती, क्योंकि बैंक की सूचना की तिथि खाली है।' },
+  'cheque.memo_note': { en: 'Counted from the return memo, because the date of the bank’s information is blank.', hi: 'वापसी मेमो से गिनती, क्योंकि बैंक की सूचना की तिथि खाली है।' },
   // translator: check
   'cheque.disputed_note': { en: 'Some may count this month to {date}. Use the earlier day.', hi: 'कुछ लोग इस महीने की गिनती {date} तक मानते हैं। पहला वाला दिन इस्तेमाल करें।' },
   // translator: check
   'cheque.present_note': { en: 'The cheque must reach the drawer’s own bank by this day. Giving it to your bank on this day may be too late.', hi: 'चेक इसी दिन तक चेक जारी करने वाले के अपने बैंक तक पहुँचना चाहिए। इस दिन अपने बैंक को देने पर देर हो सकती है।' },
   // translator: check
-  'cheque.warning.information_before_memo': { en: 'The bank’s information is dated before the return memo. Arzi counts from the information. Check both dates.', hi: 'बैंक की सूचना वापसी ज्ञापन से पहले की तिथि की है। Arzi सूचना से गिनती करता है। दोनों तिथियों की जाँच कर लें।' },
+  'cheque.warning.information_before_memo': { en: 'The bank’s information is dated before the return memo. Arzi counts from the information. Check both dates.', hi: 'बैंक की सूचना वापसी मेमो से पहले की तिथि की है। Arzi सूचना से गिनती करता है। दोनों तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.warning.notice_planned_late': { en: 'The notice is dated after its last day. Send it earlier.', hi: 'माँग नोटिस की तिथि उसके अंतिम दिन के बाद की है। इसे पहले भेजें।' },
   // translator: check
@@ -125,7 +125,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.count.included': { en: '{date} is counted as the first day.', hi: '{date} को पहला दिन गिना गया है।' },
   // translator: check
-  'cheque.count.return_memo': { en: 'You have not typed the date the bank’s information was received, so the return memo date is used.', hi: 'आपने बैंक की सूचना प्राप्त होने की तिथि नहीं लिखी है, इसलिए वापसी ज्ञापन की तिथि इस्तेमाल की गई है।' },
+  'cheque.count.return_memo': { en: 'You have not typed the date the bank’s information was received, so the return memo date is used.', hi: 'आपने बैंक की सूचना प्राप्त होने की तिथि नहीं लिखी है, इसलिए वापसी मेमो की तिथि इस्तेमाल की गई है।' },
   // translator: check
   'cheque.count.month_end': { en: 'The last month has no such day, so its last day is used.', hi: 'अंतिम महीने में ऐसा दिन नहीं है, इसलिए उसका अंतिम दिन इस्तेमाल किया गया है।' },
   // translator: check

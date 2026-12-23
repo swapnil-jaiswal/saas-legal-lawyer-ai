@@ -99,7 +99,7 @@ export interface DocTypeDefinition {
   causeTitleQuestions?: DocCauseTitleQuestions
   /**
    * True: a paper on trial. A draft of this type opens, prints and is checked like any other, but the type is offered
-   * for a new draft, and as the application an annexure belongs to, only where the switch for trial papers is on.
+   * for a new draft only where the switch for trial papers is on, and never as the application of another draft's annexure.
    */
   trial?: true
 }

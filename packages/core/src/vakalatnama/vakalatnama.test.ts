@@ -6,7 +6,7 @@ import type { CourtTemplateV1 } from '../courtFormat'
 import type { DocBlock } from '../document'
 import type { MatterBodyV1, Party } from '../matter'
 import type { VakalatnamaFields } from './contract'
-import { readVakalatnamaFields, vakalatnamaGaps, writeVakalatnamaField } from './fields'
+import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, writeVakalatnamaField } from './fields'
 import { buildVakalatnama } from './build'
 import { VAKALATNAMA_WORDING } from './wording'
 
@@ -144,5 +144,21 @@ describe('the paper', () => {
     const ids = doc.sections.flatMap((s) => [s.id, ...s.blocks.map((b) => b.id)])
     expect(new Set(ids).size).toBe(ids.length)
     expect(doc).toMatchObject({ kind: 'case-document', version: 1, paperSize: 'A4', templateId: template.id })
+  })
+})
+
+describe('a person to be added', () => {
+  const NEW = party('n1', 'other_person', 5, 'Invented Trust')
+  const joinMatter = matter({ docTypeId: 'other_party_application', parties: [P1, R1, NEW] })
+  it('can sign in the application that adds them, and in no other draft', () => {
+    expect(vakalatnamaClients(joinMatter).map((p) => p.id)).toEqual(['p1', 'r1', 'n1'])
+    expect(vakalatnamaClients({ ...joinMatter, docTypeId: 'petition' }).map((p) => p.id)).toEqual(['p1', 'r1'])
+    expect(readVakalatnamaFields({ ...joinMatter, caseDetails: { counselFor: 'Respondent' } }).clients).toEqual(['r1'])
+  })
+  it('is named as such, with the person who signs for them under the line', () => {
+    const doc = build(joinMatter, { clients: ['n1'], signatory: 'Invented Trustee Om' })
+    expect(lines(doc).join('\n')).toContain('I, Invented Trust, through Invented Trustee Om, the person to be added as a party in the above case')
+    expect(lines(doc).filter((line) => line === 'Invented Trust, through Invented Trustee Om')).toHaveLength(1)
+    expect(doc.title).toBe(W.en.heading)
   })
 })

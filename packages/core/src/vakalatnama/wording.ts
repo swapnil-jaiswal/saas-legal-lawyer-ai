@@ -7,6 +7,9 @@ export interface VakalatnamaWording {
   appointOne: string
   appointMany: string
   through: string
+  /** The side of a person who asks to be added to the case. */
+  joiningOne: string
+  joiningMany: string
   powers: readonly string[]
   settle: string
   money: string
@@ -30,6 +33,8 @@ export const VAKALATNAMA_WORDING: Readonly<Record<'en' | 'hi', VakalatnamaWordin
     appointOne: 'I, {who}, {side} in the above case, appoint {advocates} as counsel to act for me in this case, and give authority to do the following on my behalf:',
     appointMany: 'We, {who}, {side} in the above case, appoint {advocates} as counsel to act for us in this case, and give authority to do the following on our behalf:',
     through: '{who}, through {signatory}',
+    joiningOne: 'the person to be added as a party',
+    joiningMany: 'the persons to be added as parties',
     powers: [
       'to appear, act and plead in this case, and in the applications, review and execution that arise from it in this Court;',
       'to sign and file the pleadings, applications and other papers that an advocate may sign, and to accept notices and copies;',
@@ -55,6 +60,10 @@ export const VAKALATNAMA_WORDING: Readonly<Record<'en' | 'hi', VakalatnamaWordin
     appointOne: 'मैं, {who}, उपर्युक्त वाद में {side}, इस वाद में {advocates} को अपना अधिवक्ता नियुक्त करता/करती हूँ और अपनी ओर से निम्नलिखित कार्य करने का अधिकार देता/देती हूँ:',
     appointMany: 'हम, {who}, उपर्युक्त वाद में {side}, इस वाद में {advocates} को अपना अधिवक्ता नियुक्त करते हैं और अपनी ओर से निम्नलिखित कार्य करने का अधिकार देते हैं:',
     through: '{who}, द्वारा {signatory}',
+    // translator: check
+    joiningOne: 'पक्षकार के रूप में जोड़े जाने वाले व्यक्ति',
+    // translator: check
+    joiningMany: 'पक्षकारों के रूप में जोड़े जाने वाले व्यक्ति',
     powers: [
       'इस वाद में तथा इससे उत्पन्न होने वाले आवेदनों, पुनर्विलोकन और निष्पादन में इस न्यायालय में उपस्थित होना, कार्यवाही करना और बहस करना;',
       'वे अभिवचन, आवेदन और अन्य काग़ज़ात हस्ताक्षरित तथा दाखिल करना जिन पर अधिवक्ता हस्ताक्षर कर सकता है, और नोटिस तथा प्रतियाँ स्वीकार करना;',

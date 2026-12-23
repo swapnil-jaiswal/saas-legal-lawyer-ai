@@ -16,9 +16,12 @@ const PETITIONER_COUNSEL = /petitioner|appellant|applicant|plaintiff|याच�
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
 
-/** The parties who can sign: petitioners, respondents, then proforma respondents, each in register order. */
+/**
+ * The parties who can sign: petitioners, respondents, then proforma respondents, each in register order. The person to
+ * be added comes last, and only in the application that adds them: elsewhere an "other person" is no party to the case.
+ */
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
-  ROLE_ORDER.flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
+  (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
 
 // The parties who start ticked: the petitioners, or the respondents when the advocate appears for them.
 const startingClients = (matter: MatterBodyV1): string[] => {
@@ -29,7 +32,7 @@ const startingClients = (matter: MatterBodyV1): string[] => {
   const forRespondents = respondentAt === -1 && petitionerAt === -1 ? RESPONDENT_FILED.has(matter.docTypeId ?? '')
     : respondentAt !== -1 && (petitionerAt === -1 || respondentAt < petitionerAt)
   return vakalatnamaClients(matter)
-    .filter((p) => (forRespondents ? p.role !== 'petitioner' : p.role === 'petitioner'))
+    .filter((p) => (forRespondents ? p.role !== 'petitioner' && p.role !== 'other_person' : p.role === 'petitioner'))
     .map((p) => p.id)
 }
 

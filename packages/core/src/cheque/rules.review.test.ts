@@ -45,6 +45,13 @@ describe('what holds back the pay and complaint rows', () => {
   })
 })
 
+describe('a return memo inside the disputed days', () => {
+  it('leaves the presentation in doubt, as a typed presentation on that day does', () => {
+    expect(view({ cheque_date: '2026-04-30', return_memo_date: '2026-07-31', bank_information_date: '2026-07-31', notice_date: '2026-08-05' }).hold).toBe('maybe_late')
+    expect(view({ cheque_date: '2026-04-30', return_memo_date: '2026-07-30', bank_information_date: '2026-07-31', notice_date: '2026-08-05' }).hold).toBeNull()
+  })
+})
+
 describe('an information date before the return memo', () => {
   it('is accepted with a warning and counted from', () => {
     const values = { presentation_date: '2026-10-01', return_memo_date: '2026-10-05', bank_information_date: '2026-10-03', notice_date: '2026-10-04' }

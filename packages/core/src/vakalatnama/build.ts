@@ -63,7 +63,8 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const signatory = fields.signatory.trim()
   const who = signatory === '' ? clientsText : fill(W.through, { who: clientsText, signatory })
 
-  // The side the clients stand on: one side, or both (the parties).
+  // The side the clients stand on: one side, or both (the parties). A person to be added is on neither side yet.
+  const joining = chosen.length > 0 && chosen.every((p) => p.role === 'other_person')
   const roles = new Set(chosen.map((p) => (p.role === 'petitioner' ? 'petitioner' : 'respondent')))
   const side: 'petitioner' | 'respondent' | 'parties' = roles.size > 1 ? 'parties'
     : roles.has('respondent') ? 'respondent' : 'petitioner'
@@ -83,6 +84,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     return partyLabel(word.includes('(') ? word : `${word}(गण)`, n)
   }
   const sideText = (): string => {
+    if (joining) return count > 1 ? W.joiningMany : W.joiningOne
     if (hindi) {
       return side === 'parties'
         ? (['petitioner', 'respondent'] as const).map((r) => hindiSide(r, sideCount(r), namedSide(r))).join(W.and)
@@ -116,6 +118,8 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   ]
   // A client who signs gets a line and the name under it; with no client named, one blank line to fill in by hand.
   const signers = chosen.length === 0 ? [BLANK_DETAIL] : chosen.map((p) => p.name.trim())
+  // One client that signs through a person: the line names both, so the hand and the office match.
+  if (chosen.length === 1 && signatory !== '') signers[0] = fill(W.through, { who: signers[0] ?? '', signatory })
   for (const name of signers) {
     blocks.push(paragraph(`${W.clientSigns}: ${SIGN_LINE}`, { keep: true }), paragraph(name))
   }
@@ -138,7 +142,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     kind: 'case-document',
     version: 1,
     document: build.document,
-    title: build.title,
+    title: W.heading,
     templateId: t.id,
     templateRevision: t.revision,
     paperSize: build.paperSize,
