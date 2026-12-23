@@ -1,6 +1,6 @@
 # Filed under and the document types that ask
 
-An application, an appeal and a notice ask for the provision they are filed under. The advocate decides the provision and the app never supplies one itself.
+An application, an appeal and a notice ask for the provision they are filed under. The advocate decides the provision. Only the application for temporary injunction starts with one in the box, and you may edit or clear it.
 
 ## Where the box is
 
@@ -13,7 +13,7 @@ The answer is kept with the draft. It is masked and exported like the rest of th
 
 ## The types that ask
 
-Six applications ask for it:
+Seven applications ask for it:
 
 - "Miscellaneous application".
 - "Condonation of delay".
@@ -21,6 +21,7 @@ Six applications ask for it:
 - "Amendment application".
 - "Substitution application".
 - "Interim relief application".
+- "Application for temporary injunction".
 
 The two notices ask for it:
 
@@ -42,7 +43,7 @@ The "Writ petition", the "Counter affidavit", the "Replication to a written stat
 
 The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word "UNDER" and then your answer.
 
-The app does not check the provision you name. It does not fill in a section, an order, a rule or an Act for you.
+The app does not check the provision you name. Apart from the starting provision in the application for temporary injunction, it does not fill in a section, an order, a rule or an Act for you.
 
 ## If the box is empty
 
