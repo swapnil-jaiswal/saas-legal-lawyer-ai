@@ -3,8 +3,10 @@ import { replacePageLines } from './pageLines';
 import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts); guard: a hidden word added
-// explicitly by addGuardEntries, kept beside a visible party's name or alias of the same key.
-export interface MaskEntry { original: string; token: string; hidden?: true; guard?: true }
+// explicitly by addGuardEntries, kept beside a visible party's name or alias of the same key; typed: one more spelling
+// of a number that another entry of the map hides, exactly as it stands in a text. A typed entry is never searched
+// for: it only decides which token stands at a place that is hidden already, so the place comes back as typed.
+export interface MaskEntry { original: string; token: string; hidden?: true; guard?: true; typed?: true }
 export interface MaskMap {
   entries: MaskEntry[];
   // The app's own codes (citations, paragraph references). Masking never rewrites a span inside one of them.
@@ -364,6 +366,7 @@ interface Matcher {
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
   hiddenExact: Map<string, string>;  // a hidden entry as it stands, its spaces, line breaks, joiners and nukta kept
+  typed: Map<string, string>;        // a typed entry's spelling, every space and mark kept
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -558,7 +561,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const exact = new Map<string, string>();
   const hiddenExact = new Map<string, string>();
   const visibleKeys = new Set<string>();
+  const typed = new Map<string, string>();
   for (const entry of map.entries) {
+    if (entry.typed === true) {
+      if (TOKEN_EXACT.test(entry.token) && !typed.has(entry.original)) typed.set(entry.original, entry.token);
+      continue;
+    }
     if (entry.hidden === true) {
       // A hidden entry keeps its spelling as it stands: case, dots, joiners, spaces, line breaks and nukta all stay,
       // each with its own token. Its words may be written against one ending of the closed list, which stays out of
@@ -623,7 +631,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, hiddenExact };
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, hiddenExact, typed };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -795,6 +803,9 @@ const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWor
   return after !== null && otherNameWord(after, ownWords, { afterAlias: true });
 };
 
+/** A place of a text that a map hides: where it starts and ends in the text as typed, and the token that stands there. */
+export interface HiddenPlace { start: number; end: number; token: string }
+
 // The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
 // Matches are found on the normalised shadow text; tokens are spliced into the text as typed, so every character
 // outside a name is the advocate's own and the spans index into the masked text.
@@ -803,8 +814,8 @@ const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWor
 // no name, or holds each name whole ("Mirel Tandakar House"). Where it would cut a name in two, the name keeps its own
 // token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
 const replaceNames = (text: string, matcher: Matcher,
-  around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[] } => {
-  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
+  around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[]; places: HiddenPlace[] } => {
+  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [], places: [] };
   const shadow = shadowOf(text);
   // A page seam is one line break to the alias rule: the word on the page before or after says who the alias stands
   // beside, while the matches themselves stay inside this text.
@@ -926,8 +937,8 @@ const replaceNames = (text: string, matcher: Matcher,
         taken.fill(1, from, to);
         const raw = shadow.text.slice(from, to);
         const typed = text.slice(shadow.from[from] as number, shadow.to[to - 1] as number);
-        laid.push({ from, to, token: matcher.hiddenExact.get(typed) ?? matcher.hiddenExact.get(collapse(raw))
-          ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
+        laid.push({ from, to, token: matcher.typed.get(typed) ?? matcher.hiddenExact.get(typed)
+          ?? matcher.hiddenExact.get(collapse(raw)) ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
       }
     }
     if (laid.length > 0) {
@@ -936,6 +947,7 @@ const replaceNames = (text: string, matcher: Matcher,
     }
   }
   const spans: { start: number; end: number; token: string }[] = [];
+  const places: HiddenPlace[] = [];
   let masked = '';
   let last = 0;
   for (const { from, to, token } of matches) {
@@ -945,10 +957,11 @@ const replaceNames = (text: string, matcher: Matcher,
     if (start < last || end < start) continue;
     masked += text.slice(last, start) + token;
     spans.push({ start: masked.length - token.length, end: masked.length, token });
+    places.push({ start, end, token });
     last = end;
   }
-  if (last === 0) return { masked: text, spans: [] };
-  return { masked: masked + text.slice(last), spans };
+  if (last === 0) return { masked: text, spans: [], places: [] };
+  return { masked: masked + text.slice(last), spans, places };
 };
 
 export function buildMaskMap(names: string[]): MaskMap;
@@ -970,6 +983,12 @@ export function mask(text: string, map: MaskMap): string;
 export function mask(text: string, map: MaskMap): string {
   return replaceNames(text, buildMatcher(map)).masked;
 }
+
+/** The places mask() hides in each text, in the order of the text. */
+export const hiddenPlaces = (texts: readonly string[], map: MaskMap): HiddenPlace[][] => {
+  const matcher = buildMatcher(map);
+  return texts.map((text) => replaceNames(text, matcher).places);
+};
 
 /** mask() for a text that sits between two others, as a page between its neighbours: the words beside an alias on
  *  the page before or after decide which token the alias takes, while only this text is masked. */
@@ -1241,6 +1260,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   const items: Item[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
+    if (entry.typed === true) continue;
     const original = collapse(entry.original);
     if (original === '') continue;
     const key = keyOf(original);
@@ -1443,7 +1463,7 @@ const brokenHidden = (text: string, map: MaskMap): string[] => {
     if (listed === undefined) byToken.set(entry.token, [original]);
     else listed.push(original);
     const key = keyOf(original);
-    if (entry.hidden !== true || !key.includes(' ') || phrases.has(key)) continue;
+    if (entry.hidden !== true || entry.typed === true || !key.includes(' ') || phrases.has(key)) continue;
     phrases.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
     for (const word of key.split(' ')) shared.add(word);
     reach = Math.max(reach, original.length * 2 + 40);
@@ -1889,7 +1909,7 @@ const insideSpan = (spans: readonly { start: number; end: number }[], at: number
 const hiddenLandlineEnds = (map: MaskMap): string[] => {
   const ends = new Set<string>();
   for (const entry of map.entries) {
-    if (entry.hidden !== true) continue;
+    if (entry.hidden !== true || entry.typed === true) continue;
     const original = collapse(entry.original);
     const digits = numericDigitsOf(original);
     if (digits === null) continue;
