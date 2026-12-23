@@ -1,7 +1,7 @@
 // The vakalatnama paper: one page from the client to the advocate, built from the open draft's own cause title, the
 // party register and the advocate's typed fields. Pure: the clock, the ids and the cause title part arrive as parameters.
 import type { EmphasisUse } from '../courtFormat'
-import { causeTitleContextFor, definitionFor } from '../buildDocument'
+import { definitionFor } from '../buildDocument'
 import type { CaseDocument, DocBlock, DocParagraph, DocRun, DocSection, ExportWarning } from '../document'
 import type { Party } from '../matter'
 import { applyNumeralScript } from '../devanagari'
@@ -10,7 +10,8 @@ import { hindiSideLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint
 import { BLANK_DETAIL, partyLabel } from '../parts'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
 import type { BuildVakalatnamaFn } from './contract'
-import { vakalatnamaClients } from './fields'
+import { causeTitleContextFor, type CauseTitleContext } from '../causeTitleContext'
+import { isMinor, vakalatnamaClients } from './fields'
 import { VAKALATNAMA_WORDING } from './wording'
 
 const SIGN_LINE = '_'.repeat(20)
@@ -49,16 +50,17 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   })
   const numeral = (n: number): string => applyNumeralScript(String(n), numerals)
 
+  // Section 1 is the cause title, built by the same part the draft's own file uses, with the same court line, suit
+  // number and side labels as the draft's own cause title. A party whose role the advocate has not chosen is no
+  // party to print until the role is chosen. In a Hindi paper the type's own side labels print only for an appeal,
+  // whose words have confirmed Hindi: every other side keeps the template's own Hindi role word, never an English label.
+  const printable = m.parties.some((p) => p.roleChosen === false)
+    ? { ...m, parties: m.parties.filter((p) => p.roleChosen !== false) } : m
   const definition = definitionFor(build.document)
-
-  // Section 1 is the cause title, built by the same part the draft's own file uses, with the type's own side labels
-  // and court lines the way buildDocument gives them, so the authority opens on the draft's own cause title.
-  // In a Hindi paper the type's own side labels print only where the catalogue has a Hindi word for them; every
-  // other side keeps the template's own Hindi role word, never an English label inside a Hindi cause title.
-  const ownLabels = definition === null ? undefined : causeTitleContextFor(definition, m)
-  const causeTitle = part('cause_title', { matter: m, template: t, labels: build.labels, values: build.values,
-    ...ownLabels,
-    ...(hindi && definition !== null && definition.family !== 'appeal' ? { partyLabels: undefined } : {}) }, newId)
+  const ownContext: CauseTitleContext = definition === null ? {} : causeTitleContextFor(definition, printable)
+  const titleContext: CauseTitleContext = hindi && definition?.family !== 'appeal'
+    ? { ...ownContext, partyLabels: undefined } : ownContext
+  const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values, ...titleContext }, newId)
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
   const chosen = vakalatnamaClients(m).filter((p) => fields.clients.includes(p.id))
@@ -66,47 +68,54 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const described = (p: Party): string => [p.name, p.parentage ?? '', p.address ?? '']
     .map((s) => s.trim()).filter((s) => s !== '').join(', ')
   // The one client the signatory signs for, when that client is ticked. The signatory is printed for that client only.
+  // A minor with nobody typed to sign is named through a blank, here and on the signing line.
   const signer = signatory === '' ? undefined : chosen.find((p) => p.id === fields.signatoryFor)
   const signedThrough = (text: string): string => fill(W.through, { who: text, signatory })
   const listed = chosen.map((p, at) => {
     const text = chosen.length > 1 ? `(${numeral(at + 1)}) ${described(p)}` : described(p)
-    return p.id === signer?.id ? signedThrough(text) : text
+    if (p.id === signer?.id) return signedThrough(text)
+    return isMinor(p) ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
   })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 
-  // Each group of the clients names its own side: petitioner(s), respondent(s), then the person(s) to be added.
-  // A document type names its sides in its own words only when they differ from the petition's: "Petitioner" on a
-  // petition keeps the plural the template gives.
-  const namedSide = (r: 'petitioner' | 'respondent'): string | undefined => {
-    const named = definition?.parties.find((s) => s.role === r)?.label
-    return named === undefined || sameEnglishLabel(named, r === 'petitioner' ? 'Petitioner' : 'Respondent')
-      ? undefined : named
+  // Each group of the clients names its own side: petitioner(s), respondent(s), proforma respondent(s), then the
+  // person(s) to be added. A document type names its sides in its own words only when they differ from the
+  // petition's: "Petitioner" on a petition keeps the plural the template gives.
+  const namedSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined => {
+    const named = titleContext.partyLabels?.[r === 'proforma_respondent' ? 'proforma' : r]?.replace(/\s*\([^)]*\)\s*$/, '')
+      ?? definition?.parties.find((s) => s.role === r)?.label
+    const usual = r === 'petitioner' ? 'Petitioner' : r === 'respondent' ? 'Respondent' : 'Proforma respondent'
+    return named === undefined || sameEnglishLabel(named, usual) ? undefined : named
   }
-  const groupOf = (r: 'petitioner' | 'respondent' | 'added'): Party[] => chosen.filter((p) => (r === 'added' ? p.role === 'other_person'
-    : r === 'petitioner' ? p.role === 'petitioner' : p.role !== 'petitioner' && p.role !== 'other_person'))
+  const groupOf = (r: 'petitioner' | 'respondent' | 'proforma_respondent' | 'added'): Party[] => chosen.filter((p) =>
+    (r === 'added' ? p.role === 'other_person' : p.role === r))
   // The type's own English label in the sentence: the word the English paper prints, plural for more than one.
   const ownEnglish = (label: string, n: number): string => {
     const word = stripLead(label).toLowerCase()
     return n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`
   }
-  const hindiSide = (r: 'petitioner' | 'respondent', n: number, label?: string): string => {
+  const hindiSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent', n: number, label?: string): string => {
     const word = hindiSideLabel(r, label)
-    return partyLabel(word.includes('(') ? word : `${word}(गण)`, n)
+    // The cause title's leading ellipsis is not part of the word in a sentence.
+    return stripLead(partyLabel(word.includes('(') ? word : `${word}(गण)`, n))
   }
-  const sideText = (): string => joinList((['petitioner', 'respondent', 'added'] as const).flatMap((r) => {
+  const sideText = (): string => joinList((['petitioner', 'respondent', 'proforma_respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length
     if (n === 0) return []
     if (r === 'added') return [n > 1 ? W.joiningMany : W.joiningOne]
     if (hindi) return [hindiSide(r, n, namedSide(r))]
     const defined = namedSide(r)
     if (defined !== undefined) return [`the ${ownEnglish(defined, n)}`]
-    return [`the ${partyLabel(r === 'petitioner' ? 'petitioner(s)' : 'respondent(s)', n)}`]
+    const usual = r === 'petitioner' ? 'petitioner(s)' : r === 'respondent' ? 'respondent(s)' : 'proforma respondent(s)'
+    return [`the ${partyLabel(usual, n)}`]
   }), W.and)
 
   const advocateList = fields.advocates.split('\n').map((s) => s.trim()).filter((s) => s !== '')
   const advocates = advocateList.length === 0 ? BLANK_DETAIL : joinList(advocateList, W.and)
+  // With no client ticked the side prints as a blank too, so the sentence still names a side to fill in.
+  const side = sideText()
   const appoint = fill(chosen.length > 1 ? W.appointMany : W.appointOne,
-    { who: clientsText, side: sideText(), advocates })
+    { who: clientsText, side: side === '' ? BLANK_DETAIL : side, advocates })
 
   const place = fields.place.trim() === '' ? BLANK_DETAIL : fields.place.trim()
   const date = fields.date.trim() === '' ? BLANK_DETAIL
@@ -121,9 +130,11 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     paragraph(fill(W.signedAt, { place, date })),
   ]
   // A client who signs gets a line and the name under it; with no client named, one blank line to fill in by hand.
-  // The client the signatory signs for has the signatory on that line too, so the hand and the office match.
+  // The client the signatory signs for has the signatory on that line too, so the hand and the office match. A minor
+  // with no signatory prints "through" and a blank, never the minor alone.
   const signers = chosen.length === 0 ? [BLANK_DETAIL]
-    : chosen.map((p) => (p.id === signer?.id ? signedThrough(p.name.trim()) : p.name.trim()))
+    : chosen.map((p) => (p.id === signer?.id ? signedThrough(p.name.trim())
+      : isMinor(p) ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
   for (const name of signers) {
     blocks.push(paragraph(`${W.clientSigns}: ${SIGN_LINE}`, { keep: true }), paragraph(name))
   }

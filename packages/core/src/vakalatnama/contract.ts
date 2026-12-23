@@ -42,8 +42,10 @@ export type WriteVakalatnamaFieldFn = <K extends keyof VakalatnamaFields>(matter
 /**
  * What is still blank. The paper can be saved all the same: a blank prints as a line to fill in by hand. 'signatory_for'
  * is no blank line: a signatory with no client chosen prints nothing, so the panel says so in a sentence of its own.
+ * 'guardian' is no blank line either: a ticked minor with no signatory typed for them prints "through" and a blank; the
+ * panel says so in a sentence for each minor.
  */
-export type VakalatnamaGap = 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for'
+export type VakalatnamaGap = 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for' | 'guardian'
 export type VakalatnamaGapsFn = (matter: MatterBodyV1, fields: VakalatnamaFields) => VakalatnamaGap[]
 
 export type BuildVakalatnamaFn = (build: Parameters<BuildCaseDocumentFn>[0], fields: VakalatnamaFields,

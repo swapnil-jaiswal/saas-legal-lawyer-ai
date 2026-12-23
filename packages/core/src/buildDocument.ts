@@ -14,14 +14,13 @@ import { affidavitVerificationClauseOf, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
-import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
-import { causeSideLabelsFor } from './causeLabels';
+import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -297,56 +296,6 @@ function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pa
   }
 }
 
-// The cause-title context a file prints: the document type's own side labels where it names its sides differently
-// from the court template (an appeal's Appellant and Respondent, a Hindi injunction's Plaintiff and Defendant), and
-// the court and suit lines a type asks for in its own questions. Shared by the builder and the vakalatnama, so the
-// one-page authority opens with the same cause title as the draft's own paper.
-export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBodyV1): {
-  partyLabels?: { petitioner: string; respondent: string; proforma?: string };
-  causeTitleLines?: { court: string; suitNumber: string };
-} => {
-  const typed = (key: string): string => {
-    const value = docAnswerOf(m.docAnswers, key);
-    return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
-  };
-  // A notice's own label for the side that sends it: the advocate's answer to the sender_label question, the
-  // question's default Sender when that answer is empty or cleared, else the definition's fixed label. The
-  // question is optional, so an empty answer never blocks the file and never adds a printed line of its own.
-  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
-    (role === 'petitioner' && definition.questions.some((one) => one.key === SENDER_LABEL_KEY)
-      ? noticeSenderLabel(m.docAnswers) : undefined)
-    ?? definition.parties.find((side) => side.role === role)?.label;
-  const definitionPartyLabels = {
-    petitioner: labelForRole('petitioner') ?? '',
-    respondent: labelForRole('respondent') ?? '',
-    ...(labelForRole('proforma_respondent') === undefined
-      ? {} : { proforma: labelForRole('proforma_respondent') as string }),
-  };
-  // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
-  const causeLabels = causeSideLabelsFor(definition);
-  const followsMainPetition = definition.family === 'application'
-    && definition.id !== 'injunction_application' && definition.id !== 'stay';
-  const causeTitleQuestions = definition.causeTitleQuestions;
-  // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
-  // when the English label is exactly a catalogue word. An English draft does so for a type that asks for its own
-  // cause-title questions and for a notice, whose sender and addressee labels are its own. An appeal prints the
-  // appeal pair; an application keeps the template's Petitioner and Respondent in both languages.
-  const partyLabels = causeLabels !== undefined ? causeLabels
-    : printLanguageOf(m) === 'hi'
-      ? (followsMainPetition ? undefined
-        : (definition.parties.length > 0 ? definitionPartyLabels : undefined))
-      : (causeTitleQuestions === undefined && definition.family !== 'notice' ? undefined : definitionPartyLabels);
-  return {
-    ...(causeTitleQuestions === undefined ? {} : {
-      causeTitleLines: {
-        court: typed(causeTitleQuestions.court),
-        suitNumber: typed(causeTitleQuestions.suitNumber),
-      },
-    }),
-    ...(partyLabels === undefined ? {} : { partyLabels }),
-  };
-};
-
 /** The title heading a type that prints its own title carries: the variant when an answer selects one, else the
  * Hindi catalogue title for a Hindi draft and the definition title otherwise. Shared by the builder and printedTexts. */
 export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: MatterBodyV1): string => {
@@ -387,12 +336,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
 
-  // A document type whose answers print as a district or civil court line and suit number: the template's court
-  // heading and case-number line are not printed for it. Every other type leaves these absent and prints as before.
-  const typedAnswer = (key: string): string => {
-    const value = docAnswerOf(m.docAnswers, key);
-    return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
-  };
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);
 
@@ -785,7 +728,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     };
     const answerText = (key: string): string => {
       const value = docAnswerOf(m.docAnswers, key);
-      return typeof value === 'boolean' ? yesNoWord(value) : typedAnswer(key);
+      if (typeof value === 'boolean') return yesNoWord(value);
+      return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
     };
     const labelText = (row: { label: string; labelHi: string }): string =>
       applyNumeralScript(hindiDraft ? row.labelHi : row.label, numerals);
