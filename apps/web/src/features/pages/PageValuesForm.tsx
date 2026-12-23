@@ -231,7 +231,7 @@ PageValuesFormProps) => {
             onChange={(event) => {
               if (!event.target.checked) {
                 setLocal((prev) => ({ ...prev, paper: null }));
-                send({ paper: undefined });
+                if (values.paper?.size === 'custom') send({ paper: undefined });
                 return;
               }
               setLocal((prev) => ({ ...prev, paper: { width: '', height: '' } }));
@@ -379,7 +379,10 @@ PageValuesFormProps) => {
 
       <button
         type="button"
-        onClick={onReset}
+        onClick={() => {
+          setLocal({ snapshot, numbers: {}, otherFont: null, paper: null });
+          onReset();
+        }}
         style={{ boxSizing: 'border-box', width: '100%', padding: '10px 12px', fontSize: 16, cursor: 'pointer' }}
       >
         {t('pages_form.reset')}
