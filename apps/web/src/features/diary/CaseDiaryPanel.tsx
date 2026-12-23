@@ -105,6 +105,13 @@ interface EntryRowProps {
   onUndo(id: string): void
 }
 
+/**
+ * A date box's value while its year is typed digit by digit: Chrome reports 0002, 0020, 0202 on the way to a four
+ * digit year. Such a value is a day still being typed, never a day to store.
+ */
+const isPartialYear = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && Number(value.slice(0, 4)) < 1000
+
 const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
   const word = (key: DiaryKey): string => diaryWord(lang, key)
   const boxLabel = (key: DiaryKey): string => `${labelPrefix}: ${word(key)}`
@@ -137,8 +144,16 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
             aria-describedby={dateBoxDescribedBy(hearingId, hearing)}
             onChange={(event) => {
               const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
               setHearing(value)
+              // An unfinished or impossible date stays in the box and saves nothing, so the stored day stands.
+              if ((value === '' && badInput) || isPartialYear(value)) return
               onChange(entry.id, { hearingDate: value === '' ? null : value })
+            }}
+            onBlur={(event) => {
+              if (event.target.validity?.badInput === true || isPartialYear(event.target.value)) {
+                setHearing(entry.hearingDate ?? '')
+              }
             }}
           />
           <DateWords id={hearingId} value={hearing} />
@@ -155,8 +170,15 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
             aria-describedby={dateBoxDescribedBy(nextId, next)}
             onChange={(event) => {
               const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
               setNext(value)
+              if ((value === '' && badInput) || isPartialYear(value)) return
               onChange(entry.id, { nextDate: value === '' ? null : value })
+            }}
+            onBlur={(event) => {
+              if (event.target.validity?.badInput === true || isPartialYear(event.target.value)) {
+                setNext(entry.nextDate ?? '')
+              }
             }}
           />
           <DateWords id={nextId} value={next} />
