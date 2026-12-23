@@ -7,6 +7,8 @@ const b64url = (o: unknown) =>
 const tokenWith = (payload: Record<string, unknown>) =>
   [b64url({ alg: 'RS256', typ: 'JWT' }), b64url(payload), 'sig'].join('.');
 
+const ARRIVED_AT = 1_800_000_000_000;
+
 describe('tokenPayload', () => {
   it('reads the payload without checking the signature', () => {
     const token = tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', exp: 2000000000 });
@@ -25,32 +27,72 @@ describe('tokenPayload', () => {
   });
 
   it('builds the session with the email, sub and expiry in milliseconds', () => {
+    // Decision: a token without iat (older relay, test fixture) keeps the old reading, exp against the local clock.
     const token = tokenWith({ email: 'advocate@example.com', email_verified: true, sub: 'sub-0001', exp: 1234 });
-    expect(sessionFromIdToken(token)).toEqual({
+    expect(sessionFromIdToken(token, ARRIVED_AT)).toEqual({
       email: 'advocate@example.com',
       sub: 'sub-0001',
       expiresAtMs: 1234000,
     });
   });
 
+  it('times the end of the session from when the token arrived and the lifetime it carries', () => {
+    // Decision: exp and iat are Google's clock, so their difference is the token's life. A laptop clock that is
+    // hours off no longer ends the session on arrival.
+    const token = tokenWith({
+      email: 'advocate@example.com',
+      email_verified: true,
+      sub: 'sub-0001',
+      iat: 1_000_000,
+      exp: 1_003_600,
+    });
+    expect(sessionFromIdToken(token, ARRIVED_AT)).toEqual({
+      email: 'advocate@example.com',
+      sub: 'sub-0001',
+      expiresAtMs: ARRIVED_AT + 3_600_000,
+    });
+  });
+
+  it('refuses a token that does not outlive its own issue time', () => {
+    // Decision: exp - iat <= 0 is a damaged token, not a clock to argue with.
+    const same = tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', iat: 1_000_000, exp: 1_000_000 });
+    expect(sessionFromIdToken(same, ARRIVED_AT)).toBeNull();
+    const backwards = tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', iat: 1_000_000, exp: 999_999 });
+    expect(sessionFromIdToken(backwards, ARRIVED_AT)).toBeNull();
+  });
+
+  it('falls back to exp when iat is not a number', () => {
+    const token = tokenWith({
+      email: 'advocate@example.com',
+      sub: 'sub-0001',
+      iat: 'then',
+      exp: 1234,
+    });
+    expect(sessionFromIdToken(token, ARRIVED_AT)?.expiresAtMs).toBe(1234000);
+  });
+
   it('refuses a missing or empty email, sub or expiry', () => {
-    expect(sessionFromIdToken(tokenWith({ sub: 'sub-0001', exp: 1234 }))).toBeNull();
-    expect(sessionFromIdToken(tokenWith({ email: '', sub: 'sub-0001', exp: 1234 }))).toBeNull();
-    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', exp: 1234 }))).toBeNull();
-    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: '', exp: 1234 }))).toBeNull();
-    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: 'sub-0001' }))).toBeNull();
-    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', exp: 'soon' }))).toBeNull();
-    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', exp: Infinity }))).toBeNull();
+    expect(sessionFromIdToken(tokenWith({ sub: 'sub-0001', exp: 1234 }), ARRIVED_AT)).toBeNull();
+    expect(sessionFromIdToken(tokenWith({ email: '', sub: 'sub-0001', exp: 1234 }), ARRIVED_AT)).toBeNull();
+    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', exp: 1234 }), ARRIVED_AT)).toBeNull();
+    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: '', exp: 1234 }), ARRIVED_AT)).toBeNull();
+    expect(sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: 'sub-0001' }), ARRIVED_AT)).toBeNull();
+    expect(
+      sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', exp: 'soon' }), ARRIVED_AT),
+    ).toBeNull();
+    expect(
+      sessionFromIdToken(tokenWith({ email: 'advocate@example.com', sub: 'sub-0001', exp: Infinity }), ARRIVED_AT),
+    ).toBeNull();
   });
 
   it('refuses an unverified email address', () => {
     const token = tokenWith({ email: 'advocate@example.com', email_verified: false, sub: 'sub-0001', exp: 1234 });
-    expect(sessionFromIdToken(token)).toBeNull();
+    expect(sessionFromIdToken(token, ARRIVED_AT)).toBeNull();
   });
 
   it('returns null for a damaged or non-string token', () => {
-    expect(sessionFromIdToken('')).toBeNull();
-    expect(sessionFromIdToken('bad')).toBeNull();
-    expect(sessionFromIdToken(null as unknown as string)).toBeNull();
+    expect(sessionFromIdToken('', ARRIVED_AT)).toBeNull();
+    expect(sessionFromIdToken('bad', ARRIVED_AT)).toBeNull();
+    expect(sessionFromIdToken(null as unknown as string, ARRIVED_AT)).toBeNull();
   });
 });

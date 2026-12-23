@@ -8,6 +8,7 @@ import type { Contradiction, MatterBodyV1, Paragraph, Party, PartyRole, SectionD
 import type { FindContradictionsFn } from './signatures'
 import { revisionInForce } from './sections'
 import { realParties } from './hiddenWords'
+import { annexureLabelNumbers, numberOfLabel } from './annexureRuleFormat'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -120,8 +121,10 @@ const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Annexure labels. Valid labels are the template's own: its pattern with each {n} filled by its numbering style.
-// Stored labels are not consulted, because a template change makes them wrong.
+// Annexure labels. A written label is checked against the template's own pattern and numbering style, not its stored
+// spelling. The numbers accepted are the ones the annexures themselves carry: removing No. 1 of three leaves No. 2
+// and No. 3, so No. 3 is still valid and No. 1 is reported. A stored label the template cannot read back falls back
+// to its place in the list.
 // ---------------------------------------------------------------------------------------------------------------
 
 const alphaLabel = (n: number, firstCodePoint: number): string => {
@@ -167,9 +170,12 @@ interface AnnexureLabels { numerals: ReadonlySet<string>; matcher: RegExp }
 
 const annexureLabels = (m: MatterBodyV1, template: CourtTemplate): AnnexureLabels => {
   const { pattern, style } = template.annexure
+  const labelOf = (n: number): string => pattern.split('{n}').join(numeral(n, style))
+  const labelNumbers = annexureLabelNumbers(labelOf)
   const numerals = new Set<string>()
-  for (let index = 1; index <= m.annexures.length; index += 1) {
-    numerals.add(numeral(index, style).toLowerCase())
+  for (const [index, annexure] of m.annexures.entries()) {
+    const carried = numberOfLabel(labelNumbers, annexure.label) ?? index + 1
+    numerals.add(numeral(carried, style).toLowerCase())
   }
   const [head = '', ...rest] = pattern.split('{n}')
   const tail = rest.join('')

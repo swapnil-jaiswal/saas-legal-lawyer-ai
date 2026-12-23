@@ -489,7 +489,13 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
     }
     if (local === T_DELETED || local === T_MOVED_AWAY) insideDeleted += 1;
     if (insideDeleted > 0 || insideSuppressed > 0 || paraFrames.length === 0) return;
-    if (local === T_TAB) { appendText('\t'); return; }
+    // A tab is typed text only as a run's own child, after the paragraph's first word: the same w:tab name in a
+    // paragraph's tab-stop list (w:pPr/w:tabs) defines layout, and a tab before the first word is leading layout.
+    if (local === T_TAB) {
+      const frame = currentFrame();
+      if (runFonts.length > 0 && frame !== null && frame.text.length > 0) appendText('\t');
+      return;
+    }
     if (local === T_BREAK || local === T_CARRIAGE_RETURN) { appendText('\n'); return; }
     if (local === T_NO_BREAK_HYPHEN) { appendText(NO_BREAK_HYPHEN); return; }
     if (local === T_SYMBOL) appendText(symbolChar(prefix));

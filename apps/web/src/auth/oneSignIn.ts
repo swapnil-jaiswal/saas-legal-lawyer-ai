@@ -22,6 +22,11 @@ const DRIVE_REUSE_MS = 60_000;
 const RETRY_FIRST_MS = 30_000;
 const RETRY_SECOND_MS = 60_000;
 const RETRY_LATER_MS = 2 * 60_000;
+/** A renewal is never asked sooner than this after a successful renewal, so a short-lived token cannot loop. */
+const RENEW_MIN_WAIT_MS = 30_000;
+/** The longest wait a browser timer holds: 31 bits. A longer wait is cut here and armed again when it fires. */
+const MAX_TIMER_MS = 2_147_483_647;
+const timerDelay = (ms: number, minMs = 0): number => Math.min(Math.max(ms, minMs), MAX_TIMER_MS);
 /** Google's codes do not live longer than this: an older one is not sent any more. */
 const CODE_LIFETIME_MS = 10 * 60_000;
 
@@ -432,9 +437,9 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (!current || needsSignInState) return;
     const now = nowMs();
     if (now < current.expiresAtMs) {
-      // The clock moved back; keep the end of the token where it says it is.
+      // The clock moved back, or a wait longer than a browser timer holds was cut: keep the end where it says.
       expiryTimerActive = true;
-      expiryHandle = setTimer(onExpiryTimer, current.expiresAtMs - now);
+      expiryHandle = setTimer(onExpiryTimer, timerDelay(current.expiresAtMs - now));
       return;
     }
     if (renewKey === null) {
@@ -451,7 +456,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const now = nowMs();
     if (now < renewEndsAtMs) {
       lifeTimerActive = true;
-      lifeHandle = setTimer(onLifeTimer, renewEndsAtMs - now);
+      lifeHandle = setTimer(onLifeTimer, timerDelay(renewEndsAtMs - now));
       return;
     }
     markNeedsSignIn();
@@ -465,15 +470,16 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (renewKey === null) {
       // No renewal key: the session simply runs to the end of its token.
       expiryTimerActive = true;
-      expiryHandle = setTimer(onExpiryTimer, Math.max(0, current.expiresAtMs - now));
+      expiryHandle = setTimer(onExpiryTimer, timerDelay(current.expiresAtMs - now));
       return;
     }
     const renewAt = current.expiresAtMs - RENEW_BEFORE_MS;
     renewTimerActive = true;
-    renewHandle = setTimer(onRenewTimer, Math.max(0, renewAt - now));
+    // At least 30 seconds after a successful renewal, whatever the new token's length says.
+    renewHandle = setTimer(onRenewTimer, timerDelay(renewAt - now, RENEW_MIN_WAIT_MS));
     if (renewEndsAtMs !== null) {
       lifeTimerActive = true;
-      lifeHandle = setTimer(onLifeTimer, Math.max(0, renewEndsAtMs - now));
+      lifeHandle = setTimer(onLifeTimer, timerDelay(renewEndsAtMs - now));
     }
   };
 
@@ -495,7 +501,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     // Retries go on after the ID token has ended, until the renewal key's 7 days are over.
     const delay = renewEndsAtMs === null ? wait : Math.min(wait, Math.max(0, renewEndsAtMs - now));
     renewTimerActive = true;
-    renewHandle = setTimer(onRenewTimer, delay);
+    renewHandle = setTimer(onRenewTimer, timerDelay(delay));
   };
 
   const applyRenewResult = (
@@ -544,7 +550,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       markNeedsSignIn();
       return { result, sessionUpdated: false, dropped: true, applied: false };
     }
-    const parsed = sessionFromIdToken(token);
+    const parsed = sessionFromIdToken(token, nowMs());
     if (!parsed || parsed.sub !== startedSession.sub || parsed.expiresAtMs <= nowMs()) {
       // Another account's renewed token (or a damaged one) is dropped whole, its Drive token too.
       pendingConsent = true;
@@ -614,6 +620,13 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       return;
     }
     if (renewCycle) return;
+    const renewAt = current.expiresAtMs - RENEW_BEFORE_MS;
+    if (renewKey !== null && renewFailures === 0 && now < renewAt) {
+      // A scheduled renewal whose wait was cut at the longest browser timer: the renew point is still ahead.
+      renewTimerActive = true;
+      renewHandle = setTimer(onRenewTimer, timerDelay(renewAt - now, RENEW_MIN_WAIT_MS));
+      return;
+    }
     void renewNow();
   };
 
@@ -705,7 +718,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const retMark = typeof ret.mark === 'string' && ret.mark !== '' ? ret.mark : null;
     if (presentMark !== retMark) {
       if (result.ok && result.data.idToken !== null && result.data.renewKey !== null) {
-        const dropped = sessionFromIdToken(result.data.idToken);
+        const dropped = sessionFromIdToken(result.data.idToken, answeredAt);
         if (dropped) {
           try {
             void Promise.resolve(client.signOut({ sub: dropped.sub, renewKey: result.data.renewKey })).catch(
@@ -734,7 +747,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       updateNotice('unavailable');
       return;
     }
-    const parsed = sessionFromIdToken(data.idToken);
+    const parsed = sessionFromIdToken(data.idToken, answeredAt);
     if (!parsed || parsed.expiresAtMs <= nowMs()) {
       updateNotice('unavailable');
       return;

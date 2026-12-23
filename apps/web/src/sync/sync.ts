@@ -5,7 +5,7 @@
 // files downloaded in this run are removed, so a sync can never overwrite or delete an edit made on
 // another device.
 import type { DraftRecord } from '@arzi/core/types';
-import { isIsoDateTime } from '@arzi/core/drafts';
+import { clearBadDraftDates, isIsoDateTime } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import { DriveAccountError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
 
@@ -286,8 +286,11 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       // The restore marker is local-only: merge and comparison see the ordinary record, and a write stores it
       // without the marker, so one sync uses it and the draft is ordinary again.
       const restoredAt = restoredAtOf(rawLocal);
-      const local = rawLocal === null ? null : withoutRestoredAt(rawLocal);
-      const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => record)];
+      const savedLocal = rawLocal === null ? null : withoutRestoredAt(rawLocal);
+      // A date that is not a stored date is repaired on the way in, on both sides: a bad date on Drive or already on
+      // this device never lands in a merged draft or its conflict copy, and the Drive file holding it is replaced.
+      const local = savedLocal === null ? null : clearBadDraftDates(savedLocal);
+      const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => clearBadDraftDates(record))];
       // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
       // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
       const behind = local !== null && deviceId !== undefined && downloaded.some(
@@ -333,7 +336,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
 
       if (aborted()) return null;
       if (await store.replaceIf(id, expected, merged)) {
-        // The only change can be dropping the local restore marker; that is not a download.
+        // The only change can be dropping the local restore marker or clearing a bad date; that is not a download.
         if (!(local !== null && sameRecord(merged, local))) report.downloaded += 1;
         return { id, merged, downloaded, copies: stored };
       }
@@ -378,7 +381,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       if (triedIds.has(record.meta.id)) return;
       triedIds.add(record.meta.id);
       try {
-        await drive.upload(withoutRestoredAt(record));
+        await drive.upload(withoutRestoredAt(clearBadDraftDates(record)));
         report.uploaded += 1;
       } catch (error) {
         if (error instanceof DriveAccountError) throw error;

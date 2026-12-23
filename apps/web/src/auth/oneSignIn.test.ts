@@ -1666,6 +1666,79 @@ describe('oneSignIn: disconnectDrive', () => {
   });
 });
 
+describe('oneSignIn: a laptop clock that is wrong', () => {
+  // Decision: exp and iat are Google's clock, so exp - iat is the token's life. The session ends that much after
+  // the token arrived, and the renewal timer is never closer than 30 seconds and never longer than 31 bits.
+  const skewedToken = (h: ReturnType<typeof makeHarness>, skew: number, lifetimeSeconds = 3600) => {
+    const realSec = Math.floor((h.now() - skew) / 1000);
+    return h.token({ extra: { iat: realSec, exp: realSec + lifetimeSeconds } });
+  };
+
+  it('signs in when the laptop clock is two hours fast, timing the token from its arrival', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue(h.codeAnswer({ idToken: skewedToken(h, 2 * HOUR) }));
+    await h.one.init('client-1');
+    expect(h.one.notice()).toBeNull();
+    expect(h.one.current()?.sub).toBe('sub-0001');
+    expect(h.one.current()?.expiresAtMs).toBe(h.now() + HOUR);
+    expect(h.one.needsSignIn()).toBe(false);
+  });
+
+  it('signs in and renews once an hour when the laptop clock is 40 days slow, not in a burst', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    const SKEW = 40 * DAY;
+    h.client.code.mockResolvedValue(h.codeAnswer({ idToken: skewedToken(h, SKEW) }));
+    h.client.renew.mockImplementation(async () => h.renewAnswer({ idToken: skewedToken(h, SKEW) }));
+    await h.one.init('client-1');
+    expect(h.one.current()?.expiresAtMs).toBe(h.now() + HOUR);
+    h.advance(55 * MIN - 1);
+    await h.flush();
+    expect(h.client.renew).not.toHaveBeenCalled();
+    h.advance(1);
+    await h.flush();
+    expect(h.client.renew).toHaveBeenCalledTimes(1);
+    expect(h.one.current()?.expiresAtMs).toBe(h.now() + HOUR);
+    h.advance(55 * MIN - 1);
+    await h.flush();
+    expect(h.client.renew).toHaveBeenCalledTimes(1);
+    h.advance(1);
+    await h.flush();
+    expect(h.client.renew).toHaveBeenCalledTimes(2);
+    expect(h.one.needsSignIn()).toBe(false);
+  });
+
+  it('never arms a renewal sooner than 30 seconds after a successful renewal, even for a 4-minute token', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    const realSec = Math.floor(h.now() / 1000);
+    const short = h.token({ extra: { iat: realSec, exp: realSec + 240 } });
+    h.client.code.mockResolvedValue(h.codeAnswer({ idToken: short }));
+    await h.one.init('client-1');
+    // The renew point (4 minutes - 5 minutes) is already past: the wait is held at 30 seconds instead of 0.
+    expect(h.setTimer).toHaveBeenCalledWith(expect.any(Function), 30_000);
+    h.advance(29_999);
+    await h.flush();
+    expect(h.client.renew).not.toHaveBeenCalled();
+    h.advance(1);
+    await h.flush();
+    expect(h.client.renew).toHaveBeenCalledTimes(1);
+  });
+
+  it('cuts a wait longer than a browser timer holds at 2,147,483,647 ms and arms the rest when it fires', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue(
+      h.codeAnswer({ idToken: h.token({ expOffsetSeconds: 30 * 24 * 3600 }), renewKey: null }),
+    );
+    await h.one.init('client-1');
+    const delays = h.setTimer.mock.calls.map((call) => call[1]);
+    expect(Math.max(...delays)).toBe(2_147_483_647);
+    expect(delays.every((ms) => ms >= 0 && ms <= 2_147_483_647)).toBe(true);
+    h.advance(2_147_483_647);
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(false);
+    expect(h.setTimer.mock.calls.map((call) => call[1])).toContain(30 * 24 * 3600 * 1000 - 2_147_483_647);
+  });
+});
+
 describe('oneSignIn: the sign-out mark and a failed code exchange', () => {
   it('writes a new random mark on every sign-out and no sign-in changes it', async () => {
     const h = await signedInHarness();

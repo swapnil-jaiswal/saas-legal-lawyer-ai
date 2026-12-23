@@ -24,6 +24,7 @@ import { definitionFor, printsListOfDates, sectionHasText } from './buildDocumen
 import { PRINTED_ROLES, asciiDigits, byRegisterOrder, printedChronology, printedTexts } from './printedTexts'
 import { realParties } from './hiddenWords'
 import { isIsoDate } from './drafts'
+import { splitSentences } from './sentences'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -205,40 +206,8 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
 
-// A sentence of a paper, cut at the stops both scripts use, Hindi prose ending at '।'. A full stop that closes a short
-// form ('No. 42'), a title ('Mr.') or a month ('12 Apr.') ends no sentence, and neither does the stop inside a number.
-const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set(['no', 'nos', 'v', 'vs', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri',
-  'shri', 'adv', 'st', 'hon', 'sec', 'arts', 'art', 'paras', 'para', 'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt',
-  'co', 'govt', 'dept', 'rs', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
-  'aug', 'sep', 'sept', 'oct', 'nov', 'dec'])
-
-const sentenceEndsAt = (text: string, at: number): boolean => {
-  const stop = text.charAt(at)
-  if (stop === '!' || stop === '?' || stop === '\u0964' || stop === '\u0965') return true
-  if (stop !== '.') return false
-  const next = text.charAt(at + 1)
-  if (next !== '' && !/\s/u.test(next)) return false
-  let from = at
-  while (from > 0 && at - from < 14 && /[\p{L}\p{M}./]/u.test(text.charAt(from - 1))) from -= 1
-  const word = text.slice(from, at).replace(/\.+$/u, '')
-  if (word === '') return true
-  return !SENTENCE_SHORT_FORMS.has(word.toLowerCase())
-}
-
-const sentencesOf = (text: string): string[] => {
-  const plain = asciiDigits(text)
-  const out: string[] = []
-  let from = 0
-  for (let at = 0; at < plain.length; at += 1) {
-    if (!sentenceEndsAt(plain, at)) continue
-    const sentence = plain.slice(from, at + 1).trim()
-    if (sentence !== '') out.push(sentence)
-    from = at + 1
-  }
-  const rest = plain.slice(from).trim()
-  if (rest !== '') out.push(rest)
-  return out
-}
+// A sentence of a paper, cut at the same stops as every other reading of a sentence in the core (sentences.ts).
+const sentencesOf = (text: string): string[] => splitSentences(asciiDigits(text))
 
 // A number that points to a thing: any digit at all. The reading is generous on purpose: a paragraph that numbers
 // anything is not the paragraph this note is about.
