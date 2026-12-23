@@ -71,7 +71,9 @@ const HINDI_DAY_MONTH_YEAR = new RegExp(
   `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:(?:सन्|सन|ईस्वी|ई\\.)\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 // A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
-const NUMBER_WORD_BEFORE = /(?:\bnos?\b|\bnumbers?\b|\bletter\b|\bref\b|\bmemo\b|\bcrime\b|क्रमांक|पत्रांक|संख्या|सं[.०0])[\s.:-]*(?:[A-Z]-\s*)?$/iu
+// 'ref', 'memo' and 'crime' name a number only with 'no.' or 'number' after them: bare, they lead a real date.
+const NUMBER_WORD_BEFORE =
+  /(?:\bnos?\b|\bnumbers?\b|\bletter\b|(?:\bref\b|\bmemo\b|\bcrime\b)[\s.:-]*(?:nos?\.?|numbers?)(?![A-Za-z])|क्रमांक|पत्रांक|संख्या|सं[.०0])[\s.:-]*(?:[A-Z]-\s*)?$/iu
 
 const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
   const before = text.slice(0, match.index)
@@ -79,8 +81,12 @@ const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
   return !NUMBER_WORD_BEFORE.test(before) && !before.endsWith('/') && !after.startsWith('/')
 }
 
-// The words before the day of signing: "on this the", or a verification, affirmation or oath earlier in the sentence.
-const DAY_OF_SIGNING = /\bthis(?:\s+the)?\s*$|\b(?:verified|affirmed|sworn)\b[^.;\u0964]{0,120}$/iu
+// The words before the day of signing: "on this the", or the signing verb with only a place (never a named person
+// who swore, nor another verb) between it and "on the": "Solemnly affirmed on the 12th day of June, 2026".
+const SIGNING_PLACE_WORD = String.raw`(?!by\b)[\p{L}\p{M}][\p{L}\p{M}.'-]*`
+const DAY_OF_SIGNING = new RegExp(
+  String.raw`\bthis(?:\s+the)?\s*$|\b(?:verified|affirmed|sworn)\b\s+(?:at\s+${SIGNING_PLACE_WORD}(?:\s+${SIGNING_PLACE_WORD}){0,4}\s+)?on\s+(?:this\s+|the\s+)*$`,
+  'iu')
 
 interface DateReader { re: RegExp; read(match: RegExpExecArray, text: string): [number, number, number] | null }
 

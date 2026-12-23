@@ -230,8 +230,11 @@ PageValuesFormProps) => {
             checked={customOpen}
             onChange={(event) => {
               if (!event.target.checked) {
+                // A custom size typed here and not yet applied by the parent is sent as unticked too.
+                const typedCustom = local.paper !== null
+                  && (local.paper.width.trim() !== '' || local.paper.height.trim() !== '');
                 setLocal((prev) => ({ ...prev, paper: null }));
-                if (values.paper?.size === 'custom') send({ paper: undefined });
+                if (values.paper?.size === 'custom' || typedCustom) send({ paper: undefined });
                 return;
               }
               setLocal((prev) => ({ ...prev, paper: { width: '', height: '' } }));

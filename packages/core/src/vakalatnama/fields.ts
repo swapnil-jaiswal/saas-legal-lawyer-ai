@@ -206,8 +206,9 @@ const numbersAfter = (counselFor: string, at: number, matched: string,
       if (sep !== null && sep[0] !== '') i += sep[0].length
       const and = LIST_AND.exec(rest.slice(i))
       if (and !== null) i += and[0].length
-      // A party list belongs to the side it started on: the other side's word ends it.
-      if (otherSide.test(rest.slice(i))) {
+      // A party list belongs to the side it started on: the other side's word ends it once a number has been read.
+      // Before the first number ("Respondent/Applicant No. 2") it is only a side label for the same list.
+      if (numbers.length > 0 && otherSide.test(rest.slice(i))) {
         stopped = true
         return
       }

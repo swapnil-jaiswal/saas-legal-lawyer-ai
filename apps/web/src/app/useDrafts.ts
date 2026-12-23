@@ -536,10 +536,12 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     [now, reload],
   );
 
+  // Bound to the account this hook handed its callers: a change queued for a closed account is refused and never
+  // reaches the next account's store, draft or screen.
   const updateMeta = useCallback(
     (id: string, patch: MetaPatch): Promise<boolean> => {
-      const current = accountRef.current;
-      if (current === null) return Promise.resolve(false);
+      const current = account;
+      if (current === null || accountRef.current?.generation !== current.generation) return Promise.resolve(false);
       const isDate = 'dueDate' in patch || 'nextDate' in patch;
       if (!isDate) return writeMeta(current, id, patch);
 
@@ -584,7 +586,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         void run(patch, resolve);
       });
     },
-    [writeMeta],
+    [account, writeMeta],
   );
 
   const removeDraft = useCallback(
