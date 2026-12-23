@@ -336,8 +336,15 @@ export const statedDates = (raw: string): StatedDate[] => {
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     covered.fill(1, span.start, span.end)
     // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
+    // A year written with three digits or more than four was cut off by the reader, so it is no date without a year.
     const written = collapse(text.slice(span.start, span.end))
-    stated.push({ date: date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date, written })
+    const tail = text.slice(span.end)
+    const digitsAfter = /^[\s,]*(\d+)/.exec(tail)
+    const malformedYear = date !== null && date.year === null && digitsAfter !== null
+      && (digitsAfter[1]!.length > 4 || (digitsAfter[1]!.length === 3
+        && !/^\s*[\p{L}\p{M}]/u.test(tail.slice(digitsAfter[0].length))))
+    stated.push({ date: date !== null && (HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) || malformedYear)
+      ? null : date, written })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
@@ -455,6 +462,7 @@ const adjacent = (text: string, a: Token, b: Token): boolean => {
 
 // A quantity in words, one to twenty and the tens of each language. A word this reader does not hold is no quantity.
 const WORD_NUMBERS: readonly (readonly [string, number])[] = [
+  ['zero', 0], ['शून्य', 0],
   ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5], ['six', 6], ['seven', 7], ['eight', 8],
   ['nine', 9], ['ten', 10], ['eleven', 11], ['twelve', 12], ['thirteen', 13], ['fourteen', 14], ['fifteen', 15],
   ['sixteen', 16], ['seventeen', 17], ['eighteen', 18], ['nineteen', 19], ['twenty', 20], ['thirty', 30],
@@ -470,9 +478,10 @@ const WORD_NUMBERS: readonly (readonly [string, number])[] = [
 const SCALE_WORDS: readonly (readonly [string, number])[] = [
   ['hundred', 100], ['hundreds', 100], ['thousand', 1e3], ['thousands', 1e3], ['million', 1e6],
   ['millions', 1e6], ['lakh', 1e5], ['lakhs', 1e5], ['lac', 1e5], ['lacs', 1e5], ['crore', 1e7],
-  ['crores', 1e7], ['cr', 1e7], ['crs', 1e7], ['k', 1e3],
+  ['crores', 1e7], ['cr', 1e7], ['crs', 1e7], ['k', 1e3], ['billion', 1e9], ['billions', 1e9],
+  ['arab', 1e9], ['arabs', 1e9], ['kharab', 1e11], ['kharabs', 1e11],
   ['सौ', 100], ['सो', 100], ['हजार', 1e3], ['हज़ार', 1e3], ['लाख', 1e5], ['लक्ष', 1e5],
-  ['करोड़', 1e7], ['करोड', 1e7],
+  ['करोड़', 1e7], ['करोड', 1e7], ['अरब', 1e9], ['खरब', 1e11],
 ]
 
 const keyed = (rows: readonly (readonly [string, number])[]): Map<string, number> => {
@@ -504,11 +513,14 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
   if (first.kind === 'word' && WORD_NUMBER.get(firstWord) === undefined && SCALE_WORD.has(firstWord)) return null
   let total = 0
   let current = 0
+  let currentSet = false
   let any = false
   let digits = false
   let big = false
   let kilo = false
   let scale = false
+  let scaleSeen = false
+  let lastScale = 0
   let thousandSeen = false
   let last = at - 1
   for (let i = at; i < tokens.length; i += 1) {
@@ -533,6 +545,7 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
       const word = WORD_NUMBER.get(name)
       if (word !== undefined) {
         current += word
+        currentSet = true
         any = true
         last = i
         continue
@@ -540,15 +553,22 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
       const weight = SCALE_WORD.get(name)
       if (weight === undefined) break
       if (weight >= 1000) {
-        total += (current === 0 ? 1 : current) * weight
+        const base = currentSet ? current : 1
+        // A larger scale after a smaller one is the smaller multiplied by it: 'one thousand crore' is 1000 crore.
+        if (scaleSeen && weight > lastScale) total = (total + current) * weight
+        else total += base * weight
         current = 0
+        currentSet = false
+        scaleSeen = true
+        lastScale = Math.max(lastScale, weight)
         if (weight >= 1e5) big = true
         else {
           thousandSeen = true
           if (name === 'k') kilo = true
         }
       } else {
-        current = (current === 0 ? 1 : current) * weight
+        current = (currentSet ? current : 1) * weight
+        currentSet = true
       }
       scale = true
       any = true
@@ -557,8 +577,9 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
     }
     if (token.kind === 'num') {
       const value = Number(token.text.replace(/,/g, ''))
-      if (!Number.isFinite(value) || current !== 0) break
+      if (!Number.isFinite(value) || currentSet) break
       current = value
+      currentSet = true
       digits = true
       any = true
       last = i
