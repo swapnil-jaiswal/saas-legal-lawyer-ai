@@ -160,7 +160,7 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
 
     async get(id) {
       const record = await withTx('readonly', (tx) => tx.store.get(id));
-      if (!record) return null;
+      if (record === undefined) return null;
       const read = readable(record);
       // Not null: a caller that is told there is no draft here would store another copy of it.
       if (read === null) throw new UnreadableDraftError();

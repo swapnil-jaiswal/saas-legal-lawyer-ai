@@ -123,4 +123,14 @@ describe('a stored record without readable details', () => {
     expect(await store.replaceIf('old', null, draft('old', {}))).toBe(false);
     expect(await raw('old')).toEqual(old);
   });
+
+  it('get does not report a stored empty value as a missing draft', async () => {
+    const { store, seed } = await holding(draft('good', {}));
+    for (const [id, value] of [['null', null], ['zero', 0], ['empty', ''], ['no', false]] as const) {
+      await seed(id, value as unknown as DraftRecord);
+      await expect(store.get(id), id).rejects.toThrow(UnreadableDraftError);
+    }
+    expect((await store.list()).map((meta) => meta.id)).toEqual(['good']);
+    expect((await store.unreadable?.()).map((one) => one.key)).toEqual(['empty', 'no', 'null', 'zero']);
+  });
 });
