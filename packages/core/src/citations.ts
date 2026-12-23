@@ -141,7 +141,9 @@ const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
 const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
 // whole token, never the start of a longer word.
-const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
+// The name of a law report there begins the next citation.
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP
+  + '(?!(?:AIR|SCC|SCR|ACJ|ADJ|ARC|RD|MANU)(?![A-Za-z0-9]))' + BENCH_CODE + '(?![A-Za-z0-9])'
 // A slash directly before the year may belong to the citation's own separator chain (a date, a letter number, a
 // URL path), so a slash-form neutral citation is refused after a slash, as a date such as 2033/12/05 is refused.
 // A colon-form neutral citation cannot be part of such a chain, so one written straight after a slash

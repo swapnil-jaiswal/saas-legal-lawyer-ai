@@ -224,6 +224,14 @@ describe('neutral citation directly after a slash', () => {
     expect(findCitations(`${ker}/${after}`).map((span) => span.text)).toEqual([ker, after])
   })
 
+  it('never takes the name of the next law report as the bench of a neutral citation', () => {
+    const insc = colon(2033, 'INSC', 4)
+    const air = ['AIR', 2033, 'SC', 5].join(' ')
+    const scc = ['(2033)', 4, 'SCC', 9].join(' ')
+    expect(findCitations(`${insc}/${air}`).map((span) => span.text)).toContain(insc)
+    expect(findCitations(`${scc}/${insc}/${air}`).map((span) => span.text)).toContain(insc)
+  })
+
   it('still leaves a date, a letter number, a slash-form year after a slash and a URL path alone', () => {
     for (const text of ['The order was passed on 2023/12/05 by the officer.',
       'Letter No. 28/36/2020 was issued to the petitioner.',
