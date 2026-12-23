@@ -274,6 +274,51 @@ describe('withSectionAnswer: an answer made from inputs that moved meanwhile', (
     expect(next?.sections.facts?.staleBecause).toBe('an input changed');
   });
 
+  it('marks stale when the draft language changed while the call ran', () => {
+    const sent = base({ draftLanguage: 'en' });
+    const current = base({ draftLanguage: 'hi' });
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+        revisions: [revision(1, 'a1', 'The notice was served.')] } } };
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'inputs changed');
+
+    expect(next?.sections.facts?.status).toBe('stale');
+    expect(next?.sections.facts?.staleBecause).toBe('inputs changed');
+  });
+
+  it('marks stale when a section the request carries as context changed while the call ran', () => {
+    const sent = base();
+    const factsDraft = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'f1', 'The notice was served.')] };
+    const current = base({ sections: { facts: factsDraft } });
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+        revisions: [revision(1, 'g1', 'Drafted grounds.')] } } };
+
+    const next = withSectionAnswer(current, sent, answer, 'grounds', 'inputs changed');
+
+    expect(next?.sections.grounds?.status).toBe('stale');
+    expect(next?.sections.grounds?.staleBecause).toBe('inputs changed');
+  });
+
+  it('marks stale when an authority passage the request carries changed while the call ran', () => {
+    const authority = { id: 'a1', ikDocId: 'doc-1', title: 'A reported decision', citation: '2033:DHC:1234',
+      court: 'Delhi High Court', date: '2033-01-01', fetchedAt: AT };
+    const entry = (sha256: string) => ({ authority, source: 'search' as const, addedAt: AT,
+      identity: 'pending' as const, passages: [{ id: 'ps1', start: 0, end: 20, sha256 }] });
+    const sent = base({ authorities: [entry('a'.repeat(64))] });
+    const current = base({ authorities: [entry('b'.repeat(64))] });
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+        revisions: [revision(1, 'a1', 'Drafted facts.')] } } };
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'inputs changed');
+
+    expect(next?.sections.facts?.status).toBe('stale');
+    expect(next?.sections.facts?.staleBecause).toBe('inputs changed');
+  });
+
   it.each([
     ['the bare facts', base({ bareFacts: 'typed during the call' })],
     ['a chronology entry that is not confirmed', base({ chronology: [confirmed({ status: 'proposed',
