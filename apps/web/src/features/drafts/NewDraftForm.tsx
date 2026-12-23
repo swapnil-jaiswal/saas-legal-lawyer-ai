@@ -217,7 +217,8 @@ export const NewDraftForm = ({
   const [error, setError] = useState<string | null>(null);
   // petition first: the definitions arrive in picker order and the first is what a new draft is until the advocate
   // says otherwise, so the common case is one click.
-  const [docType, setDocType] = useState<DocTypeId | undefined>(() => defaultDocType ?? docTypeChoices[0]?.id);
+  const startingDocType = defaultDocType ?? docTypeChoices[0]?.id;
+  const [docType, setDocType] = useState<DocTypeId | undefined>(() => startingDocType);
   const chooseDocType = docTypeChoices.length > 0;
   // Item 11: "Writ petition" and "Stay application only" are the two common starts; every other type sits behind
   // "Other document types", which opens the picker of all the definitions.
@@ -228,7 +229,7 @@ export const NewDraftForm = ({
   const hasOther = otherChoices.length > 0;
   // A form whose definitions hold neither of the two named types has only the picker, as before (decision 17).
   const offerChoices = chooseDocType && (hasPetition || hasStay);
-  const [typeChoice, setTypeChoice] = useState<TypeChoice>(() => choiceFor(defaultDocType ?? docTypeChoices[0]?.id, offered));
+  const [typeChoice, setTypeChoice] = useState<TypeChoice>(() => choiceFor(startingDocType, offered));
   // Item 11: the language the new draft is written in is chosen here, in sight, before the draft exists. Until the
   // advocate picks one it is the saved drafting language, so a Hindi default is never silently overridden.
   const [ownLanguage, setOwnLanguage] = useState<'en' | 'hi' | null>(null);
@@ -328,7 +329,10 @@ export const NewDraftForm = ({
     setError(null);
     // The next draft starts again on the saved default, not on this draft's override.
     setOwnLanguage(null);
+    setOwnPaper(null);
     setCourtTemplate(DEFAULT_COURT_TEMPLATE_ID);
+    setDocType(startingDocType);
+    setTypeChoice(choiceFor(startingDocType, offered));
   };
 
   // The one line a closed "More choices" fold keeps in sight (item 12): the paper and the draft language, e.g.

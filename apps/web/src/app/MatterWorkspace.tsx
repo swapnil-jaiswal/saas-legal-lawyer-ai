@@ -186,7 +186,7 @@ import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
-import { EntrySteps } from '../features/entry/EntrySteps';
+import { EntrySteps, OPTIONAL } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
 import { DraftOverview } from '../features/entry/DraftOverview';
 import type { ContinueTarget } from '../features/entry/DraftOverview';
@@ -2792,7 +2792,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
   const continueTo = useMemo<ContinueTarget>(() => {
-    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview'
+    // The optional steps (annexures, diary) never hold up the next action: the rail marks them Optional.
+    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview' && !OPTIONAL.includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
@@ -2828,6 +2829,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           sectionsDrafted={sectionsDrafted}
           sectionsTotal={docSections.length}
           empty={emptyDraft}
+          factsExist={matter.facts.length > 0}
           continueTo={continueTo}
           onContinue={onContinueOverview}
         />
