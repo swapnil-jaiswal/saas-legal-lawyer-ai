@@ -174,9 +174,11 @@ const fullYear = (raw: string): number => {
 // - null for a date the text states that no calendar holds, which is unsupported;
 // - undefined for wording that is no date at all ('Rule 5 may apply'), which is left alone.
 interface DateSource {
-  pattern: RegExp; read: (m: RegExpExecArray, text: string) => ParsedDate | null | undefined
+  pattern: RegExp; read: (m: RegExpExecArray, text: string, stripCounts?: boolean) => ParsedDate | null | undefined
   // The group holding a year that may be a two-digit count after a day and month, trimmed from the written date.
   yearGroup?: number
+  // A month alone with two digits after it: live reads the digits as a year; a count reading needs a fact's same count.
+  monthAlone?: boolean
 }
 
 const CALENDAR: (day: number | null, month: number, year: number | null) => ParsedDate | null = (day, month, year) => {
@@ -244,16 +246,16 @@ const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name
 
 // Counted nouns after two digits make them a count and no year ('12 workers', '12 days').
 const COUNTED_WORD = '(?:(?:work|labour|tenant|occup|employ|own|hold|buy|sell|lawy|offic|memb|farm|teach|driv|lend|strang|retain|leaseh)\\p{L}*(?:ers|ees|ants|ors)'
-  + '|\\p{L}*(?:men|women|people|children)|workers|labourers|tenants|defendants|plaintiffs|petitioners|respondents|appellants|claimants|creditors|debtors|directors|partners|members|persons|witnesses|heirs|accused|advocates|villagers'
+  + '|\\p{L}*(?:men|women|people|children)|worker|workers|labourer|labourers|tenants|defendants|plaintiffs|petitioners|respondents|appellants|claimants|creditors|debtors|directors|partners|members|persons|witnesses|heirs|accused|advocates|villagers'
   + '|students|families|houses|shops|flats|plots|rooms|days|weeks|months|hours|hearings|notices|letters|documents|cheques|bags|cartons|acres'
   + '|shareholders|shareholder|allottees|allottee|trustees|trustee|depositors|depositor|constables|constable|buyers|buyer|applicants|applicant|complainants|complainant|cattle'
   + '|कामगार|कर्मचारी|कर्मचारियों|मजदूर|मज़दूर|मजदूरों|मज़दूरों|श्रमिक|श्रमिकों|व्यक्ति|व्यक्तियों|लोग|लोगों|गवाह|गवाहों|प्रतिवादी|प्रतिवादियों|वादी|वादियों|किरायेदार|किरायेदारों|वारिस|ग्रामीण|छात्र|दिन|दिनों|माह|सप्ताह|घंटे|मकान|दुकानें|नोटिस|पत्र|चेक)(?![\\p{L}\\p{M}])'
-// What makes two digits a count and no year: a unit or list of counted things after them, or a counted noun
-// written out ('12 flats', '15 workers', '12%', '5 lakh'). A comma, slash or full stop followed by more digits
-// never does that ('15 March, 12, 2029-30' keeps the year 2012, as live reads it).
+// What makes two digits a count and no year: a unit or a counted noun directly after them ('12 flats', '15
+// workers', '12%', '5 lakh'), or an attached hyphen before one of them ('12-worker'). A dash and a clause never do
+// ('15 March 21 — the original' keeps the year 2021, as live reads it).
 const COUNTED_UNIT = '(?:percent|thousand|thousands|lakh|lakhs|lac|lacs|crore|crores|hundred|hundreds|million|millions|k|cr|crs|हजार|हज़ार|लाख|लाखों|करोड़|करोड़ों|करोड|सौ|रुपये|रुपए|रुपया|रु)'
-const COUNT_AFTER_TWO = '(?:\\s*(?:%|[-–—]\\s*\\p{L})|\\s+(?:\\p{L}+\\s+){0,2}(?:' + COUNTED_WORD
-  + '|' + COUNTED_UNIT + ')(?![\\p{L}\\p{M}]))'
+const COUNTED_TOKEN = '(?:' + COUNTED_WORD + '|' + COUNTED_UNIT + ')'
+const COUNT_AFTER_TWO = '(?:\\s*%|-' + COUNTED_TOKEN + '|\\s+' + COUNTED_TOKEN + '(?![\\p{L}\\p{M}]))'
 const COUNT_AFTER_TWO_RE = new RegExp('^' + COUNT_AFTER_TWO, 'iu')
 
 // A day or a month, then the month or the day, then the year ('15 March,2099'). The year is read whole and the
@@ -261,9 +263,9 @@ const COUNT_AFTER_TWO_RE = new RegExp('^' + COUNT_AFTER_TWO, 'iu')
 const YEAR_AFTER_COMMA_OR_SPACE = '(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?'
 
 // A year read from a two-digit number stands as live reads it, unless a unit or counted noun follows the digits.
-const shortYear = (raw: string | undefined, text: string, after: number): number | null => {
+const shortYear = (raw: string | undefined, text: string, after: number, stripCounts = true): number | null => {
   if (raw === undefined) return null
-  if (raw.length === 2 && COUNT_AFTER_TWO_RE.test(text.slice(after))) return null
+  if (stripCounts && raw.length === 2 && COUNT_AFTER_TWO_RE.test(text.slice(after))) return null
   return fullYear(raw)
 }
 
@@ -290,32 +292,32 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // 15th day of March, 2031 / 15th of March,2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
   { pattern: new RegExp(`\\b(\\d{1,2})(st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?${MONTH}\\.?${YEAR_AFTER_COMMA_OR_SPACE}\\b`, 'giu'),
-    read: (m, text) => {
+    read: (m, text, stripCounts) => {
       const name = m[3] ?? ''
       if (!monthWord(name, m[4] !== undefined, m[2] !== undefined)) return undefined
-      const year = shortYear(m[4], text, m.index + m[0].length)
+      const year = shortYear(m[4], text, m.index + m[0].length, stripCounts)
       return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0, year)
     }, yearGroup: 4 },
   // March 15, 2031 / March 15,2031 / March 15.
   { pattern: new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${YEAR_AFTER_COMMA_OR_SPACE}`, 'giu'),
-    read: (m, text) => {
+    read: (m, text, stripCounts) => {
       const name = m[1] ?? ''
       if (!monthWord(name, m[3] !== undefined, false)) return undefined
-      const year = shortYear(m[3], text, m.index + m[0].length)
+      const year = shortYear(m[3], text, m.index + m[0].length, stripCounts)
       return CALENDAR(Number(m[2]), MONTH_NUMBER[name.toLowerCase()] ?? 0, year)
     }, yearGroup: 3 },
   // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
-  // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose. A two-digit count after a
-  // comma leaves the month with no year ('In March, 12 workers').
+  // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose. A month alone with two
+  // digits after it reads as live reads it (a year); a count reading needs the same count and noun in a fact.
   { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2})\\b`, 'giu'),
-    read: (m, text) => {
+    read: (m) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
       const raw = m[3] ?? ''
       const joined = separator.includes(',') || /of/i.test(separator)
       if (raw.length === 2 && !joined) return undefined
-      return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, shortYear(raw, text, m.index + m[0].length))
-    }, yearGroup: 3 },
+      return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(raw))
+    }, yearGroup: 3, monthAlone: true },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
   { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}(?:${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}|${HINDI_GAP}${HINDI_ERA_WORD}(\\d{2})${HINDI_EDGE_AFTER}|${HINDI_SHORT_YEAR})`, 'gu'),
@@ -344,14 +346,18 @@ export interface StatedDate { date: ParsedDate | null; written: string }
 
 // A year range a date carries after it ('01.04.2019 to 2021', '01.04.2019-20', '01.04.2019 से 2020 तक').
 interface YearRange { from: number; end: number }
-interface StatedSpan extends StatedDate { start: number; end: number; range: YearRange | null }
+interface StatedSpan extends StatedDate {
+  start: number; end: number; range: YearRange | null
+  // A two-digit number after a month alone: reads as a count only when a cited fact states the same count and noun.
+  monthCount?: { raw: string; counted: string }
+}
 
 const NOT_YEAR_AFTER = new RegExp('^(?:' + COUNT_AFTER_TWO
   + '|(?:st|nd|rd|th)(?![\\p{L}\\p{M}])'
   + '|\\s+(?:thousand|thousands|lakh|lakhs|lac|lacs|crore|crores|hundred|hundreds|million|millions|k|cr|crs|हजार|हज़ार|लाख|लाखों|करोड़|करोड़ों|करोड|सौ|रुपये|रुपए|रुपया|रु'
   + '|' + MONTH_PATTERN + '|' + HINDI_MONTH_PATTERN + ')(?![\\p{L}\\p{M}]))', 'iu')
 const HINDI_RANGE_AFTER = /^\s*से\s+(\d{4})(?:\s*[-–—]\s*(\d{4}|\d{2}))?\s+तक(?![\p{L}\p{M}])/u
-const RANGE_AFTER = /^(?:\s*(?:[,;([]\s*)?)(?:(?:to|till|until|through|thro|upto|up\s+to)\s+(\d{4}|\d{2})(?:\s*[-–—]\s*(\d{4}|\d{2}))?|(\d{4})\s*[-–—]\s*(\d{4}|\d{2})|[-–—]\s*(\d{4}|\d{2}))(?![0-9])(?![.,/]\d)/
+const RANGE_AFTER = /^(?:\s*(?:[,;([]\s*)?)(?:(?:to|till|until|through|thro|upto|up\s+to)\s+(\d{4}|\d{2})(?:\s*[-–—]\s*(\d{4}|\d{2}))?|(\d{4})\s*[-–—]\s*(\d{4}|\d{2})|[-–—]\s*(\d{4}|\d{2}))(?![0-9])(?![.,/]\d)/iu
 
 const rangeAfter = (text: string, at: number, year: number): YearRange | null => {
   if (year < 1000) return null
@@ -378,44 +384,63 @@ const rangesAnywhere = (raw: string): YearRange[] => [...plainForReading(raw).ma
   .map((match) => ({ from: Number(match[1]), end: fullYear(match[2] ?? '') }))
   .filter((range) => range.from >= 1000 && range.end >= range.from && range.end - range.from <= 20)
 
-const readStated = (raw: string): StatedSpan[] => {
+const readStated = (raw: string, stripCounts = true): StatedSpan[] => {
   const text = plainForReading(raw)
-  const spans: { start: number; end: number; read: DateSource['read']; match: RegExpExecArray; yearGroup?: number }[] = []
+  const spans: { start: number; end: number; source: DateSource; match: RegExpExecArray }[] = []
   for (const source of DATE_SOURCES) {
     for (const match of text.matchAll(source.pattern)) {
-      spans.push({ start: match.index, end: match.index + match[0].length, read: source.read, match,
-        yearGroup: source.yearGroup })
+      spans.push({ start: match.index, end: match.index + match[0].length, source, match })
     }
   }
   spans.sort((a, b) => (b.end - b.start) - (a.end - a.start))
+  const readings = spans.map((span) => {
+    // Prose that only looks like a number is dropped before it takes up space, so it hides no real date.
+    const date = span.source.read(span.match, text, stripCounts)
+    const halfRead = date !== null && date !== undefined && HALF_READ_DATE.test(text.slice(span.end, span.end + 7))
+    return { ...span, date, halfRead }
+  })
+  // Dates the reader can parse: an impossible or half-read date never expands across one of them.
+  const parseable = readings.filter((span) => span.date !== null && span.date !== undefined && !span.halfRead)
   const covered = new Uint8Array(text.length)
   const stated: StatedSpan[] = []
-  for (const span of spans) {
-    // Prose that only looks like a number is dropped before it takes up space, so it hides no real date.
-    const date = span.read(span.match, text)
+  for (const span of readings) {
+    const date = span.date
     if (date === undefined) continue
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     let start = span.start
     let matchEnd = span.end
-    const halfRead = date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7))
-    if (date === null || halfRead) {
+    if (date === null || span.halfRead) {
       start -= (/[\d./–—−‐‑‒-]*\d[\d./–—−‐‑‒-]*$/.exec(text.slice(0, span.start))?.[0].length ?? 0)
       matchEnd += (/^[\d./–—−‐‑‒-]*\d/.exec(text.slice(span.end))?.[0].length ?? 0)
+      for (const other of parseable) {
+        if (other === span || other.end <= start || other.start >= matchEnd) continue
+        if (other.end <= span.start) start = Math.max(start, other.end)
+        else if (other.start >= span.end) matchEnd = Math.min(matchEnd, other.start)
+      }
+      while (start < span.start && '-–—.,/'.includes(text[start] ?? '')) start += 1
+      while (matchEnd > span.end && '-–—.,/'.includes(text[matchEnd - 1] ?? '')) matchEnd -= 1
     }
     if (covered.subarray(start, matchEnd).some((mark) => mark === 1)) continue
     covered.fill(1, start, matchEnd)
     let end = matchEnd
     // A two-digit number read as a count is no part of the date's writing: '15 March, 12%' is written '15 March'.
-    const yearRaw = span.yearGroup === undefined ? undefined : span.match[span.yearGroup]
+    const yearRaw = span.source.yearGroup === undefined ? undefined : span.match[span.source.yearGroup]
     if (date !== null && date.year === null && yearRaw !== undefined) {
       const prefix = span.match[0].slice(0, span.match[0].length - yearRaw.length)
       end = start + prefix.replace(/[\s,]*(?:of)?[\s,]*$/i, '').length
     }
+    let monthCount: StatedSpan['monthCount']
+    if (span.source.monthAlone && date !== null && yearRaw !== undefined && yearRaw.length === 2) {
+      const counted = COUNT_AFTER_TWO_RE.exec(text.slice(span.end))
+      if (counted !== null) monthCount = { raw: yearRaw, counted: counted[0].replace(/^[\s\-–—]+/, '') }
+    }
     const written = collapse(text.slice(start, end))
-    const reading = halfRead ? null : date
+    const reading = span.halfRead ? null : date
     const range = reading !== null && reading.year !== null && reading.year >= 1000
       ? rangeAfter(text, end, reading.year) : null
-    stated.push({ date: reading, written, start, end, range })
+    stated.push(monthCount === undefined
+      ? { date: reading, written, start, end, range }
+      : { date: reading, written, start, end, range, monthCount })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
@@ -450,6 +475,13 @@ const JOINS_DATE = /^\s*(?:to|till|until|through|thro|upto|up\s+to|से|[-–�
 // A reference number ('28/36/2020', '1/28/36/2020') is no date when a cited fact holds it whole. A dash joins a range.
 const REFERENCE_TRIPLE = /^\d+(?:[./]\d+){2,}$/
 const referenceTokensOf = (raw: string): string[] => plainForReading(raw).match(/\d+(?:[./]\d+){2,}/g) ?? []
+
+// A month alone with two digits after it is a count only when a cited fact states the same count and noun.
+const sameCountAndNoun = (count: { raw: string; counted: string }, texts: readonly string[]): boolean => {
+  const counted = count.counted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${count.raw}[\\s\\-–—]*${counted}(?![\\p{L}\\p{M}])`, 'iu')
+  return texts.some((text) => pattern.test(plainForReading(text)))
+}
 
 // ---- amounts -------------------------------------------------------------------------------------------------------
 // Only a sum written in DIGITS with a money mark at it can be class A, and only class A drops a paragraph. A sum
@@ -1030,11 +1062,12 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
     return reading
   }
   const statedCache = new Map<string, StatedSpan[]>()
-  const statedOf = (text: string): StatedSpan[] => {
-    const known = statedCache.get(text)
+  const statedOf = (text: string, stripCounts = true): StatedSpan[] => {
+    const key = (stripCounts ? 'p:' : 'f:') + text
+    const known = statedCache.get(key)
     if (known !== undefined) return known
-    const found = readStated(text)
-    statedCache.set(text, found)
+    const found = readStated(text, stripCounts)
+    statedCache.set(key, found)
     return found
   }
 
@@ -1057,14 +1090,18 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       // Every date the paragraph states must be held by a fact it cites, whether or not the section needs facts.
       // A range is compared only with a range a fact states for the same start date (its tail or joined end date):
       // another end drops; a reference number standing whole in a fact, or the same range stated anywhere, holds.
-      const paraStated = statedOf(para.text)
-      const factStated = factTexts.flatMap(statedOf)
+      const paraStated = statedOf(para.text).map((span) => {
+        if (span.date === null || span.monthCount === undefined) return span
+        if (!sameCountAndNoun(span.monthCount, factTexts)) return span
+        return { ...span, date: { ...span.date, year: null }, range: null }
+      })
+      const factStated = factTexts.flatMap((text) => statedOf(text, false))
       const held = factStated.flatMap(({ date }) => date).filter((date): date is ParsedDate => date !== null)
       const factRefs = new Set(factTexts.flatMap(referenceTokensOf))
       const rangeHeld = (date: ParsedDate, range: YearRange): boolean => {
         const ends: number[] = []
         for (const text of factTexts) {
-          const spans = [...statedOf(text)].sort((a, b) => a.start - b.start)
+          const spans = [...statedOf(text, false)].sort((a, b) => a.start - b.start)
           for (let at = 0; at < spans.length; at += 1) {
             const span = spans[at]
             if (span === undefined || span.date === null || !sameDate(span.date, date)) continue

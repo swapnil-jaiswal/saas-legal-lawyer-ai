@@ -327,10 +327,8 @@ describe('a two-digit count after a day and month is no year', () => {
     'By 15 March, 12 workers had joined the site.',
     'On 15 March 12 workers had joined the site.',
     'At the site on March 15, 12 workers were present.',
-    'In March, 12 workers were engaged for the repair.',
     'By 15 March, 12% of the work was done.',
     'On 15 March 12-worker shifts began.',
-    'In March, 12% of the site was cleared.',
     'On 15 March, 12 flats were sold.',
     'On 15 March 5 lakh workers were engaged.',
   ])('keeps "%s"', (text) => {
@@ -352,7 +350,7 @@ describe('a two-digit count after a day and month is no year', () => {
         .toEqual({ text, stated: [{ date: { day: 15, month: 3, year: null }, written: '15 March' }] })
     }
     expect(statedDates('In March, 12 workers were engaged for the repair.'))
-      .toEqual([{ date: { day: null, month: 3, year: null }, written: 'March' }])
+      .toEqual([{ date: { day: null, month: 3, year: 2012 }, written: 'March, 12' }])
   })
 
   it('keeps the year when a comma, slash or full stop comes before more digits', () => {
@@ -386,5 +384,100 @@ describe('a two-digit count after a day and month is no year', () => {
     for (const { fact: f, text } of cases) {
       expect({ fact: f, text, dropped: kept(f, text) }).toEqual({ fact: f, text, dropped: UNSUPPORTED })
     }
+  })
+})
+
+describe('a dash before a clause never makes a two-digit year a count', () => {
+  it('keeps the fact short year before a spaced em dash and a clause', () => {
+    expect(kept('The notice is dated 15 March 21 — the original is annexed.',
+      'The notice is dated 15 March 2021.')).toEqual([])
+  })
+
+  it('drops a paragraph short year followed by a hyphen and a clause', () => {
+    expect(kept('The order is dated 15 March 2019.', 'The order dated 15 March 21 - the original was annexed.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('reads a range end before a dash and a clause', () => {
+    expect(kept('The lease ran from 01.04.2019 to 2021.',
+      'The lease ran from 01.04.2019 to 2020 - the original lease is annexed.')).toEqual(UNSUPPORTED)
+  })
+
+  it('keeps an attached hyphen before a counted noun a count', () => {
+    expect(statedDates('On 15 March 12-worker shifts began.'))
+      .toEqual([{ date: { day: 15, month: 3, year: null }, written: '15 March' }])
+    expect(kept('The order is dated 15 March 2030.', 'On 15 March 12-worker shifts began.')).toEqual([])
+  })
+
+  it('does not count a word between the number and the counted noun', () => {
+    expect(statedDates('On 15 March, 12 new workers were hired.'))
+      .toEqual([{ date: { day: 15, month: 3, year: 2012 }, written: '15 March, 12' }])
+    expect(kept('The order is dated 15 March 2030.', 'On 15 March, 12 new workers were hired.'))
+      .toEqual(UNSUPPORTED)
+  })
+})
+
+describe('a two-digit number after a month alone reads as live does', () => {
+  it('keeps a paragraph of March 2012 held by the fact short year', () => {
+    expect(kept('In March, 12 flats were sold.', 'In March 2012, 12 flats were sold.')).toEqual([])
+  })
+
+  it('drops a month count the fact does not hold, as live does', () => {
+    expect(kept('The order is dated 15 March 2030.', 'In March, 12 workers were engaged for the repair.'))
+      .toEqual(UNSUPPORTED)
+    expect(kept('The order is dated 15 March 2030.', 'In March, 12% of the site was cleared.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('reads it as a count when the paragraph and the fact share the count and noun', () => {
+    expect(kept('The order is dated 15 March 2030. The builder sold 12 flats.', 'In March, 12 flats were sold.'))
+      .toEqual([])
+    expect(kept('In March, 12 flats were sold.', 'In March, 12 flats were sold.')).toEqual([])
+    expect(kept('The order is dated 15 March 2030. The builder sold 13 flats.', 'In March, 12 flats were sold.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('keeps a fact day-month count readable as live reads it', () => {
+    expect(kept('On 15 March 12 flats were sold.', 'On 15 March 2012, 12 flats were sold.')).toEqual([])
+  })
+})
+
+describe('a half-read or impossible date never swallows a parseable date after it', () => {
+  it('keeps a later readable date after an impossible date joined by a dash', () => {
+    expect(kept('The earlier order is dated 31.02.2019-15.05.2020.', 'The order dated 15.05.2020 was passed.'))
+      .toEqual([])
+  })
+
+  it('keeps a later readable date after a half-read joined year', () => {
+    expect(kept('The period 01.04.2019-2020-15.05.2020 was noted.', 'The order dated 15.05.2020 was passed.'))
+      .toEqual([])
+    expect(kept('The entry 31/04/2019/15/05/2020 was made.', 'The order dated 15.05.2020 was passed.'))
+      .toEqual([])
+  })
+
+  it('reads the later date whole', () => {
+    expect(statedDates('The earlier order is dated 31.02.2019-15.05.2020.'))
+      .toEqual([{ date: null, written: '31.02.2019' },
+        { date: { day: 15, month: 5, year: 2020 }, written: '15.05.2020' }])
+  })
+})
+
+describe('range words are read in any letter case', () => {
+  it('drops a paragraph range whose end differs from a capitalised fact range', () => {
+    expect(kept('The lease ran from 01.04.2019 To 2021.', 'The lease ran from 01.04.2019 to 2020.'))
+      .toEqual(UNSUPPORTED)
+    expect(kept('The lease ran from 01.04.2019 Till 2021.', 'The lease ran from 01.04.2019 Through 2020.'))
+      .toEqual(UNSUPPORTED)
+    expect(kept('The lease ran from 01.04.2019 Up To 2021.', 'The lease ran from 01.04.2019 UP TO 2020.'))
+      .toEqual(UNSUPPORTED)
+    expect(kept('The lease ran from 01.04.2019 UPTO 2021.', 'The lease ran from 01.04.2019 Upto 2020.'))
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('keeps a capitalised paragraph range whose end matches', () => {
+    expect(kept('The lease ran from 01.04.2019 to 2021.', 'The lease ran from 01.04.2019 Until 2021.'))
+      .toEqual([])
+    expect(kept('The lease ran from 01.04.2019 to 2021.', 'The lease ran from 01.04.2019 Up To 2021.'))
+      .toEqual([])
   })
 })
