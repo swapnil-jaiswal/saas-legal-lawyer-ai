@@ -16,7 +16,9 @@ describe('relay fault words', () => {
   it('asks for the shorter section only when it is the section text that is too long', () => {
     const tooLong = translate('en', relayFault('model', 'payload_too_large').keys.now)
     expect(tooLong).not.toMatch(/section shorter/i)
-    expect(translate('en', relayFault('model', 'payload_too_large').keys.now)).toContain('Try again')
+    // This notice draws no Try again button, so its words must not name one.
+    expect(tooLong).toContain('send it again')
+    expect(tooLong).not.toContain('Try again')
   })
 
   it('says in both languages that a dropped connection may have counted, and a call refused before sending did not', () => {
