@@ -153,9 +153,11 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
     listed.current = offered;
     for (const key of busy.current) if (!offered.has(key) && !waiting.current.has(key)) busy.current.delete(key);
     setStored((before) => new Set([...before].filter((key) => offered.has(key))));
-    // A failed save belongs to the offers it was raised for, so another paper's offers never show that alert.
-    setFailed(false);
   }, [notYet]);
+  // A failed save belongs to the offers it was raised for, so another paper's offers never show that alert. It stays
+  // while the same offers are given again, which happens on every render, and goes only when the set of offers changes.
+  const offerSet = notYet.map(offerKey).sort().join('\n');
+  useEffect(() => { setFailed(false); }, [offerSet]);
 
   // Only takes that still stand on the screen go out: the same version, and a row that may be taken.
   const stands = (one: Take): boolean => rows.some((row) => row.entryId === one.entryId && row.version?.id === one.versionId

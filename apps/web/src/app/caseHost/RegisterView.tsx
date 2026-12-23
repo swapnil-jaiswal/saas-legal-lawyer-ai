@@ -62,6 +62,8 @@ export const RegisterView: FC<RegisterViewProps & {
   const [problem, setProblem] = useState<EntryProblem | null>(null);
   const [conflictEntry, setConflictEntry] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
+  // The versions the entry of the last refused save held when it was refused, for the version limit sentence.
+  const [refusedVersions, setRefusedVersions] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
   // The form is locked while its save is with the store, so no word is typed that the closing form would take away.
   const [saving, setSaving] = useState(false);
@@ -92,8 +94,8 @@ export const RegisterView: FC<RegisterViewProps & {
   // The counts of the case the form was opened for, for the entry and version limit sentences.
   const counts = formRecord === null ? undefined : {
     entries: formRecord.entries.length,
-    versions: opened !== null && opened.mode !== 'new'
-      ? formRecord.entries.find((one) => one.id === opened.entryId)?.versions.length ?? 0 : 0,
+    versions: refusedVersions ?? (opened !== null && opened.mode !== 'new'
+      ? formRecord.entries.find((one) => one.id === opened.entryId)?.versions.length ?? 0 : 0),
   };
 
   // The conflict closes once the record no longer holds it, unless a form is open.
@@ -150,8 +152,11 @@ export const RegisterView: FC<RegisterViewProps & {
       setSaving(true);
       setProblem(null);
       setRefused(false);
+      // The versions the entry held in the record the write was refused on, so the limit sentence is that count.
+      let seenVersions: number | null = null;
       const outcome = await write((rec) => {
         if (rec.id !== target.caseId) return null;
+        if (target.mode !== 'new') seenVersions = rec.entries.find((one) => one.id === target.entryId)?.versions.length ?? null;
         if (target.mode === 'new') return addEntry(rec, input, stampFrom(host));
         if (target.mode === 'version') return addVersion(rec, target.entryId, input, reason, stampFrom(host));
         // Settling a conflict needs a reason, as a version does.
@@ -160,7 +165,7 @@ export const RegisterView: FC<RegisterViewProps & {
       if (alive.current) {
         setSaving(false);
         if (outcome.stored) setOpened((now) => (now === target ? null : now));
-        else setProblem(outcome.problem);
+        else { setProblem(outcome.problem); setRefusedVersions(seenVersions); }
       }
       return outcome.stored;
     });
