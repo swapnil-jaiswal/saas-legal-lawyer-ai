@@ -297,7 +297,7 @@ const impugnedTexts = (m: MatterBodyV1): string[] => {
 
 // One entry for every place the file prints, in document order: the same paragraph is printed once even where the
 // template prints two columns of one row.
-interface Place { place: string; sectionId: string; itemId: string; texts: string[] }
+interface Place { place: string; section: string; sectionId: string; itemId: string; texts: string[] }
 
 const placesOf = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Place[] => {
   const out: Place[] = []
@@ -309,7 +309,7 @@ const placesOf = (m: MatterBodyV1, document: DocumentId, template: CourtTemplate
       held.texts.push(printed.text)
       continue
     }
-    const one = { place: printed.place, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] }
+    const one = { place: printed.place, section: printed.section, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] }
     at.set(id, one)
     out.push(one)
   }
@@ -351,6 +351,9 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   const known = new Map<ReferenceWhat, boolean>()
   const out: Draft[] = []
   for (const place of places) {
+    // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
+    // is no dangling reference to a notice.
+    if (place.section === 'Headings') continue
     for (const text of place.texts) {
       const plain = asciiDigits(text)
       const numbered = ANY_DIGIT.test(plain) || datesOf(text).length > 0

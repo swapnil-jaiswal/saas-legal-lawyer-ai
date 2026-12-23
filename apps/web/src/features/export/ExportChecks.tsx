@@ -63,6 +63,9 @@ const DETAIL_WORD_KEY: Readonly<Record<string, string>> = {
 const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   petitioner: 'parties.role.petitioner',
   respondent: 'parties.role.respondent',
+  appellant: 'parties.side.appellant',
+  applicant: 'doctype.side.criminal_application.applicant',
+  'opposite party': 'doctype.side.criminal_application.opposite_party',
   'stay application number': 'parties.case.application_number',
 };
 
