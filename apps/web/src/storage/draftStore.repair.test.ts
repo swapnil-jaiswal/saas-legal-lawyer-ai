@@ -117,7 +117,7 @@ describe('a stored record without readable details', () => {
     expect(all.map((record) => record.meta.id)).toEqual(['good', 'text']);
     expect(() => checkBackupPayload(file(all))).not.toThrow();
     expect(all.find((record) => record.meta.id === 'text')?.schemaVersion).toBe(1);
-    expect((await store.unreadable?.()).map((one) => one.key)).toEqual(['newer', 'old']);
+    expect((await store.unreadable?.())?.map((one) => one.key)).toEqual(['newer', 'old']);
     await expect(store.get('old')).rejects.toThrow(UnreadableDraftError);
     await expect(store.get('newer')).rejects.toThrow(UnreadableDraftError);
     expect(await store.replaceIf('old', null, draft('old', {}))).toBe(false);
@@ -131,6 +131,6 @@ describe('a stored record without readable details', () => {
       await expect(store.get(id), id).rejects.toThrow(UnreadableDraftError);
     }
     expect((await store.list()).map((meta) => meta.id)).toEqual(['good']);
-    expect((await store.unreadable?.()).map((one) => one.key)).toEqual(['empty', 'no', 'null', 'zero']);
+    expect((await store.unreadable?.())?.map((one) => one.key)).toEqual(['empty', 'no', 'null', 'zero']);
   });
 });
