@@ -481,7 +481,7 @@ interface VisibleProtection {
   exclusiveDevanagari: Set<string>
   sharedDevanagari: Set<string>
   shieldStates: Map<string, ShieldState>
-  coverageByText: Map<string, { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[] }>
+  coverageByText: Map<string, { tokens: string[]; coveredVisible: boolean[]; coveredHidden: boolean[]; properVisible: boolean[] }>
 }
 // A word reads the same in either script when one is Latin and the other its Devanagari reading, or both are
 // Devanagari in another nukta or anusvara spelling.
@@ -492,13 +492,15 @@ const formsMatch = (one: string, two: string): boolean => {
   if (DEVANAGARI.test(one) && DEVANAGARI.test(two)) return sameDevanagari(one, two)
   return false
 }
-interface ShieldState { seen: boolean; exposed: boolean; coveredVisible: boolean }
+interface ShieldState { seen: boolean; exposed: boolean; coveredVisible: boolean; coveredHidden: boolean
+  properVisible: boolean; literalVisible: boolean; literalHidden: boolean }
 // Whether an occurrence of a word is covered by a visible party's full name (it stays readable) or by a hidden
 // person's full name (that full name hides it anyway), or stands exposed on its own (it must hide).
 const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readonly string[]): ShieldState => {
   const held = protection.shieldStates.get(raw)
   if (held !== undefined) return held
-  const state: ShieldState = { seen: false, exposed: false, coveredVisible: false }
+  const state: ShieldState = { seen: false, exposed: false, coveredVisible: false, coveredHidden: false,
+    properVisible: false, literalVisible: false, literalHidden: false }
   for (const text of texts) {
     if (typeof text !== 'string' || text === '') continue
     let coverage = protection.coverageByText.get(text)
@@ -509,6 +511,7 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
       const ends = matches.map((match, at) => (match.index ?? 0) + tokens[at]!.length)
       const coveredVisible = new Array<boolean>(tokens.length).fill(false)
       const coveredHidden = new Array<boolean>(tokens.length).fill(false)
+      const properVisible = new Array<boolean>(tokens.length).fill(false)
       // A name covers its words only where mask() itself reads the gap between them: the same separator the masker
       // joins a name's words with, so a full stop before a space splits the name here as it does there.
       const gapCovered = (name: string, from: number, to: number): boolean => {
@@ -528,21 +531,31 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
         }
         return true
       }
-      const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean): void => {
+      const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean,
+        gapped: boolean, proper?: boolean[]): void => {
         for (const name of names) {
           const words = [...name.matchAll(TEXT_WORD)].map((match) => match[0])
           if (words.length === 0) continue
           for (let at = 0; at + words.length <= tokens.length; at += 1) {
             let all = true
+            let plain = true
             for (let k = 0; k < words.length; k += 1) {
               if (!match(words[k] as string, tokens[at + k] as string)) { all = false; break }
-              if (k > 0 && !gapCovered(name, ends[at + k - 1] as number, starts[at + k] as number)) { all = false; break }
+              if (k > 0 && !gapCovered(name, ends[at + k - 1] as number, starts[at + k] as number)) {
+                plain = false
+                if (gapped) { all = false; break }
+              }
             }
-            if (all) for (let k = 0; k < words.length; k += 1) covered[at + k] = true
+            if (all) for (let k = 0; k < words.length; k += 1) {
+              covered[at + k] = true
+              if (plain && proper !== undefined) proper[at + k] = true
+            }
           }
         }
       }
-      mark(protection.names, coveredVisible, formsMatch)
+      // A visible party's own name covers its words as the masker reads them, whatever stands between them;
+      // a hidden person's full name covers only a plain gap, so a sentence stop splits it as mask() splits it.
+      mark(protection.names, coveredVisible, formsMatch, false, properVisible)
       // A hidden person's full name covers its own spelled words as they stand, and a Latin word in its Devanagari
       // reading, but not another nukta or vowel spelling: that spelling still needs its own hidden entry.
       const coversHidden = (nameWord: string, token: string): boolean => {
@@ -551,16 +564,24 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
         if (DEVANAGARI.test(nameWord) && LATIN_WORD.test(token)) return devanagariMatches(nameWord, token)
         return false
       }
-      mark(protection.hiddenNames, coveredHidden, coversHidden)
-      coverage = { tokens, coveredVisible, coveredHidden }
+      mark(protection.hiddenNames, coveredHidden, coversHidden, true)
+      coverage = { tokens, coveredVisible, coveredHidden, properVisible }
       protection.coverageByText.set(text, coverage)
     }
-    const { tokens, coveredVisible, coveredHidden } = coverage
+    const { tokens, coveredVisible, coveredHidden, properVisible } = coverage
     for (let at = 0; at < tokens.length; at += 1) {
       if (!formsMatch(raw, tokens[at] as string)) continue
       state.seen = true
-      if (coveredVisible[at] === true) state.coveredVisible = true
-      else if (coveredHidden[at] !== true) state.exposed = true
+      const token = tokens[at] as string
+      if (coveredHidden[at] === true) {
+        state.coveredHidden = true
+        if (compareForm(token) === compareForm(raw)) state.literalHidden = true
+      }
+      if (properVisible[at] === true) state.properVisible = true
+      if (coveredVisible[at] === true) {
+        state.coveredVisible = true
+        if (compareForm(token) === compareForm(raw)) state.literalVisible = true
+      } else if (coveredHidden[at] !== true) state.exposed = true
     }
   }
   protection.shieldStates.set(raw, state)
@@ -654,27 +675,42 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
   return { names, hiddenNames, visibleNames, exclusiveKeys, sharedKeys, exclusiveLatin, sharedLatin, exclusiveDevanagari, sharedDevanagari,
     shieldStates: new Map<string, ShieldState>(), coverageByText: new Map() }
 }
-const isProtectedWord = (protection: VisibleProtection, raw: string, texts: readonly string[]): boolean => {
+// Whether a word reads the same as a word of a hidden person (so a visible party's protection of it is shared).
+const sharedWithHidden = (protection: VisibleProtection, raw: string): boolean => {
   if (typeof raw !== 'string') return false
   const key = compareForm(raw)
   if (key === '') return false
-  if (protection.exclusiveKeys.has(key)) return true
   let shared = protection.sharedKeys.has(key)
   const folded = fold(raw)
   if (!shared && folded !== '') {
     for (const match of folded.matchAll(TEXT_WORD)) {
       const token = match[0]
-      for (const latin of protection.exclusiveLatin) if (devanagariMatches(token, latin)) return true
-      if (DEVANAGARI.test(token) && protection.exclusiveDevanagari.has(canonicalDevanagari(token))) return true
+      if (DEVANAGARI.test(token) && protection.exclusiveDevanagari.has(canonicalDevanagari(token))) return false
       for (const latin of protection.sharedLatin) if (devanagariMatches(token, latin)) shared = true
       if (DEVANAGARI.test(token) && protection.sharedDevanagari.has(canonicalDevanagari(token))) shared = true
     }
   }
-  if (!shared) return false
-  // A shared word stays readable only where every occurrence of it stands inside a visible party's own full name.
-  // An occurrence covered by a hidden person's full name is hidden by that phrase, and one standing alone must hide.
+  return shared
+}
+// A word a visible and a hidden person share stays readable only where the visible party's full name stands around it
+// as mask() reads it. Where the visible name stands with a gap mask() splits (a full stop after a letter, an
+// apostrophe), the word keeps the older protection: readable unless an occurrence stands uncovered.
+const isProtectedWord = (protection: VisibleProtection, raw: string, texts: readonly string[]): boolean => {
+  if (typeof raw !== 'string') return false
+  const key = compareForm(raw)
+  if (key === '') return false
+  if (protection.exclusiveKeys.has(key)) return true
+  const folded = fold(raw)
+  if (folded !== '') {
+    for (const match of folded.matchAll(TEXT_WORD)) {
+      const token = match[0]
+      for (const latin of protection.exclusiveLatin) if (devanagariMatches(token, latin)) return true
+    }
+  }
+  if (!sharedWithHidden(protection, raw)) return false
   const state = shieldStateOf(protection, raw, texts)
-  return state.seen && state.coveredVisible && !state.exposed
+  if (!state.properVisible) return state.seen && state.coveredVisible && !state.exposed
+  return state.coveredVisible && !state.exposed && state.literalVisible && !state.literalHidden
 }
 
 /** The aliases a hidden word for this person carries when the person is named in the texts, else null. Every known
@@ -690,7 +726,9 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
   const phraseSet = new Set(phraseReadings)
   const scriptWords = [...new Set([...words.flatMap((word) => singlePreloadReadings(word)), ...phraseReadings])]
   const knownWords = [...new Set([...words, ...scriptWords])]
-    .filter((word) => phraseSet.has(word) || !isProtectedWord(protection, word, texts))
+    .filter((word) => phraseSet.has(word) || (sharedWithHidden(protection, word)
+      ? shieldStateOf(protection, word, texts).exposed
+      : !isProtectedWord(protection, word, texts)))
   const knownLatinKeys = new Set<string>()
   const knownDevanagariKeys = new Set<string>()
   const knownPhraseKeys: string[][] = []
@@ -793,8 +831,8 @@ const applyVisibleShields = (parties: Party[], protection: VisibleProtection, te
       const words = phrase.split(/\s+/u)
       const needed = words.some((word) => {
         const state = shieldStateOf(protection, word, texts)
-        if (!state.exposed || !state.coveredVisible) return false
-        return keptAliases.some((alias) => formsMatch(alias, word) || compareForm(alias) === compareForm(word))
+        if (!state.coveredVisible || (!state.exposed && !state.coveredHidden)) return false
+        return keptAliases.some((alias) => compareForm(alias) === compareForm(word))
       })
       if (!needed) continue
       const held = additions.get(partyId) ?? []

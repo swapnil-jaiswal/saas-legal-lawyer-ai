@@ -404,3 +404,43 @@ describe('withCaseNames', () => {
     expect(withCaseNames(matter, ['x'], people, stampOf().newId).matter).toBe(matter)
   })
 })
+
+// Review rv-crn4: a shared surname stays hidden outside the visible party's own full name even when that full name
+// stands in the stored texts, and the visible party's own name is never given the hidden person's token.
+describe('review rv-crn4', () => {
+  const visible = (name: string) => [{ id: 'pa', role: 'petitioner' as const, order: 1, name, aliases: [], description: '' }]
+  const registerMatter = (parties = visible('Anil Rao')) =>
+    matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+
+  it('hides a hidden person’s shared surname outside the visible party’s own full name (M1)', () => {
+    const texts = ['Anil Rao signed the deed.', 'Mira Rao paid the fee.']
+    const guarded = withCaseNames(registerMatter(), texts, [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Mira Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('Rao appeared today.', map)).not.toContain('Rao')
+    expect(mask('राव ने कहा।', map)).not.toContain('राव')
+    expect(findUnmasked(mask('Rao appeared today.', map), map)).toEqual([])
+    expect(unmask(mask('Rao appeared today.', map), map)).toBe('Rao appeared today.')
+    // The visible party's own full name keeps its own token.
+    expect(mask('Anil Rao signed the deed.', map)).toBe('[[PARTY_1]] signed the deed.')
+  })
+
+  it('keeps the visible party’s Hindi name whole when its Latin name stands with an apostrophe (M2 A)', () => {
+    const guarded = withCaseNames(registerMatter(visible("Anil O'Rao")), ["Anil O'Rao signed the deed."],
+      [personOf('p1', 'Mira Rao')], stampOf().newId)
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('अनिल राव ने कहा।', map)).toBe('अनिल राव ने कहा।')
+  })
+
+  it('keeps the visible party’s Hindi name whole when its stored name stands with a full stop (M2 B)', () => {
+    const texts = ['Anil.Rao signed the deed.', 'Mira Rao paid.']
+    const guarded = withCaseNames(registerMatter(visible('Anil Rao')), texts, [personOf('p1', 'Mira Rao')], stampOf().newId)
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const masked = mask('अनिल राव ने कहा।', map)
+    expect(masked).toBe('अनिल राव ने कहा।')
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    const hiddenToken = buildMaskMapFromParties([hidden!]).entries[0]?.token
+    expect(masked).not.toContain('[[PARTY_9]]')
+    expect(hiddenToken).toBeDefined()
+  })
+})
