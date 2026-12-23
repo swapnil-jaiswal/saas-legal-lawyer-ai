@@ -208,7 +208,7 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
   { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
-  { what: 'letter', word: /\bletters?\b|पत्र/iu,
+  { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
 
