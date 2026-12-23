@@ -97,6 +97,11 @@ export interface DocTypeDefinition {
   titleHeading?: boolean
   /** Question keys whose answers print as the typed court line and suit number line in place of the template's. */
   causeTitleQuestions?: DocCauseTitleQuestions
+  /**
+   * True: a paper on trial. A draft of this type opens, prints and is checked like any other, but the type is offered
+   * for a new draft, and as the application an annexure belongs to, only where the switch for trial papers is on.
+   */
+  trial?: true
 }
 
 /** The section catalogue row version 1 uses (SectionSpec), with a string document id. */

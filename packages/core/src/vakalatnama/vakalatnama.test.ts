@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest'
+import { emptyMatter, parseMatterBody } from '../matterOps'
+import { buildPart } from '../parts'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { DocBlock } from '../document'
+import type { MatterBodyV1, Party } from '../matter'
+import type { VakalatnamaFields } from './contract'
+import { readVakalatnamaFields, vakalatnamaGaps, writeVakalatnamaField } from './fields'
+import { buildVakalatnama } from './build'
+import { VAKALATNAMA_WORDING } from './wording'
+
+const party = (id: string, role: Party['role'], order: number, name: string, over: Partial<Party> = {}): Party =>
+  ({ id, role, order, name, aliases: [], description: '', ...over })
+const P1 = party('p1', 'petitioner', 2, 'Invented Vaidehi', { parentage: 'daughter of Invented Harsh', address: '4 Invented Lane, Lucknow' })
+const P2 = party('p2', 'petitioner', 1, 'Invented Rohan')
+const R1 = party('r1', 'respondent', 1, 'Invented Board of Clerks')
+const HIDDEN = party('h1', 'petitioner', 9, 'Hidden Word', { hidden: true })
+const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1, HIDDEN],
+  caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
+const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+let n = 0
+const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}) => buildVakalatnama({ matter: m, document: 'petition', template,
+  usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented draft', labels: new Map(), now: '2026-12-23T09:00:00.000Z',
+  values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+  newId: () => `id${(n += 1)}` }, { ...readVakalatnamaFields(m), ...fields }, buildPart)
+const textOf = (block: DocBlock): string => (block.kind === 'pageBreak' ? '' : block.kind === 'table'
+  ? block.rows.map((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')).join(' | ')).join('\n')
+  : `${block.label === null ? '' : `${block.label} `}${block.runs.map((r) => r.text).join('')}`)
+const lines = (doc: ReturnType<typeof build>): string[] => doc.sections.flatMap((s) => s.blocks.map(textOf))
+const W = VAKALATNAMA_WORDING
+
+describe('the fields', () => {
+  it('start from the draft: every named petitioner in register order, the advocate, the place and no date or extra power', () => {
+    expect(readVakalatnamaFields(matter())).toEqual({ clients: ['p2', 'p1'], advocates: 'Invented Advocate Mira, UP 0000/2020', address: '',
+      mobile: '', email: '', signatory: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false })
+  })
+  it('start with the respondents when the advocate appears for them', () => {
+    expect(readVakalatnamaFields(matter({ caseDetails: { counselFor: 'Respondent No. 1' } })).clients).toEqual(['r1'])
+    expect(readVakalatnamaFields(matter({ caseDetails: { counselFor: 'प्रतिवादी' } })).clients).toEqual(['r1'])
+    expect(readVakalatnamaFields(matter({ docTypeId: 'counter_affidavit', caseDetails: {} })).clients).toEqual(['r1'])
+  })
+  it('never offer a hidden word, a party with no name or a role not chosen', () => {
+    const odd = matter({ parties: [P1, HIDDEN, party('p3', 'petitioner', 3, '  '), party('p4', 'petitioner', 4, 'Invented Unsure', { roleChosen: false })] })
+    expect(readVakalatnamaFields(odd).clients).toEqual(['p1'])
+  })
+  it('come back as written, cleared ones too, and keep the other typed particulars', () => {
+    let m = matter({ fieldValues: { court_fee: 'Rs 100' } })
+    const put = <K extends keyof VakalatnamaFields>(key: K, value: VakalatnamaFields[K]) => { m = { ...m, fieldValues: writeVakalatnamaField(m, key, value) } }
+    put('clients', ['p1']); put('advocates', 'A One\nB Two'); put('place', ''); put('settle', true); put('date', '2026-12-24')
+    const back = parseMatterBody(JSON.parse(JSON.stringify(m)))
+    if (back === null) throw new Error('not read')
+    expect(readVakalatnamaFields(back)).toMatchObject({ clients: ['p1'], advocates: 'A One\nB Two', place: '', settle: true, money: false, date: '2026-12-24' })
+    expect(back.fieldValues?.court_fee).toBe('Rs 100')
+    put('clients', []); put('settle', false)
+    expect(readVakalatnamaFields(m)).toMatchObject({ clients: [], settle: false })
+  })
+  it('drop a stored client the register no longer holds and never fail on damaged values', () => {
+    const m = matter({ fieldValues: { 'vakalatnama.clients': 'p1\ngone', 'vakalatnama.date': '2026-02-31', 'vakalatnama.settle': 'maybe' } })
+    expect(readVakalatnamaFields(m)).toMatchObject({ clients: ['p1'], date: '', settle: false })
+  })
+  it('name what is still blank', () => {
+    const bare = matter({ parties: [], caseDetails: {} })
+    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare))).toEqual(['clients', 'advocates', 'address', 'mobile', 'place', 'date'])
+    expect(vakalatnamaGaps(matter(), { ...readVakalatnamaFields(matter()), address: 'X', mobile: '1', date: '2026-12-24' })).toEqual([])
+  })
+})
+
+describe('the paper', () => {
+  it('opens with the draft\'s own cause title and the heading, and holds nothing of the draft\'s other text', () => {
+    const doc = build(matter({ bareFacts: 'Secret facts', reliefSought: 'Secret relief' }))
+    const all = lines(doc).join('\n')
+    expect(doc.sections[0]?.part).toBe('cause_title')
+    expect(all).toContain('Writ 12 of 2026')
+    expect(lines(doc)).toContain(W.en.heading)
+    expect(all).not.toMatch(/Secret|Hidden Word|\{|\}|undefined|null/)
+  })
+  it('appoints in the words for one client, with parentage and address when the register holds them', () => {
+    const all = lines(build(matter(), { clients: ['p1'] }))
+    expect(all).toContain(W.en.appointOne.replace('{who}', 'Invented Vaidehi, daughter of Invented Harsh, 4 Invented Lane, Lucknow')
+      .replace('{side}', 'the petitioner').replace('{advocates}', 'Invented Advocate Mira, UP 0000/2020'))
+    expect(all).toContain(W.en.closingOne)
+  })
+  it('appoints in the words for several clients and names each advocate', () => {
+    const all = lines(build(matter(), { advocates: ' A One \n\nB Two\nC Three' })).join('\n')
+    expect(all).toContain('We, (1) Invented Rohan and (2) Invented Vaidehi, daughter of Invented Harsh, 4 Invented Lane, Lucknow, the petitioners in the above case')
+    expect(all).toContain('appoint A One, B Two and C Three as counsel')
+    expect(all).toContain(W.en.closingMany)
+  })
+  it('names the side of a respondent and the person who signs for an office', () => {
+    const all = lines(build(matter(), { clients: ['r1'], signatory: 'Invented Secretary Tara' })).join('\n')
+    expect(all).toContain('I, Invented Board of Clerks, through Invented Secretary Tara, the respondent in the above case')
+  })
+  it('names no side when the clients stand on both sides', () => {
+    const all = lines(build(matter(), { clients: ['p1', 'r1'] })).join('\n')
+    expect(all).toContain('the parties in the above case')
+  })
+  it('numbers the powers in one run and prints an extra power only when it is ticked', () => {
+    const plain = lines(build(matter()))
+    W.en.powers.forEach((power, at) => expect(plain).toContain(`${at + 1}. ${power}`))
+    expect(plain.join('\n')).not.toContain(W.en.settle)
+    expect(plain.join('\n')).not.toContain(W.en.money)
+    const more = lines(build(matter(), { settle: true, money: true }))
+    expect(more).toContain(`5. ${W.en.settle}`)
+    expect(more).toContain(`6. ${W.en.money}`)
+    expect(lines(build(matter(), { money: true }))).toContain(`5. ${W.en.money}`)
+  })
+  it('gives every client and every advocate a signing line, and a witness only when asked', () => {
+    const doc = lines(build(matter(), { advocates: 'A One\nB Two' }))
+    expect(doc.filter((line) => line.includes(W.en.clientSigns))).toHaveLength(2)
+    expect(doc.filter((line) => line.includes(W.en.advocateSigns))).toHaveLength(2)
+    expect(doc.join('\n')).not.toContain(W.en.witness)
+    expect(lines(build(matter(), { witness: true })).join('\n')).toContain(W.en.witness)
+  })
+  it('prints a blank line for whatever is not typed', () => {
+    const bare = matter({ parties: [], caseDetails: {} })
+    const all = lines(build(bare)).join('\n')
+    expect(all).toContain('I, __________')
+    expect(all).toContain('appoint __________ as counsel')
+    expect(all).toContain('Signed at __________ on __________.')
+    expect(all).toContain(`${W.en.address}: __________`)
+    expect(all).toContain(`${W.en.mobile}: __________`)
+    expect(all).not.toContain(W.en.email)
+  })
+  it('prints the date in words and the address, mobile and e-mail typed', () => {
+    const all = lines(build(matter(), { date: '2026-12-24', address: '9 Invented Chambers', mobile: '00000 00000', email: 'mira at example' })).join('\n')
+    expect(all).toContain('Signed at Lucknow on 24 December 2026.')
+    expect(all).toContain(`${W.en.address}: 9 Invented Chambers`)
+    expect(all).toContain(`${W.en.email}: mira at example`)
+  })
+  it('is in Hindi for a Hindi draft, with the numerals the draft asked for', () => {
+    const hindi = lines(build(matter({ draftLanguage: 'hi' }), { clients: ['p1'], date: '2026-12-24' }))
+    expect(hindi).toContain(W.hi.heading)
+    expect(hindi.join('\n')).toContain('24 दिसंबर 2026')
+    expect(hindi).toContain(`1. ${W.hi.powers[0]}`)
+    for (const line of [W.en.closingOne, W.en.clientSigns, W.en.accepted, 'the petitioner']) expect(hindi.join('\n')).not.toContain(line)
+    const deva = lines(build(matter({ draftLanguage: 'hi', draftNumerals: 'devanagari' }), { clients: ['p1'], date: '2026-12-24' })).join('\n')
+    expect(deva).toContain('२४ दिसंबर २०२६')
+    expect(deva).toContain(`१. ${W.hi.powers[0]}`)
+  })
+  it('gives every block its own id and the section marks a file needs', () => {
+    const doc = build(matter(), { witness: true, settle: true })
+    const ids = doc.sections.flatMap((s) => [s.id, ...s.blocks.map((b) => b.id)])
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(doc).toMatchObject({ kind: 'case-document', version: 1, paperSize: 'A4', templateId: template.id })
+  })
+})

@@ -240,6 +240,7 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
 
   boolField(out, 'limitationCheck', raw.limitationCheck)
   if (raw.titleHeading !== undefined) boolField(out, 'titleHeading', raw.titleHeading)
+  if (raw.trial !== undefined && raw.trial !== true) out.push('invalid doctype: trial (must be true)')
   if (raw.causeTitleQuestions !== undefined) {
     if (!isObj(raw.causeTitleQuestions)) out.push(fault('causeTitleQuestions', 'not an object'))
     else {

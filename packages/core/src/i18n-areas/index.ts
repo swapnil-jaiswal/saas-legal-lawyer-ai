@@ -33,6 +33,9 @@ import { draftSearchWords } from './draft_search'
 import { relayFaultWords } from './relay_faults'
 import { calendarWords } from './calendar'
 import { doctypeWords } from './doctypes'
+import { caseApplicationWords } from './case_applications'
+import { writRejoinderWords } from './writ_rejoinder'
+import { vakalatnamaWords } from './vakalatnama'
 import { designUWords } from './design_u'
 import { designNWords } from './design_n'
 import { designAWords } from './design_a'
@@ -115,6 +118,9 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   relay_fault: relayFaultWords,
   calendar: calendarWords,
   doctype: doctypeWords,
+  case_applications: caseApplicationWords,
+  writ_rejoinder: writRejoinderWords,
+  vakalatnama: vakalatnamaWords,
   design_u: designUWords,
   design_n: designNWords,
   design_a: designAWords,
