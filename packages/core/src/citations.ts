@@ -95,22 +95,18 @@ const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + '(?:' + SPACE 
 // Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
 const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
 const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
-// A slash before a report belongs to a file number or a path, so no citation starts there. The one exception is the slash
-// after a neutral citation, where lawyers write the same judgment's report ("neutral citation/AIR ...").
-const REPORT_START = '(?:(?<![\\w/])|(?<=/)(?<=' + NEUTRAL_COURT_CODES + '(?:[-:/][A-Z0-9]{1,6})?[:/]\\d{1,8}(?:-[A-Z0-9]{1,6})?/))'
-
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
 // A year that ends a case number (123/2031) or a date (12.03.2031) starts no citation; one after an opening bracket may,
 // because a whole citation is often set in brackets.
-const YEAR_FIRST_SOURCE = [REPORT_START, '(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = [REPORT_START, '(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
-const MANU_SOURCE = REPORT_START + 'MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
+const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
 
 // ---- Hindi -------------------------------------------------------------------------------------------------------
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges of a Hindi citation are
@@ -147,7 +143,7 @@ const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEU
 // whole token, never the start of a longer word.
 // The name of a law report there begins the next citation.
 const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP
-  + '(?!(?:AIR|SCC|SCR|ACJ|ADJ|ARC|RD|MANU)(?![A-Za-z0-9]))' + BENCH_CODE + '(?![A-Za-z0-9])'
+  + '(?!(?:AIR|ILR|SCC|SCR|ACJ|ADJ|ARC|AWC|RD|MANU)(?![A-Za-z0-9])|[AI]\\.)' + BENCH_CODE + '(?![A-Za-z0-9])'
 // A slash directly before the year may belong to the citation's own separator chain (a date, a letter number, a
 // URL path), so a slash-form neutral citation is refused after a slash, as a date such as 2033/12/05 is refused.
 // A colon-form neutral citation cannot be part of such a chain, so one written straight after a slash
@@ -403,6 +399,34 @@ const plainDigits = (text: string): string => text
   .replace(/[\uFF01-\uFF5E]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xFEE0))
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
+// A slash before a report belongs to a file number or a path, so no citation starts there by itself. The one exception
+// is a slash straight after a citation, where lawyers write the next report of the same judgment ("citation/AIR ..."),
+// and so on from report to report. The text after that slash is read on its own, as if it stood at the start of a line.
+const PARALLEL_SLASH = new RegExp(NEUTRAL_GAP + '/' + NEUTRAL_GAP, 'y')
+/** No citation is longer than this, so only so much of the text after a slash is read. */
+const PARALLEL_MAX = 200
+const withParallels = (text: string, found: readonly RawSpan[], skip: readonly RawSpan[]): RawSpan[] => {
+  const all = mergeSpans([...found])
+  const sources = citationSources().map((kind) => ({ ...kind, at: new RegExp(kind.source, 'y') }))
+  // Each new span is looked behind too, so a chain of reports is read to its end.
+  for (let i = 0; i < all.length; i += 1) {
+    PARALLEL_SLASH.lastIndex = all[i]!.end
+    const slash = PARALLEL_SLASH.exec(text)
+    if (slash === null) continue
+    const start = all[i]!.end + slash[0].length
+    const rest = text.slice(start, start + PARALLEL_MAX)
+    let end = 0
+    for (const kind of sources) {
+      kind.at.lastIndex = 0
+      const match = kind.at.exec(rest)
+      if (match !== null && (!kind.needsKnownReporter || isCitationRun(match[0], ''))) end = Math.max(end, match[0].length)
+    }
+    const span = { start, end: start + end }
+    if (end > 0 && !overlapsAny(span, [...skip])) all.push(span)
+  }
+  return all
+}
+
 export const findCitations = (source: string): CitationMatch[] => {
   if (typeof source !== 'string' || source.length === 0) return []
   const text = plainDigits(source)
@@ -423,7 +447,7 @@ export const findCitations = (source: string): CitationMatch[] => {
       match = pattern.exec(text)
     }
   }
-  return mergeSpans(found).map((span) => ({ text: source.slice(span.start, span.end), start: span.start, end: span.end }))
+  return mergeSpans(withParallels(text, found, skip)).map((span) => ({ text: source.slice(span.start, span.end), start: span.start, end: span.end }))
 }
 
 // ---- resolveAuthorities -------------------------------------------------------

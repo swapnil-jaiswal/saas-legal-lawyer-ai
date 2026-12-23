@@ -230,14 +230,21 @@ describe('neutral citation directly after a slash', () => {
     const scc = ['(2033)', 4, 'SCC', 9].join(' ')
     const manu = ['MANU', 'UP', '0012', 2033].join('/')
     expect(findCitations(`${scc}/${insc}/${air}`).map((span) => span.text)).toContain(insc)
-    for (const first of [insc, colon(2033, 'AHC', 12345), ['2033:AHC-LKO', 12].join(':'), `${colon(2033, 'AHC', 12)}-DB`]) {
-      for (const next of [air, scc, manu, [2033, 'SCC OnLine', 'All', 12].join(' ')]) {
+    for (const first of [insc, colon(2033, 'AHC', 12345), ['2033:AHC-LKO', 12].join(':'), `${colon(2033, 'AHC', 12)}-DB`,
+      `${colon(2033, 'AHC', 12)}\u2013DB`, `${colon(2033, 'AHC', 12)}:DB`, ['2033:AHC\u2013LKO', 12].join(':'), [2033, 'DHC', 1234].join(' : '), [2033, 'DHC', 1234].join(': '), [2033, 'INSC', 1234].join(' ')]) {
+      for (const next of [air, scc, manu, [2033, 'SCC OnLine', 'All', 12].join(' '), ['A.I.R.', 2033, 'S.C.', 5].join(' '), ['ILR', 2033, 'KAR', 12].join(' '), ['ए.आई.आर.', 2033, 'एस.सी.', 5].join(' ')]) {
         expect(findCitations(`held in ${first}/${next} that`).map((span) => span.text)).toEqual([first, next])
         // Only the first is on the list, so the second one must be stopped.
         expect(blockUnlisted(`held in ${first}/${next} that`, [{ id: 'a1', ikDocId: '1', title: 'Made up', citation: first, court: 'Made-up Court', date: '2031-01-01', fetchedAt: '' }] as never).blocked).toHaveLength(1)
       }
     }
+    // A chain of three is read to its end, with or without spaces round the slash.
+    expect(findCitations(`${insc}/${air}/${scc}`).map((span) => span.text)).toEqual([insc, air, scc])
+    expect(findCitations(`${insc} / ${air} /${scc}`).map((span) => span.text)).toEqual([insc, air, scc])
     // A file number or a path still starts none.
+    for (const court of ['DHC', 'PHC', 'CHC']) for (const report of ['SCR 4', 'AWC 3', 'AIR 3', 'SCC 44']) {
+      expect(findCitations(`File No. ${court}/123/2033 ${report} of the Record Room`)).toEqual([])
+    }
     expect(findCitations(`FIR/${air} and 12/${scc}`)).toEqual([])
   })
 
