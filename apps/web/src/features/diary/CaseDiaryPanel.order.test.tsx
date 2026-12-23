@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { useState } from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { changeEntry } from '@arzi/core/caseDiary';
 import type { DiaryEntry, DiaryEntryPatch } from '@arzi/core/caseDiary';
@@ -41,6 +41,33 @@ describe('CaseDiaryPanel row order while typing', () => {
     expect(box(0).value).toBe('ab');
   });
 
+  it('keeps the place of entries that came while the rows were held, and lets the rows go to a control outside', async () => {
+    const at = (id: string, hearingDate: string): DiaryEntry => ({ ...entry(id, T1), hearingDate });
+    let add: (more: DiaryEntry[]) => void = () => undefined;
+    const Panel = () => {
+      const [entries, setEntries] = useState<DiaryEntry[]>([at('e1', '2026-05-01')]);
+      add = (more) => setEntries((current) => [...current, ...more]);
+      return <CaseDiaryPanel entries={entries} legacy={{ nextDate: null, orderNote: '' }} undoableId={null}
+        onAdd={() => undefined} onRemove={() => undefined} onUndo={() => undefined}
+        onChange={(id, patch) => setEntries((current) => changeEntry(current, id, patch, '2030-01-10T10:00:09.000Z'))} />;
+    };
+    render(<Panel />);
+    await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
+    const dates = (): HTMLInputElement[] => screen.getAllByLabelText('Date of hearing');
+    act(() => dates()[0]?.focus());
+    act(() => dates()[0]?.blur());
+    act(() => add([at('e2', '2026-04-20'), at('e3', '2026-04-10')]));
+    const typed = dates()[1] as HTMLInputElement;
+    expect(typed.value).toBe('2026-04-20');
+    act(() => typed.focus());
+    fireEvent.change(typed, { target: { value: '2026-04-01' } });
+    expect(dates()[1]).toBe(typed);
+    act(() => typed.blur());
+    expect(dates()[1]).toBe(typed);
+    act(() => screen.getByRole('button', { name: 'Case diary' }).focus());
+    expect(dates()[2]).toBe(typed);
+  });
+
   it('offers to bring back an entry that was deleted, and names its date', async () => {
     const undone: string[] = [];
     const gone = { ...entry('e2', T2), removedAt: T2 };
@@ -52,7 +79,7 @@ describe('CaseDiaryPanel row order while typing', () => {
   });
 
   it('gives a box whose stored id holds a space one whole DOM id', async () => {
-    render(<CaseDiaryPanel entries={[entry('a b', T1)]} legacy={{ nextDate: null, orderNote: '' }} undoableId={null}
+    render(<CaseDiaryPanel entries={[entry('a b\ud800', T1)]} legacy={{ nextDate: null, orderNote: '' }} undoableId={null}
       onAdd={() => undefined} onChange={() => undefined} onRemove={() => undefined} onUndo={() => undefined} />);
     await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
     const box = screen.getByLabelText('Date of hearing');

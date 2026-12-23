@@ -14,7 +14,7 @@
 // The panel says, in one line, that the entries stay in the advocate's own Drive with the draft and are never sent to
 // the service or printed in the Word file, because that is what the stream promises. It names no fee, no limitation
 // date and no rule of law.
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, diaryRows } from '@arzi/core/caseDiary'
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
@@ -257,6 +257,18 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
   // next key of a date to another part of it, and the wrong day would be stored. They take their order again when the
   // cursor goes to something outside the list, or when the panel is closed.
   const [heldOrder, setHeldOrder] = useState<readonly string[] | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const isHeld = heldOrder !== null
+  // A press on plain text or a move to another window gives the cursor to nothing: the rows stay, so a press never
+  // misses its row. Only a control outside the list lets them go.
+  useEffect(() => {
+    if (!isHeld) return undefined
+    const onFocusIn = (event: FocusEvent): void => {
+      if (event.target instanceof Node && listRef.current?.contains(event.target) !== true) setHeldOrder(null)
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [isHeld])
   const sortedRows = diaryRows(entries, legacy)
   const placeOf = (item: DiaryRow): number => {
     if (item.legacy) return -1
@@ -298,8 +310,8 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     const seen = (seenIds.get(item.id) ?? 0) + 1
     seenIds.set(item.id, seen)
     const repeated = (idTotals.get(item.id) ?? 0) > 1
-    // The stored id is encoded, so a space or a mark in it never breaks a DOM id, and '#' stands only before a count.
-    const own = `${encodeURIComponent(item.id)}${repeated ? `#${seen}` : ''}`
+    // A mark in a stored id is written as its number, so it never breaks a DOM id, and '#' stands only before a count.
+    const own = `${item.id.replace(/[^\w-]/gu, (mark) => `.${(mark.codePointAt(0) ?? 0).toString(16)}.`)}${repeated ? `#${seen}` : ''}`
     const date = item.hearingDate ?? item.nextDate ?? ''
     const number = liveAt + 1
     const labelPrefix = date === ''
@@ -343,11 +355,11 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             id={listId}
             aria-label={word('diary.list')}
             style={list}
-            onFocus={() => setHeldOrder((held) => held ?? liveRows.map((item) => item.id))}
-            onBlur={(event) => {
-              const to = event.relatedTarget
-              // No target means a press on plain text or another window: the rows stay, so a press never misses.
-              if (to instanceof Node && !event.currentTarget.contains(to)) setHeldOrder(null)
+            ref={listRef}
+            onFocus={() => {
+              // The order on the screen at this moment, so an entry added while the rows were held has its place too.
+              const shown = liveRows.map((item) => item.id)
+              setHeldOrder((held) => held?.length === shown.length && held.every((id, at) => id === shown[at]) ? held : shown)
             }}
           >
             {rowViews.map(({ item, key, rowId, labelPrefix }) => {
@@ -384,7 +396,10 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             </div>
           )}
           {liveRows.length === 0 ? <EmptyState icon="scroll-text" text={word('diary.empty')} /> : null}
-          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => onAdd({ ...EMPTY_INPUT })}>
+          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => {
+            setHeldOrder(null)
+            onAdd({ ...EMPTY_INPUT })
+          }}>
             <Icon name="plus" size={16} />
             {word('diary.add')}
           </button>
