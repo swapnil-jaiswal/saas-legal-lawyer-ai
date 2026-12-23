@@ -22,7 +22,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { causeSideLabelsFor } from './causeLabels';
-import { hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
@@ -752,6 +752,34 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: 'earlier_proceedings', startOnNewPage: false, blocks };
   };
 
+  // The table of particulars: each label in the draft's language beside the advocate's answer, word for word. A yes or
+  // no prints its catalogue word and an answer left empty prints the blank to fill in. No header row is printed.
+  const answersTableSection = (): DocSection | null => {
+    const rows = definition.answersTable?.rows ?? [];
+    if (rows.length === 0) return null;
+    const yesNoWord = (value: boolean): string => {
+      if (!hindiDraft) return value ? 'Yes' : 'No';
+      return (value ? catalogueHindi('doctype.answer.yes') : catalogueHindi('doctype.answer.no')) ?? (value ? 'Yes' : 'No');
+    };
+    const answerText = (key: string): string => {
+      const value = docAnswerOf(m.docAnswers, key);
+      return typeof value === 'boolean' ? yesNoWord(value) : typedAnswer(key);
+    };
+    const labelText = (row: { label: string; labelHi: string }): string =>
+      applyNumeralScript(hindiDraft ? row.labelHi : row.label, numerals);
+    const block: DocTable = {
+      kind: 'table',
+      id: i.newId(),
+      columns: [{ label: '', widthPct: 40, align: 'left' }, { label: '', widthPct: 60, align: 'left' }],
+      rows: rows.map((row) => (row.kind === 'heading'
+        ? { header: false, cells: [textCell(labelText(row), true), textCell('', false)] }
+        : { header: false, cells: [textCell(labelText(row), false),
+          textCell(referencesOf(answerText(row.question)).text, false)] })),
+      bookmark: null,
+    };
+    return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: [block] };
+  };
+
   // The closing verification of an affidavit that holds no drafted verification section of its own (stay, the
   // applications, the rejoinder): the sworn model affidavit section this document lays out. The clause is built from
   // that affidavit's own paragraphs and the basis the advocate chose for each, and printed through the same
@@ -809,6 +837,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         return earlierProceedingsSection();
       case 'alternative_remedy':
         return wantsAlternativeRemedy(m) ? partSection('alternative_remedy', null) : null;
+      case 'answers_table':
+        return answersTableSection();
     }
   };
 

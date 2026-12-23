@@ -604,5 +604,18 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
   }
 
+  // The typed answers of the table of particulars print word for word, each once under the table's own place. A yes or
+  // no is no text of the matter, so only a typed answer is read here.
+  if (holds('answers_table')) {
+    for (const row of definition?.answersTable?.rows ?? []) {
+      if (row.kind !== 'answer') continue;
+      const value = docAnswerOf(m.docAnswers, row.question);
+      if (typeof value === 'string' && hasVisibleText(value)) {
+        out.push({ place: 'Table of particulars', section: 'Table of particulars', text: value,
+          sectionId: 'answers_table', itemId: row.question, checked: false });
+      }
+    }
+  }
+
   return out;
 }
