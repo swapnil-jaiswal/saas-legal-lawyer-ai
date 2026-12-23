@@ -12,6 +12,9 @@ const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
 const NUMBER = /[0-9\u0966-\u096F]+/g
+// A figure: digits with commas or full stops inside it ("2,00,000", "12.5"), and a letter written right behind ("376A").
+// A full stop at the end of a figure is not read.
+const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
 // A reference to another paper: "of the impugned order". "Of this petition" or "of the present petition" is this paper.
 const AFTER_JUDGMENT = /^\s+of\s+(?!(?:this|(?:the\s+)?(?:present|instant))\b)(?:\S+\s+){0,3}(?:judgment|order|counter|affidavit|reply|petition|rejoinder|notice|FIR|complaint|report|plaint|written\s+statement|award)\b/i
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
@@ -20,7 +23,7 @@ const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्त�
 // The paragraph of a cited judgment stands right behind its citation: ", para 44" or " at paras 12 and 13".
 // "and para 9 above" is joined on, so it is this paper's own paragraph.
 const RIGHT_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
-const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount']
+const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
 interface Occurrence {
@@ -49,22 +52,24 @@ const blankSpan = (text: string, start: number, end: number): string => text.sli
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // Where a written figure stands in the digit-folded line. The written form is collapsed, so spaces match any run.
-const locate = (folded: string, written: string, from: number): number => {
+const locate = (folded: string, written: string, from: number): RegExpExecArray | null => {
   const parts = written.split(/\s+/).filter((part) => part !== '')
-  if (parts.length === 0) return -1
+  if (parts.length === 0) return null
   const pattern = new RegExp(parts.map(escapeRegExp).join('\\s+'), 'g')
   pattern.lastIndex = from
-  const hit = pattern.exec(folded)
-  return hit ? hit.index : -1
+  return pattern.exec(folded)
 }
 
+// A place in the line: `end` is past the last character of the figure. Both are MAX_SAFE_INTEGER when it cannot be placed.
+interface Span { at: number; end: number }
+
 // Repeated figures are placed one after another; a figure that cannot be placed keeps its last place.
-const place = (folded: string, written: string, cursors: Map<string, number>): number => {
-  let at = locate(folded, written, cursors.get(written) ?? 0)
-  if (at < 0) at = locate(folded, written, 0)
-  if (at < 0) return Number.MAX_SAFE_INTEGER
-  cursors.set(written, at + 1)
-  return at
+const place = (folded: string, written: string, cursors: Map<string, number>): Span => {
+  let hit = locate(folded, written, cursors.get(written) ?? 0)
+  if (!hit) hit = locate(folded, written, 0)
+  if (!hit) return { at: Number.MAX_SAFE_INTEGER, end: Number.MAX_SAFE_INTEGER }
+  cursors.set(written, hit.index + 1)
+  return { at: hit.index, end: hit.index + hit[0].length }
 }
 
 const readValues = (lines: string[]): Occurrence[] => {
@@ -81,13 +86,29 @@ const readValues = (lines: string[]): Occurrence[] => {
     if (typed) masked = blankSpan(masked, 0, typed[0].length)
     const folded = asAscii(masked)
     const dateCursors = new Map<string, number>()
+    const stated: Span[] = []
     for (const item of statedDates(masked)) {
       const value = item.date ? `${item.date.year}-${item.date.month}-${item.date.day}` : `written:${item.written.toLowerCase()}`
-      found.push({ kind: 'date', key: value, words: item.written, line, pos: place(folded, item.written, dateCursors), text, norm: key })
+      const span = place(folded, item.written, dateCursors)
+      stated.push(span)
+      found.push({ kind: 'date', key: value, words: item.written, line, pos: span.at, text, norm: key })
     }
     const amountCursors = new Map<string, number>()
     for (const item of statedSums(masked)) {
-      found.push({ kind: 'amount', key: String(item.value), words: item.written, line, pos: place(folded, item.written, amountCursors), text, norm: key })
+      const span = place(folded, item.written, amountCursors)
+      stated.push(span)
+      found.push({ kind: 'amount', key: String(item.value), words: item.written, line, pos: span.at, text, norm: key })
+    }
+    // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
+    for (const span of stated) {
+      if (span.at !== Number.MAX_SAFE_INTEGER) masked = blankSpan(masked, span.at, span.end)
+    }
+    for (const hit of [...masked.matchAll(REFERENCE)]) {
+      const at = hit.index ?? 0
+      masked = blankSpan(masked, at, at + hit[0].length)
+    }
+    for (const figure of masked.matchAll(FIGURE)) {
+      found.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], line, pos: figure.index ?? 0, text, norm: key })
     }
   })
   return found

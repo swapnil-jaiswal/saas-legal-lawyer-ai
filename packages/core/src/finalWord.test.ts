@@ -60,7 +60,14 @@ describe('checkFinalWord: blanks', () => {
   it('leaves alone an ellipsis of three dots, a signature line, a rule of signs and a list with dot leaders', () => {
     const lines = ['5. He said "wait ... no" to them.', '____________________', 'Place: ____________ Date: ____________',
       'Index of papers ........ 14', 'Memo of petition ........ 1-12', 'Annexures ........ 13 to 15', '* * *', '----------']
-    expect(check(text(...DRAFT, ...lines)).findings).toEqual([])
+    // The page numbers of the index are numbers the file gains, so they are named; no blank is.
+    expect(check(text(...DRAFT, ...lines)).findings).toEqual([
+      { kind: 'number', change: 'added', words: '14', line: 'Index of papers ........ 14', elsewhere: false },
+      { kind: 'number', change: 'added', words: '1', line: 'Memo of petition ........ 1-12', elsewhere: false },
+      { kind: 'number', change: 'added', words: '12', line: 'Memo of petition ........ 1-12', elsewhere: false },
+      { kind: 'number', change: 'added', words: '13', line: 'Annexures ........ 13 to 15', elsewhere: false },
+      { kind: 'number', change: 'added', words: '15', line: 'Annexures ........ 13 to 15', elsewhere: false },
+    ])
   })
 })
 
