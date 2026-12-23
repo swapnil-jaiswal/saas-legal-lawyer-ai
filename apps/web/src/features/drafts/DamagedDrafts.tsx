@@ -1,7 +1,7 @@
 // The damaged drafts on this device, above the drafts list: each can be saved as a text file and, once the advocate
 // has the file, put out of sight. Nothing is deleted.
-import { useId, useSyncExternalStore, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useSyncExternalStore, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { dateInWordsBy } from '@arzi/core/dateWords'
 import { indiaDayOf } from '@arzi/core/indiaTime'
 import type { UnreadableDraft } from '../../contract'
@@ -34,29 +34,66 @@ const save = (draft: UnreadableDraft, number: number): void => {
 // A saved file is remembered for the record it holds, not for the key alone.
 const markOf = (draft: UnreadableDraft): string => `${draft.key}\n${JSON.stringify(draft.record)}`
 
-// The marks live outside the component for this session only: Due and Drafts draw this list separately, and saving
-// on one page offers to stop showing the same record on the other.
-let savedMarks: ReadonlySet<string> = new Set()
+// The marks live outside the component for this session only, under the account that saved them: Due and Drafts draw
+// this list separately, and saving on one page offers to stop showing the same record on the other page of the same
+// account. A change of account clears the marks, so another account is never offered a file it did not save.
+const EMPTY_SAVED: ReadonlySet<string> = new Set()
+let savedByAccount: ReadonlyMap<string, ReadonlySet<string>> = new Map()
+let markedAccount: string | null = null
+let hasMarkedAccount = false
 const savedListeners = new Set<() => void>()
 const subscribeSaved = (listener: () => void): (() => void) => {
   savedListeners.add(listener)
   return () => { savedListeners.delete(listener) }
 }
-const getSaved = (): ReadonlySet<string> => savedMarks
-const markSaved = (mark: string): void => {
-  savedMarks = new Set(savedMarks).add(mark)
+const accountBucket = (account: string): ReadonlySet<string> => savedByAccount.get(account) ?? EMPTY_SAVED
+const markSaved = (account: string, mark: string): void => {
+  const next = new Set(accountBucket(account)).add(mark)
+  const all = new Map(savedByAccount)
+  all.set(account, next)
+  savedByAccount = all
   for (const listener of [...savedListeners]) listener()
 }
+/** Makes this the signed-in account: any marks of another account are cleared, so only its own saves are offered. */
+export const trackDamagedAccount = (accountKey: string | null): void => {
+  if (hasMarkedAccount && markedAccount === accountKey) return
+  hasMarkedAccount = true
+  markedAccount = accountKey
+  if (savedByAccount.size > 0) {
+    savedByAccount = new Map()
+    for (const listener of [...savedListeners]) listener()
+  }
+}
 /** Clears the session's marks; for tests only. */
-export const clearDamagedSaved = (): void => { savedMarks = new Set() }
+export const clearDamagedSaved = (): void => {
+  savedByAccount = new Map()
+  markedAccount = null
+  hasMarkedAccount = false
+}
 
-export const DamagedDrafts = ({ damaged, onKeep, t }: {
+// The signed-in account for every damaged list beneath the provider, so a list drawn by another component still
+// reads and writes the marks of the right account.
+const DamagedAccountContext = createContext<string | null | undefined>(undefined)
+export const DamagedAccountProvider = ({ accountKey, children }: { accountKey: string | null; children: ReactNode }) => (
+  <DamagedAccountContext.Provider value={accountKey}>{children}</DamagedAccountContext.Provider>
+)
+
+export const DamagedDrafts = ({ damaged, onKeep, t, accountKey: boundAccount }: {
   damaged: UnreadableDraft[] | null | undefined
   onKeep?: (draft: UnreadableDraft) => Promise<boolean>
   t: T
+  accountKey?: string | null
 }) => {
   const introId = useId()
-  const saved = useSyncExternalStore(subscribeSaved, getSaved, getSaved)
+  const fromProvider = useContext(DamagedAccountContext)
+  const account = boundAccount !== undefined ? boundAccount : fromProvider ?? null
+  const bucketKey = account ?? ''
+  const saved = useSyncExternalStore(
+    subscribeSaved,
+    useCallback(() => accountBucket(bucketKey), [bucketKey]),
+    useCallback(() => accountBucket(bucketKey), [bucketKey]),
+  )
+  useEffect(() => { trackDamagedAccount(account) }, [account])
   const [failed, setFailed] = useState<'' | 'draft_search.damaged_save_failed' | 'draft_search.damaged_keep_failed'>('')
 
   if (damaged === null) {
@@ -68,7 +105,7 @@ export const DamagedDrafts = ({ damaged, onKeep, t }: {
     setFailed('')
     try {
       save(draft, number)
-      markSaved(markOf(draft))
+      markSaved(bucketKey, markOf(draft))
     } catch {
       setFailed('draft_search.damaged_save_failed')
     }

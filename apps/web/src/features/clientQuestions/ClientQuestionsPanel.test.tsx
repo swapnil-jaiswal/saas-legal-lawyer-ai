@@ -77,6 +77,19 @@ describe('ClientQuestionsPanel', () => {
     expect(message()).toContain('When was the shop sealed?');
     expect(screen.queryByText('Tick at least one question.')).toBeNull();
   });
+  it('shows no tick hint when every question carries a missing name', () => {
+    show([ask('q1', 'When did [[PARTY_9]] get the notice?')]);
+    expect(screen.getByRole('checkbox', { name: 'When did [[PARTY_9]] get the notice?' })).toBeDisabled();
+    expect(screen.getByText('A name is missing in this question, so it will not go into the message. You can edit the question to put the name in.')).toBeInTheDocument();
+    expect(screen.queryByText('Tick at least one question.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy the message' })).toBeDisabled();
+  });
+  it('ticks a question about [FIR] and puts it in the message', () => {
+    show([ask('q1', 'Was the [FIR] registered before the notice?')]);
+    expect(screen.getByRole('checkbox', { name: 'Was the [FIR] registered before the notice?' })).toBeChecked();
+    expect(message()).toContain('Was the [FIR] registered before the notice?');
+    expect(screen.queryByText(/A name is missing in this question/)).toBeNull();
+  });
   it('says when the draft has no open question, and closes', () => {
     const { onClose } = show([ask('a', 'Old?', { status: 'answered' })]);
     expect(screen.getByText('This draft has no open question.')).toBeInTheDocument();

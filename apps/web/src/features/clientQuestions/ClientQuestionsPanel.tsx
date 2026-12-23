@@ -102,7 +102,7 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
             </>
           )}
 
-          {list.length > 0 && message === '' ? (
+          {list.length > 0 && message === '' && list.some((one) => !holdsStandIn(one.text)) ? (
             <p className="muted">{t('client_questions.tick_one')}</p>
           ) : null}
 

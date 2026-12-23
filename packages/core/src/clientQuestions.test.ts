@@ -26,6 +26,21 @@ describe('clientQuestions', () => {
   it('puts a question of several lines on one line and drops one without words', () => {
     expect(clientQuestions([ask('a', ' When was\n the shop\tsealed? '), ask('b', ' \u200b ')]).map((one) => one.text)).toEqual(['When was the shop sealed?'])
   })
+  it('keeps short bracketed capitals as fact questions, and flags only the PARTY token and its damaged forms', () => {
+    const facts = ['Was the [FIR] registered before the notice?', 'Did [IO] record the statement?', 'Did [A] sign the receipt?', 'Did [CBI] take the file?']
+    expect(clientQuestions(facts.map((text, i) => ask(`f${i}`, text))).map((one) => one.suggested)).toEqual([true, true, true, true])
+    const named = ['When did [[PARTY_9]] get the notice?', 'When did [PARTY_2] get the notice?', 'When did [[PARTY_3 get the notice?', 'When did PARTY_4 get the notice?']
+    expect(clientQuestions(named.map((text, i) => ask(`n${i}`, text))).map((one) => one.suggested)).toEqual([false, false, false, false])
+    expect(clientQuestionText(clientQuestions([ask('b', 'Was a receipt given?'), ...facts.map((text, i) => ask(`f${i}`, text))]), ['b', 'f0', 'f1'], 'Please answer:').length).toBeGreaterThan(0)
+    const ok = clientQuestions([ask('f0', 'Was the [FIR] registered before the notice?'), ask('b', 'Was a receipt given?')])
+    expect(clientQuestionText(ok, ['f0', 'b'], 'Please answer:')).toBe('Please answer:\n\n1. Was the [FIR] registered before the notice?\n2. Was a receipt given?')
+  })
+  it('flags a damaged PARTY stand-in without a number, and leaves PARTY_ inside a longer word ordinary', () => {
+    const damaged = ['Did [[PARTY_]] sign?', 'Did [[PARTY_X]] sign?']
+    expect(clientQuestions(damaged.map((text, i) => ask(`d${i}`, text))).map((one) => one.suggested)).toEqual([false, false])
+    const ordinary = ['Is THIRDPARTY_2 a party?', 'Has the THIRDPARTY_2 record been sealed?']
+    expect(clientQuestions(ordinary.map((text, i) => ask(`o${i}`, text))).map((one) => one.suggested)).toEqual([true, true])
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])
