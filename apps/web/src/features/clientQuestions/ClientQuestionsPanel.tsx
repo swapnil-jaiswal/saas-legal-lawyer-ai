@@ -114,9 +114,7 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
           >
             {t('client_questions.copy')}
           </button>
-          {shown?.ok === true ? (
-            <p role="status" className="callout callout--info">{t('client_questions.copied')}</p>
-          ) : null}
+          <p role="status" className="callout callout--info">{shown?.ok === true ? t('client_questions.copied') : '\u00A0'}</p>
           {shown?.ok === false ? (
             <p role="alert" className="callout callout--danger">{t('client_questions.copy_failed')}</p>
           ) : null}

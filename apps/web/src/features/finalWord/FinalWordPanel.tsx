@@ -6,6 +6,7 @@ import { checkFinalWord, referenceIsQuestion } from '@arzi/core/finalWord';
 import type { FinalWordFinding, FinalWordReport } from '@arzi/core/finalWordTypes';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
+import { HiddenNameInDraft } from './finalWordReaders';
 import type { EditedRead } from './finalWordReaders';
 import './finalWord.css';
 
@@ -35,9 +36,9 @@ const excerpt = (line: string, words: string): string => {
 };
 
 /** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
-const sentenceKey = (finding: FinalWordFinding): string => {
+const sentenceKey = (finding: FinalWordFinding, asked: (line: string, words: string) => boolean): string => {
   if (finding.kind === 'blank') return 'final_word.blank';
-  if (finding.kind === 'reference') return referenceIsQuestion(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
+  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
   if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
   return `final_word.${finding.kind}_${finding.change}`;
 };
@@ -51,7 +52,19 @@ interface ResultProps {
   t: T;
 }
 
-const ResultView: FC<ResultProps> = ({ report, t }) => (
+const ResultView: FC<ResultProps> = ({ report, t }) => {
+  // Each line is read once per distinct reference, so a long line with many references is not read again for each.
+  const questions = new Map<string, boolean>();
+  const asked = (line: string, words: string): boolean => {
+    const key = `${line}\u0000${words}`;
+    let answer = questions.get(key);
+    if (answer === undefined) {
+      answer = referenceIsQuestion(line, words);
+      questions.set(key, answer);
+    }
+    return answer;
+  };
+  return (
   <>
     {report.unlike && <p role="alert" className="callout callout--danger">{t('final_word.unlike')}</p>}
     {report.findings.length > 0 && (
@@ -59,7 +72,7 @@ const ResultView: FC<ResultProps> = ({ report, t }) => (
         {report.findings.map((finding, index) => (
           <li key={index} className="final-word__item">
             <p>
-              <strong>{t(sentenceKey(finding), { words: finding.words })}</strong>{' '}
+              <strong>{t(sentenceKey(finding, asked), { words: finding.words })}</strong>{' '}
               <span className="muted">{t(placeKey(finding))}</span>
             </p>
             <blockquote>{excerpt(finding.line, finding.words)}</blockquote>
@@ -69,7 +82,8 @@ const ResultView: FC<ResultProps> = ({ report, t }) => (
     )}
     {!report.referencesChecked && <p className="muted">{t('final_word.references_unchecked')}</p>}
   </>
-);
+  );
+};
 
 export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, onClose }) => {
   const t = useT();
@@ -77,6 +91,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [report, setReport] = useState<FinalWordReport | null>(null);
+  const [stale, setStale] = useState(false);
+  /** True once a check has shown something, so the draft changing can ask to check again. */
+  const shown = useRef(false);
   /** Counts the files chosen, so only the answer of the file chosen last may show. */
   const chosen = useRef(0);
   /** False once the panel is gone, so no answer sets state after unmount. */
@@ -89,19 +106,22 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     };
   }, []);
 
-  // The document the file is set beside changed, so an old report (or one still being read) no longer belongs.
+  // The document the file is set beside or the draft changed, so an old report (or one still being read) no longer belongs.
   useEffect(() => {
     chosen.current += 1;
     setReading(false);
     setReport(null);
     setFailure(null);
-  }, [comparedWith]);
+    if (shown.current) setStale(true);
+    shown.current = false;
+  }, [comparedWith, readDraft]);
 
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
     const fail = (key: string): void => {
       setReading(false);
       setFailure(key);
+      shown.current = true;
     };
     let edited: EditedRead;
     try {
@@ -119,7 +139,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     let draft: DraftRead;
     try {
       draft = await readDraft();
-    } catch {
+    } catch (error) {
+      if (error instanceof HiddenNameInDraft) return fail('final_word.hidden_name');
       draft = null;
     }
     if (!fresh()) return;
@@ -134,6 +155,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (!fresh()) return;
     setReading(false);
     setReport(next);
+    shown.current = true;
   };
 
   const onChoose = (input: HTMLInputElement): void => {
@@ -145,7 +167,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReading(false);
     setReport(null);
     setFailure(null);
-    if (!/\.docx$/i.test(file.name)) {
+    setStale(false);
+    // A .doc name is read too, so a real old .doc gets its own message rather than the .docx-name message.
+    if (!/\.(docx|doc)$/i.test(file.name)) {
       setFailure('final_word.not_docx');
       return;
     }
@@ -179,6 +203,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
           <p className="muted">{t('final_word.none')}</p>
         )}
       </div>
+      {stale && !reading && report === null && failure === null && <p className="muted">{t('final_word.check_again')}</p>}
       {failure !== null && <p role="alert" className="callout callout--danger">{t(failure)}</p>}
       {report !== null && <ResultView report={report} t={t} />}
       <button type="button" className="final-word__close" onClick={() => onClose()}>

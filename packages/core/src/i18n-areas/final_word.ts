@@ -9,7 +9,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.compares_with': { en: 'This file is set beside the draft document “{name}”.', hi: 'यह फ़ाइल मसौदे के दस्तावेज़ “{name}” से मिलाई जाती है।' },
   // translator: check
-  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते।' },
+  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed. Headers and footers are not read.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते। शीर्षक और फ़ुटर नहीं पढ़े जाते।' },
   // translator: check
   'final_word.file': { en: 'Word file (.docx)', hi: 'Word फ़ाइल (.docx)' },
   // translator: check
@@ -29,6 +29,12 @@ export const finalWordWords: UiCatalogue = {
   'final_word.no_template': { en: 'This draft has no valid court template, so its own file cannot be prepared to compare with.', hi: 'इस मसौदे का कोई मान्य न्यायालय टेम्पलेट नहीं है, इसलिए तुलना के लिए इसकी अपनी फ़ाइल तैयार नहीं हो सकती।' },
   // translator: check
   'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
+  // The Hindi text waits for a check by a native speaker.
+  // The Hindi text waits for a check by a native speaker.
+  // translator: check
+  'final_word.hidden_name': { en: 'A masked name in the draft was never put back, so the draft cannot be prepared. Write the name out in that place and check again.', hi: 'मसौदे में एक छिपाया गया नाम वापस नहीं रखा गया, इसलिए मसौदा तैयार नहीं हो सकता। उस स्थान पर नाम लिखें और दोबारा जाँचें।' },
+  // translator: check
+  'final_word.check_again': { en: 'The draft changed. Check the file again.', hi: 'मसौदा बदल गया है। फ़ाइल को दोबारा जाँचें।' },
   // translator: check
   'final_word.unlike': { en: 'This file does not look like this draft. Check that you chose the right file.', hi: 'यह फ़ाइल इस मसौदे जैसी नहीं लगती। देख लें कि आपने सही फ़ाइल चुनी है।' },
   // translator: check

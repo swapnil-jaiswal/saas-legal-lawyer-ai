@@ -19,3 +19,32 @@ describe('a long line is read quickly', () => {
     expect(elapsed).toBeLessThan(2800)
   }, 30000)
 })
+
+describe('a long file is compared quickly', () => {
+  it('compares 4,000 numbered paragraphs that all differ slightly under 2 s', () => {
+    const make = (flip: boolean): string => Array.from({ length: 4000 }, (_, at) => {
+      const n = at + 1
+      const day = flip && at % 2 === 0 ? '13.03.2030' : '12.03.2030'
+      return `${n}. Paragraph ${n} says the shop was sealed on ${day} and the fee was Rs. ${n + 100} to the buyer.`
+    }).join('\n')
+    const draft = make(false)
+    const edited = make(true)
+    const started = performance.now()
+    const result = checkFinalWord(draft, edited)
+    const elapsed = Math.round(performance.now() - started)
+    console.log(`checkFinalWord on 4,000 numbered paragraphs: ${elapsed} ms`)
+    expect(result.findings.length).toBeGreaterThan(0)
+    expect(elapsed).toBeLessThan(2000)
+  }, 30000)
+  it('compares a 30,000-line file with three figures on every line under 2 s', () => {
+    const line = 'The fee was Rs. 1 and 1 and 1.'
+    const draft = Array.from({ length: 30000 }, (_, at) => `${at + 1}. ${line}`).join('\n')
+    const edited = draft.replace(/^1\. The fee/, '1. The charge')
+    const started = performance.now()
+    const result = checkFinalWord(draft, edited)
+    const elapsed = Math.round(performance.now() - started)
+    console.log(`checkFinalWord on 30,000 lines with three figures: ${elapsed} ms`)
+    expect(result.unlike).toBe(false)
+    expect(elapsed).toBeLessThan(2000)
+  }, 30000)
+})

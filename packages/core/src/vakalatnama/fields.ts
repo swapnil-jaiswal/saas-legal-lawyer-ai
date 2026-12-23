@@ -184,16 +184,21 @@ interface StartingChoice { side: StartingSide; numbers?: readonly number[] }
 // The numbers written after the side word that won, such as "Respondent No. 2", "Nos. 1 to 3",
 // "1, 2, and 3", "No.1 and Respondent No.2", "1 व 2" or "1 से 3". A word such as "against" or a number that cannot be
 // read gives no list: the whole side starts ticked.
-const NUMBER_PREFIX = /^(?:nos?\.?|no\s*\.?|numbers?|नं\.?|संख्या|respondent|respondents|petitioner|petitioners|opposite\s+part(?:y|ies)|defendant|defendants|applicant|applicants|appellant|appellants|plaintiff|plaintiffs|प्रतिवादी|प्रत्यर्थी|याचिकाकर्ता|अपीलार्थी|आवेदक|वादी)(?![\p{L}\p{M}])[.\s]*/iu
+const NUMBER_PREFIX = /^(?:nos?\.?|no\s*\.?|numbers?|नं\.?|सं\.?|संख्या|respondent|respondents|petitioner|petitioners|opposite\s+part(?:y|ies)|defendant|defendants|applicant|applicants|appellant|appellants|plaintiff|plaintiffs|प्रतिवादी|प्रत्यर्थी|याचिकाकर्ता|अपीलार्थी|आवेदक|वादी)(?![\p{L}\p{M}])[.\s]*/iu
+const RESPONDENT_WORDS = /^(?:respondents?|opposite\s+part(?:y|ies)|defendants?|non[\s-]*applicant|प्रतिवादी|प्रत्यर्थी|विपक्ष)(?![\p{L}\p{M}])/iu
+const PETITIONER_WORDS = /^(?:petitioners?|appellants?|applicants?|plaintiffs?|याचिकाकर्ता|याची|अपीलार्थी|आवेदक|वादी)(?![\p{L}\p{M}])/iu
 const LIST_SEPARATOR = /^[\s,;&/]+/u
 const LIST_AND = /^(?:and|व|और)(?![\p{L}\p{M}])/iu
 const RANGE_JOIN = /^(?:to|से|-|–)\s*/iu
 
-const numbersAfter = (counselFor: string, at: number, matched: string): readonly number[] | undefined => {
+const numbersAfter = (counselFor: string, at: number, matched: string,
+  side: 'petitioner' | 'respondent'): readonly number[] | undefined => {
   const rest = counselFor.slice(at + matched.length).replace(/^[\p{L}]*/u, '').trim()
   if (rest === '') return undefined
   const numbers: number[] = []
+  const otherSide = side === 'petitioner' ? RESPONDENT_WORDS : PETITIONER_WORDS
   let i = 0
+  let stopped = false
   const skipWords = (): void => {
     for (;;) {
       const before = i
@@ -201,6 +206,11 @@ const numbersAfter = (counselFor: string, at: number, matched: string): readonly
       if (sep !== null && sep[0] !== '') i += sep[0].length
       const and = LIST_AND.exec(rest.slice(i))
       if (and !== null) i += and[0].length
+      // A party list belongs to the side it started on: the other side's word ends it.
+      if (otherSide.test(rest.slice(i))) {
+        stopped = true
+        return
+      }
       const prefix = NUMBER_PREFIX.exec(rest.slice(i))
       if (prefix !== null) i += prefix[0].length
       if (i === before) break
@@ -208,6 +218,7 @@ const numbersAfter = (counselFor: string, at: number, matched: string): readonly
   }
   while (i < rest.length) {
     skipWords()
+    if (stopped) break
     if (i >= rest.length) break
     if (/^against\b|^versus\b|^v\.?\s|^ बनाम|^के विरुद्ध/iu.test(rest.slice(i)) && numbers.length === 0) return undefined
     if (/^\d+[\p{L}\p{M}]/u.test(rest.slice(i))) return undefined
@@ -254,7 +265,7 @@ const startingSide = (matter: MatterBodyV1): StartingChoice => {
     const respondentFirst = respondent !== null && (petitioner === null || (respondent.index ?? 0) < (petitioner.index ?? 0))
     const won = respondentFirst ? respondent : petitioner
     const side = respondentFirst ? 'respondent' : 'petitioner'
-    return { side, numbers: won === null ? undefined : numbersAfter(counselFor, won.index ?? 0, won[0]) }
+    return { side, numbers: won === null ? undefined : numbersAfter(counselFor, won.index ?? 0, won[0], side) }
   }
   if (docType === 'other_party_application') {
     if (named && !APPLICANT_COUNSEL.test(counselFor) && !NON_APPLICANT.test(counselFor)) return { side: 'none' }
