@@ -47,6 +47,15 @@ export type DocSlot =
   | { kind: 'list_of_dates' }
   | { kind: 'earlier_proceedings' }
   | { kind: 'alternative_remedy' }
+  /** The table of the definition's typed answers (answersTable), printed word for word and never sent to a model as a section. */
+  | { kind: 'answers_table' }
+
+/** A row of the answers table: a heading across it, or one question's answer beside its printed label. */
+export type DocAnswersRow =
+  | { kind: 'heading'; label: string; labelHi: string }
+  | { kind: 'answer'; question: string; label: string; labelHi: string }
+/** The table of particulars a paper prints from the advocate's own answers. An answer left empty prints a blank to fill in. */
+export interface DocAnswersTable { rows: readonly DocAnswersRow[] }
 
 /** The kind of answer a question takes: free text (the default when kind is omitted) or yes or no. */
 export type DocQuestionKind = 'text' | 'yes_no'
@@ -97,6 +106,8 @@ export interface DocTypeDefinition {
   titleHeading?: boolean
   /** Question keys whose answers print as the typed court line and suit number line in place of the template's. */
   causeTitleQuestions?: DocCauseTitleQuestions
+  /** The rows of the one 'answers_table' slot. Present exactly when the layout holds that slot. */
+  answersTable?: DocAnswersTable
   /**
    * True: a paper on trial. A draft of this type opens, prints and is checked like any other, but the type is offered
    * for a new draft only where the switch for trial papers is on, and never as the application of another draft's annexure.
@@ -116,6 +127,7 @@ export type ResolvedSlot =
   | { kind: 'list_of_dates' }
   | { kind: 'earlier_proceedings' }
   | { kind: 'alternative_remedy' }
+  | { kind: 'answers_table' }
 
 export type DefinitionCheck = { ok: true; definition: DocTypeDefinition } | { ok: false; errors: string[] }
 export interface DocTypeRegistry { definitions: readonly DocTypeDefinition[]; rejected: { index: number; errors: string[] }[] }
