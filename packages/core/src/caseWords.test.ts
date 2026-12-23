@@ -325,6 +325,65 @@ describe('review rv-crn2', () => {
   })
 })
 
+// Review rv-crn3: a hidden person's surname shared with a visible party stays hidden wherever the visible party's
+// full name does not stand around it, and a full name covers its words only as the masker reads the gap between them.
+describe('review rv-crn3', () => {
+  const visible = (name: string) => [{ id: 'pa', role: 'petitioner' as const, order: 1, name, aliases: [], description: '' }]
+  const registerMatter = (parties = visible('Anil Rao')) =>
+    matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+
+  it('keeps a hidden person’s shared surname hidden outside the visible party’s own name (H1)', () => {
+    const storedPaper = putRegisterWords(registerMatter(),
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Mira Rao signed the deed.') }), as: 'fact', replaces: null }],
+      [personOf('p1', 'Mira Rao')], stampOf())
+    const guarded = withCaseNames(registerMatter(), ['Mira Rao signed the deed.'], [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Mira Rao'])
+    for (const map of [buildMaskMapFromParties(storedPaper.matter.parties), buildMaskMapFromParties(guarded.matter.parties)]) {
+      expect(mask('Rao appeared today.', map)).not.toContain('Rao')
+      expect(mask('राव ने कहा।', map)).not.toContain('राव')
+      const hindi = mask('मीरा राव ने कहा।', map)
+      expect(hindi).not.toContain('मीरा')
+      expect(hindi).not.toContain('राव')
+      expect(findUnmasked(mask('Rao appeared today.', map), map)).toEqual([])
+      expect(findUnmasked(hindi, map)).toEqual([])
+      expect(unmask(hindi, map)).toBe('मीरा राव ने कहा।')
+    }
+  })
+
+  it('lists the shared surname among the hidden aliases of a stored hidden person (H1)', () => {
+    const storedPaper = putRegisterWords(registerMatter(),
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Mira Rao signed the deed.') }), as: 'fact', replaces: null }],
+      [personOf('p1', 'Mira Rao')], stampOf())
+    const hidden = storedPaper.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).toContain('Rao')
+    expect(hidden?.aliases).toContain('राव')
+  })
+
+  it('hides the shared surname where the hidden full name is split by a sentence stop (H3)', () => {
+    const texts = ['Mira. Rao signed the deed.', 'अनिल राव ने हस्ताक्षर किए।']
+    const guarded = withCaseNames(registerMatter(), texts, [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Mira Rao'])
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const masked = mask(texts[0] ?? '', map)
+    expect(masked).not.toContain('Rao')
+    expect(findUnmasked(masked, map)).toEqual([])
+    expect(unmask(masked, map)).toBe(texts[0])
+    // The visible party's own full name keeps its own token, never the hidden person's token.
+    expect(mask(texts[1] ?? '', map)).toBe('[[PARTY_1]] ने हस्ताक्षर किए।')
+  })
+
+  it('hides the shared surname of a stored hidden person in the full Hindi name (H3)', () => {
+    const storedPaper = putRegisterWords(registerMatter(),
+      [{ entryId: 'e1', version: versionOf('v1', { content: factOf('Mira Rao signed the deed.') }), as: 'fact', replaces: null }],
+      [personOf('p1', 'Mira Rao')], stampOf())
+    const map = buildMaskMapFromParties(storedPaper.matter.parties)
+    const masked = mask('मीरा राव ने कहा।', map)
+    expect(masked).not.toContain('राव')
+    expect(findUnmasked(masked, map)).toEqual([])
+    expect(unmask(masked, map)).toBe('मीरा राव ने कहा।')
+  })
+})
+
 describe('withCaseNames', () => {
   it('adds a missing case name found in an outgoing text', () => {
     const matter = matterOf({ caseRegister: { version: 1, state: 'in', links: [] } })

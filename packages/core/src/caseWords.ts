@@ -503,9 +503,31 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
     if (typeof text !== 'string' || text === '') continue
     let coverage = protection.coverageByText.get(text)
     if (coverage === undefined) {
-      const tokens = [...text.matchAll(TEXT_WORD)].map((match) => match[0])
+      const matches = [...text.matchAll(TEXT_WORD)]
+      const tokens = matches.map((match) => match[0])
+      const starts = matches.map((match) => match.index ?? 0)
+      const ends = matches.map((match, at) => (match.index ?? 0) + tokens[at]!.length)
       const coveredVisible = new Array<boolean>(tokens.length).fill(false)
       const coveredHidden = new Array<boolean>(tokens.length).fill(false)
+      // A name covers its words only where mask() itself reads the gap between them: the same separator the masker
+      // joins a name's words with, so a full stop before a space splits the name here as it does there.
+      const gapCovered = (name: string, from: number, to: number): boolean => {
+        if (to <= from) return false
+        const dotted = /\./u.test(name)
+        for (let at = from; at < to; at += 1) {
+          const char = text[at] as string
+          if (/[\s\u00a0_/\-\u200b\ufeff]/u.test(char)) continue
+          if (char === '.') {
+            if (dotted) continue
+            const next = text[at + 1] ?? ''
+            const prev = text[at - 1] ?? ''
+            if (/\s/u.test(next) || /[\p{L}\p{M}\p{N}]/u.test(prev)) return false
+            continue
+          }
+          return false
+        }
+        return true
+      }
       const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean): void => {
         for (const name of names) {
           const words = [...name.matchAll(TEXT_WORD)].map((match) => match[0])
@@ -514,6 +536,7 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
             let all = true
             for (let k = 0; k < words.length; k += 1) {
               if (!match(words[k] as string, tokens[at + k] as string)) { all = false; break }
+              if (k > 0 && !gapCovered(name, ends[at + k - 1] as number, starts[at + k] as number)) { all = false; break }
             }
             if (all) for (let k = 0; k < words.length; k += 1) covered[at + k] = true
           }
@@ -648,8 +671,10 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
     }
   }
   if (!shared) return false
+  // A shared word stays readable only where every occurrence of it stands inside a visible party's own full name.
+  // An occurrence covered by a hidden person's full name is hidden by that phrase, and one standing alone must hide.
   const state = shieldStateOf(protection, raw, texts)
-  return state.seen && !state.exposed
+  return state.seen && state.coveredVisible && !state.exposed
 }
 
 /** The aliases a hidden word for this person carries when the person is named in the texts, else null. Every known
