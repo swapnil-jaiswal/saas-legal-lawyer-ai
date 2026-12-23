@@ -302,7 +302,9 @@ export const ComparePanel = ({
               ) : (
                 <>
                   <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
-                  <Paragraphs t={t} paragraphs={diff} onTake={take} copyParagraph={copyParagraph} />
+                  <Paragraphs t={t} paragraphs={diff} onTake={take} copyParagraph={copyParagraph}
+                    heldTexts={new Set((revisionInForce(section === undefined ? undefined : matter.sections[section.id])
+                      ?.paragraphs ?? []).map((paragraph) => paragraph.text))} />
                 </>
               )}
             </>
@@ -319,9 +321,11 @@ interface ParagraphsProps {
   /** null on the revision screen: nothing there can be taken into the draft. */
   onTake: ((paragraph: Paragraph) => void) | null
   copyParagraph(id: string): Paragraph | undefined
+  /** The paragraph texts of the draft as it stands: taking one of these again would change nothing. */
+  heldTexts?: ReadonlySet<string>
 }
 
-const Paragraphs = ({ t, paragraphs, onTake, copyParagraph }: ParagraphsProps) => (
+const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: ParagraphsProps) => (
   <ul style={paragraphListStyle}>
     {paragraphs.map((paragraph, index) => {
       const fromCopy = onTake === null ? undefined : copyParagraph(paragraph.id)
@@ -330,7 +334,7 @@ const Paragraphs = ({ t, paragraphs, onTake, copyParagraph }: ParagraphsProps) =
         <li key={`${paragraph.id}-${index}`} style={paragraphStyle}>
           <Runs runs={paragraph.words} />
           {alreadyInDraft ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
-          {onTake === null || fromCopy === undefined ? null : alreadyInDraft ? (
+          {onTake === null || fromCopy === undefined ? null : alreadyInDraft || heldTexts?.has(fromCopy.text) === true ? (
             <p className="muted" style={noteStyle}>{word(t, 'compare.in_draft')}</p>
           ) : (
             <button type="button" style={buttonStyle} onClick={() => onTake(fromCopy)}>
