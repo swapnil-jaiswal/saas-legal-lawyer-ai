@@ -44,8 +44,9 @@ export interface SectionDiff {
   unchanged: boolean
 }
 
-/** A word: letters, marks and digits, with an inner apostrophe or hyphen allowed. A trailing dot is a token of its own. */
-const WORD_SOURCE = "[\\p{L}\\p{M}\\p{N}]+(?:['\\u2019\\-][\\p{L}\\p{M}\\p{N}]+)*"
+/** A word: letters, marks and digits, with an inner apostrophe, hyphen, comma or dot allowed, so `1,000` and
+ * `A.I.R` stay one word. A trailing dot or comma is a token of its own. */
+const WORD_SOURCE = "[\\p{L}\\p{M}\\p{N}]+(?:['\\u2019.,\\-][\\p{L}\\p{M}\\p{N}]+)*"
 
 interface Token {
   /** The token with the spaces that follow it, so the runs of a side rebuild its text exactly. */

@@ -214,10 +214,12 @@ export const SpendTable: FC<SpendTableProps> = ({ rows, papers, heading = true }
     let averageWeight = 0;
     let averageTotal = 0;
     for (const row of rows) {
-      spent += row.spentMicroUsd;
-      forDrafts += basis(row);
-      calls += row.calls;
-      drafts += row.drafts;
+      // Only the figures the row's own cells show (not a dash) take part in the totals.
+      if (Number.isFinite(row.spentMicroUsd) && row.spentMicroUsd >= 0) spent += row.spentMicroUsd;
+      const rowBasis = basis(row);
+      if (Number.isFinite(rowBasis) && rowBasis >= 0) forDrafts += rowBasis;
+      if (Number.isFinite(row.calls) && row.calls >= 0) calls += row.calls;
+      if (Number.isFinite(row.drafts) && row.drafts >= 0) drafts += row.drafts;
       if (row.averageMicroUsd !== null && Number.isFinite(row.averageMicroUsd) && row.averageMicroUsd >= 0
         && Number.isFinite(row.drafts) && row.drafts > 0) {
         averageTotal += row.averageMicroUsd * row.drafts;

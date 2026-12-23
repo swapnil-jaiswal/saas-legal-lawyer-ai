@@ -76,10 +76,10 @@ const detailLine = (lang: 'en' | 'hi', detail: DifferingDetail): string => {
     : `${label} differs. You typed ${typed}. The judgment has ${found}.`;
 };
 
-const detailNames = (lang: 'en' | 'hi', fields: readonly DifferingDetail['field'][]): string => {
+const detailNames = (t: T, lang: 'en' | 'hi', fields: readonly DifferingDetail['field'][]): string => {
   const labels = fields.map((field) => DETAIL_FIELD[lang][field]);
   if (labels.length <= 1) return labels.join('');
-  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1] ?? ''}`;
+  return `${labels.slice(0, -1).join(', ')}${t('citations.list_and')}${labels[labels.length - 1] ?? ''}`;
 };
 
 const itemStyle: CSSProperties = {
@@ -427,8 +427,8 @@ export const CitationCheckPanel = ({
                 {details.length === 0 && check.identity === 'details_differ' && check.differingFields.length > 0 ? (
                   <p className="muted" style={hintStyle}>
                     {lang === 'hi'
-                      ? `ये ब्यौरा अलग हैं: ${detailNames(lang, check.differingFields)}।`
-                      : `These details differ: ${detailNames(lang, check.differingFields)}.`}
+                      ? `ये ब्यौरा अलग हैं: ${detailNames(t, lang, check.differingFields)}।`
+                      : `These details differ: ${detailNames(t, lang, check.differingFields)}.`}
                   </p>
                 ) : null}
 

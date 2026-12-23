@@ -595,15 +595,15 @@ const tidyMatras = (pieces: Piece[]): Piece[] => {
     }
     index += 1
   }
-  // (matra or nasal)(vowel sign) -> first only
+  // (typed matra or nasal)(typed vowel sign) -> first only: an existing Devanagari matra is kept as typed
   const out: Piece[] = []
   for (let at = 0; at < work.length; at += 1) {
     const piece = work[at] as Piece
     if (piece.key === true && VOWEL_SIGNS.has(piece.cp)) {
       const previous = out[out.length - 1]
-      if (previous !== undefined && MATRA_OR_NASAL.has(previous.cp)) continue
+      if (previous !== undefined && previous.key === true && MATRA_OR_NASAL.has(previous.cp)) continue
       const next = work[at + 1]
-      if (next !== undefined && next.key !== true && VOWEL_SIGNS.has(next.cp)) continue
+      if (next !== undefined && next.key === true && VOWEL_SIGNS.has(next.cp)) continue
     }
     out.push(piece)
   }

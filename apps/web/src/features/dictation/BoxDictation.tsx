@@ -208,6 +208,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const recoveredRef = useRef<Record<string, readonly RecoveredFailedPart[]>>(recovered)
   recoveredRef.current = recovered
   const accountRef = useRef(accountKey)
+  const draftRef = useRef(draftKey)
   // The account of this very render, so a late reply from a previous account is refused before any effect runs.
   const currentAccountRef = useRef(accountKey)
   currentAccountRef.current = accountKey
@@ -301,6 +302,18 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
     setRecovered({})
   }, [accountKey])
 
+  // A new open draft starts as fresh as a new account (DS L4): an earlier draft's kept text and recovered speech do
+  // not belong to it, and the recovered sound is wiped.
+  useEffect(() => {
+    if (draftRef.current === draftKey) return
+    draftRef.current = draftKey
+    setKept({})
+    for (const parts of Object.values(recoveredRef.current)) {
+      for (const part of parts) part.piece.bytes.fill(0)
+    }
+    setRecovered({})
+  }, [draftKey])
+
   // The workspace's Close asks this draft whether any dictation is still recording or waiting to be inserted.
   useEffect(() => {
     if (guardRef === undefined || guardRef === null) return undefined
@@ -308,13 +321,13 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       hasPending: () => {
         // The guard reads the bar's state (DDEC 7), never the DOM.
         if (barPendingRef.current !== null && barPendingRef.current()) return true
-        const account = currentAccountRef.current
+        const prefix = `${currentAccountRef.current}\u0000${draftKey}\u0000`
         // Failed parts with their sound kept for Try again count as pending too.
         for (const [key, parts] of Object.entries(recoveredRef.current)) {
-          if (accountOfKey(key) === account && parts.length > 0) return true
+          if (key.startsWith(prefix) && parts.length > 0) return true
         }
         return Object.entries(keptRef.current).some(([key, entry]) => {
-          if (accountOfKey(key) !== account) return false
+          if (!key.startsWith(prefix)) return false
           const stripped = stripFailedMarkers(entry.text)
           // Text that is not blank is pending; so is a failed-part marker alone, which keeps its speech for Try again.
           return stripped.trim() !== '' || stripped !== entry.text
@@ -428,8 +441,10 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
 
   const uiLang = useUiLang()
   const words = wordsFor(uiLang)
-  // Only the current account's entries are ever drawn: a late reply from a previous account never shows here.
-  const keptEntries = Object.entries(kept).filter(([key]) => accountOfKey(key) === currentAccountRef.current)
+  // Only this account and draft's entries are ever drawn: a late reply from a previous account or an earlier
+  // draft never shows here.
+  const keptPrefix = `${currentAccountRef.current}\u0000${draftKey}\u0000`
+  const keptEntries = Object.entries(kept).filter(([key]) => key.startsWith(keptPrefix))
 
   return (
     <>

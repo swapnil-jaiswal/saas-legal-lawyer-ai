@@ -28,8 +28,8 @@ interface CheckedDocument {
   readonly ownAfter: RegExp | null;
   readonly ownBefore: RegExp | null;
 }
-const COUNTER_AFTER = /^\s*(?:(?:of|in|under|from)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:(?:respondents?|opposite\s+party)(?:['’]s)?\s+)?|(?:के|की|का|में|से)\s+)?(?:counter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)(?![a-z])/i;
-const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+const COUNTER_AFTER = /^\s*(?:(?:of|in|under|from)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:(?:respondents?|opposite\s+part(?:y|ies))(?:['’]s?)?\s+)?|(?:के|की|का|में|से)\s+)?(?:counter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)(?![a-z])/i;
+const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?(?:['’]s?)?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
 // "of this rejoinder (affidavit)", "of the present rejoinder" and the like, after the numbers.
 const OWN_AFTER = /^\s*(?:of|in)\s+(?:this|the\s+(?:present|instant))\s+(?:rejoinder(?:\s*\(\s*affidavit\s*\))?|affidavit)(?![a-z])/i;
 // "इस प्रत्युत्तर (शपथपत्र) के", "इस शपथपत्र में" and the like, before the paragraph word.

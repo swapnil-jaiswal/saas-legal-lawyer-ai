@@ -45,4 +45,38 @@ describe('a quotation that runs over the end of a page', () => {
     const whole = docOf(page(1, 'The respondent Harbans Tolwalkar filed the written statement in the suit.'), page(2, ''))
     expect(quoteIsOnPage(whole, { kind: 'page', n: 1 }, 'Harbans Tolwalkar filed the written')).toBe(true)
   })
+
+  it('is found across a page break after a line-end hyphen', () => {
+    const doc = docOf(
+      page(1, 'The witness gave his respon-'),
+      page(2, 'dent in the matter before the court.'),
+    )
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'gave his respondent in the matter')).toBe(true)
+  })
+
+  it('is found across a mid-word page break', () => {
+    const doc = docOf(
+      page(1, 'The respondent As'),
+      page(2, 'ha Rao filed the written statement in the suit.'),
+    )
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'the respondent Asha Rao filed')).toBe(true)
+  })
+
+  it('is not found when two whole words are run together at the seam', () => {
+    const doc = docOf(
+      page(1, 'The petitioner challenged the transfer'),
+      page(2, 'order was passed by the court today.'),
+    )
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'transferorder was passed')).toBe(false)
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'the petitioner challenged the transfer order was passed')).toBe(true)
+  })
+
+  it('is not found on the page before the one it starts on after a line-end hyphen', () => {
+    const doc = docOf(
+      page(1, 'The witness gave his respon-'),
+      page(2, 'dent in the matter before the court.'),
+    )
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'dent in the matter')).toBe(false)
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'dent in the matter before the court')).toBe(false)
+  })
 })

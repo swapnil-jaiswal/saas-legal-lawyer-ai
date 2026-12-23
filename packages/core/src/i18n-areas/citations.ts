@@ -11,6 +11,8 @@ export const citationsWords: UiCatalogue = {
     hi: 'यह मसौदा प्राधिकार सूची के किसी निर्णय का हवाला नहीं देता।',
   },
   'citations.list_label': { en: 'Citation checks', hi: 'हवालों की जाँचें' },
+  // The joining word between two differing field names, with a space on each side. Hindi waits for a native speaker.
+  'citations.list_and': { en: ' and ', hi: ' और ' },
 
   // One citation: what the draft says, and the passage it points to.
   'citations.proposition': { en: 'Proposition', hi: 'प्रतिपाद्य' },

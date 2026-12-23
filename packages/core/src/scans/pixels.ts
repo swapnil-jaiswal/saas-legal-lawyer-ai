@@ -120,6 +120,8 @@ const BLOCK_MIN = 4
 /** Strokes this much darker than the patch they stand in, over this share of it, make the patch a shadow. */
 const DARKER_SHARE = 0.8
 const SHADOW_TEXT_SHARE = 0.02
+/** A solid mark has a sharp edge. Light that falls off keeps this share or more from one block to the next. */
+const GENTLE_SHARE = 0.92
 /** No paper anywhere on the page: an all-dark page stays dark. */
 const PAPERLESS_BELOW = 100
 
@@ -230,10 +232,11 @@ const readGround = (plane: GreyPlane): Ground => {
 /**
  * The blocks whose dark patch is a shadow over writing: only the writing in them is kept. A solid seal over words and a
  * photo look the same in grey. A shadow falls in from an edge of the page, so a patch that touches none is counted in
- * `inside`, in pixels, for the report.
+ * `inside`, in pixels, for the report. Dark paper that is reached from light paper by gentle steps alone is a shadow
+ * too, with or without writing: a photo in uneven light gets no black band.
  */
 const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; inside: number } => {
-  const { cols, rows, paper, scale, under, width } = ground
+  const { cols, rows, means, paper, scale, under, width } = ground
   const size = ground.block * scale
   const shadow = new Uint8Array(cols * rows)
   const patch = new Uint8Array(cols * rows)
@@ -259,6 +262,39 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
     if (middle < cut) { patch[at] = 1; any = true }
   }
   if (!any) return { shadow, inside }
+  const besides = (at: number, look: (to: number) => void): void => {
+    const x = at % cols
+    if (x > 0) look(at - 1)
+    if (x < cols - 1) look(at + 1)
+    if (at >= cols) look(at - cols)
+    if (at + cols < patch.length) look(at + cols)
+  }
+  const gentle = (a: number, b: number): boolean => Math.min(means[a]!, means[b]!) >= Math.max(means[a]!, means[b]!) * GENTLE_SHARE
+  const faded: number[] = []
+  const fade = (from: number, to: number): void => { if (patch[to] === 1 && gentle(from, to)) { patch[to] = 3; faded.push(to) } }
+  for (let at = 0; at < patch.length; at += 1) if (patch[at] === 0) besides(at, (to) => fade(at, to))
+  for (let next = 0; next < faded.length; next += 1) besides(faded[next]!, (to) => fade(faded[next]!, to))
+  for (const at of faded) {
+    shadow[at] = 1
+    // The block beside it can hold the first dark pixels of the same shadow, but the rim of a mark there stays.
+    besides(at, (to) => { if (patch[to] === 0 && gentle(at, to)) shadow[to] = 1 })
+  }
+  // One that touches no edge of the page may be the soft ground of a picture, so it is counted for the report.
+  // Beside a dark patch with a sharp edge it is only the rim of that patch, which is judged below.
+  for (const start of faded) {
+    if (patch[start] !== 3) continue
+    const members = [start]
+    patch[start] = 4
+    let rim = false
+    for (let next = 0; next < members.length; next += 1) {
+      besides(members[next]!, (to) => {
+        if (patch[to] === 1) rim = true
+        if (patch[to] === 3) { patch[to] = 4; members.push(to) }
+      })
+    }
+    if (rim || members.some((at) => at < cols || at >= cols * (rows - 1) || at % cols === 0 || at % cols === cols - 1)) continue
+    inside += members.length * size * size
+  }
   for (let start = 0; start < patch.length; start += 1) {
     if (patch[start] !== 1) continue
     const members = [start]

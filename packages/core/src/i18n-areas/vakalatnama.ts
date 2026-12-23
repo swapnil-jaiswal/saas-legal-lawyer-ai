@@ -37,6 +37,11 @@ export const vakalatnamaWords: UiCatalogue = {
     en: 'Choose who this person signs for. Until then the name is not printed.',
     hi: 'चुनें कि यह व्यक्ति किसकी ओर से हस्ताक्षर करेगा। तब तक नाम नहीं छपेगा।',
   },
+  // translator: check. LAWYER TO CONFIRM the wording: a minor needs a guardian or next friend to sign.
+  'vakalatnama.guardian_gap': {
+    en: '{name} is under 18. Type the guardian or next friend who signs, and choose this client.',
+    hi: '{name} की आयु 18 वर्ष से कम है। वह अभिभावक या अगला मित्र लिखें जो हस्ताक्षर करेगा, और यह मुवक्किल चुनें।',
+  },
   // translator: check
   'vakalatnama.role.other_person': { en: 'person to be added', hi: 'जोड़े जाने वाला व्यक्ति' },
   // translator: check
@@ -81,6 +86,12 @@ export const vakalatnamaWords: UiCatalogue = {
   'vakalatnama.downloaded': { en: 'Downloaded.', hi: 'डाउनलोड हो गया।' },
   // translator: check
   'vakalatnama.no_template': { en: 'Choose a court template for this draft first.', hi: 'इस मसौदे के लिए पहले न्यायालय का साँचा चुनें।' },
+  // A party whose role was never chosen stops the download; the message names that party. Hindi waits for a check.
+  // translator: check
+  'vakalatnama.role_not_chosen': {
+    en: 'Choose a role for {party} before downloading the vakalatnama.',
+    hi: 'वकालतनामा डाउनलोड करने से पहले {party} के लिए भूमिका चुनें।',
+  },
   // translator: check
   'vakalatnama.failed': { en: 'The file could not be made. Try again.', hi: 'फ़ाइल नहीं बन सकी। फिर से प्रयास करें।' },
   // The same sentence the ordinary export gives for a name that was never put back (messages.ts, messagesHi.ts).

@@ -54,6 +54,8 @@ Where an example fills a name or a count into a message the app builds, the page
 32. [The drafting allowance](32-your-allowance.md): the allowance, its safety limits, asking for more and the cost notice for a long document.
 33. [Drafting allowances on the admin page](33-admin-allowances.md): the allowance card, its renewals, the safety limits, a reset, requests for more and the switch that is off by default.
 34. [The case register](34-case-register.md): one list of the facts, dates and orders of a case, the papers that join it, the changes that come later and the switch that is off until the office turns it on.
+35. [The new papers](35-new-papers.md): the vakalatnama, impleadment, vacating an interim order, the rejoinder affidavit and the bail application. Coming soon, switched off for now.
+36. [The cheque dates](36-cheque-dates.md): the days a notice under section 138 counts, what "Do not rely on this day" means, the calendar file and what it never does. Coming soon, switched off for now.
 
 ## The open points
 

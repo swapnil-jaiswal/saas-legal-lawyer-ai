@@ -174,7 +174,8 @@ export const parseAnnexureRuleLibrary: ParseAnnexureRuleLibraryFn = (raw) => {
 // -- the rules in force for a court --------------------------------------------------------------------------------
 
 export const courtRuleSettings: CourtRuleSettingsFn = (library, courtId) => {
-  const setId = own(library === null || library === undefined ? null : library.defaults, courtId)
+  const court = typeof courtId === 'string' ? courtId.trim() : ''
+  const setId = own(library === null || library === undefined ? null : library.defaults, court)
   if (typeof setId !== 'string') return defaultAnnexureRuleSettings()
   const sets = Array.isArray(library.sets) ? library.sets : []
   const set = sets.find((candidate) => candidate !== null && typeof candidate === 'object' && candidate.id === setId)
@@ -257,7 +258,7 @@ export const putCourtRules: PutCourtRulesFn = (library, courtId, name, settings,
 export const clearCourtRules: ClearCourtRulesFn = (library, courtId) => {
   const defaults = copyDefaults(library === null || library === undefined ? null : library.defaults)
   const court = typeof courtId === 'string' ? courtId.trim() : ''
-  if (court !== '' && Object.prototype.hasOwnProperty.call(defaults, courtId)) delete defaults[courtId]
+  if (court !== '' && Object.prototype.hasOwnProperty.call(defaults, court)) delete defaults[court]
   return { ...library, sets: Array.isArray(library.sets) ? library.sets : [], defaults }
 }
 

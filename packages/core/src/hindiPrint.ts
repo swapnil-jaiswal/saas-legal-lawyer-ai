@@ -1,8 +1,9 @@
 // The words a Hindi draft prints for its own headings, title and party labels. The choice is made when the
 // document is built: the stored template, the stored draft and every English draft stay as they are. A word is
 // reused through its catalogue key only when the English it replaces is the same word the key holds. A heading
-// with no Hindi word, or with two catalogue candidates, stays English. A catalogue word with its English in
-// brackets is screen text and never prints in a court paper.
+// with no Hindi word, or with catalogue candidates whose Hindi disagree, stays English; candidates that all hold
+// the same Hindi give that word. A catalogue word with its English in brackets is screen text and never prints
+// in a court paper.
 import { UI_CATALOGUE } from './i18n';
 import type { PartyRole } from './matter';
 
@@ -39,13 +40,14 @@ const keysFor = (title: string, sectionId?: string): string[] => {
 
 const wordFor = (keys: readonly string[]): string | null => {
   const present = keys.filter((key) => Object.hasOwn(UI_CATALOGUE, key));
-  // Two catalogue entries for one heading are two candidates: no choice is made here.
-  if (present.length !== 1) return null;
-  const key = present[0];
-  return key === undefined ? null : catalogueHindi(key);
+  if (present.length === 0) return null;
+  const first = catalogueHindi(present[0] as string);
+  if (first === null) return null;
+  // Two catalogue entries for one heading are two candidates: the word is used only when both hold the same Hindi.
+  return present.every((key) => catalogueHindi(key) === first) ? first : null;
 };
 
-/** The Hindi word for a printed heading, or null when the heading has no single catalogue candidate. */
+/** The Hindi word for a printed heading, or null when the heading has no Hindi word its catalogue candidates agree on. */
 export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
 

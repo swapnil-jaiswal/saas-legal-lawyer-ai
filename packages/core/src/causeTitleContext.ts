@@ -1,0 +1,61 @@
+// The court line, suit number and side labels a document type prints in its cause title. buildDocument and the
+// vakalatnama read them here, so one draft's two papers print the same cause title.
+import type { PartContext } from './export';
+import type { DocTypeDefinition } from './doctype';
+import type { MatterBodyV1 } from './matter';
+import { BLANK_DETAIL } from './parts';
+import { causeSideLabelsFor } from './causeLabels';
+import { printLanguageOf } from './hindiPrint';
+import { hasVisibleText } from './visibleText';
+import { docAnswerOf } from './docAnswers';
+import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
+
+export type CauseTitleContext = Pick<PartContext, 'causeTitleLines' | 'partyLabels'>;
+
+export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBodyV1): CauseTitleContext => {
+  // A document type whose answers print as a district or civil court line and suit number: the template's court
+  // heading and case-number line are not printed for it. Every other type leaves these absent and prints as before.
+  const causeTitleQuestions = definition.causeTitleQuestions;
+  const typedAnswer = (key: string): string => {
+    const value = docAnswerOf(m.docAnswers, key);
+    return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
+  };
+  // A notice's own label for the side that sends it: the advocate's answer to the sender_label question, the
+  // question's default Sender when that answer is empty or cleared, else the definition's fixed label. The
+  // question is optional, so an empty answer never blocks the file and never adds a printed line of its own.
+  const answeredSenderLabel = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    (role === 'petitioner' && definition.questions.some((one) => one.key === SENDER_LABEL_KEY)
+      ? noticeSenderLabel(m.docAnswers) : undefined);
+  const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
+  const hindiDraft = printLanguageOf(m) === 'hi';
+  const definitionPartyLabels = {
+    petitioner: labelForRole('petitioner') ?? '',
+    respondent: labelForRole('respondent') ?? '',
+    ...(labelForRole('proforma_respondent') === undefined
+      ? {} : { proforma: labelForRole('proforma_respondent') as string }),
+  };
+  // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
+  const causeLabels = causeSideLabelsFor(definition);
+  const followsMainPetition = definition.family === 'application'
+    && definition.id !== 'injunction_application' && definition.id !== 'stay';
+  // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
+  // when the English label is exactly a catalogue word. An English draft does so for a type that asks for its own
+  // cause-title questions and for a notice, whose sender and addressee labels are its own. An appeal prints the
+  // appeal pair; an application keeps the template's Petitioner and Respondent in both languages.
+  const partyLabels = causeLabels !== undefined ? causeLabels
+    : hindiDraft
+      ? (followsMainPetition ? undefined
+        : (definition.parties.length > 0 ? definitionPartyLabels : undefined))
+      : (causeTitleQuestions === undefined && definition.family !== 'notice' ? undefined : definitionPartyLabels);
+  const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
+    ...(causeTitleQuestions === undefined ? {} : {
+      causeTitleLines: {
+        court: typedAnswer(causeTitleQuestions.court),
+        suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
+      },
+    }),
+    ...(partyLabels === undefined ? {} : { partyLabels }),
+  };
+  return causeTitleContext;
+};

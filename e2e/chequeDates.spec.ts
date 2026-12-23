@@ -117,6 +117,45 @@ test('a notice counted from the return memo is told as maybe late', async ({ pag
   await box(page).screenshot({ path: `${SHOTS}/5-late.png` });
 });
 
+test('a notice dated before the return memo holds the days until it is corrected', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 3000 });
+  await open(page);
+  await page.getByLabel(en('doctype.date.cheque_date')).fill('2026-10-01');
+  await page.getByLabel(en('doctype.date.presentation_date')).fill('2026-11-02');
+  await page.getByLabel(en('doctype.date.return_memo_date')).fill('2026-11-10');
+  await page.getByLabel(en('doctype.date.notice_date')).fill('2026-11-05');
+  await page.getByLabel(en('cheque.label.notice_received_date')).fill('2026-11-28');
+  // The cheque is presented within three months of its date, so the first row still shows its day.
+  await expect(row(page, 'present').locator('time')).toHaveText('1 January 2027');
+  await expect(box(page).getByText(en('cheque.problem.before_earlier_step', {
+    field: en('cheque.field.notice_date'), than: en('cheque.field.return_memo_date') }))).toBeVisible();
+  // The days are still worked out, but each one is held: the box says not to rely on it.
+  await expect(row(page, 'pay')).toContainText(en('cheque.status.held_date_problem'));
+  await expect(row(page, 'complaint_from')).toContainText(en('cheque.status.held_date_problem'));
+  await expect(row(page, 'complaint_by')).toContainText(en('cheque.status.held_date_problem'));
+
+  // Nothing is left to put in the calendar while the dates are held, so the button is not shown at all.
+  await expect(page.getByRole('button', { name: en('cheque.calendar') })).toHaveCount(0);
+
+  await page.getByLabel(en('doctype.date.notice_date')).fill('2026-11-12');
+  await expect(box(page).getByText(en('cheque.problem.before_earlier_step', {
+    field: en('cheque.field.notice_date'), than: en('cheque.field.return_memo_date') }))).toHaveCount(0);
+  // Received 28 November: 15 days end 13 December, a complaint from 14 December to 14 January 2027.
+  await expect(row(page, 'pay').locator('time')).toHaveText('13 December 2026');
+  await expect(row(page, 'complaint_from').locator('time')).toHaveText('14 December 2026');
+  await expect(row(page, 'complaint_by').locator('time')).toHaveText('14 January 2027');
+
+  const back = page.waitForEvent('download');
+  await page.getByRole('button', { name: en('cheque.calendar') }).click();
+  const file = await readFile(await (await back).path(), 'utf8');
+  // The calendar file folds long lines, so the names are checked on the unfolded text.
+  const unfolded = file.replace(/\r?\n /g, '');
+  // The pay day, 13 December, is already past, so only the complaint's last day comes into the file.
+  expect(unfolded).toContain(en('cheque.step.complaint_by'));
+  expect(unfolded).not.toContain(en('cheque.step.pay'));
+  expect([...file.matchAll(/DTSTART;VALUE=DATE:(\d+)/g)].map((m) => m[1])).toContain('20270114');
+});
+
 test('another document type has no such box', async ({ page }) => {
   await open(page, 'notice_tpa_106');
   await expect(box(page)).toHaveCount(0);

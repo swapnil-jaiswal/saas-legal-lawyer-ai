@@ -311,10 +311,15 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
 }
 
 export const validateDefinition: ValidateDefinitionFn = (raw: unknown) => {
-  const errors = check(raw, null)
-  if (errors.length > 0) return { ok: false, errors }
-  // A copy, so a caller that edits the result never edits the data it was given.
-  return { ok: true, definition: structuredClone(raw) as DocTypeDefinition }
+  try {
+    const errors = check(raw, null)
+    if (errors.length > 0) return { ok: false, errors }
+    // A copy, so a caller that edits the result never edits the data it was given.
+    return { ok: true, definition: structuredClone(raw) as DocTypeDefinition }
+  } catch {
+    // A throwing getter or a value that cannot be copied is bad data like any other, never a crash.
+    return { ok: false, errors: [fault('root', 'unreadable')] }
+  }
 }
 
 /** The faults only a parent definition can settle: a key reused from the parent, a reference the parent answers. */

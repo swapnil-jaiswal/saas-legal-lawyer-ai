@@ -128,6 +128,8 @@ export interface ChequeDatesView {
   steps: readonly ChequeStep[]
   problems: readonly ChequeDateProblem[]
   hold: ChequeHold | null
+  /** The hold that a date_problem stands in front of: maybe_late or not_shown. Null in every other case. */
+  heldAlso: 'maybe_late' | 'not_shown' | null
   warnings: readonly ChequeWarning[]
 }
 
