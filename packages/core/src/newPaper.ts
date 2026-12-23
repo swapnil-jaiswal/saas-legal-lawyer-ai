@@ -7,6 +7,7 @@
 //
 // buildPaperFromCase: emptyMatter() plus what newPaperFields, newPaperFacts and newPaperParties give. A row ticked in
 // picks that holds nothing brings nothing. parseMatterBody reads the result back unchanged.
+import { paperStateOf } from './caseMembership'
 import { hiddenWordsOf, realParties } from './hiddenWords'
 import { emptyMatter } from './matterOps'
 import { readCaseLink } from './newPaperCase'
@@ -57,8 +58,10 @@ export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, sourceId, pic
   const parties = carryParties({ parties: source.parties, ticked: picks.parties, roles, carriedTexts })
   // The case link is set explicitly in this one place: it is not on the carry lists, and a new paper keeps the root
   // of the source's link, else the source draft's own id, and always names the direct source as sourceDraftId.
+  // A source taken out of its case is not in that case any more, so the new paper roots at the source instead.
   const link = readCaseLink((source as unknown as Record<string, unknown>).caseLink)
-  const caseLink = { root: link?.root ?? sourceId, sourceDraftId: sourceId }
+  const takenOut = paperStateOf(source as unknown as Record<string, unknown>)?.state === 'taken_out'
+  const caseLink = { root: takenOut ? sourceId : (link?.root ?? sourceId), sourceDraftId: sourceId }
   const body = { ...emptyMatter(), ...fields, facts, chronology, parties, caseLink }
   return body as MatterBodyV1
 }
