@@ -13,7 +13,7 @@
 // Invented names only.
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildMaskMapFromParties, compareForm, unmask } from '../masking';
+import { buildMaskMapFromParties, compareForm, namesOnly, unmask } from '../masking';
 import type { MaskMap } from '../masking';
 import { maskDocument } from './docMask';
 import { maskDocument as maskDocumentAtMain } from '../../test-support/docMask.main';
@@ -462,6 +462,11 @@ const FIXED_PAPERS: Paper[] = [
     ],
   },
   { kind: 'fixed-short-last-stop', names: ['Mirel Li'], pages: ['He met Mirel', 'Li. Then he left.'] },
+  { kind: 'fixed-titled', names: ['Asrin Dev Rao'], pages: ['The clerk met Asrin', 'Dev', 'Dr. Rao said no.'] },
+  { kind: 'fixed-titled', names: ['Asrin Dev Rao'], pages: ['The clerk met Asrin', 'Dev', 'A. B. Rao said no.'] },
+  { kind: 'fixed-titled', names: ['Asrin Dev Polkar Rao'], pages: ['The clerk met Asrin', 'Dev', 'Polkar', 'Dr. Rao said no.'] },
+  { kind: 'fixed-titled', names: ['मिरेल देव राव'], pages: ['सूचना मिरेल', 'देव', 'श्रीमती राव ने कहा।'] },
+  { kind: 'fixed-titled', names: ['मिरेल देव टंडाकर राव'], pages: ['सूचना मिरेल', 'देव', 'टंडाकर', 'डॉ. राव ने कहा।'] },
 ];
 
 // Two or more names that write one word with and without a stop ("Pvt." / "Pvt", "K." / "K", "Ltd." / "Ltd"): the
@@ -482,6 +487,31 @@ const stoppedWordPaper = (random: () => number): Paper => {
   };
 };
 
+// A three- or four-page run whose last page begins with a known title or two initials; the title stays beside the
+// token and the name's own words are hidden with its party token.
+const TITLED_NAMES = ['Asrin Dev Rao', 'Asrin Dev Polkar Rao', 'Zorvan Quillfeather Rao', 'मिरेल देव राव', 'मिरेल देव टंडाकर राव'];
+const LATIN_TITLES = ['Dr.', 'Smt.', 'Shri', 'A. B.'];
+const HINDI_TITLES = ['श्रीमती', 'डॉ.'];
+const titledPaper = (random: () => number): Paper => {
+  const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const name = pick(TITLED_NAMES);
+  const words = wordsOfName(name);
+  const hindi = /[\u0900-\u097f]/u.test(name);
+  const prefix = pick(hindi ? HINDI_TITLES : LATIN_TITLES);
+  const chunks = words.length >= 4 && random() < 0.5
+    ? [[words[0] as string], [words[1] as string, words[2] as string], [words[3] as string]]
+    : words.map((word) => [word]);
+  const pages: string[] = [pick(FIRST)(chunks[0]?.join(' ') ?? '')];
+  for (let at = 1; at < chunks.length - 1; at += 1) {
+    const chunk = chunks[at]?.join(' ') ?? '';
+    const roll = random();
+    pages.push(roll < 0.6 ? chunk : roll < 0.8 ? `${chunk}\n${pick(FURNITURE)}` : `${pick(FURNITURE)}\n${chunk}`);
+  }
+  const last = chunks[chunks.length - 1]?.join(' ') ?? '';
+  pages.push(hindi ? `${prefix} ${last} ने कहा।` : `${prefix} ${last} said no.`);
+  return { kind: 'titled', names: [name], pages };
+};
+
 const paperAt = (index: number, random: () => number, cuts: { name: string; sizes: number[] }[]): Paper => {
   const specials = specialPapers();
   if (index < specials.length) return specials[index] as Paper;
@@ -491,19 +521,20 @@ const paperAt = (index: number, random: () => number, cuts: { name: string; size
   }
   const roll = random();
   if (roll < 0.22) return cutPaper([LATIN[Math.floor(random() * LATIN.length)] as string], random);
-  if (roll < 0.31) return hindiPaper(random);
-  if (roll < 0.42) return sharedPaper(random);
-  if (roll < 0.5) return initialPaper(random);
-  if (roll < 0.56) return chancePaper(random);
-  if (roll < 0.65) return initialEdgePaper(random);
-  if (roll < 0.72) return standalonePaper(random);
-  if (roll < 0.77) return stopPaper(random);
-  if (roll < 0.81) return hyphenPaper(random);
-  if (roll < 0.86) return firstWordStartPaper(random);
-  if (roll < 0.89) return shortLastStopPaper(random);
-  if (roll < 0.94) return sharedRunPaper(random);
-  if (roll < 0.96) return stopAfterCutPaper(random);
-  if (roll < 0.98) return stoppedWordPaper(random);
+  if (roll < 0.30) return hindiPaper(random);
+  if (roll < 0.40) return sharedPaper(random);
+  if (roll < 0.48) return initialPaper(random);
+  if (roll < 0.53) return chancePaper(random);
+  if (roll < 0.61) return initialEdgePaper(random);
+  if (roll < 0.67) return standalonePaper(random);
+  if (roll < 0.72) return stopPaper(random);
+  if (roll < 0.76) return hyphenPaper(random);
+  if (roll < 0.81) return firstWordStartPaper(random);
+  if (roll < 0.84) return shortLastStopPaper(random);
+  if (roll < 0.89) return sharedRunPaper(random);
+  if (roll < 0.91) return stopAfterCutPaper(random);
+  if (roll < 0.93) return stoppedWordPaper(random);
+  if (roll < 0.99) return titledPaper(random);
   const first = LATIN[Math.floor(random() * LATIN.length)] as string;
   const second = LATIN[Math.floor(random() * LATIN.length)] as string;
   const names = first === second ? [first] : [first, second];
@@ -619,6 +650,57 @@ const pageBody = (text: string): string => {
 const namePartPattern = (words: readonly string[]): string =>
   words.map((word) => escapeRe(word)).join('[^\\p{L}\\p{M}]{0,12}');
 
+// The titles are tested against the masker's own list through namesOnly, so the comparison reads titles exactly as
+// the masker and the page-edge join do. A title or up to two initials may stand before the name's last words.
+const TITLE_PROBE_WORD = 'Zqswvprobe';
+const TITLE_PROBE_MAP = { entries: [{ original: TITLE_PROBE_WORD, token: '[[PARTY_1]]' }] };
+const titleCache = new Map<string, boolean>();
+const knownTitle = (word: string): boolean => {
+  const key = word.toLowerCase();
+  const held = titleCache.get(key);
+  if (held !== undefined) return held;
+  const result = namesOnly(`${word} ${TITLE_PROBE_WORD}`, TITLE_PROBE_MAP);
+  titleCache.set(key, result);
+  return result;
+};
+const TITLE_STEP = /^([\p{L}\p{M}]+)(\.?)(\s*)/u;
+const INITIAL_STEP = /^[\p{L}]\p{M}*\.\s*/u;
+const bodyStartsName = (body: string, words: readonly string[]): boolean => {
+  const pattern = new RegExp(`^${namePartPattern(words)}(?![\\p{L}\\p{M}])`, 'iu');
+  const tryFrom = (start: number): boolean => {
+    const failed = new Set<string>();
+    const walk = (pos: number, initials: number): boolean => {
+      const key = `${String(pos)}:${String(initials)}`;
+      if (failed.has(key)) return false;
+      if (pattern.test(body.slice(pos))) return true;
+      const title = TITLE_STEP.exec(body.slice(pos));
+      if (title !== null) {
+        const dot = title[2] as string;
+        const space = title[3] as string;
+        if ((dot !== '' || space !== '') && knownTitle(title[1] as string)) {
+          const next = pos + title[0].length;
+          if (next > pos && walk(next, initials)) return true;
+        }
+      }
+      if (initials < 2) {
+        const initial = INITIAL_STEP.exec(body.slice(pos));
+        if (initial !== null) {
+          const next = pos + initial[0].length;
+          if (next > pos && walk(next, initials + 1)) return true;
+        }
+      }
+      failed.add(key);
+      return false;
+    };
+    return walk(start, 0);
+  };
+  for (let skip = 0; skip <= 12 && skip <= body.length; skip += 1) {
+    if (skip > 0 && /\p{L}/u.test(body[skip - 1] as string)) break;
+    if (tryFrom(skip)) return true;
+  }
+  return false;
+};
+
 // The name's words truly run over the page edges: some page's body ENDS with its first words, each middle page's body
 // holds only the next words (page furniture beside them is fine) and the last page's body STARTS with the rest. When
 // judgedPages is given, the run is looked for at exactly those pages and no other.
@@ -655,8 +737,7 @@ const runsOverPages = (name: string, pages: readonly string[],
         }
         if (!ok) continue;
         const lastBody = bodyOf(parts - 1);
-        const startPattern = new RegExp(`^[^\\p{L}]{0,12}${namePartPattern(chunks[parts - 1] as string[])}(?![\\p{L}\\p{M}])`, 'iu');
-        if (startPattern.test(lastBody)) return true;
+        if (bodyStartsName(lastBody, chunks[parts - 1] as string[])) return true;
       }
     }
   }
@@ -799,10 +880,12 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
         return words.length >= prefix.length && prefix.every((word, at) => word === words[at]);
       });
     const pieces: ExtraPiece[] = [];
+    const allSpots: { word: string }[] = [];
     let base = 0;
     for (let at = 0; at < paper.pages.length; at += 1) {
       const original = paper.pages[at] ?? '';
       const spots = bodyWordSpots(original);
+      allSpots.push(...spots);
       const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
       const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
       if (mainSpans === null || headSpans === null) {
@@ -847,14 +930,28 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
       base += spots.length;
     }
     // Join the pieces of one name cut over page edges: same token, consecutive pages, the name's words next to each
-    // other in order once page furniture is set aside, and the joined words still the beginning of one registered
-    // name of that token.
+    // other in order once page furniture is set aside (a known title or up to two initials may stand before the last
+    // words), and the joined words still the beginning of one registered name of that token.
+    const gapIsPrefix = (from: number, to: number): boolean => {
+      let initials = 0;
+      for (let at = from; at < to; at += 1) {
+        const word = allSpots[at]?.word ?? '';
+        if (knownTitle(word)) continue;
+        const letters = word.match(/\p{L}/gu) ?? [];
+        if (letters.length === 1 && /^[\p{L}\p{M}]+$/u.test(word)) {
+          initials += 1;
+          if (initials <= 2) continue;
+        }
+        return false;
+      }
+      return true;
+    };
     const stretches: ExtraStretch[] = [];
     for (const piece of pieces) {
       const prev = stretches[stretches.length - 1];
       const joined = prev === undefined ? [] : [...prev.words, ...piece.words];
       if (prev !== undefined && prev.token === piece.token && piece.page > prev.endPage
-        && piece.first === prev.last + 1 && isPrefixOf(piece.token, joined)) {
+        && piece.first > prev.last && gapIsPrefix(prev.last + 1, piece.first) && isPrefixOf(piece.token, joined)) {
         prev.words.push(...piece.words);
         prev.pages.push(piece.page);
         prev.endPage = piece.page;
