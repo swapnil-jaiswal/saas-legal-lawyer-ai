@@ -80,6 +80,8 @@ interface LocalText {
   paper: { width: string; height: string } | null;
   /** The box the advocate is typing in. Its text is never replaced until the box is left. */
   editing: NumberFieldName | 'font' | 'paper' | null;
+  /** What the number box being typed in held before the typing began. */
+  before?: number | undefined;
 }
 
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
@@ -108,6 +110,7 @@ PageValuesFormProps) => {
       otherFont: editing === 'font' ? local.otherFont : null,
       paper: editing === 'paper' ? local.paper : null,
       editing,
+      before: local.before,
     });
   }
   // Leaving a box: a text that was sent, or an empty number, gives way to the stored value; a text with a problem stays.
@@ -165,11 +168,17 @@ PageValuesFormProps) => {
           aria-describedby={problem === null ? undefined : problemId}
           onChange={(event) => {
             const nextText = event.target.value;
-            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText }, editing: field.field }));
+            const before = local.editing === field.field ? local.before : values[field.field];
+            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText }, editing: field.field,
+              before }));
             if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
             const next = numberOf(nextText);
             if (next === null) return;
-            if (problemOf(field.field, withValue(values, field.field, next)) !== null) return;
+            // A refused number must not leave its first digits in force ("13" of "130"): the earlier value goes back.
+            if (problemOf(field.field, withValue(values, field.field, next)) !== null) {
+              if (values[field.field] !== before) send({ [field.field]: before });
+              return;
+            }
             send({ [field.field]: next });
           }}
           onBlur={() => leave(problem === null)}
