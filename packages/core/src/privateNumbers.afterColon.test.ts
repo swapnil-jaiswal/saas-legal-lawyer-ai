@@ -29,6 +29,19 @@ describe('a long private number right after a colon', () => {
     }
   });
 
+  it('keeps a currency amount beside a colon as typed', () => {
+    const texts = [
+      'Rs.:1234 5678 9012 was paid.',
+      'Rs.:1234-5678-9012 was paid.',
+      'Rs.:4111 4111 1111 1111 was paid.',
+      '₹:1234 5678 9012 was paid.',
+      'INR:1234 5678 9012 was paid.',
+      'Rs :1234 5678 9012 was paid.',
+    ];
+    const map = withPrivateNumbersHidden(mapOf(), texts);
+    for (const text of texts) expect(mask(text, map), text).toBe(text);
+  });
+
   it('leaves ordinary numbers near a colon as typed', () => {
     const texts = ['Para:12 was read.', 'Section:420 was said.', 'At 12:30 the clerk left.'];
     const map = withPrivateNumbersHidden(mapOf(), texts);
