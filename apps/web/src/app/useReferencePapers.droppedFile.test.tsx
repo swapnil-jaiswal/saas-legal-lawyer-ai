@@ -143,7 +143,12 @@ describe('the dropped file in the workspace', () => {
     )
     const { rerender } = render(view(true))
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Brief' })).toBeInTheDocument())
-    const input = document.querySelector('#reference-papers input[type=file][multiple]') as HTMLInputElement
+    // The tab can stand before the panel holds its file box, so the test waits for the box itself.
+    const input = await waitFor(() => {
+      const box = document.querySelector<HTMLInputElement>('#reference-papers input[type=file][multiple]')
+      expect(box).not.toBeNull()
+      return box!
+    })
     await act(async () => { fireEvent.change(input, { target: { files: [heldPdf()] } }) })
     await waitFor(() => expect(gate.release).not.toBeNull())
     rerender(view(false))
