@@ -12,7 +12,7 @@ import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
 import type { BuildVakalatnamaFn } from './contract'
 import { causeTitleContextFor, type CauseTitleContext } from '../causeTitleContext'
 import { isMinor, vakalatnamaClients } from './fields'
-import { VAKALATNAMA_WORDING } from './wording'
+import { VAKALATNAMA_HINDI_SIDES, VAKALATNAMA_WORDING } from './wording'
 
 const SIGN_LINE = '_'.repeat(20)
 const stripLead = (label: string): string => label.replace(/^[\s.\u2026]+/, '')
@@ -52,14 +52,28 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
 
   // Section 1 is the cause title, built by the same part the draft's own file uses, with the same court line, suit
   // number and side labels as the draft's own cause title. A party whose role the advocate has not chosen is no
-  // party to print until the role is chosen. In a Hindi paper the type's own side labels print only for an appeal,
-  // whose words have confirmed Hindi: every other side keeps the template's own Hindi role word, never an English label.
+  // party to print until the role is chosen. In Hindi, each side prints its own Hindi word in the cause title and in
+  // the appointing sentence, so the paper uses one word throughout, never an English label.
   const printable = m.parties.some((p) => p.roleChosen === false)
     ? { ...m, parties: m.parties.filter((p) => p.roleChosen !== false) } : m
   const definition = definitionFor(build.document)
   const ownContext: CauseTitleContext = definition === null ? {} : causeTitleContextFor(definition, printable)
-  const titleContext: CauseTitleContext = hindi && definition?.family !== 'appeal'
-    ? { ...ownContext, partyLabels: undefined } : ownContext
+  const sideKey = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): 'petitioner' | 'respondent' | 'proforma' =>
+    (r === 'proforma_respondent' ? 'proforma' : r)
+  const rawSideLabel = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
+    ownContext.partyLabels?.[sideKey(r)] ?? definition?.parties.find((s) => s.role === r)?.label
+  const hindiSideWord = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string => {
+    const raw = rawSideLabel(r)
+    const plain = raw === undefined ? '' : stripLead(raw.replace(/\s*\([^)]*\)\s*$/, '')).trim()
+    return VAKALATNAMA_HINDI_SIDES[plain] ?? hindiSideLabel(r, raw)
+  }
+  const hindiPartyLabels = definition === null ? undefined : {
+    petitioner: `\u2026${hindiSideWord('petitioner')}(गण)`,
+    respondent: `\u2026${hindiSideWord('respondent')}(गण)`,
+    proforma: `\u2026${hindiSideWord('proforma_respondent')}(गण)`,
+  }
+  const titleContext: CauseTitleContext = hindi && hindiPartyLabels !== undefined
+    ? { ...ownContext, partyLabels: hindiPartyLabels } : ownContext
   const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values, ...titleContext }, newId)
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
@@ -79,11 +93,10 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 
   // Each group of the clients names its own side: petitioner(s), respondent(s), proforma respondent(s), then the
-  // person(s) to be added. A document type names its sides in its own words only when they differ from the
-  // petition's: "Petitioner" on a petition keeps the plural the template gives.
+  // person(s) to be added. The side is named as the cause title above names it: by the title's own label where it
+  // has one that differs from the petition's, else by the petition's word, which keeps the plural the template gives.
   const namedSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined => {
-    const named = titleContext.partyLabels?.[r === 'proforma_respondent' ? 'proforma' : r]?.replace(/\s*\([^)]*\)\s*$/, '')
-      ?? definition?.parties.find((s) => s.role === r)?.label
+    const named = titleContext.partyLabels?.[sideKey(r)]?.replace(/\s*\([^)]*\)\s*$/, '')
     const usual = r === 'petitioner' ? 'Petitioner' : r === 'respondent' ? 'Respondent' : 'Proforma respondent'
     return named === undefined || sameEnglishLabel(named, usual) ? undefined : named
   }
@@ -94,16 +107,14 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     const word = stripLead(label).toLowerCase()
     return n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`
   }
-  const hindiSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent', n: number, label?: string): string => {
-    const word = hindiSideLabel(r, label)
+  const hindiSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent', n: number): string =>
     // The cause title's leading ellipsis is not part of the word in a sentence.
-    return stripLead(partyLabel(word.includes('(') ? word : `${word}(गण)`, n))
-  }
+    stripLead(partyLabel(`${hindiSideWord(r)}(गण)`, n))
   const sideText = (): string => joinList((['petitioner', 'respondent', 'proforma_respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length
     if (n === 0) return []
     if (r === 'added') return [n > 1 ? W.joiningMany : W.joiningOne]
-    if (hindi) return [hindiSide(r, n, namedSide(r))]
+    if (hindi) return [hindiSide(r, n)]
     const defined = namedSide(r)
     if (defined !== undefined) return [`the ${ownEnglish(defined, n)}`]
     const usual = r === 'petitioner' ? 'petitioner(s)' : r === 'respondent' ? 'respondent(s)' : 'proforma respondent(s)'
@@ -114,8 +125,10 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const advocates = advocateList.length === 0 ? BLANK_DETAIL : joinList(advocateList, W.and)
   // With no client ticked the side prints as a blank too, so the sentence still names a side to fill in.
   const side = sideText()
-  const appoint = fill(chosen.length > 1 ? W.appointMany : W.appointOne,
-    { who: clientsText, side: side === '' ? BLANK_DETAIL : side, advocates })
+  const sentence = definition?.family === 'notice'
+    ? (chosen.length > 1 ? W.appointNoticeMany : W.appointNoticeOne)
+    : (chosen.length > 1 ? W.appointMany : W.appointOne)
+  const appoint = fill(sentence, { who: clientsText, side: side === '' ? BLANK_DETAIL : side, advocates })
 
   const place = fields.place.trim() === '' ? BLANK_DETAIL : fields.place.trim()
   const date = fields.date.trim() === '' ? BLANK_DETAIL
