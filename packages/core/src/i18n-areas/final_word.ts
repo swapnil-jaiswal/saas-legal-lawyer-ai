@@ -29,6 +29,9 @@ export const finalWordWords: UiCatalogue = {
   'final_word.no_template': { en: 'This draft has no valid court template, so its own file cannot be prepared to compare with.', hi: 'इस मसौदे का कोई मान्य न्यायालय टेम्पलेट नहीं है, इसलिए तुलना के लिए इसकी अपनी फ़ाइल तैयार नहीं हो सकती।' },
   // translator: check
   'final_word.no_draft': { en: 'The draft could not be prepared for the comparison. Try again.', hi: 'मिलान के लिए मसौदा तैयार नहीं हो सका। दोबारा कोशिश करें।' },
+  // The Hindi text waits for a check by a native speaker.
+  // translator: check
+  'final_word.check_again': { en: 'The draft changed. Check the file again.', hi: 'मसौदा बदल गया है। फ़ाइल को दोबारा जाँचें।' },
   // translator: check
   'final_word.unlike': { en: 'This file does not look like this draft. Check that you chose the right file.', hi: 'यह फ़ाइल इस मसौदे जैसी नहीं लगती। देख लें कि आपने सही फ़ाइल चुनी है।' },
   // translator: check

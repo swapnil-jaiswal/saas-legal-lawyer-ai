@@ -77,6 +77,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [report, setReport] = useState<FinalWordReport | null>(null);
+  const [stale, setStale] = useState(false);
+  /** True once a check has shown something, so the draft changing can ask to check again. */
+  const shown = useRef(false);
   /** Counts the files chosen, so only the answer of the file chosen last may show. */
   const chosen = useRef(0);
   /** False once the panel is gone, so no answer sets state after unmount. */
@@ -89,19 +92,22 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     };
   }, []);
 
-  // The document the file is set beside changed, so an old report (or one still being read) no longer belongs.
+  // The document the file is set beside or the draft changed, so an old report (or one still being read) no longer belongs.
   useEffect(() => {
     chosen.current += 1;
     setReading(false);
     setReport(null);
     setFailure(null);
-  }, [comparedWith]);
+    if (shown.current) setStale(true);
+    shown.current = false;
+  }, [comparedWith, readDraft]);
 
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
     const fail = (key: string): void => {
       setReading(false);
       setFailure(key);
+      shown.current = true;
     };
     let edited: EditedRead;
     try {
@@ -134,6 +140,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (!fresh()) return;
     setReading(false);
     setReport(next);
+    shown.current = true;
   };
 
   const onChoose = (input: HTMLInputElement): void => {
@@ -145,6 +152,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReading(false);
     setReport(null);
     setFailure(null);
+    setStale(false);
     if (!/\.docx$/i.test(file.name)) {
       setFailure('final_word.not_docx');
       return;
@@ -179,6 +187,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
           <p className="muted">{t('final_word.none')}</p>
         )}
       </div>
+      {stale && !reading && report === null && failure === null && <p className="muted">{t('final_word.check_again')}</p>}
       {failure !== null && <p role="alert" className="callout callout--danger">{t(failure)}</p>}
       {report !== null && <ResultView report={report} t={t} />}
       <button type="button" className="final-word__close" onClick={() => onClose()}>

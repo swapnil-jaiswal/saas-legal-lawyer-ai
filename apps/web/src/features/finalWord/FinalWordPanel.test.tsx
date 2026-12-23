@@ -127,6 +127,19 @@ describe('FinalWordPanel', () => {
     rerender(<FinalWordPanel {...props} comparedWith="Affidavit" />);
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
   });
+  it('clears the report when the draft text changes and asks to check again', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const onClose = vi.fn();
+    const readDraftA = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const readDraftB = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraftA} onClose={onClose} />);
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    rerender(<FinalWordPanel readFile={readFile} readDraft={readDraftB} onClose={onClose} />);
+    await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
+  });
   it('announces the result and its count in a live region after reading', async () => {
     show();
     choose(docx());
