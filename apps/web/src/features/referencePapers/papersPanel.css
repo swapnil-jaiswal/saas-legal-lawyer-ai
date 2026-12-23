@@ -1,0 +1,282 @@
+/* P1-5 LIST PANEL: the list of reference papers in a case. Laptop first, then a 360 px phone: every row wraps,
+   long file names break inside the card and no control is wider than the screen. */
+
+.papers-panel {
+  box-sizing: border-box;
+  max-width: 720px;
+  min-width: 0;
+  margin: 0;
+}
+
+.papers-panel__heading {
+  margin: 0 0 6px;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__intro {
+  margin: 0 0 12px;
+  font-size: var(--small-text, 13px);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 12px;
+}
+
+.papers-panel__hint {
+  min-width: 0;
+  font-size: var(--small-text, 13px);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__add .file-button__label,
+.papers-panel__files .file-button__label {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__reading,
+.papers-panel__notices,
+.papers-panel__list {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.papers-panel__status {
+  font-size: var(--small-text, 13px);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.papers-panel__notice {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--warn);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__notice > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.papers-panel__accept,
+.papers-panel__confirm,
+.papers-panel__cancel {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.9375rem;
+  border-radius: var(--radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__accept,
+.papers-panel__cancel {
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--field-line);
+}
+
+.papers-panel__confirm {
+  color: #fff;
+  background: var(--danger);
+  border: 1px solid var(--danger);
+}
+
+.papers-panel__empty {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.papers-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.papers-panel__item {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.papers-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.papers-panel__name {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.papers-panel__held {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--small-text, 13px);
+  line-height: 1.5;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.papers-panel__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.papers-panel__icon:hover:not(:disabled) {
+  background: var(--neutral-bg);
+}
+
+.papers-panel__icon:disabled {
+  color: var(--ink-soft);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.papers-panel__icon:focus-visible,
+.papers-panel__accept:focus-visible,
+.papers-panel__confirm:focus-visible,
+.papers-panel__cancel:focus-visible,
+.papers-panel .file-button__label:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.papers-panel__files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.papers-panel__ask {
+  box-sizing: border-box;
+  min-width: 0;
+  margin-top: 10px;
+  padding: 10px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius);
+}
+
+.papers-panel__ask-text {
+  margin: 0 0 8px;
+  line-height: 1.5;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.papers-panel__ask-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A 360 px phone: one full-width line for each choice, nothing wider than the screen. */
+@media (max-width: 480px) {
+  .papers-panel {
+    width: 100%;
+  }
+
+  .papers-panel__add,
+  .papers-panel__files {
+    align-items: stretch;
+  }
+
+  .papers-panel__add > *,
+  .papers-panel__files > * {
+    max-width: 100%;
+  }
+
+  .papers-panel__item {
+    padding: 10px;
+  }
+
+  .papers-panel__controls {
+    margin-left: 0;
+  }
+
+  .papers-panel__notice,
+  .papers-panel__ask-buttons {
+    align-items: stretch;
+  }
+
+  .papers-panel__accept,
+  .papers-panel__confirm,
+  .papers-panel__cancel {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}

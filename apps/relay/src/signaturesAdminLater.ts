@@ -13,6 +13,7 @@
 //                             (ledgerShared.ts, S1; written by ledgerAdminLimits.ts, S4)
 // `admin:pauseBefore`         PauseFlags as they stood before "Pause all AI"; missing = nothing to put back
 //                             (ledgerAdminPauseAll.ts; a single pause switch deletes it, ledgerAdmin.ts)
+// `papersOn:<account>`        { v: 1, on: true }; missing or damaged = off         (ledgerAdminPapers.ts, S-1)
 // `advocateNote:<email>`      string that passed noteText; missing = none  (ledgerAdminNote.ts; a remove deletes it)
 // A stored value of the wrong shape makes a claim or an admin op throw and write nothing (as ledgerBonus.ts); the
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
@@ -23,7 +24,7 @@ import type {
 } from '@arzi/core/period'
 import type { MoreRequestsResponse, PeriodHistoryResponse, PlanChange, ResetCounter } from '@arzi/core/limits'
 import type { DictationLimits } from '@arzi/core/apiDictation'
-import type { AdminRefusalsResponse, AdvocateNote, ErrorDay, LimitOverride, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
+import type { AdminRefusalsResponse, AdvocateNote, ErrorDay, LimitOverride, PapersSwitch, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
 import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arzi/core/apiAdminLimits'
 import type { AccountId } from './signatures'
 import type { AdminLimits, AdminRefused, AdminSessionClaim, AdvocateRef, Bonus, KvStep } from './signaturesAdmin'
@@ -122,12 +123,14 @@ export type AdminLaterAct =
   | { act: 'closeRequest'; email: string; account: AccountId | null }
   /** reset-counter (PLAN3 3c): sets one of the rolling counters back to zero. */
   | { act: 'resetCounter'; email: string; account: AccountId; counter: ResetCounter }
+  /** set-reference-papers (ledgerAdminPapers.ts): the reference papers switch of one advocate. */
+  | { act: 'setPapers'; email: string; account: AccountId; on: boolean }
 /** Audit rows for the new acts use AuditRow with action 'set-override' (email set, amount null), 'announce'
  *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
  *  when an end date was set, else null) or 'set-limit' (email, kind and paused null; service = the limit name;
  *  amount = the new effective value). */
 export type AdminLaterAuditAction = 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
-  | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter'
+  | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter' | 'papers-on' | 'papers-off'
 
 /** ledgerAdminLimits.ts (S4): the value checks and the writes of the setSharedLimit act. `writes` already holds the
  *  gate's and the rate check's writes; a refusal returns an empty writes map (nothing stored, not even a rate count). */
@@ -141,6 +144,35 @@ export type ApplyPauseAll = (values: ReadonlyMap<string, unknown>, act: Extract<
 export type ApplySetNote = (values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'setNote' }>,
   op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>) =>
   { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+/** ledgerAdminPapers.ts (S-1). True only for exactly { v: 1, on: true }. Never throws: a damaged value is off, so it can
+ *  neither turn the feature on nor take /v1/me or the drawer down with it. */
+export type ReadPapersOn = (values: ReadonlyMap<string, unknown>, account: AccountId) => boolean
+/** Same rules as ApplySetSharedLimit. On stores { v: 1, on: true }, off deletes the key. before and after are
+ *  { on } objects, never bare booleans: a v1 done record holds bare booleans and could be mistaken for this one.
+ *  Every applied act writes one audit row, 'papers-on' or 'papers-off', with the email.
+ *  Turning on is bad_request while an allow-list change of this address runs (a lock younger than ALLOW_BUSY_MS) and
+ *  while its latest completed change is a removal, as in applySetNote. Turning off always goes through. */
+export type ApplySetPapers = (values: ReadonlyMap<string, unknown>, act: Extract<AdminLaterAct, { act: 'setPapers' }>,
+  op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>, writes: Map<string, unknown>) =>
+  { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+/** The keys the act reads besides the gate's, the done key and auditSeq: the switch and, for the two checks above,
+ *  adminAllowBusy:<email> and adminAllowLatest:<email>. */
+export type PapersActKeys = (act: Extract<AdminLaterAct, { act: 'setPapers' }>) => string[]
+// S-2 joins them: the act and its keys; adminLaterRead 'refusals' answers referencePapers (always a boolean); getMeAdmin
+// answers referencePapers: true only while on; and a removal that ends ok deletes papersOn:<account> in the same step
+// that clears the override (ledgerAdmin.applyAllowFinish), so an advocate who is added again starts with it off.
+//
+// RULE FOR EVERY LATER CALL THAT SENDS PAPERS (nothing sends them yet; the part that does builds this):
+// 1. The relay decides. What the page believes about the switch is never enough.
+// 2. The switch is read inside the ledger step that reserves the money, so a change can't slip in between. Off,
+//    damaged, or the admin off (overridesIgnored(limits)): refused, nothing reserved or counted, no model call.
+// 3. The answer is a 403 with an error code of its own, reference_papers_off, added to api.ts by that part. It is never
+//    not_allowed, which would tell the page that the whole account is closed.
+// 4. The page never sends the same request again without the papers by itself. It says that papers are off, reads
+//    /v1/me again, and the advocate decides.
+// 5. A request without papers never reads the switch and works as today.
+// 6. The spending limits apply unchanged. This adds none.
+
 /** The keys the setSharedLimit act reads besides the gate's, the done key and auditSeq: `admin:sharedLimits` and
  *  the month's spend / ikSpend + ikAccounts / the day's dictation total. */
 export type SharedLimitActKeys = (act: Extract<AdminLaterAct, { act: 'setSharedLimit' }>, nowMs: number) => string[]
@@ -159,7 +191,7 @@ export interface AdminLaterResults {
   /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
     ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote
-      | PeriodView | Partial<PeriodPlan> | number | null>; kvStep: KvStep; pinnedNow?: boolean
+      | PeriodView | Partial<PeriodPlan> | PapersSwitch | number | null>; kvStep: KvStep; pinnedNow?: boolean
   } | AdminRefused
   noteOutcome: null
   /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). shared:
@@ -168,7 +200,9 @@ export interface AdminLaterResults {
    *  returns them. until: present only when an end date was stored with the announcement; the router hides it from
    *  /v1/me at or after it. */
   getMeAdmin: { bonus: Bonus; announcement: { id: string; text: string; until?: number } | null
-    override?: LimitOverride; shared?: StoredSharedLimits }
+    override?: LimitOverride; shared?: StoredSharedLimits
+    /** Only while the reference papers switch of this account is on. */
+    referencePapers?: true }
 }
 export type AdminLaterKeys = (op: AdminLaterOp, first?: ReadonlyMap<string, unknown>) => string[]
 /** Pure, like applyAdminOp: the session gate, rate check, done lookup and audit of v1 apply to adminLaterAct; reads

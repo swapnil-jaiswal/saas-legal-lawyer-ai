@@ -6,7 +6,7 @@ import type { AdminMeter, AdminMeters, PauseFlags } from '@arzi/core/apiAdmin';
 import type {
   AdminAnnounceRequest, AdminAnnounceResponse, AdminErrorsResponse, AdminPauseAllRequest, AdminPauseAllResponse,
   AdminRefusalsRequest, AdminRefusalsResponse, AdminSetNoteRequest, AdminSetNoteResponse,
-  AdminSetOverrideRequest, AdminSetOverrideResponse, ErrorDay, LimitOverride, RefusalDay,
+  AdminSetOverrideRequest, AdminSetOverrideResponse, AdminSetPapersRequest, AdminSetPapersResponse, ErrorDay, LimitOverride, RefusalDay,
 } from '@arzi/core/apiAdminLater';
 import type {
   AdminSetLimitRequest, AdminSetLimitResponse, SharedLimitName,
@@ -44,6 +44,10 @@ export interface AdminLaterClient {
   moreRequests?(): Promise<AdminCall<MoreRequestsResponse>>;
   closeRequest?(req: AdminCloseRequest): Promise<AdminCall<AdminCloseResponse>>;
   resetCounter?(req: AdminResetCounterRequest): Promise<AdminCall<AdminResetCounterResponse>>;
+  /** POST /v1/admin/set-reference-papers. A 404 answers gone without calling onGone: a relay without the path must not
+   *  end the admin's session. An answer whose before or after is not { on: boolean } is 503 upstream_error, as for the
+   *  caps paths. */
+  setPapers?(req: AdminSetPapersRequest): Promise<AdminCall<AdminSetPapersResponse>>;
 }
 export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
 
@@ -70,6 +74,17 @@ export interface PauseAllProps {
 export interface NoteFieldProps {
   note: string;
   onSave(text: string, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string }>;
+}
+
+/** The reference papers switch in the advocate drawer (admin/PapersSwitch.tsx, S-5). Drawn only when the relay sent
+ *  referencePapers and the client has setPapers. A change asks to confirm first. After a failure the switch still shows
+ *  `on` as the relay last sent it. Retry sends the same change with retry true and shows only while `retry` is true. */
+export interface PapersSwitchProps {
+  email: string;
+  on: boolean;
+  /** False: the advocate has not signed in yet, so there is no account to hold the switch and the button is disabled. */
+  bound: boolean;
+  onSet(on: boolean, retry?: boolean): Promise<{ ok: true } | { ok: false; message: string; retry: boolean }>;
 }
 
 // ---- admin components (AL-5) ------------------------------------------------------------------------------------

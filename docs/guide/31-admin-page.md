@@ -114,6 +114,22 @@ The note is for the admin page only. An advocate never sees it. The action log n
 
 A failed save keeps your text in the field and shows the reason.
 
+## Reference papers switch
+
+The side panel for an advocate has a part headed "Reference papers". It sits above the part headed "Extra for this month". It says in words whether reference papers are on or off for this advocate: "Reference papers are on for this advocate." or "Reference papers are off for this advocate.". The button reads "Turn on" while it is off and "Turn off" while it is on.
+
+If the advocate has not signed in yet, the line "Unavailable: this advocate has not signed in yet." shows and the button can't be pressed. The setting belongs to the advocate's Google account, so it can't be turned on before the first sign-in.
+
+A change asks to confirm first. Turning on asks "Turn on reference papers for" the advocate's email, with a question mark. Press "Yes, turn on" to go ahead, or "Cancel" to stop. Turning off asks the same question with "Turn off", then adds "Papers already stored stay as they are." Press "Yes, turn off" to go ahead, or "Cancel" to stop. Escape also closes the box.
+
+On lets this advocate use reference papers. Off keeps them out of the advocate's drafting, and drafting works as it did before the feature existed.
+
+Turning off touches no draft. The papers already stored stay as they are, and every draft opens, is edited and is downloaded as before.
+
+A change that fails keeps the switch in the state the relay last sent, and the reason shows under it. "Retry" appears only when the page can send the same change again.
+
+Each change adds a row to the action log, "turned reference papers on for" or "turned reference papers off for", followed by the advocate's email. The row shows the admin and the time, as the other rows do.
+
 ## Drafting allowances
 
 Each advocate can have a drafting allowance of their own. An allowance opens at the first draft. It ends when its dollars, its drafts or its days are used up, whichever comes first. If it is set to renew by itself, the next allowance starts in the same step. When the limits are on, an allowance that is not set to renew by itself waits for a renewal.

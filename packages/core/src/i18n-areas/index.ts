@@ -24,6 +24,7 @@ import { annexureRulesWords } from './annexure_rules'
 import { s2CiteWords } from './s2cite'
 import { readingWords } from './reading'
 import { readingResultWords } from './reading_result'
+import { referencePapersWords } from './reference_papers'
 import { notesBeforeDownloadWords } from './notes_before_download'
 import { factDetailsWords } from './fact_details'
 import { paragraphEditWords } from './paragraph_edit'
@@ -160,4 +161,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   client_questions: clientQuestionsWords,
   hearing_sheet: hearingSheetWords,
   final_word: finalWordWords,
+  reference_papers: referencePapersWords,
 }
