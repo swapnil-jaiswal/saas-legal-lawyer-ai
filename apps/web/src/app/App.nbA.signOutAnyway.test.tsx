@@ -19,7 +19,7 @@ vi.mock('./MatterWorkspace', async () => {
   return {
     MatterWorkspace: (p: { registerFlush?: (flush: (() => Promise<boolean>) | null) => void }) => {
       const registerFlush = p.registerFlush;
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
         if (registerFlush === undefined) return undefined;
         registerFlush(() => {
           const flush = workspaceSpy.flush;
