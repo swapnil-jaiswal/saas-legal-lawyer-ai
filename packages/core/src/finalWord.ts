@@ -9,7 +9,7 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
 // fill; a longer rule is a separator of signs.
-const BLANK = /_{2,}|\.{3,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]*(?:[Dd]ate|[Ii]nsert[ \u00A0]+[Dd]ate|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*[Dd]ate[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])[xX]{4,}(?![\p{L}\p{N}])|\{\{/gu
+const BLANK = /_{2,}|\.{3,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]*(?:date|insert[ \u00A0]+date|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{4,}(?![\p{L}\p{N}])|\{\{/giu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
@@ -262,6 +262,29 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
   return { at: hit.index, end: hit.index + hit[0].length }
 }
 
+// A line that is only signing labels and blanks: a number in its label ("Respondent No. 1") is not a value.
+const isSigningLineText = (line: string): boolean => {
+  const hits = [...line.matchAll(BLANK)]
+  if (hits.length === 0) return false
+  let prev = 0
+  let labels = 0
+  for (const hit of hits) {
+    const at = hit.index ?? 0
+    const chunk = line.slice(prev, at).trim().replace(/[:.-]+$/u, '').trim()
+    if (chunk === '') {
+      if (prev === 0) return false
+    } else if (isSigningChunk(chunk)) {
+      labels += 1
+    } else {
+      return false
+    }
+    prev = at + hit[0].length
+  }
+  const tail = line.slice(prev).trim().replace(/[:.-]+$/u, '').trim()
+  if (tail !== '' && !isSigningChunk(tail)) return false
+  return labels > 0
+}
+
 const readValues = (lines: ReadLine[]): Occurrence[] => {
   const found: Occurrence[] = []
   const cache = new Map<string, { kind: FinalWordValueKind; key: string; words: string; pos: number }[]>()
@@ -332,7 +355,9 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
       items = itemsOf(base)
       cache.set(base, items)
     }
+    const signing = isSigningLineText(text)
     for (const item of items) {
+      if (signing && item.kind === 'number') continue
       found.push({ kind: item.kind, key: item.key, words: item.words, line: at, pos: item.pos, text, norm: key })
     }
   })

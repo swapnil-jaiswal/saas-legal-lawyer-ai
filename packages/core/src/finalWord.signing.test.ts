@@ -9,7 +9,7 @@ describe('signing lines that leave a blank', () => {
     'Verified at ____ on this ____ day of ____', 'Advocate for Respondent No. 1: ______',
     'Signed by: ____', 'Place: ____ and Date: ____', 'अभिसाक्षी ____', 'सत्यापित ____ दिनांक ____'])(
     'leaves %s alone', (line) => {
-      expect(checkFinalWord(base, `${base}\n${line}`).findings.filter((one) => one.kind === 'blank')).toEqual([])
+      expect(checkFinalWord(base, `${base}\n${line}`).findings).toEqual([])
     })
   it('still reports a blank behind an ordinary label', () => {
     const line = 'Sum claimed: ______'
