@@ -425,8 +425,27 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     case 'verification_block':
       return done(block(t.parts.verification));
 
-    case 'stay_title':
-      return done(block(t.parts.stayTitle));
+    case 'stay_title': {
+      const spec = t.parts.stayTitle;
+      const rawHeading = spec.heading;
+      const headingText = rawHeading === null ? null
+        : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+      const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
+      const body: DocParagraph[] = [];
+      let placed = false;
+      for (const raw of spec.lines) {
+        body.push(...lineParagraphs(raw, spec.align));
+        if (!placed && ctx.underLine !== undefined && /\{\{\s*case_number\s*\}\}/.test(raw)) {
+          body.push(paragraph(ctx.underLine, 'center'));
+          placed = true;
+        }
+      }
+      if (body.length === 0) return done([]);
+      if (!placed && ctx.underLine !== undefined) {
+        body.splice(Math.min(1, body.length), 0, paragraph(ctx.underLine, 'center'));
+      }
+      return done([...head, ...body]);
+    }
 
     // A line of template wording set inside a drafted section. A template written before these blocks prints none.
     case 'affidavit_opening':
