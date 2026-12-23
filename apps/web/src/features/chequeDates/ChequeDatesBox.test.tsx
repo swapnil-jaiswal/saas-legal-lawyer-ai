@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { translate } from '@arzi/core/i18n';
+import { chequeDates } from '@arzi/core/cheque/rules';
 import { dateInWords } from '@arzi/core/dateWords';
 import type { ChequeDatesFn, ChequeDatesView, ChequeDateSettings, ChequeStep, ChequeStepId } from '@arzi/core/cheque/contract';
 import { CHEQUE_DATE_SETTINGS } from '@arzi/core/cheque/contract';
@@ -231,10 +232,36 @@ describe('the last safe day', () => {
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-30', 'en') ?? '');
     cleanup();
     const near: ChequeDatesView = { steps: [row({ id: 'notice', day: '2026-12-24', safeDay: '2026-12-21', status: 'near',
-      counted: counted('return_memo_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [] };
+      counted: counted('bank_information_date', '2026-11-24', '2026-11-25', '2026-11-24') })], problems: [] };
     renderBox({ rules: fixed(near) });
     expect(stepRow(en('cheque.step.notice'))).toHaveTextContent(en('cheque.status.near'));
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(dateInWords('2026-12-21', 'en') ?? '');
+  });
+});
+
+describe('a late presentation or a late notice, with the real rules', () => {
+  const LATE_NOTICE = { cheque_date: '2026-09-01', presentation_date: '2026-09-10', return_memo_date: '2026-09-12',
+    notice_date: '2026-11-30', notice_received_date: '2026-12-05' };
+  const LATE_PRESENTATION = { cheque_date: '2026-06-01', presentation_date: '2026-11-20', return_memo_date: '2026-11-22',
+    notice_date: '2026-12-01', notice_received_date: '2026-12-03' };
+  for (const [name, values] of [['notice', LATE_NOTICE], ['presentation', LATE_PRESENTATION]] as const) {
+    for (const today of ['2026-12-23', '2027-06-01']) {
+      it(`says no complaint can be filed on these dates (${name}, ${today})`, () => {
+        renderBox({ rules: chequeDates, values, today });
+        expect(screen.getByRole('alert')).toHaveTextContent(en('cheque.late'));
+        for (const key of ['status.from', 'status.passed_complaint', 'status.ahead', 'only_if_unpaid', 'sunday']) {
+          expect(screen.queryByText(en(`cheque.${key}`))).toBeNull();
+        }
+        expect(screen.getAllByText(en('cheque.status.held'))).toHaveLength(2);
+        expect(screen.queryByRole('button', { name: en('cheque.calendar') })).toBeNull();
+      });
+    }
+  }
+  it('gives no such warning when both were in time', () => {
+    renderBox({ rules: chequeDates, values: { ...LATE_NOTICE, notice_date: '2026-10-12' }, today: '2026-12-23' });
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+    expect(screen.queryByText(en('cheque.status.held'))).toBeNull();
+    expect(screen.getByRole('button', { name: en('cheque.calendar') })).toBeInTheDocument();
   });
 });
 

@@ -40,7 +40,7 @@ const fill = async (page: Page): Promise<void> => {
 const row = (page: Page, step: string) => box(page).getByRole('listitem').filter({ hasText: en(`cheque.step.${step}`) }).first();
 
 test('shows each day, keeps the typed dates and makes the calendar file', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 3000 });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await open(page);
@@ -104,6 +104,16 @@ test('fits a phone, and speaks Hindi', async ({ page }) => {
   await expect(hindi).toContainText('10 जनवरी 2027');
   await expectNoHorizontalScroll(page, 375, 'cheque dates in Hindi');
   await hindi.screenshot({ path: `${SHOTS}/4-phone-hindi.png` });
+});
+
+test('a late notice is told plainly', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 3000 });
+  await open(page);
+  await fill(page);
+  await page.getByLabel(en('doctype.date.notice_date')).fill('2026-11-23');
+  await expect(box(page).getByRole('alert')).toHaveText(en('cheque.late'));
+  await expect(box(page).getByText(en('cheque.status.held'))).toHaveCount(2);
+  await box(page).screenshot({ path: `${SHOTS}/5-late.png` });
 });
 
 test('another document type has no such box', async ({ page }) => {

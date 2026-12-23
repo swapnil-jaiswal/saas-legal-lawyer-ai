@@ -34,6 +34,10 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.problem.before_earlier_step': { en: 'Check {field}: it is before {than}.', hi: '{field} की जाँच करें: यह {than} से पहले की तिथि है।' },
   // translator: check
+  'cheque.late': { en: 'The cheque was presented or the notice was sent after its last day, going by the dates you typed. Section 142(1)(b) lets the court excuse a late complaint only, not a late presentation or a late notice. A complaint on these dates may fail.', hi: 'आपकी टाइप की गई तिथियों के अनुसार चेक या माँग नोटिस अपने अंतिम दिन के बाद प्रस्तुत किया या भेजा गया। धारा 142(1)(b) के अंतर्गत अदालत केवल परिवाद का विलंब माफ़ कर सकती है, चेक प्रस्तुत करने या माँग नोटिस भेजने का नहीं। इन तिथियों पर दाखिल परिवाद विफल हो सकता है।' },
+  // translator: check
+  'cheque.status.held': { en: 'Do not rely on this day: an earlier step was late.', hi: 'इस दिन पर भरोसा न करें: इससे पहले का एक चरण विलंब से हुआ।' },
+  // translator: check
   'cheque.needs': { en: 'Type or correct {field} to see this day.', hi: 'यह दिन देखने के लिए {field} टाइप करें या सुधारें।' },
   // translator: check
   'cheque.step.present': { en: 'Last day to present the cheque', hi: 'चेक प्रस्तुत करने का अंतिम दिन' },
@@ -74,7 +78,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.only_if_unpaid': { en: 'This applies only if the amount was not paid in time.', hi: 'यह तभी लागू होता है जब राशि समय पर नहीं चुकाई गई हो।' },
   // translator: check
-  'cheque.sunday': { en: 'This is a Sunday. Section 10 of the General Clauses Act may allow the next day the court is open, but it is safer to file earlier.', hi: 'यह रविवार है। साधारण खंड अधिनियम की धारा 10 अगले ऐसे दिन की अनुमति दे सकती है जब अदालत खुली हो, किंतु पहले दाखिल करना अधिक सुरक्षित है।' },
+  'cheque.sunday': { en: 'This is a Sunday. Section 10 of the General Clauses Act may allow the next day the court is open, but do not plan on it.', hi: 'यह रविवार है। साधारण खंड अधिनियम की धारा 10 अगले ऐसे दिन की अनुमति दे सकती है जब अदालत खुली हो, किंतु इसके भरोसे न रहें।' },
   // translator: check
   'cheque.how': { en: 'How this was counted', hi: 'यह कैसे गिना गया' },
   // translator: check
@@ -92,7 +96,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.rule.present': { en: 'Section 138, proviso (a), with the Reserve Bank’s circular of 4 November 2011: three months from the date on the cheque. A shorter validity printed on the cheque comes first.', hi: 'धारा 138, परंतुक (a), भारतीय रिज़र्व बैंक के 4 नवंबर 2011 के परिपत्र सहित: चेक पर लिखी तिथि से तीन महीने। चेक पर छपी कम वैधता पहले लागू होती है।' },
   // translator: check
-  'cheque.rule.notice': { en: 'Section 138, proviso (b): 30 days from the bank’s information that the cheque was returned unpaid.', hi: 'धारा 138, परंतुक (b): उस दिन से 30 दिन, जिस दिन बैंक ने सूचित किया कि चेक बिना भुगतान के लौटाया गया।' },
+  'cheque.rule.notice': { en: 'Section 138, proviso (b): 30 days from the bank’s information that the cheque was returned unpaid.', hi: 'धारा 138, परंतुक (b): चेक बिना भुगतान लौटने की बैंक की सूचना प्राप्त होने से 30 दिन।' },
   // translator: check
   'cheque.rule.pay': { en: 'Section 138, proviso (c): 15 days from the day the notice was received.', hi: 'धारा 138, परंतुक (c): माँग नोटिस प्राप्त होने के दिन से 15 दिन।' },
   // translator: check
@@ -108,7 +112,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.calendar': { en: 'Save the coming dates for my calendar', hi: 'आने वाली तिथियाँ मेरे कैलेंडर के लिए सहेजें' },
   // translator: check
-  'cheque.calendar_saved': { en: 'A calendar file was downloaded. Open it to add the dates.', hi: 'कैलेंडर फ़ाइल डाउनलोड हो गई। तिथियाँ जोड़ने के लिए उसे खोलें।' },
+  'cheque.calendar_saved': { en: 'A calendar file was downloaded. Open it to add the dates. If you correct a date later, delete the old events yourself.', hi: 'कैलेंडर फ़ाइल डाउनलोड हो गई। तिथियाँ जोड़ने के लिए उसे खोलें। बाद में कोई तिथि सुधारें, तो पुराने कार्यक्रम कैलेंडर से स्वयं हटाएँ।' },
   // translator: check
   'cheque.event_safe': { en: 'Aim to finish by today: {step}', hi: 'आज तक पूरा करने का लक्ष्य रखें: {step}' },
 }

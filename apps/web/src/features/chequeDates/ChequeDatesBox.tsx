@@ -48,6 +48,12 @@ const stepKey = (step: ChequeStep, settings: ChequeDateSettings): string =>
 
 const isDone = (step: ChequeStep): boolean => step.status === 'done_in_time' || step.status === 'done_late';
 
+// A cheque presented late or a notice sent late: s.142(1)(b) excuses a late complaint only, so the box must not say that
+// a complaint can be filed on these dates.
+const lateStep = (steps: readonly ChequeStep[]): boolean => steps.some((step) => step.status === 'done_late');
+// The steps that mean nothing once an earlier one was late.
+const restsOnTime = (step: ChequeStep): boolean => step.id === 'pay' || step.id === 'complaint_from' || step.id === 'complaint_by';
+
 // The status sentence in words. Null when there is none to say: a missing date, or no typed date to tell it by.
 const statusSentence = (step: ChequeStep, today: IsoDate, settings: ChequeDateSettings, t: T, lang: 'en' | 'hi'): string | null => {
   const words = (date: string): string => dateInWords(date, lang) ?? date;
@@ -90,9 +96,10 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
 const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings) => {
   const cases: CalendarCase[] = [];
   const items: CalendarDateItem[] = [];
+  const late = lateStep(steps);
   for (const step of steps) {
     const day = step.day;
-    if (day === null || day < today || isDone(step)) continue;
+    if (day === null || day < today || isDone(step) || (late && restsOnTime(step))) continue;
     const name = `${translate('en', stepKey(step, settings))} (section 138)`;
     const caseId = `${draftId}-s138-${step.id}`;
     cases.push({ id: caseId, reference: name, court: null, parties: [] });
@@ -127,6 +134,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     than: problem.than === undefined ? '' : fieldName(problem.than),
   });
 
+  const late = lateStep(view.steps);
   const plan = calendarPlan(view.steps, today, draftId, settings);
 
   const copyDay = async (day: IsoDate): Promise<void> => {
@@ -164,11 +172,12 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
               type="date"
               className="cheque__input"
               value={value}
-              aria-describedby={dateBoxDescribedBy(inputId, value, problem === undefined ? null : messageId)}
+              aria-describedby={[dateBoxDescribedBy(inputId, value, problem === undefined ? null : messageId),
+                key === 'notice_received_date' ? `${inputId}-note` : undefined].filter(Boolean).join(' ') || undefined}
               onChange={(event) => { setSaid(null); onChange(key, event.target.value); }}
             />
             <DateWords id={inputId} value={value} />
-            {key === 'notice_received_date' ? <p className="cheque__note">{t('cheque.refused_note')}</p> : null}
+            {key === 'notice_received_date' ? <p id={`${inputId}-note`} className="cheque__note">{t('cheque.refused_note')}</p> : null}
             {problem === undefined ? null : <p id={messageId} className="cheque__problem">{problemText(problem)}</p>}
           </div>
         );
@@ -182,11 +191,15 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
         </ul>
       )}
 
+      {/* Always in the page, so the warning is read out when a typed date brings it. */}
+      <div role="alert">{late ? <p className="cheque__problem">{t('cheque.late')}</p> : null}</div>
+
       <ol className="cheque__steps">
         {view.steps.map((step) => {
           const name = t(stepKey(step, settings));
           const day = step.day;
-          const sentence = statusSentence(step, today, settings, t, lang);
+          const held = late && (step.id === 'complaint_from' || step.id === 'complaint_by');
+          const sentence = held ? t('cheque.status.held') : statusSentence(step, today, settings, t, lang);
           const counting = countLines(step, t, lang);
           return (
             <li key={step.id} className="cheque__step">
@@ -197,12 +210,12 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
                 <>
                   <p className="cheque__day"><time dateTime={day}>{words(day)}</time></p>
                   {/* An aim is only useful while the step is still to be done and the safe day has not gone. */}
-                  {step.safeDay === null || step.status !== 'ahead' ? null : (
+                  {step.safeDay === null || step.status !== 'ahead' || held ? null : (
                     <p className="cheque__safe">{t('cheque.safe_day', { date: words(step.safeDay) })}</p>
                   )}
                   {sentence === null ? null : <p className="cheque__status">{sentence}</p>}
-                  {step.id === 'complaint_by' ? <p className="cheque__note">{t('cheque.only_if_unpaid')}</p> : null}
-                  {step.id === 'complaint_by' && step.sunday ? <p className="cheque__note">{t('cheque.sunday')}</p> : null}
+                  {step.id === 'complaint_by' && !held ? <p className="cheque__note">{t('cheque.only_if_unpaid')}</p> : null}
+                  {step.id === 'complaint_by' && step.sunday && !held ? <p className="cheque__note">{t('cheque.sunday')}</p> : null}
                   <button type="button" className="cheque__copy" aria-label={`${t('cheque.copy')} (${name})`}
                     onClick={() => void copyDay(day)}>
                     {t('cheque.copy')}
