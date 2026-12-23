@@ -111,9 +111,14 @@ const orderOfMentionOf = (rows: readonly ReadRow[], ranks: ReadonlyMap<number, n
     for (let n = from + 1; n < to; n += 1) if (!carried.has(n)) return false
     return true
   }
+  const takenNumbers = new Set<number>()
   rows.forEach((row, at) => {
-    const mine = row.number === null ? null : ranks.get(row.number) ?? null
-    if (row.number === null || mine === null) return
+    // A row that repeats the number of an earlier one is number_duplicate's warning, and it shares its rank: it is
+    // not blamed again for the order of a number it does not hold on its own.
+    if (row.number === null || takenNumbers.has(row.number)) return
+    takenNumbers.add(row.number)
+    const mine = ranks.get(row.number) ?? null
+    if (mine === null) return
     let earliest: { row: ReadRow; rank: number } | null = null
     for (const later of rows.slice(at + 1)) {
       // A row that repeats the number of an earlier one is number_duplicate's warning, and it shares its rank.
