@@ -881,10 +881,12 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
       });
     const pieces: ExtraPiece[] = [];
     const allSpots: { word: string }[] = [];
+    const pageFirstSpot: number[] = [];
     let base = 0;
     for (let at = 0; at < paper.pages.length; at += 1) {
       const original = paper.pages[at] ?? '';
       const spots = bodyWordSpots(original);
+      pageFirstSpot.push(base);
       allSpots.push(...spots);
       const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
       const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
@@ -930,8 +932,9 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
       base += spots.length;
     }
     // Join the pieces of one name cut over page edges: same token, consecutive pages, the name's words next to each
-    // other in order once page furniture is set aside (a known title or up to two initials may stand before the last
-    // words), and the joined words still the beginning of one registered name of that token.
+    // other in order once page furniture is set aside, and the joined words still the beginning of one registered
+    // name of that token. The pieces are strictly adjacent; only the last piece on the last page may have a title or
+    // up to two initials from the top of that page before its words.
     const gapIsPrefix = (from: number, to: number): boolean => {
       let initials = 0;
       for (let at = from; at < to; at += 1) {
@@ -946,12 +949,18 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
       }
       return true;
     };
+    const piecesJoin = (prev: ExtraStretch, piece: ExtraPiece): boolean => {
+      if (piece.first === prev.last + 1) return true;
+      if (piece.page !== paper.pages.length - 1) return false;
+      if (prev.last + 1 !== pageFirstSpot[piece.page]) return false;
+      return piece.first > prev.last + 1 && gapIsPrefix(prev.last + 1, piece.first);
+    };
     const stretches: ExtraStretch[] = [];
     for (const piece of pieces) {
       const prev = stretches[stretches.length - 1];
       const joined = prev === undefined ? [] : [...prev.words, ...piece.words];
       if (prev !== undefined && prev.token === piece.token && piece.page > prev.endPage
-        && piece.first > prev.last && gapIsPrefix(prev.last + 1, piece.first) && isPrefixOf(piece.token, joined)) {
+        && piecesJoin(prev, piece) && isPrefixOf(piece.token, joined)) {
         prev.words.push(...piece.words);
         prev.pages.push(piece.page);
         prev.endPage = piece.page;

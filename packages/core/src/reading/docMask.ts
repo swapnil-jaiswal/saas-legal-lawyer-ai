@@ -103,6 +103,31 @@ const knownTitleWord = (word: string): boolean => {
 }
 const TITLE_PREFIX = /^([\p{L}\p{M}]+)(\.?)(\s*)/u
 const INITIAL_PREFIX = /^[\p{L}]\p{M}*\.\s*/u
+// A sentence stop skipped before the last words ends the sentence there: the words after it are a new sentence,
+// never the rest of a name from the page before.
+const HEAD_SENTENCE_STOP = /[.।॥?!]/u
+// A short run of words before the last words of a name on the last page that is not a known title or initials
+// ("Sh.", "Hon'ble", "A. B. C."): the words are read beside the last words so the run is refused, never left readable.
+const LOOSE_WORD = /[\p{L}\p{M}]+(?:['\u2019][\p{L}\p{M}]+)*\.?/uy
+const loosePrefixPositions = (startText: string): number[] => {
+  const out: number[] = []
+  let pos = 0
+  for (let count = 0; count < 4; count += 1) {
+    LOOSE_WORD.lastIndex = pos
+    const match = LOOSE_WORD.exec(startText)
+    if (match === null) break
+    // One word (a title not in the list: "Sh.", "Hon'ble") may open the run; after it only dotted initials.
+    const initial = /^[\p{L}]\p{M}*\.$/u.test(match[0])
+    if (count > 0 && !initial) break
+    let next = pos + match[0].length
+    let spaces = 0
+    while (next < startText.length && /[ \t\u00a0]/u.test(startText[next] as string)) { next += 1; spaces += 1 }
+    if (spaces === 0) break
+    out.push(next)
+    pos = next
+  }
+  return out
+}
 
 /** A head match on the last page: the name's own words start at headAt (a title or initials may stand before them). */
 interface HeadMatch {
@@ -145,7 +170,8 @@ const headPrefixes = (startText: string): HeadPrefix[] => {
     }
   }
   for (let skip = 0; skip <= 12 && skip <= startText.length; skip += 1) {
-    if (skip > 0 && /\p{L}/u.test(startText[skip - 1] as string)) break
+    if (skip > 0 && (/\p{L}/u.test(startText[skip - 1] as string)
+      || HEAD_SENTENCE_STOP.test(startText[skip - 1] as string))) break
     walk(skip, 0, false)
   }
   return out.sort((left, right) => left.pos - right.pos || Number(left.prefixed) - Number(right.prefixed))
@@ -160,6 +186,17 @@ const readHead = (head: RegExp, startText: string, prefixes: readonly HeadPrefix
     const matched = head.exec(startText.slice(pos))
     if (matched !== null) {
       return { headAt: pos, end: pos + matched[0].length, headText: matched[0], prefixed }
+    }
+  }
+  return null
+}
+
+/** A last page whose name's last words stand after a short prefix that is no known title and no initials read. */
+const looseHead = (head: RegExp, startText: string): HeadMatch | null => {
+  for (const pos of loosePrefixPositions(startText)) {
+    const matched = head.exec(startText.slice(pos))
+    if (matched !== null) {
+      return { headAt: pos, end: pos + matched[0].length, headText: matched[0], prefixed: true }
     }
   }
   return null
@@ -947,7 +984,7 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
           // The name's first words must end the first page's body; the name's last words must start the last one.
           const tail = split.tail.exec(left)
           if (tail === null) continue
-          const head = readHead(split.head, right, rightPrefixes)
+          const head = readHead(split.head, right, rightPrefixes) ?? looseHead(split.head, right)
           if (head === null) continue
           const mid = split.mid.exec(middle)
           if (mid === null) continue
@@ -1011,7 +1048,7 @@ const quadsRead = (pages: readonly MaskedPage[], quads: readonly QuadSplit[], na
           if (split.tail.exec(left) === null) continue
           if (split.mid1.exec(middle1) === null) continue
           if (split.mid2.exec(middle2) === null) continue
-          const head = readHead(split.head, right, rightPrefixes)
+          const head = readHead(split.head, right, rightPrefixes) ?? looseHead(split.head, right)
           if (head === null || !head.prefixed) continue
           found.push(watch.original)
           break
