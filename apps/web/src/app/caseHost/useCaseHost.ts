@@ -10,6 +10,10 @@ import { useCaseRegister } from '../useCaseRegister';
 import { writeDraftBody } from './caseFiles';
 import type { CaseHost } from './contract';
 
+// The case of the open draft when its drafts could not be read at all: no case of that id exists, so the register
+// reads as unread and the download is held back.
+const UNREAD_CASE = 'unread';
+
 /** The host of the open draft, with the state the tracker gives it. */
 export type OpenCaseHost = CaseHost & { filed: boolean };
 
@@ -33,17 +37,30 @@ export const useCaseHost = (i: {
   const store = deps === undefined || accountKey === null ? null : account?.store ?? null;
   const deviceId = account?.deviceId ?? '';
   const [read, setRead] = useState<{ store: DraftStore; drafts: readonly DraftRecord[] } | null>(null);
+  // The drafts could not be read: the open draft is kept as it was read on its own, or with a case id that is held
+  // as unread when even that failed, so a paper in a case never drops the register check from a failed read.
+  const [unread, setUnread] = useState<{ store: DraftStore; draft: DraftRecord | null; caseId: string } | null>(null);
   const [again, setAgain] = useState(0);
   const watching = store !== null && openId !== null;
   useEffect(() => {
-    if (!watching || store === null) return undefined;
+    if (!watching || store === null || openId === null) return undefined;
     let alive = true;
-    store.all().then((drafts) => { if (alive) setRead({ store, drafts }); }, () => undefined);
+    const failed = (): void => {
+      const hold = (draft: DraftRecord | null): void => {
+        if (!alive) return;
+        setUnread(draft === null ? { store, draft: null, caseId: UNREAD_CASE }
+          : { store, draft, caseId: openCaseId(draft, [draft]) ?? UNREAD_CASE });
+      };
+      store.get(openId).then(hold, () => { hold(null); });
+    };
+    store.all().then((drafts) => { if (alive) { setRead({ store, drafts }); setUnread(null); } }, failed);
     return () => { alive = false; };
-  }, [store, watching, rows, again]);
+  }, [store, watching, rows, again, openId]);
+  const unreadHere = unread !== null && unread.store === store ? unread : null;
   const drafts = useMemo(() => (read !== null && read.store === store ? read.drafts : []), [read, store]);
-  const open = drafts.find((one) => one.meta.id === openId);
-  const caseId = useMemo(() => (open === undefined ? null : openCaseId(open, drafts)), [open, drafts]);
+  const open = drafts.find((one) => one.meta.id === openId) ?? (unreadHere?.draft ?? undefined);
+  const caseId = useMemo(() => (open !== undefined ? openCaseId(open, drafts)
+    : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
   const register = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId, drafts, now });
   const { reload: readRecord } = register;
@@ -69,7 +86,7 @@ export const useCaseHost = (i: {
   const readDrafts = useCallback(async () => (store === null ? [] : store.all()), [store]);
   const openPaper = useCallback((draftId: string) => { latest.current.onOpen(draftId); }, []);
 
-  if (deps === undefined || store === null || open === undefined) return undefined;
+  if (deps === undefined || store === null || (open === undefined && unreadHere === null)) return undefined;
   return { t: i.t, today: i.today, deviceId, now, newId, caseId, state: register, reload, withStore, readDrafts, writeDraft,
     openPaper, filed: rows.find((one) => one.id === openId)?.status === 'filed' };
 };
