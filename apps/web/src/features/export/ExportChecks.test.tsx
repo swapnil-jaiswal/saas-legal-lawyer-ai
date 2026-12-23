@@ -472,3 +472,13 @@ describe('a section the gate reports by its key', () => {
       .toEqual(['Grounds of appeal', 'Affidavit in support', 'Brief facts', 'Reply', 'Prayer'])
   })
 })
+
+describe('the block on the court fee of an appeal', () => {
+  it('offers the way to the Brief step where the fee is typed', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([item('appeal_particulars', 'block', ['Court fee paid on the memo of appeal'])])}
+      gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('appeal_particulars')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case']])
+  })
+})
