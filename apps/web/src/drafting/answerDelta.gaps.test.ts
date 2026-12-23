@@ -79,7 +79,7 @@ describe('withSectionAnswer: a revision that differs from what the body holds', 
     expect(next?.sections.facts?.revisions.at(-1)?.paragraphs[0]?.id).toBe('p2');
   });
 
-  it('does not add again a revision that repeats an older wording while the newest differs', () => {
+  it('adds an answer that repeats an older wording when the revision in force differs', () => {
     const sent = base();
     const current = base({ sections: { facts: draft([
       revision(1, [para('p1', 'The fee was Rs 5 lakh.')]),
@@ -89,8 +89,9 @@ describe('withSectionAnswer: a revision that differs from what the body holds', 
 
     const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
 
-    expect(next?.sections.facts?.currentRev).toBe(2);
-    expect(next?.sections.facts?.revisions).toHaveLength(2);
+    expect(next?.sections.facts?.currentRev).toBe(3);
+    expect(next?.sections.facts?.revisions).toHaveLength(3);
+    expect(next?.sections.facts?.revisions.at(-1)?.paragraphs[0]?.text).toBe('The fee was Rs 5 lakh.');
   });
 
   it('numbers the new revision after the highest stored one, whatever the order', () => {

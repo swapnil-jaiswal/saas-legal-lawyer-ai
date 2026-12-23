@@ -78,7 +78,7 @@ export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDe
  * The section answer's new draft and questions.
  *
  * appendRevision puts the new revision last and leaves every earlier one as it was, so the last revision of the
- * answer's section is the new one. A revision the newest body already holds (same paragraph texts) is not added
+ * answer's section is the new one. An answer equal to the revision in force (same words and fact links) is not added
  * twice: a double click on Confirm must not make two identical revisions.
  */
 export const sectionDelta = (sent: MatterBodyV1, answer: MatterBodyV1, sectionId: ModelSectionId): AnswerDelta | null => {
