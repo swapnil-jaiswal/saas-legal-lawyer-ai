@@ -106,7 +106,12 @@ export const createIkClient: CreateIkClient = ({ baseUrl, getIdToken, fetchImpl 
       return failure(0, 'network', 'Could not reach the relay', true);
     }
 
-    return readResult<T>(response);
+    try {
+      return await readResult<T>(response);
+    } catch {
+      // A reply whose body fails mid-read is treated like one that never arrived.
+      return failure(0, 'network', 'Could not read the relay answer', true);
+    }
   };
 
   return {
