@@ -23,6 +23,7 @@ import { PauseAll } from './PauseAll';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
 import { dollars } from './adminAct';
+import { translate } from '@arzi/core/i18n';
 import { SpendChart } from './SpendChart';
 import { SpendTable } from './SpendTable';
 import {
@@ -446,10 +447,15 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     else if (isRenew && open.get(email)?.id === sentId) open.set(email, { key, id: sentId, seenN, inFlight: false });
     // 409 on a renewal is the allowance having changed since the page was read (the relay's one conflict code).
     const changed = isRenew && answer.kind === 'refused' && answer.status === 409;
+    // A renewal with an unknown outcome (no answer, 503 including an unreadable 200, or 429) may have gone through:
+    // the id is kept, so the words say a retry is safe and never that the renewal did not go through.
+    const renewalUnknown = isRenew && (answer.kind === 'network'
+      || (answer.kind === 'refused' && (answer.status === 503 || answer.status === 429)));
     const msg = changed
       ? 'This allowance has changed since the page was read. Refresh and look again.'
-      : answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
-        : 'Could not reach the relay. Try again.';
+      : renewalUnknown ? translate('en', 'admin.renew.list_unknown')
+        : answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
+          : 'Could not reach the relay. Try again.';
     setMoreError(msg);
     throw new Error(msg);
   }, [laterClient, load, loadMore, pending]);

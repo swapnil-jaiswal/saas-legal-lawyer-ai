@@ -74,10 +74,12 @@ const uncertainAnswer = (answer: AdminCall<unknown>): boolean => !answer.ok
 
 /** The message for a renewal press that was not applied. A definite refusal (409, another refused code) with a kept
  *  plan says the plan change was not applied; an unanswered press says the renewal may have gone through and retry
- *  is safe, and only that the values are still in Renew with changes. */
-const renewalFailureText = (answer: AdminCall<unknown>, held: boolean): string => {
+ *  is safe, and only that the values are still in Renew with changes. The plan-change clause appears only when the
+ *  press actually carried the plan (planSent), never for a plain Renew while a refused plan is held. */
+const renewalFailureText = (answer: AdminCall<unknown>, held: boolean, planSent: boolean): string => {
   if (uncertainAnswer(answer)) {
-    return held ? translate('en', 'admin.renew.plan_change_unknown') : capsFailureText(answer);
+    if (!held) return capsFailureText(answer);
+    return translate('en', planSent ? 'admin.renew.plan_change_unknown' : 'admin.renew.unknown_no_plan');
   }
   const conflict = !answer.ok && answer.kind === 'refused' && answer.status === 409;
   if (!held) {
@@ -742,7 +744,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               reopenToken.current += 1;
               setRenewReopen({ plan, keep, token: reopenToken.current });
             }
-            setRenewError(renewalFailureText(answer, held));
+            setRenewError(renewalFailureText(answer, held, plan !== null));
           }
           return;
         }
@@ -847,7 +849,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
           reopenToken.current += 1;
           setRenewReopen({ plan, keep, token: reopenToken.current });
         }
-        setRenewError(renewalFailureText(answer, held));
+        setRenewError(renewalFailureText(answer, held, plan !== null));
         if (conflict) void loadSpend(target);
       }
     })();
@@ -959,7 +961,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
             setRenewReopen({ plan: carriedPlan, keep: carry?.keep ?? false, token: reopenToken.current });
           })();
         } else {
-          setRenewError(renewalFailureText(answer, renewReopenRef.current !== null));
+          setRenewError(renewalFailureText(answer, renewReopenRef.current !== null, carriedPlan !== null));
           if (conflict) void loadSpend(target);
         }
       }

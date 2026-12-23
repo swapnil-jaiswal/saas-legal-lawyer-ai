@@ -71,6 +71,22 @@ export const adminWords: UiCatalogue = {
     hi: 'कोई उत्तर नहीं आया, इसलिए नवीनीकरण हो चुका हो सकता है और योजना का बदलाव भी लागू हो सकता है। '
       + 'फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता। आपके चुने हुए मान "बदलाव के साथ नवीनीकरण" में रखे गए हैं।',
   },
+  // A renewal press with no answer that carried NO plan, while a refused plan+save is still held: only the renewal
+  // may have gone through, never the plan change (that press sent none). The kept values stay in Renew with
+  // changes. The Hindi waits for a native speaker, as every other key in this area does.
+  'admin.renew.unknown_no_plan': {
+    en: 'No answer came, so the renewal may have gone through. Retry is safe; it is not applied twice. '
+      + 'The values you kept are still in Renew with changes.',
+    hi: 'कोई उत्तर नहीं आया, इसलिए नवीनीकरण हो चुका हो सकता है। फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता। '
+      + 'आपके रखे हुए मान अभी भी "बदलाव के साथ नवीनीकरण" में हैं।',
+  },
+  // A renewal from the Requests-for-more list got no readable answer (network, 503 including an unreadable 200, or
+  // 429): the renewal may have gone through and the kept id makes a retry safe. The Hindi waits for a native
+  // speaker, as every other key in this area does.
+  'admin.renew.list_unknown': {
+    en: 'The renewal may have gone through. Retry is safe; it is not applied twice.',
+    hi: 'नवीनीकरण हो चुका हो सकता है। फिर से कोशिश करना सुरक्षित है; यह दो बार लागू नहीं होता।',
+  },
   // A later renewal press that was not applied after a definite refusal: the kept plan and save were
   // not applied either, and they are still in Renew with changes. The Hindi waits for a native speaker.
   'admin.renew.plan_not_applied_failed': {

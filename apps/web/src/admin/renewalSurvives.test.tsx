@@ -25,6 +25,9 @@ const EMAIL = 'advocate@example.com';
 const NOW = Date.UTC(2030, 0, 15, 10, 0);
 const NOW_FN = (): number => NOW;
 const SALT = 'ab'.repeat(32);
+// Decision (admin-forms-9 M1): a list renewal with no readable answer may have gone through; retry with the kept
+// id is safe.
+const LIST_UNKNOWN_TEXT = 'The renewal may have gone through. Retry is safe; it is not applied twice.';
 const hashFor = (email: string, salt: string = SALT): string => sha256Hex(`${salt}\n${email}`);
 const fileJson = (renewals: unknown[], salt: string = SALT): string =>
   JSON.stringify({ v: 2, salt, renewals });
@@ -399,7 +402,7 @@ describe('an unanswered renewal across sign-out and sign-in in the same tab', ()
     const first = renderApp(relay.later);
     expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
     await confirmRenew(ASKER);
-    expect(await screen.findByText('Could not reach the relay. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText(LIST_UNKNOWN_TEXT)).toBeInTheDocument();
     expect(relay.applied).toHaveLength(1);
     expect(relay.n()).toBe(2);
 

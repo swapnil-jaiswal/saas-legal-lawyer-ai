@@ -23,6 +23,9 @@ const NOW_FN = (): number => NOW;
 const UUID = /^[0-9a-f-]{36}$/;
 const GONE_TEXT = 'This page is not available. Nothing was changed.';
 const FIGURES_TEXT = 'The spending figures must be read first. Refresh and try again.';
+// Decision (admin-forms-9 M1): a list renewal with no readable answer may have gone through; retry with the kept
+// id is safe. The list never says the renewal did not go through on such an answer.
+const LIST_UNKNOWN_TEXT = 'The renewal may have gone through. Retry is safe; it is not applied twice.';
 
 const ok = <T,>(value: T): Promise<{ ok: true; value: T }> => Promise.resolve({ ok: true as const, value });
 
@@ -394,7 +397,7 @@ describe('the renewal number: a repeat keeps the first try id and seenN', () => 
     await userEvent.click(screen.getByRole('button', { name: `Renew for ${ASKER}` }));
     const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the relay. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(LIST_UNKNOWN_TEXT);
     const first = renewPeriod.mock.calls[0]?.[0] as { idempotencyId: string; seenN: number };
     expect(first.seenN).toBe(1);
 

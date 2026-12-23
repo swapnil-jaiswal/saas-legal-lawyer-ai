@@ -354,8 +354,11 @@ describe('admin-forms-7 M1: a kept plan+save survives any later press that is no
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(3));
-    expect(await screen.findByText('No answer came, so the renewal may have gone through and the plan change may have been applied. '
-      + 'Retry is safe; it is not applied twice. The values you chose are in Renew with changes.')).toBeInTheDocument();
+    // Decision (admin-forms-9 M2): this press carried no plan (the earlier 409 refused it), so the no-answer
+    // wording omits the plan-change clause and says the kept values are still in Renew with changes.
+    expect(await screen.findByText('No answer came, so the renewal may have gone through. Retry is safe; '
+      + 'it is not applied twice. The values you kept are still in Renew with changes.')).toBeInTheDocument();
+    expect(screen.queryByText(/plan change/)).toBeNull();
     const after = await cardOf();
     await userEvent.click(within(after).getByRole('button', { name: 'Renew with changes' }));
     expect(within(after).getByLabelText('Drafts')).toHaveValue('55');
