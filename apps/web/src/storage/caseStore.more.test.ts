@@ -24,6 +24,23 @@ describe('openCaseStore, further rules', () => {
     store.close();
   });
 
+  it('refuses reads and writes after close, and lets a write already running end', async () => {
+    const account = key();
+    const store = await openCaseStore(account);
+    const record = caseRecordOf({ id: 'd1' });
+    const written = await store.update('d1', () => {
+      store.close();
+      return record;
+    });
+    expect(written).toEqual(record);
+    await expect(store.get('d1')).rejects.toThrow();
+    await expect(store.all()).rejects.toThrow();
+    await expect(store.update('d1', () => record)).rejects.toThrow();
+    const again = await openCaseStore(account);
+    expect(await again.get('d1')).toEqual(record);
+    again.close();
+  });
+
   it('keeps records, deleted ones included, across close and reopen', async () => {
     const account = key();
     const first = await openCaseStore(account);

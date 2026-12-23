@@ -53,6 +53,8 @@ export const openCaseStore: OpenCaseStore = async (accountKey) => {
   const name = DB_PREFIX + accountKey;
   // The live connection, as one promise, so calls made together share one opening.
   let current: Promise<IDBPDatabase<CaseDb>> | null = null;
+  // A closed store refuses every new call. A transaction already running is left to finish by db.close().
+  let closed = false;
 
   // Lets go of a connection that is dead or must be closed. Only the current one is cleared, so a late event from an
   // older connection never throws away a newer one.
@@ -62,6 +64,7 @@ export const openCaseStore: OpenCaseStore = async (accountKey) => {
   };
 
   const connect = (): Promise<IDBPDatabase<CaseDb>> => {
+    if (closed) return Promise.reject(new Error('case store is closed'));
     if (current) return current;
     const conn: Promise<IDBPDatabase<CaseDb>> = openDb(name, () => forget(conn));
     // A failed opening is not kept: the next call tries again.
@@ -148,6 +151,7 @@ export const openCaseStore: OpenCaseStore = async (accountKey) => {
     },
 
     close() {
+      closed = true;
       const conn = current;
       current = null;
       conn?.then((db) => db.close(), () => undefined);

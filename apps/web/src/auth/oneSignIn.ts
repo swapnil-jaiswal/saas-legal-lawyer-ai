@@ -158,8 +158,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let modeState: 'redirect' | 'button' = 'redirect';
   let noticeState: SignInNotice = null;
   // The last sign-in or renewal named an account that is not approved. Kept apart from the notice, which a later
-  // failed start overwrites, until a sign-in succeeds or another account is chosen, so the account list is offered
-  // again without a hint of the refused account.
+  // failed start overwrites, until a sign-in succeeds, so the account list is offered again without a hint of the
+  // refused account.
   let refusedAccount = false;
 
   // All tokens and the renewal key live in this closure only. Nothing secret touches storage.
@@ -975,7 +975,6 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       reload();
       return;
     }
-    if (o.choose === true) refusedAccount = false;
     const remembered = readRemembered();
     const wantChoose =
       o.choose === true || signedOutHere || refusedAccount

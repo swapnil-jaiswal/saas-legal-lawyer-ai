@@ -29,6 +29,12 @@ describe('the stay title prints the application label once', () => {
     expect(lines('Civil Misc. Stay Application 12')).toContain('Civil Misc. Stay Application No. 12')
   })
 
+  it('strips the whole label word or nothing', () => {
+    expect(lines('Stay Applications 4 and 5')).toContain('Civil Misc. Stay Application No. 4 and 5')
+    expect(lines('Stay Application Nos. 4-5')).toContain('Civil Misc. Stay Application No. 4-5')
+    expect(lines('Stay Application Not Filed')).toContain('Civil Misc. Stay Application No. Not Filed')
+  })
+
   it('keeps the number alone and the forms already handled', () => {
     for (const input of ['12', 'Stay Application No. 12', 'Civil Misc. Stay Application No. 12',
       'stay application number 12']) {

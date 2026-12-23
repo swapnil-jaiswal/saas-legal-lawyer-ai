@@ -540,8 +540,11 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   // reaches the next account's store, draft or screen.
   const updateMeta = useCallback(
     (id: string, patch: MetaPatch): Promise<boolean> => {
-      const current = account;
-      if (current === null || accountRef.current?.generation !== current.generation) return Promise.resolve(false);
+      // The render may not carry the account yet: the ref holds the open one. A rendered account that is no longer
+      // the open one is a stale caller, and its change is refused.
+      const current = account ?? accountRef.current;
+      if (current === null) return Promise.resolve(false);
+      if (account !== null && accountRef.current?.generation !== account.generation) return Promise.resolve(false);
       const isDate = 'dueDate' in patch || 'nextDate' in patch;
       if (!isDate) return writeMeta(current, id, patch);
 

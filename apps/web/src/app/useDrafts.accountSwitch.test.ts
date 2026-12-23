@@ -28,6 +28,27 @@ const setup = (bHasDraft: boolean) => {
 };
 
 describe('useDrafts.updateMeta across an account change', () => {
+  it('writes a change made before the account render reaches the open account', async () => {
+    const a = fakeStore([record({ id: 'd1', orderNote: '' })]);
+    const sync = fakeStartSync();
+    let beforeAccount: ReturnType<typeof useDrafts>['updateMeta'] | null = null;
+    let saved: Promise<boolean> | null = null;
+    const startSync = vi.fn((opts: Parameters<typeof sync.startSync>[0]) => {
+      saved = beforeAccount!('d1', { orderNote: 'made-up note' });
+      return sync.startSync(opts);
+    });
+    const openStore = async () => a.store;
+    const hook = renderHook(() => useDrafts({ accountKey: 'sub-A', email: 'advocate@example.com', openStore, deviceIdFor, startSync, now, newId }));
+    beforeAccount = hook.result.current.updateMeta;
+    let ok = false;
+    await act(async () => {
+      await waitFor(() => expect(saved).not.toBeNull());
+      ok = await saved!;
+    });
+    expect(ok).toBe(true);
+    expect(a.rows.get('d1')?.meta.orderNote).toBe('made-up note');
+  });
+
   it('refuses a pending change of the closed account and leaves the next account draft alone', async () => {
     const { hook, b, gates } = setup(true);
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
