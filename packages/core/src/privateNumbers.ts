@@ -1,3 +1,4 @@
+import { numberSpellings } from './masking';
 import type { MaskEntry, MaskMap } from './masking';
 
 /**
@@ -205,19 +206,23 @@ const scanText = (text: string, keepRanges: readonly { start: number; end: numbe
       const segStart = first.start;
       const segEnd = last.end;
       const after = text[segEnd];
-      if (after === '/' || after === '\\' || after === '_' || after === ':') return;
+      if (after === '/' || after === '\\' || after === '_') return;
       if ((after === '.' || after === ',') && isDigitChar(text[segEnd + 1] ?? '')) return;
       if (isWordChar(after)) return;
-      if (segStart > 0) {
-        const prev = text[segStart - 1] as string;
-        if (prev === '.' || prev === '/' || prev === '\\' || prev === ':') return;
-      }
+      const prev = segStart > 0 ? (text[segStart - 1] as string) : '';
+      if (prev === '.' || prev === '/' || prev === '\\') return;
       const original = text.slice(segStart, segEnd);
       if (isDateList(original)) return;
       const key = digitKey(original);
-      runs.push(key);
+      const occurrence: Occurrence = { start: segStart, end: segEnd, original, key, groups: [...segment] };
+      // A number beside a colon is read only with a cue word or a card or Aadhaar shape, so ordinary times and
+      // labels such as Para:12 or 12:30 stay as typed.
+      // Such a number is hidden for itself only: it never makes a shorter hidden number inside its digits readable.
+      const besideColon = after === ':' || prev === ':';
+      if (besideColon && !shapeEvidence(occurrence, text) && !cueBefore(text, segStart)) return;
+      if (!besideColon) runs.push(key);
       if (total > MAX_DIGITS) return;
-      occurrences.push({ start: segStart, end: segEnd, original, key, groups: [...segment] });
+      occurrences.push(occurrence);
     };
     // A run already hidden elsewhere is one unit, so this scan never cuts into it; every other block is its own unit.
     const unitsOf = (blocks: readonly Group[]): Group[][] => {
@@ -327,6 +332,10 @@ interface Span { start: number; end: number }
 export const longNumberSpans = (text: string): Span[] =>
   scanText(text, []).occurrences.map((occurrence) => ({ start: occurrence.start, end: occurrence.end }));
 
+// The shortest local part of a landline: a text without these last digits of a number can't hold a spelling of it.
+const LOCAL_DIGITS = 6;
+// The digits of the longest number, with the longest prefix and one digit more to show where another number ends.
+const WINDOW_DIGITS = MAX_DIGITS + 6;
 const SPELL_CANDIDATE = /(?<![\p{Nd}])[0-9०-९]+(?:[\s\u2010-\u2015\u2212\-./()]{0,5}[0-9०-९]+)*(?![\p{Nd}])/gu;
 
 /** The digit keys a spelling can stand for: the whole run, or the ten digits behind a prefix. */
@@ -337,6 +346,34 @@ const candidateKeys = (digits: string): string[] => {
   if (digits.length === 13 && digits.startsWith('091')) keys.push(digits.slice(3));
   if (digits.length === 14 && digits.startsWith('0091')) keys.push(digits.slice(4));
   return keys;
+};
+
+/**
+ * The places in the texts where one of these digit endings stands, each with the text around it that a prefix and its
+ * separators can take. One pass over the digits, so many numbers in a long paper don't each read the whole paper.
+ */
+const windowsAround = (texts: readonly string[], endings: ReadonlySet<string>): Map<string, Set<string>> => {
+  const found = new Map<string, Set<string>>();
+  if (endings.size === 0) return found;
+  for (const text of texts) {
+    const places: number[] = [];
+    let digits = '';
+    for (let at = 0; at < text.length; at += 1) {
+      if (!isDigitChar(text[at] as string)) continue;
+      places.push(at);
+      digits += asciiDigit(text[at] as string);
+    }
+    for (let at = 0; at + LOCAL_DIGITS <= digits.length; at += 1) {
+      const ending = digits.slice(at, at + LOCAL_DIGITS);
+      if (!endings.has(ending)) continue;
+      const last = places[at + LOCAL_DIGITS - 1] as number;
+      const first = places[Math.max(0, at + LOCAL_DIGITS - WINDOW_DIGITS)] as number;
+      const windows = found.get(ending) ?? new Set<string>();
+      windows.add(text.slice(Math.max(0, first - 8, last - 120), last + 3));
+      found.set(ending, windows);
+    }
+  }
+  return found;
 };
 
 /** Runs already hidden by an entry of the map, so the scan never cuts into one of them. */
@@ -429,15 +466,30 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
       const start = match.index ?? 0;
       const end = start + raw.length;
       if (insideKeep(start, end)) continue;
-      for (const key of candidateKeys(digitKey(raw))) {
-        if (!hiddenKeys.has(key)) continue;
-        let spellings = spellingsByKey.get(key);
-        if (spellings === undefined) {
-          spellings = new Set<string>();
+      // The mask ends a number at a slash, a full stop or a bracket too, so "98.../2020" holds a spelling of its own.
+      const pieces = new Set([raw, ...raw.split(/\s*[/.()]+\s*/u)]);
+      for (const piece of pieces) {
+        for (const key of candidateKeys(digitKey(piece))) {
+          if (!hiddenKeys.has(key)) continue;
+          const spellings = spellingsByKey.get(key) ?? new Set<string>();
+          spellings.add(piece);
           spellingsByKey.set(key, spellings);
         }
-        spellings.add(raw);
       }
+    }
+  }
+
+  // The mask also takes a bracket, a plus sign or a prefix along with a telephone number. What it takes is asked of the
+  // mask's own rule, spelling by spelling, so each comes back exactly as typed.
+  const wanted = new Set([...hiddenKeys].map((key) => key.slice(-LOCAL_DIGITS)));
+  const around = windowsAround([...textRuns.keys()], wanted);
+  for (const key of hiddenKeys) {
+    const spellings = spellingsByKey.get(key);
+    const near = around.get(key.slice(-LOCAL_DIGITS));
+    if (spellings === undefined || near === undefined) continue;
+    // A set gives what is added to it during the loop too, so a new spelling is asked about in its turn.
+    for (const spelling of spellings) {
+      for (const text of near) for (const found of numberSpellings(text, spelling)) spellings.add(found);
     }
   }
 
@@ -446,6 +498,7 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
     if (!hiddenKeys.has(key)) continue;
     for (const original of spellings) {
       if (existingOriginals.has(original)) continue;
+      existingOriginals.add(original);
       next += 1;
       added.push({ original, token: `[[PARTY_${String(next)}]]`, hidden: true });
     }
