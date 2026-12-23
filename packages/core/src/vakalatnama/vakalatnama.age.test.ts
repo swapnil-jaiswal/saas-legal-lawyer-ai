@@ -54,6 +54,37 @@ describe('ages written as a lawyer writes them', () => {
     expect(isMinor(party('15.3.80'), TODAY)).toBe(false)
     expect(isMinor(party('12/03/10'), TODAY)).toBe(true)
   })
+  it('reads written dates in every form as dates of birth', () => {
+    for (const age of ['15th March 1990', '15 03 1990', '15 मार्च 1990', '१५ मार्च १९९०']) {
+      expect(isMinor(party(age), TODAY), age).toBe(false)
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(false)
+    }
+  })
+  it('reads a date written after a comma, inside other text, or with a stop', () => {
+    for (const age of ['15 March, 2015', 'DOB: 15/03/2015', 'born 15/03/2015', '15/03/2015 (approx)']) {
+      expect(isMinor(party(age), TODAY), age).toBe(true)
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(false)
+    }
+    for (const age of ['15 March, 1990', '15/03/1990.']) {
+      expect(isMinor(party(age), TODAY), age).toBe(false)
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(false)
+    }
+  })
+  it('marks a date of birth in the future as unknown', () => {
+    for (const age of ['01/01/2030', '31/12/26']) {
+      expect(isMinor(party(age), TODAY), age).toBe(false)
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(true)
+    }
+    const p = party('01/01/2030')
+    const m = { ...emptyMatter(), parties: [p] }
+    expect(vakalatnamaGaps(m, { ...readVakalatnamaFields(m), clients: ['p1'] })).toContain('age_unknown')
+  })
+  it('marks an unreadable date shape as unknown, never as the day number', () => {
+    for (const age of ['15 Foo 1990', '15 13 1990']) {
+      expect(isMinor(party(age), TODAY), age).toBe(false)
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(true)
+    }
+  })
   it('marks a date that cannot be read as unknown and warns in the vakalatnama check', () => {
     const p = party('31/02/1990')
     expect(isAgeUnknown(p)).toBe(true)

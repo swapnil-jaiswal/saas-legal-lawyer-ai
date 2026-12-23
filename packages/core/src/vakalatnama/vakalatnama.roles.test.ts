@@ -127,4 +127,9 @@ describe('numbers read from the cause title whole', () => {
     expect(ticked('Respondent No. 0')).toEqual(['r1', 'r2', 'pr1'])
     expect(ticked('Petitioner No. one')).toEqual(['p1', 'p2'])
   })
+  it('ticks the whole side when a number is followed by letters', () => {
+    for (const words of ['Respondent No. 2a', 'Respondent No. 1st', 'Respondent No. 12th']) {
+      expect(ticked(words), words).toEqual(['r1', 'r2', 'pr1'])
+    }
+  })
 })

@@ -98,10 +98,15 @@ describe('the document type own side words in the vakalatnama', () => {
     // decision (point 7): the vakalatnama says what the draft's own cause title says; for the Hindi injunction
     // and replication that is Plaintiff and Defendant.
     const injunction = paper(hi, 'injunction_application', ['p1'])
-    expect(injunction).toContain('उपर्युक्त मामले में Plaintiff')
+    const ownInjunction = draftCauseWords(hi, 'injunction_application')
+    expect(ownInjunction).toContain('Plaintiff')
+    expect(injunction).toContain(`उपर्युक्त मामले में ${ownInjunction.find((w) => w === 'Plaintiff') as string}`)
+    expect(sideWordsIn(injunction.split('\n'))).toEqual(['Plaintiff'])
     expect(injunction).not.toContain('वादी')
     const replication = paper(hi, 'replication', ['r1', 'r2'])
-    expect(replication).toContain('उपर्युक्त मामले में defendants')
+    const ownReplication = draftCauseWords(hi, 'replication')
+    expect(ownReplication).toContain('Defendant')
+    expect(replication).toContain(`उपर्युक्त मामले में ${englishWord(ownReplication.find((w) => w === 'Defendant') as string, 2)}`)
     expect(replication).not.toContain('प्रतिवादीगण')
     const notice = paper(hi, 'notice_ni_138', ['p1'])
     expect(notice).toContain('उपर्युक्त नोटिस में याचिकाकर्ता')
@@ -144,6 +149,8 @@ const ownDocument = (m: MatterBodyV1, id: string): CaseDocument => {
     now: '2026-12-23T09:00:00.000Z', newId: () => `own${(k += 1)}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
+const draftCauseWords = (m: MatterBodyV1, id: string): string[] =>
+  sideWordsIn(textsOf(ownDocument(m, id), (s) => s.part === 'cause_title' || s.sectionId === 'cause_title'))
 
 describe('a document type with side labels of its own', () => {
   const OWN = ALL_DEFINITIONS.filter((d) => d.parties.some((side) => (side.role === 'petitioner' || side.role === 'respondent')
@@ -183,6 +190,8 @@ describe('a document type with side labels of its own', () => {
         const mine = sideWordsIn(texts.split('\n'))
         const where = `${definition.id} hi ${clients.join(',')}`
         if (DRAFT_ENGLISH_LABELS.has(definition.id)) {
+          const ownWords = draftCauseWords(m, definition.id)
+          expect(mine, where).toEqual(ownWords)
           expect(texts, where).toContain('Plaintiff')
           expect(texts, where).toContain('Defendant')
           continue
@@ -228,10 +237,12 @@ describe('a document type with side labels of its own', () => {
           const inCaseHi = notice ? 'उपर्युक्त नोटिस में' : 'उपर्युक्त मामले में'
           const hi = hindiSideFor(definition, role)
           // decision (point 7): the Hindi paper prints the draft's own cause-title label, Plaintiff or Defendant.
+          const draftWord = DRAFT_ENGLISH_LABELS.has(definition.id)
+            ? draftCauseWords(m, definition.id).find((word) => sameEnglishLabel(word, label)) ?? label : label
           const allowed = lang === 'en'
             ? `the ${named === undefined ? `${role}${count === 1 ? '' : 's'}` : englishWord(named, count)} ${inCase}`
             : DRAFT_ENGLISH_LABELS.has(definition.id)
-              ? `${inCaseHi} ${count === 1 ? label : englishWord(label, count)}`
+              ? `${inCaseHi} ${count === 1 ? draftWord : englishWord(draftWord, count)}`
               : `${inCaseHi} ${count === 1 ? hi : `${hi}गण`}`
           const where = `${definition.id} ${lang} ${role} ${count}`
           expect(sentence, where).toContain(allowed)
@@ -248,9 +259,13 @@ describe('a document type with side labels of its own', () => {
     // decision (point 7): the draft's own cause title prints Plaintiff and Defendant in these three papers.
     const DRAFT_ENGLISH_LABELS = new Set(['injunction_application', 'replication', 'evidence_affidavit'])
     const nameWords = [P1, P2, R1, R2].flatMap((p) => p.name.split(/\s+/))
+    const hiMatter = matter({ draftLanguage: 'hi' })
     for (const definition of ALL_DEFINITIONS) {
-      const englishWords = DRAFT_ENGLISH_LABELS.has(definition.id)
-        ? ['Plaintiff', 'Defendant', 'plaintiff', 'plaintiffs', 'defendant', 'defendants'] : []
+      const draftWords = DRAFT_ENGLISH_LABELS.has(definition.id)
+        ? textsOf(ownDocument(hiMatter, definition.id), (s) => s.part === 'cause_title' || s.sectionId === 'cause_title')
+          .join('\n').match(/[A-Za-z]+/g) ?? [] : []
+      const englishWords = [...new Set(draftWords.flatMap((word) => [word, word.toLowerCase(),
+        englishWord(word, 2), englishWord(word, 1)]))]
       for (const clients of [['p1'], ['p1', 'p2'], ['r1'], ['r1', 'r2']]) {
         const doc = built(matter({ draftLanguage: 'hi' }), definition.id, clients)
         const all = [...textsOf(doc, () => true)].join('\n')

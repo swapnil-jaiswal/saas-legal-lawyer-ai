@@ -40,6 +40,9 @@ const MONTH_WORDS: Readonly<Record<string, number>> = {
   jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,
   jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11,
   november: 11, dec: 12, december: 12,
+  जनवरी: 1, फ़रवरी: 2, फरवरी: 2, मार्च: 3, अप्रैल: 4, मई: 5, जून: 6, जुलाई: 7, अगस्त: 8,
+  सितंबर: 9, सितम्बर: 9, अक्तूबर: 10, अक्टूबर: 10, अक्टोबर: 10, नवंबर: 11, नवम्बर: 11,
+  दिसंबर: 12, दिसम्बर: 12,
 }
 const AGE_WORDS = /\b(?:years?|yrs?|months?|weeks?|days?)\b|वर्ष|साल|माह|महीन|महिन|मास|दिन|सप्ताह/iu
 
@@ -53,36 +56,44 @@ const validDate = (year: number, month: number, day: number): { year: number; mo
   return { year, month, day }
 }
 
-// A two-digit year is read as the century that puts the date in the past nearest today.
-const fullYear = (yy: number, month: number, day: number, today: Date): number => {
+// A two-digit year is read as the century nearest today; a year still in the future is not a date of birth.
+const fullYear = (yy: number, month: number, day: number): number => {
   const near = 2000 + yy
-  const at = validDate(near, month, day)
-  if (at !== null && (at.year < today.getFullYear() || (at.year === today.getFullYear()
-    && (at.month < today.getMonth() + 1 || (at.month === today.getMonth() + 1 && at.day <= today.getDate()))))) return near
-  return 1900 + yy
+  return validDate(near, month, day) !== null ? near : 1900 + yy
 }
+type WrittenDate = { year: number; month: number; day: number }
 
-const dateOfBirthOf = (text: string, today: Date): { year: number; month: number; day: number } | null => {
+const dateOfBirthOf = (text: string): WrittenDate | null => {
   const t = text.trim()
-  const fold = (y: string, m: number, d: number): { year: number; month: number; day: number } | null => {
-    const year = y.length <= 2 ? fullYear(Number(y), m, d, today) : Number(y)
+  const fold = (y: string, m: number, d: number): WrittenDate | null => {
+    const year = y.length <= 2 ? fullYear(Number(y), m, d) : Number(y)
     return validDate(year, m, d)
   }
-  let f = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t)
-  if (f !== null) return fold(f[1] ?? '', Number(f[2]), Number(f[3]))
-  f = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/.exec(t)
-  if (f !== null) return fold(f[3] ?? '', Number(f[2]), Number(f[1]))
-  f = /^(\d{1,2})(?:\s+|[-/.])+([A-Za-z]+)\.?(?:\s+|[-/.,]+)(\d{2,4})$/.exec(t)
-  if (f !== null) {
-    const month = monthOf(f[2] ?? '')
-    if (month > 0) return fold(f[3] ?? '', month, Number(f[1]))
+  const search = (re: RegExp, pick: (m: RegExpExecArray) => WrittenDate | null): WrittenDate | null => {
+    const all = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)
+    let m: RegExpExecArray | null
+    while ((m = all.exec(t)) !== null) {
+      const found = pick(m)
+      if (found !== null) return found
+    }
+    return null
   }
-  f = /^([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+|,\s*)(\d{2,4})$/.exec(t)
-  if (f !== null) {
-    const month = monthOf(f[1] ?? '')
-    if (month > 0) return fold(f[3] ?? '', month, Number(f[2]))
-  }
-  return null
+  return search(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/u,
+    (m) => fold(m[1] ?? '', Number(m[2]), Number(m[3])))
+    ?? search(/(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)/u,
+      (m) => fold(m[3] ?? '', Number(m[2]), Number(m[1])))
+    ?? search(/(?<!\d)(\d{1,2})\s+(\d{1,2})\s+(\d{2,4})(?!\d)/u,
+      (m) => fold(m[3] ?? '', Number(m[2]), Number(m[1])))
+    ?? search(/(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s./-]+([\p{L}\p{M}]+)\.?[\s,./-]+(\d{2,4})(?!\d)/u,
+      (m) => {
+        const month = monthOf(m[2] ?? '')
+        return month > 0 ? fold(m[3] ?? '', month, Number(m[1])) : null
+      })
+    ?? search(/(?<!\p{L})([\p{L}\p{M}]+)\.?[\s./-]+(\d{1,2})(?:st|nd|rd|th)?[\s,./-]+(\d{2,4})(?!\d)/u,
+      (m) => {
+        const month = monthOf(m[1] ?? '')
+        return month > 0 ? fold(m[3] ?? '', month, Number(m[2])) : null
+      })
 }
 
 const looksLikeDate = (text: string): boolean => {
@@ -91,10 +102,18 @@ const looksLikeDate = (text: string): boolean => {
   if (/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(t)) return true
   if (/\b\d{1,2}[-.]\d{1,2}[-.]\d{2,4}\b/.test(t)) return true
   if (/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/.test(t)) return true
-  if (/\b\d{1,2}[\s-]+[A-Za-z]+\.?[\s,-]+\d{2,4}\b/.test(t)) return true
-  if (/\b[A-Za-z]+\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,\s*|\s+)\d{2,4}\b/.test(t)) return true
+  if (/\b\d{1,2}\s+\d{1,2}\s+\d{2,4}\b/.test(t)) return true
+  if (/\b\d{1,2}(?:st|nd|rd|th)?[\s-]+[\p{L}\p{M}]+\.?[\s,-]+\d{2,4}\b/u.test(t)) return true
+  if (/[\p{L}\p{M}]+\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,\s*|\s+)\d{2,4}\b/u.test(t)) return true
   if (/^\s*(?:born|dob|d\.o\.b)\b/i.test(t)) return true
   return false
+}
+
+const isAfter = (born: WrittenDate, today: Date): boolean => {
+  const year = today.getFullYear()
+  const month = today.getMonth() + 1
+  const day = today.getDate()
+  return born.year > year || (born.year === year && (born.month > month || (born.month === month && born.day > day)))
 }
 
 const isUnder18On = (born: { year: number; month: number; day: number }, today: Date): boolean => {
@@ -114,11 +133,12 @@ const todayDateOf = (today: Date | string): Date => {
   return found === null ? new Date(today) : new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]))
 }
 
-/** A non-blank age value that looks like a date of birth but cannot be read as one. */
-export const isAgeUnknown = (p: Party): boolean => {
+/** A non-blank age value that looks like a date of birth but cannot be read as one, or lies in the future. */
+export const isAgeUnknown = (p: Party, today: Date | string = new Date()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
-  if (dateOfBirthOf(latin, todayDateOf(new Date())) !== null) return false
+  const born = dateOfBirthOf(latin)
+  if (born !== null) return isAfter(born, todayDateOf(today))
   return looksLikeDate(latin)
 }
 
@@ -126,7 +146,7 @@ export const isMinor = (p: Party, today: Date | string = new Date()): boolean =>
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
   const birthToday = todayDateOf(today)
-  const born = dateOfBirthOf(latin, birthToday)
+  const born = dateOfBirthOf(latin)
   if (born !== null) return isUnder18On(born, birthToday)
   // A date that cannot be read is unknown: an unknown age is not a minor.
   if (looksLikeDate(latin)) return false
@@ -190,6 +210,7 @@ const numbersAfter = (counselFor: string, at: number, matched: string): readonly
     skipWords()
     if (i >= rest.length) break
     if (/^against\b|^versus\b|^v\.?\s|^ बनाम|^के विरुद्ध/iu.test(rest.slice(i)) && numbers.length === 0) return undefined
+    if (/^\d+[\p{L}\p{M}]/u.test(rest.slice(i))) return undefined
     const one = /^(\d+)/u.exec(rest.slice(i))
     if (one === null) {
       if (numbers.length === 0) return undefined
@@ -200,6 +221,7 @@ const numbersAfter = (counselFor: string, at: number, matched: string): readonly
     const join = RANGE_JOIN.exec(rest.slice(i + afterSpace))
     if (join !== null) {
       i += afterSpace + join[0].length
+      if (/^\d+[\p{L}\p{M}]/u.test(rest.slice(i))) return undefined
       const two = /^(\d+)/u.exec(rest.slice(i))
       if (two === null) return undefined
       i += two[0].length

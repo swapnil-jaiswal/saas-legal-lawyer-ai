@@ -8,6 +8,7 @@ import { applyNumeralScript } from '../devanagari'
 import { draftNumerals } from '../draftLanguage'
 import { hindiPartyLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint'
 import { BLANK_DETAIL, partyLabel } from '../parts'
+import { realParties } from '../hiddenWords'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
 import type { BuildVakalatnamaFn } from './contract'
 import { causeTitleContextFor, type CauseTitleContext } from '../causeTitleContext'
@@ -147,10 +148,12 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     if (n === 1) return word
     return /[\u0900-\u097F]/.test(word) ? `${word}गण` : ownEnglish(word, n)
   }
+  const addedRegistered = realParties(printable.parties)
+    .filter((p) => p.role === 'other_person' && p.name.trim() !== '').length
   const sideText = (): string => joinList((['petitioner', 'respondent', 'proforma_respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length
     if (n === 0) return []
-    if (r === 'added') return [n > 1 ? W.joiningMany : W.joiningOne]
+    if (r === 'added') return [addedRegistered > 1 ? W.joiningMany : W.joiningOne]
     if (hindi) return [hindiSide(r, n)]
     const defined = namedSide(r)
     if (defined !== undefined) return [`the ${ownEnglish(defined, n)}`]
