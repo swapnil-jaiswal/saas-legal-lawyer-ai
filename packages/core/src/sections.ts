@@ -52,27 +52,56 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
 
 // ---- The usable name of a party row ----
 // Whether a name or alias can be listed: the masker replaces it whole by its placeholder and its final check
-// then finds nothing of it left. The rule is local so the section builder imports no masker, and gives the
-// same answers: a name holds at least one letter, mark or digit; the punctuation at its own ends is only the
-// punctuation the mask reads as the separator between two words (a space, a dot, a dash, a slash, an
-// underscore or a zero-width space), because any other punctuation at an end is held as part of the name and
-// the mask cannot replace it whole; a note in brackets at the end ("(minor)", "(since deceased)") is a note
-// and not the name; and a name that reads inside the placeholder [[PARTY_1]] itself ("Party", "1") would
-// still be found there, so it is not listed either.
+// then finds nothing of it left. The rule is local so the section builder imports no masker, and answers what the
+// masker does: a name holds at least one letter, mark or digit; the punctuation at its own ends is the
+// punctuation the mask reads as the separator between two words or as a joiner (a space, a dot, a dash, a slash,
+// an underscore, a zero-width space, a zero-width joiner or non-joiner, a word joiner or a soft hyphen), and the
+// spacing of that run is one plain space (a no-break space or a second space before a trailing stop is not
+// replaced whole); a note in brackets at the end ("(minor)", "(since deceased)") is a note and not the name; a
+// trailing @ is the masker's alias joint, so the name listed is the part before it; and a name that reads inside
+// the placeholder [[PARTY_1]] itself ("Party", "1") would still be found there, so it is not listed either.
 const NAME_CHAR = /[\p{L}\p{M}\p{N}]/u
 const DRAWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu
-const MASK_SEPARATOR_CHAR = /[\s\u00a0._/\-\u200b\ufeff]/u
+const MASK_SEPARATOR_CHAR = /[\s\u00a0._/\-\u200b\ufeff\u2060\u00ad]/u
+const maskSeparator = (char: string): boolean => MASK_SEPARATOR_CHAR.test(char) || char === '\u200c' || char === '\u200d'
 const NOTE_AT_END = /(?:\s*\([^()]*\)?)+$/u
 const NAME_EDGES = /^[(\s,]+|[),\s]+$/gu
 const NAME_JOINER = /[\u200c-\u200d\u2060\u00ad]/gu
 const NAME_APOSTROPHE = /['\u2018\u2019\u02bc`\u00b4]/gu
 const NAME_SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu
+const ALIAS_AT = /\s*@\s*/u
 const PLACEHOLDER = '[[party 1]]'
+const LEADING_TITLES = /^(?:(?:the|shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|श्री|श्रीमती|स्व|डॉ|कुमारी)(?:\.\s*|\s+))+/iu
 /** Letters, marks and digits of a name, as the masker counts them: at least three make a plain name. */
 const nameLength = (text: string): number =>
   Array.from(text.replace(DRAWS_NOTHING, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '')).length
-/** The name without a note in brackets at its end and without commas or brackets around it. */
-const plainName = (text: string): string => text.replace(NOTE_AT_END, '').replace(NAME_EDGES, '').trim()
+/** The name without a note in brackets at its end, without commas or brackets around it and without leading titles. */
+const plainName = (text: string): string => {
+  const trimmed = text.replace(NOTE_AT_END, '').replace(NAME_EDGES, '').trim()
+  const bare = trimmed.replace(LEADING_TITLES, '').trim()
+  return bare === '' ? trimmed : bare
+}
+/** The part before a trailing alias mark @, when the masker would read it as the name. */
+const aliasMain = (text: string): string => {
+  if (!text.includes('@')) return ''
+  return text.split(ALIAS_AT).map((part) => part.trim()).find((part) => part !== '' && nameLength(part) >= 3) ?? ''
+}
+/** The masker folds a run of whitespace to one space before it compares, so a no-break space or a second space
+ * before a trailing stop is a run it cannot replace whole. */
+const edgesMatchCollapsed = (text: string): boolean => {
+  const collapsed = text.replace(/\s+/gu, ' ')
+  const run = /^[^\p{L}\p{M}\p{N}]+/u
+  const end = /[^\p{L}\p{M}\p{N}]+$/u
+  return (text.match(run)?.[0] ?? '') === (collapsed.match(run)?.[0] ?? '')
+    && (text.match(end)?.[0] ?? '') === (collapsed.match(end)?.[0] ?? '')
+}
+/** A joiner between two words merges them only when it stands alone; beside a space or punctuation the masker's
+ * word-between pattern cannot cross it, so the name is not one it replaces whole. */
+const mixedInternalJoiner = (text: string): boolean => {
+  const run = /(?<=[\p{L}\p{M}\p{N}])[^\p{L}\p{M}\p{N}]+(?=[\p{L}\p{M}\p{N}])/gu
+  return [...text.matchAll(run)].some((found) =>
+    /[\u200c-\u200d\u2060\u00ad]/u.test(found[0]) && /[^\u200c-\u200d\u2060\u00ad]/u.test(found[0]))
+}
 /** The folded form two spellings of a name are compared in: case, spacing, joiners and address separators. */
 const foldedName = (text: string): string =>
   text.normalize('NFC').replace(NAME_JOINER, '').replace(NAME_APOSTROPHE, "'").replace(NAME_SEPARATOR_RUN, ' ').trim().toLowerCase()
@@ -85,14 +114,18 @@ const readsInPlaceholder = (entry: string): boolean => {
 const usableName = (text: string): string => {
   const trimmed = text.trim()
   if (trimmed === '') return ''
-  const plain = plainName(trimmed)
+  const atMain = aliasMain(trimmed)
+  const name = atMain !== '' ? atMain : trimmed
+  const plain = plainName(name)
   // A name too short to be a plain name (one or two letters or digits) is held whole, as the masker holds it.
-  const entry = plain !== '' && nameLength(plain) >= 3 ? plain : trimmed
+  const entry = plain !== '' && nameLength(plain) >= 3 ? plain : name
   const lead = entry.match(/^[^\p{L}\p{M}\p{N}]+/u)?.[0] ?? ''
   const trail = entry.match(/[^\p{L}\p{M}\p{N}]+$/u)?.[0] ?? ''
-  if ([...lead, ...trail].some((char) => !MASK_SEPARATOR_CHAR.test(char))) return ''
+  if ([...lead, ...trail].some((char) => !maskSeparator(char))) return ''
+  if (!edgesMatchCollapsed(entry)) return ''
+  if (mixedInternalJoiner(entry)) return ''
   if (!NAME_CHAR.test(entry)) return ''
-  return readsInPlaceholder(entry) ? '' : trimmed
+  return readsInPlaceholder(entry) ? '' : name
 }
 
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
@@ -102,20 +135,22 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
   // A party row with a blank name is sent under its first readable alias, so the placeholder that alias already
   // carries in the request is explained to the model with the row's role and description. A name or alias counts
   // when the masker can replace it whole by its placeholder and finds nothing of it left afterwards; the rule is
-  // written out below so this module reads no masker. A number counts (the mask keeps digits and marks: a
+  // written out above so this module reads no masker. A number counts (the mask keeps digits and marks: a
   // telephone, Aadhaar or account number is a hidden word, and a row of digits is listed under its token too),
-  // and so does any name holding a letter or a mark. Zero-width characters and punctuation alone show nothing
-  // readable, and an alias wrapped in brackets, quotes or dashes cannot be replaced whole (the mask holds the
-  // wrapping punctuation as part of the name), so both are blank: a nameless row would otherwise send a name raw
-  // and be refused. A row whose name and every alias are blank is left out of the sent register: an empty party
-  // tells the model nothing and there is no name to read. Every non-blank alias is still masked from the full
-  // register before the request is built.
+  // and so does any name holding a letter, mark or digit. Zero-width characters and punctuation alone show nothing
+  // readable; an alias wrapped in brackets, quotes or dashes, or a name with a no-break space or a second space
+  // before its trailing stop, cannot be replaced whole (the mask holds the wrapping punctuation as part of the
+  // name), so both are blank: a nameless row would otherwise send a name raw and be refused. A trailing alias mark
+  // @ and the joiners, a soft hyphen or a trailing stop at the ends are replaced whole, so the row is listed under
+  // the name the masker reads. A row whose name and every alias are blank is left out of the sent register: an
+  // empty party tells the model nothing and there is no name to read. Every non-blank alias is still masked from
+  // the full register before the request is built.
   const hideable = (text: string): string => usableName(text)
   const hasLetter = (text: string): boolean => /\p{L}/u.test(text)
   const parties = [...m.parties].sort((a, b) => a.order - b.order)
     .map((p) => {
       const name = hideable(p.name)
-      if (name !== '') return { p, name: p.name }
+      if (name !== '') return { p, name: name === p.name.trim() ? p.name : name }
       // A readable alias that holds a letter is preferred, so a number kept beside it never takes the row's place.
       const aliases = p.aliases.map(hideable).filter((a) => a !== '')
       const alias = aliases.find(hasLetter) ?? aliases[0] ?? ''

@@ -301,6 +301,11 @@ describe('usable name of a party row', () => {
       '[Orlin Bhai]', '"Orlin Bhai"', "'Orlin Bhai'", '—Orlin Bhai—', 'Orlin Bhai!', 'Orlin Bhai?', 'Orlin Bhai;',
       'Orlin Bhai…', "Orlin 'Bhai'", 'Orlin "Bhai"', '1)', '(1)', '12%', '। Orlin', 'Party', 'party',
       'PARTY_1', '[[PARTY_1]]', 'Zorvan Party',
+      // End joiners, a soft hyphen and a trailing alias mark are hidden whole by masking.
+      'राव\u200c', 'राव\u200d', 'Orlin Bhai\u00ad', 'O.B.\u00ad', 'Orlin Bhai@', 'Mirel\u00ad',
+      '\u200cOrlin Bhai\u200d', '\u200dOrlin\u00ad', 'अनिल राव@', 'x y z@',
+      // A no-break space or a second space before a trailing stop cannot be replaced whole.
+      'Orlin Bhai\u00a0.', 'Orlin Bhai  .', 'O.B.\u00a0.', 'Smt. Orlin Bhai\u00a0.', 'Mirel  .',
     ]
     for (const candidate of candidates) {
       const m = matter({ parties: [
@@ -323,6 +328,93 @@ describe('usable name of a party row', () => {
       expect(prompt.parties[1]).toEqual({ name: phone, role: 'other_person', description: HIDDEN_WORD_DESCRIPTION })
       const masked = maskDeep(prompt, buildMaskMapFromParties(m.parties))
       expect(masked.parties[1]?.name.trim()).toBe('[[PARTY_2]]')
+    }
+  })
+
+  // Findings M1: a joiner (ZWNJ, ZWJ, word joiner), a soft hyphen or a trailing alias mark at the ends is part of
+  // what masking replaces whole, so the row is listed and its name masks to the party token; a trailing @ is
+  // masking's alias joint, so the row is listed under the name before it.
+  it('lists a name with a joiner, a soft hyphen or a trailing alias mark and masks it whole', async () => {
+    const { toPromptMatter } = await load()
+    const rows = [
+      { name: 'राव\u200c', shown: 'राव\u200c' }, { name: 'राव\u200d', shown: 'राव\u200d' },
+      { name: 'Orlin Bhai\u00ad', shown: 'Orlin Bhai\u00ad' }, { name: 'O.B.\u00ad', shown: 'O.B.\u00ad' },
+      { name: '\u200cOrlin Bhai\u200d', shown: '\u200cOrlin Bhai\u200d' }, { name: 'Mirel\u00ad', shown: 'Mirel\u00ad' },
+      { name: 'Orlin Bhai@', shown: 'Orlin Bhai' }, { name: 'अनिल राव@', shown: 'अनिल राव' },
+    ]
+    for (const row of rows) {
+      const m = matter({ parties: [
+        { id: 'p0', role: 'other_person', order: 1, name: row.name, aliases: [], description: 'agent', roleChosen: false },
+        { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+      ], facts: [{ id: 'f1', text: 'Mirel Tandakar was heard.', source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }] })
+      const map = buildMaskMapFromParties(m.parties)
+      const prompt = toPromptMatter(m)
+      expect(prompt.parties[0]).toEqual({ name: row.shown, role: 'other_person', description: 'agent' })
+      const masked = maskDeep(prompt, map)
+      expect(masked.parties[0]?.name).toBe('[[PARTY_1]]')
+      expect(findUnmasked(JSON.stringify(masked), map)).toEqual([])
+    }
+  })
+
+  // Finding M2: a no-break space or a second space before a trailing stop makes the name one masking cannot
+  // replace whole, so the row is blank (as a wrapped alias is) and the call sends without a refusal.
+  it('leaves out a row whose name has a no-break space or a second space before a trailing stop', async () => {
+    const { toPromptMatter } = await load()
+    for (const name of ['Orlin Bhai\u00a0.', 'Orlin Bhai  .', 'O.B.\u00a0.', 'Smt. Orlin Bhai\u00a0.', 'Mirel  .']) {
+      const m = matter({ parties: [
+        { id: 'p0', role: 'other_person', order: 1, name, aliases: [], description: 'agent', roleChosen: false },
+        { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+      ], facts: [{ id: 'f1', text: 'Mirel Tandakar was heard.', source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }] })
+      const map = buildMaskMapFromParties(m.parties)
+      const prompt = toPromptMatter(m)
+      expect(prompt.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
+      expect(findUnmasked(JSON.stringify(maskDeep(prompt, map)), map)).toEqual([])
+    }
+  })
+
+  it('lists every generated name masking hides and every listed row is maskable (seeded)', async () => {
+    const { toPromptMatter } = await load()
+    const oldUsable = (text: string): boolean => {
+      const trimmed = text.trim()
+      if (trimmed === '') return false
+      const map = buildMaskMapFromParties([{ id: 'name', name: trimmed, aliases: [], order: 1 }])
+      const masked = mask(trimmed, map)
+      return masked !== trimmed && findUnmasked(masked, map).length === 0
+    }
+    const next = (() => { let state = 0x5eed1e42; return (): number => {
+      state = (state + 0x6d2b79f5) >>> 0
+      let t = state
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    } })()
+    const pick = (list: readonly string[]): string => list[Math.floor(next() * list.length)] ?? ''
+    const bases = ['Orlin Bhai', 'Mirel Tandakar', 'O.B.', 'Odelia', 'राव', 'अनिल राव', 'Smt. Orlin Bhai',
+      'Dr. Mirel', 'M/s. Orlin', 'Orlin', 'A. B. Charles', 'श्री कमल', '123', '12']
+    const edges = ['', '', '', '\u200c', '\u200d', '\u2060', '\u00ad', '@', '\u00a0', '  ', '.', ' .', '\u00a0.', '  .',
+      ',', ' ', '\u200b', '..', '\u00ad\u200c']
+    const mids = [' ', '\u00a0', '  ', '\u00ad', '\u200c', '. ', ' ']
+    const generated = new Set<string>()
+    while (generated.size < 240) {
+      const base = pick(bases)
+      const internal = base.includes(' ') && next() < 0.4 ? base.replace(' ', pick(mids)) : base
+      generated.add(pick(edges) + internal + pick(edges))
+    }
+    const names = [...generated]
+    for (const name of names) {
+      const m = matter({ parties: [
+        { id: 'p0', role: 'other_person', order: 1, name, aliases: [], description: 'agent', roleChosen: false },
+        { id: 'p1', role: 'respondent', order: 2, name: 'Zorvan Quillfeather', aliases: [], description: 'officer' },
+      ], facts: [{ id: 'f1', text: 'Zorvan Quillfeather was heard.', source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }] })
+      const map = buildMaskMapFromParties(m.parties)
+      const prompt = toPromptMatter(m)
+      const row = prompt.parties.length === 2 ? prompt.parties[0]?.name : undefined
+      if (oldUsable(name)) expect({ name, listed: row !== undefined }).toEqual({ name, listed: true })
+      if (row !== undefined) {
+        const masked = maskDeep(prompt, map)
+        expect({ name, maskedRow: masked.parties[0]?.name !== row, hit: findUnmasked(JSON.stringify(masked), map) })
+          .toEqual({ name, maskedRow: true, hit: [] })
+      }
     }
   })
 })
