@@ -140,7 +140,7 @@ test.describe('reference papers in a case', () => {
     const tooLong = await buildPdf(Array.from({ length: 151 }, () => null));
     await area(page).getByLabel('Add papers', { exact: true }).setInputFiles({ name: LONG_NAME, mimeType: 'application/pdf', buffer: tooLong });
     await expect(area(page).getByText(
-      `${LONG_NAME} was not added. This document has more pages than the limit. Nothing was sent.`,
+      `${LONG_NAME} was not added. This paper has 151 pages; the limit is 150.`,
       { exact: true },
     )).toBeVisible({ timeout: 60_000 });
     await expect(paperHeading(page, PAPER_NAME)).toBeVisible();
