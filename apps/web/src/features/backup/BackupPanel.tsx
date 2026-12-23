@@ -201,6 +201,9 @@ export const BackupPanel: FC<BackupPanelProps> = ({
 
   const handleExport = async (): Promise<void> => {
     setExportError(null);
+    // An earlier file is no longer this export's offer: its sentence and the unreadable notes beside it would read
+    // as this attempt's, and its password is gone from the screen.
+    setDownload(null);
     if (password.length < MIN_PASSWORD_LENGTH) {
       setExportError(
         oneOrMany(MIN_PASSWORD_LENGTH, 'backup.error_password_short_one', 'backup.error_password_short_many'),

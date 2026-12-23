@@ -153,6 +153,20 @@ describe('readSource, a picture', () => {
     expect(facts.damaged).toBe(true)
     expect(facts.pages).toBe(0)
   })
+
+  it('reads a PNG or a JPEG whose type the browser did not report, by its own bytes', async () => {
+    // A phone or a file manager may report no type or a generic one for a picture the panel accepted by its name.
+    for (const type of ['', 'application/octet-stream']) {
+      const png = buildPng(4, 4)
+      const fromPng = await readSource('a1', 'chart.png', type, png)
+      expect({ type, kind: fromPng.kind, pages: fromPng.pages, damaged: fromPng.damaged, checked: fromPng.textChecked })
+        .toEqual({ type, kind: 'image', pages: 1, damaged: false, checked: true })
+      const jpeg = buildJpeg()
+      const fromJpeg = await readSource('a1', 'scan.jpg', type, jpeg)
+      expect({ type, kind: fromJpeg.kind, pages: fromJpeg.pages, damaged: fromJpeg.damaged })
+        .toEqual({ type, kind: 'image', pages: 1, damaged: false })
+    }
+  })
 })
 
 // ---------------------------------------------------------------------------------------------------------------

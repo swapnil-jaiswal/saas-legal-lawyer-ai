@@ -42,6 +42,12 @@ export const vakalatnamaWords: UiCatalogue = {
     en: '{name} is under 18. Type the guardian or next friend who signs, and choose this client.',
     hi: '{name} की आयु 18 वर्ष से कम है। वह अभिभावक या अगला मित्र लिखें जो हस्ताक्षर करेगा, और यह मुवक्किल चुनें।',
   },
+  // Warning for a date of birth that could not be read, so the age is unknown. Hindi waits for a check.
+  // translator: check
+  'vakalatnama.age_unknown_gap': {
+    en: 'The age of {name} could not be read as a date of birth. Check whether {name} is under 18 and needs a guardian or next friend to sign.',
+    hi: '{name} की आयु को जन्म तिथि के रूप में नहीं पढ़ा जा सका। जाँच लें कि क्या {name} की आयु 18 वर्ष से कम है और अभिभावक या अगला मित्र हस्ताक्षर करेगा।',
+  },
   // translator: check
   'vakalatnama.role.other_person': { en: 'person to be added', hi: 'जोड़े जाने वाला व्यक्ति' },
   // translator: check

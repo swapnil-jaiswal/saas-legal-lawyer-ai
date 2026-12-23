@@ -876,8 +876,24 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
   };
 
+  // The oath two narrative sections share: it prints as its own section before the first of them that has text, so
+  // each model section still starts with its own heading.
+  const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
+    rejoinder_preliminary: 'affidavit_opening',
+    rejoinder_para_wise: 'affidavit_opening',
+  };
+  const openingsShown = new Set<StandardPartId>();
+
   const body: DocSection[] = [];
   for (const slot of slots) {
+    if (slot.kind === 'model') {
+      const opening = SHARED_OPENING[slot.section];
+      if (opening !== undefined && !openingsShown.has(opening) && sectionHasText(m, slot.section)) {
+        openingsShown.add(opening);
+        body.push({ id: i.newId(), sectionId: null, part: opening, startOnNewPage: false,
+          blocks: partBlocks(opening) });
+      }
+    }
     const section = slotSection(slot);
     if (section !== null) body.push(section);
     if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {

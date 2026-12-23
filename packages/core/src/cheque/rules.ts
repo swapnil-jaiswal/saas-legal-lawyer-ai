@@ -177,7 +177,10 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const presentedByThen = shownBy(presentLast)
   // Shown only by a disputed day: as doubtful as a presentation typed on that day.
   const presentDisputed = presentRow?.doneOn === null && presentRow.status !== 'ahead' && presentedByThen && !shownBy(presentRow.day)
-  const noticeShownInTime = noticeLast !== null && received !== undefined && received <= noticeLast
+  // A receipt date that was typed but cannot be used is unknown, not absent: it never makes the notice look unsent.
+  const receiptUnusable = problems.some((problem) => problem.key === 'notice_received_date')
+  const noticeShownInTime = noticeLast !== null
+    && (receiptUnusable || (received !== undefined && received <= noticeLast))
   const certainlyLate = presentRow?.status === 'done_late'
     || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
   const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed' || presentDisputed

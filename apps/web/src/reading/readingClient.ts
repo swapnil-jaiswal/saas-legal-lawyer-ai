@@ -234,7 +234,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
 
   // Nothing to read: a damaged document is refused before a part or a question is made.
   if (!isRecord(doc) || !Array.isArray((doc as ReadDocument).pages)) {
-    return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
+    return refused('nothing_readable', REFUSED.nothing_readable)
   }
 
   // 1. Mask the pages with the register and the words hidden for this document only. A mask handed in by the caller
@@ -247,7 +247,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     try {
       masked = maskDocument(doc, map, docHidden)
     } catch {
-      return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
+      return refused('nothing_readable', REFUSED.nothing_readable)
     }
   }
   // The guard wins over the masker: a name it can still read never leaves the browser.

@@ -14,7 +14,7 @@ The list is sorted for you. A draft marked urgent comes first. Then the nearer d
 
 The "Due" column shows the "Due date". The order, the two date filters and the "Overdue" badge use the nearer of "Due date" and "Next date". A draft with neither has no "Overdue" badge.
 
-A due date already gone shows "Overdue" beside it, in the alert colour. A date that is today is picked out in bold.
+A due date already gone shows "Overdue" in the "Due" cell, in the alert colour. A "Due date" that is today is picked out in bold.
 
 An empty table says "No drafts yet.".
 

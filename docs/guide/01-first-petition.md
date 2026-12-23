@@ -18,7 +18,7 @@ The app opens on "Due". Choose "Drafts", fill in "Title", pick a "Document type"
 
 Press "Create and open draft". The new draft opens itself on its "Overview".
 
-The draft has four stages: "Brief", "Draft", "Authorities" and "Check and download". "Brief" is cut into steps under "Steps of the brief": "Overview", "The order and the facts", "Parties", "Questions about the case", "Court and counsel", "Annexures", "Facts and dates" and "Hearing diary". On a laptop the steps stand in a rail on the left, one step at a time; the foot button reads "Next:" and the name of the next step. On a phone every step is a fold you open.
+The draft has four stages: "Brief", "Draft", "Authorities" and "Check and download". "Brief" is cut into steps under "Steps of the brief": "Overview", "The order and the facts", "Parties", "Questions about the case", "Court and counsel", "Annexures", "Check facts and dates" and "Hearing diary". On a laptop the steps stand in a rail on the left, one step at a time; the foot button reads "Next:" and the name of the next step. On a phone every step is a fold you open.
 
 ## Minutes 4 to 8: paste the order and the facts
 

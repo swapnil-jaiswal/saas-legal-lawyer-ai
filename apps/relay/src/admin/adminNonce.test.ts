@@ -93,6 +93,21 @@ describe('issueAdminNonce and verifyAdminNonce', () => {
     expect(await verifyAdminNonce(NONCE_KEY, toBase64url(later) + '.' + macText, NOW_MS)).toEqual({ ok: false })
   })
 
+  it('accepts a value only in its standard base64url form', async () => {
+    const secret = 'invented-nonce-secret'
+    const issued = await issueAdminNonce(secret, NOW_MS)
+    expect(await verifyAdminNonce(secret, issued.nonce, NOW_MS)).toMatchObject({ ok: true })
+
+    const [payloadText, macText] = issued.nonce.split('.') as [string, string]
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    const last = macText[macText.length - 1] as string
+    const bits = alphabet.indexOf(last)
+    const altLast = alphabet[(bits & ~3) | ((bits + 1) & 3)] as string
+    const altNonce = payloadText + '.' + macText.slice(0, -1) + altLast
+    expect(altNonce).not.toBe(issued.nonce)
+    expect(await verifyAdminNonce(secret, altNonce, NOW_MS)).toEqual({ ok: false })
+  })
+
   it('malformed nonces are refused without throwing', async () => {
     const bads = [
       '', 'x', '.', 'a.b', '.b', 'a.', 'a.b.c', 'not base64! .abc',
