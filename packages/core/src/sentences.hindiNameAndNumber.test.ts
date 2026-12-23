@@ -17,8 +17,15 @@ it.each(['In Crl. App. No12 of 2030 the court held so.', 'In Crl. App. No. 12 of
     expect(splitSentences(text)).toEqual([text])
   })
 
-it.each(['Much', 'Still', 'Nor', 'Till', 'Thereupon', 'Instead', 'Again', 'Today', 'Yesterday', 'Next', 'Last', 'Time', 'Parties', 'Documents', 'Records'])(
+it.each(['Much', 'Nor', 'Thereupon', 'Instead', 'Again', 'Today', 'Yesterday'])(
   'starts a new sentence with "%s" after "learned APP."', (word) => {
     expect(splitSentences(`He met the learned APP. ${word} was sought.`))
       .toEqual(['He met the learned APP.', `${word} was sought.`])
+  })
+
+// A word that can also begin a name or an office is no opener: a wrong cut there could drop a "not".
+it.each(['He is the learned Add. Records Officer of the court.', 'Heard the learned APP. Next Kumar did not appear.',
+  'Heard learned APP. Till Varma was not served.', 'The Crl. App. Records were not produced.', 'Heard the learned APP. Last Kumar did not appear.'])(
+  'keeps "%s" whole', (text) => {
+    expect(splitSentences(text)).toEqual([text])
   })

@@ -205,8 +205,7 @@ const SENTENCE_OPENERS: ReadonlySet<string> = new Set([
   'notice', 'notices', 'summons', 'arguments', 'counsel', 'witness', 'witnesses', 'evidence', 'bail', 'charge', 'charges', 'order',
   'orders', 'judgment', 'court', 'petitioner', 'petitioners', 'respondent', 'respondents', 'accused', 'appellant', 'applicant',
   'complainant', 'prosecution', 'defence', 'copies', 'copy', 'proceedings', 'hearing', 'trial', 'investigation', 'learned',
-  'much', 'still', 'nor', 'till', 'thereupon', 'instead', 'again', 'today', 'yesterday', 'next', 'last', 'time', 'parties',
-  'documents', 'records',
+  'much', 'nor', 'thereupon', 'instead', 'again', 'today', 'yesterday',
 ])
 
 // Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl. (unless a
