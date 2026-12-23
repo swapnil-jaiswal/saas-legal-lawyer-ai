@@ -333,6 +333,36 @@ describe('withSectionAnswer: an answer made from inputs that moved meanwhile', (
     expect(next?.sections.grounds?.staleBecause).toBe('inputs changed');
   });
 
+  it('leaves the revision current when an authority whose passage text is not available is added', () => {
+    const authority = { id: 'a1', ikDocId: 'doc-1', title: 'A reported decision', citation: '2033:DHC:1234',
+      court: 'Delhi High Court', date: '2033-01-01', fetchedAt: AT };
+    const entry = { authority, source: 'search' as const, addedAt: AT, identity: 'pending' as const,
+      passages: [{ id: 'ps1', start: 0, end: 20, sha256: 'a'.repeat(64) }] };
+    const sent = base();
+    const current = base({ authorities: [entry] });
+
+    const next = withSectionAnswer(current, sent, draftedAnswer(sent), 'facts', 'an input changed', undefined, () => null);
+
+    expect(next?.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['drafted from the old inputs']);
+    expect(next?.sections.facts?.status).toBe('drafted');
+    expect(next?.sections.facts?.staleBecause).toBeNull();
+  });
+
+  it('still marks stale when an authority whose passage text is verified changed while the call ran', () => {
+    const authority = { id: 'a1', ikDocId: 'doc-1', title: 'A reported decision', citation: '2033:DHC:1234',
+      court: 'Delhi High Court', date: '2033-01-01', fetchedAt: AT };
+    const entry = (sha256: string) => ({ authority, source: 'search' as const, addedAt: AT,
+      identity: 'pending' as const, passages: [{ id: 'ps1', start: 0, end: 20, sha256 }] });
+    const sent = base({ authorities: [entry('a'.repeat(64))] });
+    const current = base({ authorities: [entry('b'.repeat(64))] });
+
+    const next = withSectionAnswer(current, sent, draftedAnswer(sent), 'facts', 'an input changed', undefined,
+      () => 'the verified passage');
+
+    expect(next?.sections.facts?.status).toBe('stale');
+    expect(next?.sections.facts?.staleBecause).toBe('an input changed');
+  });
+
   it('marks stale when an authority passage the request carries changed while the call ran', () => {
     const authority = { id: 'a1', ikDocId: 'doc-1', title: 'A reported decision', citation: '2033:DHC:1234',
       court: 'Delhi High Court', date: '2033-01-01', fetchedAt: AT };

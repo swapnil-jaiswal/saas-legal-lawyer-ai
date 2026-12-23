@@ -4,6 +4,11 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const bailApplicationWords: UiCatalogue = {
+  // The side words of the cause title, the same words the vakalatnama prints.
+  // translator: check
+  'doctype.side.criminal_application.applicant': { en: 'Applicant', hi: 'आवेदक' },
+  // translator: check
+  'doctype.side.criminal_application.opposite_party': { en: 'Opposite party', hi: 'प्रत्यर्थी' },
   // translator: check
   'doctype.title.criminal_application': { en: 'Bail application', hi: 'ज़मानत आवेदन (Bail application)' },
   // translator: check

@@ -47,11 +47,15 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.held_not_shown': { en: 'Do not rely on this day yet: an earlier step is not shown as done in time.', hi: 'इस दिन पर अभी भरोसा न करें: इससे पहले का एक चरण समय पर पूरा हुआ नहीं दिखता।' },
   // translator: check
+  'cheque.status.held_missing': { en: 'Do not rely on this day yet: type the earlier dates first.', hi: 'इस दिन पर अभी भरोसा न करें: पहले पिछली तिथियाँ टाइप करें।' },
+  // translator: check
   'cheque.date_problem': { en: 'One of the dates you typed cannot be used. Correct it before you rely on the days shown.', hi: 'आपकी टाइप की गई तिथियों में से एक का उपयोग नहीं किया जा सकता। दिखाए गए दिनों पर भरोसा करने से पहले उसे सुधारें।' },
   // translator: check
   'cheque.maybe_late': { en: 'An earlier step may be late, going by the dates you typed. Check it before you rely on the days below.', hi: 'आपकी टाइप की गई तिथियों के अनुसार एक पिछला चरण विलंब से हो सकता है। नीचे की तिथियों पर भरोसा करने से पहले उसकी जाँच कर लें।' },
   // translator: check
   'cheque.not_shown': { en: 'The last day to present the cheque or to send the notice has passed, and no date here shows it was done in time. Type that date before you rely on the days below.', hi: 'चेक प्रस्तुत करने या नोटिस भेजने का अंतिम दिन बीत चुका है, और यहाँ कोई तिथि नहीं दिखाती कि यह समय पर किया गया था। नीचे की तिथियों पर भरोसा करने से पहले वह तिथि टाइप करें।' },
+  // translator: check
+  'cheque.missing_earlier': { en: 'Type the cheque, presentation, memo and notice dates before you rely on the complaint days below.', hi: 'नीचे दिए परिवाद के दिनों पर भरोसा करने से पहले चेक की तिथि, चेक प्रस्तुत करने की तिथि, वापसी मेमो की तिथि और नोटिस की तिथि टाइप करें।' },
   // translator: check
   'cheque.needs': { en: 'Type or correct {field} to see this day.', hi: 'यह दिन देखने के लिए {field} टाइप करें या सुधारें।' },
   // translator: check

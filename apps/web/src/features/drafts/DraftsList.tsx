@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
+import { indiaDayOf } from '@arzi/core/indiaTime';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
@@ -102,11 +103,13 @@ const isOverdue = (dueDate: string | null, today: string): boolean => {
   return due < now;
 };
 
-// Item 13: "Edited 2 days ago", from the record's updated time (updatedAt) and the given day, both compared as UTC
-// midnights so the browser's time zone cannot move the answer by a day. A time after the given day reads as today.
+// Item 13: "Edited 2 days ago", from the record's updated time (updatedAt) and the given day, both read as Indian
+// calendar days, so an edit at 1 am IST on the 13th is today and not the 12th on the UTC clock. A time after the
+// given day reads as today.
 const editedDaysAgo = (updatedAt: string, today: string): number | null => {
-  const day = typeof updatedAt === 'string' ? updatedAt.slice(0, 10) : '';
-  const then = Date.parse(`${day}T00:00:00Z`);
+  const at = typeof updatedAt === 'string' ? Date.parse(updatedAt) : Number.NaN;
+  const day = Number.isFinite(at) ? indiaDayOf(at) : null;
+  const then = day === null ? Number.NaN : Date.parse(`${day}T00:00:00Z`);
   const now = Date.parse(`${today}T00:00:00Z`);
   if (Number.isNaN(then) || Number.isNaN(now)) return null;
   return Math.max(0, Math.round((now - then) / (24 * 60 * 60 * 1000)));

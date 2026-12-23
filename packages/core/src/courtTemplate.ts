@@ -28,6 +28,8 @@ const FONT_MIN_PT = 8;
 const FONT_MAX_PT = 24;
 const SPACING_MIN = 1;
 const SPACING_MAX = 3;
+const SPACE_AFTER_MAX_PT = 72;
+const INDENT_MAX_MM = 50;
 const WIDTH_TOTAL = 100;
 const WIDTH_TOLERANCE = 0.5;
 
@@ -146,10 +148,8 @@ function checkBody(out: string[], v: unknown): void {
   strField(out, at('body', 'fontFamily'), v.fontFamily);
   numWithin(out, at('body', 'fontSizePt'), v.fontSizePt, FONT_MIN_PT, FONT_MAX_PT);
   numWithin(out, at('body', 'lineSpacingMultiple'), v.lineSpacingMultiple, SPACING_MIN, SPACING_MAX);
-  if (!isNum(v.spaceAfterPt) || v.spaceAfterPt < 0) out.push(fault(at('body', 'spaceAfterPt'), 'not a distance'));
-  if (!isNum(v.firstLineIndentMm) || v.firstLineIndentMm < 0) {
-    out.push(fault(at('body', 'firstLineIndentMm'), 'not a distance'));
-  }
+  numWithin(out, at('body', 'spaceAfterPt'), v.spaceAfterPt, 0, SPACE_AFTER_MAX_PT);
+  numWithin(out, at('body', 'firstLineIndentMm'), v.firstLineIndentMm, 0, INDENT_MAX_MM);
   oneOf(out, at('body', 'alignment'), v.alignment, ['justify', 'left'] as const);
 }
 

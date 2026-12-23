@@ -272,10 +272,29 @@ export interface AnnexureReference { label: string; place: string; sectionId: M.
 const SECTION_IDS = new Set<string>(SECTION_CATALOGUE.map((spec) => spec.id))
 const asSectionId = (id: string): M.SectionId | null => (SECTION_IDS.has(id) ? id as M.SectionId : null)
 
+// The rows of the annexure list that are readable rows at all: an entry that is not an object or holds no text id is
+// a damaged row and is dropped on its own (annexureRuleFormat.ts, decisions 2 and 7), never a throw.
+const annexureRows = (m: M.MatterBodyV1): M.Annexure[] => {
+  if (!Array.isArray(m.annexures)) return []
+  const rows: M.Annexure[] = []
+  for (const entry of m.annexures as readonly unknown[]) {
+    if (entry === null || typeof entry !== 'object') continue
+    if (typeof (entry as { id?: unknown }).id !== 'string') continue
+    rows.push(entry as M.Annexure)
+  }
+  return rows
+}
+
+// The label of one row as text, or nothing when a damaged row holds no text there.
+const rowLabel = (annexure: M.Annexure): string => (typeof annexure.label === 'string' ? annexure.label : '')
+
 // The label the index or the list of dates prints for one annexure, read from the list itself: the row's own business,
 // never a reference to it.
-const labelOfAnnexure = (m: M.MatterBodyV1, id: string | null): string =>
-  id === null ? '' : m.annexures.find((annexure) => annexure.id === id)?.label ?? ''
+const labelOfAnnexure = (m: M.MatterBodyV1, id: string | null): string => {
+  if (id === null || !Array.isArray(m.annexures)) return ''
+  const row = m.annexures.find((annexure) => annexure !== null && typeof annexure === 'object' && annexure.id === id)
+  return row === undefined || row === null || typeof row.label !== 'string' ? '' : row.label
+}
 
 // The one text of a row that is the label the row prints in its own column, or -1 when the row prints no own label.
 // The index prints its own label first and a row of the list of dates prints it last, in the order printedTexts reads
@@ -298,9 +317,13 @@ const ownLabelPlace = (m: M.MatterBodyV1, sectionId: string, itemId: string, tex
 // component is read as printed: the one list must not depend on which template a caller happens to hold, and a number
 // kept one time too many never changes a document behind a sentence.
 const printedReferences = (m: M.MatterBodyV1, document: M.DocumentId): ReferenceText[] => {
+  // The printed texts read the list themselves, so a damaged entry is left out before they are asked: the good rows
+  // print exactly as they did.
+  const kept = annexureRows(m)
+  const body = kept.length === (Array.isArray(m.annexures) ? m.annexures.length : 0) ? m : { ...m, annexures: kept }
   const rows = new Map<string, { place: string; sectionId: string; itemId: string; texts: string[] }>()
   const order: string[] = []
-  for (const printed of printedTexts(m, document, null)) {
+  for (const printed of printedTexts(body, document, null)) {
     const key = `${printed.sectionId}\u0000${printed.itemId}`
     const row = rows.get(key)
     if (row === undefined) {
@@ -314,7 +337,7 @@ const printedReferences = (m: M.MatterBodyV1, document: M.DocumentId): Reference
   for (const key of order) {
     const row = rows.get(key)
     if (row === undefined) continue
-    const own = ownLabelPlace(m, row.sectionId, row.itemId, row.texts)
+    const own = ownLabelPlace(body, row.sectionId, row.itemId, row.texts)
     row.texts.forEach((text, at) => {
       if (at === own) return
       out.push({ text, place: row.place, sectionId: asSectionId(row.sectionId), paragraphId: row.itemId })
@@ -591,15 +614,18 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
       : [{ sectionId: reference.sectionId, paragraphId: reference.paragraphId }])
 
   const listedByLabel = new Map<string, M.Annexure>()
-  for (const annexure of m.annexures) {
-    const identity = labelIdentity(annexure.label)
+  const listed = annexureRows(m)
+  for (const annexure of listed) {
+    const identity = labelIdentity(rowLabel(annexure))
     if (!listedByLabel.has(identity)) listedByLabel.set(identity, annexure)
   }
 
   const items: E.AnnexureReportItem[] = []
-  for (const annexure of m.annexures) {
-    if (listedByLabel.get(labelIdentity(annexure.label)) !== annexure) continue
-    const named = places.get(labelIdentity(annexure.label)) ?? []
+  for (const annexure of listed) {
+    const label = rowLabel(annexure)
+    const identity = labelIdentity(label)
+    if (listedByLabel.get(identity) !== annexure) continue
+    const named = places.get(identity) ?? []
     const status: E.AnnexureStatus = !annexure.attached
       ? 'not_attached'
       : annexure.scanned
@@ -607,8 +633,8 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
         : named.length === 0
           ? 'listed_not_referenced'
           : 'attached'
-    items.push({ annexureId: annexure.id, label: annexure.label, status, referencedIn: pointers(named),
-      query: queryFor(status, annexure.label) })
+    items.push({ annexureId: annexure.id, label, status, referencedIn: pointers(named),
+      query: queryFor(status, label) })
   }
   for (const [identity, named] of places) {
     if (listedByLabel.has(identity)) continue

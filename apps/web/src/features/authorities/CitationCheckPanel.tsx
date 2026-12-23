@@ -164,18 +164,32 @@ const sentStyle: CSSProperties = {
 
 /** The exact masked body a support check would send, worked out only when the advocate asks to see it or presses
  *  the check: it may save a name the case register guard adds to the paper, never part of rendering a screen. */
-const SupportSent = ({ load, rowKey, ask }: { load: (key: string) => SupportPreview; rowKey: string; ask: number }) => {
+const SupportSent = ({ load, rowKey, contentKey, ask }: {
+  load: (key: string) => SupportPreview; rowKey: string; contentKey: string; ask: number
+}) => {
   const t = useT();
-  const [preview, setPreview] = useState<SupportPreview | null>(null);
+  const [shown, setShown] = useState<{ of: string; load: unknown; preview: SupportPreview } | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const open = useRef(false);
   const asked = useRef(ask);
+  const loadNow = useRef(load);
+  loadNow.current = load;
   useEffect(() => {
-    if (ask === asked.current) return;
-    asked.current = ask;
-    setPreview(load(rowKey));
-  }, [ask, load, rowKey]);
+    const pressed = ask !== asked.current;
+    if (pressed) asked.current = ask;
+    const same = shown !== null && shown.of === contentKey && shown.load === load;
+    if (!pressed && (!open.current || same)) return;
+    setShown({ of: contentKey, load, preview: loadNow.current(rowKey) });
+  }, [ask, contentKey, load, rowKey, shown]);
+  const preview = shown !== null && shown.of === contentKey && shown.load === load ? shown.preview : null;
   return (
-    <details style={noteStyle}>
-      <summary style={{ cursor: 'pointer' }} onClick={() => setPreview(load(rowKey))}>{t('citations.see_sent')}</summary>
+    <details open={isOpen} style={noteStyle}>
+      <summary style={{ cursor: 'pointer' }} onClick={(event) => {
+        event.preventDefault();
+        open.current = !open.current;
+        setIsOpen(open.current);
+        setShown(open.current ? { of: contentKey, load, preview: loadNow.current(rowKey) } : null);
+      }}>{t('citations.see_sent')}</summary>
       {preview === null ? null : preview.ok ? (
         /* The masked body itself is data sent to the model: never translated. */
         <pre style={sentStyle}>{preview.text}</pre>
@@ -537,7 +551,8 @@ export const CitationCheckPanel = ({
                 </div>
 
                 {supportPreview === undefined ? null : (
-                  <SupportSent load={supportPreview} rowKey={key} ask={previewAsked[key] ?? 0} />
+                  <SupportSent load={supportPreview} rowKey={key}
+                    contentKey={`${check.occurrence.start}\u0000${check.proposition}\u0000${passage ?? ''}`} ask={previewAsked[key] ?? 0} />
                 )}
               </li>
             );
