@@ -58,6 +58,12 @@ Under the download is a button for "One PDF for e-filing". Press it to open a pa
 
 The panel has a setting for one file for the whole filing and a setting for one PDF per application. With one PDF per application, every paper is filed with the main petition or with an application. Choose that in the application list beside the paper, here or in the annexure list. The app then makes one PDF for the petition and one for each application, in the order their first paper appears. Each PDF is numbered from the first number you chose.
 
+The page numbers of the joined PDF are set in the same panel. "Print a page number on every page" is on by default. The number is printed in plain digits on every page of the joined file, in the place chosen under "Place of the page number". The choices are "Bottom centre", "Bottom right", "Bottom left", "Top centre" and "Top right". "Number printed on the first page" sets the first number, which starts at 1. The Word file itself is not changed by this.
+
+The app does not look for a number that is already on a page. The footer of the Word file has its own page number. A page of the joined file can then show two numbers, and they can print over each other. Choose another place if they do.
+
+A label or a page number can be left off a page, and the panel says so after the files are made. The line reads "On pages {pages} the label or the page number was left off. Either it did not fit in the visible part of the page, or the label has letters or signs that the font cannot show." A label in Hindi letters is left off for the second reason. In place of {pages} the line counts pages from the start of the file. The first page is 1, even when the printed numbers start higher. With one PDF per application, the file name comes before that line. Look at those pages before you file.
+
 Press "Make the PDF". After the files are made the panel says how many were made. Beside the button it reminds you to sign each PDF with your own digital signature before e-filing. Arzi does not sign files. The panel also says "Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you."
 
 ## The statement on an earlier petition
