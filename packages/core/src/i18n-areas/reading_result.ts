@@ -93,9 +93,10 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.ask': { en: 'Ask', hi: 'पूछें' },
   'reading_result.left_one': { en: '1 question left', hi: '1 सवाल बाकी' },
   'reading_result.left': { en: '{count} questions left', hi: '{count} सवाल बाकी' },
+  // One wording for one and for many: "Only 1 questions left" was wrong, and Hindi "1 सवाल बाकी हैं" disagreed too.
   'reading_result.few_left': {
-    en: 'Only {count} questions left for this document. Ask what matters most.',
-    hi: 'इस दस्तावेज़ के लिए सिर्फ़ {count} सवाल बाकी हैं। जो सबसे ज़रूरी हो वही पूछें।',
+    en: 'Only {count} left for this document. Ask what matters most.',
+    hi: 'इस दस्तावेज़ के लिए सिर्फ़ {count} और सवाल पूछ सकते हैं। जो सबसे ज़रूरी हो वही पूछें।',
   },
   'reading_result.no_left': {
     en: 'No questions left for this document.',
