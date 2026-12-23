@@ -210,7 +210,10 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
       )}
 
       {/* Always in the page, so the warning is read out when a typed date brings it. */}
-      <div role="alert">{view.hold === null ? null : <p className="cheque__problem">{t(HOLD_LINE[view.hold])}</p>}</div>
+      <div role="alert">
+        {view.hold === null ? null : <p className="cheque__problem">{t(HOLD_LINE[view.hold])}</p>}
+        {view.heldAlso ? <p className="cheque__problem">{t(HOLD_LINE[view.heldAlso])}</p> : null}
+      </div>
 
       {view.warnings.length === 0 ? null : (
         <ul role="note" className="cheque__warnings">
