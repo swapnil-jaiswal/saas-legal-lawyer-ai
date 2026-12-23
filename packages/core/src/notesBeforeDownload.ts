@@ -392,7 +392,9 @@ const dateFormNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTem
 // The date a row of the list of dates names: the written date the file prints when that box is filled, else the
 // stored calendar date, exactly as chronologyDateText chooses the printed one.
 const rowDate = (entry: ChronologyEntry): string | null => {
-  if (typeof entry.dateText === 'string' && entry.dateText.trim() !== '') return readWrittenDate(entry.dateText)
+  const written = typeof entry.dateText === 'string' && entry.dateText.trim() !== ''
+    ? readWrittenDate(entry.dateText) : null
+  if (written !== null) return written
   if (typeof entry.date === 'string' && isIsoDate(entry.date)) return entry.date
   return null
 }

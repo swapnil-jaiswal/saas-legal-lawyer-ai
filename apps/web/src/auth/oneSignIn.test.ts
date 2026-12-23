@@ -852,6 +852,22 @@ describe('oneSignIn: begin', () => {
     expect(JSON.stringify(request)).not.toContain('advocate@example.com');
   });
 
+  it('keeps the refusal when a choose start fails, so a plain press still offers the account list', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(true);
+    h.redirect.start.mockRejectedValueOnce(new Error('storage_blocked'));
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false, choose: true });
+    await h.flush();
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: false, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+  });
+
   it('uses choose without a hint for another account', async () => {
     const h = makeHarness({ initialStorage: { 'arzi.signin': JSON.stringify({ sub: 'sub-0001', drive: true }) } });
     h.setFinish({ kind: 'quiet' });
@@ -1925,7 +1941,7 @@ describe('oneSignIn: the sign-out mark and a failed code exchange', () => {
     expect(h.redirect.start.mock.calls[0]?.[0]?.kind).toBe('choose');
   });
 
-  it('a code return answered not_allowed keeps the refusal across a failed start, and choosing another account clears it', async () => {
+  it('a code return answered not_allowed keeps the refusal across a failed start and a choose start', async () => {
     const h = makeHarness({ finish: codeReturn() });
     h.client.code.mockResolvedValueOnce({ ok: false, reason: 'not_allowed' });
     await h.one.init('client-1');
@@ -1943,6 +1959,6 @@ describe('oneSignIn: the sign-out mark and a failed code exchange', () => {
     expect(h.redirect.start.mock.calls[0]?.[0]?.kind).toBe('choose');
     h.redirect.start.mockClear();
     h.one.begin({ drive: true });
-    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'normal' });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'choose' });
   });
 });

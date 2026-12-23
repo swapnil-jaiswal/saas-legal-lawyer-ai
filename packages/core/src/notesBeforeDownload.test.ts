@@ -255,6 +255,16 @@ describe('notesBeforeDownload: a date that cannot be right', () => {
     expect(note?.detail).toBe('list_out_of_order')
   })
 
+  it('uses the stored date of a list row when its written date cannot be read', () => {
+    const paper = matter({ chronology: [
+      row('c-1', '2021-04-12', '12 April 2021', 'The order was passed.'),
+      row('c-2', '2019-01-05', 'in or about January 2019', 'The licence was issued.'),
+    ] })
+    const note = first(notes(paper), 'date_order')
+    expect(note?.place).toBe('List of dates, row 2')
+    expect(note?.detail).toBe('list_out_of_order')
+  })
+
   it('notes a list of dates row dated after the filing date', () => {
     const paper = matter({ chronology: [
       row('c-1', '2021-04-12', '12 April 2021', 'The order was passed.'),

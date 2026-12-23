@@ -30,7 +30,7 @@ const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
-const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+application(?:\s+(?:no\.?|number))?\.?\s*/i;
+const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+applications?(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
 // The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
 // Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
 // second wording and no word is invented here.
