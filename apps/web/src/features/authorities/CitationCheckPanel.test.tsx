@@ -147,6 +147,42 @@ describe('CitationCheckPanel', () => {
     expect(item().getByText(newBody)).toBeInTheDocument();
   });
 
+  it('updates an open support preview when the occurrence start moves, though sentence and passage stay the same', async () => {
+    const oldBody = '{"task":"support_check","requestId":"preview-20"}';
+    const newBody = '{"task":"support_check","requestId":"preview-28"}';
+    let body = oldBody;
+    const support = vi.fn(() => ({ ok: true as const, text: body }));
+    const base: CitationCheckPanelProps & SupportControls = { checks: [check], status: () => 'found',
+      states: new Map([[key, 'missing']]), passageText: () => 'an order of transfer must record reasons',
+      gate: { allowed: false, blocking: [{ key, reason: 'missing' }], unlisted: 0 },
+      hasLocatableText: () => true, onConfirm: vi.fn(), onRecheck: vi.fn(), busy: false, supportPreview: support };
+    const { rerender } = render(<CitationCheckPanel {...base} />);
+    await userEvent.click(item().getByText('See what is sent'));
+    expect(item().getByText(oldBody)).toBeInTheDocument();
+    body = newBody;
+    rerender(<CitationCheckPanel {...base}
+      checks={[{ ...check, occurrence: { ...check.occurrence, start: 20 } }]} />);
+    expect(item().queryByText(oldBody)).not.toBeInTheDocument();
+    expect(item().getByText(newBody)).toBeInTheDocument();
+  });
+
+  it('updates an open support preview when the matter and register it is built from change', async () => {
+    const oldBody = '{"task":"support_check","proposition":"Asrin Dev was not heard"}';
+    const newBody = '{"task":"support_check","proposition":"[[PARTY_1]] was not heard"}';
+    const first = vi.fn(() => ({ ok: true as const, text: oldBody }));
+    const base: CitationCheckPanelProps & SupportControls = { checks: [check], status: () => 'found',
+      states: new Map([[key, 'missing']]), passageText: () => 'an order of transfer must record reasons',
+      gate: { allowed: false, blocking: [{ key, reason: 'missing' }], unlisted: 0 },
+      hasLocatableText: () => true, onConfirm: vi.fn(), onRecheck: vi.fn(), busy: false, supportPreview: first };
+    const { rerender } = render(<CitationCheckPanel {...base} />);
+    await userEvent.click(item().getByText('See what is sent'));
+    expect(item().getByText(oldBody)).toBeInTheDocument();
+    const second = vi.fn(() => ({ ok: true as const, text: newBody }));
+    rerender(<CitationCheckPanel {...base} supportPreview={second} />);
+    expect(item().queryByText(oldBody)).not.toBeInTheDocument();
+    expect(item().getByText(newBody)).toBeInTheDocument();
+  });
+
   it('works out the support preview only when it is opened or a check is pressed', async () => {
     const support = vi.fn(() => ({ ok: true as const, text: '{"task":"support_check","proposition":"[[PARTY_1]] was not heard"}' }));
     setup({ onCheckSupport: vi.fn(), onCheckAll: vi.fn(), supportPreview: support });
