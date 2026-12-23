@@ -86,8 +86,13 @@ const DATE_READERS: readonly DateReader[] = [
       const month = monthNumber(match[1] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 2)]
     } },
-  { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first
-    read: (match) => [numberAt(match, 3), numberAt(match, 2), numberAt(match, 1)] },
+  { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first; month first if no day-first date
+    read: (match) => {
+      const year = numberAt(match, 3)
+      const first = numberAt(match, 1)
+      const second = numberAt(match, 2)
+      return normaliseDate(year, second, first) !== null ? [year, second, first] : [year, first, second]
+    } },
   { re: HINDI_DAY_MONTH_YEAR, // 12 मार्च 2021 / १२ मार्च २०२१ / 12 मार्च सन् 2021
     read: (match) => [numberAt(match, 3), HINDI_MONTH_OF[match[2] ?? ''] ?? 0, numberAt(match, 1)] },
 ]
