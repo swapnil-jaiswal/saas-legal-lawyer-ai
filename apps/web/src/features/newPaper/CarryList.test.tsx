@@ -37,6 +37,13 @@ describe('carryChoice', () => {
     // Review M2: a ticked party left on "Role not chosen" blocks Create even after the confirmation tick.
     expect(carryChoiceReady({ ...START, roles: { a: 'petitioner', b: null }, rolesConfirmed: true })).toBe(false);
     expect(carryChoiceReady({ ...START, roles: { a: 'petitioner', b: 'respondent' }, rolesConfirmed: true })).toBe(true);
+    // A ticked party absent from roles that was never given a role is still on "Role not chosen".
+    const choice: CarryChoice = { ...START, roles: { a: 'petitioner' }, rolesConfirmed: true };
+    const parties: CarryListProps['parties'] = [
+      { id: 'a', name: 'Zorvan Quillfeather', role: 'petitioner' },
+      { id: 'b', name: 'Mirel Tandakar', role: 'respondent', roleChosen: false },
+    ];
+    expect(carryChoiceReady(choice, parties)).toBe(false);
   });
 });
 

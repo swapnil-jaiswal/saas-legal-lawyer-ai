@@ -239,6 +239,13 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
 
   useEffect(() => {
     if (typeof document === 'undefined') return
+    // A field focused before the hook mounted received no focusin: take its text as the base now.
+    const active = document.activeElement
+    if (isField(active) && mayConvert()) {
+      lastField.current = active
+      baseOf.current.set(active, active.value)
+      undoOf.current.delete(active)
+    }
 
     const onInput = (event: Event): void => {
       if (writingRef.current === true || mayConvert() === false) return

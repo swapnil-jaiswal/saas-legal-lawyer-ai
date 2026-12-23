@@ -23,8 +23,18 @@ export const firstCarryChoice: FirstCarryChoiceFn = (offers) => {
 
 // Create may go on when the parties stay behind, or when the advocate has confirmed their roles and none of the
 // ticked parties is left on "Role not chosen".
-export const carryChoiceReady: CarryChoiceReadyFn = (choice) => {
+export const carryChoiceReady: CarryChoiceReadyFn = (choice, parties) => {
   if (!choice.picks.parties) return true;
   if (!choice.rolesConfirmed) return false;
+  if (parties !== undefined) {
+    for (const party of parties) {
+      const inRoles = Object.prototype.hasOwnProperty.call(choice.roles, party.id);
+      if (inRoles) {
+        if (choice.roles[party.id] === null) return false;
+      } else if (party.roleChosen === false) {
+        return false;
+      }
+    }
+  }
   return Object.values(choice.roles).every((role) => role !== null);
 };
