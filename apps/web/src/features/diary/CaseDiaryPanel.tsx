@@ -14,7 +14,7 @@
 // The panel says, in one line, that the entries stay in the advocate's own Drive with the draft and are never sent to
 // the service or printed in the Word file, because that is what the stream promises. It names no fee, no limitation
 // date and no rule of law.
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, diaryRows } from '@arzi/core/caseDiary'
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
@@ -253,7 +253,29 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
   const baseId = useId()
   const listId = `${baseId}-list`
   const word = (key: DiaryKey): string => diaryWord(lang, key)
-  const rows = diaryRows(entries, legacy)
+  // The rows stay where they are while the advocate works in the list: a row that moved under the cursor could send the
+  // next key of a date to another part of it, and the wrong day would be stored. They take their order again when the
+  // cursor goes to something outside the list, or when the panel is closed.
+  const [heldOrder, setHeldOrder] = useState<readonly string[] | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const isHeld = heldOrder !== null
+  // A press on plain text or a move to another window gives the cursor to nothing: the rows stay, so a press never
+  // misses its row. Only a control outside the list lets them go.
+  useEffect(() => {
+    if (!isHeld) return undefined
+    const onFocusIn = (event: FocusEvent): void => {
+      if (event.target instanceof Node && listRef.current?.contains(event.target) !== true) setHeldOrder(null)
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [isHeld])
+  const sortedRows = diaryRows(entries, legacy)
+  const placeOf = (item: DiaryRow): number => {
+    if (item.legacy) return -1
+    const at = heldOrder?.indexOf(item.id) ?? -1
+    return at === -1 ? Number.MAX_SAFE_INTEGER : at
+  }
+  const rows = heldOrder === null ? sortedRows : [...sortedRows].sort((a, b) => placeOf(a) - placeOf(b))
   const liveRows = rows.filter((item) => !item.legacy)
   // Every diary box is named by its entry's date, then its field (DDEC 2). An entry with no date, and two entries
   // that share a date, add their place among the live entries so no two boxes on the screen carry the same label.
@@ -276,14 +298,37 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     return true
   })
 
-  const labelPrefixes = new Map<string, string>()
-  liveRows.forEach((item, at) => {
+  // Each row keeps its own key and DOM ids. A stored entry may carry the id 'legacy' or a repeated id, so the
+  // legacy row and the entry rows are keyed in separate namespaces, and only a repeated stored id gets a suffix.
+  const idTotals = new Map<string, number>()
+  for (const item of liveRows) idTotals.set(item.id, (idTotals.get(item.id) ?? 0) + 1)
+  const seenIds = new Map<string, number>()
+  let liveAt = -1
+  const rowViews = rows.map((item) => {
+    if (item.legacy) return { item, key: 'legacy:row', rowId: '', labelPrefix: '' }
+    liveAt += 1
+    const seen = (seenIds.get(item.id) ?? 0) + 1
+    seenIds.set(item.id, seen)
+    const repeated = (idTotals.get(item.id) ?? 0) > 1
+    // A mark in a stored id is written as its number, so it never breaks a DOM id, and '#' stands only before a count.
+    const own = `${item.id.replace(/[^\w-]/gu, (mark) => `.${(mark.codePointAt(0) ?? 0).toString(16)}.`)}${repeated ? `#${seen}` : ''}`
     const date = item.hearingDate ?? item.nextDate ?? ''
-    const number = at + 1
-    if (date === '') labelPrefixes.set(item.id, `${word('diary.entry')} ${number}`)
-    else if ((dateCounts.get(date) ?? 0) > 1) labelPrefixes.set(item.id, `${date} (${number})`)
-    else labelPrefixes.set(item.id, date)
+    const number = liveAt + 1
+    const labelPrefix = date === ''
+      ? `${word('diary.entry')} ${number}`
+      : (dateCounts.get(date) ?? 0) > 1 ? `${date} (${number})` : date
+    return {
+      item,
+      key: `entry:${own}`,
+      rowId: `${baseId}-row-${own}`,
+      labelPrefix,
+    }
   })
+
+  // The entry just deleted has no row, so its Undo stands under the list and names the entry by its date.
+  const removed = undoableId === null || liveRows.some((item) => item.id === undoableId)
+    ? undefined : entries.find((entry) => entry.id === undoableId)
+  const removedDate = removed?.hearingDate ?? removed?.nextDate ?? ''
 
   return (
     <div className="card" style={panel}>
@@ -292,7 +337,10 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
         style={toggle}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => {
+          setHeldOrder(null)
+          setOpen((was) => !was)
+        }}
       >
         <Icon name="scroll-text" size={18} />
         {word('diary.summary')}
@@ -303,12 +351,21 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
           <p role="note" className="muted" style={notice}>
             {word('diary.notice')}
           </p>
-          <ul id={listId} aria-label={word('diary.list')} style={list}>
-            {rows.map((item, index) => {
-              const rowId = `${baseId}-row-${index}`
+          <ul
+            id={listId}
+            aria-label={word('diary.list')}
+            style={list}
+            ref={listRef}
+            onFocus={() => {
+              // The order on the screen at this moment, so an entry added while the rows were held has its place too.
+              const shown = liveRows.map((item) => item.id)
+              setHeldOrder((held) => held?.length === shown.length && held.every((id, at) => id === shown[at]) ? held : shown)
+            }}
+          >
+            {rowViews.map(({ item, key, rowId, labelPrefix }) => {
               if (item.legacy) {
                 return (
-                  <li key={`${item.id}-${index}`} style={rowStyle}>
+                  <li key={key} style={rowStyle}>
                     <p style={legacyWords}>{word('diary.legacy')}</p>
                     {item.nextDate === null ? null : <p style={legacyLine}>{item.nextDate}</p>}
                     {item.orderNote.trim() === '' ? null : <p style={legacyLine}>{item.orderNote}</p>}
@@ -317,11 +374,11 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               }
               return (
                 <DiaryEntryRow
-                  key={`${item.id}-${index}`}
+                  key={key}
                   entry={item}
                   idBase={rowId}
                   lang={lang}
-                  labelPrefix={labelPrefixes.get(item.id) ?? ''}
+                  labelPrefix={labelPrefix}
                   undoable={item.id === undoableId}
                   onChange={onChange}
                   onRemove={onRemove}
@@ -330,8 +387,19 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               )
             })}
           </ul>
+          {removed === undefined ? null : (
+            <div style={buttonRow}>
+              <button type="button" style={button} onClick={() => onUndo(removed.id)}>
+                {word('diary.undo')}
+                {removedDate === '' ? null : <span>{removedDate}</span>}
+              </button>
+            </div>
+          )}
           {liveRows.length === 0 ? <EmptyState icon="scroll-text" text={word('diary.empty')} /> : null}
-          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => onAdd({ ...EMPTY_INPUT })}>
+          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => {
+            setHeldOrder(null)
+            onAdd({ ...EMPTY_INPUT })
+          }}>
             <Icon name="plus" size={16} />
             {word('diary.add')}
           </button>
