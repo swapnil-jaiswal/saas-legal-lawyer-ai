@@ -775,7 +775,11 @@ const takenInHalves = <T>(items: readonly T[], works: (items: readonly T[]) => b
   return taken;
 };
 
-/** True when every place of the texts that holds the digits of a number, in their order, is hidden digit by digit. */
+// Digits the final check reads and a plain look at the text does not: codes of a web page or a link, digits inside a
+// tag, and digits of other shapes.
+const CODED_DIGITS = /&#|%[0-9a-f]{2}|<[^<>]*\p{N}[^<>]*>|(?![0-9०-९])\p{N}/iu;
+
+/** True when the digits of a number stand in the texts, in their order, and every such place is hidden digit by digit. */
 const hiddenWhole = (name: string, texts: readonly string[], places: readonly (readonly HiddenPlace[])[]): boolean => {
   const digitsOf = (text: string): { digits: string; at: number[] } => {
     let digits = '';
@@ -791,15 +795,18 @@ const hiddenWhole = (name: string, texts: readonly string[], places: readonly (r
   };
   const { digits: wanted } = digitsOf(name);
   if (/\p{L}/u.test(name) || wanted.length < 6) return false;
-  return texts.every((text, index) => {
+  let found = false;
+  const whole = texts.every((text, index) => {
     const { digits, at } = digitsOf(text);
     const isHidden = (place: number): boolean =>
       (places[index] ?? []).some(({ start, end }) => start <= place && place < end);
     for (let from = digits.indexOf(wanted); from !== -1; from = digits.indexOf(wanted, from + 1)) {
+      found = true;
       if (!at.slice(from, from + wanted.length).every(isHidden)) return false;
     }
     return true;
   });
+  return found && whole;
 };
 
 /**
@@ -812,6 +819,7 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
   if (first.length === 0) return map;
   const before = hiddenPlaces(sent, map);
   const refusedBefore = new Set(namesRefused(subject, map));
+  const coded = refusedBefore.size > 0 && everyString(subject).some((text) => CODED_DIGITS.test(text));
 
   /** What a trial does wrong: the tokens and names at fault, and whether something is wrong that names no entry. */
   const faultsOf = (trial: MaskMap): { ok: boolean; tokens: Set<string>; names: Set<string> } => {
@@ -841,7 +849,7 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
     const refused = new Set(namesRefused(subject, trial));
     const names = new Set([...refused].filter((name) => !refusedBefore.has(name)));
     const gone = [...refusedBefore].filter((name) => !refused.has(name));
-    return { ok: names.size === 0 && gone.every((name) => hiddenWhole(name, sent, after)), tokens, names };
+    return { ok: names.size === 0 && (gone.length === 0 || (!coded && gone.every((name) => hiddenWhole(name, sent, after)))), tokens, names };
   };
   const withGroups = (start: MaskMap, groups: readonly MaskEntry[][]): MaskMap =>
     ({ ...start, entries: [...start.entries, ...new Set(groups.flat())] });

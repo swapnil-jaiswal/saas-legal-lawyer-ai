@@ -32,6 +32,8 @@ describe('a long number beside a colon', () => {
     ['A/c No.:12345~6789: closed.'],
     ['Account 1234~5678~9012: closed.'],
     ['Customer ID:4567~8901~234 was noted.'],
+    ['Account:1234~5678~90123:- closed.'],
+    ['Account 1234~5678~90123:A was closed.'],
     ['Card:4111 ~1111 ~1111 ~1111 was used.'],
     ['Aadhaar:2345-~6789-~1123 was noted.'],
     ['खाता संख्या:१२३४~५६७८~९०१२ दर्ज है।'],
@@ -62,6 +64,8 @@ describe('a colon beside a number that is no account number', () => {
     ['UID 2019-12-12 10:30:45 was logged.'],
     ['The sum was Rs:4111~1111~1111~1111 only.'],
     ['Suit No.:4111~1111~1111~1111 was filed.'],
+    ['Account:1234~56789 was credited. He paid Rs. 5123~4567~89000 in all.'],
+    ['Account:1234~56789 was credited. W.P. No. 99123~4567~89 of 2019 is pending.'],
   ])('stays as typed: %s', (broken) => {
     expect(run([whole(broken)]).sent).toEqual([whole(broken)]);
   });
@@ -112,6 +116,14 @@ describe('the pasted text of an extraction', () => {
     expect(back).toBe(pasted);
   });
 
+  it.each([
+    ['UTR:5670~12345&#160;678 was noted.', '5670~1234~5678'],
+    ['UTR:5670~12345%20678901 was noted.', '5670~1234~5678~901'],
+    ['Account:1234~56789<h1>0123~45678 was noted.', '1234~5678~9012~345678'],
+  ])('still refuses a number of the register that would be hidden in part: %s', (broken, hidden) => {
+    expect(paste(broken, hidden).refused).not.toEqual([]);
+  });
+
   it('gives every number back as it was typed', () => {
     const { pasted, masked, back } = paste('Call 98765 ~43210 or +91 98765 ~43210. Account:1234 ~5678 ~90123.', '98765~43210');
     expect(digitsIn([masked])).toBe('');
@@ -143,9 +155,17 @@ describe('every number comes back as it was typed', () => {
     expect(digitsIn(sent)).toBe('');
   });
 
+  it('is refused for no spelling: that one spelling alone comes back in another form', () => {
+    const { sent, refused } = run([whole('राशि ६२  ६२८७~४४३५ Case No.： +91 916 262 ~874 435/- paid. FIR No.:062-6287~4435: Account 98123  ~45670.')]);
+    expect(refused).toEqual([]);
+    expect(sent[0]).toMatch(/Account \[\[PARTY_\d+\]\]\.$/u);
+  });
+
   it('gives no token that a text already carries, and counts on from no token of absurd length', () => {
     const odd = [whole('Token [[PARTY_90071~99254~740992]] kept. Account:1234~5678~90123. Card:9876~5432~10987.')];
     expect(run(odd).back).toEqual(requestOf(odd));
+    const near = [whole('Earlier [[PARTY_2]] was noted. Account:1234~5678~90123.')];
+    expect(run(near).back).toEqual(requestOf(near));
     const texts = [whole('Earlier [[PARTY_40]] was noted. Account:1234~5678~9012 and ref 1234 ~5678 ~9012.')];
     const { map, back } = run(texts);
     expect(map.entries.map((entry) => entry.token)).not.toContain('[[PARTY_40]]');

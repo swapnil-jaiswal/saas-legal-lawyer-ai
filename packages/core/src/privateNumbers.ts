@@ -498,7 +498,8 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
     const read = occurrences.filter((occurrence) => {
       const colonAfter = COLON.test(text[occurrence.end] ?? '');
       // The hour of a time ("31-03-2019 23:59") stands before a colon and a digit, and is no number of its own.
-      if (colonAfter && isDigitChar(text[occurrence.end + 1] ?? '')) return false;
+      const lastGroup = occurrence.groups[occurrence.groups.length - 1]?.length ?? 0;
+      if (colonAfter && lastGroup <= 2 && isDigitChar(text[occurrence.end + 1] ?? '')) return false;
       if (!colonAfter && !BESIDE_COLON.test(text.slice(Math.max(0, occurrence.start - 6), occurrence.start))) return false;
       // An ungrouped number after "Rs:" is a sum; one in card or Aadhaar groups is not, as after "Rs: ".
       if (moneyOrCaseNear(text, occurrence.start, occurrence.end, occurrence.groups.length === 1)) return false;
@@ -518,7 +519,17 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
   if (found.size === 0) return [];
   // The longer runs, looked up by the first digits of each number, so many numbers cost one reading of the texts.
   const holders = new Map<string, Set<string>>([...found.keys()].map((key) => [key, new Set<string>()]));
-  const runs = new Set(texts.flatMap((text) => (text.match(DIGIT_RUN) ?? []).filter((run) => run.length > MIN_DIGITS).map(digitKey)));
+  const runs = new Set<string>();
+  const sums = new Set<string>();
+  for (const text of new Set(texts)) {
+    for (const match of text.matchAll(DIGIT_RUN)) {
+      if (match[0].length <= MIN_DIGITS) continue;
+      const run = digitKey(match[0]);
+      runs.add(run);
+      const start = match.index ?? 0;
+      if (moneyOrCaseNear(text, start, start + match[0].length, true)) sums.add(run);
+    }
+  }
   const byStart = new Map<string, string[]>();
   for (const key of found.keys()) byStart.set(key.slice(0, MIN_DIGITS), [...(byStart.get(key.slice(0, MIN_DIGITS)) ?? []), key]);
   for (const run of runs) {
@@ -538,7 +549,8 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
     made.set(original, entry);
     return entry;
   };
-  return [...holders].map(([key, longer]) => [...(found.get(key) ?? []), ...longer].map(entryOf));
+  // A sum or a case number is never hidden for the digits it holds, so the number inside it stays as typed too.
+  return [...holders].filter(([, longer]) => ![...longer].some((run) => sums.has(run))).map(([key, longer]) => [...(found.get(key) ?? []), ...longer].map(entryOf));
 };
 
 /**
