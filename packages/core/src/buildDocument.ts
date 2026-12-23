@@ -244,7 +244,6 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   stay_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   application_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   rejoinder_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
-  rejoinder_para_wise: { lead: 'affidavit_opening' },
   deponent_particulars: { lead: 'affidavit_opening' },
   verification: { close: 'deponent_signature' },
 };
@@ -526,6 +525,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return hindiHeading(english, sectionId) ?? english;
   };
 
+  // The writ rejoinder's two narrative sections share one oath: it stands above the first of them that prints,
+  // before that section's heading, and prints once.
+  let rejoinderOpeningShown = false;
+
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
     const { revision, broken } = revisionOf(sectionId);
     if (revision === null) {
@@ -550,6 +553,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       else blocks.push(...partBlocks(lines.lead));
     }
     blocks.push(...drafted);
+    if (!rejoinderOpeningShown && drafted.length > 0
+      && (sectionId === 'rejoinder_preliminary' || sectionId === 'rejoinder_para_wise')) {
+      rejoinderOpeningShown = true;
+      const opening = partBlocks('affidavit_opening').map((block) => (block.kind === 'pageBreak' || block.bookmark !== null
+        ? block : { ...block, bookmark: claimBookmark(`${sectionId}_opening`) }));
+      blocks.unshift(...opening);
+    }
     if (drafted.length > 0 && lines?.close !== undefined) {
       blocks.push(...partBlocks(lines.close));
       keepSignatureTogether(blocks, drafted[drafted.length - 1]);

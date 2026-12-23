@@ -81,9 +81,58 @@ describe('the rejoinder affidavit opening', () => {
   })
 })
 
+describe('the rejoinder oath stands above the first section that prints', () => {
+  const OATH = 'I, Zorvan Quillfeather, aged about 41 years, son of Invented Father, resident of 12 Invented Lane, '
+    + 'the deponent, do hereby solemnly affirm and state as under:'
+  const headings = {
+    en: { preliminary: 'Reply to the preliminary submissions', paraWise: 'Para-wise reply to the counter affidavit' },
+    hi: { preliminary: 'प्रारंभिक प्रस्तुतियों का उत्तर', paraWise: 'प्रति शपथपत्र का पैरा-वार उत्तर' },
+  } as const
+  const variants = ['both', 'onlyFirst', 'onlySecond', 'neither'] as const
+  const langCases = ['en', 'hi'] as const
+
+  for (const lang of langCases) {
+    for (const variant of variants) {
+      it(`${variant} sections, ${lang}: the oath appears once above the first printed heading`, () => {
+        const m = rejoinder()
+        if (lang === 'hi') {
+          m.draftLanguage = 'hi'
+          m.draftNumerals = 'devanagari'
+        }
+        if (variant === 'onlyFirst' || variant === 'neither') delete m.sections.rejoinder_para_wise
+        if (variant === 'onlySecond' || variant === 'neither') delete m.sections.rejoinder_preliminary
+        const texts = textsOf(build(m, 'writ_rejoinder_affidavit'))
+        const oathAt = texts.flatMap((text, at) => (text === OATH ? [at] : []))
+        if (variant === 'neither') {
+          expect(oathAt).toEqual([])
+          expect(texts).not.toContain(headings[lang].preliminary)
+          expect(texts).not.toContain(headings[lang].paraWise)
+          return
+        }
+        expect(oathAt).toHaveLength(1)
+        // The heading the oath must stand above: the preliminary reply whenever it has text, else the para-wise reply.
+        const expectedHeading = variant === 'onlySecond' ? headings[lang].paraWise : headings[lang].preliminary
+        const headingAt = texts.indexOf(expectedHeading)
+        expect(headingAt).toBeGreaterThanOrEqual(0)
+        expect(oathAt[0]).toBeLessThan(headingAt)
+      })
+    }
+  }
+})
+
 describe('the counter affidavit stays as it prints', () => {
-  it('prints the same document byte for byte', () => {
+  it('prints the same document byte for byte as 16ef8504 built', () => {
     const hash = createHash('sha256').update(JSON.stringify(build(counterAffidavit(), 'counter_affidavit'))).digest('hex')
     expect(hash).toBe('591773059f30adfe217702504cd9511dd8689d31776a852caeadac3b4010cd0a')
+  })
+
+  it('prints the same text as 16ef8504 built', () => {
+    expect(textsOf(build(counterAffidavit(), 'counter_affidavit'))).toEqual([
+      '__________', '__________', '__________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
+      '1. Mirel Tandakar', '…Respondent(s)', 'Preliminary submissions', 'Invented preliminary submission.',
+      'Para-wise reply to the writ petition', 'Invented para-wise reply.', 'VERIFICATION', 'Invented verification.',
+      'Place: Invented Town', 'Date: 2031-04-05', 'DEPONENT', '__________', '__________', '__________',
+      'Place: Invented Town', 'Date: 2031-04-05',
+    ])
   })
 })
