@@ -156,6 +156,20 @@ const docFingerprint = (doc: ReadDocument | null | undefined): string => {
     return `${ref}:${status}:${text}`
   }).join(',')
 }
+// Everything maskDocument reads: the pages, the map's entries and the words hidden for this document. A masked
+// result is reused only when this key is the same, so a page, a register entry or a hidden word changed in between
+// is noticed and the document is masked again.
+const mapKeyOf = (map: MaskMap | null | undefined): string => {
+  const entries = isRecord(map) && Array.isArray(map.entries) ? map.entries : []
+  return entries.map((entry) => `${hashText(String(entry.original ?? ''))}:${String(entry.token)}:${entry.hidden === true}`)
+    .join(',')
+}
+const hiddenKeyOf = (docHidden: readonly string[] | null | undefined): string => {
+  const words = Array.isArray(docHidden) ? docHidden.filter((word): word is string => typeof word === 'string') : []
+  return words.map(hashText).join(',')
+}
+export const maskInputKey = (doc: ReadDocument, map: MaskMap, docHidden: readonly string[]): string =>
+  hashText(JSON.stringify([docFingerprint(doc), mapKeyOf(map), hiddenKeyOf(docHidden)]))
 const runFingerprint = (task: string, doc: ReadDocument, refDoc: ReadDocument | null | undefined, map: MaskMap,
   docHidden: readonly string[], maskedFocus: string | null, account: string, referencePages: readonly MaskedPage[],
   language: string):
@@ -179,9 +193,15 @@ const stopOf = (reply: unknown): LimitStop | null => {
   return null
 }
 
+// A mask made for the caller already (the reading hook's approved snapshot), with the key of what was masked. It is
+// used only when that key still matches the pages, map and hidden words in hand; otherwise the pages are masked here
+// as before, so what is sent is always the document as it is now.
+export interface MaskedForSend { pages: MaskedPage[]; map: MaskMap; unmaskedHits: string[] }
+export interface PreparedDocumentMask { key: string; masked: MaskedForSend }
+export interface PreparedMasks { main?: PreparedDocumentMask; reference?: PreparedDocumentMask }
 export type RunReadingDeps = { transport: ReadingTransport;
   approve(pages: MaskedPage[], reference?: MaskedPage[]): Promise<boolean>
-  pending?: ReadingPendingStore; account?: string }
+  pending?: ReadingPendingStore; account?: string; masks?: PreparedMasks }
 export const runReading = (args: RunReadingArgs, deps: RunReadingDeps): Promise<RunReadingOutcome> => {
   // Signed out: refuse before the store is read or changed, so kept parts are not compared against no account and
   // nothing is deleted or sent until a real sign-in token can go with the request.
@@ -216,12 +236,18 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
   }
 
-  // 1. Mask the pages with the register and the words hidden for this document only.
+  // 1. Mask the pages with the register and the words hidden for this document only. A mask handed in by the caller
+  //    is used only while its key still matches these exact pages, map and hidden words; a change means masking here.
   let masked: ReturnType<typeof maskDocument>
-  try {
-    masked = maskDocument(doc, map, docHidden)
-  } catch {
-    return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
+  const preparedMain = extra.masks?.main
+  if (preparedMain !== undefined && preparedMain.key === maskInputKey(doc, map, docHidden)) {
+    masked = preparedMain.masked
+  } else {
+    try {
+      masked = maskDocument(doc, map, docHidden)
+    } catch {
+      return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
+    }
   }
   // The guard wins over the masker: a name it can still read never leaves the browser.
   if (masked.unmaskedHits.length > 0) return refused('unmasked', REFUSED.unmasked)
@@ -245,10 +271,15 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     }
     refDoc = refArg
     let refMasked: ReturnType<typeof maskDocument>
-    try {
-      refMasked = maskDocument(refArg, masked.map, docHidden)
-    } catch {
-      return refused('nothing_readable', REFUSED.nothing_readable)
+    const preparedRef = extra.masks?.reference
+    if (preparedRef !== undefined && preparedRef.key === maskInputKey(refArg, masked.map, docHidden)) {
+      refMasked = preparedRef.masked
+    } else {
+      try {
+        refMasked = maskDocument(refArg, masked.map, docHidden)
+      } catch {
+        return refused('nothing_readable', REFUSED.nothing_readable)
+      }
     }
     if (refMasked.unmaskedHits.length > 0) return refused('unmasked', REFUSED.unmasked)
     refMap = refMasked.map
