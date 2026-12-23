@@ -620,28 +620,41 @@ const namePartPattern = (words: readonly string[]): string =>
   words.map((word) => escapeRe(word)).join('[^\\p{L}\\p{M}]{0,12}');
 
 // The name's words truly run over the page edges: some page's body ENDS with its first words, each middle page's body
-// holds only the next words (page furniture beside them is fine) and the last page's body STARTS with the rest.
+// holds only the next words (page furniture beside them is fine) and the last page's body STARTS with the rest. When
+// judgedPages is given, the run is looked for at exactly those pages and no other.
 const runsOverPages = (name: string, pages: readonly string[],
-  bodyAt: (page: string) => string = (page) => pageBody(page).trim()): boolean => {
+  bodyAt: (page: string) => string = (page) => pageBody(page).trim(),
+  judgedPages?: readonly number[]): boolean => {
   const words = wordsOfName(name);
   if (words.length < 2) return false;
   const bodies = pages.map((page) => bodyAt(page).trim());
-  for (let start = 0; start < bodies.length; start += 1) {
-    const room = Math.min(words.length, bodies.length - start, 4);
+  const starts: number[] = [];
+  if (judgedPages === undefined) {
+    for (let start = 0; start < bodies.length; start += 1) starts.push(start);
+  } else if (judgedPages.length >= 2) {
+    starts.push(judgedPages[0] as number);
+  }
+  for (const start of starts) {
+    const room = judgedPages === undefined
+      ? Math.min(words.length, bodies.length - start, 4)
+      : Math.min(words.length, judgedPages.length, 4);
     for (let parts = 2; parts <= room; parts += 1) {
+      if (judgedPages !== undefined && parts !== judgedPages.length) continue;
       for (const sizes of compositions(words.length, parts)) {
         const chunks = chunksOf(words, sizes).map((chunk) => chunk.split(' '));
-        const firstPage = bodies[start] ?? '';
+        const bodyOf = (at: number): string =>
+          bodies[judgedPages === undefined ? start + at : judgedPages[at] as number] ?? '';
+        const firstPage = bodyOf(0);
         const endPattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${namePartPattern(chunks[0] as string[])}[^\\p{L}\\p{N}]{0,12}$`, 'iu');
         if (!endPattern.test(firstPage)) continue;
         let ok = true;
         for (let at = 1; at < parts - 1; at += 1) {
-          const middle = bodies[start + at] ?? '';
+          const middle = bodyOf(at);
           const holdsOnly = new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,12}${namePartPattern(chunks[at] as string[])}[^\\p{L}\\p{M}\\p{N}]{0,12}$`, 'iu');
           if (!holdsOnly.test(middle)) { ok = false; break; }
         }
         if (!ok) continue;
-        const lastBody = bodies[start + parts - 1] ?? '';
+        const lastBody = bodyOf(parts - 1);
         const startPattern = new RegExp(`^[^\\p{L}]{0,12}${namePartPattern(chunks[parts - 1] as string[])}(?![\\p{L}\\p{M}])`, 'iu');
         if (startPattern.test(lastBody)) return true;
       }
@@ -792,7 +805,10 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
       const spots = bodyWordSpots(original);
       const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
       const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
-      if (mainSpans !== null && headSpans !== null) {
+      if (mainSpans === null || headSpans === null) {
+        checks.push('extra-hiding');
+        detail.push(`page ${String(at + 1)}: a masked page cannot be walked against its original text`);
+      } else {
         for (const span of headSpans) {
           const core = coreOf(original, span);
           if (core.end <= core.start) continue;
@@ -809,7 +825,14 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
             if (id < 0) unplaced = true;
             else ids.push(id);
           }
-          if (words.length === 0) continue;
+          if (words.length === 0) {
+            // A token hiding only digits or punctuation where main hid nothing is extra hiding too.
+            if (!coveredBy(mainSpans, core.start, core.end)) {
+              checks.push('extra-hiding');
+              detail.push(`page ${String(at + 1)}: this branch hides "${original.slice(span.start, span.end)}" where main hid nothing there`);
+            }
+            continue;
+          }
           if (unplaced) {
             checks.push('extra-hiding');
             detail.push(`page ${String(at + 1)}: cannot place the hidden stretch ${JSON.stringify(words.join(' '))} among the page's body words`);
@@ -857,7 +880,7 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
       } else if (mine.length === 0) {
         checks.push('extra-hiding');
         detail.push(`page ${pageLabel}: this branch hides "${stretch.words.join(' ')}" with ${stretch.token}, not the token of "${(named[0] as { original: string }).original}"`);
-      } else if (!mine.some((entry) => runsOverPages(entry.original, paper.pages, allowanceBody))) {
+      } else if (!mine.some((entry) => runsOverPages(entry.original, paper.pages, allowanceBody, stretch.pages))) {
         checks.push('extra-hiding');
         detail.push(`page ${pageLabel}: this branch hides "${stretch.words.join(' ')}" beyond main where the name's words do not run over the page edges`);
       }
