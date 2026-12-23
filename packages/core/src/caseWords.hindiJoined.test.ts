@@ -27,30 +27,32 @@ describe('a Hindi postposition written together with a hidden name', () => {
   const miraMap = mapFor(['मिरेल टंडाकर ने कहा।'], 'मिरेल टंडाकर')
   for (const word of ['टंडाकर', 'टन्डाकर', 'टण्डाकर', 'टंडाक़र']) {
     for (const post of POSTPOSITIONS) {
-      it.fails(`hides ${joinedWord(word, post)} as one token of its hidden person`, () => {
+      it(`hides ${joinedWord(word, post)} as one token of its hidden person`, () => {
         const text = joinedText(word, post)
-        const token = tokenOf(miraMap, word)
-        const masked = mask(text, miraMap)
+        const map = mapFor([text], 'मिरेल टंडाकर')
+        const token = tokenOf(map, joinedWord(word, post))
+        const masked = mask(text, map)
         expect(masked).not.toContain(word)
         expect(masked).toBe(post === 'ने' ? `${token} कहा।` : token)
-        expect(unmask(masked, miraMap)).toBe(text)
-        expect(findUnmasked(masked, miraMap)).toEqual([])
+        expect(unmask(masked, map)).toBe(text)
+        expect(findUnmasked(masked, map)).toEqual([])
       })
     }
   }
 
-  // Keshav Zorvan is named in a Latin sentence and in a Devanagari sentence before the joined spellings are read.
+  // Keshav Zorvan is named in Latin and the joined word stands in the text of the call.
   const zorvanMap = mapFor(['Keshav Zorvan signed the deed.', 'ज़ोरवन ने कहा।'], 'Keshav Zorvan')
   for (const word of ['ज़ोरवन', 'जोरवन']) {
     for (const post of POSTPOSITIONS) {
-      it.fails(`hides ${joinedWord(word, post)} as one token of its hidden person`, () => {
+      it(`hides ${joinedWord(word, post)} as one token of its hidden person`, () => {
         const text = joinedText(word, post)
-        const token = tokenOf(zorvanMap, word)
-        const masked = mask(text, zorvanMap)
+        const map = mapFor(['Keshav Zorvan signed the deed.', text], 'Keshav Zorvan')
+        const token = tokenOf(map, joinedWord(word, post))
+        const masked = mask(text, map)
         expect(masked).not.toContain(word)
         expect(masked).toBe(post === 'ने' ? `${token} कहा।` : token)
-        expect(unmask(masked, zorvanMap)).toBe(text)
-        expect(findUnmasked(masked, zorvanMap)).toEqual([])
+        expect(unmask(masked, map)).toBe(text)
+        expect(findUnmasked(masked, map)).toEqual([])
       })
     }
   }

@@ -81,6 +81,8 @@ const partyKeys = (parties: readonly Party[]): Set<string> => {
 // A hidden person's own words are hidden on their own too, even short ones ("Rao", a surname of three letters) that
 // visibleNameParts leaves out: a later "Rao appeared" must hide. Two letters at least, and never a stop word or a title,
 // so a common word of the drafts is not hidden for nothing.
+// Known limit: bare initials ("K. Z. signed") are not hidden as stand-alone words; a name word is hidden only when
+// it has two letters or more and is not a stop word, a title or a common word.
 const NAME_STOP_WORDS: ReadonlySet<string> = new Set([
   'of', 'and', 'the', 'for', 'at', 'in', 'on', 'to', 'by', 'from', 'with', 'as', 'is', 'was', 'are', 'were', 'be',
   'been', 'being', 'has', 'have', 'had', 'it', 'its', 'this', 'that', 'these', 'those', 'he', 'she', 'they', 'his',
@@ -130,6 +132,11 @@ const personNameWords = (person: CasePerson): string[] => {
   }
   return words
 }
+
+// A Hindi postposition written together with a name word (closed list): the rest after the name part must be exactly
+// one of these, so a longer word such as "राजस्थान" or "रामायण" is never cut.
+const JOINED_POSTPOSITIONS: readonly string[] = ['ने', 'को', 'का', 'की', 'के', 'से', 'में', 'पर', 'तक', 'द्वारा',
+  'वाला', 'वाले', 'वाली', 'जी']
 
 // ---- Devanagari spellings of a hidden person's Latin word --------------------------------------------------------
 const LATIN_WORD = /^[A-Za-z]+$/u
@@ -475,6 +482,7 @@ interface TextRecord {
 interface TextIndex {
   records: (TextRecord | null)[]
   compacts: string[]
+  joinedByStem: Map<string, string[]>
   byFormNorm: Map<string, TextPos[]>
   byCanonNorm: Map<string, TextPos[]>
   byTokenNorm: Map<string, TextPos[]>
@@ -496,10 +504,10 @@ const addTextPos = (map: Map<string, TextPos[]>, key: string, pos: TextPos): voi
   else held.push(pos)
 }
 const buildTextIndex = (texts: readonly string[]): TextIndex => {
-  const index: TextIndex = { records: [], compacts: [], byFormNorm: new Map(), byCanonNorm: new Map(),
-    byTokenNorm: new Map(), latinNorm: [], devNorm: [], byFormRaw: new Map(), byCanonRaw: new Map(),
-    byTokenRaw: new Map(), latinRaw: [], devRaw: [], foldCompacts: [], wordPresent: new Map(),
-    matchingNorm: new Map(), matchingRaw: new Map() }
+  const index: TextIndex = { records: [], compacts: [], joinedByStem: new Map(), byFormNorm: new Map(),
+    byCanonNorm: new Map(), byTokenNorm: new Map(), latinNorm: [], devNorm: [], byFormRaw: new Map(),
+    byCanonRaw: new Map(), byTokenRaw: new Map(), latinRaw: [], devRaw: [], foldCompacts: [],
+    wordPresent: new Map(), matchingNorm: new Map(), matchingRaw: new Map() }
   const latinNorm = new Set<string>()
   const devNorm = new Set<string>()
   const latinRaw = new Set<string>()
@@ -525,6 +533,15 @@ const buildTextIndex = (texts: readonly string[]): TextIndex => {
       } else if (LATIN_WORD.test(token)) latinNorm.add(token)
     })
     rawTokens.forEach((token, pos) => {
+      if (DEVANAGARI.test(token)) {
+        for (const post of JOINED_POSTPOSITIONS) {
+          if (!token.endsWith(post) || token.length <= post.length) continue
+          const stem = token.slice(0, -post.length)
+          const held = index.joinedByStem.get(stem)
+          if (held === undefined) index.joinedByStem.set(stem, [token])
+          else if (!held.includes(token)) held.push(token)
+        }
+      }
       addTextPos(index.byTokenRaw, token, { text: at, at: pos })
       addTextPos(index.byFormRaw, compareForm(token), { text: at, at: pos })
       if (DEVANAGARI.test(token)) {
@@ -570,6 +587,23 @@ const matchingPositions = (index: TextIndex, kind: 'norm' | 'raw', word: string)
   found.sort((one, two) => one.text - two.text || one.at - two.at)
   cache.set(word, found)
   return found
+}
+// Whether a stem (a word of the texts without its joined postposition) reads as one of a hidden person's name words,
+// in either script and in any nukta or anusvara spelling.
+const joinedStemMatchesWord = (stem: string, word: string): boolean => {
+  if (DEVANAGARI.test(word)) return sameDevanagari(stem, word)
+  if (LATIN_WORD.test(word)) return devanagariMatches(stem, word)
+  return false
+}
+// The joined words of the texts (a name word of the person with one postposition written together) that belong to
+// this person; read from the per-call index, so only words that really stand in the texts of the call come along.
+const joinedTokensFor = (index: TextIndex, words: readonly string[]): string[] => {
+  const out: string[] = []
+  for (const [stem, tokens] of index.joinedByStem) {
+    if (!words.some((word) => joinedStemMatchesWord(stem, word))) continue
+    for (const token of tokens) if (!out.includes(token)) out.push(token)
+  }
+  return out
 }
 // A phrase of a name written in the texts, in the script the text uses, matched word by word with the same rules as
 // the masker (Latin compareForm, a Latin word against a Devanagari reading, two Devanagari spellings of one sound).
@@ -914,6 +948,7 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
 const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protection: VisibleProtection,
   index: TextIndex, sharedParts: TextParts): string[] | null => {
   const words = personNameWords(person)
+  const joinedTokens = joinedTokensFor(index, words)
   const fullNames = [person.name, ...aliasesOf(person)].filter((raw): raw is string => typeof raw === 'string')
   const activeWords = words.filter((word) => (sharedWithHidden(protection, word)
     ? shieldStateOf(protection, word, texts).exposed
@@ -942,7 +977,7 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
   }
   const compact = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '')
   const compactNames = fullNames.map(compact).filter((name) => name.length >= 2)
-  const mentioned = textNamed.some((one) => one === true)
+  const mentioned = joinedTokens.length > 0 || textNamed.some((one) => one === true)
     || index.compacts.some((text) => compactNames.some((name) => text.includes(name)))
   if (!mentioned) return null
   const needsPhrase = (token: string): boolean => {
@@ -1012,6 +1047,10 @@ const hiddenAliasesFor = (person: CasePerson, texts: readonly string[], protecti
         named = true
       }
     }
+  }
+  if (joinedTokens.length > 0) {
+    extra.push(...joinedTokens)
+    named = true
   }
   if (!named) return null
   const aliases: string[] = []

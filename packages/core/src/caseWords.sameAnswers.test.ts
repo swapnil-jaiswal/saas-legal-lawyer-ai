@@ -82,7 +82,9 @@ const buildRegister = (rand: () => number): Register => {
     const last = words.at(-1) as string
     const shape = Math.floor(rand() * 3)
     if (shape === 0) return `${name} ने कहा।`
-    if (shape === 1) return `${last}${pick(rand, POSTPOSITIONS)} कहा गया।`
+    // The postposition is written apart here: the two readings are compared on texts without a word joined to a name
+    // word (the current reading also carries a joined word that stands in the texts, the earlier reading does not).
+    if (shape === 1) return `${last} ${pick(rand, POSTPOSITIONS)} कहा गया।`
     return `श्री ${first} आए।`
   }
   texts.push(english(pick(rand, names)))
