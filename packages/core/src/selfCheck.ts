@@ -46,6 +46,7 @@ import type { IsoDate, IsoDateTime } from './types'
 import { legacyNormalizeCitation, normalizeCitation, stripUnlisted } from './citations'
 import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
 import { contextText, sha256Hex } from './checks'
+import { legacySelfCheckProposition } from './legacySelfCheckProposition'
 import { sentenceSpanForMarker } from './sentences'
 
 export const SELF_CHECK_SOURCES = ['book', 'website', 'certified_copy'] as const
@@ -60,7 +61,9 @@ export interface SelfCheckFingerprint { key: string; paragraphId: string; citati
   propositionHash: string;
   // The hash of the citation under the older spelling rule, given only when it differs. A record saved before the
   // rule changed holds that hash, and it still reads as current. Never stored: a new record keeps citationHash.
-  legacyCitationHash?: string }
+  legacyCitationHash?: string
+  // The same for the sentence, whose rule changed after release 1.18.0.
+  legacyPropositionHash?: string }
 
 /** One stored record. */
 export interface SelfCheckRecord extends SelfCheckFingerprint, SelfCheckEntry { recordedAt: IsoDateTime }
@@ -268,25 +271,27 @@ export const selfCheckFingerprint = async (o: { key: string; paragraphId: string
   const end = Number.isInteger(o.end) ? o.end : start
   const citationHash = await sha256Hex(normalizeCitation(citation))
   const legacyCitationHash = await sha256Hex(legacyNormalizeCitation(citation))
+  const propositionHash = await sha256Hex(selfCheckProposition(text, start, end))
+  const legacyPropositionHash = await sha256Hex(legacySelfCheckProposition(text, start, end))
   return {
     key: o.key,
     paragraphId: o.paragraphId,
     citationHash,
     paragraphHash: await sha256Hex(contextText(text)),
-    propositionHash: await sha256Hex(selfCheckProposition(text, start, end)),
+    propositionHash,
+    ...(legacyPropositionHash === propositionHash ? {} : { legacyPropositionHash }),
     ...(legacyCitationHash === citationHash ? {} : { legacyCitationHash }),
   }
 }
 
-// propositionHash is stored but not compared: the sentence is cut from the paragraph, whose own hash is
-// compared, so it can differ alone only when the rule that cuts sentences has changed.
-const STATE_FIELDS = ['key', 'paragraphId', 'paragraphHash'] as const
+const STATE_FIELDS = ['key', 'paragraphId', 'paragraphHash', 'propositionHash'] as const
 
 /** missing / lapsed / current, the same rule as confirmationState. */
 export const selfCheckState = (record: SelfCheckRecord | undefined, current: SelfCheckFingerprint): ConfirmationState => {
   if (record === undefined) return 'missing'
   for (const field of STATE_FIELDS) {
-    if (record[field] !== current[field]) return 'lapsed'
+    if (record[field] !== current[field]
+      && !(field === 'propositionHash' && record[field] === current.legacyPropositionHash)) return 'lapsed'
   }
   // The citation matches under the present spelling rule or the older one a saved record may hold.
   const sameCitation = record.citationHash === current.citationHash

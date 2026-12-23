@@ -246,7 +246,7 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
 };
 
 // Fields the app fills in by itself: a string under one of them is not the advocate's words.
-const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|id|ids)$|(Id|Ids|At)$/;
+const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids)$|(Id|Ids|At)$/;
 // Whole containers the app fills in itself: a paper's link back to its case and its register state, holding ids and
 // links rather than typed words (caseTypes.ts decision 1).
 const APP_TREE = /^(caseLink|caseRegister|links|link)$/;
@@ -267,13 +267,15 @@ const canStandIn = (record: DraftRecord, id: string): boolean => record.schemaVe
 /** The damaged record, as far as it can still be read, says that it is newer than the Drive copy or holds saves that
  *  copy never saw. With no usable versions and no usable date it says nothing, and it stays named either way. */
 const seemsNewer = (damaged: unknown, copy: DraftRecord): boolean => {
-  const meta = (damaged as { meta?: { versions?: unknown; updatedAt?: unknown } | null } | null)?.meta;
+  const meta = (damaged as { meta?: { versions?: unknown; updatedAt?: unknown; deleted?: unknown } | null } | null)?.meta;
   const versions = meta?.versions;
   const counts = typeof versions === 'object' && versions !== null && !Array.isArray(versions) ? Object.entries(versions) : [];
   const sound = counts.filter((entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && (entry[1] as number) >= 0);
   if (sound.some(([device, count]) => count > (copy.meta.versions[device] ?? 0))) return true;
   // Every save the damaged record names is in the copy: a clock that ran ahead changes nothing.
   if (counts.length > 0 && sound.length === counts.length) return false;
+  // A damaged deletion mark whose saves the copy may not have seen: the copy would bring the draft back.
+  if (meta?.deleted === true) return true;
   const saved = typeof meta?.updatedAt === 'string' ? Date.parse(meta.updatedAt) : NaN;
   return Number.isFinite(saved) && saved > Date.parse(copy.meta.updatedAt);
 };

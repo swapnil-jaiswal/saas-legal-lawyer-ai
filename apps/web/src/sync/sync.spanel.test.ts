@@ -127,6 +127,19 @@ describe('a damaged record holding the newest words', () => {
     }
   });
 
+  it('is left where it is beside an empty Hindi draft, and when it is a deletion mark', async () => {
+    await untouched(draft('d1', {}, { kind: 'matter', version: 1, draftLanguage: 'hi', draftNumerals: 'latin', bareFacts: '' }));
+    await untouched(draft('d1'), { schemaVersion: 1, meta: { title: 'Invented damaged', deleted: true }, body: { text: 'w' } });
+  });
+
+  it('gives way to a copy that has seen its deletion and was restored elsewhere', async () => {
+    const mark = { schemaVersion: 1, meta: { title: 'Invented damaged', deleted: true, versions: { devA: 2 } }, body: { text: 'w' } };
+    const h = await setUp([['d1', mark]], [['d1', draft('d1', { versions: { devA: 2, devC: 1 }, revision: 3 })]]);
+    await h.sync();
+    expect((await h.store.all()).map((one) => one.meta.id)).toEqual(['d1']);
+    expect(await h.named()).toEqual(['unreadable:d1']);
+  });
+
   it('keeps ids with a colon apart and names two damaged records', async () => {
     const h = await setUp([['a', damaged('one')], ['a:b', damaged('two')]], [['a', draft('a')], ['a:b', draft('a:b')]]);
     await h.sync();

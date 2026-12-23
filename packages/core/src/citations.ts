@@ -12,8 +12,7 @@ export interface Authority { id: string; ikDocId: string; title: string; citatio
 export interface CitationMatch { text: string; start: number; end: number }
 export interface ResolvedCitation { match: CitationMatch; authorityId: string | null }   // null: not on the list
 // The advocate's confirmation of one proposition and passage pair in one paragraph. It holds no citation text. It
-// lapses when paragraphHash or passageHash no longer equals the stored one (propositionHash is kept but not compared:
-// the sentence is part of the paragraph), or when ikDocId no longer
+// lapses when paragraphHash, propositionHash or passageHash no longer equals the stored one, or when ikDocId no longer
 // equals the ikDocId of the authority with that authorityId. Hashes are SHA-256, hex, of NFC text with runs of whitespace made one
 // space and trimmed. paragraphHash is taken over the paragraph text before paragraph numbers are put in (the
 // unnumbered source text, as given to numberParagraphs); propositionHash is taken over the same unnumbered source
@@ -517,7 +516,9 @@ export interface CitationCheck extends CitationChecks {
   supportOutcome: 'supports' | 'does_not_support' | 'unclear' | 'not_run' | 'lookup_failed';
   passageStatus: 'available' | 'not_found' | 'lookup_failed' | 'changed';
 }
-export type ConfirmationFingerprint = Omit<CitationConfirmation, 'confirmedAt'>;
+// legacyPropositionHash: the hash of the sentence as the rule before release 1.19.0 cut it, given only when it differs.
+// A confirmation saved then holds that hash and still reads as current. Never stored.
+export type ConfirmationFingerprint = Omit<CitationConfirmation, 'confirmedAt'> & { legacyPropositionHash?: string };
 export type ConfirmationState = 'current' | 'lapsed' | 'missing';
 // unlisted counts every citation that still blocks the download: the ones removed from the text and the listed ones
 // that stand in plain text without a confirmed marker. A listed citation left as plain text is kept in the draft, so
