@@ -2,15 +2,21 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinalWordPanel } from './FinalWordPanel';
+import type { DraftRead } from './FinalWordPanel';
+import type { EditedRead } from './finalWordReaders';
 import { readFinalWordSetting } from './finalWordSetting';
 
 const DRAFT = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
 const EDITED = '1. The shop was sealed on 21.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal ____ stands.';
 const docx = (name = 'edited.docx') => new File(['x'], name);
-const show = (over: { file?: string | null; draft?: string | null } = {}) => {
+const show = (over: { file?: string | null; draft?: string | null; comparedWith?: string; refusal?: EditedRead;
+  draftRefusal?: DraftRead } = {}) => {
   const props = {
-    readFile: vi.fn(async (_file: File) => (over.file === undefined ? EDITED : over.file)),
-    readDraft: vi.fn(async () => (over.draft === undefined ? DRAFT : over.draft)),
+    readFile: vi.fn(async (_file: File): Promise<EditedRead> => (over.refusal !== undefined ? over.refusal
+      : over.file === undefined ? { text: EDITED } : over.file === null ? { refusal: 'not_read' } : { text: over.file })),
+    readDraft: vi.fn(async (): Promise<DraftRead> => (over.draftRefusal !== undefined ? over.draftRefusal
+      : over.draft === undefined ? { text: DRAFT } : over.draft === null ? null : { text: over.draft })),
+    ...(over.comparedWith === undefined ? {} : { comparedWith: over.comparedWith }),
     onClose: vi.fn(),
   };
   return { ...props, ...render(<FinalWordPanel {...props} />) };
@@ -20,6 +26,13 @@ const choose = (file: File) => { fireEvent.change(screen.getByLabelText('Word fi
 afterEach(cleanup);
 
 describe('FinalWordPanel', () => {
+  it('names the draft document it compares with when the draft has two', () => {
+    show({ comparedWith: 'Stay application' });
+    expect(screen.getByText('This file is set beside the draft document \u201cStay application\u201d.')).toBeInTheDocument();
+    cleanup();
+    show();
+    expect(screen.queryByText(/set beside the draft document/)).toBeNull();
+  });
   it('says before any file what is read and that finding nothing is no proof', () => {
     show();
     expect(screen.getByRole('heading', { name: 'Check my final Word file' })).toBeInTheDocument();
@@ -77,16 +90,28 @@ describe('FinalWordPanel', () => {
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file could not be read.');
   });
+  it('says the file is over the limit, not that saving it again will help', async () => {
+    show({ refusal: { refusal: 'too_large' } });
+    choose(docx());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This file is over the 20 MB limit.');
+    expect(alert).not.toHaveTextContent('Save it again');
+  });
+  it('names a missing court template as the reason the draft cannot be prepared', async () => {
+    show({ draftRefusal: { refusal: 'no_template' } });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This draft has no valid court template');
+  });
   it('shows only the answer of the file chosen last', async () => {
     const { readFile } = show();
-    let slow: (text: string) => void = () => undefined;
+    let slow: (read: EditedRead) => void = () => undefined;
     readFile.mockImplementationOnce(() => new Promise((resolve) => { slow = resolve; }));
     choose(docx('first.docx'));
     expect(screen.getByRole('status')).toHaveTextContent('Reading the file');
-    readFile.mockResolvedValueOnce(DRAFT);
+    readFile.mockResolvedValueOnce({ text: DRAFT });
     choose(docx('second.docx'));
     expect(await screen.findByText(/No changed citation/)).toBeInTheDocument();
-    slow(EDITED);
+    slow({ text: EDITED });
     await new Promise((resolve) => { setTimeout(resolve, 20); });
     expect(screen.getByText(/No changed citation/)).toBeInTheDocument();
   });

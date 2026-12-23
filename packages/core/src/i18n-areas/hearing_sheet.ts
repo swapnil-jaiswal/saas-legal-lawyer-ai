@@ -49,7 +49,7 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.copy_failed': {
     en: 'The browser did not allow the copy. Select the words on the sheet and copy them.',
-    hi: 'ब्राउज़र ने कॉपी करने नहीं दिया। पन्ने के शब्द चुनकर कॉपी करें।',
+    hi: 'ब्राउज़र ने कॉपी करने की अनुमति नहीं दी। पन्ने के शब्द चुनकर कॉपी करें।',
   },
   // translator: check
   'hearing_sheet.close': { en: 'Close', hi: 'बंद करें' },

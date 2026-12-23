@@ -29,7 +29,7 @@ describe('a number is named when the file gains or loses it', () => {
   })
   it('names a section number that changed, in Hindi', () => {
     const findings = checkFinalWord(DRAFT_HI, DRAFT_HI.replace('302', '304')).findings
-    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : null])).toEqual([['number', 'gone'], ['number', 'added']])
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['number', 'gone'], ['number', 'added']])
   })
 })
 
@@ -81,5 +81,25 @@ describe('a renumbered sub-paragraph gives no finding', () => {
   })
   it('still names a changed measure at the start of a line', () => {
     expect(checkFinalWord('2.5 acres were sold.', '3.5 acres were sold.').findings).toHaveLength(2)
+  })
+})
+
+describe('a number that stands alone on its line or in a table cell is still read', () => {
+  it.each([
+    ['an amount cell', 'Item\n5000\nTotal', 'Item\n6000\nTotal'],
+    ['a list number', 'The list\n12\nEnd', 'The list\n13\nEnd'],
+    ['a licence number', 'Licence\n12A\nEnd', 'Licence\n12B\nEnd'],
+  ])('%s that changed is named', (_name, draft, edited) => {
+    expect(checkFinalWord(draft, edited).findings).toHaveLength(2)
+  })
+})
+
+describe('a Hindi month written with a nukta is folded the same way when located', () => {
+  it('gives only the date findings for १२ फ़रवरी २०३० to १३ फ़रवरी २०३०', () => {
+    const draft = '१. दुकान १२ फ़रवरी २०३० को सील की गई।'
+    const edited = '१. दुकान १३ फ़रवरी २०३० को सील की गई।'
+    const findings = checkFinalWord(draft, edited).findings
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['date', 'gone'], ['date', 'added']])
+    expect(findings[0]!.words).toContain('\u093C')
   })
 })

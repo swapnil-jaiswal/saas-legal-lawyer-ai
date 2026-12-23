@@ -4,7 +4,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { matterOf, paperFact } from '@arzi/core/caseFixtures';
+import { encryptBackup } from '@arzi/core/backup';
+import { caseRecordOf, matterOf, paperFact } from '@arzi/core/caseFixtures';
 import type { CaseRegisterDeps } from '../contractCaseRegister';
 import { openCaseStore } from '../storage/caseStore';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
@@ -201,5 +202,30 @@ describe('the case register flow in the app', () => {
     } finally {
       cases.close();
     }
+  }, 20_000);
+
+  it('shows the restored case at once on a draft that was open when the backup was imported', async () => {
+    const session = newAccount();
+    const draft = record({ id: 'd1', title: 'Invented petition' },
+      matterOf({ docTypeId: 'petition', caseLink: { root: 'c1', sourceDraftId: 'c1' } }));
+    renderFor(session, [draft], deps);
+    await openDraft('Invented petition');
+    fireEvent.click(await screen.findByRole('button', { name: 'Case register' }));
+    expect(await screen.findByText('The register of this case is not on this device. Sync first.')).toBeInTheDocument();
+
+    const backup = await encryptBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [draft], cases: [caseRecordOf({ id: 'c1' })] },
+      PASSWORD, { iterations: 1000 });
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Backup' }));
+    await userEvent.upload(await screen.findByLabelText('Backup file'), new File([JSON.stringify(backup)], 'arzi.backup.json'));
+    await userEvent.type(screen.getByLabelText('Backup password'), PASSWORD);
+    fireEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, add these drafts' }));
+    await screen.findByText('Restored 1 case registers from the backup');
+
+    await openDraft('Invented petition');
+    fireEvent.click(await screen.findByRole('button', { name: 'Case register' }));
+    expect(await screen.findByRole('button', { name: 'Delete this case' })).toBeInTheDocument();
+    expect(screen.queryByText('The register of this case is not on this device. Sync first.')).toBeNull();
   }, 20_000);
 });

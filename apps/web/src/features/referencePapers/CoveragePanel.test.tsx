@@ -113,6 +113,8 @@ describe('CoveragePanel', () => {
     const id = `reference_paper:${one.id}:${print('a')}:12`
     const calls = report.mock.calls.filter(([key]) => key === id)
     const held = calls[calls.length - 1]?.[1] as UnsavedEntry
+    // The question says these words belong to the earlier file, so it offers no Save for them.
+    expect(held.blocked).toBe(translate('en', 'reference_papers.refusal_earlier_file'))
     expect(held.save()).toBe(false)
     expect(own.onDecide).not.toHaveBeenCalled()
     act(() => { held.discard() })
@@ -127,6 +129,7 @@ describe('CoveragePanel', () => {
     expect(screen.queryByDisplayValue('My words')).not.toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
     expect(own.onDecide).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Replace the text you typed for Page 12 with these words?')
     fireEvent.click(screen.getAllByRole('button', { name: 'Save the typed text' })[0]!)
     expect(own.onDecide).toHaveBeenCalledWith(one.id, { kind: 'typed', n: 12, text: 'My words', at: AT })
   })

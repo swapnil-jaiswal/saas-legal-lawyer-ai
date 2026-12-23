@@ -29,6 +29,7 @@ import type {
 import type { Env } from '../env'
 import { parseModelConfig } from '../config'
 import { largestCallMicroUsdOf } from '../largestCall'
+import type { PromptOutputLimit } from '../largestCall'
 import { parseModelsConfig } from '../modelsConfig'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
 import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
@@ -141,29 +142,29 @@ async function spendAdvocateRefs(kv: KVNamespace): Promise<AdvocateRef[]> {
  *  little staleness beyond what KV already has. The cache is module-level, one per isolate, and keyed by time alone. */
 export const PROMPT_OUTPUT_CACHE_MS = 60 * 1000
 
-/** The cached prompt output limits and the moment they were read, or null when nothing is cached. */
-let promptOutputCache: { atMs: number; limits: readonly number[] } | null = null
+/** The cached prompt records' output limits and the moment they were read, or null when nothing is cached. */
+let promptOutputCache: { atMs: number; limits: readonly PromptOutputLimit[] } | null = null
 
 /** Empties the prompt output-limits cache, so a test starts from no cached list. */
 export function resetPromptOutputTokensCacheForTests(): void {
   promptOutputCache = null
 }
 
-/** The output limits of the prompt records that can be read, for the largest-call bound (largestCall.ts), or null
- *  when the read was incomplete (a failed list, a failed get or a get that returns null). An incomplete read must
+/** The prompt records that can be read (name, tier and output limit), for the largest-call bound (largestCall.ts), or
+ *  null when the read was incomplete (a failed list, a failed get or a get that returns null). An incomplete read must
  *  not yield a shorter list, because that could show a largest-call figure that looks safe while the highest-limit
  *  record was not read. A missing binding returns an empty list (no prompt limits). Never throws. The result is only
  *  cached when complete, for PROMPT_OUTPUT_CACHE_MS (60 seconds); a list or get that failed (or returned null) is
  *  not cached, so the next read looks again. A get that returns null counts as a failed get: the record vanished
  *  between list and get, or KV was not yet consistent. A record whose JSON is damaged is a lasting state, so the
  *  list stays complete and is cached. */
-async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<number[] | null> {
+async function promptOutputLimitsOf(prompts: KVNamespace | undefined): Promise<PromptOutputLimit[] | null> {
   if (prompts === undefined) return []
   const nowMs = Date.now()
   if (promptOutputCache !== null && nowMs - promptOutputCache.atMs < PROMPT_OUTPUT_CACHE_MS) {
     return [...promptOutputCache.limits]
   }
-  const limits: number[] = []
+  const limits: PromptOutputLimit[] = []
   let complete = true
   try {
     let cursor: string | undefined
@@ -188,7 +189,12 @@ async function promptOutputTokensOf(prompts: KVNamespace | undefined): Promise<n
         try {
           const record = JSON.parse(raw) as unknown
           const value = isRecord(record) ? record.maxOutputTokens : undefined
-          if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) limits.push(value)
+          if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+            // The name and tier let largestCall.ts count only the limits a real call of a use or task can use; a
+            // tier that could not be read is kept as null, counted for every use.
+            const tier = isRecord(record) && (record.tier === 'drafting' || record.tier === 'light') ? record.tier : null
+            limits.push({ name: key.name.slice('prompt:'.length), tier, maxOutputTokens: value })
+          }
         } catch {
           // Damaged prompt record: no output limit from it. The list is still complete.
         }
@@ -214,14 +220,14 @@ async function largestCallOf(env: Env): Promise<number | null> {
   } catch {
     prices = null
   }
-  const promptOutputTokens = await promptOutputTokensOf(env.ARZI_PROMPTS)
+  const promptLimits = await promptOutputLimitsOf(env.ARZI_PROMPTS)
   // An incomplete prompt read leaves the highest output limit unknown, so claim no figure rather than a low one.
-  if (promptOutputTokens === null) return null
+  if (promptLimits === null) return null
   return largestCallMicroUsdOf({
     prices,
     config: parseModelConfig(env.MODEL_CONFIG_JSON),
     models: parseModelsConfig(env.MODELS_JSON),
-    promptOutputTokens,
+    promptLimits,
   })
 }
 

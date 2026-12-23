@@ -125,6 +125,21 @@ describe('PapersPanel', () => {
     expect(one.remove).toHaveBeenCalledWith(a.id)
   })
 
+  it('takes focus when asking to remove, closes on Escape and returns focus to Remove', () => {
+    const one = view()
+    render(<PapersPanel t={t} view={one} />)
+    const removeButton = screen.getByRole('button', { name: 'Remove a.pdf' })
+    removeButton.focus()
+    fireEvent.click(removeButton)
+    const confirm = screen.getAllByRole('button', { name: 'Remove a.pdf' }).find((one) => one.className === 'papers-panel__confirm')
+    expect(confirm).toBeDefined()
+    expect(document.activeElement).toBe(confirm)
+    fireEvent.keyDown(confirm as HTMLElement, { key: 'Escape' })
+    expect(screen.queryByText(/The text you typed for it is deleted too/)).toBeNull()
+    expect(one.remove).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove a.pdf' }))
+  })
+
   it('names a held entry without a name, and still lets it be removed', () => {
     const heldName = translate('en', 'reference_papers.no_name')
     render(<PapersPanel t={t} view={view({ entries: [{ kind: 'held', key: 'held-0', reason: 'damaged', name: null, raw: {} }] })} />)

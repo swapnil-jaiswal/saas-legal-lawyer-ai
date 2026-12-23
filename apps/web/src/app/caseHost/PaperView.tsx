@@ -41,9 +41,14 @@ const withPaperWords = (i: { record: CaseRecord; entryId: string; words: EntryCo
   const held = entry === undefined ? null : entryState(entry);
   if (held === null || held.kind !== 'usable') return null;
   const inForce = held.version;
+  // An order placed as a date row keeps the court, reference, finality and state of the version in force: the row
+  // holds only its event and date.
   const content: EntryContent = i.words.kind === 'order' && inForce.content.kind === 'order'
     ? { ...i.words, court: inForce.content.court, finality: inForce.content.finality, state: inForce.content.state }
-    : i.words;
+    : i.words.kind === 'date' && inForce.content.kind === 'order'
+      ? { kind: 'order', text: i.words.text, date: i.words.date, court: inForce.content.court,
+        reference: inForce.content.reference, finality: inForce.content.finality, state: inForce.content.state }
+      : i.words;
   const added = addVersion(i.record, i.entryId, { content, standing: inForce.standing, by: inForce.by,
     source: { kind: 'paper', draftId: i.paper.draftId, title: i.paper.title } }, i.reason, i.stamp);
   if (!added.ok) return null;

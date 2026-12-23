@@ -11,10 +11,16 @@ const textOf = async (bytes: Uint8Array): Promise<string | null> => {
   return read.messageKey === 'imported' ? read.text : null;
 };
 
-/** The words of the file the advocate picked, or null when it is too large or can't be read. */
-export const readEditedFile = async (file: File): Promise<string | null> => {
+/** Why the picked file was not read: over the import limit, or no words came out of it. */
+export type EditedRead = { text: string } | { refusal: 'too_large' | 'not_read' };
+
+/** The words of the file the advocate picked, or the reason it was not read. */
+export const readEditedFile = async (file: File): Promise<EditedRead> => {
   const picked = await readPickedFile(file);
-  return 'tooLarge' in picked || picked.bytes === null ? null : textOf(picked.bytes);
+  if ('tooLarge' in picked) return { refusal: 'too_large' };
+  if (picked.bytes === null) return { refusal: 'not_read' };
+  const text = await textOf(picked.bytes);
+  return text === null ? { refusal: 'not_read' } : { text };
 };
 
 /**

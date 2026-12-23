@@ -50,7 +50,12 @@ describe('finalWordReaders', () => {
     const same = checkFinalWord(before ?? '', before ?? '').findings;
     expect(same.filter((one) => one.kind !== 'blank')).toEqual([]);
   });
-  it('answers null for a file that is no Word file', async () => {
-    expect(await readEditedFile(new File(['plain words'], 'edited.docx'))).toBeNull();
+  it('answers the refusal for a file that is no Word file', async () => {
+    expect(await readEditedFile(new File(['plain words'], 'edited.docx'))).toEqual({ refusal: 'not_read' });
+  });
+  it('names the size limit for a file over it, and reads nothing', async () => {
+    const big = { name: 'big.docx', type: '', size: 20 * 1024 * 1024 + 1, arrayBuffer: vi.fn() } as unknown as File;
+    expect(await readEditedFile(big)).toEqual({ refusal: 'too_large' });
+    expect(big.arrayBuffer).not.toHaveBeenCalled();
   });
 });

@@ -153,6 +153,8 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
     listed.current = offered;
     for (const key of busy.current) if (!offered.has(key) && !waiting.current.has(key)) busy.current.delete(key);
     setStored((before) => new Set([...before].filter((key) => offered.has(key))));
+    // A failed save belongs to the offers it was raised for, so another paper's offers never show that alert.
+    setFailed(false);
   }, [notYet]);
 
   // Only takes that still stand on the screen go out: the same version, and a row that may be taken.

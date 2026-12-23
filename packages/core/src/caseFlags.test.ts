@@ -72,6 +72,21 @@ describe('decideFlag', () => {
     expect(matter.sections.grounds?.status).toBe('drafted')
     expect(registerBlocks(matter, next({}), false)).toEqual({ undecided: 0, redraft: ['facts'] })
   })
+  it('marks every drafted section stale when a later date is added beside the old one', () => {
+    const dv1 = versionOf('dv1', { content: dateOf('The notice was served.') })
+    const dv2 = versionOf('dv2', { content: dateOf('The notice was served on another day.', '2031-01-10'), reason: 'later', after: ['dv1'] })
+    const record = caseRecordOf({ entries: [entryOf('de1', dv1, dv2)] })
+    const matter = matterOf({ chronology: [paperDate('c1', 'The notice was served.')],
+      sections: { facts: sectionOf('facts', 'It rests.', ['c1']), grounds: sectionOf('grounds', 'It does not.', []) },
+      caseRegister: { version: 1, state: 'in', links: [linkOf('c1', 'de1', dv1)] } })
+    const flag = flagsOf(matter, record, false)[0]!
+    expect(flag).toMatchObject({ reason: 'later', choices: ['add_new', 'keep'] })
+    const out = decideFlag({ matter, record, flag, choice: 'add_new', stamp: stampOf() })
+    expect(out.chronology).toHaveLength(2)
+    expect(out.sections.facts).toMatchObject({ status: 'stale', staleBecause: CASE_STALE_REASON })
+    expect(out.sections.grounds).toMatchObject({ status: 'stale', staleBecause: CASE_STALE_REASON })
+    expect(registerBlocks(out, record, false)).toEqual({ undecided: 0, redraft: ['facts', 'grounds'] })
+  })
   it('keeps the words for that version only', () => {
     const matter = choose('keep')
     expect(matter.facts[0]?.text).toBe('Old words.')

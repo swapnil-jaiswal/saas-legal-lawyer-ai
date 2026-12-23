@@ -6,13 +6,19 @@ import { checkFinalWord } from '@arzi/core/finalWord';
 import type { FinalWordFinding, FinalWordReport } from '@arzi/core/finalWordTypes';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
+import type { EditedRead } from './finalWordReaders';
 import './finalWord.css';
 
+/** What the draft side answered: its words, or why they could not be had. */
+export type DraftRead = { text: string } | { refusal: 'no_template' | 'not_read' } | null;
+
 export interface FinalWordPanelProps {
-  /** The text of the edited file, one paragraph a line, or null when it can't be read. */
-  readFile(file: File): Promise<string | null>;
-  /** The text of the open draft as its Word file would hold it, read by the same reader, or null when it failed. */
-  readDraft(): Promise<string | null>;
+  /** The text of the edited file, one paragraph a line, or why it was not read. */
+  readFile(file: File): Promise<EditedRead>;
+  /** The text of the open draft as its Word file would hold it, or why it could not be prepared. */
+  readDraft(): Promise<DraftRead>;
+  /** The document of the draft the file is set beside, when the draft has more than one. */
+  comparedWith?: string;
   onClose(): void;
 }
 
@@ -70,7 +76,7 @@ const ResultView: FC<ResultProps> = ({ report, t }) => (
   </>
 );
 
-export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, onClose }) => {
+export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, onClose }) => {
   const t = useT();
   const id = useId();
   const [reading, setReading] = useState(false);
@@ -94,15 +100,15 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, o
       setReading(false);
       setFailure(key);
     };
-    let edited: string | null;
+    let edited: EditedRead;
     try {
       edited = await readFile(file);
     } catch {
-      edited = null;
+      edited = { refusal: 'not_read' };
     }
     if (!fresh()) return;
-    if (edited === null) return fail('final_word.not_read');
-    let draft: string | null;
+    if ('refusal' in edited) return fail(edited.refusal === 'too_large' ? 'final_word.too_large' : 'final_word.not_read');
+    let draft: DraftRead;
     try {
       draft = await readDraft();
     } catch {
@@ -110,9 +116,10 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, o
     }
     if (!fresh()) return;
     if (draft === null) return fail('final_word.no_draft');
+    if ('refusal' in draft) return fail(draft.refusal === 'no_template' ? 'final_word.no_template' : 'final_word.no_draft');
     let next: FinalWordReport;
     try {
-      next = checkFinalWord(draft, edited);
+      next = checkFinalWord(draft.text, edited.text);
     } catch {
       return fail('final_word.not_read');
     }
@@ -142,6 +149,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, o
     <section className="card final-word" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`} className="section-title">{t('final_word.open')}</h2>
       <p className="muted">{t('final_word.intro')}</p>
+      {comparedWith !== undefined && comparedWith !== '' && (
+        <p className="muted" data-testid="final-word-compared-with">{t('final_word.compares_with', { name: comparedWith })}</p>
+      )}
       <p className="muted">{t('final_word.limits')}</p>
       <label htmlFor={`${id}-file`} className="final-word__label">{t('final_word.file')}</label>
       <input

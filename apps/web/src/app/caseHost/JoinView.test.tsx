@@ -56,14 +56,15 @@ it('answers not saved when the paper itself was not stored', async () => {
   expect((await screen.findByRole('alert')).textContent).toMatch(/could not be saved/i);
   expect(onJoined).not.toHaveBeenCalled();
 });
-it('for a paper whose case has no register yet: starts it under the id of the case and offers no other case', async () => {
-  const w = world({ records: [other], caseId: 'd5', matter: matterOf({ caseLink: { root: 'd5', sourceDraftId: 'd5' } }) });
-  const { onJoined } = show(w);
-  await waitFor(() => expect(screen.queryByRole('radio')).toBeNull());
-  start('Sealed shop');
-  await waitFor(() => expect(onJoined).toHaveBeenCalled());
-  expect(w.rows.get('d5')?.name.value).toBe('Sealed shop');
-  expect(w.matter).toMatchObject({ caseLink: { root: 'd5', sourceDraftId: 'd5' }, caseRegister: { state: 'in' } });
+it('for a paper whose case record is missing here: draws no form and creates nothing under the case id', () => {
+  const matter = matterOf({ caseLink: { root: 'd5', sourceDraftId: 'd5' } });
+  const w = world({ records: [other], caseId: 'd5', matter, drafts: [paperOf('d1', matter)] });
+  render(<JoinView host={w.host()} paper={w.paper()} guard={(action: () => void) => { action(); }}
+    onJoined={() => {}} onClose={() => {}} />);
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Start a new case' })).toBeNull();
+  expect(w.rows.has('d5')).toBe(false);
+  expect(w.rows.size).toBe(1);
 });
 it('a paper of a deleted case, or one taken out, joins another case without the old item links', async () => {
   const held = linkPaper(matterOf(), 'd1', 'd9');

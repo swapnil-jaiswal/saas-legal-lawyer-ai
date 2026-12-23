@@ -266,11 +266,11 @@ test.describe('the client questions', () => {
     await check(page, 1280, 'the panel opens', 'client-questions-en-1280');
 
     // Untick the second question: it leaves the message and the others are numbered again; tick it back.
-    const second = panel.getByRole('checkbox', { name: ASKED[1]!, exact: true });
+    const second = panel.getByRole('checkbox', { name: ASKED[1], exact: true });
     await second.click();
     await expect(second).not.toBeChecked();
-    await expect(message).not.toContainText(ASKED[1]!);
-    await expect(message).toContainText(`2. ${ASKED[2]!}`);
+    await expect(message).not.toContainText(ASKED[1] as string);
+    await expect(message).toContainText(`2. ${ASKED[2]}`);
     await second.click();
     await expect(second).toBeChecked();
 
@@ -283,7 +283,7 @@ test.describe('the client questions', () => {
     await panel.getByRole('button', { name: en('client_questions.copy'), exact: true }).click();
     await expect(panel.getByRole('status')).toHaveText(en('client_questions.copied'));
     const clip = await page.evaluate<string>('navigator.clipboard.readText()');
-    expect(clip).toBe(`${OPENING}\n\n1. ${ASKED[0]!}\n2. ${ASKED[1]!}\n3. ${ASKED[2]!}`);
+    expect(clip).toBe(`${OPENING}\n\n1. ${ASKED[0]}\n2. ${ASKED[1]}\n3. ${ASKED[2]}`);
 
     // Close: the panel goes, and the draft reads the same as before. Nothing was sent.
     await panel.getByRole('button', { name: en('client_questions.close'), exact: true }).click();
@@ -325,7 +325,7 @@ test.describe('the client questions', () => {
       expect.soft(await page.evaluate<boolean>(FOCUS_MARKED), `focus on "${label}" is marked`).toBe(true);
       if (label === en('client_questions.close')) break;
       // Space unticks the first question and ticks it again.
-      if (label === ASKED[0]!) {
+      if (label === ASKED[0]) {
         const was = await page.evaluate<boolean>('document.activeElement.checked');
         await page.keyboard.press('Space');
         expect(await page.evaluate<boolean>('document.activeElement.checked')).toBe(!was);
@@ -333,7 +333,7 @@ test.describe('the client questions', () => {
         expect(await page.evaluate<boolean>('document.activeElement.checked')).toBe(was);
       }
     }
-    expect(stops, 'the stops in the panel').toContain(ASKED[0]!);
+    expect(stops, 'the stops in the panel').toContain(ASKED[0]);
     expect(stops).toContain('Opening line');
     expect(stops).toContain(en('client_questions.copy'));
     expect(stops[stops.length - 1]).toBe(en('client_questions.close'));
@@ -367,7 +367,7 @@ test.describe('the client questions', () => {
     test.setTimeout(240_000);
     await setUp(page, 375, 812);
     await openQuestions(page);
-    await expect(panelOf(page)).toContainText(ASKED[0]!);
+    await expect(panelOf(page)).toContainText(ASKED[0] as string);
     await check(page, 375, 'the panel in English', 'client-questions-en-375');
   });
 
