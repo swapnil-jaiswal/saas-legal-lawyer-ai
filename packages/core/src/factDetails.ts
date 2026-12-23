@@ -74,6 +74,64 @@ const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
+// The reading copy with the place each of its characters came from in the text as written, so a detail read in
+// the folded form can be quoted back with its own Devanagari digits, nukta and joiners.
+interface PlainText {
+  readonly plain: string;
+  readonly starts: readonly number[];
+  readonly ends: readonly number[];
+}
+
+const plainTextOf = (text: string): PlainText => {
+  let plain = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    const width = char.length;
+    for (const piece of char.normalize('NFD')) {
+      if (piece === '\u200C' || piece === '\u200D' || piece === '\u093C') continue;
+      const out = piece >= '\u0966' && piece <= '\u096F'
+        ? String(piece.charCodeAt(0) - 0x0966)
+        : piece;
+      for (let at = 0; at < out.length; at += 1) {
+        plain += out.charAt(at);
+        starts.push(index);
+        ends.push(index + width);
+      }
+    }
+    index += width;
+  }
+  return { plain, starts, ends };
+};
+
+const originalSlice = (text: string, map: PlainText, start: number, end: number): string => {
+  if (start < 0 || end <= start || start >= map.starts.length) return '';
+  const last = Math.min(end, map.ends.length) - 1;
+  return text.slice(map.starts[start] ?? 0, map.ends[last] ?? text.length);
+};
+
+const writtenInOriginal = (text: string, map: PlainText, written: string): { detail: string; at: number } => {
+  if (written === '') return { detail: written, at: 0 };
+  let start = map.plain.indexOf(written);
+  let end = start >= 0 ? start + written.length : -1;
+  if (start < 0) {
+    const words = written.split(/\s+/u).filter((word) => word !== '');
+    if (words.length > 0) {
+      const match = new RegExp(words.map(escapeRegExp).join('\\s+'), 'u').exec(map.plain);
+      if (match !== null) {
+        start = match.index;
+        end = start + match[0].length;
+      }
+    }
+  }
+  if (start < 0 || end <= start) return { detail: written, at: 0 };
+  return {
+    detail: collapse(originalSlice(text, map, start, end)),
+    at: map.starts[start] ?? 0,
+  };
+};
+
 // ---- what a word may be ---------------------------------------------------------------------------------------------
 
 // The words that make a phrase a place or an office, in either case: the masker's own list, not a second one that
@@ -353,7 +411,7 @@ const tokenIndexAt = (tokens: readonly RawToken[], from: number): number => {
 // The whole value after a label: an uppercase or short-letter prefix ('UP 32 AB 1234', 'SBIN 0001 2345'),
 // a kind word ('Writ Petition No. 123 of 2026') or a number with year separators. It ends at the first word that
 // cannot belong to a value.
-const readValue = (plain: string, tokens: readonly RawToken[], from: number): string | null => {
+const readValue = (plain: string, tokens: readonly RawToken[], from: number): { text: string; start: number; end: number } | null => {
   let i = tokenIndexAt(tokens, from);
   let skipped = 0;
   while (i < tokens.length && skipped < 4) {
@@ -432,28 +490,31 @@ const readValue = (plain: string, tokens: readonly RawToken[], from: number): st
     break;
   }
   if (!digitSeen) return null;
-  return plain.slice(start, end);
+  return { text: plain.slice(start, end), start, end };
 };
 
 interface StatedNumber { label: string; value: string; at: number }
 
 const numbersIn = (text: string): StatedNumber[] => {
-  const plain = plainForReading(text);
+  const map = plainTextOf(text);
+  const plain = map.plain;
   const tokens = rawTokens(plain);
   const found: StatedNumber[] = [];
   for (const match of plain.matchAll(LABEL_PATTERN)) {
     const at = match.index ?? 0;
-    const label = match[0];
+    const labelPlain = match[0];
     // The label must stand as a word: 'case' is no label inside 'showcase'.
     const before = plain.slice(Math.max(0, at - 1), at);
-    const after = plain.slice(at + label.length, at + label.length + 1);
+    const after = plain.slice(at + labelPlain.length, at + labelPlain.length + 1);
     if (before !== '' && /[\p{L}\p{M}\p{N}]/u.test(before)) continue;
     if (after !== '' && /[\p{L}\p{M}\p{N}]/u.test(after)) continue;
-    const value = readValue(plain, tokens, at + label.length);
-    if (value === null || !DIGIT_ANY.test(value)) continue;
-    const dotted = plain.slice(at + label.length, at + label.length + 1) === '.'
-      && ACRONYM_LABELS.has(wordKey(label));
-    found.push({ label: dotted ? `${label}.` : label, value, at });
+    const read = readValue(plain, tokens, at + labelPlain.length);
+    if (read === null || !DIGIT_ANY.test(read.text)) continue;
+    const dotted = plain.slice(at + labelPlain.length, at + labelPlain.length + 1) === '.'
+      && ACRONYM_LABELS.has(wordKey(labelPlain));
+    const label = collapse(originalSlice(text, map, at, at + labelPlain.length));
+    const value = collapse(originalSlice(text, map, read.start, read.end));
+    found.push({ label: dotted ? `${label}.` : label, value, at: map.starts[at] ?? 0 });
   }
   return found;
 };
@@ -578,16 +639,18 @@ const gapsOf = (source: Source, drawn: Drawn): Found[] => {
     found.push({ kind, detail, at, key, from: source.id === null ? '' : around(source.text, at, detail.length) });
   };
 
+  const map = plainTextOf(source.text);
   for (const stated of statedDates(source.text)) {
     if (stated.date === null) continue;
     if (dateHeld(drawn.dates, stated.date)) continue;
-    const at = source.text.indexOf(stated.written);
-    push('date', stated.written, `date|${dateKey(stated.date)}`, at < 0 ? 0 : at);
+    const written = writtenInOriginal(source.text, map, stated.written);
+    push('date', written.detail, `date|${dateKey(stated.date)}`, written.at);
   }
 
   for (const sum of statedSums(source.text)) {
     if (drawn.sums.has(sum.value)) continue;
-    push('amount', sum.written, `amount|${String(sum.value)}`, source.text.indexOf(sum.written));
+    const written = writtenInOriginal(source.text, map, sum.written);
+    push('amount', written.detail, `amount|${String(sum.value)}`, written.at);
   }
 
   for (const number of numbersIn(source.text)) {

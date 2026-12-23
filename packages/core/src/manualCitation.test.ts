@@ -93,4 +93,18 @@ describe('manualConfirmationRecord', () => {
       .toEqual([good])
     expect(sanitizeManualConfirmations('nope')).toEqual([])
   })
+
+  it('drops a confirmation whose timestamp is not a real date and time', () => {
+    const good = { authorityId: 'a1', paragraphNumber: '2', sourceUrl: 'https://example.com/x',
+      passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2030-01-01T00:00:00.000Z' }
+    const bad = { ...good, confirmedAt: '2030-13-99T25:61:61.000Z' }
+    expect(sanitizeManualConfirmations([bad])).toEqual([])
+  })
+
+  it('keeps a valid confirmation over one whose timestamp is not a real date and time', () => {
+    const good = { authorityId: 'a1', paragraphNumber: '2', sourceUrl: 'https://example.com/x',
+      passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2030-01-01T00:00:00.000Z' }
+    const bad = { ...good, confirmedAt: '2030-13-99T25:61:61.000Z' }
+    expect(sanitizeManualConfirmations([good, bad])).toEqual([good])
+  })
 })

@@ -42,7 +42,21 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const LINE_BREAKS = /[\n\r\u2028\u2029]/
 const HASH = /^[0-9a-f]{64}$/
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
+const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/
+// A date and time that names a real instant: the fields are in range and the day exists in that month.
+const isRealIsoDateTime = (value: string): boolean => {
+  const match = ISO_DATE_TIME.exec(value)
+  if (match === null) return false
+  const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3])
+  const hour = Number(match[4]); const minute = Number(match[5]); const second = Number(match[6])
+  const offHour = match[7] === undefined ? 0 : Number(match[7])
+  const offMinute = match[8] === undefined ? 0 : Number(match[8])
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false
+  if (offHour > 23 || offMinute > 59) return false
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day >= 1 && day <= (days[month - 1] ?? 0)
+}
 // A link carries no control character, no spacing character (edge or embedded) and no invisible format mark.
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point of this check
 const UNSAFE_URL_CHAR = /[\u0000-\u001f\u007f-\u009f\s\u200b-\u200f\u202a-\u202e\u2060\ufeff]/
@@ -101,7 +115,7 @@ const cleanRecord = (raw: unknown): ManualConfirmationRecord | null => {
   if (!isHttpsSourceUrl(sourceUrl)) return null
   if (typeof raw.passageHash !== 'string' || !HASH.test(raw.passageHash)) return null
   if (raw.affirmed !== true) return null
-  if (typeof raw.confirmedAt !== 'string' || !ISO_DATE_TIME.test(raw.confirmedAt)) return null
+  if (typeof raw.confirmedAt !== 'string' || !isRealIsoDateTime(raw.confirmedAt)) return null
   return { authorityId: raw.authorityId, paragraphNumber, sourceUrl, passageHash: raw.passageHash,
     affirmed: true, confirmedAt: raw.confirmedAt }
 }
