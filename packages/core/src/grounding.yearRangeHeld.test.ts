@@ -1,0 +1,123 @@
+// A date's year-range tail is judged by the cited facts: the same end holds it, a bare number after "to" or a spaced
+// dash holds a count, a different end in the fact drops it, and a Hindi "से … तक" tail is read on both sides.
+import { describe, expect, it } from 'vitest';
+import { enforceGrounding } from './grounding';
+import type { SectionOutput } from './matter';
+
+const draft = (fact: string, text: string) => enforceGrounding(
+  { paragraphs: [{ id: 'p1', text, factIds: ['f1'] }], questions: [] } as SectionOutput,
+  {
+    sectionId: 'facts', requiresFacts: true, facts: new Map([['f1', fact]]),
+    knownTokens: new Set<string>(), existingIds: new Set<string>(),
+    now: '2030-02-01T10:00:00Z', newId: () => 'x',
+  },
+);
+const UNSUPPORTED = [{ paragraphId: 'p1', reason: 'unsupported_date' }];
+
+describe('enforceGrounding: a year-range tail held by the cited facts', () => {
+  const COUNTED_NOUNS = ['shareholders', 'legal heirs', 'allottees', 'flat buyers', 'other tenants', 'trustees', 'depositors'];
+  it.each(COUNTED_NOUNS)('table 1: a bare count in the fact holds "to 25 %s"', (noun) => {
+    const fact = 'The society sent a notice on 01.04.2019. It went to 25 shareholders.';
+    const text = `The society sent a notice dated 01.04.2019 to 25 ${noun}.`;
+    expect(draft(fact, text).dropped).toEqual([]);
+  });
+
+  it('table 2: Devanagari digits and a spaced dash are held by the bare count in the fact', () => {
+    const fact = '01.04.2019 को 25 बोरे मिले।';
+    const text = 'दिनांक ०१.०४.२०१९ - २५ बोरे मिले।';
+    expect(draft(fact, text).dropped).toEqual([]);
+  });
+
+  it('table 3: "-20" and "-2020" name the same end both ways', () => {
+    expect(draft('The 01.04.2019-20 accounts were audited.',
+      'The 01.04.2019-2020 accounts were audited.').dropped).toEqual([]);
+    expect(draft('The 01.04.2019-2020 accounts were audited.',
+      'The 01.04.2019-20 accounts were audited.').dropped).toEqual([]);
+  });
+
+  it('table 4: another end in the fact drops the paragraph, whatever words follow', () => {
+    expect(draft('For 01.04.2019-20 returns were filed late.',
+      'For 01.04.2019-25 returns were filed late.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('table 5: the same end is kept whatever words follow', () => {
+    expect(draft('For 01.04.2019-20 returns were filed late.',
+      'For 01.04.2019-20 returns were filed.').dropped).toEqual([]);
+  });
+
+  it('table 6: a Hindi "से … तक" tail is read and compared', () => {
+    expect(draft('पट्टा 01.04.2019 से 2020 तक था।', 'पट्टा 01.04.2019 से 2025 तक था।').dropped).toEqual(UNSUPPORTED);
+    expect(draft('पट्टा 01.04.2019 से 2020 तक था।', 'पट्टा 01.04.2019 से 2020 तक था।').dropped).toEqual([]);
+    expect(draft('पट्टा 01.04.2019 से 2020 तक था।', 'पट्टा 01.04.2019 से २०२० तक था।').dropped).toEqual([]);
+    expect(draft('पट्टा 01.04.2019 से २०२० तक था।', 'पट्टा 01.04.2019 से 2020 तक था।').dropped).toEqual([]);
+  });
+
+  it('rule e: "से 2020-21 तक" is a two-ended tail and "से 25 दिन" is no tail', () => {
+    expect(draft('पट्टा 01.04.2019 से 2020-21 तक था।', 'पट्टा 01.04.2019 से 2020-21 तक था।').dropped).toEqual([]);
+    expect(draft('पट्टा 01.04.2019 से 2020-21 तक था।', 'पट्टा 01.04.2019 से 2020-22 तक था।').dropped).toEqual(UNSUPPORTED);
+    expect(draft('01.04.2019 से 25 दिन मिले।', '01.04.2019 से 25 दिन मिले।').dropped).toEqual([]);
+  });
+
+  it('table 7: a spaced dash before a bare count is held, another number is dropped', () => {
+    const fact = 'On 05.03.2024 the seller delivered 45 cartons of cloth to the buyer.';
+    expect(draft(fact, '05.03.2024 – 45 cartons of cloth delivered to the buyer.').dropped).toEqual([]);
+    expect(draft(fact, '05.03.2024 – 46 cartons of cloth delivered to the buyer.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('table 8: a Hindi spaced dash before a bare count is held', () => {
+    const fact = 'दिनांक 05.03.2024 को 30 बोरी गेहूं दिया गया।';
+    expect(draft(fact, 'दिनांक 05.03.2024 - 30 बोरी गेहूं दिया गया।').dropped).toEqual([]);
+  });
+
+  it('table 9: "to 60 working days" is held by the bare 60 in the fact', () => {
+    const fact = 'The notice of 05.03.2024 gave 60 working days.';
+    expect(draft(fact, 'The term ran from 05.03.2024 to 60 working days.').dropped).toEqual([]);
+  });
+
+  it('table 10: a tight hyphen with no fact tail is still dropped', () => {
+    expect(draft('He paid on 01.04.2019.', 'The lease ran for 01.04.2019-25.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('table 11: "to 2020" against "-20" is kept, "to 2021" is dropped', () => {
+    const fact = 'The lease covered 01.04.2019-20.';
+    expect(draft(fact, 'The lease covered 01.04.2019 to 2020.').dropped).toEqual([]);
+    expect(draft(fact, 'The lease covered 01.04.2019 to 2021.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('table 12: a spaced dash tail is held by the same end, dropped for another end', () => {
+    const fact = 'On 01.04.2019 - 20 workers were removed.';
+    expect(draft(fact, 'On 01.04.2019 - 20 workers were removed.').dropped).toEqual([]);
+    expect(draft(fact, 'On 01.04.2019 - 25 workers were removed.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('table 13: a tight hyphen is not held by a bare number in the fact', () => {
+    const fact = 'The lease covered 01.04.2019-20. There were 25 tenants.';
+    expect(draft(fact, 'The lease covered 01.04.2019-25.').dropped).toEqual(UNSUPPORTED);
+  });
+
+  it('table 14: "to 25 tenants" is held by the bare number even when the fact has another end', () => {
+    const fact = 'The lease covered 01.04.2019-20. There were 25 tenants.';
+    expect(draft(fact, 'The notice dated 01.04.2019 to 25 tenants was served.').dropped).toEqual([]);
+  });
+
+  it('rule b: a number in a date, a section number, a money sum or a longer number does not hold the tail', () => {
+    for (const fact of [
+      'The order is dated 15.03.2024.',
+      'Section 25 is cited in the order of 01.04.2019.',
+      'He paid Rs 25 on 01.04.2019.',
+      'He paid 25/- on 01.04.2019.',
+      'The order of 01.04.2019 mentions 250 workers.',
+      'The order of 01.04.2019 mentions 25,000 rupees.',
+    ]) {
+      expect({ fact, dropped: draft(fact, 'The notice dated 01.04.2019 to 25 shareholders was served.').dropped })
+        .toEqual({ fact, dropped: UNSUPPORTED });
+    }
+  });
+
+  it('rule b: a number word up to ninety nine in the fact holds the tail', () => {
+    expect(draft('The order of 01.04.2019 gave twenty five working days.',
+      'The term ran from 01.04.2019 to 25 working days.').dropped).toEqual([]);
+    expect(draft('The order of 01.04.2019 gave तीस working days.',
+      'The term ran from 01.04.2019 to 30 working days.').dropped).toEqual([]);
+  });
+});
