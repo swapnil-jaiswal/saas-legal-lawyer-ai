@@ -33,6 +33,12 @@ const FORTY: DatedFact[] = Array.from({ length: 40 }, (_, i) => ({
   event: `Invented fact ${i + 1}: ${LONG_EVENT}`,
 }));
 
+// The rows of the list the tests name, held once so every size reads the same date.
+const FIRST = DATES[0]!;
+const THIRD = DATES[2]!;
+const NEWEST = DATES[4]!;
+const LAST_OF_FORTY = FORTY[39]!;
+
 const hi = (key: string): string => translate('hi', key);
 
 // The page is checked in the browser by a script string: the e2e programme has no DOM types (tsconfig.json), as in the
@@ -238,18 +244,18 @@ test.describe('the hearing sheet', () => {
     const paper = page.locator('article.hearing-sheet');
     await expect(paper).toContainText(NAME_A);
     await expect(paper).toContainText(NAME_B);
-    await expect(paper).toContainText(DATES[4].event);
+    await expect(paper).toContainText(NEWEST.event);
     await check(page, 1280, 'the panel opens', 'hearing-sheet-en-1280');
 
     // Untick the newest date: it leaves the sheet and the others stay; tick it again to put it back.
-    const newest = panelOf(page).getByRole('checkbox', { name: `${DATES[4].asWritten}: ${DATES[4].event}`, exact: true });
+    const newest = panelOf(page).getByRole('checkbox', { name: `${NEWEST.asWritten}: ${NEWEST.event}`, exact: true });
     await newest.click();
     await expect(newest).not.toBeChecked();
-    await expect(paper).not.toContainText(DATES[4].event);
-    await expect(paper).toContainText(DATES[0].event);
+    await expect(paper).not.toContainText(NEWEST.event);
+    await expect(paper).toContainText(FIRST.event);
     await newest.click();
     await expect(newest).toBeChecked();
-    await expect(paper).toContainText(DATES[4].event);
+    await expect(paper).toContainText(NEWEST.event);
 
     // Print: the sheet is copied beside the app once, with only the ticked dates in it.
     await page.evaluate("window.__printed = []; window.print = () => { window.__printed.push({ copies: document.querySelectorAll('body > .hearing-sheet-print').length, text: (document.querySelector('body > .hearing-sheet-print') || { textContent: '' }).textContent }); };");
@@ -258,7 +264,7 @@ test.describe('the hearing sheet', () => {
     expect(printed, 'Print calls the printer once').toHaveLength(1);
     expect(printed[0]?.copies, 'one copy of the sheet stands beside the app').toBe(1);
     expect(printed[0]?.text).toContain(NAME_A);
-    expect(printed[0]?.text).toContain(DATES[0].event);
+    expect(printed[0]?.text).toContain(FIRST.event);
     // After printing the copy is taken away again.
     await page.evaluate("window.dispatchEvent(new Event('afterprint'))");
     expect(await page.evaluate<number>("document.querySelectorAll('body > .hearing-sheet-print').length")).toBe(0);
@@ -269,7 +275,7 @@ test.describe('the hearing sheet', () => {
     await expect(panelOf(page).getByRole('status')).toHaveText(translate('en', 'hearing_sheet.copied'));
     const clip = await page.evaluate<string>('navigator.clipboard.readText()');
     expect(clip).toContain(NAME_B);
-    expect(clip).toContain(DATES[2].event);
+    expect(clip).toContain(THIRD.event);
 
     // Close: the panel goes, and the draft reads the same as before. Nothing was sent.
     await panelOf(page).getByRole('button', { name: 'Close', exact: true }).click();
@@ -312,7 +318,7 @@ test.describe('the hearing sheet', () => {
       expect.soft(await page.evaluate<boolean>(FOCUS_MARKED), `focus on "${label}" is marked`).toBe(true);
       if (label === 'Close') break;
       // Space ticks the first date and unticks it again.
-      if (label.startsWith(DATES[0].asWritten)) {
+      if (label.startsWith(FIRST.asWritten)) {
         const was = await page.evaluate<boolean>('document.activeElement.checked');
         await page.keyboard.press('Space');
         expect(await page.evaluate<boolean>('document.activeElement.checked')).toBe(!was);
@@ -320,7 +326,7 @@ test.describe('the hearing sheet', () => {
         expect(await page.evaluate<boolean>('document.activeElement.checked')).toBe(was);
       }
     }
-    expect(stops, 'the stops in the panel').toContain(`${DATES[0].asWritten}: ${DATES[0].event}`);
+    expect(stops, 'the stops in the panel').toContain(`${FIRST.asWritten}: ${FIRST.event}`);
     expect(stops).toContain('Print');
     expect(stops).toContain('Copy as text');
     expect(stops[stops.length - 1]).toBe('Close');
@@ -419,7 +425,7 @@ test.describe('the hearing sheet', () => {
     await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(5);
     // Five are ticked, so the others cannot be ticked too.
     await expect(panel.getByRole('checkbox', { checked: false }).first()).toBeDisabled();
-    await expect(panel.locator('article.hearing-sheet')).toContainText(FORTY[39].event);
+    await expect(panel.locator('article.hearing-sheet')).toContainText(LAST_OF_FORTY.event);
     await check(page, 375, 'forty long facts');
   });
 });

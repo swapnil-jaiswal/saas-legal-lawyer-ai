@@ -23,7 +23,7 @@ The standing shown first is "Our fact" for an item of your own paper. The standi
 - "The other side says": the other side asserts it and you do not accept it. You say by whom and where.
 - "Disputed": the two sides state it differently.
 
-Both "Admitted by the other side" and "The other side says" ask "By whom" and "Where". A save without the name is refused with "Say by whom and where.".
+Both "Admitted by the other side" and "The other side says" ask "By whom". Only "Admitted by the other side" asks "Where"; a typed entry shows both boxes and requires the name alone for "The other side says". A save without the name is refused with "Say by whom and where.".
 
 You can also type an item yourself. A typed entry starts with no standing, so you must choose a standing and say where it comes from. A name found in the typed words is offered for the people list before the entry is saved.
 
@@ -39,7 +39,7 @@ The case record keeps a people list: every party and every hidden word the case 
 
 An item is never changed in place. A change becomes a new version and the older words stay on record. Press "New entry" to add an item, "Change this entry" to add a new version and "Earlier versions" to read the history. Press "Take off the list" to withdraw an entry; an entry withdrawn keeps its words on record.
 
-You say why a version changed, with one of four reasons: "The earlier words were wrong", "Things have changed since", "An order changed the position" or "Taken off the list".
+You say why a version changed, with one of three reasons: "The earlier words were wrong", "Things have changed since" or "An order changed the position". Pressing "Take off the list" sets the fourth reason, "Taken off the list".
 
 When an item changes, each paper that used the old words gets a line under "Changed in the case register". The line shows "Words in this paper" beside "Words in the register". The reason decides the choices:
 
