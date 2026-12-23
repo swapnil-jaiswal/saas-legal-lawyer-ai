@@ -134,8 +134,16 @@ const previousWordIsDevanagariInitial = (text: string, wordStart: number): boole
   return j < i && (j === 0 || !/[\p{L}\p{M}]/u.test(text.charAt(j - 1))) && isDevanagariInitialForm(text.slice(j, i))
 }
 
-// Scan 6 46d: the next word is a Devanagari word the ordinary-word list does not know, so a name; a number or an
-// ordinary Hindi word ends the sentence (as on 95be1b8a).
+// Nouns of court Hindi the ordinary-word list does not hold. They are kept here and not there, because that list also
+// decides which words are offered as names.
+const HINDI_SENTENCE_NOUNS: ReadonlySet<string> = new Set([
+  'दोष', 'दोषी', 'हुक्म', 'पेश', 'पेशी', 'दलील', 'दलीलें', 'जुर्म', 'जुर्माना', 'सज़ा', 'सजा', 'गवाही', 'बयान', 'बहस', 'फैसला',
+  'फ़ैसला', 'मुकदमा', 'मुक़दमा', 'अर्ज़ी', 'अर्जी', 'दावा', 'दस्तावेज़', 'दस्तावेज', 'तारीख', 'तारीख़', 'नोटिस', 'आदेश', 'ज़मानत',
+  'जमानत', 'गिरफ्तारी', 'गिरफ़्तारी', 'कब्ज़ा', 'कब्जा', 'क़ब्ज़ा', 'किराया', 'रसीद', 'शपथपत्र', 'वकालतनामा', 'सुनवाई',
+])
+
+// Scan 6 46d: the next word is a Devanagari word neither list knows, so a name; a number or an ordinary Hindi word
+// ends the sentence (as on 95be1b8a).
 const nextWordIsDevanagariName = (text: string, at: number): boolean => {
   let i = at + 1
   while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
@@ -146,30 +154,43 @@ const nextWordIsDevanagariName = (text: string, at: number): boolean => {
   const next = text.slice(i, j)
   const firstCode = next.charCodeAt(0)
   if (firstCode < 0x0900 || firstCode > 0x097F) return false
-  return !isOrdinaryHindiWord(next)
+  return !isOrdinaryHindiWord(next) && !HINDI_SENTENCE_NOUNS.has(next)
 }
 
 // The words after a title short form that show the short form truly continues ("App. No.", "Add. Sessions Judge",
 // "Add. Public Prosecutor").
 const CITATION_TITLE_FOLLOWERS: ReadonlySet<string> = new Set(['no', 'nos', 'sessions', 'judge'])
 
-// Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl., or when the short form truly continues
+// Capitalised words that start a new sentence and are no name. After "learned APP." they end the sentence; any other
+// capitalised word may be the prosecutor's name, and a wrong cut there could drop a "not".
+const SENTENCE_OPENERS: ReadonlySet<string> = new Set([
+  'the', 'a', 'an', 'it', 'he', 'she', 'they', 'we', 'i', 'this', 'that', 'these', 'those', 'there', 'no', 'not', 'nothing',
+  'neither', 'none', 'in', 'on', 'at', 'by', 'for', 'from', 'to', 'with', 'without', 'after', 'before', 'since', 'when', 'where',
+  'while', 'if', 'as', 'but', 'and', 'or', 'however', 'therefore', 'thereafter', 'thus', 'hence', 'moreover', 'further',
+  'accordingly', 'both', 'all', 'each', 'every', 'any', 'some', 'his', 'her', 'its', 'their', 'our', 'heard', 'notice', 'time',
+])
+
+// Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl. (unless a
+// capitalised word that starts a sentence follows), or when the short form truly continues
 // (a bracket, a number, No., Sessions, Judge, Public Prosecutor, or a lower-case continuation word such as
 // "submitted"). At a sentence end followed by a new capitalised sentence they end the sentence as on 95be1b8a.
 const citationTitleContinues = (text: string, at: number, segmentStart: number): boolean => {
-  if (previousWordIs(text, segmentStart, 'ld') || previousWordIs(text, segmentStart, 'learned')
-    || previousWordIs(text, segmentStart, 'crl')) return true
+  const titled = previousWordIs(text, segmentStart, 'ld') || previousWordIs(text, segmentStart, 'learned')
+    || previousWordIs(text, segmentStart, 'crl')
   let i = at + 1
   while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
-  if (i >= text.length) return false
+  if (i >= text.length) return titled
   const first = text.charAt(i)
   if (first === '(' || first === '[') return true
   if (/[\p{N}]/u.test(first)) return true
   if (/^public\s+prosecutor\b/iu.test(text.slice(i))) return true
   let end = i
   while (end < text.length && /[\p{L}\p{M}]/u.test(text.charAt(end))) end += 1
-  if (end === i) return false
+  if (end === i) return titled
   const next = text.slice(i, end)
+  // "No." or "No 12" is a number; "No notice was given." is a new sentence.
+  if (/^no$/iu.test(next) && !/^(?:\.|\s*\p{N})/u.test(text.slice(end, end + 20))) return /^\p{Ll}/u.test(first)
+  if (titled && !(/^\p{Lu}/u.test(next) && SENTENCE_OPENERS.has(next.toLowerCase()))) return true
   if (CITATION_TITLE_FOLLOWERS.has(next.toLowerCase())) return true
   return /^\p{Ll}/u.test(first)
 }
@@ -229,7 +250,8 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
       // Scan 6 46d LOW: a bare consonant or vowel letter (ए., व., क., ख.) is an initial or a list mark; a
       // single-cluster word with a vowel sign (कि., वे., ये., मैं., ना., पे.) ends the sentence unless it is an
       // initial before a name.
-      if (!/\p{M}/u.test(segment)) return true
+      // A listed title or short form (डॉ., मो., रु.) holds before any word, in either script.
+      if (!/\p{M}/u.test(segment) || SENTENCE_SHORT_FORMS.has(segment)) return true
       return nextWordIsDevanagariInitial(text, at)
         || previousWordIsDevanagariInitial(text, at - segment.length)
         || nextWordIsDevanagariName(text, at)

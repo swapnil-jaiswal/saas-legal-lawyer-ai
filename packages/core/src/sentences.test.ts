@@ -546,6 +546,8 @@ describe('scan 6 46d H1: a capitalised title short form ends its sentence before
       ['The mobile App.', 'The users agreed to the terms.']],
     ['The relief sought is an Add. The Court rejected it.',
       ['The relief sought is an Add.', 'The Court rejected it.']],
+    ['The reply was filed by learned APP. The witness was examined.',
+      ['The reply was filed by learned APP.', 'The witness was examined.']],
   ])('ends the sentence at the title short form: %s', (text, expected) => {
     expect(splitSentences(text)).toEqual(expected)
   })
@@ -562,7 +564,6 @@ describe('scan 6 46d H1: a capitalised title short form ends its sentence before
     'The APP. (for the State) submitted that notice is required.',
     'The APP. 12 of 2026 is listed for hearing before the Court.',
     'The report was filed by Crl. APP. No. 12/2026 before the Court.',
-    'The reply was filed by learned APP. The witness was examined.',
   ])('keeps the title short form where it truly continues: %s', (text) => {
     expect(splitSentences(text)).toEqual([text])
   })

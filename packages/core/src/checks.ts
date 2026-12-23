@@ -279,12 +279,18 @@ const certainApostropheAt = (text: string, j: number): boolean => {
   return isDigitChar(next) && isDigitChar(text.charAt(j + 2))
 }
 
+const wordsBetween = (text: string, from: number, to: number): number =>
+  text.slice(from + 1, to).split(/\s+/u).filter((word) => word !== '').length
+
 // Scan 6 M1: a mark after s before a space is possessive when the words after it run on to a later closing mark
 // ("tenants' rights" inside a quotation), and also when no single mark follows in the same sentence (an unclosed
 // quotation, bug 28 F1). It closes its quotation when the next single mark in the sentence opens a new quotation:
 // the mark stands after a lower-case word, a bracket or "and" before that next quotation.
 const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
+  // Read backwards, so a closing mark is met before the mark that opened its quotation: that pair is already closed.
   let open = 0
+  let closers = 0
+  let openedAt = -1
   for (let j = i - 1; j >= 0 && j >= i - 4000; j -= 1) {
     const char = text.charAt(j)
     if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, j)) break
@@ -294,11 +300,16 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
     const wordNext = isWordish(text.charAt(j + 1))
     if (wordPrev && wordNext) continue
     if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(j + 1))) {
-      if (open > 0) open -= 1
+      if (closesBeforeContinuation(text, j)) closers += 1
       continue
     }
-    if (!wordPrev && wordNext) open += 1
-    else if (wordPrev && !wordNext && open > 0) open -= 1
+    if (!wordPrev && wordNext) {
+      if (closers > 0) closers -= 1
+      else {
+        open += 1
+        if (openedAt < 0) openedAt = j
+      }
+    } else if (wordPrev && !wordNext) closers += 1
   }
   if (open <= 0) return true
   for (let k = i + 1; k < text.length; k += 1) {
@@ -308,8 +319,9 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
     const prev = text.charAt(k - 1)
     if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(k + 1))) {
       // Scan 6 46d LOW: a later possessive after s ("the landlords' and the tenants' claims") shows the first mark
-      // is a possessive too, not the closing quote.
-      if (!closesBeforeContinuation(text, k)) return true
+      // is a possessive too, not the closing quote. Only for a phrase that short: after a quoted clause ("'the order
+      // binds the parties' and the tenants' claims") the first mark did close it.
+      if (!closesBeforeContinuation(text, k) && wordsBetween(text, openedAt, i) < 4) return true
       continue
     }
     const wordPrev = isWordish(prev)
@@ -324,36 +336,37 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
 // quotation when what follows is a continuation (a bracket, a dash, a new opening quote or a lower-case word that
 // carries the sentence on: prepositions, conjunctions, pronouns, auxiliaries and common verbs such as "before",
 // "without", "under", "unless", "after", "while", "when", "since", "because", "against" or "during"); before a
-// noun ("tenants' rights") it stays the possessive apostrophe.
+// noun ("tenants' rights") it stays the possessive apostrophe. A verb that is also a noun after a possessive
+// ("tenants' notes", "records", "needs") is left out, as is a word like "own" or "other".
 const CONTINUATION_AFTER_QUOTE: ReadonlySet<string> = new Set([
   'a', 'about', 'above', 'across', 'after', 'again', 'against', 'ago', 'all', 'along', 'already', 'also', 'although',
-  'among', 'amongst', 'an', 'and', 'another', 'any', 'are', 'around', 'as', 'at', 'away', 'back', 'be', 'because',
+  'among', 'amongst', 'an', 'and', 'another', 'any', 'are', 'around', 'as', 'at', 'away', 'be', 'because',
   'been', 'before', 'behind', 'below', 'beneath', 'beside', 'besides', 'between', 'beyond', 'both', 'but', 'by', 'can',
   'could', 'despite', 'did', 'do', 'does', 'down', 'during', 'each', 'either', 'else', 'even', 'ever', 'every',
-  'except', 'few', 'for', 'from', 'further', 'had', 'has', 'have', 'he', 'her', 'here', 'hers', 'herself', 'him',
+  'except', 'for', 'from', 'had', 'has', 'have', 'he', 'her', 'here', 'hers', 'herself', 'him',
   'himself', 'his', 'how', 'however', 'if', 'in', 'inside', 'into', 'is', 'it', 'its', 'itself', 'just', 'later',
-  'less', 'like', 'many', 'may', 'me', 'might', 'more', 'most', 'much', 'must', 'my', 'myself', 'near', 'neither',
-  'never', 'no', 'nor', 'not', 'now', 'of', 'off', 'on', 'once', 'only', 'onto', 'or', 'other', 'our', 'ours',
-  'ourselves', 'out', 'outside', 'over', 'own', 'past', 'per', 'perhaps', 'rather', 'same', 'she', 'should', 'since',
+  'less', 'like', 'may', 'me', 'might', 'more', 'most', 'much', 'must', 'my', 'myself', 'near', 'neither',
+  'never', 'no', 'nor', 'not', 'now', 'of', 'off', 'on', 'once', 'only', 'onto', 'or', 'our', 'ours',
+  'ourselves', 'out', 'outside', 'over', 'per', 'perhaps', 'rather', 'same', 'she', 'should', 'since',
   'so', 'some', 'still', 'such', 'than', 'that', 'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there',
   'these', 'they', 'this', 'those', 'though', 'through', 'throughout', 'till', 'to', 'too', 'toward', 'towards',
   'under', 'underneath', 'unless', 'until', 'up', 'upon', 'us', 'very', 'via', 'was', 'we', 'were', 'what',
   'whatever', 'when', 'whenever', 'where', 'whereas', 'wherever', 'whether', 'which', 'while', 'who', 'whom', 'whose',
   'why', 'will', 'with', 'within', 'without', 'would', 'yet', 'you', 'your', 'yours', 'yourself', 'yourselves',
-  'said', 'says', 'held', 'holds', 'read', 'reads', 'states', 'stated', 'provides', 'provided', 'applies', 'applied',
-  'means', 'meant', 'stands', 'stood', 'follows', 'followed', 'remains', 'remained', 'becomes', 'became', 'come',
-  'comes', 'go', 'goes', 'give', 'gives', 'gave', 'take', 'takes', 'took', 'make', 'makes', 'made', 'use', 'uses',
-  'used', 'need', 'needs', 'needed', 'show', 'shows', 'showed', 'find', 'finds', 'found', 'call', 'calls', 'called',
-  'refer', 'refers', 'referred', 'relate', 'relates', 'deal', 'deals', 'fall', 'falls', 'arise', 'arises', 'carry',
+  'said', 'says', 'held', 'read', 'stated', 'provides', 'provided', 'applies', 'applied',
+  'meant', 'stands', 'stood', 'follows', 'followed', 'remains', 'remained', 'becomes', 'became', 'come',
+  'comes', 'go', 'goes', 'give', 'gives', 'gave', 'take', 'takes', 'took', 'make', 'makes', 'made',
+  'used', 'needed', 'showed', 'found', 'called',
+  'refer', 'refers', 'referred', 'relate', 'relates', 'arise', 'arises', 'carry',
   'carries', 'contain', 'contains', 'include', 'includes', 'require', 'requires', 'required', 'permit', 'permits',
   'prohibit', 'prohibits', 'submit', 'submits', 'submitted', 'argue', 'argues', 'argued', 'contend', 'contends',
-  'plead', 'pleads', 'pleaded', 'allege', 'alleges', 'alleged', 'observe', 'observes', 'observed', 'note', 'notes',
-  'noted', 'record', 'records', 'recorded', 'recite', 'recites', 'mention', 'mentions', 'mentioned', 'declare',
+  'plead', 'pleads', 'pleaded', 'allege', 'alleges', 'alleged', 'observe', 'observes', 'observed',
+  'noted', 'recorded', 'recite', 'recites', 'mentioned', 'declare',
   'declares', 'declared', 'treat', 'treats', 'describe', 'describes', 'define', 'defines', 'prescribe', 'prescribes',
-  'impose', 'imposes', 'grant', 'grants', 'reject', 'rejects', 'dismiss', 'dismisses', 'accept', 'accepts', 'admit',
-  'admits', 'deny', 'denies', 'prove', 'proves', 'establish', 'establishes', 'support', 'supports', 'contradict',
-  'contradicts', 'vary', 'varies', 'differ', 'differs', 'change', 'changes', 'affect', 'affects', 'govern', 'governs',
-  'cover', 'covers', 'extend', 'extends', 'limit', 'limits', 'restrict', 'restricts',
+  'impose', 'imposes', 'reject', 'rejects', 'dismiss', 'dismisses', 'accept', 'accepts', 'admit',
+  'admits', 'deny', 'denies', 'prove', 'proves', 'establish', 'establishes', 'contradict',
+  'contradicts', 'vary', 'varies', 'differ', 'differs', 'affect', 'affects', 'govern', 'governs',
+  'extend', 'extends', 'restrict', 'restricts',
 ])
 
 const closesBeforeContinuation = (text: string, i: number): boolean => {
