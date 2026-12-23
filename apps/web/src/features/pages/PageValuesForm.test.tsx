@@ -62,6 +62,16 @@ describe('PageValuesForm', () => {
     expect(onChange).toHaveBeenLastCalledWith({ fontFamily: 'Invented Serif' })
   })
 
+  it('shows the other-font box after a safe font was chosen', () => {
+    const onChange = vi.fn()
+    render(<PageValuesForm {...base} values={{ fontFamily: 'Georgia' }} onChange={onChange} />)
+    const font = screen.getByLabelText('[pages_form.font]') as HTMLSelectElement
+    expect(font.value).toBe('Georgia')
+    fireEvent.change(font, { target: { value: '' } })
+    expect(onChange).toHaveBeenLastCalledWith({})
+    expect(screen.getByLabelText('[pages_form.font_other]')).toBeInTheDocument()
+  })
+
   it('takes a custom paper in mm', () => {
     const onChange = vi.fn()
     render(<PageValuesForm {...base} onChange={onChange} />)
