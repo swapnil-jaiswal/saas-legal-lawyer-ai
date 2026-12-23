@@ -53,7 +53,10 @@ export interface JoinViewProps extends ViewProps { onJoined(): void; onClose(): 
 /** GiveView.tsx: "Add to case register", the confirmed items of the open paper that are not in the register. */
 export interface GiveViewProps extends ViewProps { onClose(): void }
 /** RegisterView.tsx: the case page with the papers, the entries, the forms and "Delete this case". */
-export interface RegisterViewProps extends ViewProps { onDeleted(): void }
+export interface RegisterViewProps extends ViewProps {
+  /** The case is deleted. notFreed: how many papers could not be changed and still name it. */
+  onDeleted(notFreed: number): void;
+}
 /** PaperView.tsx: "Changed in the case register" and "From the case register" for the open paper. */
 export interface PaperViewProps extends ViewProps { onOpenRegister(entryId: string): void }
 

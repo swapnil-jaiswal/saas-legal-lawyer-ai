@@ -1325,6 +1325,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const cases = payload.cases ?? [];
       const restored = cases.length === 0 ? null
         : await withCases((held) => restoreCases(cases, held, () => isOpen(store))).catch(() => ({ restored: 0, failed: cases.length }));
+      // No answer: the case register is switched off on this device, so the cases stay in the file only and that is said.
+      const casesLeft = cases.length > 0 && restored === undefined;
 
       await reload();
       // The settings in the file become this device's again only after every draft was restored for the account that
@@ -1340,7 +1342,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
       else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored > 0) {
         setRestoreNotice(t('case_register.restored', { count: restored.restored }));
-      }
+      } else if (isOpen(store) && casesLeft) setRestoreNotice(t('case_register.not_restored_off'));
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
