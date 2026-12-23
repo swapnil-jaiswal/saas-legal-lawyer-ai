@@ -146,10 +146,21 @@ export const ComparePanel = ({
   const section = sections.find((spec) => spec.id === sectionId) ?? sections[0]
   const revisions = useMemo((): SectionRevision[] =>
     section === undefined ? [] : matter.sections[section.id]?.revisions ?? [], [section, matter])
-  // The revision on the screen is the one in force, unless the advocate chose another one to look at.
-  const inForceIndex = section === undefined ? 0
-    : Math.max(0, revisions.findIndex((revision) => revision.rev === revisionInForce(matter.sections[section.id])?.rev))
-  const fallbackIndex = inForceIndex > 0 ? inForceIndex : Math.max(0, revisions.length - 1)
+  // The revision on the screen is the one in force, unless the advocate chose another one to look at. The index is
+  // found from the end as revisionInForce finds the revision itself, so an old record with two revisions numbered
+  // alike lands on the same one the section card reads; a currentRev that names no stored revision falls back to
+  // the last revision.
+  const inForceRev = section === undefined ? undefined : revisionInForce(matter.sections[section.id])?.rev
+  let inForceIndex = -1
+  if (inForceRev !== undefined) {
+    for (let index = revisions.length - 1; index >= 0; index -= 1) {
+      if (revisions[index]?.rev === inForceRev) {
+        inForceIndex = index
+        break
+      }
+    }
+  }
+  const fallbackIndex = inForceIndex >= 0 ? inForceIndex : Math.max(0, revisions.length - 1)
   const shownIndex = revIndex !== null && revIndex > 0 && revIndex < revisions.length ? revIndex : fallbackIndex
   const copy = (copies ?? []).find((one) => one.id === copyId) ?? (copies ?? [])[0]
 
@@ -279,7 +290,10 @@ export const ComparePanel = ({
                     ))}
                   </select>
                 </div>
-                {diff === null ? null : (
+                {shownIndex === 0 ? (
+                  // The revision in force has nothing before it: say so rather than show another pair.
+                  <p className="muted" style={noteStyle}>{word(t, 'compare.first_revision')}</p>
+                ) : diff === null ? null : (
                   <>
                     <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
                     <Paragraphs t={t} paragraphs={diff} onTake={null} copyParagraph={copyParagraph} heldTexts={draftTexts} />
