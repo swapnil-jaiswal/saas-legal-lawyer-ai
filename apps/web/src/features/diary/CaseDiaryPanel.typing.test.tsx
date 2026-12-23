@@ -51,6 +51,47 @@ describe('CaseDiaryPanel date typed key by key', () => {
     expect(box.value).toBe('2026-04-02');
   });
 
+  it('clears a stored day blanked part by part when the box leaves with no change event', async () => {
+    // Decision in DraftDatesFields.badDate.test.tsx: the last part is removed, the browser reports '' with
+    // badInput false and fires no change event. The date the advocate emptied must not stay stored.
+    render(<LivePanel initial={[entry({ hearingDate: '2026-04-02', nextDate: '2026-05-20' })]} />);
+    await openPanel();
+    const hearing = screen.getByLabelText('Date of hearing') as HTMLInputElement;
+    setBadInput(hearing, true);
+    fireEvent.change(hearing, { target: { value: '' } });
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1","2026-04-02","2026-05-20"]]');
+    setBadInput(hearing, false);
+    fireEvent.blur(hearing);
+    expect(hearing.value).toBe('');
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1",null,"2026-05-20"]]');
+
+    const next = screen.getByLabelText('Next date') as HTMLInputElement;
+    setBadInput(next, true);
+    fireEvent.change(next, { target: { value: '' } });
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1",null,"2026-05-20"]]');
+    setBadInput(next, false);
+    fireEvent.blur(next);
+    expect(next.value).toBe('');
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1",null,null]]');
+  });
+
+  it('clears a stored day emptied on purpose with no badInput', async () => {
+    render(<LivePanel initial={[entry({ hearingDate: '2026-04-02', nextDate: '2026-05-20' })]} />);
+    await openPanel();
+    const hearing = screen.getByLabelText('Date of hearing') as HTMLInputElement;
+    const next = screen.getByLabelText('Next date') as HTMLInputElement;
+    setBadInput(hearing, false);
+    fireEvent.change(hearing, { target: { value: '' } });
+    fireEvent.blur(hearing);
+    expect(hearing.value).toBe('');
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1",null,"2026-05-20"]]');
+    setBadInput(next, false);
+    fireEvent.change(next, { target: { value: '' } });
+    fireEvent.blur(next);
+    expect(next.value).toBe('');
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1",null,null]]');
+  });
+
   it('saves the hearing day only once the year is whole', async () => {
     render(<LivePanel initial={[entry({ hearingDate: null })]} />);
     await openPanel();

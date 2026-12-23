@@ -151,9 +151,16 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
               onChange(entry.id, { hearingDate: value === '' ? null : value })
             }}
             onBlur={(event) => {
-              if (event.target.validity?.badInput === true || isPartialYear(event.target.value)) {
-                setHearing(entry.hearingDate ?? '')
+              const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
+              if (value === '' && !badInput) {
+                // Blanked part by part from the keyboard: the browser fires no change once the value is already '',
+                // so an emptied box clears the stored day here.
+                setHearing('')
+                if ((entry.hearingDate ?? '') !== '') onChange(entry.id, { hearingDate: null })
+                return
               }
+              if (badInput || isPartialYear(value)) setHearing(entry.hearingDate ?? '')
             }}
           />
           <DateWords id={hearingId} value={hearing} />
@@ -176,9 +183,16 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
               onChange(entry.id, { nextDate: value === '' ? null : value })
             }}
             onBlur={(event) => {
-              if (event.target.validity?.badInput === true || isPartialYear(event.target.value)) {
-                setNext(entry.nextDate ?? '')
+              const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
+              if (value === '' && !badInput) {
+                // Blanked part by part from the keyboard: the browser fires no change once the value is already '',
+                // so an emptied box clears the stored day here.
+                setNext('')
+                if ((entry.nextDate ?? '') !== '') onChange(entry.id, { nextDate: null })
+                return
               }
+              if (badInput || isPartialYear(value)) setNext(entry.nextDate ?? '')
             }}
           />
           <DateWords id={nextId} value={next} />
