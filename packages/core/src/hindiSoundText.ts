@@ -148,19 +148,21 @@ const protectedRunAt = (text: string, index: number): number => {
 const onlyDigits = (run: string): boolean => run !== '' && !/[^0-9]/.test(run)
 
 // One word of the field: only the letters of a mixed word turn into Devanagari, the stops and the marks around them are
-// copied as they were typed and a bar becomes a danda.
+// copied as they were typed and a bar becomes a danda. A word with a capital letter is kept whole as typed, including
+// the lower-case part after an apostrophe ("Hon'ble"), so no part of it is half converted.
 const convertWord = (word: string, digits: HindiSoundDigits): string => {
   if (ASCII_DIGIT.test(word)) {
-    if (ANY_LETTER.test(word)) return word
-    return applyNumeralScript(word, digits)
+    if (ANY_LETTER.test(word)) return word;
+    return applyNumeralScript(word, digits);
   }
-  const parts = word.match(/[A-Za-z]+|[^A-Za-z]+/g) ?? []
-  let out = ''
+  if (ANY_CAPITAL.test(word)) return word.replace(/\|/g, '।');
+  const parts = word.match(/[A-Za-z]+|[^A-Za-z]+/g) ?? [];
+  let out = '';
   for (const part of parts) {
-    if (LATIN_LETTERS.test(part) && !ANY_CAPITAL.test(part)) out += hindiSoundWord(part)
-    else out += part.replace(/\|/g, '।')
+    if (LATIN_LETTERS.test(part)) out += hindiSoundWord(part);
+    else out += part.replace(/\|/g, '।');
   }
-  return out
+  return out;
 }
 
 export const convertHindiSound: ConvertHindiSoundFn = (text, options) => {
