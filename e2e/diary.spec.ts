@@ -109,3 +109,34 @@ test('a next date shows in the tracker at once when the draft is left through th
   await expect(tracked.getByRole('cell', { name: NEXT, exact: true }).first()).toBeVisible();
   expect(world.escaped).toEqual([]);
 });
+
+// The row being typed in moves to the top of its date, since the last changed entry comes first. In a real browser a
+// moved box can lose the cursor, so every key is pressed one by one here.
+test('typing in an entry whose date others share keeps every word and the cursor', async ({ page }) => {
+  await fakeWorldAndOpen(page);
+  await signIn(page);
+  await openNewDraft(page, TITLE);
+  await openDiary(page);
+  const list = page.getByRole('list', { name: 'Case diary entries' });
+  const rows = list.getByRole('listitem');
+  for (const count of [1, 2, 3]) {
+    await page.getByRole('button', { name: 'Add an entry', exact: true }).click();
+    await expect(rows).toHaveCount(count);
+  }
+  for (const at of [0, 1, 2]) {
+    // An entry with a date stands above the ones without, so the next one to fill is always the last row.
+    await expect(list.getByLabel('Date of hearing').last()).toHaveValue('');
+    await list.getByLabel('Date of hearing').last().fill(HEARING);
+    await expect.poll(async () => (await list.getByLabel('Date of hearing').all()).length).toBe(3);
+    await expect.poll(async () => Promise.all((await list.getByLabel('Date of hearing').all()).map((box) => box.inputValue()))
+      .then((dates) => dates.filter((date) => date === HEARING).length)).toBe(at + 1);
+  }
+  for (const words of ['First invented order.', 'Second invented order.', 'Third invented order.']) {
+    await rows.last().getByLabel('Order in short').click();
+    await page.keyboard.type(words, { delay: 15 });
+    await expect(rows.first().getByLabel('Order in short')).toHaveValue(words);
+    await expect(rows.first().getByLabel('Order in short')).toBeFocused();
+  }
+  await expect(rows.nth(1).getByLabel('Order in short')).toHaveValue('Second invented order.');
+  await expect(rows.last().getByLabel('Order in short')).toHaveValue('First invented order.');
+});
