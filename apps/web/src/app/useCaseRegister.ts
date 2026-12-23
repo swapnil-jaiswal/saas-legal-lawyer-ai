@@ -1,6 +1,6 @@
 // Wiring: the store, the sync and the writes of the case register. Contract: ../contractCaseRegister.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { papersOfCase } from '@arzi/core/caseMembership';
+import { caseOf } from '@arzi/core/newPaperCase';
 import { translate } from '@arzi/core/i18n';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
@@ -513,10 +513,12 @@ export const useCaseRegister = (input: {
     };
   }, [deps, accountKey, email, openSeq, errorText, startRun, cancelSync]);
 
+  // Every draft that names the case, those taken out, deleted or conflict copies too: the paper list marks each of them
+  // and offers Undo for one taken out. Whoever needs the live papers only asks papersOfCase.
   const papers = useMemo<readonly DraftRecord[]>(() => {
     if (deps === undefined || accountKey === null || caseId === null) return [];
     try {
-      return papersOfCase(caseId, drafts);
+      return drafts.filter((draft) => caseOf(draft) === caseId);
     } catch {
       return [];
     }

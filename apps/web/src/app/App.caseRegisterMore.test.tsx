@@ -247,4 +247,22 @@ describe('the case register in the app, beyond the flow', () => {
     expect(plainJson.version).toBe(1);
     expect((await decryptBackup(plainJson, PASSWORD)).cases).toBeUndefined();
   }, 30_000);
+
+  it('takes a paper out of the case and puts it back, and its entries keep their links', async () => {
+    const fake = await joinedWithFact(newAccount());
+    const linksBefore = structuredClone(fake.rows.get('d2')?.body);
+    await openDraft('Invented petition');
+    fireEvent.click(await screen.findByRole('button', { name: 'Case register' }));
+
+    fireEvent.click(within(await paperRow('Invented second paper')).getByRole('button', { name: en('case_register.take_out') }));
+    fireEvent.click(await within(await paperRow('Invented second paper'))
+      .findByRole('button', { name: en('case_register.take_out_undo') }));
+    expect(await within(await paperRow('Invented second paper'))
+      .findByRole('button', { name: en('case_register.take_out') })).toBeInTheDocument();
+
+    const body = fake.rows.get('d2')?.body as Record<string, unknown>;
+    expect(body.caseRegister).toEqual((linksBefore as Record<string, unknown>).caseRegister);
+    expect(body.caseLink).toEqual((linksBefore as Record<string, unknown>).caseLink);
+    expect(body.facts).toEqual((linksBefore as Record<string, unknown>).facts);
+  }, 20_000);
 });
