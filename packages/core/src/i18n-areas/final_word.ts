@@ -7,7 +7,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.intro': { en: 'Choose the Word file you edited. It is read in this browser and set beside this draft. It is not sent anywhere and not kept.', hi: 'वह Word फ़ाइल चुनें जिसमें आपने बदलाव किए। वह इसी ब्राउज़र में पढ़ी जाती है और इस मसौदे से मिलाई जाती है। वह कहीं भेजी या रखी नहीं जाती।' },
   // translator: check
-  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं।' },
+  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते।' },
   // translator: check
   'final_word.file': { en: 'Word file (.docx)', hi: 'Word फ़ाइल (.docx)' },
   // translator: check
@@ -23,7 +23,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.found': { en: 'Look at these places ({count})', hi: 'इन जगहों को देखें ({count})' },
   // translator: check
-  'final_word.none': { en: 'No changed citation, date or amount and no blank was found.', hi: 'कोई बदला हुआ उद्धरण, तारीख या राशि और कोई खाली जगह नहीं मिली।' },
+  'final_word.none': { en: 'No changed citation, date, amount or other number and no blank was found.', hi: 'कोई बदला हुआ उद्धरण, तारीख, राशि या अन्य संख्या और कोई खाली जगह नहीं मिली।' },
   // translator: check
   'final_word.references_unchecked': { en: 'References to paragraph numbers were not checked, because the paragraphs of this file have no typed numbers.', hi: 'पैरा संख्याओं के संदर्भ नहीं जाँचे गए, क्योंकि इस फ़ाइल के पैरा में टाइप की हुई संख्याएँ नहीं हैं।' },
   // translator: check
@@ -38,6 +38,10 @@ export const finalWordWords: UiCatalogue = {
   'final_word.amount_added': { en: 'Amount not in the draft: {words}', hi: 'राशि जो मसौदे में नहीं है: {words}' },
   // translator: check
   'final_word.amount_gone': { en: 'Amount no longer in the file: {words}', hi: 'राशि जो अब फ़ाइल में नहीं है: {words}' },
+  // translator: check
+  'final_word.number_added': { en: 'Number not in the draft: {words}', hi: 'संख्या जो मसौदे में नहीं है: {words}' },
+  // translator: check
+  'final_word.number_gone': { en: 'Number no longer in the file: {words}', hi: 'संख्या जो अब फ़ाइल में नहीं है: {words}' },
   // translator: check
   'final_word.more_often': { en: 'Stands more often than in the draft: {words}', hi: 'मसौदे से अधिक बार आया है: {words}' },
   // translator: check
