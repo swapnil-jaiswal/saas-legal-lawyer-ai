@@ -4,6 +4,9 @@ import { checkFinalWord } from './finalWord'
 import { extractFinalWordText, extractImportText } from './importText'
 import type { ImportInput, UnzipEntryFn } from './export'
 
+// Joined from parts, so that no citation stands in this file.
+const cite = (number: number): string => ['2031', 'SCC', 'OnLine', 'All', number].join(' ')
+
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s)
 const PK = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, ...enc('rest-of-zip')])
 const WML = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -154,3 +157,128 @@ describe('numbers outside a page column are still named', () => {
     expect(findings.map((one) => one.kind)).toEqual(['date', 'date'])
   })
 })
+
+const INDEX_HEADER = tr(tc('Sl. No.'), tc('Particulars'), tc('Annexure'), tc('Page No.'))
+const indexCell = (cell: string): string => INDEX_HEAD + tbl(
+  INDEX_HEADER,
+  tr(tc('1'), tc('The fee receipt'), tc(''), tc(cell)),
+)
+const simpleFieldHtml = (shown: string): string =>
+  `<w:p><w:fldSimple w:instr=" PAGEREF bm_fee \\h "><w:r><w:t xml:space="preserve">${shown}</w:t></w:r></w:fldSimple></w:p>`
+const pairsOf = (findings: { kind: string; words: string; change?: string }[]): string[] =>
+  findings.map((one) => `${one.kind}:${one.change ?? ''}:${one.words}`)
+
+describe('only page-number-shaped text is left out of the comparison', () => {
+  it('leaves digits, Hindi digits, roman numerals, ranges, lists and p./pp./पृ. out of the page column', async () => {
+    const shapes = ['12', '१२', 'xiv', '12-15', '12 to 15', '12, 15', 'p. 12', 'pp. 12-15', 'पृ. १२']
+    for (const shape of shapes) {
+      expect((await checkBodies(indexCell(''), indexCell(shape))).findings, shape).toEqual([])
+    }
+  })
+
+  it('also leaves those shapes out inside a PAGEREF field', async () => {
+    const shapes = ['7', '१२', 'ix', '12-15', '12 to 15', '12, 15', 'p. 12', 'pp. 12-15', 'पृ. १२']
+    for (const shape of shapes) {
+      expect((await checkBodies(simpleFieldHtml(''), simpleFieldHtml(shape))).findings, shape).toEqual([])
+    }
+  })
+
+  it('still names a date, an amount, a citation and words with a number in the page column', async () => {
+    const date = pairsOf((await checkBodies(indexCell('12.03.2030'), indexCell('13.03.2030'))).findings)
+    expect(date).toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+    const amount = pairsOf((await checkBodies(indexCell('5000'), indexCell('6000'))).findings)
+    expect(amount).toEqual(['number:gone:5000', 'number:added:6000'])
+    const cited = pairsOf((await checkBodies(
+      indexCell(cite(77)),
+      indexCell(cite(78)),
+    )).findings)
+    expect(cited).toEqual([`citation:gone:${cite(77)}`, `citation:added:${cite(78)}`])
+    const words = pairsOf((await checkBodies(indexCell('Annexure 2'), indexCell('Annexure 3'))).findings)
+    expect(words).toEqual(['number:gone:2', 'number:added:3'])
+  })
+
+  it('still names a date and an amount inside a PAGEREF field', async () => {
+    const date = pairsOf((await checkBodies(simpleFieldHtml('12.03.2030'), simpleFieldHtml('13.03.2030'))).findings)
+    expect(date).toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+    const amount = pairsOf((await checkBodies(simpleFieldHtml('5000'), simpleFieldHtml('6000'))).findings)
+    expect(amount).toEqual(['number:gone:5000', 'number:added:6000'])
+  })
+})
+
+describe('a page field marks only its own result', () => {
+  it('does not hide the text after an unclosed PAGEREF field', async () => {
+    const openField = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> PAGEREF bm_fee \\h </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>12</w:t></w:r></w:p>'
+    const draft = p('The fee was 5000 on 12.03.2030.') + p(`The rule stands in ${cite(77)}.`)
+    const edited = openField + p('The fee was 6000 on 13.03.2030.') + p(`The rule stands in ${cite(78)}.`)
+    const pairs = pairsOf((await checkBodies(draft, edited)).findings)
+    expect(pairs.sort()).toEqual([
+      `citation:added:${cite(78)}`,
+      `citation:gone:${cite(77)}`,
+      'date:added:13.03.2030',
+      'date:gone:12.03.2030',
+      'number:added:6000',
+      'number:gone:5000',
+    ].sort())
+  })
+
+  it('names the change that follows an unclosed PAGEREF field in both files', async () => {
+    const openField = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> PAGEREF bm_fee \\h </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>12</w:t></w:r></w:p>'
+    const pairs = pairsOf((await checkBodies(
+      openField + p('The fee was 5000 on 12.03.2030.'),
+      openField + p('The fee was 6000 on 13.03.2030.'),
+    )).findings)
+    expect(pairs).toEqual([
+      'date:gone:12.03.2030', 'date:added:13.03.2030',
+      'number:gone:5000', 'number:added:6000',
+    ])
+  })
+
+  it('names the change after the end of a PAGEREF field', async () => {
+    const inline = (after: string): string =>
+      '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> PAGEREF bm_fee \\h </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>12</w:t></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+      + `<w:r><w:t xml:space="preserve"> ${after}</w:t></w:r></w:p>`
+    const pairs = pairsOf((await checkBodies(inline('The fee was 5000.'), inline('The fee was 6000.'))).findings)
+    expect(pairs).toEqual(['number:gone:5000', 'number:added:6000'])
+  })
+})
+
+describe('a cell or field with a line break is marked line by line', () => {
+  it('marks both lines of an index page cell', async () => {
+    const cell = (second: string): string =>
+      '<w:tc><w:p><w:r><w:t>12</w:t><w:br/><w:t>' + second + '</w:t></w:r></w:p></w:tc>'
+    const sheet = (second: string): string => INDEX_HEAD + tbl(
+      INDEX_HEADER,
+      `<w:tr><w:tc>${p('1')}</w:tc>${tc('The fee receipt')}${tc('')}${cell(second)}</w:tr>`,
+    )
+    expect((await checkBodies(sheet('15'), sheet('16'))).findings).toEqual([])
+  })
+
+  it('marks both lines of a PAGEREF field result', async () => {
+    const field = (second: string): string =>
+      '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> PAGEREF bm_fee \\h </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:r><w:t>12</w:t><w:br/><w:t>' + second + '</w:t></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+    expect((await checkBodies(field('15'), field('16'))).findings).toEqual([])
+  })
+
+  it('still names a date on the second line of an index page cell', async () => {
+    const cell = (second: string): string =>
+      '<w:tc><w:p><w:r><w:t>12</w:t><w:br/><w:t>' + second + '</w:t></w:r></w:p></w:tc>'
+    const sheet = (second: string): string => INDEX_HEAD + tbl(
+      INDEX_HEADER,
+      `<w:tr><w:tc>${p('1')}</w:tc>${tc('The fee receipt')}${tc('')}${cell(second)}</w:tr>`,
+    )
+    const pairs = pairsOf((await checkBodies(sheet('12.03.2030'), sheet('13.03.2030'))).findings)
+    expect(pairs).toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+  })
+})
+
