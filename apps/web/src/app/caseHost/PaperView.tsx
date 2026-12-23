@@ -180,7 +180,7 @@ export const PaperView: FC<PaperViewProps> = ({ host, paper, onOpenRegister }) =
         <>
           <TakeList t={host.t} rows={rows} value={value} lastSyncedAt={host.state.lastSyncedAt} heldOrder={heldOrder}
             notYet={notYet} onChange={(next) => { setTicks(next); }} onAddAndTake={onAddAndTake} changed={changed} />
-          <button type="button" disabled={value.length === 0} onClick={takeIntoPaper}>
+          <button type="button" style={{ marginTop: 12 }} disabled={value.length === 0} onClick={takeIntoPaper}>
             {host.t('case_register.take_into_paper')}
           </button>
         </>

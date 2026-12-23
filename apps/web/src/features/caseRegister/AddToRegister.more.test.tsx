@@ -74,7 +74,7 @@ it('shows every look-alike, each option named apart, and adds the one the advoca
   expect(screen.getAllByRole('radio')).toHaveLength(5);
   fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
   expect(onAdd).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('radio', { name: 'Same item: The shop was sealed. (From the paper Invented reply. Approved by you on 2031-03-01)' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Same item: The shop was sealed. (From the paper Invented reply. Approved by you on 1 March 2031)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
   expect(onAdd).toHaveBeenCalledWith([expect.objectContaining({ as: { kind: 'same', entryId: 'e2' } })]);
 });
@@ -155,5 +155,5 @@ it('links the words, source and date of one look-alike to both options', () => {
   const described = same.getAttribute('aria-describedby');
   expect(described).not.toBeNull();
   expect(version.getAttribute('aria-describedby')).toBe(described);
-  expect(document.getElementById(described!)).toHaveTextContent('The shop was sealed. (From the paper Invented petition. Approved by you on 2031-03-01)');
+  expect(document.getElementById(described!)).toHaveTextContent('The shop was sealed. (From the paper Invented petition. Approved by you on 1 March 2031)');
 });

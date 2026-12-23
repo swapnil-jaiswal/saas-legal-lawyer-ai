@@ -20,7 +20,7 @@ const free = (host: CaseHost): boolean => {
 };
 
 export const CaseMenuButton: FC<{ host: CaseHost; onOpen(): void }> = ({ host, onOpen }) => (
-  <button type="button" className="btn-quiet" onClick={onOpen}>
+  <button type="button" className="btn-quiet" data-closes-menu="" onClick={onOpen}>
     {host.t(free(host) ? 'case_register.add_to_case' : 'case_register.open')}
   </button>
 );

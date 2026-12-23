@@ -21,7 +21,7 @@ it('the conflict view says which side is this device and which is another, with 
   const { container } = render(<EntryConflict t={t} thisDeviceId="dev-b" versions={[earlier, v2]} onPick={() => {}} onType={() => {}} onClose={() => {}} />);
   const sides = container.querySelectorAll('li');
   expect(sides[0]!.textContent).toMatch(/Another device/);
-  expect(sides[0]!.textContent).toMatch(/Approved by you on 2031-03-01/);
+  expect(sides[0]!.textContent).toMatch(/Approved by you on 1 March 2031/);
   expect(sides[1]!.textContent).toMatch(/This device/);
   expect(container.textContent).not.toMatch(/dev-a|dev-b/);
 });

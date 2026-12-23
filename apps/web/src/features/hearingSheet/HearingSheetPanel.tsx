@@ -87,7 +87,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
   ].filter((part) => part !== '').join(', ');
 
   return (
-    <section className="hearing-sheet-panel">
+    <section className="card hearing-sheet-panel">
       <h2>{t('hearing_sheet.open')}</h2>
       <p>{t('hearing_sheet.intro')}</p>
       <fieldset>

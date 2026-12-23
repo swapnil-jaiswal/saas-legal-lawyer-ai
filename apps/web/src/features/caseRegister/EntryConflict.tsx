@@ -86,7 +86,7 @@ export const EntryConflict: FC<EntryConflictProps> = ({ t, versions, thisDeviceI
             </dl>
             <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>{deviceOf(t, version, thisDeviceId)}</p>
             <p style={{ margin: 0, fontSize: 'var(--small-text, 13px)' }}>
-              {t('case_register.approved_on', { date: stampDay(version.approvedAt) })}
+              {t('case_register.approved_on', { date: stampDay(version.approvedAt, t) })}
             </p>
             <button type="button" style={buttonStyle}
               onClick={() => press(sideKey, () => onPick(version))}>

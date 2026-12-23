@@ -78,7 +78,7 @@ export const CasePage: FC<CasePageProps> = ({ t, state, now, deviceId, newId, on
       {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
       {record !== null && record !== 'missing' && record.deleted ? <p role="status">{t('case_register.deleted')}</p> : null}
       {state.lastSyncedAt !== null
-        ? <p>{t('case_register.last_synced', { when: stampDay(state.lastSyncedAt) })}</p>
+        ? <p>{t('case_register.last_synced', { when: stampDay(state.lastSyncedAt, t) })}</p>
         : null}
       {state.error !== null ? <p role="alert">{state.error}</p> : null}
       {refused.size > 0 ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}

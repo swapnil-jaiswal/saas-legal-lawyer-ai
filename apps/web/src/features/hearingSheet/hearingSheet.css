@@ -1,4 +1,8 @@
 /* The hearing sheet: a sheet of paper on the screen and the sheet alone on the printed page. */
+.hearing-sheet-panel {
+  padding: 16px;
+}
+
 .hearing-sheet-panel button {
   min-height: 44px;
   padding: 0 16px;

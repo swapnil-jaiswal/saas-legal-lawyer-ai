@@ -92,7 +92,7 @@ it('says the same things in Hindi through the catalogue', async () => {
     onAddAndTake={() => Promise.resolve(false)} />);
   expect(screen.getByRole('heading', { name: hi('case_register.take_heading') })).toBeVisible();
   expect(screen.getByText(hi('case_register.take_intro'))).toBeVisible();
-  expect(screen.getByText(hi('case_register.last_synced', { when: '2031-02-03' }))).toBeVisible();
+  expect(screen.getByText(hi('case_register.last_synced', { when: '3 फरवरी 2031' }))).toBeVisible();
   expect(screen.getAllByText(hi('case_register.standing.ours'))[0]).toBeVisible();
   expect(screen.getByText(hi('case_register.take_changed'))).toBeVisible();
   expect(screen.getByText(hi('case_register.take_order_held', { order: 'Earlier order.' }))).toBeVisible();
@@ -108,4 +108,11 @@ it('says the same things in Hindi through the catalogue', async () => {
   fireEvent.click(screen.getByRole('checkbox', { name: 'Not yet saved.' }));
   await act(async () => { await Promise.resolve(); });
   expect(screen.getByText(hi('case_register.error.not_saved'))).toBeVisible();
+});
+
+it('shows no lone colon for a date whose day was never written down', () => {
+  const undated = { ...rows[0]!, entryId: 'e9', itemKind: 'date' as const, way: 'tick' as const,
+    version: { ...rows[0]!.version!, content: { kind: 'date' as const, text: 'Invented notice served.', date: null, dateText: '', asOn: null } } };
+  render(<TakeList {...base} rows={[undated]} value={[]} onChange={() => {}} onAddAndTake={async () => true} />);
+  expect(screen.getByText('Invented notice served.').textContent).toBe('Invented notice served.');
 });

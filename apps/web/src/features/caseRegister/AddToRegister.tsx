@@ -54,7 +54,7 @@ const detailOf = (entry: CaseEntry, t: AddToRegisterProps['t']): string => {
   if (version === undefined) return entry.id;
   const source = version.source.kind === 'paper' ? t('case_register.source_paper', { title: version.source.title })
     : version.source.document;
-  return `${version.content.text} (${source}. ${t('case_register.approved_on', { date: stampDay(version.approvedAt) })})`;
+  return `${version.content.text} (${source}. ${t('case_register.approved_on', { date: stampDay(version.approvedAt, t) })})`;
 };
 
 /** The entry a look-alike choice names, or null when the choice does not match one of the look-alikes shown. */

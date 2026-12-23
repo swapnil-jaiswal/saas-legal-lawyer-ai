@@ -119,6 +119,8 @@ export type NewDraftFormOwnProps = NewDraftFormProps & {
   carry?: NewDraftCarry;
   /** The case register under the tick list of a new paper (useStartTakes). Absent: the form is as it was. */
   registerSlot?: ReactNode;
+  /** True while the register's own list stands in the form: then "nothing to carry" would contradict it. */
+  registerOffers?: boolean;
 };
 
 export const NewDraftForm = ({
@@ -133,6 +135,7 @@ export const NewDraftForm = ({
   open = true,
   carry,
   registerSlot,
+  registerOffers = false,
 }: NewDraftFormOwnProps) => {
   const fieldId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -447,7 +450,7 @@ export const NewDraftForm = ({
               }}
               showRolesRequired={showRolesRequired}
             />
-          ) : (
+          ) : registerOffers ? null : (
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
               {t('new_paper.nothing_to_carry')}
             </p>

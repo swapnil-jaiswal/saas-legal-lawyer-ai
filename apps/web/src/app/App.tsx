@@ -3195,6 +3195,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       t={t}
       carry={newPaperCarry}
       registerSlot={startTakes.slot}
+      registerOffers={startTakes.replacesPlainTicks}
     />
   );
 

@@ -63,7 +63,7 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
       <p className="take-list__meta">
         {kindWord === null ? null : <span>{kindWord}</span>}
         <span>{t(`case_register.standing.${version.standing}`)}</span>
-        <span>{t('case_register.approved_on', { date: stampDay(version.approvedAt) })}</span>
+        <span>{t('case_register.approved_on', { date: stampDay(version.approvedAt, t) })}</span>
       </p>
       <p className="take-list__source">
         {version.source.kind === 'paper'
@@ -119,7 +119,7 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
       <li className="take-list__row">
         <label className="take-list__tick">
           <input type="checkbox" checked={takenAs !== null} onChange={toggle} />
-          <span className="take-list__words">{content.kind === 'date' ? `${content.dateText}: ` : null}{content.text}</span>
+          <span className="take-list__words">{content.kind === 'date' && content.dateText !== '' ? `${content.dateText}: ` : null}{content.text}</span>
         </label>
         {details}
         {alert}
@@ -182,7 +182,7 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
       <h2 id="take-list-heading" className="take-list__heading">{t('case_register.take_heading')}</h2>
       <p className="take-list__intro">{t('case_register.take_intro')}</p>
       {lastSyncedAt === null ? null : (
-        <p className="take-list__synced">{t('case_register.last_synced', { when: stampDay(lastSyncedAt) })}</p>
+        <p className="take-list__synced">{t('case_register.last_synced', { when: stampDay(lastSyncedAt, t) })}</p>
       )}
       <ul className="take-list__rows">
         {rows.map((row) => (
@@ -200,7 +200,7 @@ export const TakeList: FC<TakeListProps> = ({ t, rows, value, lastSyncedAt, held
                 <li key={key} className="take-list__row">
                   <label className="take-list__tick">
                     <input type="checkbox" checked={false} aria-disabled={stored.has(key)} onChange={() => add(offer)} />
-                    <span className="take-list__words">{offer.content.kind === 'date' ? `${offer.content.dateText}: ` : null}{offer.content.text}</span>
+                    <span className="take-list__words">{offer.content.kind === 'date' && offer.content.dateText !== '' ? `${offer.content.dateText}: ` : null}{offer.content.text}</span>
                   </label>
                 </li>
               );

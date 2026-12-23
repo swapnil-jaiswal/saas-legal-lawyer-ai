@@ -103,5 +103,5 @@ it('a conflict view shows the day of each side and no raw device id', () => {
   const { container } = render(<EntryConflict t={t} thisDeviceId="dev-a" versions={[v2, v3]} onPick={() => {}} onType={() => {}} onClose={() => {}} />);
   expect(container.textContent).not.toMatch(/dev-a/);
   expect(container.textContent).not.toMatch(/dev-b/);
-  expect(container.textContent).toMatch(/Approved by you on 2031-03-01/);
+  expect(container.textContent).toMatch(/Approved by you on 1 March 2031/);
 });

@@ -47,6 +47,11 @@
   min-width: 0;
 }
 
+.take-list__tick input,
+.take-list__choice input {
+  flex: none;
+}
+
 .take-list__words {
   min-width: 0;
   margin: 0;

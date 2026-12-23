@@ -65,7 +65,7 @@ beforeEach(() => {
 it('shows the case name, the sync time and the papers of the case', () => {
   render(<CasePage {...props(stateOf([PAPER]))} />);
   expect(screen.getByRole('heading', { name: 'Invented case' })).toBeVisible();
-  expect(screen.getByText('Register last synced 2031-02-28')).toBeVisible();
+  expect(screen.getByText('Register last synced 28 February 2031')).toBeVisible();
   expect(screen.getByText('Open the shop.')).toBeVisible();
   expect(mocks.paperRows).toHaveBeenCalledWith(CASE, [PAPER]);
 });

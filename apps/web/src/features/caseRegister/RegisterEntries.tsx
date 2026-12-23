@@ -69,7 +69,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion; thisDeviceId: st
       </dl>
       <p style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' }}>{deviceOf(t, version, thisDeviceId)}</p>
       <p style={{ margin: 0, fontSize: 'var(--small-text, 13px)' }}>
-        {t('case_register.approved_on', { date: stampDay(version.approvedAt) })}
+        {t('case_register.approved_on', { date: stampDay(version.approvedAt, t) })}
       </p>
       {earlier.length > 0 && (
         <details style={{ marginTop: 8, fontSize: 'var(--small-text, 13px)' }}>
@@ -80,7 +80,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion; thisDeviceId: st
                 <p style={{ margin: 0 }}>{old.content.text}</p>
                 <p style={{ margin: 0, color: 'var(--ink-soft)' }}>{deviceOf(t, old, thisDeviceId)}</p>
                 <p style={{ margin: 0, color: 'var(--ink-soft)' }}>
-                  {t('case_register.approved_on', { date: stampDay(old.approvedAt) })}
+                  {t('case_register.approved_on', { date: stampDay(old.approvedAt, t) })}
                 </p>
               </li>
             ))}

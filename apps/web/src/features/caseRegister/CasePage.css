@@ -4,8 +4,9 @@
   gap: 8px;
   max-width: 880px;
   min-width: 0;
-  margin: 0 auto;
-  padding: 16px;
+  /* It stands in the panel's own card, so it starts at the same edge as the parts above it. */
+  margin: 0;
+  padding: 16px 0;
   box-sizing: border-box;
 }
 
@@ -29,7 +30,7 @@
 
 @media (max-width: 360px) {
   .case-page {
-    padding: 8px;
+    padding: 8px 0;
   }
 
   .case-page__title {
