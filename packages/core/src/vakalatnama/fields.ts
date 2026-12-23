@@ -30,22 +30,71 @@ const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
 
-// A party under 18 by the register's own age field. The field is read as a date of birth only when it holds a full
-// valid date with a four-digit year. Any other value keeps the older reading: the first number in Latin or Devanagari
-// digits below 18 is a minor, and an age in months, weeks or days alone is a small child's. A value that looks like a
-// date but cannot be read is unknown: an unknown age is not a minor.
+// A party under 18 by the register's own age field. The field is read as a date of birth when it holds a full valid
+// date, including a month in words and a two-digit year (the century that puts the date in the past nearest today).
+// Any other value keeps the older reading: the first number in Latin or Devanagari digits below 18 is a minor, and an
+// age in months, weeks or days alone is a small child's. A value that looks like a date but cannot be read is unknown:
+// an unknown age is not a minor, and the check warns for it.
 
-const dateOfBirthOf = (text: string): { year: number; month: number; day: number } | null => {
-  const iso = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text)
-  const dmy = iso === null ? /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/.exec(text) : null
-  const spaced = iso === null && dmy === null ? /\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b/.exec(text) : null
-  if (iso === null && dmy === null && spaced === null) return null
-  const year = iso !== null ? Number(iso[1]) : dmy !== null ? Number(dmy[3]) : Number(spaced?.[3])
-  const month = iso !== null ? Number(iso[2]) : dmy !== null ? Number(dmy[2]) : Number(spaced?.[2])
-  const day = iso !== null ? Number(iso[3]) : dmy !== null ? Number(dmy[1]) : Number(spaced?.[1])
-  const at = new Date(Date.UTC(year, month - 1, day))
+const MONTH_WORDS: Readonly<Record<string, number>> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,
+  jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11,
+  november: 11, dec: 12, december: 12,
+}
+const AGE_WORDS = /\b(?:years?|yrs?|months?|weeks?|days?)\b|वर्ष|साल|माह|महीन|महिन|मास|दिन|सप्ताह/iu
+
+const monthOf = (word: string): number => MONTH_WORDS[word.toLowerCase().replace(/\.$/, '')] ?? 0
+
+const validDate = (year: number, month: number, day: number): { year: number; month: number; day: number } | null => {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  const at = new Date(0)
+  at.setUTCFullYear(year, month - 1, day)
   if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) return null
   return { year, month, day }
+}
+
+// A two-digit year is read as the century that puts the date in the past nearest today.
+const fullYear = (yy: number, month: number, day: number, today: Date): number => {
+  const near = 2000 + yy
+  const at = validDate(near, month, day)
+  if (at !== null && (at.year < today.getFullYear() || (at.year === today.getFullYear()
+    && (at.month < today.getMonth() + 1 || (at.month === today.getMonth() + 1 && at.day <= today.getDate()))))) return near
+  return 1900 + yy
+}
+
+const dateOfBirthOf = (text: string, today: Date): { year: number; month: number; day: number } | null => {
+  const t = text.trim()
+  const fold = (y: string, m: number, d: number): { year: number; month: number; day: number } | null => {
+    const year = y.length <= 2 ? fullYear(Number(y), m, d, today) : Number(y)
+    return validDate(year, m, d)
+  }
+  let f = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t)
+  if (f !== null) return fold(f[1] ?? '', Number(f[2]), Number(f[3]))
+  f = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/.exec(t)
+  if (f !== null) return fold(f[3] ?? '', Number(f[2]), Number(f[1]))
+  f = /^(\d{1,2})(?:\s+|[-/.])+([A-Za-z]+)\.?(?:\s+|[-/.,]+)(\d{2,4})$/.exec(t)
+  if (f !== null) {
+    const month = monthOf(f[2] ?? '')
+    if (month > 0) return fold(f[3] ?? '', month, Number(f[1]))
+  }
+  f = /^([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+|,\s*)(\d{2,4})$/.exec(t)
+  if (f !== null) {
+    const month = monthOf(f[1] ?? '')
+    if (month > 0) return fold(f[3] ?? '', month, Number(f[2]))
+  }
+  return null
+}
+
+const looksLikeDate = (text: string): boolean => {
+  const t = text.trim()
+  if (AGE_WORDS.test(t)) return false
+  if (/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(t)) return true
+  if (/\b\d{1,2}[-.]\d{1,2}[-.]\d{2,4}\b/.test(t)) return true
+  if (/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/.test(t)) return true
+  if (/\b\d{1,2}[\s-]+[A-Za-z]+\.?[\s,-]+\d{2,4}\b/.test(t)) return true
+  if (/\b[A-Za-z]+\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,\s*|\s+)\d{2,4}\b/.test(t)) return true
+  if (/^\s*(?:born|dob|d\.o\.b)\b/i.test(t)) return true
+  return false
 }
 
 const isUnder18On = (born: { year: number; month: number; day: number }, today: Date): boolean => {
@@ -65,14 +114,22 @@ const todayDateOf = (today: Date | string): Date => {
   return found === null ? new Date(today) : new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]))
 }
 
+/** A non-blank age value that looks like a date of birth but cannot be read as one. */
+export const isAgeUnknown = (p: Party): boolean => {
+  const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  if (latin.trim() === '') return false
+  if (dateOfBirthOf(latin, todayDateOf(new Date())) !== null) return false
+  return looksLikeDate(latin)
+}
+
 export const isMinor = (p: Party, today: Date | string = new Date()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
-  const born = dateOfBirthOf(latin)
-  if (born !== null) return isUnder18On(born, todayDateOf(today))
-  // A slash date, a day-month-year in words, a year-first date or "born 12" that is not a real full date is unknown.
-  if (/\//.test(latin) || /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/.test(latin)
-    || /^\s*(?:born|dob|d\.o\.b)\b/i.test(latin) || /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/.test(latin)) return false
+  const birthToday = todayDateOf(today)
+  const born = dateOfBirthOf(latin, birthToday)
+  if (born !== null) return isUnder18On(born, birthToday)
+  // A date that cannot be read is unknown: an unknown age is not a minor.
+  if (looksLikeDate(latin)) return false
   const found = /\d+/.exec(latin)
   if (found === null) return false
   // An age in months, weeks or days alone is a small child's.
@@ -104,27 +161,59 @@ export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields,
 type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'
 interface StartingChoice { side: StartingSide; numbers?: readonly number[] }
 
-// The numbers written after the side word that won, such as "Respondent No. 2" or "Opposite Parties No. 1 and 2".
-// A number that belongs to the other side, or a word such as "against", gives no list: the whole side starts ticked.
+// The numbers written after the side word that won, such as "Respondent No. 2", "Nos. 1 to 3",
+// "1, 2, and 3", "No.1 and Respondent No.2", "1 व 2" or "1 से 3". A word such as "against" or a number that cannot be
+// read gives no list: the whole side starts ticked.
+const NUMBER_PREFIX = /^(?:nos?\.?|no\s*\.?|numbers?|नं\.?|संख्या|respondent|respondents|petitioner|petitioners|opposite\s+part(?:y|ies)|defendant|defendants|applicant|applicants|appellant|appellants|plaintiff|plaintiffs|प्रतिवादी|प्रत्यर्थी|याचिकाकर्ता|अपीलार्थी|आवेदक|वादी)(?![\p{L}\p{M}])[.\s]*/iu
+const LIST_SEPARATOR = /^[\s,;&/]+/u
+const LIST_AND = /^(?:and|व|और)(?![\p{L}\p{M}])/iu
+const RANGE_JOIN = /^(?:to|से|-|–)\s*/iu
+
 const numbersAfter = (counselFor: string, at: number, matched: string): readonly number[] | undefined => {
-  const rest = counselFor.slice(at + matched.length).replace(/^[\p{L}]*/u, '')
-  const found = /^\s*(?:nos?\.?|no\s*\.?|numbers?|नं\.?|संख्या)?\s*(\d+(?:\s*(?:,|and|&|\/|to|-|–)\s*\d+)*)(?![\p{L}\p{M}])/iu.exec(rest)
-  if (found === null) return undefined
+  const rest = counselFor.slice(at + matched.length).replace(/^[\p{L}]*/u, '').trim()
+  if (rest === '') return undefined
   const numbers: number[] = []
-  for (const part of (found[1] ?? '').split(/\s*(?:,|and|&|\/)\s*/iu)) {
-    const range = /^(\d+)\s*(?:to|-|–)\s*(\d+)$/iu.exec(part.trim())
-    if (range !== null) {
-      const from = Number(range[1])
-      const to = Number(range[2])
-      if (from < 1 || to < from || to - from > 99) return []
-      for (let n = from; n <= to; n += 1) numbers.push(n)
-      continue
+  let i = 0
+  const skipWords = (): void => {
+    for (;;) {
+      const before = i
+      const sep = LIST_SEPARATOR.exec(rest.slice(i))
+      if (sep !== null && sep[0] !== '') i += sep[0].length
+      const and = LIST_AND.exec(rest.slice(i))
+      if (and !== null) i += and[0].length
+      const prefix = NUMBER_PREFIX.exec(rest.slice(i))
+      if (prefix !== null) i += prefix[0].length
+      if (i === before) break
     }
-    const one = Number(part.trim())
-    if (!Number.isInteger(one) || one < 1) return []
-    numbers.push(one)
   }
-  return numbers
+  while (i < rest.length) {
+    skipWords()
+    if (i >= rest.length) break
+    if (/^against\b|^versus\b|^v\.?\s|^ बनाम|^के विरुद्ध/iu.test(rest.slice(i)) && numbers.length === 0) return undefined
+    const one = /^(\d+)/u.exec(rest.slice(i))
+    if (one === null) {
+      if (numbers.length === 0) return undefined
+      break
+    }
+    i += one[0].length
+    const afterSpace = /^\s*/u.exec(rest.slice(i))?.[0].length ?? 0
+    const join = RANGE_JOIN.exec(rest.slice(i + afterSpace))
+    if (join !== null) {
+      i += afterSpace + join[0].length
+      const two = /^(\d+)/u.exec(rest.slice(i))
+      if (two === null) return undefined
+      i += two[0].length
+      const from = Number(one[1])
+      const to = Number(two[1])
+      if (from < 1 || to < from || to - from > 99) return undefined
+      for (let n = from; n <= to; n += 1) numbers.push(n)
+    } else {
+      const value = Number(one[1])
+      if (!Number.isInteger(value) || value < 1) return undefined
+      numbers.push(value)
+    }
+  }
+  return numbers.length === 0 ? undefined : numbers
 }
 
 // The side the clients start on. A side the advocate typed wins; the type of the paper answers when neither is named.
@@ -169,8 +258,11 @@ const startingClients = (matter: MatterBodyV1): string[] => {
   if (choice.side === 'none') return []
   const clients = vakalatnamaClients(matter)
   if (choice.numbers !== undefined && (choice.side === 'petitioner' || choice.side === 'respondent')) {
-    const sideRole = choice.side === 'petitioner' ? 'petitioner' : 'respondent'
-    return clients.filter((p) => p.role === sideRole).filter((_, at) => choice.numbers?.includes(at + 1)).map((p) => p.id)
+    // The cause title numbers a side as it prints it: the petitioners alone, or the respondents and the proforma
+    // respondents together, each in register order.
+    const onSide = clients.filter((p) => (choice.side === 'petitioner' ? p.role === 'petitioner'
+      : p.role !== 'petitioner' && p.role !== 'other_person'))
+    return onSide.filter((_, at) => choice.numbers?.includes(at + 1)).map((p) => p.id)
   }
   return clients
     .filter((p) => (choice.side === 'added' ? p.role === 'other_person'
@@ -251,5 +343,6 @@ export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields) => {
   if (fields.date === '') gaps.push('date')
   if (fields.signatory.trim() !== '' && fields.clients.length > 0 && fields.signatoryFor === '') gaps.push('signatory_for')
   if (unguardedMinors(matter, fields).length > 0) gaps.push('guardian')
+  if (vakalatnamaClients(matter).some((p) => fields.clients.includes(p.id) && isAgeUnknown(p))) gaps.push('age_unknown')
   return gaps
 }
