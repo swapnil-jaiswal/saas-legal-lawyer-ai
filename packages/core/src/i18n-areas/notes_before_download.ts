@@ -74,6 +74,18 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',
   },
+  'notes_before_download.kind.deponent_particulars.age': {
+    en: "The deponent's age is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता की आयु खाली है।',
+  },
+  'notes_before_download.kind.deponent_particulars.parentage': {
+    en: "The deponent's parentage is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता के माता-पिता का नाम खाली है।',
+  },
+  'notes_before_download.kind.deponent_particulars.address': {
+    en: "The deponent's address is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का पता खाली है।',
+  },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
   // The two places the screen names in the words of the stage it opens.
