@@ -7,7 +7,7 @@ import { buildCalendar } from '@arzi/core/calendarFile';
 import type { CalendarCase, CalendarDateItem } from '@arzi/core/calendarFile';
 import { translate } from '@arzi/core/i18n';
 import { CHEQUE_BOX_KEYS, CHEQUE_DATE_SETTINGS, NEW_VALIDITY_FROM } from '@arzi/core/cheque/contract';
-import type { ChequeDateProblem, ChequeDateSettings, ChequeDatesFn, ChequeHold, ChequeStep } from '@arzi/core/cheque/contract';
+import type { ChequeDateProblem, ChequeDateSettings, ChequeDatesFn, ChequeHold, ChequeStep, ChequeStepId } from '@arzi/core/cheque/contract';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -52,12 +52,14 @@ const isDone = (step: ChequeStep): boolean => step.status === 'done_in_time' || 
 const restsOnTime = (step: ChequeStep): boolean => step.id === 'pay' || step.id === 'complaint_from' || step.id === 'complaint_by';
 
 // The held sentence and the line above the rows, by what holds the later rows back (see ChequeHold).
-const HELD_SENTENCE: Record<ChequeHold, string> = {
+type RowHold = ChequeHold | 'missing_earlier';
+const HELD_SENTENCE: Record<RowHold, string> = {
   late: 'cheque.status.held', date_problem: 'cheque.status.held_date_problem', maybe_late: 'cheque.status.held_maybe_late',
-  not_shown: 'cheque.status.held_not_shown',
+  not_shown: 'cheque.status.held_not_shown', missing_earlier: 'cheque.status.held_missing',
 };
-const HOLD_LINE: Record<ChequeHold, string> = {
+const HOLD_LINE: Record<RowHold, string> = {
   late: 'cheque.late', date_problem: 'cheque.date_problem', maybe_late: 'cheque.maybe_late', not_shown: 'cheque.not_shown',
+  missing_earlier: 'cheque.missing_earlier',
 };
 
 // The status sentence in words. Null when there is none to say: a missing date, or no typed date to tell it by.
@@ -102,13 +104,13 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
 
 // One event for each step that still has a day to come, and one for its safe day when that is still to come too.
 // The event names are English whatever the screen language, so the file is the same in both.
-const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings, held: boolean,
-  noticeSent: boolean) => {
+const calendarPlan = (steps: readonly ChequeStep[], today: IsoDate, draftId: string, settings: ChequeDateSettings,
+  heldSteps: ReadonlySet<ChequeStepId>, noticeSent: boolean) => {
   const cases: CalendarCase[] = [];
   const items: CalendarDateItem[] = [];
   for (const step of steps) {
     const day = step.day;
-    if (day === null || day < today || isDone(step) || (held && restsOnTime(step))
+    if (day === null || day < today || isDone(step) || heldSteps.has(step.id)
       || (noticeSent && step.id === 'notice')) continue;
     const name = `${translate('en', stepKey(step, settings))} (section 138)`;
     const caseId = `${draftId}-s138-${step.id}`;
@@ -144,6 +146,39 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     than: problem.than === undefined ? '' : fieldName(problem.than),
   });
 
+  // A date in conflict holds every row that rests on either date. The complaint rows also rest on the dates before
+  // the receipt, so a receipt typed on its own is not enough to rely on them.
+  const conflictKeys = new Set<string>();
+  for (const problem of view.problems) {
+    if (problem.problem !== 'before_earlier_step' || problem.than === undefined) continue;
+    conflictKeys.add(problem.key);
+    conflictKeys.add(problem.than);
+  }
+  const good = (key: string): boolean => (values[key] ?? '').trim() !== '' && !firstProblem.has(key);
+  const chainMissing = good('notice_received_date')
+    && (!good('cheque_date') || !good('presentation_date')
+      || (!good('return_memo_date') && !good('bank_information_date'))
+      || !(settings.noticeMustBe === 'received' ? good('notice_received_date') : good('notice_date')));
+  const rowDates = (step: ChequeStep): string[] => {
+    if (step.id === 'present') return ['cheque_date', 'presentation_date'];
+    if (step.id === 'notice') return [step.counted?.fromKey ?? 'bank_information_date',
+      settings.noticeMustBe === 'received' ? 'notice_received_date' : 'notice_date'];
+    return ['notice_received_date'];
+  };
+  const rowHolds = new Map<ChequeStepId, RowHold>();
+  if (view.hold !== null) {
+    for (const step of view.steps) if (restsOnTime(step)) rowHolds.set(step.id, view.hold);
+  }
+  for (const step of view.steps) {
+    if (rowHolds.has(step.id) || step.day === null) continue;
+    if (rowDates(step).some((key) => conflictKeys.has(key))) rowHolds.set(step.id, 'date_problem');
+  }
+  if (chainMissing) {
+    for (const step of view.steps) if (restsOnTime(step) && !rowHolds.has(step.id)) rowHolds.set(step.id, 'missing_earlier');
+  }
+  const alertHold: RowHold | null = view.hold !== null ? view.hold
+    : chainMissing && view.steps.some((step) => restsOnTime(step)) ? 'missing_earlier' : null;
+
   // A receipt by the notice's last day shows it was sent, though its own date box is blank (see ChequeHold). Not
   // over a notice date that can't be used: that one has to be corrected first.
   const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
@@ -152,7 +187,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
     && !firstProblem.has('notice_received_date') && !firstProblem.has('notice_date');
   const lastComplaint = view.steps.find((step) => step.id === 'complaint_by');
 
-  const plan = calendarPlan(view.steps, today, draftId, settings, view.hold !== null, noticeSent);
+  const plan = calendarPlan(view.steps, today, draftId, settings, new Set(rowHolds.keys()), noticeSent);
 
   const copyDay = async (day: IsoDate): Promise<void> => {
     try {
@@ -210,7 +245,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
       )}
 
       {/* Always in the page, so the warning is read out when a typed date brings it. */}
-      <div role="alert">{view.hold === null ? null : <p className="cheque__problem">{t(HOLD_LINE[view.hold])}</p>}</div>
+      <div role="alert">{alertHold === null ? null : <p className="cheque__problem">{t(HOLD_LINE[alertHold])}</p>}</div>
 
       {view.warnings.length === 0 ? null : (
         <ul role="note" className="cheque__warnings">
@@ -228,8 +263,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
         {view.steps.map((step) => {
           const name = t(stepKey(step, settings));
           const day = step.day;
-          // A pay or complaint row rests on an earlier step, so while that is held it shows no day to rely on.
-          const heldSentence = view.hold !== null && restsOnTime(step) ? HELD_SENTENCE[view.hold] : null;
+          // A row that rests on a conflicted date, or on dates not typed yet, shows no day to rely on.
+          const heldSentence = rowHolds.has(step.id) ? HELD_SENTENCE[rowHolds.get(step.id) as RowHold] : null;
           const held = heldSentence !== null;
           const sent = step.id === 'notice' && noticeSent;
           // Past the earlier reading of the last day, no row may say flatly that a complaint can still be filed.
@@ -243,6 +278,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
               <p className="cheque__name">{name}</p>
               {day === null ? (
                 step.needs === null ? null : <p className="cheque__needs">{t('cheque.needs', { field: fieldName(step.needs) })}</p>
+              ) : held ? (
+                sentence === null ? null : <p className="cheque__status">{sentence}</p>
               ) : (
                 <>
                   <p className="cheque__day"><time dateTime={day}>{words(day)}</time></p>
