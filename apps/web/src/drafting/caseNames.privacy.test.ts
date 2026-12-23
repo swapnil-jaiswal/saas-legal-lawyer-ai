@@ -4,7 +4,7 @@ import { factOf, matterOf, personOf, stampOf, versionOf } from '@arzi/core/caseF
 import { putRegisterWords } from '@arzi/core/caseWords';
 import type { ModelRequest } from '@arzi/core/api';
 import { definitionFor } from '@arzi/core/buildDocument';
-import { buildMaskMapFromParties, findUnmasked } from '@arzi/core/masking';
+import { buildMaskMapFromParties, findUnmasked, mask } from '@arzi/core/masking';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { buildDocRequest } from '../app/useDrafting';
 import { guardRequest } from './caseNameGuard';
@@ -56,6 +56,22 @@ describe('names of a case', () => {
       expect(json).not.toMatch(NAMES);
       expect(findUnmasked(json, map)).toEqual([]);
     });
+  it('hides a short surname beside punctuation in a support-check passage (H4)', () => {
+    for (const passage of ['Rao, the tenant signed the deed.', '(Rao) paid.']) {
+      const guarded = guardRequest({ matter: empty(), people, build: support(passage), newId: stampOf('g').newId });
+      expect(guarded.added.length).toBeGreaterThan(0);
+      const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+      expect(json).not.toMatch(NAMES);
+    }
+  });
+  it('hides a Devanagari word beside a danda in a support-check passage (H1)', () => {
+    for (const passage of ['यह टंडाकर।', "यह 'टंडाकर' ने कहा।"]) {
+      const guarded = guardRequest({ matter: empty(), people, build: support(passage), newId: stampOf('g').newId });
+      expect(guarded.added.length).toBeGreaterThan(0);
+      const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+      expect(json).not.toMatch(NAMES);
+    }
+  });
   it('hides a Devanagari spelling of a hidden person in an authority title', () => {
     const authority = { authority: { id: 'au1', title: 'मिरेल टंडाकर v State', citation: 'Invented 2031' }, passages: [{ id: 'p1' }] };
     const matter = { ...empty(), authorities: [authority] } as unknown as MatterBodyV1;
@@ -75,17 +91,19 @@ describe('names of a case', () => {
       expect(guarded.matter).toBe(matter);
     }
   });
-  // Finding D3: a Devanagari run is hidden only when it belongs to a hidden person and no visible party, so the
-  // client's own name in Hindi is never added as a hidden word.
-  it('keeps the client’s own Devanagari name visible when it matches a hidden person too', () => {
+  // Finding H1: a hidden person and a visible party with the same name: hiding wins, so the hidden person's
+  // Devanagari spelling is added and masked, not kept visible.
+  it('hides a hidden case name that is also a visible party’s own name', () => {
     const matter = matterOf({ docTypeId: 'early_hearing_application', parties: [
       { id: 'pa', role: 'petitioner', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' }],
       caseRegister: { version: 1, state: 'in', links: [] } });
     const hidden = [personOf('p2', 'Mirel Tandakar')];
     const guarded = guardRequest({ matter, people: hidden, build: support('मिरेल टंडाकर ने कहा।'), newId: stampOf('g').newId });
-    expect(guarded.added).toEqual([]);
-    const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
-    expect(json).toContain('मिरेल टंडाकर');
+    expect(guarded.added).toEqual(['Mirel Tandakar']);
+    const { json, map } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+    expect(json).not.toContain('मिरेल');
+    expect(json).not.toContain('टंडाकर');
+    expect(findUnmasked(json, map)).toEqual([]);
   });
   it('keeps a visible client’s Hindi name out of the hidden list', () => {
     const matter = matterOf({ docTypeId: 'early_hearing_application', parties: [
@@ -96,5 +114,32 @@ describe('names of a case', () => {
     expect(guarded.added).toEqual([]);
     const { json } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
     expect(json).toContain('आशा वर्मा');
+  });
+  it('hides the surname of a hidden person whose name is also a visible party’s name', () => {
+    const matter = matterOf({ docTypeId: 'early_hearing_application', parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: 'Suresh Rao', aliases: [], description: '' }],
+      caseRegister: { version: 1, state: 'in', links: [] } });
+    const guarded = guardRequest({ matter, people: [personOf('p3', 'Suresh Rao')], build: support('Rao signed the deed.'), newId: stampOf('g').newId });
+    expect(guarded.added).toEqual(['Suresh Rao']);
+    const { json, map } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+    expect(json).not.toMatch(/suresh|rao/i);
+    expect(findUnmasked(json, map)).toEqual([]);
+  });
+  it('stores the Devanagari spellings of a hidden person put from Latin words', () => {
+    const { matter } = putRegisterWords(empty(), [{ entryId: 'e1', version: versionOf('v1', {
+      content: factOf('Mirel Tandakar signed the deed.') }), as: 'fact', replaces: null }], people, stampOf());
+    const map = buildMaskMapFromParties(matter.parties);
+    const hindi = 'मिरेल टंडाकर ने कहा।';
+    expect(mask(hindi, map)).not.toContain('मिरेल');
+    expect(mask(hindi, map)).not.toContain('टंडाकर');
+    expect(findUnmasked(mask(hindi, map), map)).toEqual([]);
+  });
+  it.each(['ज़ोरवन', 'जोरवन', 'कंभोर'])('hides a Devanagari-registered hidden name in its other spelling: %s', (name) => {
+    const passage = name === 'कंभोर' ? 'कम्भोर ने कहा।' : (name === 'ज़ोरवन' ? 'जोरवन ने कहा।' : 'ज़ोरवन ने कहा।');
+    const guarded = guardRequest({ matter: empty(), people: [personOf('p1', name)], build: support(passage), newId: stampOf('g').newId });
+    expect(guarded.added).toEqual([name]);
+    const { json, map } = sentJson(guarded.matter, guarded.request as unknown as ReturnType<typeof build>);
+    expect(json).not.toContain(passage.split(' ')[0] ?? '');
+    expect(findUnmasked(json, map)).toEqual([]);
   });
 });

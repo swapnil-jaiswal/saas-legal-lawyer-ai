@@ -377,6 +377,7 @@ const ORDINARY_ADDITIONS = `
   परखती परखते परखने तौलता तौलती तौलते तौलने तौलें गिनता गिनती गिनते गिनने चुनता चुनती चुनते चुनने चुनाव चुनावों
   हटाता हटाती हटाते हटाने हटना हटता हटती हटते हटने लौटाना लौटाता लौटाती लौटाते लौटाने लौटता लौटती लौटते लौटने
   सुनाना सुनाता सुनाती सुनाते सुनाने बनाना बनाता बनाती बनाते बनाने कराना कराता कराती कराते कराने
+  राम राज ज़मीन जमीन संबंध सम्बन्ध
 `;
 
 // Words of the older lists that are also a person's name, surname, caste or community title or an honorific: they are
@@ -441,6 +442,7 @@ const ALSO_A_NAME: ReadonlySet<string> = new Set(`
 माता दान सेवा सेवक निवास उत्सव पर्व भविष्य स्मरण संसार हवा मोटे मोटा बड़े बड़ा बड़ी छोटी छोटा सूखा मीठा मीठे पहाड़ जंगल सिपाही
 दरोगा अरब शुक्र शनि जान साथी दादा मामा चाचा उचित नवम नवमी पंचमी एकादशी पूर्णमासी चरण भूमिका संकेत अंश वाणी ध्वनि सार स्वर
 विराम किसान सिद्ध समाधान सदा नायब अपेक्षा संहिता स्वीकृति स्वेच्छा गंभीर दुनिया महँगा माँगे योग्य वसीयत संपत्ति
+राम राज
 `.trim().split(/\s+/u).map(foldKey));
 
 /** True when an ordinary word is a person's name too, so it may stand in a name beside another name word. */
@@ -452,7 +454,7 @@ export const isOrdinaryWordAndName = (word: string): boolean =>
 const MOSTLY_A_NAME: ReadonlySet<string> = new Set(`
 गुप्त मान आकाश दर्शन नील पद्म पन्ना गिरी सोम भक्ति निष्ठा आस्था अक्षत मंजूर मंज़ूर लेखा मक्खन इंदराज इंदिराज दोषी
 घाटे संकेत वाणी ध्वनि पंचम उत्सव समाधान नायब मुंशी अरब
-गुरु मंगल
+गुरु मंगल राम राज
 `.trim().split(/\s+/u).map(foldKey));
 
 /** True when a word that is ordinary as well as a name is mostly met as a name. */
