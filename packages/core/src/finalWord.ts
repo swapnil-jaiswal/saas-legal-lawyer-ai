@@ -455,12 +455,21 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       }
     }
     if (pairs.length === 0) continue
+    // A value whose count differs between the two texts is a change, not a swap; its lines stay out of the swap check.
+    const net = new Map<string, number>()
+    for (const pair of pairs) {
+      for (const one of pair.mine.occs) net.set(one.key, (net.get(one.key) ?? 0) + 1)
+      for (const one of pair.theirs.occs) net.set(one.key, (net.get(one.key) ?? 0) - 1)
+    }
+    const swapPairs = pairs.filter(({ mine, theirs }) =>
+      [...mine.occs, ...theirs.occs].every((one) => (net.get(one.key) ?? 0) === 0))
+    if (swapPairs.length === 0) continue
     const keysOf = (pick: (pair: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }) => { occs: Occurrence[] }): string[] =>
-      pairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
+      swapPairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
     const mineKeys = keysOf((pair) => pair.mine)
     const theirKeys = keysOf((pair) => pair.theirs)
     if (mineKeys.length !== theirKeys.length || mineKeys.some((key, at) => key !== theirKeys[at])) continue
-    for (const { mine, theirs } of pairs) {
+    for (const { mine, theirs } of swapPairs) {
       for (let pos = 0; pos < Math.max(mine.occs.length, theirs.occs.length); pos += 1) {
         const mineOcc = mine.occs[pos]
         const theirOcc = theirs.occs[pos]
