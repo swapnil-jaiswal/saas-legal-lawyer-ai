@@ -17,7 +17,8 @@ const PETITIONER_COUNSEL = /petitioner|appellant|applicant|plaintiff|याच�
 const SIDE_ONLY_TYPES: ReadonlySet<string> = new Set(['interim_order_application', 'other_party_application'])
 const SIDE_ONLY_RESPONDENT = /respondent|opposite\s+party|defendant|प्रतिवादी|प्रत्यर्थी|विपक्ष/i
 const SIDE_ONLY_PETITIONER = /petitioner|appellant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|वादी/i
-const APPLICANT_COUNSEL = /applicant|आवेदक/i
+// A non-applicant is the other side, not the one applying.
+const APPLICANT_COUNSEL = /(?<!non[\s-]*)applicant|आवेदक/i
 // A yes to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
 const YES_ANSWER = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])/iu
 

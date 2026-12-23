@@ -142,3 +142,12 @@ describe('the Hindi paper', () => {
     expect(vakalatnamaWords['vakalatnama.hidden_name']).toEqual({ en: messageFor('token_unknown'), hi: messageIn('hi', 'token_unknown') })
   })
 })
+
+describe('counsel for the non-applicant', () => {
+  it('does not start with the person to be added', () => {
+    for (const counselFor of ['Non-applicant', 'non applicant']) {
+      expect(readVakalatnamaFields(matter({ docTypeId: 'other_party_application', parties: [P1, P2, R1, NEW],
+        caseDetails: { counselFor } })).clients).toEqual(['p2', 'p1'])
+    }
+  })
+})

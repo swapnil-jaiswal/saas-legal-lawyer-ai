@@ -2,7 +2,10 @@
 // written to the draft at once, so nothing typed is lost. What the paper prints is decided by the core, not here.
 import { Fragment, useId, useState } from 'react';
 import type { ReactElement } from 'react';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { hindiPartyLabel, sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import { useUiLang } from '../../i18n/language';
 import type {
   ReadVakalatnamaFieldsFn,
   VakalatnamaFields,
@@ -64,6 +67,17 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
   const [status, setStatus] = useState<VakalatnamaSaveResult | null>(null);
   const [saving, setSaving] = useState(false);
   const prefix = useId();
+  const lang = useUiLang();
+
+  // The role in the document's own word (appellant, plaintiff) where it differs from the petition's, else the screen's.
+  const roleWord = (role: Party['role']): string | null => {
+    const key = ROLE_KEY[role];
+    if (key === undefined) return null;
+    const named = definitionFor(matter.docTypeId ?? 'petition')?.parties.find((side) => side.role === role)?.label;
+    const usual = role === 'petitioner' ? 'Petitioner' : role === 'respondent' ? 'Respondent' : null;
+    if (named === undefined || usual === null || sameEnglishLabel(named, usual)) return t(key);
+    return lang === 'hi' ? (hindiPartyLabel(named) ?? t(key)) : named.replace(/^[\s.\u2026]+/, '').toLowerCase();
+  };
 
   const fields = core.read(matter);
   const parties = core.clients(matter);
@@ -131,16 +145,16 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
           <p className="vakal__hint">{t('vakalatnama.no_parties')}</p>
         ) : parties.map((party) => {
           const ticked = fields.clients.includes(party.id);
-          const roleKey = ROLE_KEY[party.role];
+          const role = roleWord(party.role);
           const roleId = `${prefix}-role-${party.id}`;
           return (
             <Fragment key={party.id}>
               <label className="vakal__check">
-                <input type="checkbox" checked={ticked} aria-describedby={roleKey === undefined ? undefined : roleId}
+                <input type="checkbox" checked={ticked} aria-describedby={role === null ? undefined : roleId}
                   onChange={() => toggleClient(party.id, ticked)} />
                 <span>{party.name}</span>
               </label>
-              {roleKey === undefined ? null : <span id={roleId} className="vakal__hint">{`(${t(roleKey)})`}</span>}
+              {role === null ? null : <span id={roleId} className="vakal__hint">{`(${role})`}</span>}
             </Fragment>
           );
         })}

@@ -8,7 +8,9 @@ import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import type { CaseDocument } from '@arzi/core/document';
 import type { RunExport } from '../../contract45';
+import { hindiPartyLabel } from '@arzi/core/hindiPrint';
 import { draftToolsFor, saveVakalatnama } from '../../app/DraftTools';
+import { UiLangProvider } from '../../i18n/language';
 import { VakalatnamaPanel } from './VakalatnamaPanel';
 import type { VakalatnamaCore } from './VakalatnamaPanel';
 
@@ -143,4 +145,15 @@ it('tells the panel a hidden name still in the paper apart from any other refusa
   const hidden = withToken('{{PARTY_1}}');
   expect(await saveVakalatnama(hidden, input(hidden), steps)).toBe('hidden_name');
   expect(await saveVakalatnama(withToken('Invented Rohan'), input(withToken('Invented Rohan')), steps)).toBe('saved');
+});
+
+it('says a party in the document’s own word, in the screen language', () => {
+  const appeal: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'first_appeal' };
+  const { unmount } = render(<VakalatnamaPanel t={t} matter={appeal} core={core} onFields={onFields} save={save} onClose={onClose} />);
+  expect(screen.getByText('(appellant)')).toBeTruthy();
+  expect(screen.getByText('(respondent)')).toBeTruthy();
+  unmount();
+  render(<UiLangProvider value="hi"><VakalatnamaPanel t={(key, params) => translate('hi', key, params)} matter={appeal} core={core}
+    onFields={onFields} save={save} onClose={onClose} /></UiLangProvider>);
+  expect(screen.getByText(`(${hindiPartyLabel('Appellant')})`)).toBeTruthy();
 });
