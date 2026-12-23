@@ -21,6 +21,15 @@ describe('pasted words not yet imported', () => {
       new File(['x'], 'a.txt', { type: 'text/plain' }));
     await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name }));
-    expect(screen.getByRole('textbox')).toHaveValue('my typed facts');
+    expect(screen.getByRole('textbox', { name: 'Paste text' })).toHaveValue('my typed facts');
+  });
+
+  it('shows the text that was read, so it can be checked before Keep', async () => {
+    const { container } = render(<Harness />);
+    await userEvent.upload(container.querySelector('input[type=file]') as HTMLInputElement,
+      new File(['x'], 'a.txt', { type: 'text/plain' }));
+    const waiting = await screen.findByRole('textbox', { name: 'Text waiting' });
+    expect(waiting).toHaveValue('words from the file');
+    expect(waiting).toHaveAttribute('readonly');
   });
 });

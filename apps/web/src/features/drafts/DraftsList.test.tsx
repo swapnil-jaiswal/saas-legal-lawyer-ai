@@ -94,11 +94,11 @@ describe('DraftsList', () => {
     expect(title.style.color).toBe('var(--accent)');
   });
 
-  it('says Edited today, Edited yesterday and Edited 2 days ago from the record\'s updated time', () => {
+  it('says Edited today, Edited yesterday and Edited 2 days ago from the India day of the updated time', () => {
     renderList([
-      meta({ id: 'd1', title: 'Invented today writ', updatedAt: '2026-12-12T00:05:00.000Z' }),
-      meta({ id: 'd2', title: 'Invented yesterday writ', updatedAt: '2026-12-11T23:59:00.000Z' }),
-      meta({ id: 'd3', title: 'Invented old writ', updatedAt: '2026-12-10T18:45:00.000Z', court: '' }),
+      meta({ id: 'd1', title: 'Invented today writ', updatedAt: '2026-12-11T18:30:00.000Z' }),
+      meta({ id: 'd2', title: 'Invented yesterday writ', updatedAt: '2026-12-11T18:29:00.000Z' }),
+      meta({ id: 'd3', title: 'Invented old writ', updatedAt: '2026-12-10T18:29:00.000Z', court: '' }),
     ]);
     const shown = { ignore: '[hidden], [hidden] *, script, style' };
     expect(screen.getByText('Edited today', shown)).toBeInTheDocument();

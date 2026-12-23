@@ -3085,7 +3085,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
-      Loading drafts…
+      {t('drafts.loading')}
     </p>
   );
   // Drafts on this device that can't be read. The app opens on Due, so they are named there too; the drafts list shows

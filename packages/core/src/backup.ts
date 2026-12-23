@@ -304,14 +304,24 @@ export const encryptBackup: EncryptBackupFn = async (payload, password, opts) =>
   return file
 }
 
+// U+0958 to U+095F: the Devanagari letters with a nukta as one code point. Some keyboards type them so, and no Unicode
+// form ever gives them back.
+const NUKTA_LETTERS = Array.from({ length: 8 }, (_, index) => String.fromCharCode(0x0958 + index))
+
+// The ways one typed password can be written. A new file is made with the first; an older file was made with the
+// password exactly as its keyboard gave it, so the others are tried after it. Most passwords have one form only.
+const passwordForms = (password: string): string[] => {
+  const composed = password.normalize('NFC')
+  const nukta = NUKTA_LETTERS.reduce((text, letter) => text.split(letter.normalize('NFD')).join(letter), composed)
+  return [...new Set([composed, password, nukta, password.normalize('NFD')])]
+}
+
 export const decryptBackup: DecryptBackupFn = async (file, password) => {
   const parsed = readFile(file)
   if (typeof password !== 'string' || password.length === 0) fail('wrong_password', 'password does not open this backup')
 
-  // An older file was made with the password exactly as it was typed, so that form is tried as well.
-  const composed = password.normalize('NFC')
   let plaintext: ArrayBuffer | null = null
-  for (const form of composed === password ? [password] : [composed, password]) {
+  for (const form of passwordForms(password)) {
     const key = await deriveKey(form, parsed.salt, parsed.iterations)
     try {
       // AES-GCM authenticates the ciphertext: a bad password fails here, not later.

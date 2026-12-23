@@ -134,6 +134,7 @@ const BASE_WORDS: UiCatalogue = {
     en: 'Enter a title before creating the draft.',
     hi: 'मसौदा बनाने से पहले शीर्षक लिखें।',
   },
+  'drafts.loading': { en: 'Loading drafts…', hi: 'मसौदे खुल रहे हैं…' },
   'drafts.form.not_stored': {
     en: 'Your new draft could not be saved. Your title is still here. Try again.',
     hi: 'आपका नया मसौदा सहेजा नहीं जा सका। आपका शीर्षक यहीं है। फिर कोशिश करें।',

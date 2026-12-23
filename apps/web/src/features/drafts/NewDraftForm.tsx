@@ -329,10 +329,11 @@ export const NewDraftForm = ({
       : { title: trimmed, paperSize, docType, draftLanguage, ...picked, ...court });
     setError(null);
     const startAgain = (): void => {
-      setTitle('');
+      // Only what was stored is cleared: words typed or picks made while the store was writing are for the next draft.
+      setTitle((now) => (now === title ? '' : now));
       // The next draft starts again on the saved default, not on this draft's override.
-      setOwnLanguage(null);
-      setCourtTemplate(DEFAULT_COURT_TEMPLATE_ID);
+      setOwnLanguage((now) => (now === ownLanguage ? null : now));
+      setCourtTemplate((now) => (now === courtTemplate ? DEFAULT_COURT_TEMPLATE_ID : now));
     };
     // The title and the picks are spent only when the draft was stored. false: it was not, so they stay for another try.
     if (!(answer instanceof Promise)) { startAgain(); return; }

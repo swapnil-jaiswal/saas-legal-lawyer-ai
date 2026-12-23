@@ -251,6 +251,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           {lastResult !== null && lastResult.annexure !== null ? (
             <p style={{ margin: '0 0 8px' }}>{t('annexures.import.pdf_not_stored')}</p>
           ) : null}
+          {/* The text itself, so that it can be read before it is kept. */}
+          {lastResult !== null && lastResult.text !== '' ? (
+            <textarea readOnly rows={8} aria-label={t('annexures.import.waiting_heading')} value={lastResult.text}
+              style={{ width: '100%', boxSizing: 'border-box', margin: '0 0 8px', resize: 'vertical' }} />
+          ) : null}
           <div style={actionRowStyle}>
             <button type="button" style={buttonStyle} disabled={busy} onClick={() => resolvePending(true)}>
               <Icon name="check" size={16} />

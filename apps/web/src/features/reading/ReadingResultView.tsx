@@ -6,7 +6,7 @@
 // and Copy and Download.
 // Nothing here decides anything: every action is a prop, every word comes through `t`, and the two lists never mix.
 // Colour alone never carries a meaning: the bad list has its own named region and its own heading.
-import { useEffect, useId, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { FC, FormEvent } from 'react'
 import type { PlaceRef, PointHeading, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
 import type { ReadingStopped } from '@arzi/core/limits'
@@ -81,7 +81,7 @@ export const describePlaces: DescribePlaces = (t, refs) => {
 const describeUnread = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[]): string => {
   if (refs.length === 0) return ''
   if (refs.every((ref) => ref.kind === 'page'))
-    return t('reading_result.unread', { numbers: placeNumbers(t, refs.map((ref) => ref.n)) })
+    return t(refs.length === 1 ? 'reading_result.unread_one' : 'reading_result.unread', { numbers: placeNumbers(t, refs.map((ref) => ref.n)) })
   return t('reading_result.unread_places', { places: describePlaces(t, refs) })
 }
 
@@ -218,6 +218,8 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   const noteId = useId()
   const lang = useUiLang()
   const [question, setQuestion] = useState('')
+  // The question that was taken last, until its answer is there.
+  const askedNow = useRef<{ text: string; results: number; going: boolean; back: boolean } | null>(null)
   const [noteOpen, setNoteOpen] = useState(false)
   const [note, setNote] = useState('')
   // Once the request is sent the note box closes and the typed note is let go: there is nothing left to send.
@@ -258,8 +260,27 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     event.preventDefault()
     if (askDisabled) return
     // A question refused before it was taken stays in the box, so nothing typed is lost.
-    if (onAsk(asked, record.id) !== false) setQuestion('')
+    if (onAsk(asked, record.id) !== false) {
+      setQuestion('')
+      askedNow.current = { text: asked, results: results.length, going: false, back: false }
+    }
   }
+
+  // A question that was taken but brought no answer (the call failed, or the advocate cancelled) comes back into the
+  // box, unless new words stand there. When Try again brings its answer after all, the box is cleared again.
+  useEffect(() => {
+    const own = askedNow.current
+    if (own === null) return
+    if (results.length > own.results) {
+      askedNow.current = null
+      if (own.back) setQuestion((now) => (now === own.text ? '' : now))
+    } else if (busy || pendingAsk !== null) {
+      own.going = true
+    } else if (own.going && !own.back) {
+      own.back = true
+      setQuestion((now) => (now === '' ? own.text : now))
+    }
+  }, [busy, pendingAsk, results.length])
 
   return (
     <div style={pageStyle}>
@@ -412,7 +433,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
               <p style={lineStyle}>{t('reading_result.your_question', { question: result.question })}</p>
               {shared.sentQuestions[`${record.id}:${resultIndex}`] !== undefined ? (
                 <details style={foldedStyle}>
-                  <summary>{t('reading.question_sent_folded')}</summary>
+                  <summary style={{ minHeight: 44, lineHeight: '44px' }}>{t('reading.question_sent_folded')}</summary>
                   <p className="callout" style={askTextStyle}>{shared.sentQuestions[`${record.id}:${resultIndex}`]}</p>
                 </details>
               ) : null}

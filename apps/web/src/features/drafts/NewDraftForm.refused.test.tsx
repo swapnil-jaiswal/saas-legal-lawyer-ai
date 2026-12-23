@@ -37,4 +37,16 @@ describe('a Create that is not stored', () => {
     await act(async () => { stored(true); });
     await waitFor(() => expect(title).toHaveValue(''));
   });
+
+  it('keeps the next title typed while the store is still writing', async () => {
+    let stored: (value: boolean) => void = () => undefined;
+    render(<NewDraftForm onCreate={vi.fn(() => new Promise<boolean>((resolve) => { stored = resolve; }))} docTypeChoices={CHOICES} />);
+    const title = screen.getByRole('textbox', { name: 'Case title' });
+    await userEvent.type(title, 'First');
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
+    await userEvent.clear(title);
+    await userEvent.type(title, 'Second matter');
+    await act(async () => { stored(true); });
+    expect(title).toHaveValue('Second matter');
+  });
 });
