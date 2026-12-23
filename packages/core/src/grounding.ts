@@ -379,11 +379,24 @@ const shortYearsEnd = (match: RegExpExecArray): boolean => {
   const digits = /(\d+)$/.exec(match[0])?.[1]
   return digits !== undefined && digits.length === 2
 }
-const rangeYearsAfter = (text: string, end: number, year: number): number[] => {
-  if (year < 1000) return []
+// Two digits before a month are a day ('-30 June 2021'), and a second number that counts something after a linking
+// word makes both numbers counts ('2020-21 and 22 workers').
+const MONTH_AFTER = new RegExp(`^\\s+(?:${MONTH_PATTERN}|${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{M}])`, 'iu')
+const COUNT_AFTER = /^\s*(?:,|and|or|to|और|तथा|या|से)\s*\d{1,3}\s+\p{L}/iu
+interface YearRange { years: number[]; sure: boolean }
+const NO_RANGE: YearRange = { years: [], sure: false }
+// `sure` is false where the words after a two-digit end do not settle whether it is a year or a count: the cited fact
+// then decides (enforceGrounding).
+const rangeAfter = (text: string, end: number, year: number): YearRange => {
+  if (year < 1000) return NO_RANGE
   const match = YEAR_RANGE_AFTER_DATE.exec(text.slice(end, end + 24))
-  if (match === null) return []
-  if (shortYearsEnd(match) && !SHORT_RANGE_AFTER.test(text.slice(end + match[0].length))) return []
+  if (match === null) return NO_RANGE
+  const after = text.slice(end + match[0].length, end + match[0].length + 40)
+  const short = shortYearsEnd(match)
+  if (short && MONTH_AFTER.test(after)) return NO_RANGE
+  return { years: rangeYearsOf(match, year), sure: !short || (SHORT_RANGE_AFTER.test(after) && !COUNT_AFTER.test(after)) }
+}
+const rangeYearsOf = (match: RegExpExecArray, year: number): number[] => {
   if (match[1] !== undefined) {
     // 'to 2024' names the end only, so the range starts at the date's own year; 'to 2030-31' names both ends.
     const from = match[2] === undefined ? year : fullYear(match[1])
@@ -404,7 +417,7 @@ const rangeYearsAfter = (text: string, end: number, year: number): number[] => {
 export interface StatedDate { date: ParsedDate | null; written: string }
 
 // One stated date as grounding reads it: the public entry above plus the years of a year range that follows it.
-interface StatedSpan extends StatedDate { rangeYears: number[] }
+interface StatedSpan extends StatedDate { range: YearRange }
 
 const readStatedDates = (raw: string): StatedSpan[] => {
   const text = plainForReading(raw)
@@ -428,12 +441,12 @@ const readStatedDates = (raw: string): StatedSpan[] => {
     // year is known.
     const halfRead = widened.date !== null && widened.date.year === null
       && HALF_READ_DATE.test(text.slice(widened.end, widened.end + 7))
-    const rangeYears = widened.date !== null && widened.date.year !== null
-      ? rangeYearsAfter(text, span.end, widened.date.year) : []
+    const range = widened.date !== null && widened.date.year !== null
+      ? rangeAfter(text, span.end, widened.date.year) : NO_RANGE
     stated.push({
       date: halfRead ? null : widened.date,
       written: collapse(text.slice(widened.start, widened.end)),
-      rangeYears,
+      range,
     })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
@@ -441,7 +454,7 @@ const readStatedDates = (raw: string): StatedSpan[] => {
     const end = start + match[0].length
     if (covered.subarray(start, end).some((mark) => mark === 1)) continue
     covered.fill(1, start, end)
-    stated.push({ date: null, written: collapse(match[0]), rangeYears: [] })
+    stated.push({ date: null, written: collapse(match[0]), range: NO_RANGE })
   }
   return stated
 }
@@ -1072,13 +1085,17 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       const factRefs = new Set(factTexts.flatMap((text) => referenceNumbers(text)))
       // A range a paragraph states is compared with the range carried by the same cited fact that carries that date;
       // a year mentioned by another date in a cited fact does not carry the range.
-      const rangeHeld = (date: ParsedDate, range: readonly number[]): boolean =>
-        factStated.some((fact) => fact.date !== null && holdsDate([fact.date], date)
-          && fact.rangeYears.length === range.length
-          && fact.rangeYears.every((year, index) => year === range[index]))
-      const unheld = readStatedDates(para.text).some(({ date, written, rangeYears }) => date === null
+      // Two digits that may be a count are one unless a cited fact states a range for that date.
+      const rangeHeld = (date: ParsedDate, range: YearRange): boolean => {
+        if (range.years.length === 0) return true
+        const ranges = factStated.flatMap((fact) =>
+          fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range.years] : [])
+        if (ranges.length === 0) return !range.sure
+        return ranges.some((years) => years.every((year, index) => year === range.years[index]))
+      }
+      const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null
         ? !(isReferenceTriple(written) && factRefs.has(written))
-        : !holdsDate(held, date) || (rangeYears.length > 0 && !rangeHeld(date, rangeYears)))
+        : !holdsDate(held, date) || !rangeHeld(date, range))
       if (unheld) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
