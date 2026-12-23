@@ -135,10 +135,14 @@ describe('Hindi print words', () => {
     expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
     expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
     // Words with no exact catalogue key stay English.
-    for (const word of ['Plaintiff', 'Defendant', 'Applicant', 'Opposite party', 'Sender',
-      'Addressee', 'Witness']) {
+    for (const word of ['Plaintiff', 'Defendant', 'Sender', 'Addressee', 'Witness']) {
       expect(hindiPartyLabel(word), word).toBeNull()
     }
+    // The bail side words come from the existing vakalatnama pair.
+    expect(hindiPartyLabel('Applicant')).toBe('आवेदक')
+    expect(hindiPartyLabel('Opposite party')).toBe('प्रत्यर्थी')
+    expect(hindiPartyLabel('…Applicant(s)')).toBe('…आवेदक(गण)')
+    expect(hindiPartyLabel('…Opposite party')).toBe('…प्रत्यर्थी')
     expect(hindiPartyLabel('Appellant')).toBe(translate('hi', 'parties.side.appellant'))
     expect(hindiPartyLabel('…Appellant(s)')).toBe(`…${translate('hi', 'parties.side.appellant')}(गण)`)
     expect(sameEnglishLabel('Petitioner', '…Petitioner(s)')).toBe(true)
@@ -198,15 +202,15 @@ describe('Hindi parts', () => {
     const t = tpl()
     t.causeTitle.partyLayout = {
       ...(t.causeTitle.partyLayout as NonNullable<CourtTemplateV1['causeTitle']['partyLayout']>),
-      respondentSide: '…Applicant(s)',
+      respondentSide: '…Defendant(s)',
     }
     const m = matter({ draftLanguage: 'hi' })
     let n = 0
     const ctx: PartContext = { matter: m, template: t, labels: new Map(), values: VALUES }
     const cause = texts(buildPart('cause_title', ctx, () => `id-${++n}`).blocks)
     expect(cause).toContain('…Petitioner(s)')
-    expect(cause).toContain('…Applicant(s)')
-    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी/)
+    expect(cause).toContain('…Defendant(s)')
+    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी/)
   })
 
   it('keeps the English draft exactly as before', () => {
@@ -300,7 +304,7 @@ describe('Hindi buildDocument', () => {
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-  criminal_application: ['…Applicant(s)', '…Opposite party'],
+    criminal_application: ['…आवेदक(गण)', '…प्रत्यर्थी'],
     injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
@@ -347,7 +351,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))

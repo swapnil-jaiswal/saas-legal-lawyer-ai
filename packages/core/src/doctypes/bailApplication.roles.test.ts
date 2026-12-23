@@ -56,13 +56,17 @@ const causeTexts = (doc: CaseDocument): string[] => doc.sections
   }))
 
 describe('the bail application cause title', () => {
-  it.each(['en', 'hi'] as const)('names the sides Applicant and Opposite party in a %s draft', (lang) => {
+  it.each([
+    ['en', '…Applicant(s)', '…Opposite party'],
+    ['hi', '…आवेदक(गण)', '…प्रत्यर्थी'],
+  ] as const)('names the sides %s with the pair %s and %s in the cause title', (lang, applicant, opposite) => {
     const cause = causeTexts(build(matter(lang)))
-    expect(cause).toContain('…Applicant(s)')
-    expect(cause).toContain('…Opposite party')
+    expect(cause).toContain(applicant)
+    expect(cause).toContain(opposite)
     expect(cause).not.toContain('…Petitioner(s)')
     expect(cause).not.toContain('…Respondent(s)')
     expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी/)
+    if (lang === 'hi') expect(cause.join('\n')).not.toMatch(/Applicant|Opposite party/)
   })
 
   it('follows the party-count choice for Applicant, as the template labels do', () => {

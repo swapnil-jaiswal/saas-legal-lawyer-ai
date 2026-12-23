@@ -30,14 +30,56 @@ const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
 
-// A party under 18 by the register's own age field. The first number read in Latin or Devanagari digits decides; an age
-// with no number in it is unknown; an unknown age is not a minor.
-export const isMinor = (p: Party): boolean => {
+// A party under 18 by the register's own age field. An age is read only when the field holds a true age (a number in
+// Latin or Devanagari digits, with or without years, months, weeks or days). A date of birth in the field is read as
+// that date against today, and a date or number that cannot be read is unknown: an unknown age is not a minor.
+const DATE_SHAPE = /\d\s*[./-]\s*\d|\b\d{1,2}\s+\d{1,2}\s+\d{4}\b/
+const AGE_UNITS = '(?:years?|yrs?\\.?|y\\.?|months?|mths?\\.?|weeks?|wks?\\.?|days?|वर्ष|साल|माह|महीन[\\p{L}\\p{M}]*|महिन[\\p{L}\\p{M}]*|मास|सप्ताह|हफ़?्त[\\p{L}\\p{M}]*|दिन)'
+const TRUE_AGE = new RegExp(`^\\s*(?:(?:age|aged|आयु|उम्र)\\s*[:=]?\\s*)?(\\d+)\\s*(?:[-\\s]?\\s*${AGE_UNITS})?(?:\\s*(?:,|\\band\\b|और)?\\s*\\d+\\s*(?:[-\\s]?\\s*${AGE_UNITS})?)*\\s*(?:\\s*old)?\\s*\\.?\\s*$`, 'iu')
+
+const dateOfBirthOf = (text: string): { year: number; month: number; day: number } | null => {
+  const iso = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text)
+  const dmy = iso === null ? /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/.exec(text) : null
+  const spaced = iso === null && dmy === null ? /\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b/.exec(text) : null
+  if (iso === null && dmy === null && spaced === null) return null
+  const year = iso !== null ? Number(iso[1]) : dmy !== null ? Number(dmy[3]) : Number(spaced?.[3])
+  const month = iso !== null ? Number(iso[2]) : dmy !== null ? Number(dmy[2]) : Number(spaced?.[2])
+  const day = iso !== null ? Number(iso[3]) : dmy !== null ? Number(dmy[1]) : Number(spaced?.[1])
+  const at = new Date(Date.UTC(year, month - 1, day))
+  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) return null
+  return { year, month, day }
+}
+
+const isUnder18On = (born: { year: number; month: number; day: number }, today: Date): boolean => {
+  const year = today.getFullYear()
+  const month = today.getMonth() + 1
+  const day = today.getDate()
+  if (born.year > year || (born.year === year && (born.month > month || (born.month === month && born.day > day)))) {
+    return false
+  }
+  const age = year - born.year - (month < born.month || (month === born.month && day < born.day) ? 1 : 0)
+  return age < 18
+}
+
+const todayDateOf = (today: Date | string): Date => {
+  if (typeof today !== 'string') return today
+  const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today.trim())
+  return found === null ? new Date(today) : new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]))
+}
+
+export const isMinor = (p: Party, today: Date | string = new Date()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  if (latin.trim() === '') return false
+  if (DATE_SHAPE.test(latin)) {
+    const born = dateOfBirthOf(latin)
+    return born !== null && isUnder18On(born, todayDateOf(today))
+  }
+  if (!TRUE_AGE.test(latin)) return false
   const found = /\d+/.exec(latin)
+  if (found === null) return false
   // An age in months or days alone is a small child's.
-  if (found !== null && /^[\s-]*(?:months?|mths?\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
-  return found !== null && Number(found[0]) < 18
+  if (/^[\s-]*(?:months?|mths?\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
+  return Number(found[0]) < 18
 }
 
 /**
