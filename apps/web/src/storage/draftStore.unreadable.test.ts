@@ -81,6 +81,52 @@ describe('the store counts and sets aside a draft that cannot be read', () => {
   });
 });
 
+describe('kept records and the names of damaged ones', () => {
+  it('keeps a damaged record once, with its words, and no longer counts it as unreadable', async () => {
+    const { store, raw } = await openWith([['bad', damaged()]]);
+    expect(await store.markUnreadableKept?.('bad')).toBe(true);
+    expect(await raw('bad')).toBeUndefined();
+    expect(await raw('kept:bad')).toEqual(damaged());
+    expect(await store.unreadable?.()).toEqual([]);
+  });
+
+  it('refuses a readable draft and a record already kept, leaving both where they are', async () => {
+    const { store, raw } = await openWith([['ok', draft('ok')], ['bad', damaged()]]);
+    expect(await store.markUnreadableKept?.('ok')).toBe(false);
+    expect(await raw('ok')).toEqual(draft('ok'));
+    expect(await store.markUnreadableKept?.('bad')).toBe(true);
+    expect(await store.markUnreadableKept?.('kept:bad')).toBe(false);
+    expect(await raw('kept:bad')).toEqual(damaged());
+    expect(await raw('kept:kept:bad')).toBeUndefined();
+  });
+
+  it('never overwrites an earlier kept record with the same key', async () => {
+    const { store, raw, db } = await openWith([['bad', damaged()]]);
+    expect(await store.markUnreadableKept?.('bad')).toBe(true);
+    const second = { ...damaged(), body: { text: 'second damaged words' } };
+    await db.put('drafts', second, 'bad');
+    expect(await store.markUnreadableKept?.('bad')).toBe(true);
+    expect(await raw('kept:bad')).toEqual(damaged());
+    expect(await raw('kept:bad:2')).toEqual(second);
+  });
+
+  it('names a damaged record with its trimmed title and date, and leaves a bad date out', async () => {
+    const titled = { ...damaged(), meta: { title: '  Invented damaged  ', updatedAt: NOW } };
+    const undated = { ...damaged(), meta: { title: 'Invented undated', updatedAt: 'not-a-date' } };
+    const { store } = await openWith([['t', titled], ['u', undated]]);
+    const found = await store.unreadable?.();
+    expect(found?.find((one) => one.key === 't')).toMatchObject({ title: 'Invented damaged', updatedAt: NOW });
+    expect(found?.find((one) => one.key === 'u')).toMatchObject({ title: 'Invented undated', updatedAt: null });
+  });
+
+  it('leaves out a stored record whose id is blank', async () => {
+    const blank = { schemaVersion: 1, meta: { id: '', title: 'Invented blank' }, body: { text: 'words' } };
+    const { store } = await openWith([['blank', blank]]);
+    expect(await store.list()).toEqual([]);
+    expect(await store.unreadable?.()).toHaveLength(1);
+  });
+});
+
 describe('a sync with a damaged local record and a good Drive copy', () => {
   it('stores the Drive copy, keeps the damaged bytes and a second sync does nothing more', async () => {
     const good = draft('d1');
