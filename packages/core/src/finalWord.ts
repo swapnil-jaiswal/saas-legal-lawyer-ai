@@ -482,28 +482,34 @@ const blanksIn = (line: string): FinalWordFinding[] => {
   if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
-  // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported.
+  // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported, and so is a leading blank
+  // with no label before it.
   let prev = 0
   let labelled = hits.length > 0
   let labelledLabels = 0
-  const labelOk = (chunk: string): boolean => {
+  const labelOk = (chunk: string, leading = false): boolean => {
     const text = chunk.trim().replace(/[:.-]+$/u, '').trim()
-    if (text === '') return true
+    if (text === '') return !leading
     if (isSigningChunk(text)) { labelledLabels += 1; return true }
     return false
   }
+  const labelledHit: boolean[] = []
   for (const hit of hits) {
     const at = hit.index ?? 0
-    if (!labelOk(line.slice(prev, at))) labelled = false
+    const ok = labelOk(line.slice(prev, at), prev === 0)
+    labelledHit.push(ok)
+    if (!ok) labelled = false
     prev = at + hit[0].length
   }
   if (labelled && !labelOk(line.slice(prev))) labelled = false
   if (labelled && labelledLabels > 0) return []
   return hits
+    .map((hit, at) => ({ hit, labelled: labelledHit[at] ?? false }))
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
-    .filter((hit) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
-    .filter((hit) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
-    .map((hit) => ({ kind: 'blank', words: hit[0], line }))
+    .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
+    .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
+    .filter(({ labelled: isLabelled }) => !isLabelled)
+    .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
 }
 
 // Sentence bounds of one line, found once per line so a long line with many references is read in one pass.
