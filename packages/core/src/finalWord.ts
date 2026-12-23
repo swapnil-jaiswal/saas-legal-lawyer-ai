@@ -113,7 +113,7 @@ const OWN_POINTING = /\b(?:above|herein|hereunder|heretofore|aforesaid|aforement
 // "and para 9 above" is joined on, so it is this paper's own paragraph.
 const CITE_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
 // The words between a citation and the paragraph after it that join them: "2031 SCC ..., para 44", "at para 44".
-const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under)\b|(?:व|के|की|का|में|पर|से)(?=\s|$|[,;:]))?\s*[,;:—–-]?\s*$/iu
+const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under|vide|per)\b|(?:व|के|की|का|में|पर|से)(?=\s|$|[,;:]))?\s*[,;:—–-]?\s*$/iu
 // Words that show the cited judgment is speaking in that sentence.
 const ATTR_CUE = /(?:\b(?:held|holds?|observed|observes|discussed|discusses|stated|states|noted|notes|laid\s+down|laid|dealt\s+with|dealt|deals?|considered|considers|decided|decides|ruled|rules|found|finds|referred|refers?|explained|explains|clarified|clarifies|mentioned|mentions|relied|relies|speaks?|spoke|addressed|addresses?|provided|provides?|says?|said|reads?|discussing|governs?|treats?|interprets?|construed|declared|concluded|directed)\b|\b(?:court|bench|judge|judges|tribunal|chamber|hon(?:’|')?ble)\b|न्यायालय|अदालत|न्यायाधीश|पीठ|माननीय|कहा|कहता|कहती|उल्लेख|विचार|अवलोकन|निर्णय|माना|पाया|स्पष्ट|समझाया|टिप्पणी|हवाला|आधार|लिखा|बताया|वर्णन|चर्चा|निष्कर्ष)/iu
 const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']

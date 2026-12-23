@@ -187,6 +187,15 @@ describe('paragraph numbers of cited judgments and other papers', () => {
       expect(refs(line.startsWith('४') ? HI : EN, line), line).toEqual([])
     }
   })
+  it('leaves alone a paragraph right behind a citation with vide or per', () => {
+    for (const line of [
+      `4. The rule in ${cite(9055)} vide para 9 applies.`,
+      `4. The rule in ${cite(9055)} per para 9 applies.`,
+    ]) {
+      expect(refs(EN, line), line).toEqual([])
+      expect(referenceIsQuestion(line, 'para 9'), line).toBe(false)
+    }
+  })
   it('names a missing paragraph of the application or petition itself', () => {
     for (const line of [
       '4. In the application, para 99 is denied.',
