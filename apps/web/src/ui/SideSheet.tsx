@@ -73,6 +73,26 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
     return pushSheetEntry(() => onCloseRef.current());
   }, [open, wide]);
 
+  // The element that held the focus before the sheet opened gets it back when the sheet closes or unmounts.
+  // This runs before the inert effect below: a browser blurs the focused element when its ancestor turns inert, so
+  // the opener must be read while it still holds the focus.
+  useEffect(() => {
+    if (!open) return undefined;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openerRef.current = opener;
+    const bar = document.querySelector('.app-layout__header');
+    const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
+    setTop(Math.max(0, bottom));
+    headingRef.current?.focus();
+    return () => {
+      // The background must be focusable again before the focus returns to the opener.
+      for (const element of inertedRef.current) element.removeAttribute('inert');
+      inertedRef.current = [];
+      if (opener !== null && document.contains(opener)) opener.focus();
+      openerRef.current = null;
+    };
+  }, [open]);
+
   // Below 1024 px everything behind the modal sheet is inert: every sibling branch from the sheet up to <body>.
   // A branch that was already inert is left alone.
   useEffect(() => {
@@ -98,24 +118,6 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
       inertedRef.current = [];
     };
   }, [open, wide]);
-
-  // The element that held the focus before the sheet opened gets it back when the sheet closes or unmounts.
-  useEffect(() => {
-    if (!open) return undefined;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    openerRef.current = opener;
-    const bar = document.querySelector('.app-layout__header');
-    const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
-    setTop(Math.max(0, bottom));
-    headingRef.current?.focus();
-    return () => {
-      // The background must be focusable again before the focus returns to the opener.
-      for (const element of inertedRef.current) element.removeAttribute('inert');
-      inertedRef.current = [];
-      if (opener !== null && document.contains(opener)) opener.focus();
-      openerRef.current = null;
-    };
-  }, [open]);
 
   // A sheet whose opener becomes hidden closes: the anchor on the page is gone, so the sheet cannot return to it.
   useEffect(() => {

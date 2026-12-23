@@ -71,4 +71,15 @@ describe('calendarCaseOfMeta', () => {
       { caseId: 'd1', date: '2026-12-24', kind: 'next_date' },
     ])
   })
+
+  it('leaves an impossible stored date out of the calendar items', () => {
+    const items = calendarItemsOf([
+      meta({ id: 'd1', nextDate: '2026-02-30', dueDate: '2026-02-29' }),
+      meta({ id: 'd2', nextDate: '2026-03-01', dueDate: '2026-03-02' }),
+    ])
+    expect(items).toEqual([
+      { caseId: 'd2', date: '2026-03-01', kind: 'next_date' },
+      { caseId: 'd2', date: '2026-03-02', kind: 'due_date' },
+    ])
+  })
 })

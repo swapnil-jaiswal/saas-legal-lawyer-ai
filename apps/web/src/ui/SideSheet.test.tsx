@@ -219,6 +219,38 @@ describe('SideSheet', () => {
     cleanup();
   });
 
+  it('returns focus to the opener after the inert blur a browser performs', () => {
+    const realSet = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name: string, value: string) {
+      if (name === 'inert') {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active !== document.body && this.contains(active)) active.blur();
+      }
+      return realSet.call(this, name, value);
+    };
+    const opener = document.createElement('button');
+    opener.textContent = 'Open';
+    document.body.appendChild(opener);
+    opener.focus();
+    try {
+      const view = render(
+        <SideSheet open title="Party" onClose={vi.fn()} closeLabel="Close">
+          <button type="button">First</button>
+        </SideSheet>,
+      );
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Party' }));
+      view.rerender(
+        <SideSheet open={false} title="Party" onClose={vi.fn()} closeLabel="Close">
+          <button type="button">First</button>
+        </SideSheet>,
+      );
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      Element.prototype.setAttribute = realSet;
+      opener.remove();
+    }
+  });
+
   it('gives the focus back when it is unmounted while open', () => {
     const opener = document.createElement('button');
     document.body.appendChild(opener);
