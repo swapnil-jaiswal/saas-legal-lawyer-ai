@@ -11,6 +11,7 @@ import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { PAPER_CHOICES_KEY } from '@arzi/core/paperChoices';
 import { PaperSheet, citedAt, paperListOfDates } from './PaperSheet';
 
 const spec = (id: SectionSpec['id'], title: string, source: SectionSpec['source']): SectionSpec =>
@@ -92,6 +93,23 @@ describe('PaperSheet: the List of dates as the Word file prints it', () => {
     const section = screen.getByRole('region', { name: 'List of dates' });
     expect(within(section).getAllByRole('row')).toHaveLength(2);
     expect(within(section).getByText('1 date waiting for your check')).toBeInTheDocument();
+  });
+
+  it('shows the calendar date the file prints for a row that has a date and no date text', () => {
+    const matter = emptyMatter();
+    matter.chronology = [row('c1', { date: '2030-01-02', dateText: '', event: 'Invented event.' })];
+    Object.assign(matter, { [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_words' } });
+    const listOfDates = paperListOfDates(matter, template(), definitionFor('petition'));
+    expect(listOfDates.rows[0]?.cells[0]?.text).toBe('2 January 2030');
+    expect(paperListOfDates(matter, null, definitionFor('petition')).rows[0]?.cells[0]?.text).toBe('2 January 2030');
+    setup({ listOfDates, onAddDates: vi.fn() });
+    const section = screen.getByRole('region', { name: 'List of dates' });
+    const rows = within(section).getAllByRole('row').map((tr) =>
+      Array.from(tr.querySelectorAll('th, td')).map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['Date', 'Event', 'Annexure'],
+      ['2 January 2030', 'Invented event.', ''],
+    ]);
   });
 
   it('shows no List of dates when the template leaves the table out', () => {

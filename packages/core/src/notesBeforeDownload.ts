@@ -21,7 +21,9 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
-import { PRINTED_ROLES, asciiDigits, byRegisterOrder, printedChronology, printedTexts } from './printedTexts'
+import { PRINTED_ROLES, asciiDigits, byRegisterOrder, chronologyDateText, printedChronology, printedTexts } from './printedTexts'
+import { paperChoicesOf } from './paperChoices'
+import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
@@ -91,9 +93,10 @@ const HINDI_MONTHS: readonly (readonly [string, number])[] = [
 // One spelling for every keyboard and both scripts: letters decomposed, the nukta and the joiners dropped, and
 // Devanagari digits read as the digits of the same value. Only the reading uses this copy; no text is ever rewritten.
 const DEVA_DIGIT = /[\u0966-\u096F]/g
-const fold = (text: string): string => text.normalize('NFD')
+/** The reading copy of a text; exported so a test can check the folded form itself. */
+export const fold = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
-  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0x0966))
+  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(0x30 + digit.charCodeAt(0) - 0x0966))
 
 const MONTH_WORDS: string = [
   ...Object.keys(MONTH_NUMBER), ...HINDI_MONTHS.map(([name]) => fold(name)),
@@ -329,7 +332,10 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   const places = placesOf(m, document, template)
   // A row of the list of dates is read as one sentence of its own: its date and its event together name the order it
   // speaks of. The facts and the impugned order are read as well, because a reference in the grounds is defined there.
-  const rows = printedChronology(m).map((entry) => `${entry.dateText ?? ''} ${entry.event ?? ''}`)
+  // The date of a row is the one the file prints (chronologyDateText): a row dated only in the calendar dates its
+  // order here too, so the note checker reads the same date the list of dates prints.
+  const style = paperChoicesOf(m).dateStyle
+  const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
   const out: Draft[] = []

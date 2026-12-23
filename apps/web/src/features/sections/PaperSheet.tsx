@@ -25,7 +25,9 @@ import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1, IndexColumnKey } from '@arzi/core/courtFormat';
 import { printsListOfDates, sectionAsksBasis } from '@arzi/core/buildDocument';
-import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from '@arzi/core/printedTexts';
+import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from '@arzi/core/printedTexts';
+import { paperChoicesOf } from '@arzi/core/paperChoices';
+import { draftNumerals } from '@arzi/core/draftLanguage';
 import { revisionInForce } from '@arzi/core/sections';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
@@ -69,11 +71,16 @@ export const paperListOfDates = (
   matter: MatterBodyV1, template: CourtTemplateV1 | null, definition: DocTypeDefinition | null,
 ): PaperListOfDates => {
   const waiting = unconfirmedChronology(matter).length;
+  // The date rule the file prints with: the words written when that box is filled, else the calendar date in the
+  // document's own date style, so the paper on the screen shows the date the Word file prints.
+  const style = paperChoicesOf(matter).dateStyle;
+  const lang = matter.draftLanguage ?? 'en';
+  const numerals = draftNumerals(matter);
   if (template === null) {
     // No template resolved: no file can be written, so the paper keeps the plain Date and Event it always showed.
     return { prints: true, title: null, columns: [], waiting,
       rows: printedChronology(matter).map((entry) => ({ id: entry.id, cells: [
-        { text: entry.dateText, rendered: true }, { text: entry.event, rendered: true }] })) };
+        { text: chronologyDateText(entry, style, lang, numerals), rendered: true }, { text: entry.event, rendered: true }] })) };
   }
   if (!printsListOfDates(definition, template)) return { prints: false, title: null, columns: [], rows: [], waiting };
   const columns = template.listOfDates.columns.map((column) => ({ key: column.key, label: column.label }));
@@ -82,7 +89,7 @@ export const paperListOfDates = (
     cells: columns.map((column) => {
       switch (CHRONOLOGY_COLUMN_FIELD[column.key]) {
         case 'serial': return { text: String(at + 1), rendered: false };
-        case 'dateText': return { text: entry.dateText, rendered: true };
+        case 'dateText': return { text: chronologyDateText(entry, style, lang, numerals), rendered: true };
         case 'event': return { text: entry.event, rendered: true };
         case 'annexure': return { text: matter.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', rendered: false };
         case 'page': return { text: '', rendered: false };
