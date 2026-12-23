@@ -91,6 +91,16 @@ it('after a refused save of a purpose the save button works again and the typed 
   expect((screen.getByLabelText('What this paper is for') as HTMLInputElement).value).toBe('Keep me');
 });
 
+it('clears the previous case\'s refusal when another case is opened', async () => {
+  change.mockResolvedValue(false);
+  const { rerender } = render(<CasePage {...props(stateOf([PAPER]))} />);
+  fireEvent.change(screen.getByLabelText('What this paper is for'), { target: { value: 'Keep me' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(NOT_SAVED)).toBeVisible();
+  const OTHER = { ...CASE, id: 'c2' } as unknown as CaseRecord;
+  rerender(<CasePage {...props(stateOf([PAPER], { record: OTHER }))} />);
+  expect(screen.queryByText(NOT_SAVED)).toBeNull();
+});
 it('a press still waiting for a slow answer does nothing when pressed again', async () => {
   let answer: (stored: boolean) => void = () => undefined;
   onWritePaperState.mockImplementation(() => new Promise<boolean>((resolve) => { answer = resolve; }));

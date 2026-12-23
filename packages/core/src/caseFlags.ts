@@ -233,11 +233,13 @@ export const markRestingOn = (matter: CaseMatter, itemKind: EntryKind, itemId: s
   return { ...(matter as Record<string, unknown>), sections } as unknown as CaseMatter
 }
 
-export interface RegisterBlocks { undecided: number; redraft: string[] }
+export interface RegisterBlocks { undecided: number; redraft: string[]; unread?: boolean }
 /** For the export gate: flags without a choice (own_words never counts) and the ids of the sections stale with
- *  CASE_STALE_REASON. A filed paper and a paper outside a case have none. */
-export const registerBlocks = (matter: CaseMatter, record: CaseRecord | null, filed: boolean): RegisterBlocks => {
-  if (filed || record === null) return { undecided: 0, redraft: [] }
+ *  CASE_STALE_REASON. A filed paper has none. While the case record is unread (null) or missing on this device,
+ *  unread says so, so a download never rests on a register the paper could not be checked against. */
+export const registerBlocks = (matter: CaseMatter, record: CaseRecord | 'missing' | null, filed: boolean): RegisterBlocks => {
+  if (filed) return { undecided: 0, redraft: [] }
+  if (record === null || record === 'missing') return { undecided: 0, redraft: [], unread: true }
   const flags = flagsOf(matter, record, filed)
   const undecided = flags.filter((flag) => flag.reason !== 'own_words' && !flag.decided).length
   const redraft: string[] = []

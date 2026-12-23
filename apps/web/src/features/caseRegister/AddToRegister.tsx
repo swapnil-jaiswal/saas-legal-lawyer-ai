@@ -22,7 +22,15 @@ type Problem = 'look_alike' | 'no_by_whom' | 'not_saved' | null;
 const blankChoice: Choice = { ticked: false, standing: 'ours', who: '', where: '', as: null, on: null, asOn: null, shown: null };
 const choiceOf = (all: Record<string, Choice>, id: string): Choice => all[id] ?? blankChoice;
 const contentOf = (offer: Offer): string => JSON.stringify([offer.itemKind, offer.content, offer.link]);
-const lookKey = (looks: readonly CaseEntry[]): string => looks.map((entry) => entry.id).join(',');
+// The look-alikes as shown, by entry id and the words each one holds, so an edit to the entry under the same id
+// asks the question again rather than keeping an old answer.
+const lookWords = (entry: CaseEntry): string => {
+  const state = entryState(entry);
+  if (state.kind === 'conflict') return state.versions.map((v) => `${v.id}:${v.content.text}`).join('|');
+  if (state.kind === 'unreadable') return 'unreadable';
+  return `${state.version.id}:${state.version.content.text}`;
+};
+const lookKey = (looks: readonly CaseEntry[]): string => looks.map((entry) => `${entry.id}:${lookWords(entry)}`).join(',');
 const typedWords = (c: Choice): boolean => c.who !== '' || c.where !== '';
 
 /** The choice as it stands for this offer. A tick, standing and look-alike choice made on other words go; typed words stay. */

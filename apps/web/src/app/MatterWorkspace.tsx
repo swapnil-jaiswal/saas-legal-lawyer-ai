@@ -1059,9 +1059,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   useEffect(() => { onCasePaper?.(casePaper); }, [onCasePaper, casePaper]);
   useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
   const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
-  // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has.
+  // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
+  // own state is passed as it is, so an unread or missing record holds the download back with the reason.
   const registerBlocks = useMemo(() => (caseRecord === undefined ? undefined
-    : registerBlocksOf(matter, caseRecord === 'missing' ? null : caseRecord, caseFiled)), [matter, caseRecord, caseFiled]);
+    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled]);
 
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
   const registerFlush = p.registerFlush;

@@ -1,9 +1,10 @@
 // Words typed in an open entry form stay on the screen when a sync or the delete button takes the case away.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { caseRecordOf, entryOf, matterOf, paperOf, versionOf } from '@arzi/core/caseFixtures';
 import { linkPaper } from '@arzi/core/caseMembership';
 import { closedCase } from '@arzi/core/caseHostOps';
+import { entryState } from '@arzi/core/caseState';
 import { CasePanel } from './CasePanel';
 import { world } from './testHost';
 
@@ -58,6 +59,44 @@ it('never writes the words of a form into another case the paper has moved to', 
   expect(w.rows.get('other')?.entries).toHaveLength(0);
   expect(screen.getByLabelText('Words')).toHaveValue('Words for the first case.');
   expect(screen.getByRole('alert')).toBeInTheDocument();
+});
+it('keys a new entry form apart from an earlier form with a save in flight, so the second entry is saved', async () => {
+  const w = make();
+  const host = w.host();
+  const real = host.state.change;
+  let release: () => void = () => undefined;
+  let calls = 0;
+  host.state.change = (next) => {
+    calls += 1;
+    if (calls === 1) return new Promise<boolean>((resolve) => { release = () => resolve(real(next)); });
+    return real(next);
+  };
+  render(<CasePanel host={host} paper={w.paper()} open guard={(a) => { a(); }} onOpen={() => {}} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New entry' }));
+  fill('Words of the first form.');
+  press();
+  await flush();
+  // The form is locked while its save waits: Cancel cannot close it and open a second form in its place.
+  expect(screen.getByLabelText('Words')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('Words')).toHaveValue('Words of the first form.');
+  release();
+  await flush();
+  await waitFor(() => expect(screen.queryByLabelText('Words')).toBeNull());
+  expect(w.rows.get('d1')?.entries).toHaveLength(2);
+  // The second new form saves its own entry, never the earlier form's answer.
+  fireEvent.click(screen.getByRole('button', { name: 'New entry' }));
+  fill('Words of the second form.');
+  press();
+  await flush();
+  await waitFor(() => expect(screen.queryByLabelText('Words')).toBeNull());
+  const entries = w.rows.get('d1')?.entries ?? [];
+  expect(entries).toHaveLength(3);
+  const texts = entries.flatMap((entry) => {
+    const state = entryState(entry);
+    return state.kind === 'usable' ? [state.version.content.text] : [];
+  });
+  expect(texts).toEqual(expect.arrayContaining(['Words of the first form.', 'Words of the second form.']));
 });
 it('locks the form while its save is with the store, and gives it back when the store refuses', async () => {
   const w = make();

@@ -69,6 +69,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.placeholder_left': { en: 'Placeholders in the text', hi: 'पाठ में रिक्त चिह्न' },
   'export_panel.check.register_undecided': { en: 'Case register flags', hi: 'मुकदमे के रजिस्टर के चिह्न' },
   'export_panel.check.register_redraft': { en: 'Sections resting on replaced words', hi: 'बदले शब्दों पर टिके खंड' },
+  // translator: check
+  'export_panel.check.register_unread': { en: 'Case register record', hi: 'मुकदमे के रजिस्टर का रिकॉर्ड' },
 
   // The rows of the checks that passed, counted and folded behind one quiet button. Two keys: English marks one and
   // many on the noun, and a language that marks the number on the verb has its own line for one.
