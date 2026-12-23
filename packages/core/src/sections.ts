@@ -11,7 +11,6 @@ import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromp
 import { V1_DEFINITIONS } from './doctypes/v1'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
-import { buildMaskMapFromParties, findUnmasked, mask } from './masking'
 import { hasVisibleText } from './visibleText'
 
 // matter.ts keeps at most 20 revisions per section.
@@ -51,27 +50,67 @@ const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
 const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSection =>
   ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
 
+// ---- The usable name of a party row ----
+// Whether a name or alias can be listed: the masker replaces it whole by its placeholder and its final check
+// then finds nothing of it left. The rule is local so the section builder imports no masker, and gives the
+// same answers: a name holds at least one letter, mark or digit; the punctuation at its own ends is only the
+// punctuation the mask reads as the separator between two words (a space, a dot, a dash, a slash, an
+// underscore or a zero-width space), because any other punctuation at an end is held as part of the name and
+// the mask cannot replace it whole; a note in brackets at the end ("(minor)", "(since deceased)") is a note
+// and not the name; and a name that reads inside the placeholder [[PARTY_1]] itself ("Party", "1") would
+// still be found there, so it is not listed either.
+const NAME_CHAR = /[\p{L}\p{M}\p{N}]/u
+const DRAWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu
+const MASK_SEPARATOR_CHAR = /[\s\u00a0._/\-\u200b\ufeff]/u
+const NOTE_AT_END = /(?:\s*\([^()]*\)?)+$/u
+const NAME_EDGES = /^[(\s,]+|[),\s]+$/gu
+const NAME_JOINER = /[\u200c-\u200d\u2060\u00ad]/gu
+const NAME_APOSTROPHE = /['\u2018\u2019\u02bc`\u00b4]/gu
+const NAME_SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu
+const PLACEHOLDER = '[[party 1]]'
+/** Letters, marks and digits of a name, as the masker counts them: at least three make a plain name. */
+const nameLength = (text: string): number =>
+  Array.from(text.replace(DRAWS_NOTHING, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '')).length
+/** The name without a note in brackets at its end and without commas or brackets around it. */
+const plainName = (text: string): string => text.replace(NOTE_AT_END, '').replace(NAME_EDGES, '').trim()
+/** The folded form two spellings of a name are compared in: case, spacing, joiners and address separators. */
+const foldedName = (text: string): string =>
+  text.normalize('NFC').replace(NAME_JOINER, '').replace(NAME_APOSTROPHE, "'").replace(NAME_SEPARATOR_RUN, ' ').trim().toLowerCase()
+const readsInPlaceholder = (entry: string): boolean => {
+  const words = foldedName(entry).split(' ').filter((word) => word !== '')
+  if (words.length === 0) return false
+  const between = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('[^\\p{L}\\p{N}]+')
+  return new RegExp(`(?<![\\p{L}\\p{M}])${between}(?![\\p{L}\\p{M}])`, 'u').test(PLACEHOLDER)
+}
+const usableName = (text: string): string => {
+  const trimmed = text.trim()
+  if (trimmed === '') return ''
+  const plain = plainName(trimmed)
+  // A name too short to be a plain name (one or two letters or digits) is held whole, as the masker holds it.
+  const entry = plain !== '' && nameLength(plain) >= 3 ? plain : trimmed
+  const lead = entry.match(/^[^\p{L}\p{M}\p{N}]+/u)?.[0] ?? ''
+  const trail = entry.match(/[^\p{L}\p{M}\p{N}]+$/u)?.[0] ?? ''
+  if ([...lead, ...trail].some((char) => !MASK_SEPARATOR_CHAR.test(char))) return ''
+  if (!NAME_CHAR.test(entry)) return ''
+  return readsInPlaceholder(entry) ? '' : trimmed
+}
+
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
 export const toPromptMatter: ToPromptMatterFn = (m) => {
   // A party row with a blank name is sent under its first readable alias, so the placeholder that alias already
   // carries in the request is explained to the model with the row's role and description. A name or alias counts
-  // when masking can hide it: masking replaces it with its token and its final check then finds nothing of it
-  // left. A number counts (the mask map keeps digits and marks: a telephone, Aadhaar or account number is a hidden
-  // word, and a row of digits is listed under its token too), and so does any name holding a letter or a mark.
-  // Zero-width characters and punctuation alone show nothing readable, and an alias wrapped in brackets, quotes or
-  // dashes cannot be replaced by the masker (the mask map holds the wrapping punctuation as part of the name), so
-  // both are blank: a nameless row would otherwise send a name raw and be refused. A row whose name and every
-  // alias are blank is left out of the sent register: an empty party tells the model nothing and there is no name
-  // to read. Every non-blank alias is still masked from the full register before the request is built.
-  const hideable = (text: string): string => {
-    const trimmed = text.trim()
-    if (trimmed === '') return ''
-    const map = buildMaskMapFromParties([{ id: 'name', name: trimmed, aliases: [], order: 1 }])
-    const masked = mask(trimmed, map)
-    return masked !== trimmed && findUnmasked(masked, map).length === 0 ? trimmed : ''
-  }
+  // when the masker can replace it whole by its placeholder and finds nothing of it left afterwards; the rule is
+  // written out below so this module reads no masker. A number counts (the mask keeps digits and marks: a
+  // telephone, Aadhaar or account number is a hidden word, and a row of digits is listed under its token too),
+  // and so does any name holding a letter or a mark. Zero-width characters and punctuation alone show nothing
+  // readable, and an alias wrapped in brackets, quotes or dashes cannot be replaced whole (the mask holds the
+  // wrapping punctuation as part of the name), so both are blank: a nameless row would otherwise send a name raw
+  // and be refused. A row whose name and every alias are blank is left out of the sent register: an empty party
+  // tells the model nothing and there is no name to read. Every non-blank alias is still masked from the full
+  // register before the request is built.
+  const hideable = (text: string): string => usableName(text)
   const hasLetter = (text: string): boolean => /\p{L}/u.test(text)
   const parties = [...m.parties].sort((a, b) => a.order - b.order)
     .map((p) => {

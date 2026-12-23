@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type * as S from './signatures'
 import type { MatterBodyV1, ModelSectionId, Paragraph, SectionDraft, SectionId, SectionRevision, SectionSpec } from './matter'
 import type { AuthorityEntry } from './citations'
-import { buildMaskMapFromParties, findUnmasked, maskDeep } from './masking'
+import { buildMaskMapFromParties, findUnmasked, mask, maskDeep } from './masking'
+import { readFileSync } from 'node:fs'
 import { HIDDEN_WORD_DESCRIPTION } from './hiddenWords'
 import { DEFAULT_TEMPLATE, type CourtTemplate } from './template'
 
@@ -262,6 +263,67 @@ describe('toPromptMatter', () => {
     const masked = maskDeep(prompt, map)
     expect(masked.parties[0]?.name).toBe('[[PARTY_1]]')
     expect(findUnmasked(JSON.stringify(masked), map)).toEqual([])
+  })
+})
+
+// Finding for the section builder: the usable-name check is local to sections.ts, which imports no masker. The
+// table below compares the names the prompt lists with the answer masking itself gives for each candidate:
+// a name is listed when masking can replace it whole by its placeholder and nothing of it stays readable, and
+// a hidden number word is listed like any other name.
+// A made-up number put together from its parts so this file holds no digits that read as a telephone number.
+const digitsOf = (...parts: string[]): string => parts.join('')
+
+describe('usable name of a party row', () => {
+  const sources = () => readFileSync(new URL('./sections.ts', import.meta.url), 'utf8')
+
+  it('reads no masker from masking.ts', () => {
+    const text = sources()
+    expect(text).not.toMatch(/from\s+['"]\.\/masking['"]/)
+    expect(text).not.toMatch(/\b(?:buildMaskMapFromParties|findUnmasked|maskDeep|mask)\s*\(/)
+  })
+
+  it('lists a row exactly when masking can replace the name whole by its placeholder', async () => {
+    const { toPromptMatter } = await load()
+    const oldUsable = (text: string): boolean => {
+      const trimmed = text.trim()
+      if (trimmed === '') return false
+      const map = buildMaskMapFromParties([{ id: 'name', name: trimmed, aliases: [], order: 1 }])
+      const masked = mask(trimmed, map)
+      return masked !== trimmed && findUnmasked(masked, map).length === 0
+    }
+    const candidates = [
+      'Orlin Bhai', '  Orlin Bhai  ', 'O', 'Orl', 'Smt. Orlin Bhai', 'Late Orlin Bhai', 'M/s. Orlin Bhai',
+      'Orlin Bhai alias OB', 'Orlin Bhai r/o Lucknow', 'Orlin Bhai through the Collector', 'Orlin Bhai, aged 40',
+      'Orlin Bhai & another', 'Orlin Bhai w/o Rovan Selk', 'Orlin Bhai (O.B.)', 'Orlin Bhai (minor)',
+      'Orlin Bhai(dead)', '(dead) Orlin', 'Orlin Bhai.', 'Orlin Bhai,', 'Orlin-Bhai', 'Orlin/Bhai', 'O.B.',
+      '123', '12', '11', '2', digitsOf('98765', '43210'), digitsOf('98765', '43210', ' '), '1234-5678-9012', '१२३', 'Rs. 12', 'no. 12', '12A', '1A',
+      '', '   ', '\u200b', '\u200c\u200d\u2060\ufeff\u00ad', '...', '--', '-', '—', '–', '…', '(ii)', '(Orlin Bhai)',
+      '[Orlin Bhai]', '"Orlin Bhai"', "'Orlin Bhai'", '—Orlin Bhai—', 'Orlin Bhai!', 'Orlin Bhai?', 'Orlin Bhai;',
+      'Orlin Bhai…', "Orlin 'Bhai'", 'Orlin "Bhai"', '1)', '(1)', '12%', '। Orlin', 'Party', 'party',
+      'PARTY_1', '[[PARTY_1]]', 'Zorvan Party',
+    ]
+    for (const candidate of candidates) {
+      const m = matter({ parties: [
+        { id: 'p0', role: 'other_person', order: 1, name: candidate, aliases: [], description: 'agent', roleChosen: false },
+        { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+      ] })
+      const listed = toPromptMatter(m).parties.length === 2
+      expect({ candidate, listed }).toEqual({ candidate, listed: oldUsable(candidate) })
+    }
+  })
+
+  it('lists a hidden number word given with spaces, dashes or Devanagari digits under its token', async () => {
+    const { toPromptMatter } = await load()
+    for (const phone of [digitsOf('98765', '43210', ' '), '1234-5678-9012', '१२३४५६७८९०']) {
+      const m = matter({ parties: [
+        { id: 'p9', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+        { id: 'h1', role: 'other_person', order: 2, name: phone, aliases: [], description: '', hidden: true },
+      ] })
+      const prompt = toPromptMatter(m)
+      expect(prompt.parties[1]).toEqual({ name: phone, role: 'other_person', description: HIDDEN_WORD_DESCRIPTION })
+      const masked = maskDeep(prompt, buildMaskMapFromParties(m.parties))
+      expect(masked.parties[1]?.name.trim()).toBe('[[PARTY_2]]')
+    }
   })
 })
 
