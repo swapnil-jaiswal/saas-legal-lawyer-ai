@@ -386,6 +386,9 @@ const DAY_AFTER = new RegExp(`^(?:(?:st|nd|rd|th)(?!\\p{L})|\\s+${MONTH_WORD})`,
 // A second number that counts something after a linking word makes both numbers counts ('2020-21 and 22 workers'); a
 // date there does not ('2030-32 and 15 April 2033').
 const COUNT_AFTER = new RegExp(`^\\s*(?:,|and|or|to|और|तथा|या|से)\\s*\\d{1,3}\\s+(?!${MONTH_WORD})\\p{L}`, 'iu')
+// 'of the' or 'of them' after a bare two digits names a count of people ('to 22 of the workmen'), not a year. A range
+// written in four-digit years ('2020-21 of the lease') is still a year range.
+const OF_COUNT_AFTER = /^\s+of\s+(?:the|them|his|her|their|these|those|whom)(?![\p{L}\p{M}])/iu
 interface YearRange {
   years: number[]
   // False where the words after a two-digit end do not settle whether it is a year or a count.
@@ -402,9 +405,11 @@ const rangeAfter = (text: string, end: number, year: number): YearRange => {
   const after = text.slice(end + match[0].length, end + match[0].length + 40).replace(/(?<!\p{L})may(?!\p{L})/gu, 'can')
   const short = shortYearsEnd(match)
   if (short && DAY_AFTER.test(after)) return NO_RANGE
+  const yearStart = match[2] !== undefined || match[3] !== undefined
   return {
     years: rangeYearsOf(match, year),
-    sure: !short || (SHORT_RANGE_AFTER.test(after) && !COUNT_AFTER.test(after)),
+    sure: !short || (SHORT_RANGE_AFTER.test(after) && !COUNT_AFTER.test(after)
+      && (yearStart || !OF_COUNT_AFTER.test(after))),
     short,
     next: (/^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1] ?? '').toLowerCase(),
   }
