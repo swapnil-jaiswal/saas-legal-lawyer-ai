@@ -8,37 +8,14 @@ const SENTENCE_STOPS: ReadonlySet<string> = new Set(['.', '!', '?', '\u0964', '\
 // A full stop that belongs to one of these does not end a sentence: the short forms of case names, titles and filing
 // text. A missing entry only makes the proposition longer; a wrong one cuts a sentence in two.
 const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
-  'hon', "hon'ble", 'hon\u2019ble', 'adv', 'advs', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras',
-  'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'corpn', 'inc', 'govt', 'dept', 'rs', 'ref', 'annex',
-  'ex', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'supp', 's', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr',
-  'jun', 'jul', 'aug', 'sep',
-  'sept', 'oct', 'nov', 'dec', 'ld', 'sr', 'jr', 'mt', 'addl', 'asstt', 'spl', 'dist', 'distt', 'ss', 'ch', 'resp',
-  'petr', 'w.p', 'slp'])
+  'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol', 'ed', 'ors',
+  'anr', 'ltd', 'pvt', 'co', 'corp', 'inc', 'govt', 'dept', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr', 'civ',
+  'misc', 'appl', 'supp', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec'])
 
-const WORD_BEFORE_DOT = /[\p{L}\p{M}./'\u2019]/u
+const WORD_BEFORE_DOT = /[\p{L}\p{M}./]/u
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 // The initials of a report or a court: 'S', 'S.C', 'S.C.C'.
 const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u
-
-const LEADING_MARKS = /^['\u2019"\u201c([]+/
-
-/** True when the word, read as written, is initials or a short form. */
-const matchesShortFormOrInitial = (candidate: string): boolean => candidate !== ''
-  && (DOTTED_INITIALS.test(candidate) || SHORT_FORMS.has(candidate.toLowerCase()))
-
-/** The initials test and the short-form test read the word, the word without leading quote or bracket marks, and
- *  the part after its last apostrophe (likewise stripped). A mark in front of a word is an opening quotation mark,
- *  and an apostrophe inside a name (O'B.) starts no new word. A bare lower-case 's' after an apostrophe is a
- *  possessive (plaintiff's, landlords'), not the short form "s." for a section. */
-const isShortFormOrInitial = (word: string): boolean => {
-  if (matchesShortFormOrInitial(word)) return true
-  const stripped = LEADING_MARKS.test(word) ? word.replace(LEADING_MARKS, '') : word
-  if (stripped !== word && matchesShortFormOrInitial(stripped)) return true
-  const at = Math.max(stripped.lastIndexOf("'"), stripped.lastIndexOf('\u2019'))
-  if (at < 0) return false
-  const after = stripped.slice(at + 1)
-  return after !== 's' && matchesShortFormOrInitial(after)
-}
 
 const endsSentenceAt = (text: string, at: number): boolean => {
   const char = text.charAt(at)
@@ -50,7 +27,8 @@ const endsSentenceAt = (text: string, at: number): boolean => {
   while (from > 0 && at - from < 12 && WORD_BEFORE_DOT.test(text.charAt(from - 1))) from -= 1
   const word = text.slice(from, at)
   if (word === '') return true
-  return !isShortFormOrInitial(word)
+  if (DOTTED_INITIALS.test(word)) return false
+  return !SHORT_FORMS.has(word.toLowerCase())
 }
 
 // The first character of the sentence holding `at`, or 0.

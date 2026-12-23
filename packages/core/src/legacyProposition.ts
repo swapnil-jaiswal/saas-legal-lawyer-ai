@@ -8,29 +8,12 @@ const SENTENCE_END = /[.!?]/
 // Short forms whose full stop does not end a sentence: case names, titles and the references of filing text. A wrong
 // entry only makes a shown sentence longer, while a missing one cuts "Rovan v. Selk" in two.
 const SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri', 'shri',
-  'km', 'hon', "hon'ble", 'hon\u2019ble', 'adv', 'advs', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para',
-  'paras', 'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'corpn', 'govt', 'dept', 'dt', 'rs',
-  'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s',
-  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'ld', 'sr', 'jr', 'mt', 'addl',
-  'asstt', 'spl', 'dist', 'distt', 'ss', 'ch', 'resp', 'petr', 'w.p', 'slp'])
+  'km', 'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol', 'ed',
+  'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl', 'cr',
+  'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug',
+  'sep', 'sept', 'oct', 'nov', 'dec'])
 
-const LEADING_MARKS = /^['\u2019"\u201c([]+/
 const DOTTED_INITIALS = /^(?:\p{Lu}\.)*\p{Lu}$/u
-
-/** True when the word, read as written, is initials or a short form. */
-const matchesShortFormOrInitial = (candidate: string): boolean => candidate !== ''
-  && (DOTTED_INITIALS.test(candidate) || SHORT_FORMS.has(candidate.toLowerCase()))
-
-/** The initials test and the short-form test read the word, the word without leading quote or bracket marks, and
- *  the part after its last apostrophe (likewise stripped). A mark in front of a word is an opening quotation mark,
- *  and an apostrophe inside a name (O'B.) starts no new word. */
-const isShortFormOrInitial = (word: string): boolean => {
-  if (matchesShortFormOrInitial(word)) return true
-  const stripped = LEADING_MARKS.test(word) ? word.replace(LEADING_MARKS, '') : word
-  if (stripped !== word && matchesShortFormOrInitial(stripped)) return true
-  const at = Math.max(stripped.lastIndexOf("'"), stripped.lastIndexOf('\u2019'))
-  return at >= 0 && matchesShortFormOrInitial(stripped.slice(at + 1))
-}
 
 /** True when the character at `i` ends a sentence: not inside a number, and not the stop of a short form or initial. */
 const endsSentence = (text: string, i: number): boolean => {
@@ -39,8 +22,10 @@ const endsSentence = (text: string, i: number): boolean => {
   if (char !== '.') return true
   if (/[\p{L}\p{N}]/u.test(text.charAt(i + 1))) return false
   let from = i
-  while (from > 0 && i - from < 12 && /[\p{L}\p{M}./'\u2019]/u.test(text.charAt(from - 1))) from -= 1
-  return !isShortFormOrInitial(text.slice(from, i))
+  while (from > 0 && i - from < 12 && /[\p{L}\p{M}./]/u.test(text.charAt(from - 1))) from -= 1
+  const word = text.slice(from, i)
+  if (DOTTED_INITIALS.test(word)) return false
+  return !SHORT_FORMS.has(word.toLowerCase())
 }
 
 /**
