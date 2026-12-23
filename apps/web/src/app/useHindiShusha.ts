@@ -135,7 +135,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
   }, [])
 
   const commit = useCallback(
-    (field: HTMLTextAreaElement, final: boolean) => {
+    (field: HTMLTextAreaElement, final: boolean, insert = false) => {
       if (mayConvert() === false || isField(field) === false) return
       try {
         const text = field.value
@@ -145,14 +145,14 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           return
         }
         const caret = caretOf(field)
-        const run = shushaTypedRun(text, base, caret)
+        const run = shushaTypedRun(text, base, caret, final, insert)
         if (run.ok === false) {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
           // and take it as the new base.
           baseOf.current.set(field, text)
           return
         }
-        const step = shushaCommit(text, base, caret, { final })
+        const step = shushaCommit(text, base, caret, { final, insert })
         if (step.changed === false || step.text === text) {
           if (final === true) {
             baseOf.current.set(field, text)
@@ -266,7 +266,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         baseOf.current.set(field, field.value === '' ? '' : field.value)
         return
       }
-      commit(field, false)
+      commit(field, false, inputType === 'inserttext')
     }
 
     /** One conversion straight after it can be taken back once: Ctrl+Z, or Backspace. */

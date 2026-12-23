@@ -35,4 +35,25 @@ describe('Shusha keys typed over a selected whole field', () => {
     hook.unmount()
     el.remove()
   })
+
+  it('converts the whole typed word when the first key equals the old first letter', () => {
+    const hook = renderHook(() => useHindiShusha(createHindiShushaStore(memory())))
+    const el = document.createElement('textarea')
+    el.value = 'in the court'
+    document.body.appendChild(el)
+    el.focus()
+    act(() => {
+      hook.result.current.setOn(true)
+    })
+    el.setSelectionRange(0, el.value.length)
+    for (const char of 'iktaba ') {
+      el.value = el.value.slice(0, el.selectionStart ?? 0) + char + el.value.slice(el.selectionEnd ?? 0)
+      const at = (el.selectionStart ?? 0) + char.length
+      el.setSelectionRange(at, at)
+      fireEvent.input(el, { inputType: 'insertText' })
+    }
+    expect(el.value).toBe('किताब ')
+    hook.unmount()
+    el.remove()
+  })
 })
