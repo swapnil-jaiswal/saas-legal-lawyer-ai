@@ -8,6 +8,7 @@ import { PAPER_OPTIONS } from '@arzi/core/template';
 import type { PageNumberPlace } from '@arzi/core/courtFormat';
 import { SAFE_FONTS } from '@arzi/core/pageFormat';
 import type { BodyAlignment, PageProblem, PageValueKey, PageValues } from '@arzi/core/pageFormat';
+import { parseMarginText } from '@arzi/core/margins';
 import { checkPageValues, standardPageValues } from '@arzi/core/pageSettings';
 import type { PageValuesFormProps } from '../../contractPages';
 
@@ -47,10 +48,9 @@ const ALIGNMENTS: readonly { value: BodyAlignment; label: string }[] = [
   { value: 'left', label: 'pages_form.align_left' },
 ];
 
-// A plain decimal, or an empty text: anything else is "not a number" and is said so beside the field.
-const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
-
-const numberOf = (raw: string): number | null => (DECIMAL.test(raw.trim()) ? Number(raw.trim()) : null);
+// A plain decimal, with a point or a comma as in the margin fields; anything else is "not a number" and is said so
+// beside the field.
+const numberOf = parseMarginText;
 
 const withValue = (base: PageValues, key: PageValueKey, value: PageValues[PageValueKey] | undefined): PageValues => {
   const next: Record<string, unknown> = { ...base };
