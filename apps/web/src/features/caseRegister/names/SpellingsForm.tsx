@@ -204,7 +204,7 @@ const PersonForm = ({ t, person, wordsOf, onSave, onCancel }: SpellingsFormProps
             }} />
           <button type="button" disabled={saving} onClick={() => addPress()}>{t('case_names.form.add')}</button>
         </div>
-        {s.already && <p role="alert">{t('case_names.form.already')}</p>}
+        {s.already && <p role="alert" className="callout callout--warn">{t('case_names.form.already')}</p>}
       </div>
       {shownAdded.length > 0 && (
         <div className="case-names__field">
@@ -248,7 +248,7 @@ const PersonForm = ({ t, person, wordsOf, onSave, onCancel }: SpellingsFormProps
       {words.notLookedForAlone.length > 0 && (
         <p>{t('case_names.form.not_alone', { words: words.notLookedForAlone.join(', ') })}</p>
       )}
-      {s.notSaved && <p role="alert">{t('case_names.form.not_saved')}</p>}
+      {s.notSaved && <p role="alert" className="callout callout--danger">{t('case_names.form.not_saved')}</p>}
       <div className="case-names__actions">
         <button type="button" className="btn-primary" aria-disabled={saving} onClick={() => submit()}>
           {saving ? t('case_names.form.saving') : t('case_names.form.confirm')}

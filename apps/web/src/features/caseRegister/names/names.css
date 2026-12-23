@@ -8,6 +8,10 @@
   box-sizing: border-box;
 }
 
+.card.case-names {
+  padding: 16px;
+}
+
 .case-names p,
 .case-names h3,
 .case-names h4 {
@@ -109,6 +113,7 @@
   min-width: 0;
   max-width: 100%;
   min-height: 44px;
+  padding: 8px 12px;
   box-sizing: border-box;
 }
 
@@ -121,6 +126,10 @@
   .case-names__choices {
     display: grid;
     gap: 0;
+  }
+
+  .case-names__field .case-names__choices {
+    gap: 8px;
   }
 
   .case-names__actions button {
