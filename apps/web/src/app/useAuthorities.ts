@@ -480,16 +480,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     });
   }, [editWith, stopped]);
 
-  /** Once a lookup has answered for a pending entry, its badge says what the answer found, never Checking. */
+  /** Once a lookup has answered for a pending entry, its badge says what the answer found, never Checking. A badge
+   *  that says the lookup failed is rewritten too when a later lookup answers: Try again is how the advocate gets one. */
   const recordIdentity = useCallback((docId: string,
     answer: { kind: 'found'; meta: IkDocMeta } | { kind: 'not_found' } | { kind: 'failed' }): void => {
-    const pending = entriesRef.current.some((entry) => entry.authority.ikDocId.trim() === docId
-      && (entry.identity as string) === 'pending');
-    if (!pending) return;
+    const waits = (entry: AuthorityEntry): boolean => entry.authority.ikDocId.trim() === docId
+      && ((entry.identity as string) === 'pending' || (answer.kind !== 'failed' && entry.identity === 'lookup_failed'));
+    if (!entriesRef.current.some(waits)) return;
     editWith((current) => {
       let changed = false;
       const authorities = current.authorities.map((entry) => {
-        if (entry.authority.ikDocId.trim() !== docId || (entry.identity as string) !== 'pending') return entry;
+        if (!waits(entry)) return entry;
         const identity = core.identityFromMeta({ title: entry.authority.title, citation: entry.authority.citation,
           court: entry.authority.court, date: entry.authority.date }, answer, now()).identity;
         changed = true;
