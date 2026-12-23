@@ -57,7 +57,7 @@ The download gate accepts that confirmation for the citation, as it does a passa
 
 ## The citation formats the app reads
 
-The app reads the common Indian report citations in a draft. It recognises SCC, SCC OnLine, AIR, ACJ, RD, ARC, LiveLaw and ADJ and neutral citations with a court code and an optional bench suffix. A dotted or lower case spelling of a report reads as the same report.
+The app reads the common Indian report citations in a draft. It recognises SCC, SCC OnLine, AIR, ACJ, RD, ARC, LiveLaw and ADJ and neutral citations with a court code and an optional bench suffix. The court code is INSC, a High Court code that ends in HC, or the Kerala code KER or the Delhi code DHC. A colon or a slash may separate the parts. A dotted or lower case spelling of a report reads as the same report.
 
 A citation in one of these forms is checked against your authorities list like any other. One that is on no list is taken out of the draft or held back at the gate. The app can also name the report each citation belongs to.
 
