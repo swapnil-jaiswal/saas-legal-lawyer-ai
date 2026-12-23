@@ -144,11 +144,17 @@ import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
+import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
+import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
+import type { HostPaper } from './caseHost/contract';
+import type { OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
+import { DraftToolButtons, DraftToolPanel, readDraftTools } from './DraftTools';
+import type { DraftTool } from './DraftTools';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -300,6 +306,8 @@ export interface MatterWorkspaceProps {
   openNonce?: number;
   /** Controls drawn in the "Draft actions" menu of the draft header. */
   headerActions?: ReactNode;
+  /** The small tools of the open draft that are switched on. Absent: read from the build's switches, all off by default. */
+  draftTools?: readonly DraftTool[];
   /** F1: starts a new paper from this case, opening the form on the suggestion's type. Absent: plain suggestions. */
   onStartPaper?(id: DocTypeId): void;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
@@ -321,6 +329,10 @@ export interface MatterWorkspaceProps {
    * before anything that abandons the workspace (a list press, Continue, Back or Forward to another draft).
    */
   unsavedGuardRef?: RefObject<UnsavedGuardHandle | null>;
+  /** The case register of this draft. Absent: the switch is off and nothing of it is drawn. */
+  caseHost?: OpenCaseHost;
+  /** Told the open paper as the register sees it, again after each change, while the app asks for it. */
+  onCasePaper?: (paper: HostPaper | null) => void;
 }
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
@@ -511,7 +523,11 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
               // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
               // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
               // outside and a press on the menu button close it, and the owner hears of every close.
-              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}>
+              // A button that opens something on the page itself is marked, and closes the menu that would cover it.
+              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}
+                onClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest('[data-closes-menu]') !== null) closeMenu();
+                }}>
                 {actions}
               </div>
             ) : null}
@@ -1052,6 +1068,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [patchMeta, initialId]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
   const matter = autosave.matter;
+
+  // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
+  const { caseHost, onCasePaper } = p;
+  const [caseOpen, setCaseOpen] = useState(false);
+  // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
+  const draftTools = useMemo(() => p.draftTools ?? readDraftTools(), [p.draftTools]);
+  const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
+  const caseFiled = caseHost?.filed ?? false;
+  const caseOn = caseHost !== undefined;
+  const { editWith: editCasePaper, flush: flushCasePaper } = autosave;
+  const casePaper = useMemo<HostPaper | null>(() => (caseOn ? { draftId, title: initial.meta.title, filed: caseFiled, matter,
+    edit: editCasePaper, flush: flushCasePaper } : null),
+  [caseOn, caseFiled, draftId, initial.meta.title, matter, editCasePaper, flushCasePaper]);
+  useEffect(() => { onCasePaper?.(casePaper); }, [onCasePaper, casePaper]);
+  useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
+  const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
+  // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
+  // own state is passed as it is, so an unread or missing record holds the download back with the reason.
+  const registerBlocks = useMemo(() => (caseRecord === undefined ? undefined
+    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled]);
 
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
   const registerFlush = p.registerFlush;
@@ -1961,6 +1997,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     // still prints no note at all.
     selfCheckedCitations: authorities.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
+    ...(registerBlocks === undefined ? {} : { registerBlocks }),
   });
   // The fields and the alert follow the typed store; the download and its PDF page read the saved store inside
   // useExport, and Download waits for any margin save still running before it starts.
@@ -2966,7 +3003,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     >
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
-        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={() => guard(close)}
+        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={(
+          <>
+            {caseHost === undefined ? null : <CaseMenuButton host={caseHost} onOpen={() => { setCaseOpen(true); }} />}
+            <DraftToolButtons t={t} tools={draftTools} onOpen={setDraftTool} />
+            {p.headerActions}
+          </>
+        )} onClose={() => guard(close)}
         onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}
         metaBadge={definition.confirmed ? null : (
           // A definition nobody has confirmed says so, on every screen of its draft, on the type line.
@@ -2981,6 +3024,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       </DraftHeader>
 
       {choice}
+
+      {caseHost === undefined || casePaper === null ? null : (
+        <CasePanel host={caseHost} paper={casePaper} open={caseOpen} guard={(action) => { guard(action); }}
+          onOpen={() => { setCaseOpen(true); }} onClose={() => { setCaseOpen(false); }} />
+      )}
+
+      {draftTool === null || !draftTools.includes(draftTool) ? null : (
+        <DraftToolPanel key={draftTool} t={t} tool={draftTool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
+          nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf}
+          draftInput={rawExporter.draftInput} steps={rawExporter.steps} onClose={() => {
+            setDraftTool(null);
+            // The keyboard goes back to the menu button that led here.
+            headerRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
+          }} />
+      )}
 
       {/* A-33: the quiet way back to the checks, at the top of the stage a repair link from Check opened. */}
       {repairFrom && stage !== 'check' ? (

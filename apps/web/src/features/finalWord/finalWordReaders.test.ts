@@ -1,0 +1,56 @@
+// The draft's file is really written and really read back, so the comparison starts from the words Word would show.
+import { describe, expect, it, vi } from 'vitest';
+import { checkFinalWord } from '@arzi/core/finalWord';
+import { emptyMatter } from '@arzi/core/matterOps';
+import type { MatterBodyV1, Paragraph } from '@arzi/core/matter';
+import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
+import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
+import { readDraftAsFile, readEditedFile } from './finalWordReaders';
+
+const NOW = '2030-12-12T10:00:00.000Z';
+const parsed = parseCourtTemplate(COURT_TEMPLATE_DATA[0]);
+if (!parsed.ok) throw new Error('template');
+const TEMPLATE = parsed.template;
+const matterWith = (...texts: string[]): MatterBodyV1 => ({ ...emptyMatter(), sections: { facts: {
+  sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: texts.map((text, at): Paragraph => ({ id: `f${at + 1}`, text, factIds: [], basis: 'records' })) }] } } });
+const inputFor = (matter: MatterBodyV1): Parameters<typeof readDraftAsFile>[0] => {
+  let n = 0;
+  const unconfirmed = unconfirmedPaths(TEMPLATE);
+  return {
+    // A gate that would stop the download: a citation is not confirmed and an import is pending.
+    gateInput: { matter, template: TEMPLATE, unconfirmed, citationGate: { allowed: false, blocking: [], unlisted: 1 },
+      annexures: { items: [], complete: true }, importPending: true, defects: [] },
+    fileName: 'invented.docx',
+    build: { matter, document: 'petition', template: TEMPLATE, usedFallback: false, unconfirmed, paperSize: 'legal', title: 'Invented writ',
+      labels: new Map([['f1', '1'], ['f2', '2']]),
+      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }, now: NOW, newId: () => `n${++n}` },
+  };
+};
+
+describe('finalWordReaders', () => {
+  it('reads the draft through its own Word file, one paragraph a line with its number, and downloads nothing', async () => {
+    const url = vi.spyOn(URL, 'createObjectURL');
+    const text = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 12.03.2030.', 'The fee was Rs. 5,00,000/-.')));
+    const lines = (text ?? '').split('\n').map((line) => line.trim());
+    expect(lines.filter((line) => /sealed on 12\.03\.2030/.test(line))).toHaveLength(1);
+    expect(lines.find((line) => /sealed on/.test(line))).toMatch(/^1/);
+    expect(lines.some((line) => /Rs\. 5,00,000\/-/.test(line))).toBe(true);
+    expect(url).not.toHaveBeenCalled();
+    url.mockRestore();
+  });
+  it('finds the one date that differs between two real files', async () => {
+    const before = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 12.03.2030.', 'The fee was Rs. 5,00,000/-.')));
+    const after = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 21.03.2030.', 'The fee was Rs. 5,00,000/-.')));
+    const report = checkFinalWord(before ?? '', after ?? '');
+    expect(report.unlike).toBe(false);
+    expect(report.findings.filter((one) => one.kind === 'date').map((one) => one.words)).toEqual(['12.03.2030', '21.03.2030']);
+    // The untouched draft gives no value and no lost paragraph number; its own unfilled places are shown as blanks.
+    const same = checkFinalWord(before ?? '', before ?? '').findings;
+    expect(same.filter((one) => one.kind !== 'blank')).toEqual([]);
+  });
+  it('answers null for a file that is no Word file', async () => {
+    expect(await readEditedFile(new File(['plain words'], 'edited.docx'))).toBeNull();
+  });
+});

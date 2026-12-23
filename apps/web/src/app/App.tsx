@@ -21,9 +21,15 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
 import { parseMatterBody } from '@arzi/core/matterOps';
 import { carryOffers } from '@arzi/core/newPaper';
+import { OFFER_KEYS } from '@arzi/core/newPaperTypes';
 import type { CarryOffer } from '@arzi/core/newPaperTypes';
 import { realParties } from '@arzi/core/hiddenWords';
 import type { CarryChoice, CarryListProps, NewDraftCarry, PaperForm } from '../contractNewPaper';
+import type { CaseRegisterDeps, CaseStore } from '../contractCaseRegister';
+import type { HostPaper } from './caseHost/contract';
+import { useCaseHost } from './caseHost/useCaseHost';
+import { useStartTakes } from './caseHost/useStartTakes';
+import { restoreCases } from './restoreCases';
 import { startPaper } from './startPaper';
 import type {
   DraftStore,
@@ -133,6 +139,8 @@ export interface AppProps {
   approval?: ApprovalStore;
   // The workspace wiring; absent until main.tsx supplies it.
   workspace?: AppWorkspace;
+  // The case register; absent while its switch is off, and then nothing of it is drawn, opened, synced or written.
+  caseRegister?: CaseRegisterDeps;
 }
 
 type View = 'due' | 'drafts' | 'backup' | 'settings' | 'credits';
@@ -1458,6 +1466,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return done;
   }, [oneSignIn, drafts]);
 
+  // Runs on the case store of the signed-in account and closes it. undefined, with nothing opened, while the switch is off.
+  const caseDeps = p.caseRegister;
+  const caseAccount = session?.sub ?? null;
+  const withCases = useCallback(async <R,>(run: (cases: CaseStore) => Promise<R>): Promise<R | undefined> => {
+    if (caseDeps === undefined || caseAccount === null) return undefined;
+    const cases = await caseDeps.openStore(caseAccount);
+    try {
+      return await run(cases);
+    } finally {
+      cases.close();
+    }
+  }, [caseDeps, caseAccount]);
+
   const exportBackup = useCallback(
     async (password: string): Promise<Blob> => {
       if (account === null) throw new Error('No account is open');
@@ -1466,7 +1487,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // The advocate may have left this account while its store was read: the file would
       // hold another account's drafts, so no file is made.
       if (!isOpen(store)) throw new Error('The account changed');
-      const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records,
+      // With the case register on, the cases go into the file too, the deleted ones as well. A register that can't be
+      // read stops the backup: a file without it would look complete.
+      const cases = await withCases((held) => held.all()) ?? [];
+      if (!isOpen(store)) throw new Error('The account changed');
+      const payload = { schemaVersion: 1 as const, exportedAt: now(), drafts: records, ...(cases.length === 0 ? {} : { cases }),
         defectChecks: getDefectSettings(), settings: { reportOrder: readReportOrder() } };
       // The export screen says the file is ready only after the same check the import makes of it: a file that
       // restore would refuse is never announced as ready. The file keeps each draft as it is, without the A4
@@ -1503,7 +1528,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
-    [account, isOpen, now, t],
+    [account, isOpen, now, t, withCases],
   );
 
   const importBackup = useCallback(
@@ -1528,6 +1553,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         deviceId: account.deviceId,
       });
 
+      // The cases of the file are merged, never written over. A file that holds none changes no case.
+      const cases = payload.cases ?? [];
+      const restored = cases.length === 0 ? null
+        : await withCases((held) => restoreCases(cases, held, () => isOpen(store))).catch(() => ({ restored: 0, failed: cases.length }));
+
       await reload();
       // The settings in the file become this device's again only after every draft was restored for the account that
       // is still open; a failed or partial restore changes no setting, so an older file cannot overwrite what this
@@ -1539,7 +1569,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
-      if (isOpen(store) && outcome.failed > 0) setRestoreNotice(PART_OF_BACKUP_LOST);
+      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
+      else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored > 0) {
+        setRestoreNotice(t('case_register.restored', { count: restored.restored }));
+      }
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,
@@ -1551,7 +1584,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         ...(isOpen(store) && outcome.removedTitles !== undefined ? { removedTitles: outcome.removedTitles } : {}),
       };
     },
-    [account, isOpen, now, newId, reload],
+    [account, isOpen, now, newId, reload, withCases, t],
   );
 
   const askForPersistence = useCallback((): void => {
@@ -2402,6 +2435,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
+  const caseHost = useCaseHost({ deps: p.caseRegister, accountKey: sessionSub, email: session?.email ?? null, account,
+    openId: openRecord?.meta.id ?? null, rows, t, today: day, now, newId, onOpen: openDraft, onWritten: draftStored });
+  // The open paper as the register sees it, asked for only while the form of a new paper is open.
+  const [casePaper, setCasePaper] = useState<HostPaper | null>(null);
+  const startTakes = useStartTakes({ host: caseHost, source: newPaperFlow === null ? null : casePaper });
 
   // "New paper from this case" (F1): flush the open draft, read the stored source, offer its rows and open the form
   // over the workspace. Every failure shows a sentence: not_saved when the flush fails, not_found when the record is
@@ -2509,6 +2547,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       list.map((party) => [party.id, party.name, party.role,
         party.roleChosen === false ? '0' : '-'].join('\u0000'))
         .sort().join('\u0001');
+    let takesRefused = false;
     const deps = {
       flush: (): Promise<boolean> => flushOpenDraft(),
       read: async (): Promise<DraftRecord | null> => {
@@ -2525,10 +2564,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       },
       create: (formNow: PaperForm, startBody: MatterBodyV1): Promise<string | null> => {
         if (!ownerStillOn() || partyChanged) return Promise.resolve(null);
-        return drafts.createDraft(draftInputFor(formNow, startBody));
+        if (!startTakes.replacesPlainTicks) return drafts.createDraft(draftInputFor(formNow, startBody));
+        // The register is read again at the press. An entry that changed since stops the new paper and says so.
+        return startTakes.apply(startBody).then((body) => {
+          takesRefused = body === null;
+          return body === null || !ownerStillOn() ? null : drafts.createDraft(draftInputFor(formNow, body as MatterBodyV1));
+        });
       },
     };
-    void startPaper(form, choice, deps).then((result) => {
+    // With a register the plain ticks of these four rows are not offered, so none of them comes along.
+    const chosen: CarryChoice = !startTakes.replacesPlainTicks ? choice
+      : { ...choice, picks: { ...choice.picks, facts: false, chronology: false, impugned_order: false, bare_facts: false } };
+    void startPaper(form, chosen, deps).then((result) => {
       if (!ownerStillOn()) return;
       newPaperBusyRef.current = false;
       setNewPaperBusy(false);
@@ -2538,7 +2585,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setCreatedId(null);
         setCreatedId(result.id);
       } else {
-        setNewPaperError(t(result.reason === 'not_created' && partyChanged
+        setNewPaperError(takesRefused ? null : t(result.reason === 'not_created' && partyChanged
           ? 'new_paper.error.parties_changed'
           : `new_paper.error.${result.reason}`));
       }
@@ -3088,6 +3135,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
+        {...(caseHost === undefined ? {} : { caseHost })}
+        {...(caseHost === undefined || newPaperFlow === null ? {} : { onCasePaper: setCasePaper })}
         {...workspaceExtras}
       />
     ) : null;
@@ -3106,11 +3155,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // F1: the form opened from the menu or a suggestion, with the tick list filled from the stored source draft.
   const newPaperCarry: NewDraftCarry | null = newPaperFlow === null ? null : {
     sourceTitle: newPaperFlow.sourceTitle,
-    offers: newPaperFlow.offers,
+    offers: startTakes.replacesPlainTicks
+      ? newPaperFlow.offers.filter((offer) => !(OFFER_KEYS as readonly string[]).includes(offer.key)) : newPaperFlow.offers,
     parties: newPaperFlow.parties,
     rolesFor: rolesForDocType,
     busy: newPaperBusy,
-    error: newPaperError,
+    error: newPaperError ?? startTakes.error,
     onCreate: (form, choice) => { startNewPaper(newPaperFlow, form, choice); },
   };
   const newPaperForm = newPaperFlow === null || newPaperCarry === null ? null : (
@@ -3131,6 +3181,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }}
       t={t}
       carry={newPaperCarry}
+      registerSlot={startTakes.slot}
     />
   );
 

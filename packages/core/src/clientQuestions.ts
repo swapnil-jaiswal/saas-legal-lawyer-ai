@@ -1,0 +1,61 @@
+// The client question list: the draft's open questions as one short message the advocate copies and sends himself.
+// No model call and nothing stored. The words of a question are never changed, only the white space between them.
+import type { Question } from './matter'
+import { hasVisibleText } from './visibleText'
+
+export interface ClientQuestion { id: string; text: string
+  /** Ticked at first: a question about the facts, which the client can answer. */
+  suggested: boolean }
+
+// The same rule as the question groups on screen, copied here because core cannot import from the web app: the same
+// words after lower case, spacing and the final question mark or full stop. Every other mark stays in place.
+// The app's own notes about what it read (grounding.ts and runExtract.ts). They carry the origin of a question from the
+// reading and are for the advocate. EXTRACT_NOTICES holds the two notices of runExtract.ts word for word.
+const CONFIRM_NOTE = /^The extracted (?:fact|entry) ".*" is not in the pasted text\. Please confirm it or leave it out\.$/u
+export const EXTRACT_NOTICES = {
+  leftOut: 'A fact or date was left out because it named a person who is not in your list of parties. Is everyone in the order listed as a party?',
+  cutOff: 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?',
+} as const
+const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
+// A stand-in for a hidden name means nothing to the client.
+const STAND_IN = /\[\[?[A-Z][A-Z_]*\d*\]?\]/u
+const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || STAND_IN.test(text)
+
+const questionKey = (text: string): string =>
+  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.]$/u, '').trim()
+
+/** The open questions, each wording once, in the order asked. */
+export const clientQuestions = (questions: readonly Question[]): ClientQuestion[] => {
+  if (!Array.isArray(questions)) return []
+  const found = new Map<string, ClientQuestion>()
+  for (const question of questions) {
+    try {
+      if (typeof question !== 'object' || question === null) continue
+      if (typeof question.id !== 'string' || question.status !== 'open') continue
+      const text = typeof question.text === 'string' ? question.text.replace(/\s+/gu, ' ').trim() : ''
+      if (!hasVisibleText(text)) continue
+      // A question the model or the extraction asked about a fact is suggested, unless the draft left it out.
+      // The app's own notes and a question that still holds a stand-in for a name are not.
+      const fact = (question.origin === 'model' || question.origin === 'extraction') && !question.leftOutReason && !forAdvocate(text)
+      const key = questionKey(text)
+      const one = found.get(key)
+      if (one === undefined) {
+        found.set(key, { id: question.id, text, suggested: fact })
+      } else if (fact) {
+        one.suggested = true
+      }
+    } catch {
+      // A damaged item is left out and the rest of the list is still shown.
+    }
+  }
+  return [...found.values()]
+}
+
+/** The opening line, then the chosen questions numbered from 1, one a line. '' when none is chosen. */
+export const clientQuestionText = (questions: readonly ClientQuestion[], chosen: readonly string[], opening: string): string => {
+  const picked = new Set(chosen)
+  const lines = questions.filter((one) => picked.has(one.id)).map((one, index) => `${index + 1}. ${one.text}`)
+  if (lines.length === 0) return ''
+  const first = typeof opening === 'string' ? opening.trim() : ''
+  return first === '' ? lines.join('\n') : `${first}\n\n${lines.join('\n')}`
+}

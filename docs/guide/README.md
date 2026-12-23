@@ -53,6 +53,7 @@ Where an example fills a name or a count into a message the app builds, the page
 31. [The admin page](31-admin-page.md): the shared limits, the alert lines, Pause all AI and the note about an advocate.
 32. [The drafting allowance](32-your-allowance.md): the allowance, its safety limits, asking for more and the cost notice for a long document.
 33. [Drafting allowances on the admin page](33-admin-allowances.md): the allowance card, its renewals, the safety limits, a reset, requests for more and the switch that is off by default.
+34. [The case register](34-case-register.md): one list of the facts, dates and orders of a case, the papers that join it, the changes that come later and the switch that is off until the office turns it on.
 
 ## The open points
 

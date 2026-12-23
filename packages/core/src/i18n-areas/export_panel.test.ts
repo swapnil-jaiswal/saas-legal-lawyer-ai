@@ -14,6 +14,8 @@ const IDS: readonly ExportGateItemId[] = [
   'verification_missing', 'verification_numbers',
   'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
+  // C6b: the two case register items, reported only while registerBlocks is handed to the gate.
+  'register_undecided', 'register_redraft', 'register_unread',
 ];
 
 const DEVANAGARI = /[\u0900-\u097F]/;

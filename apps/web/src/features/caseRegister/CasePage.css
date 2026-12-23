@@ -1,0 +1,38 @@
+/* C7: the case page. Laptop first; a phone of 360 px keeps every control inside the screen. */
+.case-page {
+  display: grid;
+  gap: 8px;
+  max-width: 880px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.case-page__title {
+  margin: 0;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+
+.case-page__name {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.case-page button,
+.case-page input[type='text'] {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+@media (max-width: 360px) {
+  .case-page {
+    padding: 8px;
+  }
+
+  .case-page__title {
+    font-size: 20px;
+  }
+}

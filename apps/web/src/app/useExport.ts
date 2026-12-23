@@ -8,6 +8,7 @@ import type { IsoDate, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { ExportWarning, ExportWarningCode } from '@arzi/core/document';
 import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import type { DownloadGate } from '@arzi/core/citations';
+import type { RegisterBlocks } from '@arzi/core/caseFlags';
 import type * as E from '@arzi/core/export';
 import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
@@ -53,6 +54,8 @@ export interface ExportOptions {
   citationGate: DownloadGate;
   /** The citations the advocate checked himself: the core export gate never blocks on one of these. */
   selfCheckedCitations?: readonly string[];
+  /** What the case register holds back. Absent: the switch is off or the paper is in no case. */
+  registerBlocks?: RegisterBlocks;
   importPending: boolean;
   /** True when a read has finished and its text waits for Keep or Discard, so nothing is being read any more. */
   importWaiting?: boolean;
@@ -87,6 +90,10 @@ export interface ExportState {
   /** The build's warnings from the last download, one line per kind, in the order they first appeared. */
   exportWarnings: readonly ExportWarningLine[];
   onExport(): void;
+  /** What a download would be made from now, or null while there is no valid template. Nothing is made or checked. */
+  draftInput(): Parameters<RunExport>[0] | null;
+  /** The steps that write this draft's file. */
+  steps: Parameters<RunExport>[1];
   onBackup(): void;
   /** The template the export will print, or null when the data holds no valid one (the gate then blocks). */
   template: CourtTemplateV1 | null;
@@ -132,6 +139,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   const importWaiting = o.importWaiting === true;
   // The citations the advocate checked himself, handed to the core gate with the rest of its input. Absent for a
   // caller that has no self-checks, and then every check reads exactly as it did before.
+  const { registerBlocks } = o;
   const selfCheckedCitations = useMemo(() => o.selfCheckedCitations ?? [], [o.selfCheckedCitations]);
   // The real steps are built once; an injected set keeps its own identity.
   const injected = o.steps;
@@ -248,9 +256,9 @@ export const useExport = (o: ExportOptions): ExportState => {
 
   const gate = useMemo(
     () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
-      documentId, selfCheckedCitations }),
+      documentId, selfCheckedCitations, registerBlocks }),
     [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId,
-      selfCheckedCitations],
+      selfCheckedCitations, registerBlocks],
   );
 
   const paperOptions = useMemo(() => (printed === null
@@ -283,22 +291,15 @@ export const useExport = (o: ExportOptions): ExportState => {
   const today: IsoDate = indiaDay(now());
   const fileNamePreview = exportFileName(title, documentId, today);
 
-  const onExport = useCallback((): void => {
-    if (busyRef.current || printed === null) return;
-    busyRef.current = true;
-    setBusy(true);
-    setError(null);
-
-    const at = now();
-    // runExport runs the gate first and each step in its own order; this hook only supplies the inputs.
-    const deps: Parameters<RunExport>[1] = steps;
+  const inputAt = useCallback((at: IsoDateTime): Parameters<RunExport>[0] | null => {
+    if (printed === null) return null;
     const deponent = deponentOnRegister(matter)?.name ?? null;
     // Every court value comes from the case details the advocate typed on the Entry tab. A field they left empty
     // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
     const details = matter.caseDetails ?? {};
-    const input: Parameters<RunExport>[0] = {
+    return {
       gateInput: { matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
-        documentId, selfCheckedCitations },
+        documentId, selfCheckedCitations, registerBlocks },
       build: {
         matter, document: documentId, template: printed, usedFallback, unconfirmed, paperSize: printedPaper, title, labels,
         values: {
@@ -319,8 +320,21 @@ export const useExport = (o: ExportOptions): ExportState => {
       },
       fileName: exportFileName(title, documentId, indiaDay(at)),
     };
+  }, [printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback, printedPaper,
+    title, labels, newId, selfCheckedCitations, registerBlocks, effectiveMargins]);
+  const draftInput = useCallback(() => inputAt(now()), [inputAt, now]);
 
-    void runExport(input, deps).then((outcome: ExportOutcome) => {
+  const onExport = useCallback((): void => {
+    if (busyRef.current) return;
+    const at = now();
+    const input = inputAt(at);
+    if (input === null) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+
+    // runExport runs the gate first and each step in its own order; this hook only supplies the inputs.
+    void runExport(input, steps).then((outcome: ExportOutcome) => {
       if (outcome.ok) {
         setLastExportAt(at);
         // Kept, not thrown away: the file has been saved, so the advocate needs to hear what it still needs
@@ -336,8 +350,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       busyRef.current = false;
       setBusy(false);
     });
-  }, [steps, printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
-    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations, effectiveMargins]);
+  }, [steps, inputAt, now, message, buildFailed]);
 
   return {
     documentId,
@@ -362,6 +375,8 @@ export const useExport = (o: ExportOptions): ExportState => {
     exportWarnings,
     pageNotes,
     onExport,
+    draftInput,
+    steps,
     onBackup,
     template: printed,
     usedFallback,
