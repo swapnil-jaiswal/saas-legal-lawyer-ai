@@ -334,6 +334,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const [checksError, setChecksError] = useState<string | null>(null);
   const [supportSkipped, setSupportSkipped] = useState<readonly string[]>([]);
   const [viewer, setViewer] = useState<Authorities['viewer']>({ authorityId: null, status: 'loading', text: null });
+  // The open the viewer is waiting for: a lookup that answers after a later open is not shown.
+  const viewerSeq = useRef(0);
   const [passages, setPassages] = useState<PassagesState>(NO_PASSAGES);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   // True once a lookup the advocate really made has been refused as not set up. The field of /v1/me says the same thing
@@ -1297,6 +1299,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
     const docId = entry.authority.ikDocId;
+    // Every open takes a ticket: a lookup that answers after a later open (or after the viewer is closed) is an
+    // older one and never replaces what is on screen now.
+    const seq = ++viewerSeq.current;
     // Q5: a manually confirmed judgment has no Indian Kanoon text to open; the list shows its source link instead.
     if (docId.trim() === '') {
       setViewer({ authorityId, status: 'not_found', text: null });
@@ -1318,7 +1323,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     void (async () => {
       // A judgment already being fetched for this visit is the same request, not a second one.
       const outcome = await fetchOnce(docId);
-      if (stopped()) return;
+      if (stopped() || viewerSeq.current !== seq) return;
       if (outcome.status !== 'ok') {
         setViewer({ authorityId, status: outcome.status === 'not_found' ? 'not_found' : 'lookup_failed', text: null });
         return;
@@ -1329,6 +1334,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas]);
 
   const closeViewer = useCallback((): void => {
+    // A lookup still in flight belongs to the closed view: its answer is dropped when it lands.
+    viewerSeq.current += 1;
     inView.current = null;
     setViewer({ authorityId: null, status: 'loading', text: null });
   }, []);
