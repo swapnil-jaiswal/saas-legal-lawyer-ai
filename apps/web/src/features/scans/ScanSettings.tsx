@@ -7,7 +7,8 @@ import type { T } from '../../contractNext';
 
 /** The limit in decimal MB: null when the box is empty, undefined when what is typed is not a number in range. */
 export const readLimit = (text: string): number | null | undefined => {
-  const value = text.trim().replace(',', '.');
+  // Hindi digits (०-९) count as the same numbers as 0-9.
+  const value = text.trim().replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966)).replace(',', '.');
   if (value === '') return null;
   if (!/^\d+(\.\d+)?$/.test(value)) return undefined;
   const n = Number(value);
@@ -36,7 +37,7 @@ export const ScanSettings: FC<ScanSettingsProps> = (props) => {
   return (
     <fieldset className="scans__settings" disabled={disabled}>
       <legend className="scans__legend">{t('scans.settings')}</legend>
-      <div className="scans__group" role="group" aria-labelledby={`${group}-colour`}>
+      <div className="scans__group" role="group" aria-labelledby={`${group}-colour`} aria-describedby={`${group}-colour-help`}>
         <span id={`${group}-colour`} className="scans__label">{t('scans.colour')}</span>
         <label className="scans__choice">
           <input type="radio" name={`${group}-colour`} value="black_white" checked={colour === 'black_white'} onChange={() => { props.onColour('black_white'); }} />
@@ -46,6 +47,7 @@ export const ScanSettings: FC<ScanSettingsProps> = (props) => {
           <input type="radio" name={`${group}-colour`} value="grey" checked={colour === 'grey'} onChange={() => { props.onColour('grey'); }} />
           <span>{t('scans.colour_grey')}</span>
         </label>
+        <p id={`${group}-colour-help`} className="scans__help">{t('scans.colour_help')}</p>
       </div>
       <div className="scans__group" role="group" aria-labelledby={`${group}-paper`}>
         <span id={`${group}-paper`} className="scans__label">{t('scans.paper')}</span>

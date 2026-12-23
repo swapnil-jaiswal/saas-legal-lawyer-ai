@@ -1,6 +1,6 @@
 // The panel of "Prepare scans for filing". Photos and PDFs are read here, in this browser, one file after another. Nothing
 // is sent, stored or logged, and the chosen files are never changed. The pages are lost when the panel goes away.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from '@arzi/core/pdfJoinFormat';
 import { DEFAULT_OPTIONS, MAX_SCAN_PAGES, NO_EDITS } from '@arzi/core/scans/contract';
@@ -26,7 +26,6 @@ interface Entry { page: ScanPage; edits: PageEdits; fileId: number }
 /** The one page that was removed last, and the place it had, so that it can be put back. */
 interface Removed { entry: Entry; index: number }
 interface Store { files: Held[]; entries: Entry[]; removed: Removed | null }
-type Notice = { kind: 'moved'; n: number } | { kind: 'removed'; n: number };
 type Outcome =
   | { kind: 'ready'; bytes: Uint8Array; lines: ReportLine[]; pages: number; size: string; downloaded: boolean }
   | { kind: 'failed'; text: string };
@@ -34,12 +33,16 @@ type Outcome =
 export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture = pagePicture, safeTotalMb }) => {
   const headingId = useId();
   const inputId = useId();
+  const askId = useId();
   const rootRef = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const limitInput = useRef<HTMLInputElement>(null);
   const noRef = useRef<HTMLButtonElement>(null);
   const alive = useRef(false);
   const stop = useRef(false);
+  // Set while a PDF is being made and while chosen files are still being read, so that a second press does nothing.
+  const working = useRef(false);
+  const reads = useRef(0);
   const lastFile = useRef(0);
   const focusNext = useRef<string[] | null>(null);
   const storeRef = useRef<Store>({ files: [], entries: [], removed: null });
@@ -50,8 +53,8 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const [making, setMaking] = useState<{ n: number; total: number } | null>(null);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [outcome, setOutcomeState] = useState<Outcome | null>(null);
-  const [stale, setStale] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  // The newest message, in the one status region. A quiet one is shown but not spoken (see the making progress).
+  const [notice, setNotice] = useState({ text: '', quiet: false });
   const [trimOpen, setTrimOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [colour, setColour] = useState<ScanColour>(DEFAULT_OPTIONS.colour);
@@ -74,8 +77,8 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     if (asking) noRef.current?.focus();
   }, [asking]);
 
-  // After a move or a removal, the focus goes where the keyboard user was, once the new list is drawn.
-  useEffect(() => {
+  // After a move, a removal or a making, the focus goes where the keyboard user was, once the new buttons are drawn.
+  useLayoutEffect(() => {
     const keys = focusNext.current;
     if (!keys) return;
     focusNext.current = null;
@@ -94,8 +97,12 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   };
 
   /** Something the PDF was made from has changed: the finished PDF is taken away and the screen says so. */
+  const say = (text: string, quiet = false) => {
+    setNotice({ text, quiet });
+  };
+
   const touch = () => {
-    if (outcomeRef.current?.kind === 'ready') setStale(true);
+    if (outcomeRef.current?.kind === 'ready') say(t('scans.changed'));
     setOutcome(null);
   };
 
@@ -111,6 +118,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     }
     storeRef.current = { ...next, files };
     setStore(storeRef.current);
+    // The question about closing is taken away when there is nothing left to lose and the focus goes to Close.
+    if (files.length === 0) {
+      setAsking(false);
+      focusNext.current = ['close'];
+    }
     touch();
   };
 
@@ -127,6 +139,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       return;
     }
     setReading(file.name);
+    say(t('scans.reading', { name: file.name }));
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await file.arrayBuffer());
@@ -172,9 +185,14 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     // Cleared so that the same file can be chosen again.
     if (fileInput.current) fileInput.current.value = '';
     setRefusals([]);
-    for (const file of files) {
-      if (!alive.current) return;
-      await addFile(file);
+    reads.current += 1;
+    try {
+      for (const file of files) {
+        if (!alive.current) return;
+        await addFile(file);
+      }
+    } finally {
+      reads.current -= 1;
     }
     if (alive.current) setReading(null);
   };
@@ -197,7 +215,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       list.splice(to, 0, moved);
       return { ...s, entries: list };
     });
-    setNotice({ kind: 'moved', n: to + 1 });
+    say(t('scans.moved', { n: to + 1 }));
     // A move to either end disables the button that was pressed, so the other one takes the focus.
     focusNext.current = step < 0 ? [`${id}:earlier`, `${id}:later`] : [`${id}:later`, `${id}:earlier`];
   };
@@ -208,7 +226,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     const entry = storeRef.current.entries[index]!;
     apply((s) => ({ ...s, entries: s.entries.filter((e) => e.page.id !== id), removed: { entry, index } }));
     setTrimOpen((open) => (open === id ? null : open));
-    setNotice({ kind: 'removed', n: index + 1 });
+    say('');
     focusNext.current = ['put-back'];
   };
 
@@ -220,7 +238,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       list.splice(Math.min(removed.index, list.length), 0, removed.entry);
       return { ...s, entries: list, removed: null };
     });
-    setNotice(null);
+    say('');
     focusNext.current = [`${removed.entry.page.id}:remove`];
   };
 
@@ -239,37 +257,59 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   };
 
   const make = async () => {
+    if (working.current || reads.current > 0) return;
     const parsed = readLimit(limit);
     if (parsed === undefined) {
       setLimitBad(true);
       limitInput.current?.focus();
       return;
     }
+    working.current = true;
     setLimitBad(false);
     const options: ScanOptions = { colour, paper, sizeLimitMb: parsed };
     const chosen: ChosenPage[] = storeRef.current.entries.map((e) => ({ page: e.page, edits: e.edits }));
     stop.current = false;
-    setStale(false);
+    say('');
     setOutcome(null);
     setMaking({ n: 1, total: chosen.length });
+    // The Make button is replaced by Stop while the PDF is made.
+    focusNext.current = ['stop'];
     try {
       const built = await build(chosen, options, {
-        onPage: (n) => { if (alive.current) setMaking({ n, total: chosen.length }); },
+        // Page 1 and then about every tenth page are said aloud; the visible text shows every page.
+        onPage: (n) => {
+          if (!alive.current) return;
+          setMaking({ n, total: chosen.length });
+          // Every page is shown, but only page 1 and about every tenth page are spoken.
+          say(t('scans.making', { n, total: chosen.length }), n !== 1 && n % 10 !== 0);
+        },
         isCancelled: () => stop.current,
       });
       if (!alive.current) return;
       if (built.ok) {
         const lines = scanReport(built.facts);
-        setOutcome({ kind: 'ready', bytes: built.bytes, lines, pages: chosen.length, size: String(lines[0]?.params.size ?? ''), downloaded: false });
+        const size = String(lines[0]?.params.size ?? '');
+        setOutcome({ kind: 'ready', bytes: built.bytes, lines, pages: chosen.length, size, downloaded: false });
+        say(chosen.length === 1 ? t('scans.ready_one', { size }) : t('scans.ready', { pages: chosen.length, size }));
       } else if (built.reason === 'cancelled') {
         setOutcome({ kind: 'failed', text: t('scans.cancelled') });
+        say(t('scans.cancelled'));
       } else {
         setOutcome({ kind: 'failed', text: t('scans.failed', { n: built.page }) });
+        say(t('scans.failed', { n: built.page }));
       }
     } catch {
-      if (alive.current) setOutcome({ kind: 'failed', text: t('scans.failed_whole') });
+      if (alive.current) {
+        setOutcome({ kind: 'failed', text: t('scans.failed_whole') });
+        say(t('scans.failed_whole'));
+      }
     } finally {
-      if (alive.current) setMaking(null);
+      working.current = false;
+      if (alive.current) {
+        setMaking(null);
+        // The Stop button goes, so the focus goes to Download when the PDF is ready, else back to Make.
+        focusNext.current = ['download', 'make'];
+      }
     }
   };
 
@@ -322,19 +362,21 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
           {refusals.map((text, i) => <p key={i}>{text}</p>)}
         </div>
       )}
-      {reading !== null && <p className="scans__reading">{t('scans.reading', { name: reading })}</p>}
+      {/* Always on the screen, so that a removal is spoken. The line stays while the page can be put back. */}
+      <div aria-live="polite" className="scans__removed">
+        {store.removed && (
+          <>
+            <span>{t('scans.removed', { n: store.removed.index + 1 })}</span>
+            <button type="button" className="scans__btn" data-focus="put-back" disabled={busy} onClick={putBack}>
+              {t('scans.put_back')}
+            </button>
+          </>
+        )}
+      </div>
 
       {(hasPages || store.removed) && (
         <>
           <h3 className="scans__sub">{t('scans.pages')}</h3>
-          <div role="status" className="scans__notice">
-            {notice && <span>{notice.kind === 'moved' ? t('scans.moved', { n: notice.n }) : t('scans.removed', { n: notice.n })}</span>}
-            {notice?.kind === 'removed' && store.removed && (
-              <button type="button" className="scans__btn" data-focus="put-back" disabled={busy} onClick={putBack}>
-                {t('scans.put_back')}
-              </button>
-            )}
-          </div>
           <ol className="scans__list">
             {entries.map((entry, i) => {
               const id = entry.page.id;
@@ -379,41 +421,50 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
           />
           {making ? (
             <div className="scans__making">
-              <p>{t('scans.making', { n: making.n, total: making.total })}</p>
-              <button type="button" className="scans__btn" onClick={() => { stop.current = true; }}>{t('scans.cancel')}</button>
+              <button type="button" className="scans__btn" data-focus="stop" onClick={() => { stop.current = true; }}>{t('scans.cancel')}</button>
             </div>
           ) : (
-            <button type="button" className={ready ? 'scans__btn' : 'btn-primary'} disabled={reading !== null} onClick={() => { void make(); }}>
+            <button type="button" className={ready ? 'scans__btn' : 'btn-primary'} data-focus="make" disabled={reading !== null} onClick={() => { void make(); }}>
               {t('scans.make')}
             </button>
-          )}
-          {stale && <p className="scans__changed">{t('scans.changed')}</p>}
-          {outcome?.kind === 'failed' && <p className="scans__failed">{outcome.text}</p>}
-          {ready && (
-            <div className="scans__result">
-              <p>{ready.pages === 1 ? t('scans.ready_one', { size: ready.size }) : t('scans.ready', { pages: ready.pages, size: ready.size })}</p>
-              <ul className="scans__report">
-                {ready.lines.map((line, i) => (
-                  <li key={i}>
-                    <span className="scans__word">{line.met === null ? t('scans.note') : line.met ? t('scans.met') : t('scans.not_met')}</span>{' '}
-                    <span>{t(line.key, line.params)}</span>
-                  </li>
-                ))}
-              </ul>
-              <button type="button" className="btn-primary" onClick={download}>{t('scans.download')}</button>
-            </div>
           )}
         </>
       )}
 
+      {/* Always on the screen, so that what is said is read out. Its text is also what is shown: reading, progress, stop, changes, failures and ready. */}
+      <div role="status" aria-live={notice.quiet ? 'off' : 'polite'} className="scans__notice">{notice.text}</div>
+      {ready && (
+        <div className="scans__result">
+          <ul className="scans__report">
+            {ready.lines.map((line, i) => (
+              <li key={i}>
+                <span className="scans__word">{line.met === null ? t('scans.note') : line.met ? t('scans.met') : t('scans.not_met')}</span>{' '}
+                <span>{t(line.key, line.params)}</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn-primary" data-focus="download" onClick={download}>{t('scans.download')}</button>
+        </div>
+      )}
+
       <div className="scans__actions">
-        <button type="button" className="scans__btn" onClick={requestClose}>{t('scans.close')}</button>
+        <button type="button" className="scans__btn" data-focus="close" onClick={requestClose}>{t('scans.close')}</button>
       </div>
       {asking && (
-        <div className="scans__ask">
-          <p>{t('scans.close_ask')}</p>
+        <div role="group" aria-labelledby={askId} className="scans__ask">
+          <p id={askId}>{t('scans.close_ask')}</p>
           <button type="button" className="scans__btn" onClick={leave}>{t('scans.close_yes')}</button>
-          <button type="button" ref={noRef} className="scans__btn" onClick={() => { setAsking(false); }}>{t('scans.close_no')}</button>
+          <button
+            type="button"
+            ref={noRef}
+            className="scans__btn"
+            onClick={() => {
+              setAsking(false);
+              focusNext.current = ['close'];
+            }}
+          >
+            {t('scans.close_no')}
+          </button>
         </div>
       )}
     </section>
