@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
+import { indiaDayOf } from '@arzi/core/indiaTime';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
@@ -102,10 +103,13 @@ const isOverdue = (dueDate: string | null, today: string): boolean => {
   return due < now;
 };
 
-// Item 13: "Edited 2 days ago", from the record's updated time (updatedAt) and the given day, both compared as UTC
-// midnights so the browser's time zone cannot move the answer by a day. A time after the given day reads as today.
+// Item 13: "Edited 2 days ago", from the record's updated time (updatedAt) read on India's clock, as the given day
+// is, so an edit in the early morning in India counts as that day and not the UTC day before. A time after the given
+// day reads as today.
 const editedDaysAgo = (updatedAt: string, today: string): number | null => {
-  const day = typeof updatedAt === 'string' ? updatedAt.slice(0, 10) : '';
+  const ms = typeof updatedAt === 'string' ? Date.parse(updatedAt) : NaN;
+  // The day it was edited is the calendar day on India's clock, the same clock the list's today keeps.
+  const day = Number.isNaN(ms) ? '' : (indiaDayOf(ms) ?? '');
   const then = Date.parse(`${day}T00:00:00Z`);
   const now = Date.parse(`${today}T00:00:00Z`);
   if (Number.isNaN(then) || Number.isNaN(now)) return null;
@@ -159,7 +163,7 @@ const DraftRow = ({
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}> {t('status.archived')}</span>
           ) : null}
-          {isOverdue(draft.dueDate, today) ? (
+          {draft.status !== 'filed' && draft.status !== 'archived' && isOverdue(draft.dueDate, today) ? (
             <span className="badge badge--danger" style={dueBadgeStyle}>
               <Icon name="triangle-alert" size={18} />
               {t('tracker.overdue')}
