@@ -194,7 +194,7 @@ const monthWord = (name: string, hasYear: boolean, provenByDay: boolean): boolea
 
 // A dotted triple after a clause, paragraph, rule or the like is a number, not a date: 'clause 3.2.11'.
 const REFERENCE_BEFORE =
-  /(?:\b(?:sub-?clause|clause|para|paragraph|rule|section|sec|order|item|article|schedule|annexure|version|nos?|no)\.?\s*)$/i
+  /(?:\b(?:sub-?clause|clause|para|paragraph|rule|section|sec|order|item|article|schedule|annexure|exhibit|ex|version|nos?|no)\.?\s*)$/i
 const isReferenceNumber = (text: string, at: number): boolean =>
   REFERENCE_BEFORE.test(text.slice(Math.max(0, at - 40), at))
 
@@ -381,15 +381,14 @@ const MONTH_WORD = `(?:${MONTH_PATTERN}|${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{M}]
 const DAY_AFTER = new RegExp(`^(?:(?:st|nd|rd|th)(?!\\p{L})|\\s+${MONTH_WORD})`, 'iu')
 // Two digits after a dated year are its range's end ('2030-31 mentioned above') unless they surely count something:
 // only then is no range read. So a word in no list leaves a range, and a wrong year is never let through. They count
-// when the word after them is something counted ('2020-21 workers'), a plural that goes on with its verb or its clause
-// ('-21 carpenters were engaged'), or 'of them' and 'of the workmen'. After a linking word a second count makes both
-// numbers counts ('2020-21 and 22 workers').
+// when the word after them is in the explicit list of people and things ('2020-21 workers'), 'of them' or 'of the
+// workmen'. After a linking word a second count makes both numbers counts ('2020-21 and 22 workers'). A bare plural
+// with its verb ('-21 carpenters were engaged') is no longer a sure count.
 const COUNTED = '(?:(?:work|labour|tenant|occup|employ|own|hold|buy|sell|lawy|offic|memb|farm|teach|driv|lend|strang|retain|leaseh)\\p{L}*(?:ers|ees|ants|ors)'
   + '|\\p{L}*(?:men|women|people|children)|workers|labourers|tenants|defendants|plaintiffs|petitioners|respondents|appellants|claimants|creditors|debtors|directors|partners|members|persons|witnesses|heirs|accused|advocates|villagers'
   + '|students|families|houses|shops|flats|plots|rooms|days|weeks|months|hours|hearings|notices|letters|documents|cheques|bags|acres'
   + '|कामगार|कर्मचारी|कर्मचारियों|मजदूर|मज़दूर|मजदूरों|मज़दूरों|श्रमिक|श्रमिकों|व्यक्ति|व्यक्तियों|लोग|लोगों|गवाह|गवाहों|प्रतिवादी|प्रतिवादियों|वादी|वादियों|किरायेदार|किरायेदारों|वारिस|ग्रामीण|छात्र|दिन|दिनों|माह|सप्ताह|घंटे|मकान|दुकानें|नोटिस|पत्र|चेक)(?![\\p{L}\\p{M}])'
-const PLURAL_GOES_ON = '\\p{L}{2,}s\\s+(?:were|are|have|had|who|whose|whom)(?!\\p{L})'
-const COUNT_AFTER = new RegExp(`^\\s+(?:(?:${COUNTED}|${PLURAL_GOES_ON})|of\\s+(?:them|whom)(?!\\p{L})|of\\s+(?:the|his|her|their|these|those)\\s+${COUNTED})`, 'iu')
+const COUNT_AFTER = new RegExp(`^\\s+(?:${COUNTED}|of\\s+(?:them|whom)(?!\\p{L})|of\\s+(?:the|his|her|their|these|those)\\s+${COUNTED})`, 'iu')
 const SECOND_COUNT_AFTER = new RegExp(`^\\s*(?:,|and|or|to|और|तथा|या|से)\\s*\\d{1,3}(?=\\s)(.*)$`, 'isu')
 const countsSomething = (after: string): boolean => {
   if (COUNT_AFTER.test(after)) return true
@@ -400,7 +399,8 @@ const countsSomething = (after: string): boolean => {
 const HINDI_RANGE_AFTER_DATE = /^\s*से\s+(\d{4})(?:\s*[-–—]\s*(\d{4}|\d{2}))?\s+तक(?![\p{L}\p{M}])/u
 interface YearRange {
   years: number[]
-  // The two digits surely count something, so only a range the fact states for the same date speaks against them.
+  // The two digits surely count something in the explicit COUNTED list, so only a range the fact states for the same
+  // date speaks against them.
   counted: boolean
   // The end is written in two digits.
   short: boolean
@@ -409,8 +409,10 @@ interface YearRange {
   // A two-digit tail written with 'to' or a spaced dash and followed by a word ('to 25 shareholders'): the number it
   // names, held when that number stands bare in the cited facts, or null.
   bareCandidate: number | null
+  // The two digits the tail ends with, whenever the end is written in two digits ('-25', 'to 25', '2019-20').
+  shortEnd: number | null
 }
-const NO_RANGE: YearRange = { years: [], counted: false, short: false, bothEnds: false, bareCandidate: null }
+const NO_RANGE: YearRange = { years: [], counted: false, short: false, bothEnds: false, bareCandidate: null, shortEnd: null }
 const rangeAfter = (text: string, end: number, year: number): YearRange => {
   if (year < 1000) return NO_RANGE
   const slice = text.slice(end, end + 32)
@@ -420,7 +422,7 @@ const rangeAfter = (text: string, end: number, year: number): YearRange => {
     const named = hindi[2] !== undefined
     const last = named ? fullYear(hindi[2] ?? '') : first
     const years = named ? (last >= first ? [first, last] : []) : (last >= year ? [year, last] : [])
-    return { years, counted: false, short: false, bothEnds: named, bareCandidate: null }
+    return { years, counted: false, short: false, bothEnds: named, bareCandidate: null, shortEnd: null }
   }
   const match = YEAR_RANGE_AFTER_DATE.exec(slice)
   if (match === null) return NO_RANGE
@@ -438,7 +440,8 @@ const rangeAfter = (text: string, end: number, year: number): YearRange => {
     if (toForm) bareCandidate = Number(match[1])
     else if (dashForm && /^\d{2}$/.test(match[5] ?? '')) bareCandidate = Number(match[5])
   }
-  return { years: rangeYearsOf(match, year), counted: short && countsSomething(after), short, bothEnds, bareCandidate }
+  const shortEnd = short ? Number(match[0].slice(-2)) : null
+  return { years: rangeYearsOf(match, year), counted: short && countsSomething(after), short, bothEnds, bareCandidate, shortEnd }
 }
 const rangeYearsOf = (match: RegExpExecArray, year: number): number[] => {
   if (match[1] !== undefined) {
@@ -1193,15 +1196,23 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
         const ranges = factStated.flatMap((fact) =>
           fact.date !== null && fact.range.years.length > 0 && holdsDate([fact.date], date) ? [fact.range] : [])
         // Rule a: a fact tail after the same date that names the same end holds the paragraph, whatever word follows.
-        const sameEnd = (held: YearRange): boolean => (range.bothEnds || held.bothEnds
-          ? held.years.length === range.years.length && held.years.every((year, index) => year === range.years[index])
-          : held.years[held.years.length - 1] === range.years[range.years.length - 1])
+        // One exception: when the fact's two digits are counted by the explicit list ('2020-21 workers'), that fact
+        // holds only a two-digit tail with the same digits, never a four-digit range.
+        const sameEnd = (held: YearRange): boolean => {
+          if (held.counted) return !range.bothEnds && range.short && range.shortEnd === held.shortEnd
+          return range.bothEnds || held.bothEnds
+            ? held.years.length === range.years.length && held.years.every((year, index) => year === range.years[index])
+            : held.years[held.years.length - 1] === range.years[range.years.length - 1]
+        }
         if (ranges.some(sameEnd)) return true
         // Rule b: a two-digit tail after 'to' or a spaced dash with a word after it is held by the bare number in a fact.
         if (range.bareCandidate !== null && factTexts.some((text) => bareIn(text).has(range.bareCandidate ?? -1))) return true
         // Rule c: a fact tail for the same date naming another end drops the paragraph, whatever words follow.
         if (ranges.length > 0) return false
-        // Rule d: no fact tail for that date: as before, a count is kept and anything else dropped.
+        // Rule d: no fact tail for that date: a bare number in a fact holds the two digits in every spelling, the tight
+        // hyphen included; otherwise only a word in the explicit COUNTED list keeps the paragraph.
+        if (range.short && !range.bothEnds && range.shortEnd !== null
+          && factTexts.some((text) => bareIn(text).has(range.shortEnd ?? -1))) return true
         return range.counted
       }
       const unheld = readStatedDates(para.text).some(({ date, written, range }) => date === null

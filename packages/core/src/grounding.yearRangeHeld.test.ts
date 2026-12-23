@@ -121,3 +121,35 @@ describe('enforceGrounding: a year-range tail held by the cited facts', () => {
       'The term ran from 01.04.2019 to 30 working days.').dropped).toEqual([]);
   });
 });
+
+describe('enforceGrounding: rule d needs a bare number or the explicit COUNTED list, not a plural guess', () => {
+  it('case 1: a bare plural with its verb no longer keeps a tight-hyphen tail', () => {
+    const fact = 'The order is dated 01.04.2019.';
+    for (const words of ['proceedings were stayed', 'payments were made', 'fees were paid', 'accounts were audited',
+      'returns were filed']) {
+      expect({ words, dropped: draft(fact, `The period 01.04.2019-25 ${words}.`).dropped })
+        .toEqual({ words, dropped: UNSUPPORTED });
+    }
+  });
+
+  it('case 2: a bare number in a fact holds a tight-hyphen two-digit tail', () => {
+    const fact = 'By the order dated 01.04.2019, 25 bighas of land were sold.';
+    expect(draft(fact, 'On 01.04.2019-25 bighas of land were sold.').dropped).toEqual([]);
+    expect(draft(fact, 'On 01.04.2019-25 cattle were sold.').dropped).toEqual([]);
+  });
+
+  it('case 3: an explicit COUNTED word keeps a spaced-dash tail as before', () => {
+    expect(draft('The order is dated 01.04.2019.', 'On 01.04.2019 - 25 workers were removed.').dropped).toEqual([]);
+  });
+
+  it('case 4: a bare number in a fact holds "to 25 constables"', () => {
+    const fact = 'The order is dated 01.04.2019 and was served by 25 constables.';
+    expect(draft(fact, 'The order dated 01.04.2019 to 25 constables was served.').dropped).toEqual([]);
+  });
+
+  it('rule a exception: an explicitly counted fact two-digit end holds only the same two digits', () => {
+    const fact = 'On 15 March 2020-21 workers were engaged.';
+    expect(draft(fact, 'The period 15 March 2020-2021 is noted.').dropped).toEqual(UNSUPPORTED);
+    expect(draft(fact, 'The order dated 15 March 2020-21 workers were engaged.').dropped).toEqual([]);
+  });
+});
