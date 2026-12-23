@@ -173,4 +173,39 @@ describe('paragraph numbers of cited judgments and other papers', () => {
     expect(referenceIsQuestion(line, 'para 40')).toBe(true)
     expect(referenceIsQuestion('4. See para 40 above.', 'para 40')).toBe(false)
   })
+  it('names a missing paragraph after इस शपथपत्र and इस लिखित कथन', () => {
+    expect(refs(HI, '४. पैरा 99 इस शपथपत्र में नहीं है।')).toEqual(['पैरा 99'])
+    expect(refs(HI, '४. पैरा 99 इस लिखित कथन में नहीं है।')).toEqual(['पैरा 99'])
+  })
+  it('leaves alone a paragraph right after a law report citation, even beside aforesaid or ऊपर', () => {
+    for (const line of [
+      `4. In ${cite(9100)}, para 44 lays down the aforesaid rule.`,
+      `4. In ${cite(9101)} as above, para 44 applies.`,
+      `४. ${cite(9102)} में उपर्युक्त पैरा 44 लागू है।`,
+      `४. ${cite(9103)} में ऊपर पैरा 44 लागू है।`,
+    ]) {
+      expect(refs(line.startsWith('४') ? HI : EN, line), line).toEqual([])
+    }
+  })
+  it('names a missing paragraph of the application or petition itself', () => {
+    for (const line of [
+      '4. In the application, para 99 is denied.',
+      '4. As stated in the petition, para 99 is repeated.',
+      '4. In the affidavit, para 99 is denied.',
+      '4. In the reply, para 99 is denied.',
+      '4. See para 99 of this affidavit.',
+    ]) {
+      expect(refs(EN, line), line).toEqual(['para 99'])
+    }
+    expect(refs(HI, '४. पैरा 99 इस कागज़ में नहीं है।')).toEqual(['पैरा 99'])
+    for (const line of [
+      '4. In the said application, para 99 is denied.',
+      '4. In the said application dated 12.03.2030, para 99 is denied.',
+      '4. I deny the facts in the respondent’s reply at para 99.',
+      '4. The plea in the judgment at para 99 is denied.',
+    ]) {
+      expect(refs(EN, line), line).toEqual([])
+    }
+    expect(refs(HI, '४. पैरा 99 उनके शपथपत्र में नहीं है।')).toEqual([])
+  })
 })

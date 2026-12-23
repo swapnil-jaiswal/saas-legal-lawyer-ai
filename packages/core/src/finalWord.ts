@@ -20,17 +20,34 @@ const NUMBER = /[0-9\u0966-\u096F]+/g
 const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
 // A reference to another paper: "of the impugned order", "of the charge sheet". "Of this petition" is this paper.
 const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem)'
-const PAPER_BEFORE = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|notice|FIR|complaint|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|deed|agreement|contract|memorandum|application|notification|case\\s+diary|sanction)'
+// Papers that are another paper, and papers of the draft's own kind: a plain "the application" is this paper itself.
+const OTHER_PAPER_BEFORE = 'judgment|judgement|order|counter(?:\\s+affidavit)?|notice|FIR|complaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|deed|agreement|contract|notification|case\\s+diary|sanction'
+const OWN_PAPER_BEFORE = 'application|petition|affidavit|reply|rejoinder|plaint|memorandum'
 const AFTER_JUDGMENT = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)(?:\\S+\\s+){0,3}${PAPER_AFTER}\\b`, 'i')
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
 const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप\s?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत)\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER_EN = /\b(?:this|the\s+(?:present|instant|aforesaid|above))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b/i
-const BEFORE_PAPER_EN = new RegExp(`(?:\\b(?:in|at|from|under|of|per|to|by|on)\\s+|\\b(?:the|said|impugned|that|his|her|their|its)\\s+)(?:\\S+\\s+){0,3}${PAPER_BEFORE}\\b\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+const BEFORE_PAPER_EN = new RegExp(`((?:\\b(?:in|at|from|under|of|per|to|by|on)\\s+|\\b(?:the|said|impugned|that|his|her|their|its)\\s+))((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+const OWN_KIND_BEFORE = new RegExp(`^(?:${OWN_PAPER_BEFORE})$`, 'i')
+// Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply".
+const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned)\b|['’]s\b/iu
+// True when the words before a paragraph reference name another paper, not this paper itself.
+const beforeNamesOtherPaper = (before: string): boolean => {
+  const hit = BEFORE_PAPER_EN.exec(before)
+  if (!hit) return false
+  if (!OWN_KIND_BEFORE.test(hit[3] ?? '')) return true
+  return PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
+}
 // The same after the reference in Hindi, as in "पैरा 9 आरोप पत्र में", unless it is this paper's own paper.
-const AFTER_HI = /^(?!.*(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज))[^।;]{0,25}(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/u
+const AFTER_HI = /^(?!.*(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|लिखित\s+कथन|कागज़|कागज|पत्र|कथन))[^।;]{0,25}(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/u
 // A cue that the same sentence is about this paper itself, not a cited judgment.
-const OWN_SENTENCE = /\b(?:this|the\s+(?:present|instant|aforesaid))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b|\b(?:above|herein|hereunder|heretofore|aforesaid|aforementioned)\b|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|कागज़|कागज|पत्र)|(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+const OWN_SENTENCE = /\b(?:this|the\s+(?:present|instant|aforesaid))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|लिखित\s+कथन|कागज़|कागज|पत्र|कथन)/iu
+// A word that points back to an earlier part of the sentence; inside a cited judgment's sentence it points to the judgment.
+const OWN_POINTING = /\b(?:above|herein|hereunder|heretofore|aforesaid|aforementioned)\b|(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+// The paragraph of a cited judgment stands right behind its citation: ", para 44" or " at paras 12 and 13".
+// "and para 9 above" is joined on, so it is this paper's own paragraph.
+const CITE_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
 // The words between a citation and the paragraph after it that join them: "2031 SCC ..., para 44", "at para 44".
 const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under)\b|(?:व|के|की|का|में|पर|से)(?=\s|$|[,;:]))?\s*[,;:—–-]?\s*$/iu
 // Words that show the cited judgment is speaking in that sentence.
@@ -271,16 +288,21 @@ const standingOf = (safe: string, at: number, end: number, citations: readonly {
   if (AFTER_JUDGMENT.test(after) || AFTER_HI.test(after)) return 'other'
   const before = safe.slice(Math.max(0, at - 70), at)
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
-  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || BEFORE_PAPER_EN.test(before))) return 'other'
+  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeNamesOtherPaper(before))) return 'other'
   const bounds = sentenceAround(safe, at, end)
   const sentence = safe.slice(bounds.at, bounds.end)
   if (OWN_SENTENCE.test(sentence)) return 'own'
+  const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
+  const closest = prior[prior.length - 1]
+  const gap = closest ? safe.slice(closest.end, at) : ''
+  // A paragraph named right behind a law report citation is that judgment's, even beside aforesaid or ऊपर.
+  if (OWN_POINTING.test(sentence)) {
+    if (!closest) return 'own'
+    if (CITE_BEHIND.test(gap)) return 'other'
+  }
   const nextCite = citations.find((cite) => cite.start >= end && cite.end <= bounds.end)
   if (nextCite && /^\s*(?:of|in|from|at|के|की|का|में)?\s*$/iu.test(safe.slice(end, nextCite.start))) return 'other'
-  const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
-  if (prior.length > 0) {
-    const closest = prior[prior.length - 1]!
-    const gap = safe.slice(closest.end, at)
+  if (closest) {
     if (CITE_GAP.test(gap) || ATTR_CUE.test(gap) || ATTR_CUE.test(safe.slice(bounds.at, at))) return 'other'
     return 'open'
   }
