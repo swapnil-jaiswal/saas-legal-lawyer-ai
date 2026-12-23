@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText } from './hearingSheet'
-import { resolveCrossRefLabels } from './numbering'
-import { citesForScreen } from './screenCites'
+import { resolveExportRefs } from './exportRefs'
+import { diaryNextDate } from './caseDiaryTracker'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingSheetInput } from './hearingSheetTypes'
 import { translate } from './i18n'
@@ -211,11 +211,25 @@ describe('hearingSheet round two', () => {
     const withSide = hearingSheet(input({ parties, docTypeId: 'other_party_application' }))
     expect(withSide.sides).toEqual({ first: ['Asha Verma'], second: ['Rohan To Add'] })
   })
-  it('takes the later createdAt for two diary entries of the same day, whatever order they are stored in', () => {
-    const later = entry('b', '2030-04-04', 'Evening: stay granted.', { createdAt: '2031-01-02T00:00:00.000Z' })
-    const earlier = entry('a', '2030-04-04', 'Morning: adjourned.', { createdAt: '2031-01-01T00:00:00.000Z' })
+  it('ranks two diary entries of one day by updatedAt then id, as the diary does, whatever order they are stored in', () => {
+    const later = entry('b', '2030-04-04', 'Evening: stay granted.', { updatedAt: '2031-01-02T00:00:00.000Z' })
+    const earlier = entry('a', '2030-04-04', 'Morning: adjourned.', { updatedAt: '2031-01-01T00:00:00.000Z' })
     expect(hearingSheet(input({ diary: [earlier, later] })).lastOrder).toMatchObject({ date: '2030-04-04', text: 'Evening: stay granted.' })
     expect(hearingSheet(input({ diary: [later, earlier] })).lastOrder).toMatchObject({ date: '2030-04-04', text: 'Evening: stay granted.' })
+    // Equal stamps are settled by the smaller id, as the diary settles them.
+    const tieA = entry('a', '2030-04-04', 'Tie: smaller id.', { updatedAt: '2031-01-02T00:00:00.000Z' })
+    const tieB = entry('b', '2030-04-04', 'Tie: larger id.', { updatedAt: '2031-01-02T00:00:00.000Z' })
+    expect(hearingSheet(input({ diary: [tieB, tieA] })).lastOrder).toMatchObject({ date: '2030-04-04', text: 'Tie: smaller id.' })
+    expect(hearingSheet(input({ diary: [tieA, tieB] })).lastOrder).toMatchObject({ date: '2030-04-04', text: 'Tie: smaller id.' })
+    // The last order and the next date both come from the one entry the diary ranks first, even when createdAt differs.
+    const first = entry('1', '2030-03-01', 'Earlier created, later changed.', { createdAt: '2031-01-01T00:00:00.000Z',
+      updatedAt: '2031-02-01T00:00:00.000Z', nextDate: '2030-04-09' })
+    const second = entry('2', '2030-03-01', 'Later created, earlier changed.', { createdAt: '2031-02-01T00:00:00.000Z',
+      updatedAt: '2031-01-01T00:00:00.000Z', nextDate: '2030-04-10' })
+    const diary = [second, first]
+    expect(diaryNextDate(diary)).toBe('2030-04-09')
+    expect(hearingSheet(input({ diary }, { nextDate: diaryNextDate(diary) })).lastOrder)
+      .toMatchObject({ date: '2030-03-01', text: 'Earlier created, later changed.' })
   })
   it('never lets an undated diary note beat the draft’s own order note', () => {
     const diary = [entry('4', null, 'Undated diary note.', { createdAt: '2031-05-01T00:00:00.000Z' })]
@@ -406,15 +420,34 @@ describe('hearingSheet round four: raw marks, cleared dates and prayers lost in 
       source: 'search', addedAt: '', identity: 'pending', passages: [] },
   ] as never[]
   const labels = new Map([['f1', '12']])
-  const renderText = (text: string): string =>
-    citesForScreen(resolveCrossRefLabels(text, labels).text, authorities as never, 'unknown case')
+  const renderText = (text: string): string => resolveExportRefs(text, labels, authorities).text
+  it('prints the prayer exactly as resolveExportRefs prints it: blanks and missing citations, not stand-ins', () => {
+    const withEmpty = [
+      ...authorities,
+      { authority: { id: 'au2', ikDocId: '', title: 'Only Title', citation: '', court: '', date: null, fetchedAt: '' },
+        source: 'search', addedAt: '', identity: 'pending', passages: [] },
+    ] as never[]
+    const sections = {
+      prayer: sec('prayer', ['Quash it, see {{para:f1}}, {{para:gone}}, {{cite:au1#p1}}, {{cite:au2#p1}}, {{cite:zz#p1}}']),
+    }
+    const sheet = hearingSheet(input({ authorities: withEmpty, sections },
+      { renderText: (text) => resolveExportRefs(text, labels, withEmpty).text }))
+    expect(sheet.relief).toBe('Quash it, see 12, __________, Invented Reports 1, , __________')
+    // A cited authority with no title and a citation, inside brackets the advocate typed, prints the paper's brackets once.
+    const untitled = [{ authority: { id: 'au3', ikDocId: '', title: '', citation: '2020 SCC 5', court: '', date: null, fetchedAt: '' },
+      source: 'search', addedAt: '', identity: 'pending', passages: [] }] as never[]
+    const bracketed = hearingSheet(input({ authorities: untitled, sections: { prayer: sec('prayer', ['[{{cite:au3#p1}}]']) } },
+      { renderText: (text) => resolveExportRefs(text, labels, untitled).text }))
+    expect(bracketed.relief).toBe('[2020 SCC 5]')
+    expect(bracketed.relief).not.toBe(NAME_NOT_RESTORED)
+  })
   it('prints the paragraph number and the citation in the prayer as the paper does, and no raw mark in either language', () => {
     const sections = {
       prayer: sec('prayer', ['Quash it, see {{para:f1}} and {{cite:au1#p1}}.']),
       interim_prayer: { ...sec('interim_prayer', ['Stay until {{para:f1}}.']), status: 'drafted' as const },
     }
     const sheet = hearingSheet(input({ authorities, sections }, { renderText }))
-    expect(sheet.relief).toBe('Quash it, see 12 and [Asha v. Bhanu, Invented Reports 1].')
+    expect(sheet.relief).toBe('Quash it, see 12 and Invented Reports 1.')
     expect(sheet.interim).toBe('Stay until 12.')
     for (const text of [hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]) {
       expect(text).not.toContain('{{')
@@ -473,7 +506,7 @@ describe('hearingSheet over 200 invented drafts of every live document type in b
       const chronology: ChronologyEntry[] = [row('c1', '2030-05-01', { dateText: '1 May 2030', event: withToken(`Event ${i}.`, i % 5 !== 0), annexureId: 'x1' })]
       const authorities = [{ authority: { id: 'au1', ikDocId: '', title: withToken('A v. B', i % 2 === 0), citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
         source: 'search', addedAt: '', identity: 'pending', passages: [] }]
-      const renderText = (text: string): string => citesForScreen(resolveCrossRefLabels(text, new Map([['f1', '7']])).text, authorities as never, 'unknown case')
+      const renderText = (text: string): string => resolveExportRefs(text, new Map([['f1', '7']]), authorities as never).text
       const matter = {
         docTypeId: def.id, parties, annexures, chronology, sections,
         caseDetails: { caseNumber: `WP ${i}`, court: withToken('Invented Court', i % 2 === 0), counselFor: withToken('the petitioner', i % 6 !== 0) },
@@ -486,11 +519,14 @@ describe('hearingSheet over 200 invented drafts of every live document type in b
       const sheet = hearingSheet(input(matter as never, { title: withToken(`Paper ${i}`, i % 2 === 0), document: def.id as never, renderText }))
       const shown = new Set(matter.parties.map((p) => p.name))
       for (const name of [...sheet.sides.first, ...sheet.sides.second]) expect(shown.has(name)).toBe(true)
+      const outputs = [JSON.stringify(sheet), hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]
+      for (const output of outputs) {
+        expect(output).not.toMatch(/\[\[\w+\]\]/)
+        expect(output).not.toContain('[[')
+        expect(output).not.toContain('{{')
+        expect(output).not.toContain('}}')
+      }
       for (const sheetText of [hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]) {
-        expect(sheetText).not.toMatch(/\[\[\w+\]\]/)
-        expect(sheetText).not.toContain('[[')
-        expect(sheetText).not.toContain('{{')
-        expect(sheetText).not.toContain('}}')
         for (const line of sheetText.split('\n')) expect(line.trim()).not.toBe('')
         expect(sheetText).not.toMatch(/undefined|null|hearing_sheet\./)
       }

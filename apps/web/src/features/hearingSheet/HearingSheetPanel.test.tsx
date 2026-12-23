@@ -1,8 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { translate } from '@arzi/core/i18n';
-import { resolveCrossRefLabels } from '@arzi/core/numbering';
-import { citesForScreen } from '@arzi/core/screenCites';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { HearingSheetPanel } from './HearingSheetPanel';
@@ -234,15 +233,15 @@ it('draws the marks of the prayer as the paper does and never copies a raw mark'
   const marks: MatterBodyV1 = { ...matter, authorities: authorities as never,
     sections: { prayer: sec('prayer', 'Quash it, see {{para:f1}} and {{cite:au1#p1}}.'),
       interim_prayer: sec('interim_prayer', 'Stay until {{para:f1}}.') } as never };
-  const renderText = (text: string): string => citesForScreen(resolveCrossRefLabels(text, new Map([['f1', '12']])).text, authorities as never, 'unknown case');
+  const renderText = (text: string): string => resolveExportRefs(text, new Map([['f1', '12']]), authorities as never).text;
   render(panel({ matter: marks, renderText }));
-  expect(within(sheet()).getByText('Quash it, see 12 and [Asha v. Bhanu, Invented Reports 1].')).toBeTruthy();
+  expect(within(sheet()).getByText('Quash it, see 12 and Invented Reports 1.')).toBeTruthy();
   expect(within(sheet()).getByText('Stay until 12.')).toBeTruthy();
   expect(within(sheet()).queryByText(/\{\{/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
   await waitFor(() => expect(writeText).toHaveBeenCalled());
   const copied: string = writeText.mock.calls[0]![0];
-  expect(copied).toContain('Quash it, see 12 and [Asha v. Bhanu, Invented Reports 1].');
+  expect(copied).toContain('Quash it, see 12 and Invented Reports 1.');
   expect(copied).not.toContain('{{');
   expect(copied).not.toContain('}}');
 });

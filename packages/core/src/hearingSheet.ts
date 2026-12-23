@@ -175,14 +175,21 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
     }
   })
 
-  // The newest dated diary entry with an order note. Two entries of one day: the later createdAt stands. An undated one
-  // never beats the draft's own order note; the draft's note wins when no dated entry holds one.
+  // The newest dated diary entry with an order note. Two entries of one day: the later updatedAt, then the smaller id,
+  // as the diary ranks them, so the last order and the next date come from the one entry. An undated one never beats
+  // the draft's own order note; the draft's note wins when no dated entry holds one.
   const noted = openEntries(readDiary(matter.diary)).filter((entry) => textOf(entry.orderNote) !== '')
-  const timeOf = (value: unknown): string => (typeof value === 'string' ? value : '')
-  const laterFirst = (a: { createdAt?: unknown }, b: { createdAt?: unknown }): number => {
-    const x = timeOf(a.createdAt)
-    const y = timeOf(b.createdAt)
-    return x === y ? 0 : x < y ? 1 : -1
+  const stampOf = (value: unknown): number => {
+    const stamp = typeof value === 'string' ? Date.parse(value) : Number.NaN
+    return Number.isFinite(stamp) ? stamp : Number.NEGATIVE_INFINITY
+  }
+  const laterFirst = (a: { updatedAt?: unknown; id?: unknown }, b: { updatedAt?: unknown; id?: unknown }): number => {
+    const x = stampOf(a.updatedAt)
+    const y = stampOf(b.updatedAt)
+    if (x !== y) return x > y ? -1 : 1
+    const left = String(a.id)
+    const right = String(b.id)
+    return left < right ? -1 : left > right ? 1 : 0
   }
   const newestDated = noted
     .filter((entry) => isoDate(entry.hearingDate) !== null)

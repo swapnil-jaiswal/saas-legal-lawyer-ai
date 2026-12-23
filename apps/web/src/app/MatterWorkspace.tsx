@@ -57,6 +57,7 @@ import { translate } from '@arzi/core/i18n';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
@@ -2204,6 +2205,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const renderText = useCallback((text: string): string =>
     citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
     [labels, matter.authorities, t]);
+  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
+  const sheetRenderText = useCallback((text: string): string =>
+    resolveExportRefs(text, labels, matter.authorities).text,
+    [labels, matter.authorities]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
@@ -3252,7 +3257,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
         <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
-          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document} renderText={renderText}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document} renderText={sheetRenderText}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
