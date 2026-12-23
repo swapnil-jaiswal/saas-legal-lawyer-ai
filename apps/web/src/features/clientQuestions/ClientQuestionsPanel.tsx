@@ -79,12 +79,13 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
 
           <div className="client-questions__field">
             <label htmlFor={`${baseId}-opening`} className="client-questions__block-label">{t('client_questions.opening')}</label>
-            <input
+            {/* A text box, not a line box, so a long first line wraps instead of being cut off on a phone. */}
+            <textarea
               id={`${baseId}-opening`}
-              type="text"
+              rows={2}
               className="client-questions__opening"
               value={openingText}
-              onChange={(event) => setOpening(event.target.value)}
+              onChange={(event) => setOpening(event.target.value.replace(/\n/gu, ' '))}
             />
           </div>
 

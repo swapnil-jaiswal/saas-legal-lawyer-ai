@@ -9,6 +9,9 @@ const ask = (id: string, text: string, over: Partial<Question> = {}): Question =
 const LIST = [ask('a', 'When was the shop sealed?'), ask('b', 'Is this report the right one?', { origin: 'citation' }), ask('c', 'Was a receipt given?')];
 const OPENING = 'Please answer these questions about your case:';
 const message = () => screen.getByRole('region', { name: 'The message' }).textContent;
+// Unit test for the first-line box: a long default line wraps in a textarea, where a one-line input would cut it.
+// Fails on the old single-line input, which has tagName INPUT.
+const openingBox = () => screen.getByLabelText('First line of the message');
 const show = (questions: readonly Question[] = LIST) => {
   const onClose = vi.fn();
   return { onClose, ...render(<ClientQuestionsPanel questions={questions} onClose={onClose} />) };
@@ -18,6 +21,14 @@ const clipboard = (writeText: (text: string) => Promise<void>) => { vi.stubGloba
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('ClientQuestionsPanel', () => {
+  it('lets a long first line wrap, and turns a new line into a space', () => {
+    show();
+    expect(openingBox().tagName).toBe('TEXTAREA');
+    fireEvent.change(openingBox(), { target: { value: 'Namaste,\nplease tell me:' } });
+    expect(openingBox()).toHaveValue('Namaste, please tell me:');
+    expect(message()).toContain('Namaste, please tell me:\n\n1. ');
+  });
+
   it('ticks the questions of fact, marks the others and shows the message', () => {
     show();
     expect(screen.getByRole('checkbox', { name: 'When was the shop sealed?' })).toBeChecked();
