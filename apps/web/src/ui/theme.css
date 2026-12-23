@@ -591,10 +591,17 @@ a {
 }
 
 @media (min-width: 1024px) {
-  /* Below the panel of a new paper (4 in NewDraftForm), which opens over an open draft; above the page itself. */
   .draft-header {
     position: sticky;
     top: 0;
+    z-index: 5;
+  }
+}
+
+/* Below the panel of a new paper (4 in NewDraftForm), which opens over an open draft; above the page itself. On paper
+   nothing changes. */
+@media screen and (min-width: 1024px) {
+  .draft-header {
     z-index: 3;
   }
 }
