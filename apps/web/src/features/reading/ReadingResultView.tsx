@@ -77,6 +77,13 @@ export const describePlaces: DescribePlaces = (t, refs) => {
   return joinParts(t, parts)
 }
 
+// The places a "looked at" line names, once each: one place reads in the singular in Hindi ("पृष्ठ 5 देखा गया").
+const placeCount = (refs: readonly PlaceRef[]): number =>
+  kindPlaces(refs, 'page').length + kindPlaces(refs, 'para').length
+const lookedAtLine = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[]): string =>
+  t(placeCount(refs) === 1 ? 'reading_result.looked_at_one' : 'reading_result.looked_at',
+    { places: describePlaces(t, refs) })
+
 /** The line at the top: "Pages 4 and 9 were not read", or the place words when pages and paragraphs are mixed. */
 const describeUnread = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[]): string => {
   if (refs.length === 0) return ''
@@ -121,10 +128,16 @@ const clampNote = (text: string): string => {
   const points = [...text]
   return points.length > NOTE_MAX ? points.slice(0, NOTE_MAX).join('') : text
 }
-// A count from the record, made safe: a number that is not a whole count of questions is none. A damaged count then
-// means no questions left, never an open box.
-const followUpCount = (value: unknown): number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+// A count from the record, made safe: a number that is not a count of questions is damaged (null). A damaged count on
+// either side then means no questions left, never an open box.
+const followUpCount = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null
+const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
+  const limit = followUpCount(followUps.limit)
+  const used = followUpCount(followUps.used)
+  if (limit === null || used === null) return 0
+  return Math.max(0, limit - used)
+}
 
 const pageStyle = { boxSizing: 'border-box' as const, maxWidth: '100%', minWidth: 0 }
 const sectionStyle = { ...pageStyle, marginBottom: 20 }
@@ -249,7 +262,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   const results = record.results
   const first = results[0]
   const unread = first === undefined ? [] : unreadOf(first)
-  const remaining = Math.max(0, followUpCount(record.followUps.limit) - followUpCount(record.followUps.used))
+  const remaining = remainingOf(record.followUps)
   const asked = question.trim()
   const askDisabled = busy || remaining <= 0 || asked === '' || pendingAsk !== null
   const downloadResult = first
@@ -419,7 +432,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
             </>
           ) : null}
           {result.lookedAt !== null && result.lookedAt.length > 0 ? (
-            <p className="muted" style={lineStyle}>{t('reading_result.looked_at', { places: describePlaces(t, result.lookedAt) })}</p>
+            <p className="muted" style={lineStyle}>{lookedAtLine(t, result.lookedAt)}</p>
           ) : null}
           {(result as ReadingResult & { incomplete?: boolean }).incomplete === true
             && (result as ReadingResult).stopped === undefined ? (
@@ -509,8 +522,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
             <p className="callout" style={askTextStyle}>{pendingAsk.masked}</p>
             {pendingPages.length > 0 ? (
               <div>
-                <p style={lineStyle}>{t('reading_result.looked_at',
-                  { places: describePlaces(t, pendingPages.map((page) => page.ref)) })}</p>
+                <p style={lineStyle}>{lookedAtLine(t, pendingPages.map((page) => page.ref))}</p>
                 {pendingPages.map((page) => (
                   <p key={`${page.ref.kind}-${page.ref.n}`} className="callout" style={askTextStyle}>{page.text}</p>
                 ))}

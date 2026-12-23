@@ -86,6 +86,8 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.kind.followup': { en: 'Follow-up answer', hi: 'पूछे गए सवाल का जवाब' },
   'reading_result.your_question': { en: 'Your question: {question}', hi: 'आपका सवाल: {question}' },
   'reading_result.looked_at': { en: 'Looked at {places}', hi: '{places} देखे गए' },
+  // One place reads in the singular in Hindi ("पृष्ठ 5 देखा गया"); English says the same either way.
+  'reading_result.looked_at_one': { en: 'Looked at {places}', hi: '{places} देखा गया' },
 
   // The follow-up box: its own name, the question, the button, the count, the warning and the sentence for none left.
   'reading_result.follow_up': { en: 'Ask a follow-up question', hi: 'आगे का सवाल पूछें' },
