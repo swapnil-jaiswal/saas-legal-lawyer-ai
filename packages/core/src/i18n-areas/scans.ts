@@ -169,9 +169,9 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.field_pages': { en: 'Pages {pages} have filled form fields with no stored appearance, so their values are not drawn in the PDF. Open the original file to see them.', hi: 'पृष्ठ {pages} पर भरे हुए फ़ॉर्म खाने हैं जिनका कोई संग्रहीत रूप नहीं है, इसलिए उनके मान पीडीएफ में नहीं छपते। उन्हें देखने के लिए मूल फ़ाइल खोलें।' },
   // translator: check
-  'scans.report.photo_page': { en: 'Page {pages} was kept in grey because it is a photo with shadow or grain. Black and white could lose writing on it.', hi: 'पृष्ठ {pages} धूसर रखा गया, क्योंकि वह छाया या दानों वाली फ़ोटो है। काले और सफ़ेद में उसकी लिखावट छूट सकती है।' },
+  'scans.report.photo_page': { en: 'Page {pages} was kept in grey because it looks like a photo, or has a shadow, grain or writing on a dark patch. Black and white could lose writing on it.', hi: 'पृष्ठ {pages} धूसर रखा गया, क्योंकि वह फ़ोटो जैसा लगता है या उस पर छाया, दाने या गहरे हिस्से पर लिखावट है। काले और सफ़ेद में उसकी लिखावट छूट सकती है।' },
   // translator: check
-  'scans.report.photo_pages': { en: 'Pages {pages} were kept in grey because they are photos with shadow or grain. Black and white could lose writing on them.', hi: 'पृष्ठ {pages} धूसर रखे गए, क्योंकि वे छाया या दानों वाली फ़ोटो हैं। काले और सफ़ेद में उनकी लिखावट छूट सकती है।' },
+  'scans.report.photo_pages': { en: 'Pages {pages} were kept in grey because they look like photos, or have a shadow, grain or writing on a dark patch. Black and white could lose writing on them.', hi: 'पृष्ठ {pages} धूसर रखे गए, क्योंकि वे फ़ोटो जैसे लगते हैं या उन पर छाया, दाने या गहरे हिस्से पर लिखावट है। काले और सफ़ेद में उनकी लिखावट छूट सकती है।' },
   // translator: check
   'scans.report.colour_mixed': { en: 'The other pages are black and white. Some courts ask for black and white throughout.', hi: 'बाक़ी पृष्ठ काले और सफ़ेद हैं। कुछ न्यायालय सभी पृष्ठ काले और सफ़ेद माँगते हैं।' },
   // translator: check

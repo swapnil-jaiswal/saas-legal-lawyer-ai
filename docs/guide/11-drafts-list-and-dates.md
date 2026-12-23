@@ -46,7 +46,7 @@ Each entry has five boxes: "Date of hearing", "Order in short", "Next date", "Co
 
 The newest hearing comes first. An entry with no date of hearing comes last. An order in short keeps up to 280 characters. The boxes "Court or judge" and "What is to be done" keep up to 120. Longer text is cut at that length, not refused.
 
-While the cursor is in the list, the rows keep their order, so a date you are typing stays on its own row. They take their order again when you click outside the list or close the panel.
+While the cursor is in the list, the rows keep their order, so a date you are typing stays on its own row. They take their order again when you move to a button or box outside the list or close the panel.
 
 A first row, "Next date and note saved with the draft", shows when the draft already has a next date or an order note as you open it. It has no boxes. The date in this row can be one that the diary filled earlier, so do not read it as a second listing.
 

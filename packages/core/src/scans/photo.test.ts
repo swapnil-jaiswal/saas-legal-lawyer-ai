@@ -98,6 +98,43 @@ describe('writing in the dark keeps its page grey', () => {
   })
 })
 
+/** A signature: one thin joined line, a very small part of the patch it stands in. */
+const isSigned = (x: number, y: number): boolean => x > 520 && x < 640 && Math.abs(y - 1200 - 18 * Math.sin(x / 9)) < 2.5
+describe('one line of writing in a flat dark patch is enough', () => {
+  const patch: Tone = (x, y) => (x > 400 && x < 800 && y > 1050 && y < 1330 ? 1 : 0)
+  it.each([60, 100, 130, 150, 155])('in a band of tone %s, and in a corner shadow of it', (tone) => {
+    for (const spread of [0, 1.2]) {
+      const band = (x: number, y: number): number => (isSigned(x, y) ? 25 : patch(x, y) === 1 ? tone : page(240)(x, y))
+      expect(isPhoto(made(band, spread)), `band, grain ${spread}`).toBe(true)
+      const corner = (x: number, y: number): number => (isSigned(x, y) ? 25 : x + y > 1500 ? tone : page(240)(x, y))
+      expect(isPhoto(made(corner, spread)), `corner, grain ${spread}`).toBe(true)
+    }
+  })
+  it('but the same patch without writing is no photo', () => {
+    for (const tone of [60, 100, 130]) expect(isPhoto(made((x, y) => (patch(x, y) === 1 ? tone : page(240)(x, y)), 1))).toBe(false)
+  })
+})
+
+describe('a clean scan that lies a little tilted is no photo', () => {
+  /** The page as it lies on the glass, turned by so many degrees about its middle. */
+  const tilted = (tone: Tone, around: number, degrees: number): Tone => {
+    const [cos, sin] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
+    return (x, y) => {
+      const from = [(x - W / 2) * cos + (y - H / 2) * sin + W / 2, (y - H / 2) * cos - (x - W / 2) * sin + H / 2] as const
+      return from[0] < 25 || from[1] < 25 || from[0] > W - 25 || from[1] > H - 25 ? around : tone(from[0], from[1])
+    }
+  }
+  const shaded: Tone = (x, y) => (y > 200 && y < 1000 && Math.floor(y / 70) % 2 === 0 ? page(210)(x, y) : page(245)(x, y))
+  it.each<[string, Tone, number]>([
+    ['on a black ground', page(245), 12],
+    ['on a grey ground', page(245), 120],
+    ['a table with shaded rows', shaded, 245],
+    ['green paper with white corners', page(210), 255],
+  ])('%s', (_name, tone, around) => {
+    for (const degrees of [0.5, 1, 2, -1.5]) expect(isPhoto(made(tilted(tone, around, degrees), 1)), `${degrees} degrees`).toBe(false)
+  })
+})
+
 describe('no page loses faint writing without a word: it is a photo, or the loss is counted, or the writing is kept', () => {
   // Strokes as long as a pencil line: a speck of a few dots is below what is counted.
   const isStroke = (x: number, y: number): boolean => x > 80 && x < 770 && y > 100 && y < 1270 && y % 34 < 5

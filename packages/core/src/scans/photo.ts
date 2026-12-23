@@ -16,8 +16,8 @@ const PART_SHARE = 0.1
 const WHITE_FROM = 252
 /** So many grainy parts make a photo: one or two can be a pasted picture or a patterned mark. */
 const GRAINY_PARTS = 3
-/** The grain from which a page is a photo, in levels. A flatbed scan stays near 1. */
-export const GRAIN_FROM = 1.5
+/** The grain from which a page is a photo, in levels. A flatbed scan stays near 1, and near 1.7 when it was pressed hard. */
+export const GRAIN_FROM = 1.8
 
 /** The grain between pixels `apart` from each other and darker than `below`, in levels: that of the third grainiest part. */
 const grainUnder = (plane: GreyPlane, ground: Ground, apart: number, below: number): number => {
@@ -66,6 +66,8 @@ const FALL_SHARE = 0.95
 const FALL_LEVELS = 8
 /** ...little by little: a printed band, a seal or an edge does most of it in one step. */
 const STEP_SHARE = 0.4
+/** A step across the line smaller than this is the paper itself. */
+const STEP_LEVELS = 5
 /** So much of the page in falling light makes a photo. */
 export const FALL_FROM = 0.03
 
@@ -78,6 +80,8 @@ export const fallOf = (ground: Ground): number => {
     const [length, lines, step, next] = side === 'x' ? [cols, rows, 1, cols] : [rows, cols, cols, 1]
     const tones = new Float32Array(length)
     for (let line = 0; line < lines; line += 1) {
+      const before = Math.max(0, line - 1) * next
+      const after = Math.min(lines - 1, line + 1) * next
       for (let n = 0; n < length; n += 1) {
         // The middle of three, so a single block that writing dimmed is no fall.
         const at = line * next + n * step
@@ -96,6 +100,11 @@ export const fallOf = (ground: Ground): number => {
           let steepest = 0
           for (let i = n; i + 2 <= n + reach; i += 1) steepest = Math.max(steepest, Math.abs(tones[i + 2]! - tones[i]!))
           if (steepest > drop * STEP_SHARE) continue
+          // The edge of a band or of the paper on a page that lies a little tilted: little by little along it, one step across.
+          const most = Math.max(STEP_LEVELS, drop * STEP_SHARE)
+          let edge = false
+          for (let i = n; i <= n + reach && !edge; i += 1) edge = Math.abs(means[before + i * step]! - means[after + i * step]!) > most
+          if (edge) continue
           for (let i = n; i <= n + reach; i += 1) marks[line * next + i * step] = 1
         }
       }
@@ -106,31 +115,54 @@ export const fallOf = (ground: Ground): number => {
   return falling / marks.length
 }
 
-/** Writing in a dark patch is darker than the patch by this share and so many levels, over this share of the patch. */
+/** A patch this much darker than the paper turns black, or half black where the grain crosses the cut. */
+const DARK_SHARE = SOLID_SHARE + 0.05
+/** Writing in a dark patch is darker than the patch by this share and so many levels. */
 const DARK_WRITING_SHARE = 0.92
 const DARK_WRITING_LEVELS = 6
-const DARK_WRITTEN = 0.02
-/** A smaller patch is a thick stroke or a blot, as a share of the page. */
-const DARK_FROM = 0.002
+/** So many joined pixels of the page are a stroke of it. One stroke is enough: it may be a signature. */
+const DARK_STROKE = 24
 
 /** True when writing stands in a hard shadow, a dark seal or a picture: black and white can keep only one of the two. */
 export const isWrittenInDark = (ground: Ground): boolean => {
-  const { width, height, small, under, block, cols, means, paper } = ground
-  let dark = 0
-  let written = 0
+  const { width, height, small, under, block, cols, paper, scale, stroke } = ground
+  // 1 is a dark place, 2 a stroke in it, and 3 a stroke that was already counted.
+  const marks = new Uint8Array(width * height)
   for (let y = 0; y < height; y += 1) {
     const row = ((y / block) | 0) * cols
     for (let x = 0; x < width; x += 1) {
-      const at = row + ((x / block) | 0)
-      if (means[at]! >= paper[at]! * SOLID_SHARE) continue
       const i = y * width + x
-      // The soft edge of a mark is lighter than the mark, so only what is under the paper's cut is asked.
-      if (under[i]! >= paper[at]! * SOLID_SHARE) continue
-      dark += 1
-      if (small[i]! < under[i]! * DARK_WRITING_SHARE && under[i]! - small[i]! >= DARK_WRITING_LEVELS) written += 1
+      if (under[i]! >= paper[row + ((x / block) | 0)]! * DARK_SHARE) continue
+      marks[i] = small[i]! < under[i]! * DARK_WRITING_SHARE && under[i]! - small[i]! >= DARK_WRITING_LEVELS ? 2 : 1
     }
   }
-  return dark >= width * height * DARK_FROM && written >= dark * DARK_WRITTEN
+  // The soft edge of a mark is darker inside than outside, all along it, so a stroke is asked only away from the edge.
+  const away = Math.ceil(stroke / 2)
+  const isInside = (x: number, y: number): boolean => {
+    if (x < away || y < away || x + away >= width || y + away >= height) return false
+    for (let dy = -away; dy <= away; dy += away) for (let dx = -away; dx <= away; dx += away) if (marks[(y + dy) * width + x + dx] === 0) return false
+    return true
+  }
+  for (let start = 0; start < marks.length; start += 1) {
+    if (marks[start] !== 2) continue
+    const run = [start]
+    marks[start] = 3
+    let inside = 0
+    for (let next = 0; next < run.length; next += 1) {
+      const at = run[next]!
+      const x = at % width
+      const y = (at / width) | 0
+      if (isInside(x, y)) inside += 1
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(height - 1, y + 1); yy += 1) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(width - 1, x + 1); xx += 1) {
+          const to = yy * width + xx
+          if (marks[to] === 2) { marks[to] = 3; run.push(to) }
+        }
+      }
+    }
+    if (inside * scale * scale >= DARK_STROKE) return true
+  }
+  return false
 }
 
 /** True when the page has the grain of a camera, falling light or writing in the dark, so only grey keeps all of it. */

@@ -82,7 +82,7 @@ export interface PageFacts {
   undrawnField?: boolean
   /** Black and white may have left out pale writing or a pale stamp on this page. Grey keeps them. */
   lostInk?: boolean
-  /** The page was to be black and white, but it is a photo with shadow or grain, so it stays grey. */
+  /** The page was to be black and white, but it looks like a photo or has writing in the dark, so it stays grey. */
   keptGrey?: boolean
 }
 
