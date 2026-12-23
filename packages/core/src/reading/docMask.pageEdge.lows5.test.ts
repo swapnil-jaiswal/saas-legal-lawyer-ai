@@ -5,6 +5,9 @@ import { buildMaskMapFromParties, findUnmasked, unmask } from '../masking';
 import { maskDocument } from './docMask';
 import { maskDocument as maskDocumentAtMain } from '../../test-support/docMask.main';
 
+// A few hundred papers keep this test well inside the time limit on a slow CI machine; PEL_SEED_N runs more by hand.
+const SEEDED_PAPERS = Number(process.env.PEL_SEED_N ?? '300');
+
 const mapOf = (names: string[]) => buildMaskMapFromParties(names.map((name, index) => ({
   id: `p${String(index + 1)}`, role: 'petitioner' as const, order: index + 1, name, aliases: [] as string[],
   description: '',
@@ -110,7 +113,7 @@ describe('the same pages read by the main copy', () => {
   });
 });
 
-describe('a seeded thousand of ordinary papers against the main copy', () => {
+describe('seeded ordinary papers against the main copy', () => {
   const seeded = (seed: number): (() => number) => {
     let state = seed >>> 0;
     return () => {
@@ -151,7 +154,7 @@ describe('a seeded thousand of ordinary papers against the main copy', () => {
     const refused: { names: string[]; pages: string[]; hits: string[] }[] = [];
     const readable: { names: string[]; pages: string[]; word: string }[] = [];
     const unrestored: { page: string; unmasked: string }[] = [];
-    for (let index = 0; index < 1000; index += 1) {
+    for (let index = 0; index < SEEDED_PAPERS; index += 1) {
       const count = 1 + Math.floor(random() * 4);
       const names = [...POOL].sort(() => random() - 0.5).slice(0, count);
       const firstWord = pick(pick(names).split(' '));

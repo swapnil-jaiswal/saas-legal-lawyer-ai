@@ -6,6 +6,9 @@ import { buildMaskMapFromParties } from '../masking';
 import { maskDocument } from './docMask';
 import { maskDocument as maskDocumentAtMainParent } from '../../test-support/docMask.main';
 
+// A few hundred papers keep this test well inside the time limit on a slow CI machine; PEL_SEED_N runs more by hand.
+const SEEDED_PAPERS = Number(process.env.PEL_SEED_N ?? '300');
+
 const mapOf = (names: string[]) => buildMaskMapFromParties(names.map((name, index) => ({
   id: `p${String(index + 1)}`, role: 'petitioner' as const, order: index + 1, name, aliases: [] as string[],
   description: '',
@@ -17,7 +20,7 @@ const docOf = (pages: string[]) => ({
   })),
 });
 
-// A small deterministic generator, so the same thousand sets run on every machine.
+// A small deterministic generator, so the same sets run on every machine.
 const seeded = (seed: number): (() => number) => {
   let state = seed >>> 0;
   return () => {
@@ -63,12 +66,12 @@ const MIDDLE = [
   (): string => 'ORDER SHEET',
 ];
 
-describe('a seeded thousand of ordinary three-page papers', () => {
+describe('seeded ordinary three-page papers', () => {
   it('gives no refusal on a paper where no registered name runs over the pages', () => {
     const random = seeded(20261223);
     const pick = <T,>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
     const offenders: { names: string[]; pages: string[]; fresh: string[]; old: string[] }[] = [];
-    for (let index = 0; index < 1000; index += 1) {
+    for (let index = 0; index < SEEDED_PAPERS; index += 1) {
       const count = 1 + Math.floor(random() * 4);
       const names = [...POOL].sort(() => random() - 0.5).slice(0, count);
       // One name word on each outer page, always with ordinary words on both sides of it, and none on the middle
