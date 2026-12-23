@@ -462,3 +462,13 @@ describe('the paper control', () => {
     expect((select as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Sheet Beta')
   })
 })
+
+describe('a section the gate reports by its key', () => {
+  it('is named on screen by its heading, never by the key', () => {
+    renderChecks(gateOf([item('sections_missing', 'warn',
+      ['grounds_of_appeal', 'application_affidavit', 'brief_facts', 'reply', 'Prayer'])]))
+    const places = screen.getByRole('list', { name: UI_CATALOGUE['export_panel.places.sections_missing']?.en ?? '' })
+    expect([...places.children].map((place) => place.textContent))
+      .toEqual(['Grounds of appeal', 'Affidavit in support', 'Brief facts', 'Reply', 'Prayer'])
+  })
+})
