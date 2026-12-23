@@ -11,6 +11,7 @@ import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromp
 import { V1_DEFINITIONS } from './doctypes/v1'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
+import { buildMaskMapFromParties, findUnmasked, mask } from './masking'
 import { hasVisibleText } from './visibleText'
 
 // matter.ts keeps at most 20 revisions per section.
@@ -56,13 +57,31 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
 export const toPromptMatter: ToPromptMatterFn = (m) => {
   // A party row with a blank name is sent under its first readable alias, so the placeholder that alias already
   // carries in the request is explained to the model with the row's role and description. A name or alias counts
-  // only when it holds at least one letter: zero-width characters (U+200B, U+200C, U+200D, U+2060, U+FEFF, U+00AD
-  // and the rest of Cf) and punctuation alone show nothing readable, so they are blank. A row whose name and every
+  // when masking can hide it: masking replaces it with its token and its final check then finds nothing of it
+  // left. A number counts (the mask map keeps digits and marks: a telephone, Aadhaar or account number is a hidden
+  // word, and a row of digits is listed under its token too), and so does any name holding a letter or a mark.
+  // Zero-width characters and punctuation alone show nothing readable, and an alias wrapped in brackets, quotes or
+  // dashes cannot be replaced by the masker (the mask map holds the wrapping punctuation as part of the name), so
+  // both are blank: a nameless row would otherwise send a name raw and be refused. A row whose name and every
   // alias are blank is left out of the sent register: an empty party tells the model nothing and there is no name
   // to read. Every non-blank alias is still masked from the full register before the request is built.
+  const hideable = (text: string): string => {
+    const trimmed = text.trim()
+    if (trimmed === '') return ''
+    const map = buildMaskMapFromParties([{ id: 'name', name: trimmed, aliases: [], order: 1 }])
+    const masked = mask(trimmed, map)
+    return masked !== trimmed && findUnmasked(masked, map).length === 0 ? trimmed : ''
+  }
   const hasLetter = (text: string): boolean => /\p{L}/u.test(text)
   const parties = [...m.parties].sort((a, b) => a.order - b.order)
-    .map((p) => ({ p, name: hasLetter(p.name) ? p.name : (p.aliases.map((a) => a.trim()).find(hasLetter) ?? '') }))
+    .map((p) => {
+      const name = hideable(p.name)
+      if (name !== '') return { p, name: p.name }
+      // A readable alias that holds a letter is preferred, so a number kept beside it never takes the row's place.
+      const aliases = p.aliases.map(hideable).filter((a) => a !== '')
+      const alias = aliases.find(hasLetter) ?? aliases[0] ?? ''
+      return { p, name: alias === '' ? '' : alias }
+    })
     .filter(({ name }) => name !== '')
   return {
     parties: parties.map(({ p, name }) => (isHiddenWord(p)

@@ -4,6 +4,7 @@ import type * as S from './signatures'
 import type { MatterBodyV1, ModelSectionId, Paragraph, SectionDraft, SectionId, SectionRevision, SectionSpec } from './matter'
 import type { AuthorityEntry } from './citations'
 import { buildMaskMapFromParties, findUnmasked, maskDeep } from './masking'
+import { HIDDEN_WORD_DESCRIPTION } from './hiddenWords'
 import { DEFAULT_TEMPLATE, type CourtTemplate } from './template'
 
 interface SectionsModule {
@@ -177,6 +178,90 @@ describe('toPromptMatter', () => {
     expect(json).not.toContain('Quillfeather')
     expect(findUnmasked(json, map)).toEqual([])
     expect(masked.parties).toEqual([{ name: '[[PARTY_1]]', role: 'respondent', description: 'officer' }])
+  })
+
+  // Finding M1: a hidden word that is a number (a phone, Aadhaar or account number is allowed by hiddenWords.ts) is
+  // still listed in the prompt under its token with the hidden-word description, as at 6f4bbe19, and so is a
+  // non-hidden row whose name or alias is only digits that masking still gives a token.
+  it('lists a hidden word that is a number under its token with the hidden-word description', async () => {
+    const { toPromptMatter } = await load()
+    // Built from its parts at run time so this file holds no digits that read as a telephone number.
+    const phone = ['98765', '43210'].join('')
+    const m = matter({
+      parties: [
+        { id: 'p9', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+        { id: 'h1', role: 'other_person', order: 2, name: phone, aliases: [], description: '', hidden: true },
+      ],
+      facts: [{ id: 'f1', text: `The phone ${phone} was used by Mirel Tandakar.`, source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }],
+    })
+    const map = buildMaskMapFromParties(m.parties)
+    const prompt = toPromptMatter(m)
+    expect(prompt.parties).toEqual([
+      { name: 'Mirel Tandakar', role: 'respondent', description: 'officer' },
+      { name: phone, role: 'other_person', description: HIDDEN_WORD_DESCRIPTION },
+    ])
+    const masked = maskDeep(prompt, map)
+    expect(masked.parties).toEqual([
+      { name: '[[PARTY_1]]', role: 'respondent', description: 'officer' },
+      { name: '[[PARTY_2]]', role: 'other_person', description: HIDDEN_WORD_DESCRIPTION },
+    ])
+    expect(masked.facts).toEqual([{ id: 'f1', text: 'The phone [[PARTY_2]] was used by [[PARTY_1]].' }])
+    expect(findUnmasked(JSON.stringify(masked), map)).toEqual([])
+  })
+
+  it('keeps a party row whose name or alias is only digits, under the token masking gives it', async () => {
+    const { toPromptMatter } = await load()
+    const rows = [
+      { name: '123', aliases: [], shown: '123' },
+      { name: '१२३', aliases: [], shown: '१२३' },
+      { name: '', aliases: ['123'], shown: '123' },
+    ]
+    for (const row of rows) {
+      const m = matter({ parties: [
+        { id: 'p0', role: 'other_person', order: 1, name: row.name, aliases: row.aliases, description: 'agent', roleChosen: false },
+        { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+      ] })
+      const map = buildMaskMapFromParties(m.parties)
+      const prompt = toPromptMatter(m)
+      expect(prompt.parties[0]).toEqual({ name: row.shown, role: 'other_person', description: 'agent' })
+      const masked = maskDeep(prompt, map)
+      expect(masked.parties[0]?.name).toBe('[[PARTY_1]]')
+      expect(findUnmasked(JSON.stringify(masked), map)).toEqual([])
+    }
+  })
+
+  // Finding M3: an alias wrapped in brackets, quotes or dashes cannot be masked (the mask map holds the wrapping
+  // punctuation as part of the name), so it is treated like a blank alias: a nameless row whose only alias is
+  // wrapped is left out rather than refused, and a readable alias after it is still chosen. Base sent these inputs;
+  // they must still send.
+  it('sends when a nameless row has an alias wrapped in brackets or quotes, without showing it raw', async () => {
+    const { toPromptMatter } = await load()
+    for (const alias of ['(Orlin Bhai)', '[Orlin Bhai]', '"Orlin Bhai"', "'Orlin Bhai'", '—Orlin Bhai—', '(ii)']) {
+      const m = matter({ parties: [
+        { id: 'p0', role: 'other_person', order: 1, name: '', aliases: ['\u200b', alias], description: 'agent', roleChosen: false },
+        { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+      ], facts: [{ id: 'f1', text: 'Mirel Tandakar was heard.', source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }] })
+      const map = buildMaskMapFromParties(m.parties)
+      const prompt = toPromptMatter(m)
+      expect(prompt.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
+      const masked = maskDeep(prompt, map)
+      expect(JSON.stringify(masked)).not.toContain('Orlin')
+      expect(findUnmasked(JSON.stringify(masked), map)).toEqual([])
+    }
+  })
+
+  it('chooses a readable alias after a wrapped one and masks it', async () => {
+    const { toPromptMatter } = await load()
+    const m = matter({ parties: [
+      { id: 'p0', role: 'other_person', order: 1, name: '', aliases: ['\u200b', '(Orlin Bhai)', 'Orlin Bhai'], description: 'agent', roleChosen: false },
+      { id: 'p1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+    ], facts: [{ id: 'f1', text: 'Orlin Bhai was heard.', source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }] })
+    const map = buildMaskMapFromParties(m.parties)
+    const prompt = toPromptMatter(m)
+    expect(prompt.parties[0]).toEqual({ name: 'Orlin Bhai', role: 'other_person', description: 'agent' })
+    const masked = maskDeep(prompt, map)
+    expect(masked.parties[0]?.name).toBe('[[PARTY_1]]')
+    expect(findUnmasked(JSON.stringify(masked), map)).toEqual([])
   })
 })
 
