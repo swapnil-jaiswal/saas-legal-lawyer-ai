@@ -6,7 +6,9 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
-import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { planParts } from '@arzi/core/reading/docMask'
+import { utf8Bytes } from '@arzi/core/reserve'
 import type { MaskMap } from '@arzi/core/masking'
 import { previewMask } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
@@ -353,8 +355,15 @@ export function ReadingPanel({
   // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
   // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
   // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
+  const refChars = refShown === null ? 0 : refShown.pages.reduce((total, page) => total + page.text.length, 0)
+  const refBytes = refShown === null ? 0 : refShown.pages.reduce((total, page) => total + utf8Bytes(page.text), 0)
+  // The client plans the first paper with the caps less the reference, and blames the reference when the first
+  // paper fits on its own but not beside it. The panel shows that same refusal at preview time.
   const refTooLong = refShown !== null
-    && refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
+    && (refChars > READING_REFERENCE_MAX_CHARS || refBytes > READING_PART_MAX_BYTES
+      || (shown !== null
+        && !planParts(shown.pages, READING_PART_MAX_CHARS - refChars, READING_PART_MAX_BYTES - refBytes).ok
+        && planParts(shown.pages, READING_PART_MAX_CHARS, READING_PART_MAX_BYTES).ok))
   const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
   const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
   // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
