@@ -111,8 +111,9 @@ test('a late notice is told plainly', async ({ page }) => {
   await open(page);
   await fill(page);
   await page.getByLabel(en('doctype.date.notice_date')).fill('2026-11-23');
-  await expect(box(page).getByRole('alert')).toHaveText(en('cheque.late'));
-  await expect(box(page).getByText(en('cheque.status.held'))).toHaveCount(2);
+  // The notice is counted from the return memo here, so the warning is the milder one.
+  await expect(box(page).getByRole('alert')).toHaveText(en('cheque.maybe_late'));
+  await expect(box(page).getByText(en('cheque.status.held_maybe_late'))).toHaveCount(3);
   await box(page).screenshot({ path: `${SHOTS}/5-late.png` });
 });
 

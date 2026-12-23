@@ -8,19 +8,22 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.intro': { en: 'Arzi counts these days from the dates you type. Check each one before you rely on it.', hi: 'Arzi आपकी टाइप की गई तिथियों से ये दिन गिनता है। किसी भी तिथि पर भरोसा करने से पहले उसकी जाँच कर लें।' },
   // translator: check
-  'cheque.unconfirmed': { en: 'A lawyer has not yet confirmed how Arzi counts the 30 days for the notice. Do your own count too and send it early.', hi: 'किसी अधिवक्ता ने अभी तक पुष्टि नहीं की है कि Arzi माँग नोटिस के 30 दिन कैसे गिनता है। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
   // translator: check
-  'cheque.field.cheque_date': { en: 'the date on the cheque', hi: 'चेक पर लिखी तिथि' },
+  'cheque.unconfirmed': { en: 'A lawyer has not yet confirmed these rules: how the 30 days for the notice are counted, the use of the return memo when the information date is blank, and the {days}-day margin. Do your own count too and send the notice early.', hi: 'किसी अधिवक्ता ने अभी तक इन नियमों की पुष्टि नहीं की है: माँग नोटिस के 30 दिन कैसे गिने जाते हैं, सूचना की तिथि खाली हो तो वापसी ज्ञापन का उपयोग, और {days} दिन का अंतर। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
+  // translator: check
+  'cheque.unconfirmed_no_margin': { en: 'A lawyer has not yet confirmed these rules: how the 30 days for the notice are counted and the use of the return memo when the information date is blank. Do your own count too and send the notice early.', hi: 'किसी अधिवक्ता ने अभी तक इन नियमों की पुष्टि नहीं की है: माँग नोटिस के 30 दिन कैसे गिने जाते हैं, और सूचना की तिथि खाली हो तो वापसी ज्ञापन का उपयोग। अपनी ओर से भी गिनती कर लें और नोटिस जल्दी भेजें।' },
+  // translator: check
+  'cheque.field.cheque_date': { en: 'the date on the cheque', hi: 'चेक की तिथि' },
   // translator: check
   'cheque.field.presentation_date': { en: 'the date the cheque was presented', hi: 'चेक प्रस्तुत करने की तिथि' },
   // translator: check
-  'cheque.field.return_memo_date': { en: 'the date of the return memo', hi: 'वापसी ज्ञापन की तिथि' },
+  'cheque.field.return_memo_date': { en: 'the date of the return memo', hi: 'वापसी मेमो की तिथि' },
   // translator: check
-  'cheque.field.notice_date': { en: 'the date of the notice', hi: 'माँग नोटिस की तिथि' },
+  'cheque.field.notice_date': { en: 'the date of the notice', hi: 'नोटिस की तिथि' },
   // translator: check
   'cheque.field.bank_information_date': { en: 'the date the bank’s information was received', hi: 'बैंक की सूचना प्राप्त होने की तिथि' },
   // translator: check
-  'cheque.field.notice_received_date': { en: 'the date the notice was received', hi: 'माँग नोटिस प्राप्त होने की तिथि' },
+  'cheque.field.notice_received_date': { en: 'the date the notice was received', hi: 'चेक जारी करने वाले को माँग नोटिस मिलने की तिथि' },
   // translator: check
   'cheque.label.bank_information_date': { en: 'Date the bank’s information was received (optional)', hi: 'बैंक की सूचना प्राप्त होने की तिथि (वैकल्पिक)' },
   // translator: check
@@ -34,9 +37,17 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.problem.before_earlier_step': { en: 'Check {field}: it is before {than}.', hi: '{field} की जाँच करें: यह {than} से पहले की तिथि है।' },
   // translator: check
-  'cheque.late': { en: 'The cheque was presented or the notice was sent after its last day, going by the dates you typed. Section 142(1)(b) lets the court excuse a late complaint only, not a late presentation or a late notice. A complaint on these dates may fail.', hi: 'आपकी टाइप की गई तिथियों के अनुसार चेक या माँग नोटिस अपने अंतिम दिन के बाद प्रस्तुत किया या भेजा गया। धारा 142(1)(b) के अंतर्गत अदालत केवल परिवाद का विलंब माफ़ कर सकती है, चेक प्रस्तुत करने या माँग नोटिस भेजने का नहीं। इन तिथियों पर दाखिल परिवाद विफल हो सकता है।' },
+  'cheque.late': { en: 'The cheque was presented or the notice was sent after its last day, going by the dates you typed. Section 142(1)(b) lets the court excuse a late complaint only, not a late presentation or a late notice. A complaint on these dates may fail.', hi: 'आपकी टाइप की गई तिथियों के अनुसार चेक या माँग नोटिस अपने अंतिम दिन के बाद प्रस्तुत किया या भेजा गया। धारा 142(1)(b) के अंतर्गत अदालत केवल परिवाद का विलंब माफ़ कर सकती है, चेक प्रस्तुत करने या माँग नोटिस भेजने का नहीं। इन तिथियों के आधार पर दाखिल परिवाद विफल हो सकता है।' },
   // translator: check
   'cheque.status.held': { en: 'Do not rely on this day: an earlier step was late.', hi: 'इस दिन पर भरोसा न करें: इससे पहले का एक चरण विलंब से हुआ।' },
+  // translator: check
+  'cheque.status.held_maybe_late': { en: 'Do not rely on this day yet: an earlier step may be late.', hi: 'इस दिन पर अभी भरोसा न करें: इससे पहले का एक चरण विलंब से हो सकता है।' },
+  // translator: check
+  'cheque.status.held_not_shown': { en: 'Do not rely on this day yet: an earlier step is not shown as done in time.', hi: 'इस दिन पर अभी भरोसा न करें: इससे पहले का एक चरण समय पर पूरा हुआ नहीं दिखता।' },
+  // translator: check
+  'cheque.maybe_late': { en: 'An earlier step may be late, going by the dates you typed. Check it before you rely on the days below.', hi: 'आपकी टाइप की गई तिथियों के अनुसार एक पिछला चरण विलंब से हो सकता है। नीचे की तिथियों पर भरोसा करने से पहले उसकी जाँच कर लें।' },
+  // translator: check
+  'cheque.not_shown': { en: 'The last day to present the cheque or to send the notice has passed, and no date here shows it was done in time. Type that date before you rely on the days below.', hi: 'चेक प्रस्तुत करने या नोटिस भेजने का अंतिम दिन बीत चुका है, और यहाँ कोई तिथि नहीं दिखाती कि यह समय पर किया गया था। नीचे की तिथियों पर भरोसा करने से पहले वह तिथि टाइप करें।' },
   // translator: check
   'cheque.needs': { en: 'Type or correct {field} to see this day.', hi: 'यह दिन देखने के लिए {field} टाइप करें या सुधारें।' },
   // translator: check
@@ -66,6 +77,26 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.done_late': { en: 'You typed {date}, which is after this day.', hi: 'आपने {date} टाइप किया है, जो इस दिन के बाद है।' },
   // translator: check
+  'cheque.status.done_late_memo': { en: 'You typed {date}, which is late if counted from the return memo.', hi: 'आपने {date} टाइप किया है, जो वापसी ज्ञापन से गिनने पर विलंब है।' },
+  // translator: check
+  'cheque.status.done_disputed': { en: 'You typed {date}. Whether that is in time is disputed.', hi: 'आपने {date} टाइप किया है। वह समय पर है या नहीं, यह विवादित है।' },
+  // translator: check
+  'cheque.status.disputed': { en: 'This day has passed. It may still be open until {date}, but that is disputed.', hi: 'यह दिन बीत चुका है। यह {date} तक खुला हो सकता है, पर यह विवादित है।' },
+  // translator: check
+  'cheque.status.closed': { en: 'The time to file has closed: see the last day below.', hi: 'परिवाद दाखिल करने का समय बंद हो चुका है: नीचे अंतिम दिन देखें।' },
+  // translator: check
+  'cheque.memo_note': { en: 'Counted from the return memo, because the date of the bank’s information is blank.', hi: 'वापसी ज्ञापन से गिनती, क्योंकि बैंक की सूचना की तिथि खाली है।' },
+  // translator: check
+  'cheque.disputed_note': { en: 'Some may count this month to {date}. Use the earlier day.', hi: 'कुछ लोग इस महीने की गिनती {date} तक मानते हैं। पहला वाला दिन इस्तेमाल करें।' },
+  // translator: check
+  'cheque.present_note': { en: 'The cheque must reach the drawer’s own bank by this day. Giving it to your bank on this day may be too late.', hi: 'चेक इसी दिन तक चेक जारी करने वाले के अपने बैंक तक पहुँचना चाहिए। इस दिन अपने बैंक को देना देर हो सकता है।' },
+  // translator: check
+  'cheque.warning.information_before_memo': { en: 'The bank’s information is dated before the return memo. Arzi counts from the information. Check both dates.', hi: 'बैंक की सूचना वापसी ज्ञापन से पहले की तिथि की है। Arzi सूचना से गिनती करता है। दोनों तिथियों की जाँच कर लें।' },
+  // translator: check
+  'cheque.warning.notice_planned_late': { en: 'The notice is dated after its last day. Send it earlier.', hi: 'माँग नोटिस की तिथि उसके अंतिम दिन के बाद की है। इसे पहले भेजें।' },
+  // translator: check
+  'cheque.sunday_notice': { en: 'This is a Sunday. Send the notice before it.', hi: 'यह रविवार है। नोटिस इससे पहले भेज दें।' },
+  // translator: check
   'cheque.status.notice_in_time': { en: 'The notice is dated {date}, which is within time. Check that it was also sent by the last day.', hi: 'माँग नोटिस की तिथि {date} है, जो समय के भीतर है। जाँच लें कि वह अंतिम दिन तक भेजा भी गया था।' },
   // translator: check
   'cheque.status.not_yet': { en: 'A complaint filed before this day is premature.', hi: 'इस दिन से पहले दाखिल परिवाद समय-पूर्व होगा।' },
@@ -94,7 +125,9 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.count.cause': { en: 'The cause of action arises on {date}, the day after the 15 days end.', hi: 'वाद हेतुक {date} को उत्पन्न होता है, जो 15 दिन समाप्त होने के अगले दिन है।' },
   // translator: check
-  'cheque.rule.present': { en: 'Section 138, proviso (a), with the Reserve Bank’s circular of 4 November 2011: three months from the date on the cheque. A shorter validity printed on the cheque comes first.', hi: 'धारा 138, परंतुक (a), भारतीय रिज़र्व बैंक के 4 नवंबर 2011 के परिपत्र सहित: चेक पर लिखी तिथि से तीन महीने। चेक पर छपी कम वैधता पहले लागू होती है।' },
+  'cheque.rule.present': { en: 'Section 138, proviso (a), with the Reserve Bank’s circular of 4 November 2011: three months from the date on the cheque. Arzi does not know of a shorter validity printed on the cheque: check that yourself.', hi: 'धारा 138, परंतुक (a), भारतीय रिज़र्व बैंक के 4 नवंबर 2011 के परिपत्र सहित: चेक पर लिखी तिथि से तीन महीने। Arzi को चेक पर छपी कम वैधता की जानकारी नहीं है: इसे स्वयं जाँच लें।' },
+  // translator: check
+  'cheque.rule.present_old': { en: 'Section 138, proviso (a): six months from the date on the cheque, because it is dated before 1 April 2012. Arzi does not know of a shorter validity printed on the cheque: check that yourself.', hi: 'धारा 138, परंतुक (a): चेक पर लिखी तिथि से छह महीने, क्योंकि चेक 1 अप्रैल 2012 से पहले की तिथि का है। Arzi को चेक पर छपी कम वैधता की जानकारी नहीं है: इसे स्वयं जाँच लें।' },
   // translator: check
   'cheque.rule.notice': { en: 'Section 138, proviso (b): 30 days from the bank’s information that the cheque was returned unpaid.', hi: 'धारा 138, परंतुक (b): चेक बिना भुगतान लौटने की बैंक की सूचना प्राप्त होने से 30 दिन।' },
   // translator: check

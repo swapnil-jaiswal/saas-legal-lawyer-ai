@@ -52,9 +52,10 @@ describe('the example in Econ Antri v. Rom Industries (Saketh India)', () => {
     expect(step(values, '1995-11-15', 'complaint_by').status).toBe('near')
     expect(step(values, '1995-11-16', 'complaint_by').status).toBe('passed')
   })
-  it('never calls the first day for a complaint passed: it is a start, not a last day', () => {
+  it('keeps the first day for a complaint open until the last day has passed, then says closed', () => {
     expect(step(values, '1995-10-14', 'complaint_from').status).toBe('ahead')
-    expect(step(values, '1996-01-01', 'complaint_from').status).toBe('ahead')
+    expect(step(values, '1995-11-15', 'complaint_from').status).toBe('ahead')
+    expect(step(values, '1995-11-16', 'complaint_from').status).toBe('closed')
   })
 })
 
