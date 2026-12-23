@@ -169,7 +169,7 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
 
     async put(record) {
       const id = record?.meta?.id;
-      if (typeof id !== 'string' || id === '') {
+      if (typeof id !== 'string' || id.trim() === '') {
         throw new TypeError('a draft record needs a non-empty meta.id');
       }
       // put creates only: an id that is already stored, tombstone included, keeps
