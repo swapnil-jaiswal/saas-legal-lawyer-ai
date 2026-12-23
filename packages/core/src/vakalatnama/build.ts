@@ -70,9 +70,14 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const role: 'petitioner' | 'respondent' = side === 'respondent' ? 'respondent' : 'petitioner'
   // A document type names its sides in its own words only when they differ from the petition's: "Petitioner" on a
   // petition keeps the plural the template gives.
-  const named = definitionFor(build.document)?.parties.find((s) => s.role === role)?.label
-  const definedSide = named === undefined || sameEnglishLabel(named, role === 'petitioner' ? 'Petitioner' : 'Respondent')
-    ? undefined : named
+  const namedSide = (r: 'petitioner' | 'respondent'): string | undefined => {
+    const named = definitionFor(build.document)?.parties.find((s) => s.role === r)?.label
+    return named === undefined || sameEnglishLabel(named, r === 'petitioner' ? 'Petitioner' : 'Respondent')
+      ? undefined : named
+  }
+  const definedSide = namedSide(role)
+  const sideCount = (r: 'petitioner' | 'respondent'): number =>
+    chosen.filter((p) => (p.role === 'petitioner') === (r === 'petitioner')).length
   const hindiSide = (r: 'petitioner' | 'respondent', n: number, label?: string): string => {
     const word = (label === undefined ? null : hindiPartyLabel(label)) ?? hindiRoleLabel(r) ?? r
     return partyLabel(word.includes('(') ? word : `${word}(गण)`, n)
@@ -80,11 +85,15 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const sideText = (): string => {
     if (hindi) {
       return side === 'parties'
-        ? `${hindiSide('petitioner', 2)}${W.and}${hindiSide('respondent', 2)}`
+        ? (['petitioner', 'respondent'] as const).map((r) => hindiSide(r, sideCount(r), namedSide(r))).join(W.and)
         : hindiSide(role, count, definedSide)
     }
     if (side === 'parties') return 'the parties'
-    if (definedSide !== undefined) return `the ${partyLabel(stripLead(definedSide), count).toLowerCase()}`
+    if (definedSide !== undefined) {
+      // A definition's own word carries no plural mark: "appellants", "opposite parties".
+      const word = stripLead(definedSide).toLowerCase()
+      return `the ${count === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`
+    }
     return `the ${partyLabel(role === 'petitioner' ? 'petitioner(s)' : 'respondent(s)', count)}`
   }
 
