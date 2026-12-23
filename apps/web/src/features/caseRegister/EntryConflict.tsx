@@ -45,7 +45,8 @@ export const versionRows = (t: T, version: CaseVersion): VersionRow[] => {
     rows.push({ label: t('case_register.field.court'), value: content.court });
     rows.push({ label: t('case_register.field.reference'), value: content.reference });
     rows.push({ label: t('case_register.field.date'), value: content.date ?? '' });
-    rows.push({ label: t('case_register.kind.order'), value: t(`case_register.order_state.${content.state}`) });
+    rows.push({ label: t('case_register.field.finality'), value: t(`case_register.order_finality.${content.finality}`) });
+    rows.push({ label: t('case_register.field.order_state'), value: t(`case_register.order_state.${content.state}`) });
   }
   if (content.kind !== 'order' && content.asOn !== null) {
     rows.push({ label: t('case_register.field.as_on'), value: content.asOn });

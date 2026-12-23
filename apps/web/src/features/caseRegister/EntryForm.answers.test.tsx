@@ -250,7 +250,7 @@ it('keeps the date as the paper wrote it while only the words change, and drops 
   fireEvent.change(dateInput(t('case_register.field.date')), { target: { value: '2031-01-09' } });
   press('Save');
   await act(async () => {});
-  expect(onSave.mock.calls[1]![0].content).toMatchObject({ date: '2031-01-09', dateText: '2031-01-09' });
+  expect(onSave.mock.calls[1]![0].content).toMatchObject({ date: '2031-01-09', dateText: '9 January 2031' });
 });
 
 it('a save the parent throws at once shows the not-saved line and lets the next press send again', async () => {
