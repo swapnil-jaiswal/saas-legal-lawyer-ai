@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_OPTIONS } from './contract'
-import type { PageFacts, ScanOptions, ScanPdfFacts } from './contract'
+import type { PageFacts, ScanOptions } from './contract'
 import { scanFileName, scanReport } from './report'
+import type { ReportFacts, ReportPageFacts } from './report'
 import { translate } from '../i18n'
 
-const page = (dpi: number | null, hadText = false): PageFacts => ({ dpi, hadText })
-const facts = (pages: PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ScanPdfFacts =>
+const page = (dpi: number | null, hadText = false, extra: Partial<ReportPageFacts> = {}): ReportPageFacts => ({ dpi, hadText, ...extra })
+const facts = (pages: readonly PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ReportFacts =>
   ({ bytes, pages, options: { ...DEFAULT_OPTIONS, ...options } })
-const line = (f: ScanPdfFacts, key: string) => scanReport(f).find((one) => one.key === key)
-const said = (f: ScanPdfFacts): string[] => scanReport(f).map((one) => translate('en', one.key, one.params))
+const line = (f: ReportFacts, key: string) => scanReport(f).find((one) => one.key === key)
+const said = (f: ReportFacts): string[] => scanReport(f).map((one) => translate('en', one.key, one.params))
 
 describe('the size line', () => {
   it('says how the file stands to the limit', () => {
@@ -73,6 +74,29 @@ describe('the plain notes', () => {
   it('has English and Hindi words for every line', () => {
     const all = [facts([page(100), page(null, true)], { sizeLimitMb: 1 }), facts([page(300)], { colour: 'grey', paper: 'a4', sizeLimitMb: 20 }), facts([page(100, true), page(1, true), page(null), page(null)])]
     for (const one of all.flatMap(scanReport)) for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, one.key, one.params)
+      expect(words).not.toContain(one.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+  })
+})
+
+describe('the pages whose notes and form values will not be drawn', () => {
+  it('names one page holding a sticky note, and several', () => {
+    expect(line(facts([page(300), page(300, false, { undrawnNote: true })]), 'scans.report.note_page')).toEqual({ key: 'scans.report.note_page', params: { pages: '2' }, met: false })
+    expect(line(facts([page(300, false, { undrawnNote: true }), page(300, false, { undrawnNote: true })]), 'scans.report.note_pages')?.params).toEqual({ pages: '1-2' })
+  })
+  it('names one page holding a form value with no stored appearance, and several', () => {
+    expect(line(facts([page(300, false, { undrawnField: true })]), 'scans.report.field_page')).toEqual({ key: 'scans.report.field_page', params: { pages: '1' }, met: false })
+    expect(line(facts([page(300), page(300, false, { undrawnField: true }), page(300, false, { undrawnField: true })]), 'scans.report.field_pages')?.params).toEqual({ pages: '2-3' })
+  })
+  it('says nothing about notes or fields when no page holds one', () => {
+    const keys = scanReport(facts([page(300)])).map((one) => one.key)
+    expect(keys.filter((key) => key.includes('note') || key.includes('field'))).toEqual([])
+  })
+  it('has English and Hindi words for the annotation lines too', () => {
+    const f = facts([page(300, false, { undrawnNote: true }), page(300, false, { undrawnField: true })])
+    for (const one of scanReport(f)) for (const lang of ['en', 'hi'] as const) {
       const words = translate(lang, one.key, one.params)
       expect(words).not.toContain(one.key)
       expect(words).not.toMatch(/[{}]/)

@@ -159,6 +159,14 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.typed_pages': { en: 'Pages {pages} had text that could be searched and are now pictures, so their words can’t be searched. If the court wants searchable text, file the originals of those pages.', hi: 'पृष्ठ {pages} में खोजने योग्य पाठ था और अब वे चित्र हैं, इसलिए उनके शब्द खोजे नहीं जा सकते। यदि न्यायालय ऐसा पाठ माँगे, तो उन पृष्ठों की मूल फ़ाइल दाख़िल करें।' },
   // translator: check
+  'scans.report.note_page': { en: 'Page {pages} has a sticky note attached, which is not drawn in the PDF. Read it in the original file.', hi: 'पृष्ठ {pages} पर एक चिपकी हुई टिप्पणी (स्टिकी नोट) लगी है, जो पीडीएफ में नहीं छपती। उसे मूल फ़ाइल में पढ़ें।' },
+  // translator: check
+  'scans.report.note_pages': { en: 'Pages {pages} have sticky notes attached, which are not drawn in the PDF. Read them in the original file.', hi: 'पृष्ठ {pages} पर चिपकी हुई टिप्पणियाँ (स्टिकी नोट) लगी हैं, जो पीडीएफ में नहीं छपतीं। उन्हें मूल फ़ाइल में पढ़ें।' },
+  // translator: check
+  'scans.report.field_page': { en: 'Page {pages} has a filled form field with no stored appearance, so its value is not drawn in the PDF. Open the original file to see it.', hi: 'पृष्ठ {pages} पर एक भरा हुआ फ़ॉर्म खाना है जिसका कोई संग्रहीत रूप नहीं है, इसलिए उसका मान पीडीएफ में नहीं छपता। उसे देखने के लिए मूल फ़ाइल खोलें।' },
+  // translator: check
+  'scans.report.field_pages': { en: 'Pages {pages} have filled form fields with no stored appearance, so their values are not drawn in the PDF. Open the original file to see them.', hi: 'पृष्ठ {pages} पर भरे हुए फ़ॉर्म खाने हैं जिनका कोई संग्रहीत रूप नहीं है, इसलिए उनके मान पीडीएफ में नहीं छपते। उन्हें देखने के लिए मूल फ़ाइल खोलें।' },
+  // translator: check
   'scans.report.not_searchable': { en: 'This PDF is made of pictures. Its text can’t be searched and it is not a PDF/A file.', hi: 'यह पीडीएफ चित्रों से बनी है। इसका पाठ खोजा नहीं जा सकता और यह PDF/A फ़ाइल नहीं है।' },
   // translator: check
   'scans.report.bookmarks': { en: 'It has no bookmarks and no page numbers. “One PDF for e-filing” can add them when you join it with the draft.', hi: 'इसमें बुकमार्क और पृष्ठ संख्या नहीं है। मसौदे के साथ जोड़ते समय “ई फाइलिंग के लिए एक पीडीएफ” उन्हें जोड़ सकता है।' },

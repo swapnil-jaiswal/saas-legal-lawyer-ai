@@ -1,6 +1,16 @@
 // The list shown with the finished PDF: what was measured, what fell short and what the PDF is not. Every line names a
 // fact about the file. None says that a court will accept it.
-import type { ReportLine, ScanPdfFacts } from './contract'
+import type { PageFacts, ReportLine, ScanPdfFacts } from './contract'
+
+/** Facts about notes and form values that will not be drawn. Optional until the shared page facts carry them. */
+export interface PageAnnotationFacts {
+  /** The page holds a sticky note that will not be drawn in the finished PDF. */
+  undrawnNote?: boolean
+  /** The page holds a filled form field with no stored appearance, which will not be drawn in the finished PDF. */
+  undrawnField?: boolean
+}
+export type ReportPageFacts = PageFacts & PageAnnotationFacts
+export type ReportFacts = Omit<ScanPdfFacts, 'pages'> & { pages: readonly ReportPageFacts[] }
 
 const MB = 1_000_000
 /** Under this many dots an inch a page counts as low. A rounding of 300 (299.6, say) does not. */
@@ -18,7 +28,7 @@ const pageRuns = (pages: number[]): string => {
   return parts.join(', ')
 }
 
-const sizeLine = ({ bytes, options }: ScanPdfFacts): ReportLine => {
+const sizeLine = ({ bytes, options }: ReportFacts): ReportLine => {
   // Decimal MB, rounded up to a tenth and never below 0.1, so a file over the limit never shows the limit's own number.
   const tenths = Math.max(1, Math.ceil(bytes / 100_000))
   const size = tenths / 10
@@ -30,7 +40,7 @@ const sizeLine = ({ bytes, options }: ScanPdfFacts): ReportLine => {
   return { key: 'scans.report.size_under', params: { size: String(Math.min(size, limit)), limit: String(limit) }, met: true }
 }
 
-export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
+export const scanReport = (facts: ReportFacts): ReportLine[] => {
   const numbered = facts.pages.map((page, i) => ({ page, number: i + 1 }))
   const typed = numbered.filter((one) => one.page.hadText).map((one) => one.number)
   // A typed page has no dots of its own. A scan with a text layer has both, so its dots are still judged.
@@ -43,6 +53,10 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   else if (judged.length > 0 && unknown.length === 0) lines.push({ key: 'scans.report.dpi_ok', params: {}, met: true })
   if (unknown.length > 0) lines.push({ key: unknown.length === 1 ? 'scans.report.dpi_unknown_page' : 'scans.report.dpi_unknown_pages', params: { pages: pageRuns(unknown) }, met: null })
   if (typed.length > 0) lines.push({ key: typed.length === 1 ? 'scans.report.typed_page' : 'scans.report.typed_pages', params: { pages: pageRuns(typed) }, met: false })
+  const notes = numbered.filter((one) => one.page.undrawnNote === true).map((one) => one.number)
+  const fields = numbered.filter((one) => one.page.undrawnField === true).map((one) => one.number)
+  if (notes.length > 0) lines.push({ key: notes.length === 1 ? 'scans.report.note_page' : 'scans.report.note_pages', params: { pages: pageRuns(notes) }, met: false })
+  if (fields.length > 0) lines.push({ key: fields.length === 1 ? 'scans.report.field_page' : 'scans.report.field_pages', params: { pages: pageRuns(fields) }, met: false })
 
   lines.push({ key: facts.options.colour === 'grey' ? 'scans.report.colour_grey' : 'scans.report.colour_bw', params: {}, met: null })
   lines.push({ key: facts.options.paper === 'a4' ? 'scans.report.paper_a4' : 'scans.report.paper_legal', params: {}, met: null })

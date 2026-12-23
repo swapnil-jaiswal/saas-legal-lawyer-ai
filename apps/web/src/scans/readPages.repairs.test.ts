@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { ScanPage } from '@arzi/core/scans/contract'
 import type { ReadPagesDeps, RgbaPicture } from './contractScans'
 import { openScanFile } from './readPages'
+import type { ScanPageAnnotations } from './readPages'
 
 // The operators of pdfjs (OPS in pdf.worker.mjs), with the numbers the reader gives them.
 const OPS = {
-  save: 10, restore: 11, transform: 12, fill: 22, endPath: 28, setTextRenderingMode: 38, showText: 44, showSpacedText: 45,
+  setGState: 9, save: 10, restore: 11, transform: 12, fill: 22, endPath: 28, setTextRenderingMode: 38, showText: 44, showSpacedText: 45,
   nextLineShowText: 46, nextLineSetSpacingShowText: 47, shadingFill: 62, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75,
   beginGroup: 76, endGroup: 77, beginAnnotation: 80, paintImageMaskXObject: 83, paintImageMaskXObjectGroup: 84,
   paintImageXObject: 85, paintInlineImageXObject: 86, paintInlineImageXObjectGroup: 87, paintImageXObjectRepeat: 88,
@@ -18,6 +20,11 @@ const PAGE: Matrix6 = [612, 0, 0, 1008, 0, 0]
 /** A picture of these pixels, drawn in its place as pdfjs paints it: saved, placed, painted and restored. */
 const picture = (id: string, pixels: [number, number], drawn: Matrix6 = PAGE): Step[] => [
   [OPS.save, null], [OPS.transform, drawn], [OPS.paintImageXObject, [id, ...pixels]], [OPS.restore, null],
+]
+/** A picture with an /SMask or /Mask: pdfjs paints it between save and setGState (SMask false) and restore. */
+const maskedPicture = (id: string, pixels: [number, number], drawn: Matrix6 = PAGE): Step[] => [
+  [OPS.save, null], [OPS.transform, drawn], [OPS.save, null], [OPS.setGState, [[['SMask', false]]]],
+  [OPS.paintImageXObject, [id, ...pixels]], [OPS.restore, null], [OPS.restore, null],
 ]
 /** A form XObject with its matrix (or null), as pdfjs gives the start of its drawing. */
 const form = (matrix: unknown, inner: Step[]): Step[] => [
@@ -36,18 +43,35 @@ const PDF = Uint8Array.from(Buffer.from('%PDF-1.7 invented'))
 interface FakePage {
   size?: [number, number]
   steps?: Step[]
+  /** The steps of the draw itself when they differ from the listing, as the real reader's ids do. */
+  renderedSteps?: Step[]
   text?: string
   fails?: boolean
   /** Picture ids the reader holds as null: it could not decode them. */
   nulls?: string[]
   /** Picture ids the reader does not hold at all. */
   absent?: string[]
+  /** The size of a held picture object: the larger of the picture and its mask, as the reader holds it. */
+  sizes?: Record<string, [number, number]>
+  /** The page's annotations, as getAnnotations gives them. */
+  annots?: unknown[]
 }
 /** The store of one page: ids that start with g_ are in the shared store, all others in the page's own. */
-const holds = (page: FakePage, shared: boolean) => ({
-  has: (id: string) => id.startsWith('g_') === shared && !(page.absent ?? []).includes(id),
-  get: (id: string) => ((page.nulls ?? []).includes(id) ? null : {}),
-})
+const holds = (page: FakePage, shared: boolean) => {
+  const dataOf = (id: string): unknown => {
+    if ((page.nulls ?? []).includes(id)) return null
+    const size = page.sizes?.[id]
+    return size === undefined ? {} : { width: size[0], height: size[1] }
+  }
+  return {
+    has: (id: string) => id.startsWith('g_') === shared && !(page.absent ?? []).includes(id),
+    get: (id: string, callback?: (data: unknown) => void) => {
+      const data = dataOf(id)
+      if (typeof callback === 'function') { callback(data); return null }
+      return data
+    },
+  }
+}
 const pdfDeps = (pages: FakePage[]) => {
   const canvases: { width: number; height: number; released: boolean }[] = []
   const destroy = vi.fn(async () => undefined)
@@ -58,11 +82,18 @@ const pdfDeps = (pages: FakePage[]) => {
         const one = pages[n - 1]!
         const [w, h] = one.size ?? [612, 1008]
         const steps = one.steps ?? []
+        const listed = { fnArray: steps.map(([fn]) => fn), argsArray: steps.map(([, args]) => args) }
         return {
           getViewport: ({ scale }: { scale: number }) => ({ width: w * scale, height: h * scale, scale }),
           getTextContent: async () => ({ items: one.text === undefined ? [] : [{ str: one.text }] }),
-          getOperatorList: async () => ({ fnArray: steps.map(([fn]) => fn), argsArray: steps.map(([, args]) => args) }),
-          render: () => ({ promise: one.fails === true ? Promise.reject(new Error('bad page')) : Promise.resolve() }),
+          getAnnotations: async () => one.annots ?? [],
+          getOperatorList: async () => listed,
+          render: (params: { operationsFilter?: (i: number, list: { fnArray: readonly number[]; argsArray: readonly unknown[] }) => boolean } = {}) => {
+            const drawn = one.renderedSteps ?? steps
+            const own = { fnArray: drawn.map(([fn]) => fn), argsArray: drawn.map(([, args]) => args) }
+            if (params.operationsFilter !== undefined) for (let i = 0; i < own.fnArray.length; i += 1) params.operationsFilter(i, own)
+            return { promise: one.fails === true ? Promise.reject(new Error('bad page')) : Promise.resolve() }
+          },
           objs: holds(one, false),
           commonObjs: holds(one, true),
           cleanup: () => true,
@@ -203,6 +234,79 @@ describe('a picture the reader could not read', () => {
   })
   it('lets a sound page draw', async () => {
     const { opened } = await openPages([{ steps: picture('img_3', [2550, 4200]) }])
+    const plane = await opened.pages[0]!.render(4200)
+    expect([plane.width, plane.height]).toEqual([2550, 4200])
+  })
+})
+
+describe('a picture whose mask or soft mask holds more detail', () => {
+  it('takes the largest of the picture and its mask as the scan detail', async () => {
+    // The paint call names the 850 x 1400 ink layer; the reader holds the 2550 x 4200 mask as the drawn object.
+    const { opened } = await openPages([{ steps: maskedPicture('ink', [850, 1400]), sizes: { ink: [2550, 4200] } }])
+    expect(opened.pages[0]!.nativeLongSide).toBe(4200)
+  })
+  it('does not call a masked page a plain scan when its sharpest layer cannot be read', async () => {
+    const { opened } = await openPages([{ steps: maskedPicture('ink', [850, 1400]), nulls: ['ink'] }])
+    expect(opened.pages[0]!.nativeLongSide).toBeNull()
+  })
+  it('draws a page with an unmeasurable mask at the size asked for, never at the base layer alone', async () => {
+    // The reader holds the picture but its size is not known, so the page is not called a scan and is drawn whole.
+    const { opened, canvases } = await openPages([{ steps: maskedPicture('ink', [850, 1400]) }])
+    expect(opened.pages[0]!.nativeLongSide).toBeNull()
+    const plane = await opened.pages[0]!.render(4200)
+    expect([plane.width, plane.height]).toEqual([2550, 4200])
+    expect(canvases.map((one) => [one.width, one.height])).toEqual([[2550, 4200]])
+  })
+})
+
+describe('the two directions of a page', () => {
+  it('a fax page keeps the dpi of its sharper direction, not their average', async () => {
+    // 1728 x 1146 fax on legal points: 203 dpi across and 82 dpi down, so the page is 203 dpi, 2846 pixels long.
+    expect(await longSideOf(picture('fax', [1728, 1146]))).toBe(2846)
+  })
+})
+
+describe('what a page says beside its pictures', () => {
+  const flagged = async (annots: unknown[]) => {
+    const { opened } = await openPages([{ annots }])
+    return opened.pages[0]! as ScanPage & ScanPageAnnotations
+  }
+  it('names a sticky note that will not be drawn', async () => {
+    const page = await flagged([{ subtype: 'Text', contents: 'see here', hasAppearance: false }])
+    expect(page.undrawnNote).toBe(true)
+    expect(page.undrawnField).toBe(false)
+    expect(page.hasText).toBe(false)
+  })
+  it('does not name a sticky note that has an appearance and will be drawn', async () => {
+    const page = await flagged([{ subtype: 'Text', contents: 'drawn', hasAppearance: true }])
+    expect(page.undrawnNote).toBe(false)
+  })
+  it('names a filled form field with no stored appearance', async () => {
+    const page = await flagged([{ subtype: 'Widget', fieldType: 'Tx', fieldValue: 'Asha', hasAppearance: false }])
+    expect(page.undrawnField).toBe(true)
+    expect(page.hasText).toBe(false)
+  })
+  it('reports a filled text field that is drawn as typed text', async () => {
+    const page = await flagged([{ subtype: 'Widget', fieldType: 'Tx', fieldValue: 'Asha', hasAppearance: true }])
+    expect(page.hasText).toBe(true)
+    expect(page.undrawnField).toBe(false)
+  })
+  it('leaves empty fields and untouched boxes alone', async () => {
+    const page = await flagged([
+      { subtype: 'Widget', fieldType: 'Tx', fieldValue: '   ', hasAppearance: true },
+      { subtype: 'Widget', fieldType: 'Btn', fieldValue: 'Off', hasAppearance: false },
+      { subtype: 'Widget', fieldType: 'Btn', fieldValue: 'Yes', hasAppearance: true },
+    ])
+    expect(page.hasText).toBe(false)
+    expect(page.undrawnField).toBe(false)
+    expect(page.undrawnNote).toBe(false)
+  })
+})
+
+describe('the picture ids the draw itself uses', () => {
+  it('checks the ids of the draw, not the ids of a separate listing that never arrives', async () => {
+    // The reader numbers each run afresh: the listing says img_op, the draw paints img_draw, and only img_draw is held.
+    const { opened } = await openPages([{ steps: picture('img_op', [2550, 4200]), renderedSteps: picture('img_draw', [2550, 4200]), absent: ['img_op'] }])
     const plane = await opened.pages[0]!.render(4200)
     expect([plane.width, plane.height]).toEqual([2550, 4200])
   })
