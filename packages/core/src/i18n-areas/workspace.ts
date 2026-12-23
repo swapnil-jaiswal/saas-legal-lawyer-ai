@@ -191,7 +191,7 @@ export const workspaceWords: UiCatalogue = {
   'workspace.msg.fact_one': { en: '1 fact', hi: '1 तथ्य' },
   'workspace.msg.facts_many': { en: '{count} facts', hi: '{count} तथ्य' },
   'workspace.msg.date_one': { en: '1 date', hi: '1 तिथि' },
-  'workspace.msg.dates_many': { en: '{count} dates', hi: '{count} तिथि' },
+  'workspace.msg.dates_many': { en: '{count} dates', hi: '{count} तिथियाँ' },
   'workspace.msg.added_both': { en: '{facts} and {dates} were added', hi: '{facts} और {dates} जोड़े गए' },
   'workspace.msg.added_one': { en: '{what} was added', hi: '{what} जोड़ा गया' },
   'workspace.msg.added_many': { en: '{what} were added', hi: '{what} जोड़े गए' },

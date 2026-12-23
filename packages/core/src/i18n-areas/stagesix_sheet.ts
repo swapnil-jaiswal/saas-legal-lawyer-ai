@@ -13,7 +13,7 @@ export const design6XWords: UiCatalogue = {
   'stagesix_sheet.parties': { en: 'Parties as described', hi: 'पक्षकारों का विवरण' },
   'stagesix_sheet.interview': { en: 'Your interview answers', hi: 'साक्षात्कार में आपके उत्तर' },
   'stagesix_sheet.answers': { en: 'Answers to questions', hi: 'प्रश्नों के उत्तर' },
-  'stagesix_sheet.order': { en: 'Order under challenge', hi: 'चुनौती दिया गया आदेश' },
+  'stagesix_sheet.order': { en: 'Order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
   'stagesix_sheet.relief': { en: 'Relief sought', hi: 'माँगी गई राहत' },
   'stagesix_sheet.interim': { en: 'Interim relief', hi: 'अंतरिम राहत' },
   'stagesix_sheet.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
