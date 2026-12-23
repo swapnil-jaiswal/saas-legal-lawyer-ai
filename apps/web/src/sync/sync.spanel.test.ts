@@ -118,6 +118,11 @@ describe('a damaged record holding the newest words', () => {
     }
   });
 
+  it('is left where it is beside an empty Hindi draft, and when it is a deletion mark', async () => {
+    await untouched(draft('d1', {}, { kind: 'matter', version: 1, draftLanguage: 'hi', draftNumerals: 'latin', bareFacts: '' }));
+    await untouched(draft('d1'), { schemaVersion: 1, meta: { title: 'Invented damaged', deleted: true }, body: { text: 'w' } });
+  });
+
   it('keeps ids with a colon apart and names two damaged records', async () => {
     const h = await setUp([['a', damaged('one')], ['a:b', damaged('two')]], [['a', draft('a')], ['a:b', draft('a:b')]]);
     await h.sync();

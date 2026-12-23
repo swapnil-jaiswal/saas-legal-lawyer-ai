@@ -246,7 +246,7 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
 };
 
 // Fields the app fills in by itself: a string under one of them is not the advocate's words.
-const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|id|ids)$|(Id|Ids|At)$/;
+const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids)$|(Id|Ids|At)$/;
 
 const holdsText = (value: unknown, field = ''): boolean => {
   if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== '';
@@ -263,7 +263,9 @@ const canStandIn = (record: DraftRecord, id: string): boolean => record.schemaVe
 /** The damaged record, as far as it can still be read, says that it is newer than the Drive copy or holds saves that
  *  copy never saw. With no usable versions and no usable date it says nothing, and it stays named either way. */
 const seemsNewer = (damaged: unknown, copy: DraftRecord): boolean => {
-  const meta = (damaged as { meta?: { versions?: unknown; updatedAt?: unknown } | null } | null)?.meta;
+  const meta = (damaged as { meta?: { versions?: unknown; updatedAt?: unknown; deleted?: unknown } | null } | null)?.meta;
+  // A damaged deletion mark: the older copy would bring the draft back.
+  if (meta?.deleted === true) return true;
   const versions = meta?.versions;
   const counts = typeof versions === 'object' && versions !== null && !Array.isArray(versions) ? Object.entries(versions) : [];
   const sound = counts.filter((entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && (entry[1] as number) >= 0);
