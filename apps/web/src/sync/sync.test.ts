@@ -5,7 +5,7 @@ import type { DraftRecord, MergeResult } from '@arzi/core/types';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import { bumpVersion, mergeDrafts, validateMeta } from '@arzi/core/drafts';
 import { openDraftStore } from '../storage/draftStore';
-import type { DraftStore, DriveApi, RemoteDraftFile, SyncDrafts } from '../contract';
+import { DriveAccountError, type DraftStore, type DriveApi, type RemoteDraftFile, type SyncDrafts } from '../contract';
 import { syncDrafts as syncDraftsImpl } from './sync';
 
 const syncDrafts: SyncDrafts = syncDraftsImpl;
@@ -104,6 +104,17 @@ describe('syncDrafts', () => {
     expect(report.uploaded).toBe(1);
     expect(report.downloaded).toBe(0);
     expect(drive.upload.mock.calls[0]).toEqual([rec('d1')]);
+  });
+
+  it('stops the run when Drive refuses the account while downloading', async () => {
+    const local = rec('d1');
+    const remote = rec('d1');
+    const { store } = fakeStore([local]);
+    const drive = fakeDrive([{ file: remoteOf(remote, 'f1'), record: remote }]);
+    drive.download.mockRejectedValue(new DriveAccountError('mismatch'));
+    const merge = vi.fn<MergeDraftsFn>((l, r) => ({ winner: l ? 'local' : 'remote', record: l ?? r, conflictCopy: null }));
+
+    await expect(syncDrafts(store, drive, merge, now, newId)).rejects.toBeInstanceOf(DriveAccountError);
   });
 
   it('downloads and stores a remote-only draft through replaceIf', async () => {
