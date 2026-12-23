@@ -124,6 +124,50 @@ describe('Hindi Word export probes', () => {
     expect(sects[2]).toContain('w:footerReference');
   });
 
+  it('P7a gives the index an empty header part when the number sits in the header and the template has no lines', () => {
+    const t = template();
+    t.pageNumbers = { ...t.pageNumbers, place: 'header_right', numberIndexPages: false };
+    const moved = hindiMatter({ paperChoices: { order: ['memo_of_parties', 'index', 'cause_title'] } } as Partial<MatterBodyV1>);
+    const b = build(moved, 'petition', t);
+    const sects = [...b.xml.matchAll(/<w:sectPr>[\s\S]*?<\/w:sectPr>/g)].map((m) => m[0]);
+    expect(sects).toHaveLength(3);
+    const relId = /r:id="(rId\d+)"/.exec(sects[1] as string)?.[1] as string;
+    expect(b.parts.get('word/_rels/document.xml.rels'))
+      .toContain(`Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"`);
+    expect(b.parts.get('word/header1.xml')).toContain('w:instr=" PAGE "');
+    expect(b.parts.get('word/header2.xml')).not.toContain('w:instr=" PAGE "');
+    expect([...b.parts.keys()].filter((name) => name.includes('footer'))).toEqual([]);
+  });
+
+  it('P7b keeps the template header on the index pages and drops only the number from the footer of a moved index', () => {
+    const t = template();
+    t.header = { lines: ['काल्पनिक शीर्षक'], align: 'center' };
+    t.footer = { lines: ['काल्पनिक पाद'], align: 'center' };
+    t.pageNumbers = { ...t.pageNumbers, place: 'footer_left', numberIndexPages: false };
+    const moved = hindiMatter({ paperChoices: { order: ['memo_of_parties', 'index', 'cause_title'] } } as Partial<MatterBodyV1>);
+    const b = build(moved, 'petition', t);
+    const sects = [...b.xml.matchAll(/<w:sectPr>[\s\S]*?<\/w:sectPr>/g)].map((m) => m[0]);
+    const rels = b.parts.get('word/_rels/document.xml.rels') as string;
+    const footerId = /<w:footerReference w:type="default" r:id="(rId\d+)"\/>/.exec(sects[1] as string)?.[1] as string;
+    expect(rels).toContain(`Id="${footerId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"`);
+    expect(b.parts.get('word/footer2.xml')).toContain('काल्पनिक पाद');
+    expect(b.parts.get('word/footer2.xml')).not.toContain('w:instr=" PAGE "');
+    // The header carries no number in this template, so the index pages share the body's own header part.
+    const headerId = /<w:headerReference w:type="default" r:id="(rId\d+)"\/>/.exec(sects[1] as string)?.[1] as string;
+    expect(rels).toContain(`Id="${headerId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"`);
+    expect(b.parts.has('word/header2.xml')).toBe(false);
+  });
+
+  it('P7c names no header or footer on an index that stands first when the template has no lines', () => {
+    const t = template();
+    t.pageNumbers = { ...t.pageNumbers, place: 'header_center', numberIndexPages: false };
+    const b = build(hindiMatter(), 'petition', t);
+    const sects = [...b.xml.matchAll(/<w:sectPr>[\s\S]*?<\/w:sectPr>/g)].map((m) => m[0]);
+    expect(sects[0]).not.toContain('w:headerReference');
+    expect(sects[0]).not.toContain('w:footerReference');
+    expect(b.parts.has('word/header2.xml')).toBe(false);
+  });
+
   it('P8 keeps the index first and its annexure row in the filed order', () => {
     const b = build(hindiMatter());
     expect(b.doc.sections[0]?.part).toBe('index');
