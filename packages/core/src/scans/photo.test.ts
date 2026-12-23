@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import type { GreyPlane } from './contract'
+import { countLostInk, toBlackWhite } from './pixels'
+import { isPhoto } from './photo'
+
+const [W, H] = [850, 1400]
+type Tone = (x: number, y: number) => number
+/** An even random number, the same in every run. */
+const dice = (seed: number) => (): number => {
+  let q = (seed = (seed + 0x6d2b79f5) | 0)
+  q = Math.imul(q ^ (q >>> 15), 1 | q)
+  q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q
+  return ((q ^ (q >>> 14)) >>> 0) / 4294967296
+}
+/** A page with grain of so many levels. A clumped grain is what a phone's smoothing leaves: neighbours are alike. */
+const made = (tone: Tone, spread = 0, clumped = false, seed = 7): GreyPlane => {
+  const roll = dice(seed)
+  const noise = new Float32Array(W * H)
+  for (let i = 0; i < noise.length; i += 1) noise[i] = (roll() + roll() + roll() + roll() - 2) * 1.732 * spread
+  const data = new Uint8Array(W * H)
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      let grain = noise[y * W + x]!
+      if (clumped) {
+        grain = 0
+        for (let dy = 0; dy < 4; dy += 1) for (let dx = 0; dx < 4; dx += 1) grain += noise[Math.min(H - 1, y + dy) * W + Math.min(W - 1, x + dx)]! / 4
+      }
+      data[y * W + x] = Math.max(0, Math.min(255, Math.round(tone(x, y) + grain)))
+    }
+  }
+  return { width: W, height: H, data }
+}
+const isText = (x: number, y: number): boolean => x > 80 && x < 770 && y > 100 && y < 1270 && y % 34 < 14 && x % 12 < 3
+const page = (paper: number, ink = 35): Tone => (x, y) => (isText(x, y) ? ink : paper)
+const inSeal = (x: number, y: number, cx = 430, cy = 660): boolean => Math.hypot(x - cx, y - cy) < 130
+/** Paper and ink under the same light. */
+const lit = (light: Tone, ink = 0.2): Tone => (x, y) => light(x, y) * (isText(x, y) ? ink : 1)
+
+const CLEAN: [string, Tone][] = [
+  ['typed text', page(245)],
+  ['typed text on pure white', page(255, 0)],
+  ['a blank page', () => 245],
+  ['yellowed paper', page(200, 60)],
+  ['a ruled table with shaded rows', (x, y) => (x % 140 < 3 || y % 100 < 3 ? 50 : y > 200 && y < 900 && Math.floor(y / 100) % 2 === 0 ? page(215)(x, y) : page(245)(x, y))],
+  ['a highlighter band', (x, y) => page(y > 400 && y < 510 ? 200 : 245)(x, y)],
+  ['a solid seal', (x, y) => (inSeal(x, y) ? 70 : page(245)(x, y))],
+  ['a pale stamp', (x, y) => (inSeal(x, y) ? 190 : page(245)(x, y))],
+  ['a black scanner border', (x, y) => (x < 40 || y < 40 ? 12 : page(245)(x, y))],
+]
+describe('a clean scan is no photo', () => {
+  it.each(CLEAN)('%s, without grain and with the grain of a scanner', (_name, tone) => {
+    expect(isPhoto(made(tone))).toBe(false)
+    expect(isPhoto(made(tone, 1))).toBe(false)
+  })
+})
+
+describe('the grain of a camera makes a photo', () => {
+  it.each(CLEAN.filter(([name]) => name !== 'typed text on pure white'))('%s', (_name, tone) => {
+    for (const spread of [2.5, 4, 7]) expect(isPhoto(made(tone, spread)), `grain ${spread}`).toBe(true)
+  })
+  it('in an evenly lit blank or printed photo, whatever the grain falls like', () => {
+    for (let seed = 1; seed <= 6; seed += 1) {
+      for (const tone of [() => 215, page(215)]) expect(isPhoto(made(tone, 3 + seed, false, seed))).toBe(true)
+    }
+  })
+  it('also when the phone has smoothed it into clumps', () => {
+    for (const tone of [() => 215, page(215)]) for (const spread of [2, 3, 5]) expect(isPhoto(made(tone, spread, true))).toBe(true)
+  })
+  it('also on paper burnt out to white, where half of it is cut off', () => {
+    expect(isPhoto(made(page(255, 0), 5))).toBe(true)
+  })
+})
+
+describe('falling light makes a photo, even without grain', () => {
+  it.each<[string, Tone]>([
+    ['from 238 to 90 across the page', (x) => 238 - (148 * x) / W],
+    ['a mild fall of an eighth across the page', (x) => 245 - (30 * x) / W],
+    ['a fall down the page', (_x, y) => 245 - (45 * y) / H],
+    ['a shadow in one corner', (x, y) => 245 - 60 * Math.max(0, 1 - Math.hypot(x - W, y - H) / 340)],
+    ['the shadow of a hand', (x) => (x > 600 ? 150 : x > 540 ? 245 - (95 * (x - 540)) / 60 : 245)],
+    ['the dark fold of a book', (x) => (x < 90 ? 115 + (130 * x) / 90 : 245)],
+  ])('%s, blank and written', (_name, light) => {
+    expect(isPhoto(made(light))).toBe(true)
+    expect(isPhoto(made(lit(light)))).toBe(true)
+    // Handwriting that is only a little darker than its paper is why such a page must stay grey.
+    expect(isPhoto(made(lit(light, 0.93), 3))).toBe(true)
+  })
+})
+
+describe('writing in the dark keeps its page grey', () => {
+  it.each<[string, Tone]>([
+    ['words across a dark seal', (x, y) => (inSeal(x, y) ? (isText(x, y) ? 30 : 40) : page(245)(x, y))],
+    ['words across a dark seal at the edge of the page', (x, y) => (inSeal(x, y, 30, 600) ? (isText(x, y) ? 30 : 40) : page(245)(x, y))],
+    ['a hard shadow over words', (x, y) => (x > 470 ? 0.55 : 1) * page(240, 40)(x, y)],
+    ['a dark photo with a fine texture', (x, y) => (x >= 200 && x < 470 && y >= 400 && y < 670 ? (((x >> 1) + (y >> 1)) % 2) * 16 : page(245)(x, y))],
+  ])('%s', (_name, tone) => {
+    for (const spread of [0, 1, 4]) expect(isPhoto(made(tone, spread)), `grain ${spread}`).toBe(true)
+  })
+})
+
+describe('no page loses faint writing without a word: it is a photo, or the loss is counted, or the writing is kept', () => {
+  // Strokes as long as a pencil line: a speck of a few dots is below what is counted.
+  const isStroke = (x: number, y: number): boolean => x > 80 && x < 770 && y > 100 && y < 1270 && y % 34 < 5
+  const lights: [string, Tone][] = [['on white paper', () => 245], ['on dull paper', () => 215], ['in a shadow', (x) => 238 - (148 * x) / W], ['in a mild shadow', (x) => 245 - (30 * x) / W]]
+  it.each(lights.flatMap(([name, light]) => [0, 1, 3, 5].map((spread) => [name, spread, light] as const)))('%s, with grain %s', (_name, spread, light) => {
+    for (const ink of [0.97, 0.955, 0.93, 0.88]) {
+      const plane = made((x, y) => light(x, y) * (isStroke(x, y) ? ink : 1), spread)
+      if (isPhoto(plane)) continue
+      const out = toBlackWhite(plane)
+      let all = 0
+      let black = 0
+      for (let i = 0; i < out.data.length; i += 1) if (isStroke(i % W, Math.floor(i / W))) { all += 1; if (out.data[i] === 0) black += 1 }
+      expect(black / all > 0.9 || countLostInk(plane, out) > 0, `ink ${ink}: ${black / all}`).toBe(true)
+    }
+  })
+})

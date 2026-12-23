@@ -51,7 +51,11 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const lost = numbered.filter((one) => one.page.lostInk === true).map((one) => one.number)
   if (lost.length > 0) lines.push({ key: lost.length === 1 ? 'scans.report.lost_page' : 'scans.report.lost_pages', params: { pages: pageRuns(lost) }, met: false })
 
-  lines.push({ key: facts.options.colour === 'grey' ? 'scans.report.colour_grey' : 'scans.report.colour_bw', params: {}, met: null })
+  const grey = numbered.filter((one) => one.page.keptGrey === true).map((one) => one.number)
+  if (grey.length > 0) lines.push({ key: grey.length === 1 ? 'scans.report.photo_page' : 'scans.report.photo_pages', params: { pages: pageRuns(grey) }, met: false })
+
+  const colour = facts.options.colour === 'grey' || (grey.length > 0 && grey.length === facts.pages.length) ? 'colour_grey' : grey.length > 0 ? 'colour_mixed' : 'colour_bw'
+  lines.push({ key: `scans.report.${colour}`, params: {}, met: null })
   lines.push({ key: facts.options.paper === 'a4' ? 'scans.report.paper_a4' : 'scans.report.paper_legal', params: {}, met: null })
   lines.push({ key: 'scans.report.not_searchable', params: {}, met: null })
   lines.push({ key: 'scans.report.bookmarks', params: {}, met: null })

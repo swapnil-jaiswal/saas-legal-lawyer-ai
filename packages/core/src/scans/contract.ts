@@ -82,6 +82,8 @@ export interface PageFacts {
   undrawnField?: boolean
   /** Black and white may have left out pale writing or a pale stamp on this page. Grey keeps them. */
   lostInk?: boolean
+  /** The page was to be black and white, but it is a photo with shadow or grain, so it stays grey. */
+  keptGrey?: boolean
 }
 
 export interface ScanPdfFacts { bytes: number; pages: readonly PageFacts[]; options: ScanOptions }
