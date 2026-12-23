@@ -61,6 +61,8 @@ describe('a right quotation is not blocked by an apostrophe, short form, closing
     ['a full stop inside the closing curly mark', `“${RIGHT}.” the Court said ${M}.`, PASSAGE_NO_STOP],
     ['a danda inside the closing curly mark, passage without danda', `न्यायालय ने कहा “${HI_RIGHT}।” ${M}।`, PASSAGE_HI_NO_DANDA],
     ['a danda inside the closing straight mark, passage without danda', `न्यायालय ने कहा "${HI_RIGHT}।" ${M}।`, PASSAGE_HI_NO_DANDA],
+    ['a double danda inside the closing curly mark, passage without danda', `न्यायालय ने कहा “${HI_RIGHT}॥” ${M}॥`, PASSAGE_HI_NO_DANDA],
+    ['a double danda inside the closing straight mark, passage without danda', `न्यायालय ने कहा "${HI_RIGHT}॥" ${M}॥`, PASSAGE_HI_NO_DANDA],
     ['a danda inside a cited Hindi quotation, passage with danda', `न्यायालय ने कहा “${HI_RIGHT}।” ${M}।`, PASSAGE_HI],
     ['a joining Hindi word after a danda inside the marks', `न्यायालय ने कहा “${HI_RIGHT}।” और “${HI_RIGHT}” ${M}।`, PASSAGE_HI],
     ['a two-word term in single marks inside a straight quotation', `The Court held "The 'appointed day' was fixed by the State" ${M}.`,

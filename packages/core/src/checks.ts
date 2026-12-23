@@ -998,7 +998,7 @@ export interface QuotationVerdict {
 // A comma, full stop or danda inside a draft's closing mark belongs to the draft's sentence, not to the quoted words:
 // it never blocks a right quotation. A single-quoted term of art inside a quotation is a mark, not a word: when the
 // comparison fails with those marks, it is tried again without them, and a wrong word still fails.
-const withoutTrailingStop = (inner: string): string => inner.replace(/[.,।]\s*$/u, '')
+const withoutTrailingStop = (inner: string): string => inner.replace(/[.,।॥]\s*$/u, '')
 const withoutSingleQuoteDelimiters = (value: string): string => {
   let out = ''
   for (let i = 0; i < value.length; i += 1) {
