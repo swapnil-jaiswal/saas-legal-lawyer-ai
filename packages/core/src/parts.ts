@@ -10,7 +10,7 @@ import type { CaseDetails } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
-import { deponentEntry, earlierPetitionChoice } from './filingChoices';
+import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
@@ -30,7 +30,7 @@ const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
-const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+application\s+(?:no\.?|number)\.?\s*/i;
+const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+application(?:\s+(?:no\.?|number))?\.?\s*/i;
 // The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
 // Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
 // second wording and no word is invented here.
@@ -104,7 +104,10 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
-  const deponent = or(d.deponent, v.deponent);
+  const registered = deponentOnRegister(c.matter);
+  const deponent = hasVisibleText(d.deponent) ? (d.deponent as string)
+    : hasVisibleText(v.deponent) ? (v.deponent as string)
+      : registered !== null && hasVisibleText(registered.name) ? registered.name : BLANK_DETAIL;
   const entry = deponentEntry(c.matter, deponent);
   const held = (value: string | undefined): string =>
     hasVisibleText(value) ? (value as string) : BLANK_DETAIL;

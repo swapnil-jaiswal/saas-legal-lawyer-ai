@@ -208,7 +208,7 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
   { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
-  { what: 'letter', word: /\bletters?\b|पत्र/iu,
+  { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
 
@@ -385,10 +385,12 @@ const dateFormNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTem
   return out
 }
 
-// The date a row of the list of dates names: the stored date where the draft has one, else the date it wrote.
+// The date a row of the list of dates names: the written date the file prints when that box is filled, else the
+// stored calendar date, exactly as chronologyDateText chooses the printed one.
 const rowDate = (entry: ChronologyEntry): string | null => {
+  if (typeof entry.dateText === 'string' && entry.dateText.trim() !== '') return readWrittenDate(entry.dateText)
   if (typeof entry.date === 'string' && isIsoDate(entry.date)) return entry.date
-  return typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+  return null
 }
 
 const chronologyText = (entry: ChronologyEntry): string => `${entry.dateText ?? ''}\u001f${entry.event ?? ''}`
