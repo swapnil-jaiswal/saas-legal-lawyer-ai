@@ -360,9 +360,11 @@ const skeletonOf = (occs: Occurrence[]): string | null => {
   let skeleton = occs[0]!.norm
   let from = 0
   for (const one of occs) {
-    const at = skeleton.indexOf(one.words, from)
+    const needle = one.words.replace(/\s+/g, ' ').trim()
+    if (needle === '') return null
+    const at = skeleton.indexOf(needle, from)
     if (at === -1) return null
-    skeleton = skeleton.slice(0, at) + '\u0001' + skeleton.slice(at + one.words.length)
+    skeleton = skeleton.slice(0, at) + '\u0001' + skeleton.slice(at + needle.length)
     from = at + 1
   }
   return skeleton
