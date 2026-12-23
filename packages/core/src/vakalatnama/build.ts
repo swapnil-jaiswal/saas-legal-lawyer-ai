@@ -51,10 +51,13 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const numeral = (n: number): string => applyNumeralScript(String(n), numerals)
 
   // Section 1 is the cause title, built by the same part the draft's own file uses, with the same court line, suit
-  // number and side labels as the draft's own cause title.
+  // number and side labels as the draft's own cause title. A party whose role the advocate has not chosen is no
+  // party to print until the role is chosen.
+  const printable = m.parties.some((p) => p.roleChosen === false)
+    ? { ...m, parties: m.parties.filter((p) => p.roleChosen !== false) } : m
   const draftDefinition = definitionFor(build.document)
-  const titleContext: CauseTitleContext = draftDefinition === null ? {} : causeTitleContextFor(draftDefinition, m)
-  const causeTitle = part('cause_title', { matter: m, template: t, labels: build.labels, values: build.values, ...titleContext }, newId)
+  const titleContext: CauseTitleContext = draftDefinition === null ? {} : causeTitleContextFor(draftDefinition, printable)
+  const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values, ...titleContext }, newId)
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
   const chosen = vakalatnamaClients(m).filter((p) => fields.clients.includes(p.id))
@@ -70,24 +73,25 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 
-  // Each group of the clients names its own side: petitioner(s), respondent(s), then the person(s) to be added.
-  // The side is named as the cause title above names it: by the title's own label where it has one that differs from
-  // the petition's, else by the petition's word, which keeps the plural the template gives.
-  const namedSide = (r: 'petitioner' | 'respondent'): string | undefined => {
-    const named = titleContext.partyLabels?.[r]?.replace(/\s*\([^)]*\)\s*$/, '')
-    return named === undefined || sameEnglishLabel(named, r === 'petitioner' ? 'Petitioner' : 'Respondent')
-      ? undefined : named
+  // Each group of the clients names its own side: petitioner(s), respondent(s), proforma respondent(s), then the
+  // person(s) to be added. The side is named as the cause title above names it: by the title's own label where it
+  // has one that differs from the petition's, else by the petition's word, which keeps the plural the template gives.
+  const namedSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined => {
+    const key = r === 'proforma_respondent' ? 'proforma' : r
+    const named = titleContext.partyLabels?.[key]?.replace(/\s*\([^)]*\)\s*$/, '')
+    const usual = r === 'petitioner' ? 'Petitioner' : r === 'respondent' ? 'Respondent' : 'Proforma respondent'
+    return named === undefined || sameEnglishLabel(named, usual) ? undefined : named
   }
-  const groupOf = (r: 'petitioner' | 'respondent' | 'added'): Party[] => chosen.filter((p) => (r === 'added' ? p.role === 'other_person'
-    : r === 'petitioner' ? p.role === 'petitioner' : p.role !== 'petitioner' && p.role !== 'other_person'))
-  const hindiSide = (r: 'petitioner' | 'respondent', n: number, label?: string): string => {
+  const groupOf = (r: 'petitioner' | 'respondent' | 'proforma_respondent' | 'added'): Party[] => chosen.filter((p) =>
+    (r === 'added' ? p.role === 'other_person' : p.role === r))
+  const hindiSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent', n: number, label?: string): string => {
     // A side with no confirmed Hindi word prints its English one, as it does in the cause title.
     if (label !== undefined && hindiPartyLabel(label) === null) return stripLead(label)
     const word = (label === undefined ? null : hindiPartyLabel(label)) ?? hindiRoleLabel(r) ?? r
     // The cause title's leading ellipsis is not part of the word in a sentence.
     return stripLead(partyLabel(word.includes('(') ? word : `${word}(गण)`, n))
   }
-  const sideText = (): string => joinList((['petitioner', 'respondent', 'added'] as const).flatMap((r) => {
+  const sideText = (): string => joinList((['petitioner', 'respondent', 'proforma_respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length
     if (n === 0) return []
     if (r === 'added') return [n > 1 ? W.joiningMany : W.joiningOne]
@@ -98,7 +102,8 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
       const word = stripLead(defined).toLowerCase()
       return [`the ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`]
     }
-    return [`the ${partyLabel(r === 'petitioner' ? 'petitioner(s)' : 'respondent(s)', n)}`]
+    const usual = r === 'petitioner' ? 'petitioner(s)' : r === 'respondent' ? 'respondent(s)' : 'proforma respondent(s)'
+    return [`the ${partyLabel(usual, n)}`]
   }), W.and)
 
   const advocateList = fields.advocates.split('\n').map((s) => s.trim()).filter((s) => s !== '')
