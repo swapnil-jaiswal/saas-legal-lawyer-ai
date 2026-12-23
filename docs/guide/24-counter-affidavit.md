@@ -27,7 +27,7 @@ The cause title comes first. The two reply sections follow it. The "Verification
 
 In the "Brief" stage, open the step "Questions about the case". The panel headed "Questions this document type asks" holds one box, "Which writ petition this answers". Type your answer in it. The answer is kept with the draft.
 
-The interview on the same step has the topic "Deponent's authority". Write there whether the deponent is the respondent or an officer authorised by the respondent.
+The type also asks "Whether the deponent is the respondent or an officer authorised by the respondent". That question has no box in this panel. Answer it in the interview on the same step, under "Deponent's authority".
 
 The same stage carries one date in the step "Court and counsel". Under "Dates this document type asks for" the field is "Date of filing". Type the date as a year, a month and a day. The app stores the date and prints it and it does not work out any period from it.
 
