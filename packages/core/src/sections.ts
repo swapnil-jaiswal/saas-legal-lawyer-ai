@@ -9,6 +9,7 @@ import type { NumberingGroup } from './numbering'
 import type { CourtTemplate } from './template'
 import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromptMatterFn } from './signatures'
 import { V1_DEFINITIONS } from './doctypes/v1'
+import { docAnswerLines } from './docAnswers'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
@@ -152,8 +153,11 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const own = SWORN_SECTIONS.has(i.sectionId) ? current : null
   if (i.sectionId === 'verification' || own !== null) assertSwornBases(i.sectionId, context, own)
   const authorities = authoritiesFor(i.m, i.passageText)
+  const definition = V1_DEFINITIONS.find((one) => one.sections.some((section) => section.key === i.sectionId)) ?? null
+  const answers = definition === null ? matter.answers
+    : [...matter.answers, ...docAnswerLines(definition, i.m.docAnswers)]
   const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    sectionId: i.sectionId, matter, context, authorities }
+    sectionId: i.sectionId, matter: { ...matter, answers }, context, authorities }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.m.draftLanguage === 'hi') base.language = 'hi'
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.

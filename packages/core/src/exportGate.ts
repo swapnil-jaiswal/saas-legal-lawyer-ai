@@ -17,6 +17,7 @@ import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFo
   verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
+import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
@@ -569,8 +570,16 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     && !hasVisibleText(asRead(typed.applicationNumber ?? ''))) detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
     real.some((party) => party.role === role && party.name.trim() !== '');
-  if (!named('petitioner')) detail.push('petitioner');
-  if (!named('respondent')) detail.push('respondent');
+  // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
+  // names it, or the check speaks of another paper's party.
+  const sideWord = (role: 'petitioner' | 'respondent'): string => {
+    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!);
+    if (sides === undefined) return role;
+    const raw = role === 'petitioner' ? sides.petitioner : sides.respondent;
+    return raw.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+  };
+  if (!named('petitioner')) detail.push(sideWord('petitioner'));
+  if (!named('respondent')) detail.push(sideWord('respondent'));
   const printedRoles = printedRolesFor(document);
   const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
