@@ -174,6 +174,10 @@ const generate = (r: () => number): Generated => {
   return { text: pieces.join(r() < 0.5 ? '' : ' '), map: { entries }, tags };
 };
 
+// The full 20,000 pairs passed when the one-pass reading went in and take 6 to 12 minutes on a GitHub machine, so each
+// run compares the first 2,000 of the same pairs. MASK_PAIRS=20000 runs them all, after any change to the masking code.
+const PAIRS = Number(process.env['MASK_PAIRS'] ?? '2000');
+
 describe('the one-pass number reading keeps the same answers', () => {
   it('leaves a hidden number inside a longer number as the earlier code does', () => {
     const map: MaskMap = { entries: [{ original: '123456789012', token: '[[PARTY_1]]', hidden: true }] };
@@ -184,11 +188,11 @@ describe('the one-pass number reading keeps the same answers', () => {
     expect(findUnmasked(text, map)).toEqual(['123456789012']);
   });
 
-  it('gives the same mask, guard and unmask answers as the earlier code on 20,000 generated pairs', () => {
+  it('gives the same mask, guard and unmask answers as the earlier code on generated pairs', () => {
     const r = rng(0x5eed1234);
     const tags = new Set<string>();
     let compared = 0;
-    for (let pair = 0; pair < 20000; pair += 1) {
+    for (let pair = 0; pair < PAIRS; pair += 1) {
       const { text, map, tags: seen } = generate(r);
       for (const tag of seen) tags.add(tag);
       const before = {
@@ -211,7 +215,8 @@ describe('the one-pass number reading keeps the same answers', () => {
       }
       compared += 1;
     }
-    expect(compared).toBe(20000);
+    expect(PAIRS).toBeGreaterThanOrEqual(2000);
+    expect(compared).toBe(PAIRS);
     for (const needed of ['name', 'number', 'alias', 'hidden', 'not-hidden', 'number-spaced', 'number-dashed',
       'number-superscript', 'number-circled', 'number-devanagari', 'title', 'gap', 'token', 'entry-in-text',
       'number-edge', 'number-in-longer', 'long-joiners']) {
