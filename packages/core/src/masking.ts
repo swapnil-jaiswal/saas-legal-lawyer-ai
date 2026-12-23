@@ -576,7 +576,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
       const key = keyOf(original);
       if (key === '') continue;
       // A hidden word stored before the guard mark still gives way to a visible party of the same key, as it did.
-      if (entry.guard !== true && visibleKeys.has(key)) continue;
+      // Its own spelling still keeps its token, so the place comes back as it was typed.
+      if (entry.guard !== true && visibleKeys.has(key)) {
+        const spelling = collapse(original);
+        if (!exact.has(spelling)) exact.set(spelling, entry.token);
+        continue;
+      }
       if (!hiddenExact.has(original)) hiddenExact.set(original, entry.token);
       if (!hiddenKeys.has(key)) hiddenKeys.set(key, entry.token);
       const normalized = collapse(original);
