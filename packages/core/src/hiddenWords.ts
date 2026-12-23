@@ -105,6 +105,51 @@ export const addHiddenWord = (parties: readonly Party[], text: string, newId: ()
 export const removeHiddenWord = (parties: readonly Party[], id: string): Party[] =>
   parties.filter((party) => !(isHiddenWord(party) && party.id === id))
 
+// A hidden word added from the guard's refused place (addGuardEntries). The mark says the word was added
+// explicitly, so it stays beside a visible party's name or alias of the same key and wins at its exact spelling
+// (masking.ts). Only addGuardEntries writes it: hidden words stored in papers before it carry no mark and keep the
+// behaviour they had.
+export type GuardParty = Party & { guard?: true }
+
+const GUARD_MARK = 'guard' as const
+
+/**
+ * The matter with each exact piece added as a hidden word of its own, marked guard. The common-word refusal and
+ * the already-held refusal are left out: a piece of the advocate's own refused text is kept as it stands, also
+ * beside a visible party's name or alias or an ordinary word. A piece too short to be hidden, a placeholder or a
+ * piece already hidden exactly is left out. The register it is given is left as it was.
+ */
+export const addGuardEntries = <T extends { parties: readonly Party[] }>(matter: T,
+  pieces: readonly (string | null | undefined)[], newId?: () => string): T => {
+  const used = new Set(matter.parties.map((party) => party.id))
+  const held = new Set(matter.parties.filter(isHiddenWord).map((party) => party.name))
+  const added: GuardParty[] = []
+  let order = matter.parties.reduce((highest, party) => Math.max(highest, party.order), 0)
+  let serial = 0
+  for (const piece of pieces) {
+    const name = typeof piece === 'string' ? piece.trim() : ''
+    if (name === '' || held.has(name)) continue
+    const number = isLongNumber(name)
+    if (!number && lettersIn(name) < LEAST_LETTERS) continue
+    if (looksLikeCode(name)) continue
+    let id: string
+    if (newId !== undefined) id = newId()
+    else {
+      do {
+        serial += 1
+        id = `guard-${String(serial)}`
+      } while (used.has(id))
+    }
+    used.add(id)
+    held.add(name)
+    order += 1
+    const word = { id, role: 'other_person', order, name, aliases: [], description: '', hidden: true,
+      [GUARD_MARK]: true } as GuardParty
+    added.push(word)
+  }
+  return { ...matter, parties: [...matter.parties, ...added] }
+}
+
 // ---- suggestions ---------------------------------------------------------------------------------------------
 // Words that make a phrase a place or an office. They are read in either case, so "Zentapur school" and "Zentapur
 // School" are the one suggestion.
