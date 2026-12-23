@@ -102,7 +102,7 @@ vi.mock('./MatterWorkspace', async () => {
     }) => {
       workspaceSpy.onRelayCall = p.onRelayCall;
       const registerFlush = p.registerFlush;
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
         if (registerFlush === undefined) return undefined;
         registerFlush(() => {
           const flush = workspaceSpy.flush;

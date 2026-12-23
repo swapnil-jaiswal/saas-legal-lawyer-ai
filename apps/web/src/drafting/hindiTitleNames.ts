@@ -97,7 +97,8 @@ const titleRuns = (text: string): TitleRun[] => {
     const key = compareForm(name);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
-    found.push({ name, full: text.slice(start, at) });
+    // The space read after the last word belongs to the text, not to the name that is hidden and put back.
+    found.push({ name, full: text.slice(start, at).trimEnd() });
   }
   return found;
 };
