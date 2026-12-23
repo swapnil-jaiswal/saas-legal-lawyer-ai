@@ -187,7 +187,9 @@ const NumberBox = ({ id, words, value, limits, emptyMeans, disabled, onValue }: 
           const written = numberIn(typed);
           // A box with no number in it changes nothing: what is in force stays in force.
           if (written === null) return;
-          const kept = inside(written, limits);
+          // Every number this panel holds is a whole one (a page number, or a limit in whole MB): a fraction is cut
+          // to its whole part, so the box never shows a number the filing cannot keep.
+          const kept = inside(Math.trunc(written), limits);
           if (kept !== written) setText(String(kept));
           onValue(kept);
         }}
