@@ -49,6 +49,17 @@ describe('the types that ask Filed under', () => {
   });
 });
 
+describe('the tracker due column', () => {
+  it('says the Due column shows the draft’s own due date, not the nearer of the two', () => {
+    const table = readFileSync(join(ROOT, 'apps/web/src/features/drafts/TrackerTable.tsx'), 'utf8');
+    expect(table).toContain("The draft's own due date, never the nearer of the two dates the row is sorted by.");
+    expect(table).toContain("{row.meta.dueDate ?? ''}");
+    const text = flatten(read('19-tracker-and-week.md'));
+    expect(text).toContain("The \"Due\" column itself shows the draft's own due date.");
+    expect(text).toContain('A "Due date" that is today is picked out in bold.');
+  });
+});
+
 describe('the interim relief application', () => {
   it('does not say it asks no question of its own', () => {
     const interim = ALL_DEFINITIONS.find((definition) => definition.id === 'interim_relief_application');
