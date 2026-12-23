@@ -286,3 +286,36 @@ it('a refused start of the next piece leaves no late recorder event that can act
   expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
   expect(h.close).toHaveBeenCalledTimes(1);
 });
+
+it.each(['reject', 'late'] as const)('a next piece whose start is refused (%s) reports once and its late events act on nothing', async (refuseStart) => {
+  const h = makeHarness({ levelByte: LOUD, refuseStart });
+  const onError = vi.fn();
+  const pieces: AudioPiece[] = [];
+  const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError });
+  await recorder.start();
+  await h.clock.advance(12_000);
+  h.rejectLateStart();
+  await flush();
+  h.instances[1]!.onerror?.({});
+  await flush();
+  expect(onError).toHaveBeenCalledTimes(1);
+  expect(pieces).toHaveLength(1);
+});
+
+it('a next piece that Stop dropped before its start settled reports nothing when that start is then refused', async () => {
+  const h = makeHarness({ levelByte: LOUD, refuseStart: 'late' });
+  const onError = vi.fn();
+  const onPieceFailed = vi.fn();
+  const pieces: AudioPiece[] = [];
+  const recorder = h.run({ onPiece: (piece) => pieces.push(piece), onError, onPieceFailed });
+  await recorder.start();
+  await h.clock.advance(12_000);
+  await recorder.stop();
+  h.rejectLateStart();
+  h.instances[1]!.onerror?.({});
+  h.instances[1]!.onstop?.();
+  await flush();
+  expect(onError).not.toHaveBeenCalled();
+  expect(onPieceFailed).not.toHaveBeenCalled();
+  expect(pieces).toHaveLength(1);
+});

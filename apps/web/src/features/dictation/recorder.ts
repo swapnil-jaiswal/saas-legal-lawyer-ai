@@ -491,7 +491,11 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     session.stopped = true;
     // A session whose start() never succeeded recorded no sound: dropping it reports no phantom gap and never
     // calls stop() on a recorder that never started (rv-40c LOW).
+    // Its late events are cut off too: a start refused after a clean stop is no failure the lawyer has to hear about.
     if (!session.started) {
+      session.recorder.ondataavailable = null;
+      session.recorder.onerror = null;
+      session.recorder.onstop = null;
       session.resolveDone();
       return;
     }
@@ -519,12 +523,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     };
     // A piece that never started is marked stopped and its recorder let go first, so none of its late events can act.
     // It is dropped without a stop() call, so no phantom gap is reported for sound that was never recorded.
-    const dropNext = (): void => {
-      next.recorder.ondataavailable = null;
-      next.recorder.onerror = null;
-      next.recorder.onstop = null;
-      stopSession(next);
-    };
+    const dropNext = (): void => stopSession(next);
     let next: Session;
     try {
       next = openSession();
