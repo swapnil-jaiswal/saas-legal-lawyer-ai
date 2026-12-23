@@ -13,7 +13,7 @@ The answer is kept with the draft. It is masked and exported like the rest of th
 
 ## The types that ask
 
-Six applications ask for it:
+Seven applications ask for it:
 
 - "Miscellaneous application".
 - "Condonation of delay".
@@ -21,6 +21,7 @@ Six applications ask for it:
 - "Amendment application".
 - "Substitution application".
 - "Interim relief application".
+- "Application for temporary injunction".
 
 The two notices ask for it:
 
