@@ -14,7 +14,7 @@ import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { CourtTemplateId } from '@arzi/core/templateData';
-import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
+import type { DraftStore, UnreadableDraft, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 import type { OneSignIn } from '../contractAuth';
 
 /** The snapshot the quiet line reads: pending true while a local change waits for Drive. */
@@ -121,8 +121,10 @@ export interface UseDraftsOptions {
 export interface DraftsApi {
   account: Account | null;
   drafts: DraftMeta[] | null;
-  /** How many stored drafts on this device cannot be read, so the list leaves them out. */
-  unreadable: number;
+  /** The stored drafts on this device that cannot be read; null when that could not be checked. */
+  damaged: UnreadableDraft[] | null;
+  /** Stops showing a damaged draft whose file the advocate has; false when it was not done. */
+  keepDamaged(draft: UnreadableDraft): Promise<boolean>;
   /** Why the last read or write did not work, else null. */
   notice: string | null;
   /** A change that was not saved and is kept on screen so it can be copied, else null. */
@@ -144,13 +146,13 @@ export interface DraftsApi {
   driveDisconnected(): void;
 }
 
-/** How many stored records cannot be read; 0 when the store cannot say or fails, so the list still loads. */
-const unreadableOf = async (store: DraftStore): Promise<number> => {
-  if (typeof store.unreadable !== 'function') return 0;
+/** The records that cannot be read; null when the store fails, so that is never shown as none and the list still loads. */
+const damagedOf = async (store: DraftStore): Promise<UnreadableDraft[] | null> => {
+  if (typeof store.unreadable !== 'function') return [];
   try {
     return await store.unreadable();
   } catch {
-    return 0;
+    return null;
   }
 };
 
@@ -170,7 +172,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
   const [account, setAccount] = useState<Account | null>(null);
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
-  const [unreadable, setUnreadable] = useState(0);
+  const [damaged, setDamaged] = useState<UnreadableDraft[] | null>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<UnsavedChange | null>(null);
   const [sync, setSync] = useState<DraftsSyncSnapshot>(NOT_CONNECTED);
@@ -214,20 +216,38 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     try {
       rows = await current.store.list();
     } catch {
-      if (accountRef.current?.generation === current.generation) setNotice(LIST_UNREADABLE);
+      const found = await damagedOf(current.store);
+      if (accountRef.current?.generation !== current.generation) return;
+      setDamaged(found);
+      setNotice(LIST_UNREADABLE);
       return;
     }
     if (accountRef.current?.generation !== current.generation) return;
 
-    const count = await unreadableOf(current.store);
+    const found = await damagedOf(current.store);
     if (accountRef.current?.generation !== current.generation) return;
 
     metasRef.current = rows;
     setDrafts(rows);
-    setUnreadable(count);
+    setDamaged(found);
     // A read that works clears its own failure line, and no other notice.
     setNotice((shown) => (shown === LIST_UNREADABLE ? null : shown));
   }, []);
+
+  const keepDamaged = useCallback(async (draft: UnreadableDraft): Promise<boolean> => {
+    const store = accountRef.current?.store;
+    if (store?.markUnreadableKept === undefined) return false;
+    try {
+      // A key can come to hold another record: only the one whose file was saved stops being shown.
+      const held = (await store.unreadable?.())?.find((one) => one.key === draft.key);
+      const same = held !== undefined && JSON.stringify(held.record) === JSON.stringify(draft.record);
+      const done = same && (await store.markUnreadableKept(draft.key));
+      await reload();
+      return done;
+    } catch {
+      return false;
+    }
+  }, [reload]);
 
   // One store, device id and sync session per account. Closing this effect retires
   // all three. The deps are the account's key and email, not the session object, so a
@@ -240,7 +260,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     accountRef.current = null;
     metasRef.current = [];
     setDrafts(null);
-    setUnreadable(0);
+    setDamaged([]);
     setOpenId(null);
     setNotice(null);
     setUnsaved(null);
@@ -303,6 +323,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         all: () => store.all(),
         // Bound here, so a store without the method keeps it absent.
         unreadable: store.unreadable?.bind(store),
+        markUnreadableKept: store.markUnreadableKept?.bind(store),
         setAsideUnreadable: store.setAsideUnreadable?.bind(store),
         put: async (record) => {
           await store.put(record);
@@ -701,7 +722,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   return {
     account,
     drafts,
-    unreadable,
+    damaged,
+    keepDamaged,
     notice,
     unsaved,
     sync,

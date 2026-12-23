@@ -40,6 +40,13 @@ export const backupWords: UiCatalogue = {
     en: '{count} drafts could not be read and are not in this file.',
     hi: '{count} मसौदे पढ़े नहीं जा सके, इसलिए वे इस फ़ाइल में नहीं हैं।',
   },
+  // translator: check
+  'backup.unreadable_named': { en: 'Not in this file: {titles}.', hi: 'इस फ़ाइल में नहीं हैं: {titles}।' },
+  // translator: check
+  'backup.unreadable_unknown': {
+    en: 'Arzi couldn\'t check for damaged drafts on this device.',
+    hi: 'Arzi इस डिवाइस पर खराब मसौदों की जाँच नहीं कर सका।',
+  },
   'backup.download_link': { en: 'Download backup', hi: 'बैकअप डाउनलोड करें' },
   'backup.keep_password_note': {
     en: 'Keep the password somewhere safe. Without it the file cannot be opened.',

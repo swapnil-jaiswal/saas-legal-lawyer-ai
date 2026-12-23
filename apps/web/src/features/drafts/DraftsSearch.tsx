@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { DraftMeta, DraftStatus, IsoDate } from '@arzi/core/types'
 import type { MetaPatch } from '../../contract'
-import type { DraftStore } from '../../contract'
+import type { DraftStore, UnreadableDraft } from '../../contract'
 import type { T } from '../../contractNext'
 import { useT } from '../../i18n/language'
 import {
@@ -20,6 +20,7 @@ import {
 import { definitionFor } from '@arzi/core/buildDocument'
 import type { DocTypeId } from '@arzi/core/doctype'
 import { docTypeName } from '../doctype/docTypeName'
+import { DamagedDrafts } from './DamagedDrafts'
 import { DraftsList } from './DraftsList'
 import { useDraftPanelOpen } from './draftPanel'
 
@@ -34,8 +35,9 @@ export interface DraftsSearchProps {
   onOpen(id: string, opener?: HTMLElement | null): void
   onUpdateMeta(id: string, patch: MetaPatch): Promise<boolean>
   statuses: DraftStatus[]
-  /** Stored drafts on this device that could not be read; they are not listed and the list says so. */
-  unreadable?: number
+  /** Stored drafts on this device that could not be read, shown above the list; null: that could not be checked. */
+  damaged?: UnreadableDraft[] | null
+  onKeepDamaged?(draft: UnreadableDraft): Promise<boolean>
   t?: T
 }
 
@@ -139,15 +141,11 @@ const STATE_CHOICES: { value: DraftStateFilter; key: string }[] = [
 // Fable 12: below this many drafts the list is short enough to read whole, so there is no search and no filters.
 export const SEARCH_FROM = 8
 
-export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statuses, unreadable = 0, t: boundT }: DraftsSearchProps) => {
+export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statuses, damaged, onKeepDamaged, t: boundT }: DraftsSearchProps) => {
   const fromLang = useT()
   const t = boundT ?? fromLang
   // Above the list in every state, the empty one too: the drafts that could not be read are still on this device.
-  const unreadableNote = unreadable > 0 ? (
-    <p className="callout callout--info" role="status">
-      {t(unreadable === 1 ? 'draft_search.unreadable_one' : 'draft_search.unreadable_many', { count: unreadable })}
-    </p>
-  ) : null
+  const unreadableNote = <DamagedDrafts damaged={damaged} onKeep={onKeepDamaged} t={t} />
   const fieldId = useId()
 
   const [query, setQuery] = useState('')
