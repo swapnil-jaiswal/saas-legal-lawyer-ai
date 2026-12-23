@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
+import { isIsoDate } from '@arzi/core/drafts';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DueListProps } from '../../contract';
@@ -90,6 +91,7 @@ const relativeStyle: CSSProperties = { whiteSpace: 'nowrap' };
 // Days from `from` to `to`, both YYYY-MM-DD, compared as UTC midnights so the browser's time
 // zone cannot shift the result by a day.
 const daysBetween = (from: string, to: string): number | null => {
+  if (!isIsoDate(from) || !isIsoDate(to)) return null;
   const start = Date.parse(`${from}T00:00:00Z`);
   const end = Date.parse(`${to}T00:00:00Z`);
   if (Number.isNaN(start) || Number.isNaN(end)) return null;
