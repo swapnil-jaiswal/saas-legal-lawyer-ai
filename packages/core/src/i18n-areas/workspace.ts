@@ -346,7 +346,7 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.app.checking_account': { en: 'Checking your account…', hi: 'आपका खाता जाँचा जा रहा है…' },
   'workspace.app.account_unchecked': {
-    en: 'Your account could not be checked with the office. Check the connection, then retry.',
+    en: 'Your account could not be checked with the office. Check the connection, then try again.',
     hi: 'कार्यालय से आपका खाता जाँचा नहीं जा सका। कनेक्शन जाँचें, फिर दोबारा कोशिश करें।',
   },
   'workspace.app.deleted_elsewhere': {
