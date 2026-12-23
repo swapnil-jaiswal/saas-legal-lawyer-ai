@@ -7,54 +7,139 @@ import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText
 const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
 // Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
-// Blanks, as one pattern so that no place is found twice.
-const BLANK = /_{3,}|\.{4,}|…{2,}|\[ ?\]|\[[●•]\]|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
+// Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
+// fill; a longer rule is a separator of signs.
+const BLANK = /_{3,}|\.{4,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]{0,3}\]|\[[●•]\]|(?<![\p{L}\p{N}-])-{6,9}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
-const LABEL = /^\s*[^:]{1,30}:\s*$/
+const SHORT_DASH = /^-{6,9}$/u
+// A label of a signing line: only its blank is not reported. Any other labelled blank ("Sum claimed: ____") is.
+const SIGNING_LABEL = /^(?:place|date|signature|signed|advocate(?:\s+for\s+(?:the\s+)?[\p{L}]+)?|हस्ताक्षर|स्थान|दिनांक|याचिकाकर्ता\s+के\s+अधिवक्ता)$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
 const NUMBER = /[0-9\u0966-\u096F]+/g
+// A time of day: "10.30 a.m." and "10:30 a.m." are the same time.
+const TIME = /(?<![\p{L}\p{N}])(\d{1,2})[.:](\d{2})\s*((?:a|p)\.?\s?m\.?)(?![\p{L}\p{N}])/giu
 // A figure: digits with commas or full stops inside it ("2,00,000", "12.5"), and a letter written right behind ("376A").
 // A full stop at the end of a figure is not read.
 const FIGURE = /[0-9\u0966-\u096F]+(?:[.,][0-9\u0966-\u096F]+)*[\p{L}\p{M}]*/gu
 // A reference to another paper: "of the impugned order", "of the charge sheet". "Of this petition" is this paper.
-const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem)'
+const PAPER_AFTER = '(?:judgment|judgement|order|counter(?:\\s+affidavit)?|affidavit|reply|rejoinder|petition|rejoinder|notice|FIR|complaint|report|plaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|evidence|record|deed|agreement|contract|memorandum|application|statement|notification|case\\s+diary|sanction|inquest|post[\\s-]?mortem|annexure)'
 // Papers that are another paper, and papers of the draft's own kind: a plain "the application" is this paper itself.
 const OTHER_PAPER_BEFORE = 'judgment|judgement|order|counter(?:\\s+affidavit)?|notice|FIR|complaint|written\\s+statement|charge[\\s-]?sheet|award|deposition|deed|agreement|contract|notification|case\\s+diary|sanction'
-const OWN_PAPER_BEFORE = 'application|petition|affidavit|reply|rejoinder|plaint|memorandum'
-const AFTER_JUDGMENT = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)(?:\\S+\\s+){0,3}${PAPER_AFTER}\\b`, 'i')
+const OWN_PAPER_BEFORE = 'application|petition|affidavit|reply|rejoinder|plaint|memorandum|counter(?:\\s+affidavit)?'
+const AFTER_OF = new RegExp(`^\\s+of\\s+(?!(?:this|(?:the\\s+)?(?:present|instant))\\b)((?:\\S+\\s+){0,3}?)(${PAPER_AFTER})\\b`, 'i')
 // The same meaning in Hindi before the reference, as in "आदेश के पैरा 4".
-const BEFORE_JUDGMENT = /(?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप\s?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत)\s+(?:के|की|का|में)\s+$/u
+const BEFORE_JUDGMENT = /((?:आदेश|निर्णय|फैसले|फैसला|याचिका|जवाब|शपथपत्र|नोटिस|शिकायत|रिपोर्ट|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|लिखित\s+कथन|आरोप[\s-]?पत्र|प्रतिप्रश्न|कथन|साक्ष्य|गवाही|अनुबंध|दस्तावेज़|दस्तावेज|इकरारनामा|वसीयत))\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}\S+\s+(?:के|की|का|में)\s+$/u
 const OWN_PAPER_EN = /\b(?:this|the\s+(?:present|instant|aforesaid|above))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b/i
-const BEFORE_PAPER_EN = new RegExp(`((?:\\b(?:in|at|from|under|of|per|to|by|on)\\s+|\\b(?:the|said|impugned|that|his|her|their|its)\\s+))((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+const BEFORE_PAPER_EN = new RegExp(`(\\b(?:in|at|from|under|of|per|to|by)\\s+)((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
+const BARE_PAPER_EN = new RegExp(`^\\s*(?:[0-9\\u0966-\\u096F]+[.)]\\s*)?((?:\\S+\\s+){0,2}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
 const OWN_KIND_BEFORE = new RegExp(`^(?:${OWN_PAPER_BEFORE})$`, 'i')
+// A bare order or notice at the start of a short sentence is this paper's own unless a word marks it as another.
+const BARE_OWNISH = new Set(['order', 'notice'])
+// An annexure named with its own letter or number before the reference: "In Annexure P-2, para 44".
+const ANNEXURE_BEFORE = /\bannexure\b\s*[-:]?\s*(?!at\b|in\b|on\b|from\b|under\b|para\b|paragraph\b|of\b|the\b|is\b|was\b)[A-Za-z0-9]+(?:[-–][A-Za-z0-9]+)*\s*,?\s*(?:(?:at|in|on|from|under|para|paragraph)\b)?\s*$/iu
+// A ruling or order named as cited above, without a law report citation on the same line.
+const ABOVE_PAPER_EN = /\b(?:judgment|judgement|order|ruling|decree|award|report|decision)\b[^.;]{0,30}\b(?:cited|referred\s+to|mentioned|quoted|discussed|relied\s+on)\b[^.;]{0,15}\b(?:above|aforesaid|aforementioned)\b/i
+const ABOVE_PAPER_HI = /(?:(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s+(?:उल्लिखित|वर्णित|उद्धृत|कथित|लिखित)?\s*(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट|दस्तावेज़|दस्तावेज|शपथपत्र|याचिका|जवाब|नोटिस)|(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट)[^।;]{0,25}(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s*(?:उल्लिखित|वर्णित|उद्धृत|कथित))/u
+// The kind of paper the draft itself is, from its unnumbered title or headings; null when the text does not say.
+const draftKindOf = (lines: ReadLine[]): string | null => {
+  for (const line of lines) {
+    const text = line.display.trim()
+    if (text === '' || TYPED.test(text)) continue
+    if (/\bcounter[\s-]+affidavit\b/i.test(text) || /\bpara[-\s]wise\s+reply\s+to\s+the\s+writ\s+petition\b/i.test(text)) return 'counter_affidavit'
+    if (/\brejoinder\b/i.test(text)) return 'rejoinder'
+    if (/\breplication\b/i.test(text)) return 'replication'
+    if (/\bplaint\b/i.test(text)) return 'plaint'
+    if (/\breply\b/i.test(text)) return 'reply'
+    if (/^(?:writ\s+)?petition\b/i.test(text)) return 'petition'
+    if (/^(?:facts|grounds|prayer|synopsis)$/i.test(text)) return 'petition'
+    if (/\bapplication\b/i.test(text)) return 'application'
+    if (/\baffidavit\b/i.test(text)) return 'affidavit'
+  }
+  return null
+}
+// Petition, reply, plaint, rejoinder, application and counter affidavit name this paper only when the draft itself is
+// that kind; unknown keeps them own.
+const kindKey = (paper: string): string => {
+  const key = paperKey(paper)
+  return key === 'counter' || key === 'counter affidavit' ? 'counter_affidavit' : key
+}
+const ownKindIsThis = (paper: string, draftKind: string | null): boolean =>
+  draftKind === null || !/^(?:petition|reply|plaint|rejoinder|application|counter_affidavit)$/i.test(kindKey(paper))
+  || draftKind === kindKey(paper)
+// The draft is itself the paper named beside the reference.
+const matchesDraftKind = (paper: string, draftKind: string | null): boolean =>
+  draftKind !== null && kindKey(paper) === draftKind
 // Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply",
 // or an application or petition of another kind: "the interim application", "the execution petition".
 const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned|interim|stay|amendment|execution|earlier|previous|prior|former|original|separate|fresh|interlocutory|main)\b|['’]s\b/iu
-// True when the words before a paragraph reference name another paper, not this paper itself.
-const beforeNamesOtherPaper = (before: string): boolean => {
+const DESCRIBED_BEFORE_PAPER = /(?:में|मे)\s+(?:वर्णित|उल्लिखित|दिया|दिए|दी|कहा|लिखा|दर्शाया|उद्धृत)/u
+const paperKey = (text: string): string => text.toLowerCase().replace(/[\s-]+/g, ' ').trim()
+// The key of another paper named after a paragraph reference, or null when this paper's own is named.
+const afterOtherPaperKeyEn = (after: string, draftKind: string | null = null): string | null => {
+  const hit = AFTER_OF.exec(after)
+  if (!hit) return null
+  const paper = paperKey(hit[2] ?? '')
+  const ownKind = paper === 'application' || paper === 'petition' ? ownKindIsThis(paper, draftKind) : matchesDraftKind(paper, draftKind)
+  if (ownKind && !PAPER_NOT_THIS.test(`${hit[1] ?? ''}${paper}`) && !/\bdated\b/iu.test(hit[0])) return null
+  return paper
+}
+// A paper word attached right before the reference: "the complaint at para 99", "the order at para 12".
+const ADJACENT_BEFORE = new RegExp(`(?:^|[\\s,(;:])((?:(?:\\S+)\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b\\s*(?:(?:at|in|on|from|under|of|para|paragraph)\\s*)?$`, 'iu')
+// Words after the reference that show the order or notice itself speaks in that paragraph ("The order at para 12 records ...").
+const SPEAKS_AFTER = /^(?:\s*[,;:-]?\s*(?:(?:that|the|as|which|who|and|also|further|furthermore|moreover|clearly|expressly|specifically|similarly|likewise|however|therefore|thus|then|indeed|even|still|already|plainly|merely|only|just|simply|directly|therein|there|here)\b)){0,5}\s*(?:records?|recorded|states?|stated|says?|said|reads?|holds?|held|observes?|observed|notes?|noted|mentions?|mentioned|provides?|provided|declares?|declared|concludes?|concluded|directs?|directed)\b/iu
+// A pointing word standing right before the reference, as in "in the above para 99".
+const POINTING_BEFORE = /\b(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\s+(?:the\s+)?$/iu
+// Hindi paper words that are a draft's own kind.
+const HI_PAPER_KINDS: Record<string, string> = {
+  'याचिका': 'petition', 'जवाब': 'reply', 'शपथपत्र': 'affidavit',
+  'प्रत्युत्तर': 'rejoinder', 'वादपत्र': 'plaint', 'वाद पत्र': 'plaint',
+}
+// The key of another paper named before a paragraph reference, or null when this paper's own is named.
+const beforeOtherPaperKeyEn = (before: string, head: string, draftKind: string | null = null, after = ''): string | null => {
+  if (ANNEXURE_BEFORE.test(before)) return 'annexure'
+  if (POINTING_BEFORE.test(before)) return null
+  const adjacent = ADJACENT_BEFORE.exec(before)
+  if (adjacent) {
+    const paper = paperKey(adjacent[2] ?? '')
+    const markedOther = PAPER_NOT_THIS.test(`${adjacent[1] ?? ''}${paper}`) || /\bdated\b/iu.test(adjacent[0])
+    if (matchesDraftKind(paper, draftKind) && !markedOther) return null
+    if (/^(?:order|notice)$/i.test(paper) && !markedOther && !SPEAKS_AFTER.test(after.slice(0, 80))) return null
+    return paper
+  }
   const hit = BEFORE_PAPER_EN.exec(before)
-  if (!hit) return false
-  if (!OWN_KIND_BEFORE.test(hit[3] ?? '')) return true
-  return PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
+  if (hit) {
+    const paper = paperKey(hit[3] ?? '')
+    const other = !ownKindIsThis(paper, draftKind) || !OWN_KIND_BEFORE.test(paper)
+      || PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
+    return other ? paper : null
+  }
+  const bare = BARE_PAPER_EN.exec(head)
+  if (!bare) return null
+  const paper = paperKey(bare[2] ?? '')
+  const other = (!OWN_KIND_BEFORE.test(paper) && !BARE_OWNISH.has(paper)) || !ownKindIsThis(paper, draftKind)
+    || PAPER_NOT_THIS.test(`${bare[1] ?? ''}${paper}`) || /\bdated\b/iu.test(bare[0])
+  return other ? paper : null
 }
 // The same after the reference in Hindi, as in "पैरा 9 आरोप पत्र में", unless it is this paper's own paper.
-const AFTER_HI_PAPER = /(?:आरोप\s?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/gu
+const AFTER_HI_PAPER = /(?:आरोप[\s-]?पत्र|लिखित\s+कथन|कथन|शपथपत्र|जवाब|याचिका|आदेश|निर्णय|फैसला|फैसले|रिपोर्ट|शिकायत|प्राथमिकी|पंचाट|प्रत्युत्तर|वाद\s?पत्र|नोटिस|गवाही|साक्ष्य|दस्तावेज़|दस्तावेज|अनुबंध|प्रतिप्रश्न)\s*(?:का|की|के|में|पर|से)/gu
 // The cue right before the paper word that names it as this paper itself, as in "इस शपथपत्र में".
 const AFTER_HI_OWN = /(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}$/u
-// True when the words after a Hindi paragraph reference name another paper in the same sentence. The cue for this paper
-// counts only right before that paper word: "पैरा 99 आदेश में नहीं है। यह इस पत्र में है।" is the order's paragraph.
-const afterNamesOtherPaperHi = (after: string): boolean => {
-  const stop = after.search(/[।;]/u)
-  const window = stop === -1 ? after : after.slice(0, stop)
+// The key of another paper named after a Hindi paragraph reference, or null.
+const afterOtherPaperKeyHi = (after: string): string | null => {
+  const tail = after.slice(0, 64)
+  const stop = tail.search(/[।;]/u)
+  const window = stop === -1 ? tail : tail.slice(0, stop)
   for (const hit of window.matchAll(AFTER_HI_PAPER)) {
     const at = hit.index ?? 0
     if (at > 25) break
-    if (!AFTER_HI_OWN.test(window.slice(0, at))) return true
+    const between = window.slice(0, at)
+    if (DESCRIBED_BEFORE_PAPER.test(between)) continue
+    if (!AFTER_HI_OWN.test(between)) return hit[0].replace(/\s*(?:का|की|के|में|पर|से).*$/u, '').trim()
   }
-  return false
+  return null
 }
 // A cue that the same sentence is about this paper itself, not a cited judgment.
 const OWN_SENTENCE = /\b(?:this|the\s+(?:present|instant|aforesaid))\s+(?:\S+\s+){0,2}(?:petition|plaint|application|affidavit|appeal|memorandum|counter|reply|rejoinder|draft|paper|document|file)\b|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|लिखित\s+कथन|कागज़|कागज|पत्र|कथन)/iu
@@ -64,7 +149,7 @@ const OWN_POINTING = /\b(?:above|herein|hereunder|heretofore|aforesaid|aforement
 // "and para 9 above" is joined on, so it is this paper's own paragraph.
 const CITE_BEHIND = /^(?!.*(?:\bsee\b|देखें))(?!.*(?:\band|और|एवं|तथा)\s+$)[^.;]{0,20}$/iu
 // The words between a citation and the paragraph after it that join them: "2031 SCC ..., para 44", "at para 44".
-const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under)\b|(?:व|के|की|का|में|पर|से)(?=\s|$|[,;:]))?\s*[,;:—–-]?\s*$/iu
+const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under|vide|per)\b|(?:व|के|की|का|में|पर|से)(?=\s|$|[,;:]))?\s*[,;:—–-]?\s*$/iu
 // Words that show the cited judgment is speaking in that sentence.
 const ATTR_CUE = /(?:\b(?:held|holds?|observed|observes|discussed|discusses|stated|states|noted|notes|laid\s+down|laid|dealt\s+with|dealt|deals?|considered|considers|decided|decides|ruled|rules|found|finds|referred|refers?|explained|explains|clarified|clarifies|mentioned|mentions|relied|relies|speaks?|spoke|addressed|addresses?|provided|provides?|says?|said|reads?|discussing|governs?|treats?|interprets?|construed|declared|concluded|directed)\b|\b(?:court|bench|judge|judges|tribunal|chamber|hon(?:’|')?ble)\b|न्यायालय|अदालत|न्यायाधीश|पीठ|माननीय|कहा|कहता|कहती|उल्लेख|विचार|अवलोकन|निर्णय|माना|पाया|स्पष्ट|समझाया|टिप्पणी|हवाला|आधार|लिखा|बताया|वर्णन|चर्चा|निष्कर्ष)/iu
 const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
@@ -123,6 +208,13 @@ const asAscii = (text: string): string => text.replace(/[\u0966-\u096F]/g, (digi
 // Arabic digits, the same folding as plainForReading there. `map` takes a place in the folded line back to its line,
 // and its last entry is the length, so a span found in the folded line can be cut and blanked in the line itself.
 const foldForReading = (text: string): { folded: string; map: number[] } => {
+  let ascii = true
+  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 0x7F) { ascii = false; break }
+  if (ascii) {
+    const plainMap: number[] = []
+    for (let at = 0; at <= text.length; at += 1) plainMap.push(at)
+    return { folded: text, map: plainMap }
+  }
   let folded = ''
   const map: number[] = []
   for (let at = 0; at < text.length; at++) {
@@ -165,17 +257,15 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
 
 const readValues = (lines: ReadLine[]): Occurrence[] => {
   const found: Occurrence[] = []
-  lines.forEach((line, at) => {
-    const text = line.display
-    const key = line.norm
-    let masked = line.safe
+  const cache = new Map<string, { kind: FinalWordValueKind; key: string; words: string; pos: number }[]>()
+  const itemsOf = (source: string): { kind: FinalWordValueKind; key: string; words: string; pos: number }[] => {
+    const items: { kind: FinalWordValueKind; key: string; words: string; pos: number }[] = []
+    let masked = source
     // Citations first, so the figures inside them are never read as a date or an amount.
     for (const cite of findCitations(masked)) {
-      found.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, line: at, pos: cite.start, text, norm: key })
+      items.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, pos: cite.start })
       masked = blankSpan(masked, cite.start, cite.end)
     }
-    const typed = TYPED.exec(masked)
-    if (typed) masked = blankSpan(masked, 0, typed[0].length)
     const folded = foldForReading(masked)
     // A span of the folded line, in its own places: the span as it stood in the line.
     const inLine = (span: Span): Span => span.at === Number.MAX_SAFE_INTEGER ? span
@@ -187,25 +277,22 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
       const span = inLine(place(folded.folded, item.written, dateCursors))
       stated.push(span)
       // The words are quoted in the line's own spelling, so a month written with a nukta keeps it.
-      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : text.slice(span.at, span.end)
-      found.push({ kind: 'date', key: value, words, line: at, pos: span.at, text, norm: key })
+      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : masked.slice(span.at, span.end)
+      items.push({ kind: 'date', key: value, words, pos: span.at })
     }
     const amountCursors = new Map<string, number>()
     for (const item of statedSums(masked)) {
       const span = inLine(place(folded.folded, item.written, amountCursors))
       stated.push(span)
       // The words are cut from the line's own text, so Devanagari digits stay as the file writes them.
-      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : text.slice(span.at, span.end)
-      found.push({ kind: 'amount', key: String(item.value), words, line: at, pos: span.at, text, norm: key })
+      const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : masked.slice(span.at, span.end)
+      items.push({ kind: 'amount', key: String(item.value), words, pos: span.at })
     }
     // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
     for (const span of stated) {
       if (span.at !== Number.MAX_SAFE_INTEGER) masked = blankSpan(masked, span.at, span.end)
     }
-    for (const hit of [...masked.matchAll(REFERENCE)]) {
-      const at = hit.index ?? 0
-      masked = blankSpan(masked, at, at + hit[0].length)
-    }
+    masked = masked.replace(REFERENCE, (match) => ' '.repeat(match.length))
     const sub = SUB_TYPED.exec(masked)
     if (sub) masked = blankSpan(masked, 0, sub[0].length)
     // The page numbers of an index move with every edit, so those behind dot leaders are not read.
@@ -213,8 +300,33 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
       const end = (hit.index ?? 0) + hit[0].length
       if (/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(masked.slice(end))) masked = blankSpan(masked, end, masked.length)
     }
+    // A time of day is one value whatever its separator, so the figures of a time are not read apart.
+    const times = [...masked.matchAll(TIME)]
+    if (times.length > 0) {
+      masked = masked.replace(TIME, (match) => ' '.repeat(match.length))
+      for (const hit of times) {
+        const key = `${Number(hit[1])}:${hit[2]} ${(hit[3] ?? '').replace(/[.\s]/g, '').toLowerCase()}`
+        items.push({ kind: 'number', key, words: hit[0], pos: hit.index ?? 0 })
+      }
+    }
     for (const figure of masked.matchAll(FIGURE)) {
-      found.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], line: at, pos: figure.index ?? 0, text, norm: key })
+      items.push({ kind: 'number', key: asAscii(figure[0]).replace(/,/g, ''), words: figure[0], pos: figure.index ?? 0 })
+    }
+    return items
+  }
+  lines.forEach((line, at) => {
+    const text = line.display
+    const key = line.norm
+    // The typed paragraph number is blanked before the read, so lines that differ only in that number share one read.
+    const typed = TYPED.exec(line.safe)
+    const base = typed ? blankSpan(line.safe, 0, typed[0].length) : line.safe
+    let items = cache.get(base)
+    if (!items) {
+      items = itemsOf(base)
+      cache.set(base, items)
+    }
+    for (const item of items) {
+      found.push({ kind: item.kind, key: item.key, words: item.words, line: at, pos: item.pos, text, norm: key })
     }
   })
   return found
@@ -224,7 +336,9 @@ const group = (values: Occurrence[], kind: FinalWordValueKind): Map<string, Occu
   const byKey = new Map<string, Occurrence[]>()
   for (const value of values) {
     if (value.kind !== kind) continue
-    byKey.set(value.key, [...(byKey.get(value.key) ?? []), value])
+    const list = byKey.get(value.key)
+    if (list) list.push(value)
+    else byKey.set(value.key, [value])
   }
   return byKey
 }
@@ -236,9 +350,73 @@ const surplus = (mine: Map<string, Occurrence[]>, theirs: Map<string, Occurrence
     const extra = list.length - (theirs.get(key)?.length ?? 0)
     if (extra <= 0) continue
     const ranked = [...list].sort((a, b) => Number(theirNorms.has(a.norm)) - Number(theirNorms.has(b.norm)) || b.line - a.line || b.pos - a.pos)
-    picked.push(...ranked.slice(0, extra))
+    for (let at = 0; at < extra && at < ranked.length; at += 1) picked.push(ranked[at] as Occurrence)
   }
   return picked.sort((a, b) => a.line - b.line || a.pos - b.pos)
+}
+
+// The line with its values cut out, so two lines that hold the same words and the same values in another order pair up.
+const skeletonOf = (occs: Occurrence[]): string | null => {
+  let skeleton = occs[0]!.norm
+  let from = 0
+  for (const one of occs) {
+    const at = skeleton.indexOf(one.words, from)
+    if (at === -1) return null
+    skeleton = skeleton.slice(0, at) + '\u0001' + skeleton.slice(at + one.words.length)
+    from = at + 1
+  }
+  return skeleton
+}
+
+// Values that changed places on a matched line: the same values in the same words, but in another order.
+const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFinding[] => {
+  const found: FinalWordFinding[] = []
+  for (const kind of KINDS) {
+    const linesOf = (list: Occurrence[]): { occs: Occurrence[]; skeleton: string; sig: string }[] => {
+      const byLine = new Map<number, Occurrence[]>()
+      for (const one of list) {
+        if (one.kind !== kind) continue
+        const arr = byLine.get(one.line)
+        if (arr) arr.push(one)
+        else byLine.set(one.line, [one])
+      }
+      const out: { occs: Occurrence[]; skeleton: string; sig: string }[] = []
+      for (const occs of byLine.values()) {
+        if (occs.length < 2) continue
+        occs.sort((a, b) => a.pos - b.pos)
+        const skeleton = skeletonOf(occs)
+        if (skeleton === null) continue
+        out.push({ occs, skeleton, sig: occs.map((one) => one.key).join('\u0000') })
+      }
+      return out
+    }
+    const keyOf = (line: { skeleton: string; sig: string }): string =>
+      `${line.skeleton}\u0002${line.sig.split('\u0000').sort().join('\u0000')}`
+    // Lines with the same words and the same values pair by the order of their values.
+    const pool = new Map<string, Map<string, Occurrence[][]>>()
+    for (const line of linesOf(draft)) {
+      const key = keyOf(line)
+      let bySig = pool.get(key)
+      if (!bySig) { bySig = new Map(); pool.set(key, bySig) }
+      const same = bySig.get(line.sig)
+      if (same) same.push(line.occs)
+      else bySig.set(line.sig, [line.occs])
+    }
+    for (const line of linesOf(edited)) {
+      const bySig = pool.get(keyOf(line))
+      if (!bySig) continue
+      let picked: Occurrence[] | undefined
+      for (const [sig, list] of bySig) {
+        if (sig === line.sig || list.length === 0) continue
+        picked = list.pop()
+        break
+      }
+      if (!picked) continue
+      for (const one of picked) found.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: true })
+      for (const one of line.occs) found.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: true })
+    }
+  }
+  return found
 }
 
 const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>): FinalWordFinding[] => {
@@ -253,66 +431,130 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
       findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: inDraft.has(one.key) })
     }
   }
+  findings.push(...swappedFindings(draft, edited))
   return findings
 }
 
 const blanksIn = (line: string): FinalWordFinding[] => {
-  if (SIGNS_ONLY.test(line)) return []
+  if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
-  // A label and a line, such as "Place: ____ Date: ____", with nothing else on the line.
+  // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
+  // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported.
   let prev = 0
   let labelled = hits.length > 0
+  let labelledLabels = 0
+  const labelOk = (chunk: string): boolean => {
+    const text = chunk.trim().replace(/[:.-]+$/u, '').trim()
+    if (text === '') return true
+    if (SIGNING_LABEL.test(text)) { labelledLabels += 1; return true }
+    return false
+  }
   for (const hit of hits) {
     const at = hit.index ?? 0
-    if (!LABEL.test(line.slice(prev, at))) labelled = false
+    if (!labelOk(line.slice(prev, at))) labelled = false
     prev = at + hit[0].length
   }
-  if (labelled && line.slice(prev).trim() !== '') labelled = false
-  if (labelled) return []
+  if (labelled && !labelOk(line.slice(prev))) labelled = false
+  if (labelled && labelledLabels > 0) return []
   return hits
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter((hit) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .map((hit) => ({ kind: 'blank', words: hit[0], line }))
 }
 
+// Sentence bounds of one line, found once per line so a long line with many references is read in one pass.
+interface LineScan {
+  safe: string
+  citations: { start: number; end: number }[]
+  stops: number[]
+  memo: Map<string, SentenceFlags>
+}
+interface SentenceFlags {
+  ownSentence: boolean
+  ownPointing: boolean
+  aboveEn: boolean
+  aboveHi: boolean
+}
+
+const scanLine = (safe: string): LineScan => {
+  const stops: number[] = []
+  for (let i = 0; i < safe.length; i += 1) {
+    const ch = safe[i] as string
+    if (ch === '।' || ch === '?' || ch === '!' || (ch === '.' && (i + 1 >= safe.length || /\s/.test(safe[i + 1] as string)))) stops.push(i)
+  }
+  return { safe, citations: findCitations(safe), stops, memo: new Map() }
+}
+
 // The sentence that holds a span of the text, cut at a full stop, danda, question or exclamation mark.
-const sentenceAround = (text: string, at: number, end: number): Span => {
-  let start = 0
-  for (let i = at - 1; i >= 0; i -= 1) {
-    const ch = text[i] as string
-    if (ch === '।' || ch === '?' || ch === '!' || (ch === '.' && (i + 1 >= text.length || /\s/.test(text[i + 1] as string)))) {
-      start = i + 1
-      break
-    }
+const sentenceAround = (scan: LineScan, at: number, end: number): Span => {
+  const { stops, safe } = scan
+  let low = 0
+  let high = stops.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if ((stops[mid] as number) < at) low = mid + 1
+    else high = mid
   }
-  let stop = text.length
-  for (let i = end; i < text.length; i += 1) {
-    const ch = text[i] as string
-    if (ch === '।' || ch === '?' || ch === '!' || (ch === '.' && (i + 1 >= text.length || /\s/.test(text[i + 1] as string)))) {
-      stop = i
-      break
-    }
+  const start = low > 0 ? (stops[low - 1] as number) + 1 : 0
+  let low2 = 0
+  let high2 = stops.length
+  while (low2 < high2) {
+    const mid = (low2 + high2) >> 1
+    if ((stops[mid] as number) < end) low2 = mid + 1
+    else high2 = mid
   }
+  const stop = low2 < stops.length ? (stops[low2] as number) : safe.length
   return { at: start, end: stop }
+}
+
+const sentenceFlags = (scan: LineScan, bounds: Span): SentenceFlags => {
+  const key = `${bounds.at}:${bounds.end}`
+  let flags = scan.memo.get(key)
+  if (!flags) {
+    const sentence = scan.safe.slice(bounds.at, bounds.end)
+    const ownPointing = OWN_POINTING.test(sentence)
+    flags = {
+      ownSentence: OWN_SENTENCE.test(sentence),
+      ownPointing,
+      aboveEn: ownPointing && ABOVE_PAPER_EN.test(sentence),
+      aboveHi: ownPointing && ABOVE_PAPER_HI.test(sentence),
+    }
+    scan.memo.set(key, flags)
+  }
+  return flags
+}
+
+// A pointing word standing right after the paragraph number points back to this paper's own paragraph.
+const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\b|^\s*(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+// The key of a Hindi paper named before the reference, or null when it is this paper's own kind.
+const hiBeforeOther = (before: string, draftKind: string | null): string | null => {
+  const hit = BEFORE_JUDGMENT.exec(before)
+  if (!hit) return null
+  const kind = HI_PAPER_KINDS[paperKey(hit[1] ?? '')]
+  if (kind && (draftKind === kind || (kind === 'petition' && draftKind === null))) return null
+  return hit[1] ?? null
 }
 
 // Whether a paragraph reference belongs to this paper ('own'), to a cited judgment or another paper ('other'),
 // or the sentence leaves it open ('open').
-const standingOf = (safe: string, at: number, end: number, citations: readonly { start: number; end: number }[]): 'own' | 'other' | 'open' => {
+const standingOf = (scan: LineScan, at: number, end: number, draftKind: string | null = null): 'own' | 'other' | 'open' => {
+  const safe = scan.safe
   const after = safe.slice(end)
-  if (AFTER_JUDGMENT.test(after) || afterNamesOtherPaperHi(after)) return 'other'
+  if (afterOtherPaperKeyEn(after, draftKind) || afterOtherPaperKeyHi(after)) return 'other'
+  const bounds = sentenceAround(scan, at, end)
+  const flags = sentenceFlags(scan, bounds)
   const before = safe.slice(Math.max(0, at - 70), at)
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
-  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeNamesOtherPaper(before))) return 'other'
-  const bounds = sentenceAround(safe, at, end)
-  const sentence = safe.slice(bounds.at, bounds.end)
-  if (OWN_SENTENCE.test(sentence)) return 'own'
+  if (!ownBefore && (hiBeforeOther(before, draftKind) !== null || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
+  if (flags.ownSentence) return 'own'
+  const citations = scan.citations
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
   const closest = prior[prior.length - 1]
   const gap = closest ? safe.slice(closest.end, at) : ''
-  // A paragraph named right behind a law report citation is that judgment's, even beside aforesaid or ऊपर.
-  if (OWN_POINTING.test(sentence)) {
-    if (!closest) return 'own'
+  // A paragraph named behind a law report citation is that judgment's, even beside aforesaid or ऊपर.
+  if (flags.ownPointing) {
+    if (IMMEDIATE_POINTING.test(after.slice(0, 24)) || POINTING_BEFORE.test(before)) return 'own'
+    if (!closest) return flags.aboveEn || flags.aboveHi ? 'other' : 'own'
     if (CITE_BEHIND.test(gap)) return 'other'
   }
   const nextCite = citations.find((cite) => cite.start >= end && cite.end <= bounds.end)
@@ -324,15 +566,48 @@ const standingOf = (safe: string, at: number, end: number, citations: readonly {
   return 'own'
 }
 
-const referencesIn = (safe: string, display: string, carried: Set<number>): FinalWordFinding[] => {
-  const citations = findCitations(safe)
+// The key of the other paper a paragraph reference belongs to, as found by standingOf.
+const otherPaperKey = (scan: LineScan, at: number, end: number, draftKind: string | null = null): string | null => {
+  const safe = scan.safe
+  const after = safe.slice(end)
+  const afterKey = afterOtherPaperKeyEn(after, draftKind) ?? afterOtherPaperKeyHi(after)
+  if (afterKey) return afterKey
+  const bounds = sentenceAround(scan, at, end)
+  const before = safe.slice(Math.max(0, at - 70), at)
+  if (OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)) return null
+  const beforeHi = hiBeforeOther(before, draftKind)
+  if (beforeHi) return beforeHi
+  return beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after)
+}
+
+interface OtherReferencePool {
+  papers: Set<string>
+  seen: Set<string>
+}
+
+const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, draftOwn?: Set<string>): FinalWordFinding[] => {
   const found: FinalWordFinding[] = []
-  for (const hit of safe.matchAll(REFERENCE)) {
+  const hits = [...safe.matchAll(REFERENCE)]
+  if (hits.length === 0) return found
+  const scan = scanLine(safe)
+  for (const hit of hits) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    if (standingOf(safe, at, end, citations) === 'other') continue
+    const standing = standingOf(scan, at, end, draftKind)
+    if (standing === 'other') {
+      if (changedOther) {
+        const paper = otherPaperKey(scan, at, end, draftKind)
+        if (paper && changedOther.papers.has(paper)) {
+          const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
+          const key = `${paper}\u0000${numbers}`
+          if (!changedOther.seen.has(key)) found.push({ kind: 'reference', words: hit[0], line: display })
+        }
+      }
+      continue
+    }
     const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
-    if (numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
+    const moved = draftOwn !== undefined && !draftOwn.has(numbers.join(','))
+    if (moved || numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
   }
   return found
 }
@@ -340,15 +615,18 @@ const referencesIn = (safe: string, display: string, carried: Set<number>): Fina
 /** True when a reported paragraph reference was left open by its sentence, so the panel asks about it. */
 export const referenceIsQuestion = (line: string, words: string): boolean => {
   const read = readLine(line)
-  const citations = findCitations(read.safe)
+  const scan = scanLine(read.safe)
   for (const hit of read.safe.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
-    if (hit[0] === words && standingOf(read.safe, at, at + hit[0].length, citations) === 'open') return true
+    if (hit[0] === words && standingOf(scan, at, at + hit[0].length) === 'open') return true
   }
   return false
 }
 
 const words = (line: string): string[] => [...new Set(line.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])]
+
+// Words that stand in more than this many edited lines are too common to point at one line, and are skipped.
+const COMMON_LINES = 50
 
 // True when fewer than three in ten draft lines stand in the edited text, by line or by most of their words.
 const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
@@ -356,8 +634,16 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   const editedSet = new Set(editedNorms)
   const index = new Map<string, number[]>()
   editedNorms.forEach((line, at) => {
-    for (const word of words(line)) index.set(word, [...(index.get(word) ?? []), at])
+    for (const word of words(line)) {
+      const list = index.get(word)
+      if (list) list.push(at)
+      else index.set(word, [at])
+    }
   })
+  // A word that stands on too many lines cannot pair two lines; it is dropped from the index.
+  for (const [word, list] of index) {
+    if (list.length > COMMON_LINES) index.delete(word)
+  }
   let stands = 0
   for (const line of draftNorms) {
     if (line !== '' && editedSet.has(line)) {
@@ -368,9 +654,12 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     if (own.length === 0) continue
     const hits = new Map<number, number>()
     for (const word of own) {
-      for (const at of index.get(word) ?? []) hits.set(at, (hits.get(at) ?? 0) + 1)
+      const list = index.get(word)
+      if (!list) continue
+      for (const at of list) hits.set(at, (hits.get(at) ?? 0) + 1)
     }
-    const best = Math.max(0, ...hits.values())
+    let best = 0
+    for (const count of hits.values()) if (count > best) best = count
     if (best * 10 >= own.length * 7) stands++
   }
   return stands * 10 < draftNorms.length * 3
@@ -379,6 +668,10 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const draftLines = cleanLines(draft).map(readLine)
   const editedLines = cleanLines(edited).map(readLine)
+  // A file far too long to compare in the panel's time is refused at once, rather than a freeze; nothing is checked.
+  if (draftLines.length + editedLines.length > 100000) {
+    return { findings: [], unlike: false, referencesChecked: false, tooLong: true }
+  }
   const draftNorms = draftLines.map((line) => line.norm)
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
@@ -394,7 +687,30 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   }
   const referencesChecked = numbered >= 3
   if (referencesChecked) {
-    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried))
+    const draftKind = draftKindOf(draftLines)
+    const changedOther: OtherReferencePool = { papers: new Set(), seen: new Set() }
+    const draftOwn = new Set<string>()
+    for (const line of draftLines) {
+      if (!/para|पैरा|प्रस्तर/iu.test(line.safe)) continue
+      const hits = [...line.safe.matchAll(REFERENCE)]
+      if (hits.length === 0) continue
+      const scan = scanLine(line.safe)
+      for (const hit of hits) {
+        const at = hit.index ?? 0
+        const end = at + hit[0].length
+        const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
+        if (standingOf(scan, at, end, draftKind) === 'other') {
+          const paper = otherPaperKey(scan, at, end, draftKind)
+          if (paper) {
+            changedOther.papers.add(paper)
+            changedOther.seen.add(`${paper}\u0000${numbers}`)
+          }
+          continue
+        }
+        draftOwn.add(numbers)
+      }
+    }
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, draftOwn))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinalWordPanel } from './FinalWordPanel';
 import type { DraftRead } from './FinalWordPanel';
+import { HiddenNameInDraft } from './finalWordReaders';
 import type { EditedRead } from './finalWordReaders';
 import { readFinalWordSetting } from './finalWordSetting';
 
@@ -64,6 +65,13 @@ describe('FinalWordPanel', () => {
     expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
+  it('says a file too long to compare was not checked, never that nothing was found', async () => {
+    show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
+    choose(docx());
+    expect(await screen.findByRole('alert')).toHaveTextContent('This file is too long to compare here, so nothing was checked.');
+    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/does not look like this draft/)).not.toBeInTheDocument();
+  });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {
     show({ file: 'An invented lease.\nThe rent is due.' });
     choose(docx());
@@ -104,6 +112,30 @@ describe('FinalWordPanel', () => {
     expect(alert).toHaveTextContent('This file is locked with a password.');
     expect(alert).not.toHaveTextContent('Save it again');
   });
+  it('says an old .doc file must be saved again as .docx, not that it is locked', async () => {
+    show({ refusal: { refusal: 'old_doc' } });
+    choose(docx());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This is an old .doc file. Open it in Word, save it as .docx and choose it again.');
+    expect(alert).not.toHaveTextContent('locked with a password');
+  });
+  it('gives an old .doc file the old .doc message instead of asking for a .docx name', async () => {
+    const { readFile } = show({ refusal: { refusal: 'old_doc' } });
+    choose(docx('old-invented.doc'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This is an old .doc file. Open it in Word, save it as .docx and choose it again.');
+    expect(alert).not.toHaveTextContent('Choose a file that ends in .docx.');
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
+  it('says in plain words that a hidden name in the draft was not put back, not Try again', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const readDraft = vi.fn(async (): Promise<DraftRead> => { throw new HiddenNameInDraft(); });
+    render(<FinalWordPanel readFile={readFile} readDraft={readDraft} onClose={vi.fn()} />);
+    choose(docx());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('A masked name in the draft was never put back');
+    expect(alert).not.toHaveTextContent('Try again');
+  });
   it('compares an empty Word file and warns that it does not look like this draft', async () => {
     show({ file: '' });
     choose(docx());
@@ -119,6 +151,33 @@ describe('FinalWordPanel', () => {
     expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
     rerender(<FinalWordPanel {...props} comparedWith="Affidavit" />);
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
+  });
+  it('clears the report when the draft text changes and asks to check again', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const onClose = vi.fn();
+    const readDraftA = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const readDraftB = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraftA} onClose={onClose} />);
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    rerender(<FinalWordPanel readFile={readFile} readDraft={readDraftB} onClose={onClose} />);
+    await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
+  });
+  it('reads one line once for a thousand references on it', async () => {
+    const line = `4. ${'para 99 '.repeat(1000)}`;
+    show({ file: `${DRAFT}\n${line}` });
+    const started = performance.now();
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (1000)' })).toBeInTheDocument();
+    const elapsed = Math.round(performance.now() - started);
+    console.log(`FinalWordPanel with 1,000 references on one line: ${elapsed} ms`);
+    expect(elapsed).toBeLessThan(1000);
+  }, 30000);
+  it('says in its limits that headers and footers are not read', () => {
+    show();
+    expect(screen.getByText(/Headers and footers are not read/)).toBeInTheDocument();
   });
   it('announces the result and its count in a live region after reading', async () => {
     show();

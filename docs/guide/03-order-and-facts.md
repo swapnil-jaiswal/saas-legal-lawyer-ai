@@ -22,7 +22,7 @@ The app reads these two boxes to draft the sections. A gap in them becomes a que
 
 ## The list of dates
 
-The list of dates is on the "Brief" step "Facts and dates". Each row has a box "Date as written" and a box "Date" with a calendar.
+The list of dates is on the "Brief" step "Check facts and dates". Each row has a box "Date as written" and a box "Date" with a calendar.
 
 The file prints the words in "Date as written" when that box is filled. When it is empty, the file prints the calendar date, in the date style of the draft.
 

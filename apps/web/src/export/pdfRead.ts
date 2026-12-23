@@ -14,7 +14,26 @@ import type { PaperMm, ReadSourceFn, SourceFacts } from '@arzi/core/pdfJoinForma
 import { visibleBox } from './visibleBox'
 
 const MM_PER_POINT = 25.4 / 72
-const IMAGE_TYPES = ['image/jpeg', 'image/png'] as const
+const PNG_MAGIC: readonly number[] = [0x89, 0x50, 0x4e, 0x47]
+const JPEG_MAGIC: readonly number[] = [0xff, 0xd8, 0xff]
+
+const startsWith = (bytes: Uint8Array, magic: readonly number[]): boolean =>
+  bytes.length >= magic.length && magic.every((byte, at) => bytes[at] === byte)
+
+/**
+ * A picture's own kind: a type the browser reports is kept as the claim it is (a PNG sent as a JPEG is damaged),
+ * and when the browser reports no picture type at all (a phone or a file manager can say nothing) the bytes say
+ * what the picture is, the same way the join names them.
+ */
+const imageTypeOf = (type: string, bytes: Uint8Array): 'image/jpeg' | 'image/png' | null => {
+  const declared = type.toLowerCase().split(';')[0]?.trim() ?? ''
+  if (declared === 'image/jpeg' || declared === 'image/jpg') return 'image/jpeg'
+  if (declared === 'image/png') return 'image/png'
+  if (declared.startsWith('image/')) return null
+  if (startsWith(bytes, PNG_MAGIC)) return 'image/png'
+  if (startsWith(bytes, JPEG_MAGIC)) return 'image/jpeg'
+  return null
+}
 
 type PdfLib = typeof import('pdf-lib')
 type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs')
@@ -221,7 +240,8 @@ export const readSource: ReadSourceFn = async (key, name, type, bytes) => {
   void name // The file name is never kept, read or logged: it is the advocate's own data.
   const lib = await import('pdf-lib')
 
-  if ((IMAGE_TYPES as readonly string[]).includes(type)) return readImage(lib, key, type, bytes)
+  const imageType = imageTypeOf(type, bytes)
+  if (imageType !== null) return readImage(lib, key, imageType, bytes)
 
   let doc: import('pdf-lib').PDFDocument
   try {

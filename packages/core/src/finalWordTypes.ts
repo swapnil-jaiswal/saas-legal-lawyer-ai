@@ -37,6 +37,8 @@ export interface FinalWordReport {
   unlike: boolean
   /** False when the edited file has fewer than three paragraphs that begin with a typed number. */
   referencesChecked: boolean
+  /** True when the file is too long to compare: nothing was checked, and the panel must say so. */
+  tooLong?: boolean
 }
 
 /** Both texts hold one paragraph a line, read by the same reader. */

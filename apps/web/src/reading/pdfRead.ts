@@ -24,7 +24,7 @@ interface PickedFile { name: string; type: string; bytes: Uint8Array }
 type Detected = 'pdf' | 'docx' | 'text' | 'damaged' | 'unsupported'
 
 const PDF_MAGIC: readonly number[] = [0x25, 0x50, 0x44, 0x46]   // %PDF
-const ZIP_MAGIC: readonly number[] = [0x50, 0x4b]               // PK, the start of every .docx and every other zip
+const ZIP_MAGIC: readonly number[] = [0x50, 0x4b, 0x03, 0x04]   // the local file header signature of every zip, not the letters PK
 const OLE_MAGIC: readonly number[] = [0xd0, 0xcf, 0x11, 0xe0]   // Word 97-2003 and other compound files
 const IMAGE_MAGICS: readonly (readonly number[])[] = [
   [0x89, 0x50, 0x4e, 0x47],   // PNG

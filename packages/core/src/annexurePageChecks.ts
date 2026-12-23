@@ -29,12 +29,31 @@ const rangeOf = (record: AnnexureRecord | undefined): PagesRange | null => {
   return { from, to }
 }
 
+/** One row of the list as these checks read it: an entry that is not an object or holds no text id is a damaged row and
+ *  is dropped on its own (annexureRuleFormat.ts, decisions 2 and 7), never a throw. */
+const readRows = (m: M.MatterBodyV1): { readonly id: string; readonly label: string }[] => {
+  if (!Array.isArray(m.annexures)) return []
+  const rows: { readonly id: string; readonly label: string }[] = []
+  for (const entry of m.annexures as readonly unknown[]) {
+    if (entry === null || typeof entry !== 'object') continue
+    const row = entry as { id?: unknown; label?: unknown }
+    if (typeof row.id !== 'string') continue
+    rows.push({ id: row.id, label: typeof row.label === 'string' ? row.label : '' })
+  }
+  return rows
+}
+
+/** What the caller recorded for one row, or nothing when the caller handed in no readable records at all. */
+const recordFor = (records: ReadonlyMap<string, AnnexureRecord>, id: string): AnnexureRecord | undefined => {
+  const get = (records as { get?: unknown } | null | undefined)?.get
+  return typeof get === 'function' ? records.get(id) : undefined
+}
+
 export const annexurePageWarnings: AnnexurePageWarningsFn = (m, records) => {
   const warnings: AnnexureWarning[] = []
   // A body handed in without a list of annexures (a caller that skips parseMatterBody) is a draft with no rows, never
   // a throw: the number checks guard the same way.
-  const list: readonly M.Annexure[] = Array.isArray(m.annexures) ? m.annexures : []
-  const rows = list.map((row) => ({ row, range: rangeOf(records.get(row.id)) }))
+  const rows = readRows(m).map((row) => ({ row, range: rangeOf(recordFor(records, row.id)) }))
   if (rows.length === 0) return warnings
 
   // pages_missing: one line for the draft while no row records a range, otherwise one line per row that records none.

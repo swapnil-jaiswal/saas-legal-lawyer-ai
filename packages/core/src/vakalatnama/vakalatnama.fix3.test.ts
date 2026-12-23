@@ -88,6 +88,16 @@ describe('the sides the paper names', () => {
     expect(lines(build(matter(), { clients: ['p1', 'r1'] })).join('\n')).toContain('the petitioner and the respondent in the above case')
     expect(lines(build(matter(), { clients: ['p1', 'r1'] })).join('\n')).not.toContain('the parties')
   })
+  it('agrees in number of the persons to be added in the sentence and the cause title', () => {
+    const second = party('n2', 'other_person', 2, 'Invented Society')
+    const two = matter({ docTypeId: 'other_party_application', parties: [P1, R1, NEW, second] })
+    const en = build(two, { clients: ['n1'] })
+    expect(lines(en).join('\n')).toContain(W.en.joiningMany)
+    expect(lines(en).join('\n')).toContain('Persons to be added')
+    const hi = build(matter({ ...two, draftLanguage: 'hi' }), { clients: ['n1'] })
+    expect(lines(hi).join('\n')).toContain(W.hi.joiningMany)
+    expect(lines(hi).join('\n')).toContain('जोड़े जाने वाले व्यक्ति')
+  })
   it('names the sides in Hindi, one group at a time, with the person to be added last', () => {
     const joinMatter = matter({ docTypeId: 'other_party_application', parties: [P1, R1, NEW], draftLanguage: 'hi' })
     const hindi = body(build(joinMatter, { clients: ['r1', 'n1'] })).join('\n')

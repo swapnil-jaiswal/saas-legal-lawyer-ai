@@ -2,11 +2,11 @@
 // here is saved or sent. The sheet is React text only, so a word of the draft never runs as markup.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { choosableDates, hearingSheet, hearingSheetText, rowDay, shownDate } from '@arzi/core/hearingSheet';
+import { choosableDates, hearingSheet, hearingSheetText, rowDay, shownDate, shownText } from '@arzi/core/hearingSheet';
 import type { HearingSheetT } from '@arzi/core/hearingSheet';
 import { HEARING_DATES_MAX } from '@arzi/core/hearingSheetTypes';
 import type { HearingSheetInput } from '@arzi/core/hearingSheetTypes';
-import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import type { IsoDate } from '@arzi/core/types';
 import './hearingSheet.css';
 
@@ -28,13 +28,15 @@ export interface HearingSheetPanelProps {
   orderNote: string;
   courtName: string;
   labelOf: (n: number) => string;
+  /** The paper open in the workspace: whose prayer the sheet shows when the draft holds more than one. */
+  document?: DocumentId;
   onClose: () => void;
 }
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
-  const { t, matter, title, nextDate, orderNote, courtName, labelOf, onClose } = props;
+  const { t, matter, title, nextDate, orderNote, courtName, labelOf, document: openDocument, onClose } = props;
   // null: the advocate has not chosen, so the five newest dates stand.
   const [chosen, setChosen] = useState<string[] | null>(null);
   // The status belongs to the words copied, so it goes as soon as the sheet shows other words.
@@ -49,7 +51,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
     };
   }, []);
 
-  const input: HearingSheetInput = { matter, title, nextDate, orderNote, courtName, labelOf, chosen };
+  const input: HearingSheetInput = { matter, title, nextDate, orderNote, courtName, labelOf, chosen, ...(openDocument === undefined ? {} : { document: openDocument }) };
   const sheet = hearingSheet(input);
   const shownIds = sheet.dates.map((one) => one.id);
   const rows = choosableDates(matter);
@@ -85,7 +87,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
   const dateOf = (text: string, event: string): string => (text === '' ? event : `${text}: ${event}`);
   const lastOrderMeta = sheet.lastOrder === null ? '' : [
     shownDate(sheet.lastOrder.date),
-    sheet.lastOrder.court,
+    shownText(sheet.lastOrder.court, t),
   ].filter((part) => part !== '').join(', ');
 
   return (
@@ -115,11 +117,11 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
         <button type="button" onClick={() => { void copy(); }}>{t('hearing_sheet.copy')}</button>
         <button type="button" onClick={onClose}>{t('hearing_sheet.close')}</button>
       </div>
-      {copyState.kind === 'copied' && copyState.text === hearingSheetText(sheet, t) && <p role="status">{t('hearing_sheet.copied')}</p>}
+      <p role="status">{copyState.kind === 'copied' && copyState.text === hearingSheetText(sheet, t) ? t('hearing_sheet.copied') : ''}</p>
       {copyState.kind === 'failed' && copyState.text === hearingSheetText(sheet, t) && <p role="alert">{t('hearing_sheet.copy_failed')}</p>}
 
       <article ref={paper} className="hearing-sheet" aria-label={t('hearing_sheet.open')}>
-        {sheet.title !== '' && <p className="hearing-sheet-title">{sheet.title}</p>}
+        {sheet.title !== '' && <p className="hearing-sheet-title">{shownText(sheet.title, t)}</p>}
         {(sheet.sides.first.length > 0 || sheet.sides.second.length > 0) && (
           <p>
             {sheet.sides.first.join(', ')}
@@ -128,34 +130,36 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
           </p>
         )}
         <dl>
-          {sheet.court !== '' && (<><dt>{t('hearing_sheet.court')}</dt><dd>{sheet.court}</dd></>)}
-          {sheet.caseNumber !== '' && (<><dt>{t('hearing_sheet.case_number')}</dt><dd>{sheet.caseNumber}</dd></>)}
-          {sheet.counselFor !== '' && (<><dt>{t('hearing_sheet.counsel_for')}</dt><dd>{sheet.counselFor}</dd></>)}
+          {sheet.court !== '' && (<><dt>{t('hearing_sheet.court')}</dt><dd>{shownText(sheet.court, t)}</dd></>)}
+          {sheet.caseNumber !== '' && (<><dt>{t('hearing_sheet.case_number')}</dt><dd>{shownText(sheet.caseNumber, t)}</dd></>)}
+          {sheet.counselFor !== '' && (<><dt>{t('hearing_sheet.counsel_for')}</dt><dd>{shownText(sheet.counselFor, t)}</dd></>)}
           {sheet.nextDate !== null && (<><dt>{t('hearing_sheet.next_date')}</dt><dd>{shownDate(sheet.nextDate)}</dd></>)}
           {sheet.lastOrder !== null && (
             <>
               <dt>{t('hearing_sheet.last_order')}</dt>
               {lastOrderMeta !== '' && <dd>{lastOrderMeta}</dd>}
-              {sheet.lastOrder.text !== '' && <dd>{sheet.lastOrder.text}</dd>}
+              {sheet.lastOrder.text !== '' && <dd>{shownText(sheet.lastOrder.text, t)}</dd>}
             </>
           )}
           {sheet.impugned !== null && (
             <>
               <dt>{t('hearing_sheet.impugned')}</dt>
-              <dd>{[shownDate(sheet.impugned.date), sheet.impugned.authority, sheet.impugned.reference].filter((part) => part !== '').join(', ')}</dd>
+              <dd>{[shownDate(sheet.impugned.date), shownText(sheet.impugned.authority, t), shownText(sheet.impugned.reference, t)].filter((part) => part !== '').join(', ')}</dd>
             </>
           )}
         </dl>
-        {sheet.relief !== '' && (<><h3>{t('hearing_sheet.relief')}</h3><p>{sheet.relief}</p></>)}
-        {sheet.interim !== '' && (<><h3>{t('hearing_sheet.interim')}</h3><p>{sheet.interim}</p></>)}
+        {sheet.relief !== '' && (<><h3>{t('hearing_sheet.relief')}</h3><p>{shownText(sheet.relief, t)}</p>
+          {sheet.reliefNote === 'not_approved' && <p className="hearing-sheet-note">{t('hearing_sheet.not_approved')}</p>}</>)}
+        {sheet.interim !== '' && (<><h3>{t('hearing_sheet.interim')}</h3><p>{shownText(sheet.interim, t)}</p>
+          {sheet.interimNote === 'not_approved' && <p className="hearing-sheet-note">{t('hearing_sheet.not_approved')}</p>}</>)}
         {sheet.dates.length > 0 && (
           <>
             <h3>{t('hearing_sheet.dates')}</h3>
             <ul>
               {sheet.dates.map((one) => (
                 <li key={one.id}>
-                  {dateOf(one.dateText, one.event)}
-                  {one.annexure !== null && <span> ({one.annexure})</span>}
+                  {dateOf(shownText(one.dateText, t), shownText(one.event, t))}
+                  {one.annexure !== null && <span> ({shownText(one.annexure, t)})</span>}
                 </li>
               ))}
             </ul>
@@ -166,7 +170,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
             <h3>{t('hearing_sheet.annexures')}</h3>
             <ul>
               {sheet.annexures.map((one, index) => (
-                <li key={`${index}-${one.label}`}>{one.description === '' ? one.label : `${one.label}: ${one.description}`}</li>
+                <li key={`${index}-${one.label}`}>{one.description === '' ? shownText(one.label, t) : `${shownText(one.label, t)}: ${shownText(one.description, t)}`}</li>
               ))}
             </ul>
           </>
@@ -177,7 +181,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
             <ul>
               {sheet.authorities.map((one, index) => (
                 <li key={`${index}-${one.title}`}>
-                  {[one.title, one.citation, one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: one.paragraph })]
+                  {[shownText(one.title, t), shownText(one.citation, t), one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: one.paragraph })]
                     .filter((part) => part !== '').join(', ')}
                 </li>
               ))}
