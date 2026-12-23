@@ -618,10 +618,11 @@ const namePartPattern = (words: readonly string[]): string =>
 
 // The name's words truly run over the page edges: some page's body ENDS with its first words, each middle page's body
 // holds only the next words (page furniture beside them is fine) and the last page's body STARTS with the rest.
-const runsOverPages = (name: string, pages: readonly string[]): boolean => {
+const runsOverPages = (name: string, pages: readonly string[],
+  bodyAt: (page: string) => string = (page) => pageBody(page).trim()): boolean => {
   const words = wordsOfName(name);
   if (words.length < 2) return false;
-  const bodies = pages.map((page) => pageBody(page).trim());
+  const bodies = pages.map((page) => bodyAt(page).trim());
   for (let start = 0; start < bodies.length; start += 1) {
     const room = Math.min(words.length, bodies.length - start, 4);
     for (let parts = 2; parts <= room; parts += 1) {
@@ -650,6 +651,27 @@ interface Stats {
   pages: number;
   mainExactPages: number;
 }
+
+// A page body for the extra-hiding allowance: only the known furniture lines (a page number, an annexure stamp,
+// TRUE COPY, CONTD) are dropped, so a short all-caps line such as "K." or "K. B." is read as a name word.
+const allowanceBody = (text: string): string => {
+  const furniture = (line: string): boolean => {
+    const trimmed = line.trim();
+    if (trimmed === '' || !/\p{L}/u.test(trimmed)) return true;
+    if (/^annexure\s+[a-z]{0,2}[-\u2013]?\s*\d{1,4}[a-z]?\.?$/iu.test(trimmed)) return true;
+    if (/^[-\u2013(]?\s*(?:page|pg\.?|p\.?)?\s*(?:no\.?)?\s*\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*[-\u2013)\]]?$/iu.test(trimmed)) {
+      return true;
+    }
+    return /^(?:true\s*copy|contd\.?|continued)$/iu.test(trimmed);
+  };
+  return text.split('\n').filter((line) => !furniture(line)).join('\n').trim();
+};
+
+// Extra hiding is allowed only where a registered name's words truly run over the page edges: page 1's body ends
+// with its first words, each middle page's body holds only the next words beside furniture, the last page's body
+// starts with the rest. Every other paper gets main's answer.
+const isAllowedExtraHiding = (paper: Paper): boolean =>
+  paper.names.some((name) => runsOverPages(name, paper.pages, allowanceBody));
 
 const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null => {
   const map = mapOf(paper.names);
@@ -714,6 +736,34 @@ const checkPaper = (paper: Paper, index: number, stats?: Stats): Failure | null 
         checks.push('word-readable');
         detail.push(`page ${String(at + 1)}: main hid the word "${match[0]}" at offset ${String(start)} and this branch sends it readable`);
       }
+    }
+  }
+
+  // 1c. Extra hiding is allowed only for the two named shapes: every word this branch covers where main covered
+  //     nothing must belong to a paper whose name runs over three pages after a sentence stop or over four pages
+  //     with one word on each.
+  {
+    let extra = false;
+    for (let at = 0; at < paper.pages.length && !extra; at += 1) {
+      const original = paper.pages[at] ?? '';
+      const mainSpans = tokenSpansOf(original, old.pages[at]?.text ?? '');
+      const headSpans = tokenSpansOf(original, fresh.pages[at]?.text ?? '');
+      if (mainSpans === null || headSpans === null) continue;
+      for (const span of headSpans) {
+        const core = coreOf(original, span);
+        if (core.end <= core.start) continue;
+        for (const match of original.slice(core.start, core.end).matchAll(WORD)) {
+          const start = core.start + (match.index ?? 0);
+          if (coveredBy(mainSpans, start, start + match[0].length)) continue;
+          extra = true;
+          break;
+        }
+        if (extra) break;
+      }
+    }
+    if (extra && !isAllowedExtraHiding(paper)) {
+      checks.push('extra-hiding');
+      detail.push('this branch hides words main sent readable outside the two allowed shapes');
     }
   }
 

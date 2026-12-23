@@ -515,6 +515,158 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
   }
 }
 
+// ---- A name run over four pages, one word on each --------------------------------------------------------------
+// A four-word name may be cut one word a page: the first word ends page 1, the second is the whole body of page 2, the
+// third is the whole body of page 3 and the last word starts page 4. As with a three-page run, only page furniture
+// may stand beside those words, no other registered name may start at a middle word, and a sentence full stop after
+// the first words ends the run there.
+interface QuadSplit {
+  tail: RegExp; mid1: RegExp; mid2: RegExp; head: RegExp; token: string; original: string
+}
+const quadSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): QuadSplit[] => {
+  const splits: QuadSplit[] = []
+  const seen = new Set<string>()
+  for (const entry of map.entries) {
+    const words = nameWords(entry.original)
+    if (words.length < 4) continue
+    for (let cut1 = 1; cut1 < words.length - 2; cut1 += 1) {
+      for (let cut2 = cut1 + 1; cut2 < words.length - 1; cut2 += 1) {
+        for (let cut3 = cut2 + 1; cut3 < words.length; cut3 += 1) {
+          const tailWords = words.slice(0, cut1)
+          const mid1Words = words.slice(cut1, cut2)
+          const mid2Words = words.slice(cut2, cut3)
+          const headWords = words.slice(cut3)
+          const once = `${compareForm(entry.original)}\u0000${String(cut1)}\u0000${String(cut2)}\u0000${String(cut3)}`
+          if (seen.has(once)) continue
+          seen.add(once)
+          const mid = (pick: string[]): RegExp =>
+            new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}${pick.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}$`, 'iu')
+          splits.push({
+            tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
+            mid1: mid(mid1Words), mid2: mid(mid2Words),
+            head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+            token: entry.token, original: entry.original,
+          })
+        }
+      }
+    }
+  }
+  return splits.sort((left, right) => nameWords(right.original).length - nameWords(left.original).length)
+}
+
+const hideFourPage = (pages: readonly MaskedPage[], quads: readonly QuadSplit[], wideQuads: readonly QuadSplit[],
+  map: MaskMap, names: ReadonlySet<string>, edge: EdgeTokens): void => {
+  if (quads.length === 0) return
+  const nameStarts = new Map<string, string[]>()
+  for (const entry of map.entries) {
+    if (entry.hidden === true || !TOKEN.test(entry.token)) continue
+    const first = nameWords(entry.original ?? '')[0]
+    if (first === undefined) continue
+    const key = compareForm(entry.original ?? '')
+    nameStarts.set(first, [...(nameStarts.get(first) ?? []), key])
+  }
+  const anotherStarts = (split: QuadSplit, word: string): boolean => {
+    const starts = nameStarts.get(word) ?? []
+    return starts.some((other) => other !== compareForm(split.original))
+  }
+  // Another registered name that shares any word with this one fits the same words: the paper gets main's answer.
+  const sharedWithOther = (split: QuadSplit): boolean => {
+    const mine = nameWords(split.original)
+    const key = compareForm(split.original)
+    return map.entries.some((entry) => entry.hidden !== true && TOKEN.test(entry.token)
+      && compareForm(entry.original ?? '') !== key
+      && nameWords(entry.original ?? '').some((word) => mine.includes(word)))
+  }
+  const nonEmpty = pages.map((page, index) => (textOf(page) === '' ? -1 : index)).filter((index) => index >= 0)
+  for (let at = 0; at + 3 < nonEmpty.length; at += 1) {
+    const i1 = nonEmpty[at] as number
+    const i2 = nonEmpty[at + 1] as number
+    const i3 = nonEmpty[at + 2] as number
+    const i4 = nonEmpty[at + 3] as number
+    const p1 = pages[i1] as MaskedPage
+    const p2 = pages[i2] as MaskedPage
+    const p3 = pages[i3] as MaskedPage
+    const p4 = pages[i4] as MaskedPage
+    const attempt = (splits: readonly QuadSplit[], leftWindow: { start: number; end: number },
+      mid1Window: { start: number; end: number }, mid2Window: { start: number; end: number },
+      rightWindow: { start: number; end: number }): boolean => {
+      if (leftWindow.end <= leftWindow.start || mid1Window.end <= mid1Window.start
+        || mid2Window.end <= mid2Window.start || rightWindow.end <= rightWindow.start) return false
+      const endText = p1.text.slice(0, leftWindow.end)
+      const mid1Text = p2.text.slice(mid1Window.start, mid1Window.end)
+      const mid2Text = p3.text.slice(mid2Window.start, mid2Window.end)
+      const startText = p4.text.slice(rightWindow.start)
+      const fits: { split: QuadSplit; tail: RegExpExecArray; mid1: RegExpExecArray; mid2: RegExpExecArray; head: RegExpExecArray }[] = []
+      for (const split of splits) {
+        if (sharedWithOther(split) || anotherStarts(split, nameWords(split.original)[1] ?? '')) continue
+        const tail = split.tail.exec(endText)
+        if (tail === null) continue
+        const mid1 = split.mid1.exec(mid1Text)
+        if (mid1 === null) continue
+        const mid2 = split.mid2.exec(mid2Text)
+        if (mid2 === null) continue
+        const head = split.head.exec(startText)
+        if (head === null) continue
+        fits.push({ split, tail, mid1, mid2, head })
+      }
+      const allowed = fits.filter((fit) => !stopsSentence(fit.tail[0])
+        && middleStopOk(fit.mid1[0], fit.split.original) && middleStopOk(fit.mid2[0], fit.split.original)
+        && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
+      const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
+        && (other.tail[0].length > fit.tail[0].length || other.mid1[0].length > fit.mid1[0].length
+          || other.mid2[0].length > fit.mid2[0].length || other.head[0].length > fit.head[0].length)))
+      if (surviving.length !== 1) return false
+      const { split, tail, mid1, mid2, head } = surviving[0] as typeof fits[number]
+      const trailOf = (text: string, tokenAt: number, _tokens: TokenSpan[] | null): number => {
+        let trail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(text)?.[0].length ?? 0
+        if (trail > 0 && text[tokenAt - trail] === '.' && initialStop(text.slice(0, tokenAt - trail), split.original)) trail -= 1
+        return trail
+      }
+      const aFrom = tail.index ?? 0
+      const aTrail = trailOf(tail[0], tail[0].length, null)
+      const aTo = leftWindow.end - aTrail
+      // Middle page slices: furniture beside the word stays outside the token.
+      const midSpan = (win: { start: number; end: number }, found: RegExpExecArray): { from: number; to: number } => {
+        const lead = /^[^\p{L}\p{M}\p{N}]*/u.exec(found[0])?.[0].length ?? 0
+        let trail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(found[0])?.[0].length ?? 0
+        if (trail > 0 && found[0][found[0].length - trail] === '.'
+          && initialStop(found[0].slice(0, found[0].length - trail), split.original)) {
+          trail -= 1
+        }
+        const at = win.start + (found.index ?? 0)
+        return { from: at + lead, to: at + found[0].length - trail }
+      }
+      const m1 = midSpan(mid1Window, mid1)
+      const m2 = midSpan(mid2Window, mid2)
+      const headLead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
+      const cFrom = rightWindow.start + headLead
+      let cTo = rightWindow.start + head[0].length
+      if (startText[head[0].length] === '.' && initialStop(head[0], split.original)) cTo += 1
+      const before = endText.slice(Math.max(0, aFrom - 80), aFrom)
+      const after = startText.slice(head[0].length, head[0].length + 80)
+      const chosenToken = maskWithContext(split.original, map, before, after)
+      const token = TOKEN.test(chosenToken) ? chosenToken : split.token
+      const replace = (page: MaskedPage, index: number, from: number, to: number): void => {
+        const tokens = edge.tokensOf(index)
+        const words = originalOfSlice(page.text, from, to, tokens)
+        page.text = `${page.text.slice(0, from)}${token}${page.text.slice(to)}`
+        edge.setTokens(index, words === null ? null : tokensAfter(tokens, from, to, token, words))
+      }
+      replace(p1, i1, aFrom, aTo)
+      replace(p2, i2, m1.from, m1.to)
+      replace(p3, i3, m2.from, m2.to)
+      replace(p4, i4, cFrom, cTo)
+      return true
+    }
+    if (attempt(quads, bodyWindow(p1.text), bodyWindow(p2.text), bodyWindow(p3.text), bodyWindow(p4.text))) continue
+    if (attempt(quads, bodyWindow2(p1.text, names), bodyWindow2(p2.text, names),
+      bodyWindow2(p3.text, names), bodyWindow2(p4.text, names))) continue
+    if (attempt(wideQuads, bodyWindow(p1.text), bodyWindow(p2.text), bodyWindow(p3.text), bodyWindow(p4.text))) continue
+    attempt(wideQuads, bodyWindow2(p1.text, names), bodyWindow2(p2.text, names),
+      bodyWindow2(p3.text, names), bodyWindow2(p4.text, names))
+  }
+}
+
 // The window of a page the seam guard reads: enough to hold the end of one page's body and the start of the next.
 const SEAM_WINDOW = 120
 // What may stand between the words of one name at a seam: a page number, a running title, a footer line, a bracket.
@@ -1158,6 +1310,8 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   const names = nameWordSet(full)
   const triples = tripleSplits(full)
   const wideTriples = tripleSplits(full, TRIPLE_EDGE_WIDE)
+  const quads = quadSplits(full)
+  const wideQuads = quadSplits(full, TRIPLE_EDGE_WIDE)
   const CONTEXT = 80
   const tailOf = (text: string): string => {
     const body = bodyWindow(text)
@@ -1223,6 +1377,7 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
     const tripleWords = edgeTripleWords(full)
     const runTriples = edgeHasNameWord(pages, names, tripleWords)
     if (runTriples) hideThreePage(pages, triples, wideTriples, full, names, edge)
+    if (runTriples) hideFourPage(pages, quads, wideQuads, full, names, edge)
     const heldJoins = applyEdgeNames(pages, edge, full, names)
     const readLater = (): string[] => {
       const out: string[] = []
