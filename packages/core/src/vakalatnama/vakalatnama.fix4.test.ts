@@ -133,7 +133,7 @@ describe('a minor named in the opening sentence, and short answers', () => {
       .toContain('Invented Minor, through Invented Om')
   })
   it('reads an age in months, weeks or days as a minor\'s', () => {
-    for (const age of ['18 months', '20 weeks', '२४ माह', '40 days']) expect(isMinor({ ...MINOR, age }), age).toBe(true)
+    for (const age of ['18 months', '20 weeks', '२४ माह', '40 days', '24 महिने', '24-month', '18 mths', '30 wks', '20 हफ्ते']) expect(isMinor({ ...MINOR, age }), age).toBe(true)
     for (const age of ['18', '18 years', '30 वर्ष', '18 years 4 months']) expect(isMinor({ ...MINOR, age }), age).toBe(false)
   })
   it('reads a typed N as no', () => {

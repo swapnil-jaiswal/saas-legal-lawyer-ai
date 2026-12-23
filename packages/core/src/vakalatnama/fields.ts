@@ -35,7 +35,7 @@ export const isMinor = (p: Party): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   const found = /\d+/.exec(latin)
   // An age in months or days alone is a small child's.
-  if (found !== null && /^\s*(?:months?|days?|weeks?|माह|महीन|मास|दिन|सप्ताह)/iu.test(latin.slice(found.index + found[0].length))) return true
+  if (found !== null && /^[\s-]*(?:months?|mths?\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
   return found !== null && Number(found[0]) < 18
 }
 
