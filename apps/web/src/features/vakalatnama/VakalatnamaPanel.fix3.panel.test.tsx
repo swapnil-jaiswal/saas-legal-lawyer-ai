@@ -163,6 +163,8 @@ it('names the document type own role in the Hindi screen, in the Hindi word its 
   const misc: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application' };
   render(<UiLangProvider value="hi"><VakalatnamaPanel t={(key, params) => translate('hi', key, params)} matter={misc} core={core}
     onFields={onFields} save={save} onClose={onClose} /></UiLangProvider>);
+  expect(translate('hi', 'doctype.side.criminal_application.applicant')).toBe('आवेदक');
+  expect(translate('hi', 'doctype.side.criminal_application.opposite_party')).toBe('प्रत्यर्थी');
   expect(screen.getByText('(आवेदक)')).toBeTruthy();
   expect(screen.getByText('(प्रत्यर्थी)')).toBeTruthy();
   expect(screen.queryByText(`(${translate('hi', 'workspace.role.petitioner')})`)).toBeNull();

@@ -97,16 +97,11 @@ export const VAKALATNAMA_WORDING: Readonly<Record<'en' | 'hi', VakalatnamaWordin
   },
 }
 
-// The Hindi word of a document type's own side label for the vakalatnama, so the cause title and the sentence use
-// one word. A label absent here falls back to the role's Hindi word. Translator: check.
+// The Hindi word of a side label that has no catalogue entry yet, so the cause title and the sentence use one word.
+// Every other side word comes from the catalogue through hindiPartyLabel; a label absent from both falls back to the
+// role's Hindi word. Translator list: Plaintiff, Defendant, Sender, Addressee. Translator: check.
 // translator: check
 export const VAKALATNAMA_HINDI_SIDES: Readonly<Record<string, string>> = {
-  Petitioner: 'याचिकाकर्ता',
-  Respondent: 'प्रतिवादी',
-  'Proforma respondent': 'प्रपत्र प्रतिवादी',
-  Appellant: 'अपीलार्थी',
-  Applicant: 'आवेदक',
-  'Opposite party': 'प्रत्यर्थी',
   Plaintiff: 'वादी',
   Defendant: 'प्रतिवादी',
   Sender: 'याचिकाकर्ता',

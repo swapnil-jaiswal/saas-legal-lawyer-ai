@@ -30,12 +30,10 @@ const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
 
-// A party under 18 by the register's own age field. An age is read only when the field holds a true age (a number in
-// Latin or Devanagari digits, with or without years, months, weeks or days). A date of birth in the field is read as
-// that date against today, and a date or number that cannot be read is unknown: an unknown age is not a minor.
-const DATE_SHAPE = /\d\s*[./-]\s*\d|\b\d{1,2}\s+\d{1,2}\s+\d{4}\b/
-const AGE_UNITS = '(?:years?|yrs?\\.?|y\\.?|months?|mths?\\.?|weeks?|wks?\\.?|days?|वर्ष|साल|माह|महीन[\\p{L}\\p{M}]*|महिन[\\p{L}\\p{M}]*|मास|सप्ताह|हफ़?्त[\\p{L}\\p{M}]*|दिन)'
-const TRUE_AGE = new RegExp(`^\\s*(?:(?:age|aged|आयु|उम्र)\\s*[:=]?\\s*)?(\\d+)\\s*(?:[-\\s]?\\s*${AGE_UNITS})?(?:\\s*(?:,|\\band\\b|और)?\\s*\\d+\\s*(?:[-\\s]?\\s*${AGE_UNITS})?)*\\s*(?:\\s*old)?\\s*\\.?\\s*$`, 'iu')
+// A party under 18 by the register's own age field. The field is read as a date of birth only when it holds a full
+// valid date with a four-digit year. Any other value keeps the older reading: the first number in Latin or Devanagari
+// digits below 18 is a minor, and an age in months, weeks or days alone is a small child's. A value that looks like a
+// date but cannot be read is unknown: an unknown age is not a minor.
 
 const dateOfBirthOf = (text: string): { year: number; month: number; day: number } | null => {
   const iso = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(text)
@@ -70,15 +68,15 @@ const todayDateOf = (today: Date | string): Date => {
 export const isMinor = (p: Party, today: Date | string = new Date()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
-  if (DATE_SHAPE.test(latin)) {
-    const born = dateOfBirthOf(latin)
-    return born !== null && isUnder18On(born, todayDateOf(today))
-  }
-  if (!TRUE_AGE.test(latin)) return false
+  const born = dateOfBirthOf(latin)
+  if (born !== null) return isUnder18On(born, todayDateOf(today))
+  // A slash date, a day-month-year in words, a year-first date or "born 12" that is not a real full date is unknown.
+  if (/\//.test(latin) || /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/.test(latin)
+    || /^\s*(?:born|dob|d\.o\.b)\b/i.test(latin) || /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/.test(latin)) return false
   const found = /\d+/.exec(latin)
   if (found === null) return false
-  // An age in months or days alone is a small child's.
-  if (/^[\s-]*(?:months?|mths?\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
+  // An age in months, weeks or days alone is a small child's.
+  if (/^[\s-]*(?:months?|mths?\b|mo\b|days?|weeks?|wks?\b|माह|महीन|महिन|मास|दिन|सप्ताह|हफ़?्त)/iu.test(latin.slice(found.index + found[0].length))) return true
   return Number(found[0]) < 18
 }
 
@@ -98,8 +96,9 @@ export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null =>
 }
 
 // The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
-export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields): Party[] =>
-  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p)
+export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields,
+  today: Date | string = new Date()): Party[] =>
+  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p, today)
     && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
 type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'

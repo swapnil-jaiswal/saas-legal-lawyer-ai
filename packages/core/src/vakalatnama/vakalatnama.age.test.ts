@@ -28,3 +28,14 @@ describe('an age field holding a date of birth', () => {
     }
   })
 })
+
+describe('a loose age written in words or with a unit', () => {
+  const LOOSE = ['17 yrs approx', 'about 16', '16+', 'minor (15)', '१७ वर्ष लगभग', '17 (minor)',
+    '16.5', '16-17 years', '17-6', '6 mo']
+  it('reads each of them as an age below 18', () => {
+    for (const age of LOOSE) expect(isMinor(party(age), TODAY), age).toBe(true)
+  })
+  it('reads a full date of birth of an adult as an adult', () => {
+    for (const age of ['05/06/1990', '2010-06-05']) expect(isMinor(party(age), TODAY), age).toBe(age === '2010-06-05')
+  })
+})

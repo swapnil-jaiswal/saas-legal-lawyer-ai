@@ -6,7 +6,7 @@ import type { CaseDocument, DocBlock, DocParagraph, DocRun, DocSection, ExportWa
 import type { Party } from '../matter'
 import { applyNumeralScript } from '../devanagari'
 import { draftNumerals } from '../draftLanguage'
-import { hindiSideLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint'
+import { hindiPartyLabel, hindiSideLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint'
 import { BLANK_DETAIL, partyLabel } from '../parts'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
 import type { BuildVakalatnamaFn } from './contract'
@@ -60,17 +60,27 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const ownContext: CauseTitleContext = definition === null ? {} : causeTitleContextFor(definition, printable)
   const sideKey = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): 'petitioner' | 'respondent' | 'proforma' =>
     (r === 'proforma_respondent' ? 'proforma' : r)
+  // A Hindi application that follows the main petition prints the petition's own side words in its cause title, so
+  // the vakalatnama takes the role's word there, never the application definition's English label.
   const rawSideLabel = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
-    ownContext.partyLabels?.[sideKey(r)] ?? definition?.parties.find((s) => s.role === r)?.label
+    ownContext.partyLabels?.[sideKey(r)] ?? (hindi ? undefined : definition?.parties.find((s) => s.role === r)?.label)
   const hindiSideWord = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string => {
     const raw = rawSideLabel(r)
     const plain = raw === undefined ? '' : stripLead(raw.replace(/\s*\([^)]*\)\s*$/, '')).trim()
-    return VAKALATNAMA_HINDI_SIDES[plain] ?? hindiSideLabel(r, raw)
+    return (plain === '' ? undefined : VAKALATNAMA_HINDI_SIDES[plain]) ?? hindiSideLabel(r, raw)
+  }
+  // The cause-title label of a side in Hindi: the catalogue word with its plural bracket through hindiPartyLabel,
+  // else the translator-list word with the same bracket the court format uses.
+  const hindiTitleLabel = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string => {
+    const raw = rawSideLabel(r)
+    const plain = raw === undefined ? '' : stripLead(raw.replace(/\s*\([^)]*\)\s*$/, '')).trim()
+    const fromCatalogue = plain === '' ? null : hindiPartyLabel(`\u2026${plain}(s)`)
+    return fromCatalogue ?? `\u2026${hindiSideWord(r)}(गण)`
   }
   const hindiPartyLabels = definition === null ? undefined : {
-    petitioner: `\u2026${hindiSideWord('petitioner')}(गण)`,
-    respondent: `\u2026${hindiSideWord('respondent')}(गण)`,
-    proforma: `\u2026${hindiSideWord('proforma_respondent')}(गण)`,
+    petitioner: hindiTitleLabel('petitioner'),
+    respondent: hindiTitleLabel('respondent'),
+    proforma: hindiTitleLabel('proforma_respondent'),
   }
   const titleContext: CauseTitleContext = hindi && hindiPartyLabels !== undefined
     ? { ...ownContext, partyLabels: hindiPartyLabels } : ownContext
@@ -88,7 +98,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const listed = chosen.map((p, at) => {
     const text = chosen.length > 1 ? `(${numeral(at + 1)}) ${described(p)}` : described(p)
     if (p.id === signer?.id) return signedThrough(text)
-    return isMinor(p) ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
+    return isMinor(p, build.now) ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
   })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 
@@ -109,7 +119,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   }
   const hindiSide = (r: 'petitioner' | 'respondent' | 'proforma_respondent', n: number): string =>
     // The cause title's leading ellipsis is not part of the word in a sentence.
-    stripLead(partyLabel(`${hindiSideWord(r)}(गण)`, n))
+    stripLead(partyLabel(hindiTitleLabel(r), n))
   const sideText = (): string => joinList((['petitioner', 'respondent', 'proforma_respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length
     if (n === 0) return []
@@ -147,7 +157,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   // with no signatory prints "through" and a blank, never the minor alone.
   const signers = chosen.length === 0 ? [BLANK_DETAIL]
     : chosen.map((p) => (p.id === signer?.id ? signedThrough(p.name.trim())
-      : isMinor(p) ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
+      : isMinor(p, build.now) ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
   for (const name of signers) {
     blocks.push(paragraph(`${W.clientSigns}: ${SIGN_LINE}`, { keep: true }), paragraph(name))
   }
