@@ -73,3 +73,70 @@ describe('a two-letter word at a page edge keeps its sentence stop', () => {
     expect(unmask(out.pages[2]?.text ?? '', out.map)).toBe('Kavita K. एस. was heard.');
   });
 });
+
+describe('a stop at a page edge stays outside the name unless the register writes it', () => {
+  const compared = (names: string[], pages: string[]) => {
+    const map = mapOf(names);
+    const out = maskDocument(docOf(pages) as never, map, []);
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    expect(out.unmaskedHits).toEqual(main.unmaskedHits);
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
+    for (const page of out.pages) expect(findUnmasked(page.text, map)).toEqual([]);
+  };
+
+  it('keeps the full stop of a two-letter name word at the start of a page outside the token', () => {
+    compared(['Mirel De'], ['Notice went to Mirel', 'De. The court rose.']);
+  });
+
+  it('keeps the full stop of a two-letter word at the start of a page outside the token', () => {
+    compared(['Zorvan Quill Co'], ['Notice went to Zorvan Quill', 'Co. was heard.']);
+  });
+
+  it('keeps the full stop after a registered word written without a stop outside the token', () => {
+    compared(['Zorvan K'], ['Notice went to Zorvan', 'K. The court rose.']);
+  });
+
+  it('keeps the Devanagari danda and full stop outside the token for a name written without them', () => {
+    compared(['मिरेल दे'], ['सूचना मिरेल', 'दे। अदालत उठी।']);
+    compared(['मिरेल दे'], ['सूचना मिरेल', 'दे. अदालत उठी।']);
+  });
+
+  it('still keeps a stop the register writes inside the token', () => {
+    const map = mapOf(['Kavita K. एस.']);
+    const pages = ['The clerk said to Kavita', 'K.', 'एस. was heard.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    expect(unmask(out.pages[2]?.text ?? '', out.map)).toBe('Kavita K. एस. was heard.');
+
+    const hindi = mapOf(['कमल के. यादव']);
+    const hindiPages = ['श्री कमल के.', 'यादव ने'];
+    const hindiOut = maskDocument(docOf(hindiPages) as never, hindi, []);
+    const hindiMain = maskDocumentAtMain(docOf(hindiPages) as never, hindi, []);
+    expect(unmask(hindiOut.pages[0]?.text ?? '', hindiOut.map))
+      .toBe(unmask(hindiMain.pages[0]?.text ?? '', hindiMain.map));
+  });
+});
+
+describe('a word main hides on a page stays hidden here', () => {
+  it('hides the second word of a longer name at a page edge when no longer name fits there', () => {
+    const map = mapOf(['Asha', 'Asha Rao', 'Rao Mehra Khan Suri']);
+    const pages = ['The clerk met Asha', 'Rao', 'Mehra', 'Khan', 'Suri came.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    expect(main.pages[1]?.text).toBe('[[PARTY_2]]');
+    expect(out.pages.map((page) => page.text)).toEqual(main.pages.map((page) => page.text));
+    expect(out.unmaskedHits).toEqual([]);
+  });
+});
+
+describe('an initial alone on the middle page keeps its own stop', () => {
+  it('restores the middle page without an extra full stop', () => {
+    const map = mapOf(['Mirel K. Tandakar']);
+    const pages = ['met Mirel', 'K.', 'Tandakar.'];
+    const out = maskDocument(docOf(pages) as never, map, []);
+    const main = maskDocumentAtMain(docOf(pages) as never, map, []);
+    expect(unmask(main.pages[1]?.text ?? '', main.map)).toBe('K.');
+    expect(out.pages[1]?.text).toBe('[[PARTY_1]]');
+    expect(unmask(out.pages[1]?.text ?? '', out.map)).toBe('Mirel K. Tandakar');
+    expect(out.unmaskedHits).toEqual([]);
+  });
+});

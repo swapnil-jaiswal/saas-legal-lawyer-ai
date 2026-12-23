@@ -100,13 +100,12 @@ const registerStopWords = (map: MaskMap): ReadonlySet<string> => {
 }
 const stopWordCache = new WeakMap<MaskMap, ReadonlySet<string>>()
 
-// An initial's own full stop: the text ends with a single letter plus its combining marks (Latin "K." or "के."), or
-// a word the register itself writes with a stop ("Kavita K. एस."). A two-letter word such as "Li" at a page edge is an
-// ordinary word: the stop after it ends a sentence and stays outside the token.
+// A full stop at a page edge belongs inside the token only when the registered name itself writes a stop after that
+// word ("Kavita K. एस.", "Ramesh K. S. Rao", "कमल के. यादव"). Every other stop ends a sentence and stays outside the
+// token, exactly as main leaves it.
 const initialStop = (text: string, map: MaskMap): boolean => {
   const word = /(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]+)$/u.exec(text)?.[1]
   if (word === undefined) return false
-  if ((word.match(/\p{L}/gu) ?? []).length <= 1) return true
   return registerStopWords(map).has(word.toLowerCase())
 }
 
@@ -367,6 +366,16 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
 const SENTENCE_STOP = /[.।॥]/u
 const stopsSentence = (tail: string): boolean =>
   SENTENCE_STOP.test(/[^\p{L}\p{M}\p{N}]+$/u.exec(tail)?.[0] ?? '')
+// A lone initial on the middle page keeps its stop only when the register writes that stop after the word. Any other
+// stop after a one-letter word ends a sentence, so the middle page is no part of a three-page name run.
+const middleStopOk = (mid: string, map: MaskMap): boolean => {
+  const trail = /[^\p{L}\p{M}\p{N}]+$/u.exec(mid)?.[0] ?? ''
+  if (!trail.includes('.')) return true
+  const word = /([\p{L}\p{M}]+)[^\p{L}\p{M}\p{N}]*$/u.exec(mid)?.[1]
+  if (word === undefined) return true
+  if ((word.match(/\p{L}/gu) ?? []).length > 1) return true
+  return initialStop(word, map)
+}
 // A sentence stop between the words matched on one page: punctuation after the last word is not inside the name.
 const stopsInsideName = (matched: string): boolean =>
   // An initial's dot belongs to its letter, so "K. S. Rao" carries no sentence stop.
@@ -432,7 +441,8 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const sentenceOk = (fit: { split: TripleSplit; tail: RegExpExecArray }): boolean =>
         !stopsSentence(fit.tail[0]) || (fit.split.midWords === 1 && !anotherStarts(fit.split))
       const allowed = fits.filter((fit) => (uniqueOnly ? !anotherStarts(fit.split) : true)
-        && sentenceOk(fit) && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
+        && sentenceOk(fit) && middleStopOk(fit.mid[0], map)
+        && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
       const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
           || other.head[0].length > fit.head[0].length)))
@@ -449,9 +459,13 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const midLead = /^[^\p{L}\p{M}\p{N}]*/u.exec(mid[0])?.[0].length ?? 0
       // A hyphen or soft hyphen at the page end is the split mark itself and is hidden with the name word.
       let midTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(mid[0])?.[0].length ?? 0
-      // The stop of an initial on a middle page that holds more than one word of the name belongs inside the token.
+      // The stop of an initial on a middle page belongs inside the token when the middle page holds more than one
+      // word of the name, or when it holds only the initial and the next page starts an ordinary word rather than
+      // another registered initial. An initial followed by another initial keeps its stop beside the token.
+      const midWordCount = (mid[0].match(/[\p{L}\p{M}]+/gu) ?? []).length
+      const headFirst = /[\p{L}\p{M}]+/u.exec(head[0])?.[0] ?? ''
       if (midTrail > 0 && mid[0][mid[0].length - midTrail] === '.'
-        && (mid[0].match(/[\p{L}\p{M}]+/gu) ?? []).length > 1
+        && (midWordCount > 1 || !registerStopWords(map).has(headFirst.toLowerCase()))
         && initialStop(mid[0].slice(0, mid[0].length - midTrail), map)) {
         midTrail -= 1
       }
@@ -562,6 +576,30 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySe
   return found
 }
 
+// A registered name word standing at the edge of some page's body (in either body window) is the only way a
+// three-page run of the name can meet the pages: when none stands there, the three-page work is skipped.
+const edgeTripleWords = (map: MaskMap): ReadonlySet<string> => {
+  const words = new Set<string>()
+  for (const entry of map.entries) for (const word of nameWords(entry.original)) words.add(word)
+  return words
+}
+const edgeHasNameWord = (pages: readonly MaskedPage[], names: ReadonlySet<string>,
+  words: ReadonlySet<string>): boolean => {
+  if (words.size === 0) return false
+  for (const page of pages) {
+    const text = textOf(page)
+    if (text === '') continue
+    for (const window of [bodyWindow(text), bodyWindow2(text, names)]) {
+      if (window.end <= window.start) continue
+      const body = text.slice(window.start, window.end)
+      for (const part of [body.slice(0, 120), body.slice(-120)]) {
+        for (const token of part.match(/[\p{L}\p{M}]+/gu) ?? []) if (words.has(compareForm(token))) return true
+      }
+    }
+  }
+  return false
+}
+
 // A name whose words run over three pages in order and were not hidden with a token is reported here: its first
 // words must end the first page's body, the middle page must hold only its next words (page furniture beside them is
 // fine) and its last words must start the last page's body. This is the guard for the three-page joins the narrow fit
@@ -634,7 +672,9 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
           if (tail === null) continue
           const head = split.head.exec(right)
           if (head === null) continue
-          if (!split.mid.test(middle)) continue
+          const mid = split.mid.exec(middle)
+          if (mid === null) continue
+          if (!middleStopOk(mid[0], map)) continue
           const tailText = tail[0]
           // A full stop after the first words ends a sentence: several words on the middle page after it are not
           // read as the rest of this name.
@@ -977,9 +1017,10 @@ const continuesAnotherName = (entries: readonly LongerEntry[], token: string, wo
  *  name's token. Only the words the token really replaced are read, from the original page text, and only when they
  *  with the raw words beside them make exactly one longer registered name. */
 const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: MaskMap,
-  names: ReadonlySet<string>): void => {
+  names: ReadonlySet<string>): ((hits: readonly string[]) => boolean)[] => {
   const entries = longerEntries(map)
-  if (entries.length < 2) return
+  if (entries.length < 2) return []
+  const held: ((hits: readonly string[]) => boolean)[] = []
   const replace = (page: MaskedPage, index: number, from: number, to: number, token: string): void => {
     const tokens = edge.tokensOf(index)
     const words = originalOfSlice(page.text, from, to, tokens)
@@ -1010,21 +1051,45 @@ const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: Mas
       const span = (edge.tokensOf(at) ?? []).find((item) => item.start === tokenAt && item.end === tokenAt + token.length
         && item.token === token)
       if (span !== undefined) {
-        const fits = edgeFits(entries, 'leftToken', joinWords(span.words), startCandidates(rightSlice))
-          .filter((fit) => {
-            const words = joinWords(fit.candidate.text)
-            if (!startsAnotherName(entries, fit.token, words)) return true
-            const rest: string[] = [...joinWords(rightSlice.slice(fit.candidate.end))]
-            for (let later = rightIndex + 1; later < pages.length && rest.length < 8; later += 1) {
-              rest.push(...joinWords(textOf(pages[later])))
-            }
-            return !continuesAnotherName(entries, fit.token, words, rest)
-          })
+        const allFits = edgeFits(entries, 'leftToken', joinWords(span.words), startCandidates(rightSlice))
+        const fits = allFits.filter((fit) => {
+          const words = joinWords(fit.candidate.text)
+          if (!startsAnotherName(entries, fit.token, words)) return true
+          const rest: string[] = [...joinWords(rightSlice.slice(fit.candidate.end))]
+          for (let later = rightIndex + 1; later < pages.length && rest.length < 8; later += 1) {
+            rest.push(...joinWords(textOf(pages[later])))
+          }
+          return !continuesAnotherName(entries, fit.token, words, rest)
+        })
         if (fits.length === 1) {
           const fit = fits[0] as { token: string; candidate: RawCandidate }
           replace(left, at, tokenAt, tokenAt + token.length, fit.token)
           replace(right, rightIndex, rightWin.start + fit.candidate.start, rightWin.start + fit.candidate.end, fit.token)
           continue
+        }
+        // The filter held back the only join that fits. If no later pass hides or reports those words, make main's
+        // own join after all, so the result is never less hidden than main and no new refusal is added.
+        if (fits.length === 0 && allFits.length === 1) {
+          const fit = allFits[0] as { token: string; candidate: RawCandidate }
+          const rightFrom = rightWin.start + fit.candidate.start
+          const rightTo = rightWin.start + fit.candidate.end
+          const rightText = right.text.slice(rightFrom, rightTo)
+          const candidateWords = joinWords(rightText)
+          held.push((hits) => {
+            const leftNow = pages[at] as MaskedPage
+            const rightNow = pages[rightIndex] as MaskedPage
+            if (!TOKEN.test(leftNow.text.slice(tokenAt, tokenAt + token.length))) return false
+            if (rightNow.text.slice(rightFrom, rightTo) !== rightText) return false
+            const reported = hits.some((hit) => {
+              const hitWords = joinWords(hit)
+              return candidateWords.length > 0
+                && candidateWords.every((word, index) => hitWords[index] === word)
+            })
+            if (reported) return false
+            replace(leftNow, at, tokenAt, tokenAt + token.length, fit.token)
+            replace(rightNow, rightIndex, rightFrom, rightTo, fit.token)
+            return true
+          })
         }
       }
     }
@@ -1046,6 +1111,8 @@ const applyEdgeNames = (pages: readonly MaskedPage[], edge: EdgeTokens, map: Mas
       }
     }
   }
+  // Held joins are applied by maskDocument when no later guard reports those words.
+  return held
 }
 
 /** The body of one page and the body of the page after it, as one text. A name cut by the page end is whole here,
@@ -1133,10 +1200,23 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
       if (nextIndex === -1) break
       hideSeam(pages[at] as MaskedPage, pages[nextIndex] as MaskedPage, splits, full, names, edge, at, nextIndex)
     }
-    hideThreePage(pages, triples, wideTriples, full, names, edge)
-    applyEdgeNames(pages, edge, full, names)
-    for (const hit of seamsRead(pages, full, names)) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
-    for (const hit of triplesRead(pages, full, names)) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
+    const tripleWords = edgeTripleWords(full)
+    const runTriples = edgeHasNameWord(pages, names, tripleWords)
+    if (runTriples) hideThreePage(pages, triples, wideTriples, full, names, edge)
+    const heldJoins = applyEdgeNames(pages, edge, full, names)
+    const readLater = (): string[] => {
+      const out: string[] = []
+      for (const hit of seamsRead(pages, full, names)) if (!out.includes(hit)) out.push(hit)
+      if (runTriples) {
+        for (const hit of triplesRead(pages, full, names)) if (!out.includes(hit)) out.push(hit)
+      }
+      return out
+    }
+    let later = readLater()
+    let joined = false
+    for (const apply of heldJoins) if (apply(later)) joined = true
+    if (joined) later = readLater()
+    for (const hit of later) if (!unmaskedHits.includes(hit)) unmaskedHits.push(hit)
   }
   return { pages, map: full, unmaskedHits }
 }
