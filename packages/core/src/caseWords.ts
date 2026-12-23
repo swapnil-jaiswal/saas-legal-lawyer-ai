@@ -854,7 +854,12 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
     const cached = sharedCache.get(word)
     if (cached !== undefined) return cached
     let shared = hiddenKeys.has(compareForm(word))
-    if (!shared && LATIN_WORD.test(word)) shared = hiddenDevanagari.some((other) => devanagariMatches(other, word))
+    if (!shared && LATIN_WORD.test(word)) {
+      shared = hiddenDevanagari.some((other) => devanagariMatches(other, word))
+        || hiddenLatin.some((other) => other !== word
+          && devanagariVariantList(other).some((theirs) => devanagariVariantList(word)
+            .some((mine) => mine === theirs || canonicalDevanagari(mine) === canonicalDevanagari(theirs))))
+    }
     if (!shared && DEVANAGARI.test(word)) {
       shared = hiddenDevanagariCanon.has(canonicalDevanagari(word))
       if (!shared) shared = hiddenLatin.some((latin) => devanagariMatches(word, latin))

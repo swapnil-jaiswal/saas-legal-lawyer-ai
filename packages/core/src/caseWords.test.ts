@@ -323,6 +323,20 @@ describe('review rv-crn2', () => {
     expect(unmask(mask(texts[2] ?? '', map), map)).toBe(texts[2])
     expect(mask(texts[0] ?? '', map)).toBe('[[PARTY_1]] signed the deed.')
   })
+
+  it('hides the hidden person’s own Hindi first name beside a visible party that reads alike (M2)', () => {
+    const texts = ['Mira Rao signed the deed.', 'मिरा राव ने हस्ताक्षर किए।', 'मीरा राव ने हस्ताक्षर किए।']
+    const guarded = withCaseNames(registerMatter(visible('Mira Rao')), texts, [personOf('p1', 'Meera Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Meera Rao'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).toContain('मीरा')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    const masked = mask('मीरा ने कहा।', map)
+    expect(masked).not.toContain('मीरा')
+    expect(findUnmasked(masked, map)).toEqual([])
+    expect(unmask(masked, map)).toBe('मीरा ने कहा।')
+    expect(mask('मिरा राव ने हस्ताक्षर किए।', map)).toBe('[[PARTY_1]] ने हस्ताक्षर किए।')
+  })
 })
 
 // Review rv-crn3: a hidden person's surname shared with a visible party stays hidden wherever the visible party's
