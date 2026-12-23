@@ -97,8 +97,8 @@ export const applyEdits = (plane: GreyPlane, edits: PageEdits): GreyPlane => {
 // A pixel this dark is ink whatever the paper around it is. So a black seal or thumb mark larger than the window stays
 // black inside. White paper is about 215 to 255, so this is well under a fifth of it.
 const INK_BELOW = 50
-// Ink is 15 in 100 darker than the mean of its window. Grain on blank paper is about 3 in 100, so it stays white.
-const INK_SHARE = 0.85
+// Ink is 10 in 100 darker than the mean of its window. Grain on blank paper is about 3 in 100, so it stays white.
+const INK_SHARE = 0.9
 // The window is a sixteenth of the longer side, so a line of print fits in it. It is never under 15 pixels on a small page.
 const WINDOW_DIVISOR = 16
 const WINDOW_MIN = 15
