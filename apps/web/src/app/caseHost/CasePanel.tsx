@@ -82,8 +82,13 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
           {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
           {error === null ? null : <p role="alert">{error}</p>}
           {host.caseId === null || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
-          <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
-            onJoined={() => { setLeft(null); setGiving(true); }} onClose={onClose} />
+          {/* The paper already names a case whose record is not here: no start form may make an empty one in its place. */}
+          {record === 'missing'
+            ? <button type="button" onClick={() => host.reload()}>{t('case_register.read_again')}</button>
+            : (
+              <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
+                onJoined={() => { setLeft(null); setGiving(true); }} onClose={onClose} />
+            )}
         </>
       ) : giving ? (
         <GiveView key={paper.draftId} host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />

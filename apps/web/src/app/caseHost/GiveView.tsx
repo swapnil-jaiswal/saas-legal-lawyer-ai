@@ -54,9 +54,10 @@ export const GiveView: FC<GiveViewProps> = ({ host, paper, guard, onClose }) => 
     }).catch(() => false);
     if (!stored || out.given === null) return false;
     const given = out.given;
-    // The register holds the items now, so the paper's side is written even when its draft can't be changed.
-    paper.edit((m) => applyGiven(m, given, host.now()));
-    return true;
+    // The register holds the items now, so the paper's side is written even when its draft can't be changed; the caller
+    // is told the paper was not linked rather than that all was saved.
+    if (!paper.edit((m) => applyGiven(m, given, host.now()))) return false;
+    return paper.flush();
   };
 
   return (

@@ -42,6 +42,12 @@ describe('startCase', () => {
     const broken = { ...store, update: async () => { throw new Error('full'); } };
     expect(await startCase(broken, { wantedId: 'd1', inCase: false, name: 'A', parties: [], stamp })).toBeNull();
   });
+  it('answers null and creates no record when the paper names a case whose record is not on this device', async () => {
+    const { rows, store } = memoryStore();
+    expect(await startCase(store, { wantedId: 'd5', inCase: true, name: 'Typed name', parties: [party], stamp })).toBeNull();
+    expect(rows.size).toBe(0);
+    expect(await store.get('d5')).toBeNull();
+  });
 });
 
 it('listCases gives the live cases by name with the number of their live papers', async () => {
