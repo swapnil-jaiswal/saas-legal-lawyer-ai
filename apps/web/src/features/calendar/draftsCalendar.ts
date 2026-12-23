@@ -2,6 +2,7 @@
 // so a case here carries a neutral reference and no party names: the choice of the title and the names is offered
 // only when the advocate turns it on, and the file therefore never writes a title or a name by default.
 import { definitionFor } from '@arzi/core/buildDocument';
+import { isIsoDate } from '@arzi/core/drafts';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
@@ -88,7 +89,7 @@ export const calendarItemsOf = (drafts: readonly DraftMeta[]): CalendarDateItem[
   const seen = new Set<string>();
   const out: CalendarDateItem[] = [];
   const add = (caseId: string, date: string | null, kind: CalendarDateItem['kind']): void => {
-    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    if (typeof date !== 'string' || !isIsoDate(date)) return;
     const key = `${caseId}\u0000${date}`;
     if (seen.has(key)) return;
     seen.add(key);
