@@ -610,11 +610,19 @@ interface OtherReferencePool {
   seen: Set<string>
 }
 
-const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, draftOwn?: Set<string>): FinalWordFinding[] => {
+interface ReferenceContext {
+  draftLines: Map<string, number[][]>
+  renumber: Map<number, number>
+}
+
+const refSkeleton = (norm: string): string => norm.replace(REFERENCE, '#')
+
+const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, context?: ReferenceContext): FinalWordFinding[] => {
   const found: FinalWordFinding[] = []
   const hits = [...safe.matchAll(REFERENCE)]
   if (hits.length === 0) return found
   const scan = scanLine(safe)
+  const own: { hit: RegExpExecArray; numbers: number[] }[] = []
   for (const hit of hits) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
@@ -630,9 +638,26 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
       }
       continue
     }
-    const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
-    const moved = draftOwn !== undefined && !draftOwn.has(numbers.join(','))
-    if (moved || numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
+    own.push({ hit, numbers: (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits))) })
+  }
+  if (own.length === 0) return found
+  const lineNorm = norm(safe)
+  const key = refSkeleton(lineNorm)
+  const draftNums = context?.draftLines.get(key)
+  const allNums = own.flatMap((one) => one.numbers)
+  const explained = (n: number, draft: number[]): boolean =>
+    draft.includes(n) || draft.some((old) => context?.renumber.get(old) === n)
+  if (draftNums && draftNums.some((draft) => {
+    if (allNums.some((n) => !explained(n, draft))) return false
+    return true
+  })) return found
+  for (const one of own) {
+    if (one.numbers.some((number) => !carried.has(number))) {
+      found.push({ kind: 'reference', words: one.hit[0], line: display })
+    } else if (draftNums) {
+      const draft = draftNums[0] ?? []
+      if (one.numbers.some((number) => !explained(number, draft))) found.push({ kind: 'reference', words: one.hit[0], line: display })
+    }
   }
   return found
 }
@@ -714,28 +739,50 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   if (referencesChecked) {
     const draftKind = draftKindOf(draftLines)
     const changedOther: OtherReferencePool = { papers: new Set(), seen: new Set() }
-    const draftOwn = new Set<string>()
+    const draftLinesByKey = new Map<string, number[][]>()
     for (const line of draftLines) {
       if (!/para|पैरा|प्रस्तर/iu.test(line.safe)) continue
       const hits = [...line.safe.matchAll(REFERENCE)]
       if (hits.length === 0) continue
       const scan = scanLine(line.safe)
+      const ownNumbers: number[] = []
       for (const hit of hits) {
         const at = hit.index ?? 0
         const end = at + hit[0].length
-        const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
+        const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
         if (standingOf(scan, at, end, draftKind) === 'other') {
           const paper = otherPaperKey(scan, at, end, draftKind)
           if (paper) {
             changedOther.papers.add(paper)
-            changedOther.seen.add(`${paper}\u0000${numbers}`)
+            changedOther.seen.add(`${paper}\u0000${numbers.join(',')}`)
           }
           continue
         }
-        draftOwn.add(numbers)
+        ownNumbers.push(...numbers)
       }
+      if (ownNumbers.length === 0) continue
+      const key = refSkeleton(line.norm)
+      const list = draftLinesByKey.get(key)
+      if (list) list.push(ownNumbers)
+      else draftLinesByKey.set(key, [ownNumbers])
     }
-    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, draftOwn))
+    const renumber = new Map<number, number>()
+    const draftNumbers = new Map<string, number>()
+    const editedNumbers = new Map<string, number>()
+    for (const line of draftLines) {
+      const typed = TYPED.exec(line.safe)
+      if (typed) draftNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
+    }
+    for (const line of editedLines) {
+      const typed = TYPED.exec(line.safe)
+      if (typed) editedNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
+    }
+    for (const [lineNorm, oldNumber] of draftNumbers) {
+      const newNumber = editedNumbers.get(lineNorm)
+      if (newNumber !== undefined && newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
+    }
+    const context: ReferenceContext = { draftLines: draftLinesByKey, renumber }
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }
