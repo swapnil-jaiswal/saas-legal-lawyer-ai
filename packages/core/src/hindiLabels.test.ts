@@ -375,7 +375,7 @@ describe('Hindi buildDocument', () => {
   it('keeps every English draft byte for byte as before for every document type', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: '8469a32e9ad6fb72de4184035ee1e46a4817f898410d5924bfe8efb6d1763605',
-      stay: '044f316bdaba3844193366e77d7fda52e1f2f5fc5f3ef34f2f4f3c286318b0b1',
+      stay: '0fef6189acc18e19cce8cd2e5a0945bf61811807969ac0038d3f5b9696e298ab',
       misc_application: '2d04f65db12073d1c26cbcc7c8abb0e3a1290030000e71f20efd31f8d7068b0b',
       condonation_application: '8bfaaf2326694d590194fd339c91ccd8bcff5a9725ee70579063d1ff624c7efd',
       early_hearing_application: '8fab995add71b1191acb9ff10f4afdb78fc3d878569e3978e98d5a660e283924',
@@ -384,7 +384,7 @@ describe('Hindi buildDocument', () => {
       interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
-      criminal_application: 'e513b79803a10df7d98e4ce482518155c8a3b823944e514d3e974fd9929952b3',
+      criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
       notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
       notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',

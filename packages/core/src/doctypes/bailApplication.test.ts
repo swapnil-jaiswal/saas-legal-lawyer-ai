@@ -178,7 +178,7 @@ describe('the table of particulars of the bail application (the rows, before the
     const answered = BAIL_TABLE.rows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
     expect(answered).toEqual(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'maximum_punishment',
       'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited', 'witnesses_examined', 'other_cases', 'earlier_bail',
-      'pending_bail', 'warrant_issued', 'proclaimed'])
+      'pending_bail', 'co_accused_bail', 'warrant_issued', 'proclaimed'])
   })
 })
 

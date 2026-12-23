@@ -300,7 +300,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const filedUnder = filedUnderAnswer(m, definition);
     if (filedUnder !== '') {
       out.push({ place: 'Filed under, provision', section: 'Filed under', text: filedUnder,
-        sectionId: 'filed_under', itemId: 'filed_under', checked: false, refsResolved: holdsPart('cause_title') });
+        sectionId: 'filed_under', itemId: 'filed_under', checked: false,
+        refsResolved: holdsPart('cause_title', 'stay_title') });
     }
   }
 
