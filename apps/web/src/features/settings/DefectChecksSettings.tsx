@@ -2,7 +2,7 @@
 // they can add, edit, switch off and delete. Own checks are reminders the advocate ticks in the checklist before
 // download; they are never automatic checks and never hold a download back. Every word comes from the catalogue.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, FC } from 'react'
+import type { CSSProperties, FC, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { DefectCheck } from '@arzi/core/courtFormat'
 import { DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData'
 import { parseDefectChecklist } from '@arzi/core/defects'
@@ -133,6 +133,28 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
     setEditingId(null)
   }
 
+  // Enter saves the edit (or adds the new check), Escape leaves the edit without saving, and neither runs while an
+  // IME composition is ending.
+  const composing = (event: ReactKeyboardEvent): boolean =>
+    event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+  const editKeys = (event: ReactKeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
+    if (composing(event)) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setEditingId(null)
+      return
+    }
+    if (event.key === 'Enter' && event.currentTarget instanceof HTMLInputElement) {
+      event.preventDefault()
+      saveEdit()
+    }
+  }
+  const addTitleKeys = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (composing(event) || event.key !== 'Enter') return
+    event.preventDefault()
+    add()
+  }
+
   return (
     <section className="card" style={styles.panel} aria-labelledby={`${prefix}-heading`}>
       <h2 className="section-title" id={`${prefix}-heading`} style={styles.heading}>
@@ -203,6 +225,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                       maxLength={MAX_OWN_TITLE}
                       aria-invalid={editTitleMissing}
                       aria-describedby={editTitleMissing ? editErrorId : undefined}
+                      onKeyDown={editKeys}
                       onChange={(event) => {
                         setEditTitle(event.target.value)
                       }}
@@ -218,6 +241,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
                       style={styles.textarea}
                       value={editDescription}
                       maxLength={MAX_OWN_DESCRIPTION}
+                      onKeyDown={editKeys}
                       onChange={(event) => {
                         setEditDescription(event.target.value)
                       }}
@@ -312,6 +336,7 @@ export const DefectChecksSettings: FC<DefectChecksSettingsProps> = ({ builtIn })
         maxLength={MAX_OWN_TITLE}
         aria-invalid={addError}
         aria-describedby={addError ? `${prefix}-new-title-error` : undefined}
+        onKeyDown={addTitleKeys}
         onChange={(event) => {
           setTitle(event.target.value)
           if (addError) setAddError(false)

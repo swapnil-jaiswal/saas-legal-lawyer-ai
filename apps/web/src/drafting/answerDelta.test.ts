@@ -53,6 +53,22 @@ describe('withSectionAnswer', () => {
     expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2, 3]);
   });
 
+  it('keeps at most 20 revisions, dropping the oldest when the answer adds a 21st', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'n1', 'the newest, from the answer')] } } };
+    const many = Array.from({ length: 20 }, (_, i) => revision(i + 1, `p${i + 1}`, `wording ${i + 1}`));
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 20, staleBecause: null,
+      revisions: many } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'the matter changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(20);
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 2));
+    expect(next?.sections.facts?.currentRev).toBe(21);
+  });
+
   it('marks the new section stale when a fact or the register changed while the call ran', () => {
     const sent = base();
     const answer: MatterBodyV1 = { ...sent,

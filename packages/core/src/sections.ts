@@ -14,7 +14,7 @@ import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 
 // matter.ts keeps at most 20 revisions per section.
-const MAX_REVISIONS = 20
+export const MAX_REVISIONS = 20
 
 // What each section needs, what it may see and who writes it. Order here is document order, and numberingInput
 // follows it so a shared numbering group lists its sections in reading order. The rows are the version 1 definitions

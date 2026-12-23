@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
@@ -188,6 +188,33 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
 
   const current = TOPICS[index] ?? TOPICS[0];
 
+  // A step that takes the focused control away still keeps the keyboard in the interview. "Answer later" goes with
+  // its topic, so the next question's answer box takes the focus; a Next that reaches the last topic and is drawn
+  // disabled hands the focus to Previous (and a Previous at the first topic to Next), so no move drops it to the page
+  // body. A button that stays usable keeps the focus it has, and the first topic is drawn without moving the focus.
+  const nextRef = useRef<HTMLButtonElement | null>(null);
+  const previousRef = useRef<HTMLButtonElement | null>(null);
+  const boxToFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = boxToFocus.current;
+    if (id === null) return;
+    boxToFocus.current = null;
+    const box = document.getElementById(id);
+    if (box instanceof HTMLElement) box.focus();
+  }, [index, fieldId]);
+  const stepNext = (): void => {
+    const next = Math.min(TOPICS.length - 1, index + 1);
+    if (next === index) return;
+    setIndex(next);
+    if (next === TOPICS.length - 1) previousRef.current?.focus();
+  };
+  const stepPrevious = (): void => {
+    const next = Math.max(0, index - 1);
+    if (next === index) return;
+    setIndex(next);
+    if (next === 0) nextRef.current?.focus();
+  };
+
   const answerFor = (key: InterviewKey): InterviewAnswer | undefined => answers.find((a) => a.key === key);
 
   const reportAnswer = (key: InterviewKey, patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>) => {
@@ -238,7 +265,12 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         boxKey={`interview:${topic.topic}:answer`}
         stored={stored}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
-        onLater={() => goTo(index + 1)}
+        onLater={() => {
+          const next = Math.min(TOPICS.length - 1, index + 1);
+          if (next === index) return;
+          boxToFocus.current = `${fieldId}-${TOPICS[next]!.topic}`;
+          setIndex(next);
+        }}
         onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: stored?.notApplicable !== true })}
       />
     );
@@ -284,10 +316,10 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
             </nav>
             {renderWideTopic(current)}
             <div style={buttonRowStyle}>
-              <button type="button" onClick={() => goTo(index - 1)} disabled={index === 0}>
+              <button type="button" ref={previousRef} onClick={stepPrevious} disabled={index === 0}>
                 {t('stagesix_questions.previous_topic')}
               </button>
-              <button type="button" onClick={() => goTo(index + 1)} disabled={index === TOPICS.length - 1}>
+              <button type="button" ref={nextRef} onClick={stepNext} disabled={index === TOPICS.length - 1}>
                 {t('stagesix_questions.next_topic')}
               </button>
             </div>
@@ -299,12 +331,13 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
             </p>
             {renderTopic(current)}
             <div style={buttonRowStyle}>
-              <button type="button" onClick={() => setIndex((n) => Math.max(0, n - 1))} disabled={index === 0}>
+              <button type="button" ref={previousRef} onClick={stepPrevious} disabled={index === 0}>
                 {t('interview.previous')}
               </button>
               <button
                 type="button"
-                onClick={() => setIndex((n) => Math.min(TOPICS.length - 1, n + 1))}
+                ref={nextRef}
+                onClick={stepNext}
                 disabled={index === TOPICS.length - 1}
               >
                 {t('interview.next')}
