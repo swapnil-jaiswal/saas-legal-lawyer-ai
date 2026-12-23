@@ -117,19 +117,19 @@ describe('one line of writing in a flat dark patch is enough', () => {
     expect(isPhoto(made(page(90, 30)))).toBe(true)
   })
   it('but thick letters, the squares of a QR code and a ring are ink, not writing in the dark', () => {
-    // Softened edges, as a scanner leaves them.
+    // The share of a pixel that is ink, taken on nine points, so that an edge between two pixels is grey as in a scan.
     const soft = (ink: (x: number, y: number) => boolean): Tone => (x, y) => {
       let dark = 0
-      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (ink(x + dx, y + dy)) dark += 1
+      for (const dy of [0, 0.33, 0.67]) for (const dx of [0, 0.33, 0.67]) if (ink(x + dx, y + dy)) dark += 1
       return 245 - (215 * dark) / 9
     }
-    const block = dice(5)
-    const cells = Array.from({ length: 900 }, () => block() < 0.5)
-    const code = soft((x, y) => x >= 300 && x < 600 && y >= 300 && y < 600 && cells[Math.floor((y - 300) / 10) * 30 + Math.floor((x - 300) / 10)]!)
-    const bigRing = soft((x, y) => { const r = Math.hypot(x - 430, y - 660); return r > 90 && r < 125 })
+    const roll = dice(5)
+    const cells = Array.from({ length: 900 }, () => roll() < 0.5)
+    const code = (cell: number): Tone => soft((x, y) => x >= 200 && x < 200 + 30 * cell && y >= 300 && y < 300 + 30 * cell && cells[Math.floor((y - 300) / cell) * 30 + Math.floor((x - 200) / cell)]!)
+    const ring = soft((x, y) => { const r = Math.hypot(x - 430, y - 660); return r > 90 && r < 125 })
     const heading = soft((x, y) => y > 200 && y < 260 && Math.hypot((x % 70) - 35, y - 230) > 10 && Math.hypot((x % 70) - 35, y - 230) < 29)
-    for (const [name, tone] of [['code', code], ['ring', bigRing], ['heading', heading]] as const) {
-      for (const spread of [0, 1]) expect(isPhoto(made(tone, spread)), `${name}, grain ${spread}`).toBe(false)
+    for (const [name, tone] of [['code of 9.4', code(9.4)], ['code of 12.6', code(12.6)], ['ring', ring], ['heading', heading]] as const) {
+      for (const spread of [0, 1]) expect.soft(isPhoto(made(tone, spread)), `${name}, grain ${spread}`).toBe(false)
     }
   })
   it('but the same patch without writing is no photo', () => {

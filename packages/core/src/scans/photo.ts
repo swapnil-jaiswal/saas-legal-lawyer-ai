@@ -143,16 +143,19 @@ export const isWrittenInDark = (ground: Ground): boolean => {
   const standsOnPatch = (run: readonly number[]): boolean => {
     let left = width
     let right = 0
+    let top = height
+    let bottom = 0
     let tone = 0
     for (const at of run) {
       left = Math.min(left, at % width)
       right = Math.max(right, at % width)
+      top = Math.min(top, (at / width) | 0)
+      bottom = Math.max(bottom, (at / width) | 0)
       tone += under[at]! / run.length
     }
-    const rows = run.reduce(([top, bottom], at) => [Math.min(top, (at / width) | 0), Math.max(bottom, (at / width) | 0)] as const, [height, 0] as const)
     let all = 0
     let even = 0
-    for (let y = Math.max(0, rows[0] - away); y <= Math.min(height - 1, rows[1] + away); y += 1) {
+    for (let y = Math.max(0, top - away); y <= Math.min(height - 1, bottom + away); y += 1) {
       for (let x = Math.max(0, left - away); x <= Math.min(width - 1, right + away); x += 1) {
         all += 1
         if (Math.abs(small[y * width + x]! - tone) <= Math.max(DARK_WRITING_LEVELS, tone * DARK_GROUND_TONE)) even += 1
