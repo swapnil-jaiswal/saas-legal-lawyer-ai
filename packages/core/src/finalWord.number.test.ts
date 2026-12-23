@@ -29,7 +29,7 @@ describe('a number is named when the file gains or loses it', () => {
   })
   it('names a section number that changed, in Hindi', () => {
     const findings = checkFinalWord(DRAFT_HI, DRAFT_HI.replace('302', '304')).findings
-    expect(findings.map((one) => [one.kind, one.change])).toEqual([['number', 'gone'], ['number', 'added']])
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : null])).toEqual([['number', 'gone'], ['number', 'added']])
   })
 })
 

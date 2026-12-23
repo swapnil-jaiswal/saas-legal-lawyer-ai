@@ -293,13 +293,13 @@ test.describe('the check of the final Word file', () => {
     await page.keyboard.press('Enter');
     // Tab until the check's button has the focus, as a keyboard user would.
     for (let i = 0; i < 40; i += 1) {
-      if (await page.getByRole('button', { name: en('final_word.open'), exact: true }).evaluate((el) => el === document.activeElement)) break;
+      if (await page.getByRole('button', { name: en('final_word.open'), exact: true }).evaluate((el) => el.matches(':focus'))) break;
       await page.keyboard.press('Tab');
     }
     await page.keyboard.press('Enter');
     const panel = page.getByTestId('draft-tool');
     await expect(panel).toBeVisible();
-    await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expect.poll(() => panel.evaluate((el) => el.matches(':focus-within'))).toBe(true);
 
     // Focus is on the file box; the file is attached to it. The keyboard's Enter did not open a chooser in this browser.
     await page.getByLabel(en('final_word.file'), { exact: true }).setInputFiles({ name: 'unchanged-invented.docx', mimeType: DOCX, buffer: Buffer.from(unchanged) });
@@ -307,14 +307,14 @@ test.describe('the check of the final Word file', () => {
 
     // Tab reaches Close, and Enter closes the check.
     for (let i = 0; i < 10; i += 1) {
-      if (await page.getByRole('button', { name: en('final_word.close'), exact: true }).evaluate((el) => el === document.activeElement)) break;
+      if (await page.getByRole('button', { name: en('final_word.close'), exact: true }).evaluate((el) => el.matches(':focus'))) break;
       await page.keyboard.press('Tab');
     }
     await expect(page.getByRole('button', { name: en('final_word.close'), exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(panel).toBeHidden();
     // Focus must not fall to the page body when the check closes.
-    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? 'NONE')).not.toBe('BODY');
+    await expect.poll(() => page.evaluate<string>('document.activeElement?.tagName ?? "NONE"')).not.toBe('BODY');
     expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(WIDE.width);
   });
 
