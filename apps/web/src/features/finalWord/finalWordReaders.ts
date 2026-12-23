@@ -90,7 +90,8 @@ const compoundStreams = (bytes: Uint8Array): Map<string, Uint8Array> | null => {
     if (type !== 1 && type !== 2 && type !== 5) continue;
     if (nameLength < 2 || nameLength > 64) continue;
     const name = decoder.decode(entry.subarray(0, nameLength - 2));
-    entries.push({ name, type, start: u32(entry, 0x74), size: u32(entry, 0x78) });
+    // The size is capped at the file length, so an invented header cannot reserve more memory than the file holds.
+    entries.push({ name, type, start: u32(entry, 0x74), size: Math.min(u32(entry, 0x78), bytes.length) });
   }
   const root = entries.find((entry) => entry.type === 5);
   const miniBytes = root ? gather(chain(root.start, 65536), root.size) : null;

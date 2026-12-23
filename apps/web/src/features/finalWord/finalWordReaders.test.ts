@@ -77,6 +77,46 @@ describe('finalWordReaders', () => {
     const oldLocked = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...utf16('WordDocument'), ...fibLocked]);
     expect(await readEditedFile(new File([oldLocked], 'old-locked-invented.docx'))).toEqual({ refusal: 'password' });
   });
+  it('reads a real old .doc file as an old .doc, and caps a directory entry size at the file length', async () => {
+    const bytes = new Uint8Array(4096);
+    const put16 = (at: number, v: number) => { bytes[at] = v & 0xff; bytes[at + 1] = (v >> 8) & 0xff; };
+    const put32 = (at: number, v: number) => {
+      bytes[at] = v & 0xff; bytes[at + 1] = (v >> 8) & 0xff; bytes[at + 2] = (v >> 16) & 0xff; bytes[at + 3] = (v >>> 24) & 0xff;
+    };
+    bytes.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], 0);
+    put16(0x1e, 9);
+    put16(0x20, 6);
+    put32(0x30, 1);
+    put32(0x38, 0xffffffff);
+    put32(0x3c, 0xfffffffe);
+    put32(0x4c, 0);
+    for (let i = 1; i < 109; i += 1) put32(0x4c + i * 4, 0xffffffff);
+    put32(512, 0xfffffffe);
+    for (let i = 1; i < 128; i += 1) put32(512 + i * 4, 0xffffffff);
+    const dir = 1024;
+    bytes[dir + 0x42] = 5;
+    put16(dir + 0x40, 2);
+    put32(dir + 0x74, 0xfffffffe);
+    put32(dir + 0x78, 0);
+    const ent = dir + 128;
+    put32(ent + 0x74, 0);
+    put32(ent + 0x78, 0x80000000);
+    bytes[ent + 0x42] = 2;
+    put16(ent + 0x40, 24);
+    'WordDocument'.split('').forEach((ch, i) => { bytes[ent + i * 2] = ch.charCodeAt(0); bytes[ent + i * 2 + 1] = 0; });
+    const Real = globalThis.Uint8Array;
+    const guard = function (this: unknown, ...args: unknown[]) {
+      if (typeof args[0] === 'number' && args[0] > bytes.length) throw new RangeError('reserved too much');
+      return new (Real as unknown as new (...a: unknown[]) => Uint8Array)(...args);
+    } as unknown as typeof Uint8Array;
+    const previous = globalThis.Uint8Array;
+    globalThis.Uint8Array = guard;
+    try {
+      expect(await readEditedFile(new File([bytes], 'old-invented.doc'))).toEqual({ refusal: 'old_doc' });
+    } finally {
+      globalThis.Uint8Array = previous;
+    }
+  });
   it('names the size limit for a file over it, and reads nothing', async () => {
     const big = { name: 'big.docx', type: '', size: 20 * 1024 * 1024 + 1, arrayBuffer: vi.fn() } as unknown as File;
     expect(await readEditedFile(big)).toEqual({ refusal: 'too_large' });

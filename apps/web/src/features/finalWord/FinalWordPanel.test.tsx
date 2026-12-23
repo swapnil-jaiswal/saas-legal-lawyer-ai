@@ -111,6 +111,14 @@ describe('FinalWordPanel', () => {
     expect(alert).toHaveTextContent('This is an old .doc file. Open it in Word, save it as .docx and choose it again.');
     expect(alert).not.toHaveTextContent('locked with a password');
   });
+  it('gives an old .doc file the old .doc message instead of asking for a .docx name', async () => {
+    const { readFile } = show({ refusal: { refusal: 'old_doc' } });
+    choose(docx('old-invented.doc'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This is an old .doc file. Open it in Word, save it as .docx and choose it again.');
+    expect(alert).not.toHaveTextContent('Choose a file that ends in .docx.');
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
   it('compares an empty Word file and warns that it does not look like this draft', async () => {
     show({ file: '' });
     choose(docx());

@@ -166,7 +166,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReport(null);
     setFailure(null);
     setStale(false);
-    if (!/\.docx$/i.test(file.name)) {
+    // A .doc name is read too, so a real old .doc gets its own message rather than the .docx-name message.
+    if (!/\.(docx|doc)$/i.test(file.name)) {
       setFailure('final_word.not_docx');
       return;
     }
