@@ -28,6 +28,13 @@ import { paragraphLabels } from './paragraphLabels';
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
   ['petitioner', 'respondent', 'proforma_respondent'];
 
+// The roles one document's cause title prints. A document type that names an other_person side (the impleadment
+// application) prints the person to be added in its cause title (parts.ts), so that party is printed text of that
+// file; every other document keeps the standard roles and never prints that role.
+export const printedRolesFor = (document: DocumentId): readonly MatterBodyV1['parties'][number]['role'][] =>
+  definitionFor(document)?.parties.some((side) => side.role === 'other_person') === true
+    ? [...PRINTED_ROLES, 'other_person'] : PRINTED_ROLES;
+
 // The sections of one document kind, in definition order: what this file may print and what its pointers must
 // resolve. A type this build does not know has no sections, and the gate refuses it before that empty answer matters.
 export const sectionsOf = (document: DocumentId): SectionId[] =>
@@ -254,15 +261,16 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const holdsPart = (...parts: string[]): boolean => slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
   // The register in register order, without hidden words: what the party parts print.
   const register = [...realParties(m.parties)].sort(byRegisterOrder);
+  const printedRoles = printedRolesFor(document);
   const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
   const sideHas = (which: 'parties' | 'petitioners' | 'respondents'): boolean => {
     const roles: readonly string[] = which === 'petitioners' ? ['petitioner']
       : which === 'respondents' ? ['respondent', 'proforma_respondent']
-        : ['petitioner', 'respondent', 'proforma_respondent'];
+        : [...printedRoles];
     return register.some((party) => roles.includes(party.role) && party.name.trim() !== '');
   };
   const sideCovers = (which: 'parties' | 'petitioners' | 'respondents', role: string): boolean =>
-    which === 'parties' ? PRINTED_ROLES.includes(role as Party['role'])
+    which === 'parties' ? printedRoles.includes(role as Party['role'])
       : which === 'petitioners' ? role === 'petitioner' : role === 'respondent' || role === 'proforma_respondent';
   // One template line prints when it is a list line with a named party on its side, or any other non-blank line (the
   // builder fills its placeholders with a value or the blank). A blank line prints nothing.
@@ -526,12 +534,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   });
   const memoPrintsParticulars = memoNames && specHasBody(parts?.memoOfParties);
   register.forEach((party, at) => {
-    const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNames) && PRINTED_ROLES.includes(party.role))
+    const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNames) && printedRoles.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));
     if (here && hasVisibleText(party.name)) {
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
     }
-    if (memoPrintsParticulars && PRINTED_ROLES.includes(party.role) && party.name.trim() !== ''
+    if (memoPrintsParticulars && printedRoles.includes(party.role) && party.name.trim() !== ''
       && memoListCovers(party.role)) {
       for (const [field, label] of [['address', 'address'], ['description', 'description']] as const) {
         const raw = party[field];

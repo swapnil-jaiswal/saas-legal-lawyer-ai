@@ -17,7 +17,7 @@ import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFo
   verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
-import { PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
@@ -571,7 +571,8 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     real.some((party) => party.role === role && party.name.trim() !== '');
   if (!named('petitioner')) detail.push('petitioner');
   if (!named('respondent')) detail.push('respondent');
-  const unprinted = real.filter((party) => !PRINTED_ROLES.includes(party.role)).length;
+  const printedRoles = printedRolesFor(document);
+  const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
   return detail;
 }
