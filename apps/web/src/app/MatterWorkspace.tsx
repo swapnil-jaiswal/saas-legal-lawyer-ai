@@ -2807,7 +2807,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
   const continueTo = useMemo<ContinueTarget>(() => {
-    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview'
+    // Annexures and the hearing diary are optional and never read Done, so they are never the next step.
+    const nextStepId = ENTRY_STEPS.find((entry) => !['overview', 'annexures', 'diary'].includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
