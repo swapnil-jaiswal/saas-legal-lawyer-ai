@@ -32,7 +32,7 @@ const ROW = { id: 'c1', date: '2031-01-09', dateText: '9 January 2031', event: '
   annexureId: 'x1', quote: null, status: 'confirmed' } as const
 // Decision (owner's coordinator, safer default): a carried fact and row arrive unconfirmed, marked from the earlier
 // paper, and the advocate confirms them again in the new paper.
-const CARRIED_ROW = { ...ROW, status: 'proposed', carriedFrom: 'earlier_paper', annexureId: null } as const
+const CARRIED_ROW = { ...ROW, status: 'proposed', proposedBy: 'model', carriedFrom: 'earlier_paper', annexureId: null } as const
 
 /** One entry for every key of the NEVER list. Each holds the word NEVER, so a copy of any part shows. */
 const NEVER: Record<string, unknown> = {
