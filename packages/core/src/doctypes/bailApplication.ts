@@ -55,8 +55,8 @@ const BAIL_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'affidavit_by', label: 'Who swears the affidavit, and how is this person related to the applicant?', interviewKey: null },
 ]
 
-// The headings the Supreme Court recommended for the disclosure in every bail application (2026 INSC 144, paragraph 49),
-// with the two facts about other bail applications it asks for. A court may use its own form.
+// The headings the Supreme Court recommended for the disclosure in every bail application in February 2026,
+// with what it asks about other bail applications. A court may use its own form.
 export const BAIL_TABLE: DocAnswersTable = {
   rows: [
     { kind: 'heading', label: 'A. Case details', labelHi: 'क. मामले का विवरण' },

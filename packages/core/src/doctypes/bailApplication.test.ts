@@ -76,7 +76,7 @@ describe('the bail application definition', () => {
       application_prayer: { group: 'application_prayer', style: 'arabic' },
       application_affidavit: { group: 'application_affidavit', style: 'arabic' },
     })
-    expect(d.answersTable).toBeUndefined()
+    expect(d.answersTable).toBe(BAIL_TABLE)
   })
 
   it('asks the questions in order, with the kinds and the required answers that the export gate checks', () => {
