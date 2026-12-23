@@ -30,8 +30,8 @@ export const draftSearchWords: UiCatalogue = {
   },
   // translator: check
   'draft_search.damaged_intro': {
-    en: 'These drafts on this device are damaged and can\'t be opened. Their words are still stored here. Save each one as a file.',
-    hi: 'इस डिवाइस पर ये मसौदे खराब हो गए हैं और खुल नहीं सकते। इनके शब्द अब भी यहाँ सहेजे हैं। हर एक को फ़ाइल के रूप में सहेजें।',
+    en: 'These drafts on this device are damaged and can\'t be opened. Their words are still stored here. Save each one as a file. Do not clear this browser\'s data.',
+    hi: 'इस डिवाइस पर ये मसौदे खराब हो गए हैं और खुल नहीं सकते। इनके शब्द अब भी यहाँ सहेजे हैं। हर एक को फ़ाइल के रूप में सहेजें। इस ब्राउज़र का डेटा साफ़ न करें।',
   },
   // translator: check
   'draft_search.damaged_untitled': {

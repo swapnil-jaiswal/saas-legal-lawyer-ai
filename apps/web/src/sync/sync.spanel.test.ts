@@ -101,6 +101,23 @@ describe('a damaged record holding the newest words', () => {
     await untouched(draft('d1', { deleted: true, versions: { devA: 2 }, revision: 2, updatedAt: '2026-12-11T10:00:00.000Z' }), withMeta({ versions: { devA: 3 }, updatedAt: '2026-12-10T10:00:00.000Z' }));
   });
 
+  it('is left where it is when one of several Drive files is sound but another is a deletion or damaged', async () => {
+    const more: unknown[] = [
+      draft('d1', { deleted: true, versions: { devA: 2 }, revision: 2, updatedAt: '2026-12-05T10:00:00.000Z' }),
+      { schemaVersion: 1, meta: { id: 'd1', title: 'x' }, body: {} },
+    ];
+    for (const other of more) {
+      for (const files of [[draft('d1'), other], [other, draft('d1')]]) {
+        const h = await setUp([['d1', damaged()]], files.map((file): [string, unknown] => ['d1', file]));
+        await expect(h.sync()).rejects.toThrow('1 skipped draft(s): d1');
+        expect(await h.raw('d1')).toEqual(damaged());
+        expect(await h.named()).toEqual(['d1']);
+        expect(h.drive.upload).not.toHaveBeenCalled();
+        expect(h.drive.remove).not.toHaveBeenCalled();
+      }
+    }
+  });
+
   it('keeps ids with a colon apart and names two damaged records', async () => {
     const h = await setUp([['a', damaged('one')], ['a:b', damaged('two')]], [['a', draft('a')], ['a:b', draft('a:b')]]);
     await h.sync();

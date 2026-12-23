@@ -340,7 +340,9 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         // nothing is moved, stored or uploaded for this draft and the other drafts sync as usual.
         const damaged = (await store.unreadable?.())?.find((one) => one.key === id)?.record;
         if (aborted()) return null;
-        if (downloaded.some(({ record }) => canStandIn(record, id) && !seemsNewer(damaged, record)) && store.setAsideUnreadable
+        // Every listed file is merged, so each one has to be sound: an old sound file must not let a deletion mark in.
+        if (downloaded.length > 0 && downloaded.every(({ record }) => canStandIn(record, id))
+          && downloaded.some(({ record }) => !seemsNewer(damaged, record)) && store.setAsideUnreadable
           && (await store.setAsideUnreadable(id))) {
           rawLocal = null;
         } else {

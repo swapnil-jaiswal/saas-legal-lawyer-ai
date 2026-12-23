@@ -247,7 +247,8 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       const [keys, records] = await withTx('readonly', async (tx) => Promise.all([tx.store.getAllKeys(), tx.store.getAll()]));
       return keys.flatMap((key, at) => {
         const record = records[at] as DraftRecord;
-        if (key.startsWith('kept:') || (!key.startsWith('unreadable:') && readable(record) !== null)) return [];
+        // A record that can be read is a draft, whatever its key: it is listed, never named here.
+        if (key.startsWith('kept:') || readable(record) !== null) return [];
         return [damagedOf(key, record)];
       });
     },
@@ -256,7 +257,7 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       return withTx('readwrite', async (tx) => {
         const stored = await tx.store.get(key);
         // Only a damaged record is moved, and only once.
-        if (stored === undefined || key.startsWith('kept:') || (!key.startsWith('unreadable:') && readable(stored) !== null)) {
+        if (stored === undefined || key.startsWith('kept:') || readable(stored) !== null) {
           await tx.done;
           return false;
         }
