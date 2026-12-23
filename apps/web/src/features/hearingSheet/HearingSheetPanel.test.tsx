@@ -98,3 +98,51 @@ it('is off unless the switch says exactly on', () => {
   expect(readHearingSheetSetting({ VITE_HEARING_SHEET: 'true' })).toEqual({ enabled: false });
   expect(readHearingSheetSetting({ VITE_HEARING_SHEET: ' ON ' })).toEqual({ enabled: true });
 });
+
+it('keeps the copied status line on the page at all times, empty until used', async () => {
+  const { rerender } = render(panel());
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Copied'));
+  rerender(panel({ orderNote: 'Edited while open.' }));
+  expect(screen.getByRole('status').textContent).toBe('');
+  expect(screen.getByRole('status')).toBeTruthy();
+});
+it('shows an edit made while the sheet is open and keeps the chooser in step', () => {
+  const { rerender } = render(panel());
+  expect(within(sheet()).getByText('Quash the order.')).toBeTruthy();
+  const edited: MatterBodyV1 = { ...matter, reliefSought: 'Stay the sale.', chronology: [...matter.chronology, { ...row(7), date: '2030-07-01', dateText: '1.7.2030', event: 'Event 7' }] };
+  rerender(panel({ matter: edited }));
+  expect(within(sheet()).getByText('Stay the sale.')).toBeTruthy();
+  expect(within(sheet()).queryByText('Quash the order.')).toBeNull();
+  expect(screen.getByRole('checkbox', { name: /Event 7/ })).toBeTruthy();
+  expect(within(sheet()).getByText(/Event 7/)).toBeTruthy();
+});
+it('puts a hidden name back in the relief, or shows the line in each language when it cannot', () => {
+  const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Asha Verma', aliases: [], description: '' }];
+  const restored: MatterBodyV1 = { ...matter, parties, reliefSought: 'Quash the order against [[PARTY_1]].' };
+  const { rerender } = render(panel({ matter: restored }));
+  expect(within(sheet()).getByText('Quash the order against Asha Verma.')).toBeTruthy();
+  const lost: MatterBodyV1 = { ...matter, parties, reliefSought: 'Quash the order against [[PARTY_9]].' };
+  rerender(panel({ matter: lost }));
+  expect(within(sheet()).queryByText(/\[\[PARTY_9\]\]/)).toBeNull();
+  expect(within(sheet()).getByText('A hidden name could not be put back')).toBeTruthy();
+  rerender(panel({ matter: lost, t: (key: string, params?: Record<string, string | number>) => translate('hi', key, params) }));
+  expect(screen.getByText('छिपाया गया नाम वापस नहीं रखा जा सका')).toBeTruthy();
+});
+it('renders an empty draft with every missing item and no invented words', () => {
+  const bare: MatterBodyV1 = { ...emptyMatter() };
+  render(panel({ matter: bare, nextDate: null, orderNote: '', title: '', courtName: '' }));
+  expect(within(sheet()).getByText('Not in this draft: Case number, Next date, Last order, Key dates, Relief sought')).toBeTruthy();
+});
+it('sets 16 px side padding on the sheet in print and below 480 px, one column for labels and values', async () => {
+  const { readFileSync } = await import('node:fs');
+  const raw = readFileSync(`${process.cwd()}/apps/web/src/features/hearingSheet/hearingSheet.css`, 'utf8');
+  const printBlock = raw.slice(raw.indexOf('@media print'));
+  expect(printBlock).toMatch(/\.hearing-sheet-print \.hearing-sheet \{[^}]*padding:\s*0 16px;/);
+  const narrow = /@media \(max-width: 479\.98px\) \{([\s\S]*?)\n\}/.exec(raw)?.[1] ?? '';
+  expect(narrow).toMatch(/\.hearing-sheet \{[^}]*padding:\s*24px 16px;/);
+  expect(narrow).toMatch(/\.hearing-sheet dl \{[^}]*grid-template-columns:\s*1fr;/);
+  expect(narrow).toMatch(/\.hearing-sheet dd \{[^}]*grid-column:\s*1;/);
+});

@@ -37,7 +37,11 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.versus': { en: 'versus', hi: 'बनाम' },
   // translator: check
-  'hearing_sheet.missing': { en: 'Not in this draft: {items}', hi: 'इस मसौदे में नहीं है: {items}' },
+  'hearing_sheet.missing': { en: 'Not in this draft: {items}', hi: 'इस मसौदे में नहीं: {items}' },
+  // translator: check
+  'hearing_sheet.party_role': { en: 'Party role', hi: 'पक्षकार की भूमिका' },
+  // translator: check
+  'hearing_sheet.name_not_restored': { en: 'A hidden name could not be put back', hi: 'छिपाया गया नाम वापस नहीं रखा जा सका' },
   // translator: check
   'hearing_sheet.choose': { en: 'Choose up to {count} dates', hi: 'ज़्यादा से ज़्यादा {count} तारीखें चुनें' },
   // translator: check

@@ -105,6 +105,7 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
   // JPEG of each page is held, not three. The pages are pressed in the order of GREY_QUALITIES, so the file is the same.
   const limit = options.sizeLimitMb === null ? null : options.sizeLimitMb * 1_000_000
   let bytes = await assemble(pressed)
+  if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
   if (options.colour === 'grey' && limit !== null) {
     for (let pick = 1; pick < GREY_QUALITIES.length && bytes.length > limit; pick += 1) {
       const quality = GREY_QUALITIES[pick]!
@@ -119,6 +120,7 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
         if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
       }
       const assembled = await assemble(pressed)
+      if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
       // Each step down is smaller, so the file kept is the smallest made when no step meets the limit.
       if (assembled.length < bytes.length) bytes = assembled
     }

@@ -17,10 +17,12 @@ export const EXTRACT_NOTICES = {
   cutOff: 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?',
 } as const
 const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
-// A stand-in for a hidden name means nothing to the client. Only the app's own token word, [[PARTY_<n>]], and the
-// damaged forms of it (missing or extra brackets, a lost number or letter), not short bracketed capitals such as [FIR]
-// or [IO], and not PARTY_ inside a longer word such as THIRDPARTY_2.
-const STAND_IN = /\[{0,2}(?<![A-Za-z])PARTY[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9]*\]{0,2}/u
+// A stand-in for a hidden name means nothing to the client. It is PARTY followed by a number in any spelling and
+// letter case (PARTY_3, Party_3, PARTY 3, [[PARTY 3]], party-3), with or without brackets, not inside a longer word
+// such as THIRDPARTY_2. Ordinary words with party in them (PARTY_WISE, party wise, partywise, party 3 days before)
+// are not stand-ins. The damaged double-bracket forms without a number ([[PARTY_]], [[PARTY_X]], [[PARTY_1A]]) stay
+// stand-ins too.
+const STAND_IN = /(?<![A-Za-z])(?:\[{1,2}[Pp][Aa][Rr][Tt][Yy][ _\u2010-\u2015\t\u00A0-]*\d+[ \t\u00A0]*\]{0,2}(?![A-Za-z0-9])|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[ \t\u00A0]*(?![A-Za-z0-9])|PARTY[ \t\u00A0]+\d+(?![A-Za-z0-9])|\[\[[Pp][Aa][Rr][Tt][Yy][ \t\u00A0]*_[ \t\u00A0]*(?:[A-Za-z]?\d+[A-Za-z]?|[A-Za-z]?)\]\])/u;
 /** True when the words still hold a stand-in for a hidden name, which the client cannot read. */
 export const holdsStandIn = (text: string): boolean => STAND_IN.test(text)
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)

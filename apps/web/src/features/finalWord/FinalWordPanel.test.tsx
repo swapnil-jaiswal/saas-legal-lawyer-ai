@@ -104,6 +104,13 @@ describe('FinalWordPanel', () => {
     expect(alert).toHaveTextContent('This file is locked with a password.');
     expect(alert).not.toHaveTextContent('Save it again');
   });
+  it('says an old .doc file must be saved again as .docx, not that it is locked', async () => {
+    show({ refusal: { refusal: 'old_doc' } });
+    choose(docx());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This is an old .doc file. Open it in Word, save it as .docx and choose it again.');
+    expect(alert).not.toHaveTextContent('locked with a password');
+  });
   it('compares an empty Word file and warns that it does not look like this draft', async () => {
     show({ file: '' });
     choose(docx());

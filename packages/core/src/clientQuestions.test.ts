@@ -41,6 +41,67 @@ describe('clientQuestions', () => {
     const ordinary = ['Is THIRDPARTY_2 a party?', 'Has the THIRDPARTY_2 record been sealed?']
     expect(clientQuestions(ordinary.map((text, i) => ask(`o${i}`, text))).map((one) => one.suggested)).toEqual([true, true])
   })
+  it('treats only PARTY stand-ins as a missing name, and keeps a bare PARTY_3 out of the message', () => {
+    const list = clientQuestions([
+      ask('a', 'Was the [A] signed?'),
+      ask('b', 'Was the [FIR] registered before the notice?'),
+      ask('c', 'Did PARTY_3 sign?'),
+    ])
+    expect(list.map((one) => one.suggested)).toEqual([true, true, false])
+    expect(clientQuestionText(list, ['a', 'b', 'c'], 'Please answer:'))
+      .toBe('Please answer:\n\n1. Was the [A] signed?\n2. Was the [FIR] registered before the notice?')
+  })
+  it('stops a numbered stand-in in any spelling and leaves party words ordinary', () => {
+    const ordinary = ['Is PARTY_WISE a party?', 'Is party wise a party?', 'Is partywise a party?']
+    for (const text of ordinary) {
+      const list = clientQuestions([ask('o', text)])
+      expect(list.map((one) => one.suggested)).toEqual([true])
+      expect(clientQuestionText(list, ['o'], 'Please answer:')).toBe(`Please answer:\n\n1. ${text}`)
+    }
+    const standIns = ['Did PARTY_3 sign?', 'Did Party_3 sign?', 'Did PARTY 3 sign?', 'Did [[PARTY 3]] sign?',
+      'Did party-3 sign?', 'Did [[Party_3]] sign?']
+    for (const text of standIns) {
+      const list = clientQuestions([ask('s', text)])
+      expect(list.map((one) => one.suggested)).toEqual([false])
+      expect(clientQuestionText(list, ['s'], 'Please answer:')).toBe('')
+    }
+  })
+  it('leaves a bare PARTY_ and a bracketed PARTY_A as fact questions', () => {
+    const list = clientQuestions([ask('a', 'Put the PARTY_ code in the form.'), ask('b', 'Was [PARTY_A] signed?')])
+    expect(list.map((one) => one.suggested)).toEqual([true, true])
+    expect(clientQuestionText(list, ['a', 'b'], 'Please answer:'))
+      .toBe('Please answer:\n\n1. Put the PARTY_ code in the form.\n2. Was [PARTY_A] signed?')
+  })
+  it('treats ordinary words about a party as ordinary and still stops the stand-in spellings', () => {
+    const ordinary = ['Has party 3 filed its reply?', 'party 3 days before']
+    for (const text of ordinary) {
+      const list = clientQuestions([ask('o', text)])
+      expect(list.map((one) => one.suggested)).toEqual([true])
+      expect(clientQuestionText(list, ['o'], 'Please answer:')).toBe(`Please answer:\n\n1. ${text}`)
+    }
+    const standIns = ['Did [[PARTY_1A]] sign?', 'Did [[PARTY 3]] sign?', 'Did [[Party_3]] sign?', 'Did PARTY_3 sign?']
+    for (const text of standIns) {
+      const list = clientQuestions([ask('s', text)])
+      expect(list.map((one) => one.suggested)).toEqual([false])
+      expect(clientQuestionText(list, ['s'], 'Please answer:')).toBe('')
+    }
+    const wise = 'Is PARTY_WISE a party?'
+    const list = clientQuestions([ask('w', wise)])
+    expect(list.map((one) => one.suggested)).toEqual([true])
+    expect(clientQuestionText(list, ['w'], 'Please answer:')).toBe(`Please answer:\n\n1. ${wise}`)
+  })
+  it('stops glued stand-ins and a bracketed letter-digit form, and leaves a spaced mixed-case party ordinary', () => {
+    const standIns = ['Did Party3 sign?', 'Did PARTY3 sign?', 'Did party3 sign?', 'Did [[PARTY_A1]] sign?']
+    for (const text of standIns) {
+      const list = clientQuestions([ask('s', text)])
+      expect(list.map((one) => one.suggested)).toEqual([false])
+      expect(clientQuestionText(list, ['s'], 'Please answer:')).toBe('')
+    }
+    const ordinary = 'Did Party 3 sign?'
+    const list = clientQuestions([ask('o', ordinary)])
+    expect(list.map((one) => one.suggested)).toEqual([true])
+    expect(clientQuestionText(list, ['o'], 'Please answer:')).toBe(`Please answer:\n\n1. ${ordinary}`)
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])

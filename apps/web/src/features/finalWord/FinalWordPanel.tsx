@@ -112,7 +112,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (!fresh()) return;
     if ('refusal' in edited) {
       const key = edited.refusal === 'too_large' ? 'final_word.too_large'
-        : edited.refusal === 'password' ? 'final_word.locked' : 'final_word.not_read';
+        : edited.refusal === 'password' ? 'final_word.locked'
+          : edited.refusal === 'old_doc' ? 'final_word.old_doc' : 'final_word.not_read';
       return fail(key);
     }
     let draft: DraftRead;

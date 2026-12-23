@@ -33,7 +33,7 @@ describe('a notice shown as sent by the day it was received', () => {
   });
   it('asks for nothing more before the last day: no aim, no Sunday advice, no calendar event', () => {
     const save = vi.fn();
-    renderBox({ values: { bank_information_date: '2026-12-04', notice_received_date: '2026-12-10' }, save });
+    renderBox({ values: { cheque_date: '2026-12-01', bank_information_date: '2026-12-04', notice_received_date: '2026-12-10' }, save });
     const row = stepRow(en('cheque.step.notice'));
     expect(row).toHaveTextContent(sent());
     expect(row).not.toHaveTextContent(en('cheque.safe_day', { date: words('2026-12-31') }));
@@ -44,6 +44,17 @@ describe('a notice shown as sent by the day it was received', () => {
   it('does not say so over a notice date that cannot be used', () => {
     renderBox({ values: { bank_information_date: '2026-10-01', notice_date: '2026-09-01', notice_received_date: '2026-10-20' } });
     expect(stepRow(en('cheque.step.notice'))).not.toHaveTextContent(sent());
+  });
+});
+
+describe('a receipt by the notice’s last day stands for its date', () => {
+  it('shows the pay and complaint days with no earlier-dates hold', () => {
+    renderBox({ values: { cheque_date: '2026-12-01', bank_information_date: '2026-12-04', notice_received_date: '2026-12-10' } });
+    expect(screen.getByRole('alert')).not.toHaveTextContent(en('cheque.missing_earlier'));
+    expect(stepRow(en('cheque.step.pay'))).not.toHaveTextContent(en('cheque.status.held_missing'));
+    expect(stepRow(en('cheque.step.pay'))).toHaveTextContent(words('2026-12-25'));
+    expect(stepRow(en('cheque.step.complaint_from'))).toHaveTextContent(words('2026-12-26'));
+    expect(stepRow(en('cheque.step.complaint_by'))).toHaveTextContent(words('2027-01-26'));
   });
 });
 
@@ -58,7 +69,8 @@ describe('advice that can no longer be followed, or is not certain', () => {
     expect(screen.getByText(en('cheque.warning.notice_planned_late_passed'))).toBeInTheDocument();
   });
   it('does not say a complaint can be filed when the last day has passed and only a disputed reading leaves it open', () => {
-    renderBox({ values: { notice_received_date: '2026-02-12' }, today: '2026-03-30' });
+    renderBox({ values: { cheque_date: '2025-12-01', presentation_date: '2025-12-05', return_memo_date: '2025-12-10',
+      bank_information_date: '2026-01-05', notice_date: '2026-01-20', notice_received_date: '2026-02-12' }, today: '2026-03-30' });
     const row = stepRow(en('cheque.step.complaint_from'));
     expect(row).not.toHaveTextContent(en('cheque.status.from'));
     expect(row).toHaveTextContent(en('cheque.status.from_disputed'));
