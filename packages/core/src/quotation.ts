@@ -1,4 +1,4 @@
-import { sentenceBoundaries, sentenceSpanForMarker as sharedSentenceSpanForMarker } from './sentences'
+import { markerAttribution, sentenceBoundaries, sentenceSpanForMarker as sharedSentenceSpanForMarker } from './sentences'
 
 // Word-for-word comparison of a quotation in a draft with the text fetched from the judgment.
 // Pure: no I/O, no clock. Every result is computed from the two strings passed in.
@@ -84,20 +84,17 @@ interface QuoteIndex {
   sentenceStarts: number[]   // sorted; 0, then the first character after a sentence stop and a space
   stops: number[]            // sorted; every sentence-stop character
   markerStarts: number[]     // sorted; the first character of every citation marker
-  markerEnds: number[]       // sorted; the index just after every citation marker
 }
 
 function indexQuotations(text: string): QuoteIndex {
   const { stops, starts: sentenceStarts } = sentenceBoundaries(text)
   const markerStarts: number[] = []
-  const markerEnds: number[] = []
   const marker = new RegExp(CITE_MARKER_SOURCE, 'g')
   for (let hit = marker.exec(text); hit !== null; hit = marker.exec(text)) {
     markerStarts.push(hit.index)
-    markerEnds.push(hit.index + hit[0].length)
     if (hit[0].length === 0) marker.lastIndex += 1
   }
-  return { sentenceStarts, stops, markerStarts, markerEnds }
+  return { sentenceStarts, stops, markerStarts }
 }
 
 /** The last entry not greater than `value`, or -1 when every entry is greater. */
@@ -117,67 +114,10 @@ function lastAtOrBefore(sorted: number[], value: number): number {
   return found
 }
 
-/** The first entry not less than `value`, or the length when every entry is smaller. */
-function firstAtOrAfter(sorted: number[], value: number): number {
-  let low = 0
-  let high = sorted.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if ((sorted[middle] as number) < value) low = middle + 1
-    else high = middle
-  }
-  return low
-}
-
-/** Only a space or a tab may stand between a sentence stop and a marker that belongs to that sentence. */
-const SPACE_OR_TAB = /[ \t]/
-
 /** The index in sentenceStarts of the sentence that holds `at`. Every text has sentence 0, so this is never -1. */
 function sentenceOf(index: QuoteIndex, at: number): number {
   return Math.max(lastAtOrBefore(index.sentenceStarts, at), 0)
 }
-
-/** The marker that ends exactly at `at`, as the index of its first character, or -1. */
-function markerEndingAt(index: QuoteIndex, at: number): number {
-  const found = firstAtOrAfter(index.markerEnds, at)
-  if (found >= index.markerEnds.length || index.markerEnds[found] !== at) return -1
-  return index.markerStarts[found] as number
-}
-
-/**
- * The one attribution rule, used both by the quotation check and by the proposition shown beside a marker, so the
- * two can never disagree: which sentence a citation marker belongs to.
- *
- * A marker that follows a sentence stop with only spaces, tabs and other markers between belongs to the sentence
- * that stops there: `the court said "...". {{cite:a#s}}` is one assertion, so the marker is not lost to the next
- * sentence. A marker after a line break, or at the start of a paragraph, belongs to the sentence after it.
- *
- * Returns the sentence's index in sentenceStarts, and the position from which its stop is searched: the stop that
- * takes the marker when it stands after one, else the marker itself, so a full stop inside the sentence (as in
- * "3.14") does not cut it short.
- */
-function markerAttribution(index: QuoteIndex, text: string, at: number): { sentence: number; anchor: number } {
-  let pos = at
-  for (;;) {
-    let before = pos
-    while (before > 0 && SPACE_OR_TAB.test(text.charAt(before - 1))) before -= 1
-    const earlier = markerEndingAt(index, before)
-    if (earlier >= 0) {
-      pos = earlier
-      continue
-    }
-    let probe = before - 1
-    while (probe > 0 && /["'”’»)\]}»›]/u.test(text.charAt(probe))) probe -= 1
-    const atStop = probe >= 0 ? lastAtOrBefore(index.stops, probe) : -1
-    if (probe >= 0 && atStop >= 0 && index.stops[atStop] === probe) {
-      return { sentence: sentenceOf(index, probe), anchor: probe }
-    }
-    return { sentence: sentenceOf(index, at), anchor: at }
-  }
-}
-
-/** Where the sentence ends: its first stop at or after `from` plus one, and any markers that follow it, since they
- * speak of that sentence. */
 
 /**
  * The sentence a citation marker at `at` belongs to, as offsets into the original text. The proposition shown for a
@@ -716,7 +656,7 @@ export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
   const index = indexQuotations(text)
   // The same attribution the proposition uses: the sentences that a citation marker speaks of.
   const markedSentences = new Set<number>()
-  for (const start of index.markerStarts) markedSentences.add(markerAttribution(index, text, start).sentence)
+  for (const start of index.markerStarts) markedSentences.add(markerAttribution(text, start).from)
   const pattern = /"([^"]*)"|\u201c([^\u201d]*)\u201d/g
   for (;;) {
     const match = pattern.exec(text)
@@ -729,7 +669,7 @@ export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
     const words = wordCount(inner)
     if (words < MIN_QUOTE_WORDS) {
       if (words < SHORT_QUOTE_WORDS) continue
-      if (!markedSentences.has(sentenceOf(index, match.index))) continue
+      if (!markedSentences.has(index.sentenceStarts[sentenceOf(index, match.index)] as number)) continue
     }
     spans.push({ text: match[0], start: match.index, end: match.index + match[0].length })
   }

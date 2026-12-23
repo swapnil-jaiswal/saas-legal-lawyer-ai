@@ -507,39 +507,41 @@ const markerEndingAt = (text: string, at: number): number => {
 const isMarkerAt = (text: string, at: number): boolean => at >= 0 && at < text.length && text.startsWith('{{', at)
   && CITE_MARKER_AT.test(text.slice(at))
 
+/** Where the sentence that a citation marker at `at` belongs to starts, and where its stop is searched from. A marker
+ * that follows a sentence stop with only spaces, tabs and other markers between belongs to the sentence that stops
+ * there, and `atStop` is true then: `anchor` is that stop. Any other marker belongs to the sentence holding `at`. */
+export function markerAttribution(text: string, at: number): { from: number; anchor: number; atStop: boolean } {
+  const { stops, starts, opens } = sentenceIndexFor(text)
+  const position = Math.max(0, Math.min(at, text.length))
+  const own = { from: starts[Math.max(lastAtOrBefore(starts, position), 0)] ?? 0, anchor: position, atStop: false }
+  if (!isMarkerAt(text, position)) return own
+  let pos = position
+  for (;;) {
+    let before = pos
+    while (before > 0 && SPACE_OR_TAB.test(text.charAt(before - 1))) before -= 1
+    const earlier = markerEndingAt(text, before)
+    if (earlier >= 0) {
+      pos = earlier
+      continue
+    }
+    let probe = before - 1
+    while (probe > 0 && CLOSING_MARKS.test(text.charAt(probe)) && !opens.has(probe)) probe -= 1
+    const found = probe >= 0 ? lastAtOrBefore(stops, probe) : -1
+    if (probe >= 0 && found >= 0 && stops[found] === probe) {
+      return { from: starts[Math.max(lastAtOrBefore(starts, probe), 0)] ?? 0, anchor: probe, atStop: true }
+    }
+    return own
+  }
+}
+
 /** The sentence a citation marker or citation position at `at` belongs to, as offsets into `text`. `endAt` is the
  * end of a plain citation occurrence at `at`, so stops inside the citation itself do not cut its sentence. */
 export function sentenceSpanForMarker(text: string, at: number, endAt = at): { from: number; to: number } {
-  const { stops, starts, opens } = sentenceIndexFor(text)
+  const { stops, opens } = sentenceIndexFor(text)
   const position = Math.max(0, Math.min(at, text.length))
   const through = Math.max(position, Math.min(endAt, text.length))
-  let sentenceStart = starts[Math.max(lastAtOrBefore(starts, position), 0)] ?? 0
-  let anchor = position
-  let anchoredAtStop = false
-  const marker = isMarkerAt(text, position)
-  if (marker) {
-    let pos = position
-    for (;;) {
-      let before = pos
-      while (before > 0 && SPACE_OR_TAB.test(text.charAt(before - 1))) before -= 1
-      const earlier = markerEndingAt(text, before)
-      if (earlier >= 0) {
-        pos = earlier
-        continue
-      }
-      let probe = before - 1
-      while (probe > 0 && CLOSING_MARKS.test(text.charAt(probe)) && !opens.has(probe)) probe -= 1
-      const found = probe >= 0 ? lastAtOrBefore(stops, probe) : -1
-      if (probe >= 0 && found >= 0 && stops[found] === probe) {
-        sentenceStart = starts[Math.max(lastAtOrBefore(starts, probe), 0)] ?? 0
-        anchor = probe
-        anchoredAtStop = true
-      }
-      break
-    }
-  }
-  const from = sentenceStart
-  const fromForStop = anchoredAtStop ? anchor : Math.max(anchor, through, from)
+  const { from, anchor, atStop } = markerAttribution(text, position)
+  const fromForStop = atStop ? anchor : Math.max(anchor, through, from)
   const stopAt = firstAtOrAfter(stops, fromForStop)
   let to: number
   if (stopAt < stops.length) {
