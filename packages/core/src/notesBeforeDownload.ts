@@ -253,8 +253,8 @@ const speaksOfOnePetitioner = (text: string): boolean => {
 }
 
 // A sentence that says a licence, a lease or a stay is still running, and the words that make the claim.
-const STILL_VALID = /\b(?:is|are|remains?|shall\s+remain|continues?\s+to\s+be|subsists?)\b[^.!?\u0964]{0,40}\b(?:valid|in\s+force|effective|subsisting)\b|(?:वैध|प्रभावी)\b[^।]{0,40}तक/u
-const VALID_TILL = /\b(?:till|until|upto|up\s+to|expires?|expiry)\b|तक/u
+const STILL_VALID = /\b(?:is|are|remains?|shall\s+remain|continues?\s+to\s+be|subsists?)\b[^.!?\u0964]{0,40}\b(?:valid|in\s+force|effective|subsisting)\b|(?:वैध|प्रभावी)(?![\p{L}\p{N}])[^।]{0,40}(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])[^।]{0,40}(?:वैध|प्रभावी)(?![\p{L}\p{N}])/u
+const VALID_TILL = /\b(?:till|until|upto|up\s+to|expires?|expiry)\b|(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])/u
 const VALID_THING = /\b(?:licen[cs]e|lease|stay|permit|registration|approval|sanction|order)\b|लाइसेंस|अनुज्ञा|पट्टा|स्थगन|रोक|वैधता/u
 // A date being fixed for later is not a hearing that already happened: 'the matter is listed on 12.03.2027'.
 const FOR_LATER = /\b(?:next|listed|posted|fixed|shall|will|is\s+to\s+be|would\s+be)\b|अगल[ीे]|तारीख|नियत|होगी|होगा/u
@@ -425,13 +425,15 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
       const dates = datesOf(sentence)
       if (dates.length === 0) continue
       const allAfter = dates.every((date) => date > filing)
-      const anyBefore = dates.some((date) => date < filing)
+      // Its last day is before the filing date only when every date the sentence names is before it: a sentence that
+      // also gives the day the licence or lease began, or any later day, does not say a thing has run out.
+      const allBefore = dates.every((date) => date < filing)
       if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain)) {
         out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
           'hearing_after_filing', printed.text))
         continue
       }
-      if (anyBefore && STILL_VALID.test(plain) && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
+      if (allBefore && STILL_VALID.test(plain) && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
         out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
           'valid_ended', printed.text))
       }

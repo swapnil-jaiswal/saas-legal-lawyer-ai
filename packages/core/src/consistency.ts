@@ -68,7 +68,7 @@ const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length 
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
 // classes instead.
 const HINDI_DAY_MONTH_YEAR = new RegExp(
-  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:सन्\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:सन्|सन|ईस्वी|ई\\.\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 interface DateReader { re: RegExp; read(match: RegExpExecArray): [number, number, number] | null }
 
@@ -76,7 +76,7 @@ interface DateReader { re: RegExp; read(match: RegExpExecArray): [number, number
 const DATE_READERS: readonly DateReader[] = [
   { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, // 2021-03-12
     read: (match) => [numberAt(match, 1), numberAt(match, 2), numberAt(match, 3)] },
-  { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021
+  { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+|of\s+)?([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021
     read: (match) => {
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
@@ -86,8 +86,13 @@ const DATE_READERS: readonly DateReader[] = [
       const month = monthNumber(match[1] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 2)]
     } },
-  { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first
-    read: (match) => [numberAt(match, 3), numberAt(match, 2), numberAt(match, 1)] },
+  { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first; month first if no day-first date
+    read: (match) => {
+      const year = numberAt(match, 3)
+      const first = numberAt(match, 1)
+      const second = numberAt(match, 2)
+      return normaliseDate(year, second, first) !== null ? [year, second, first] : [year, first, second]
+    } },
   { re: HINDI_DAY_MONTH_YEAR, // 12 मार्च 2021 / १२ मार्च २०२१ / 12 मार्च सन् 2021
     read: (match) => [numberAt(match, 3), HINDI_MONTH_OF[match[2] ?? ''] ?? 0, numberAt(match, 1)] },
 ]
