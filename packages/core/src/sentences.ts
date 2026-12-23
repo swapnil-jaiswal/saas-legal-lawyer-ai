@@ -144,24 +144,9 @@ const HINDI_SENTENCE_NOUNS: ReadonlySet<string> = new Set([
   'भवन', 'धन', 'मकान', 'ज़मीन', 'जमीन', 'भूमि', 'संपत्ति', 'सम्पत्ति', 'दुकान', 'खेत', 'पैसे', 'रुपये', 'राशि', 'नाम', 'साथ', 'पास',
   'हिस्से', 'हस्ताक्षर', 'काग़ज़', 'कागज', 'गवाह', 'वारिस', 'भाई', 'बहन', 'पुत्र', 'पुत्री', 'पत्नी', 'माता', 'पिता',
 ])
-// Common endings of a Hindi name, such as सिंह in "धन सिंह".
-const HINDI_NAME_ENDINGS: ReadonlySet<string> = new Set(['सिंह', 'कुमार', 'लाल', 'राम', 'प्रसाद', 'देवी', 'नाथ', 'चंद', 'चन्द', 'दास'])
 
 // Scan 6 46d: the next word is a Devanagari word neither list knows, so a name; a number or an ordinary Hindi word
 // ends the sentence (as on 95be1b8a).
-// A listed noun followed by a name ending is a name too: "के. धन सिंह" is an initial before "धन सिंह".
-const nounThenNameEndingFollows = (text: string, at: number): boolean => {
-  let i = at + 1
-  while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
-  let j = i
-  while (j < text.length && /[\p{L}\p{M}]/u.test(text.charAt(j))) j += 1
-  if (!HINDI_SENTENCE_NOUNS.has(text.slice(i, j))) return false
-  while (j < text.length && /\s/u.test(text.charAt(j))) j += 1
-  let k = j
-  while (k < text.length && /[\p{L}\p{M}]/u.test(text.charAt(k))) k += 1
-  return HINDI_NAME_ENDINGS.has(text.slice(j, k))
-}
-
 const nextWordIsDevanagariName = (text: string, at: number): boolean => {
   let i = at + 1
   while (i < text.length && /\s/u.test(text.charAt(i))) i += 1
@@ -193,8 +178,6 @@ const SENTENCE_OPENERS: ReadonlySet<string> = new Set([
   'notice', 'notices', 'summons', 'arguments', 'counsel', 'witness', 'witnesses', 'evidence', 'bail', 'charge', 'charges', 'order',
   'orders', 'judgment', 'court', 'petitioner', 'petitioners', 'respondent', 'respondents', 'accused', 'appellant', 'applicant',
   'complainant', 'prosecution', 'defence', 'copies', 'copy', 'proceedings', 'hearing', 'trial', 'investigation', 'learned',
-  'much', 'still', 'nor', 'till', 'thereupon', 'instead', 'again', 'today', 'yesterday', 'next', 'last', 'time', 'parties',
-  'documents', 'records',
 ])
 
 // Scan 6 46d H1: "Add.", "App." and "APP." hold after Ld., learned or Crl. (unless a
@@ -217,8 +200,6 @@ const citationTitleContinues = (text: string, at: number, segmentStart: number):
   const next = text.slice(i, end)
   // "No." or "No 12" is a number; "No notice was given." is a new sentence.
   if (/^no$/iu.test(next) && !/^(?:\.|\s*\p{N})/u.test(text.slice(end, end + 20))) return /^\p{Ll}/u.test(first)
-  // "No12" is "No. 12" written without a space: a number, not a witness code.
-  if (/^no$/iu.test(next) && /^\p{N}/u.test(text.slice(end))) return true
   // "PW-1", "Ex-3" and "PW1" are a witness or an exhibit, never the prosecutor's name.
   if (/^\p{Lu}[\p{L}]{0,3}-?\p{N}/u.test(text.slice(i))) return false
   // "A. K. Quill" and "I. Quill" are a name's initials, not the words "A" and "I".
@@ -278,7 +259,6 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
         return nextWordIsDevanagariInitial(text, at)
           || previousWordIsDevanagariInitial(text, at - segment.length)
           || nextWordIsDevanagariName(text, at)
-          || nounThenNameEndingFollows(text, at)
       }
       // Scan 6 46d LOW: a bare consonant or vowel letter (ए., व., क., ख.) is an initial or a list mark; a
       // single-cluster word with a vowel sign (कि., वे., ये., मैं., ना., पे.) ends the sentence unless it is an
