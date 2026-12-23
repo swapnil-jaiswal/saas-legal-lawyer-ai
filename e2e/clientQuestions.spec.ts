@@ -269,7 +269,7 @@ test.describe('the client questions', () => {
     const second = panel.getByRole('checkbox', { name: ASKED[1], exact: true });
     await second.click();
     await expect(second).not.toBeChecked();
-    await expect(message).not.toContainText(ASKED[1]);
+    await expect(message).not.toContainText(ASKED[1] as string);
     await expect(message).toContainText(`2. ${ASKED[2]}`);
     await second.click();
     await expect(second).toBeChecked();
@@ -367,7 +367,7 @@ test.describe('the client questions', () => {
     test.setTimeout(240_000);
     await setUp(page, 375, 812);
     await openQuestions(page);
-    await expect(panelOf(page)).toContainText(ASKED[0]);
+    await expect(panelOf(page)).toContainText(ASKED[0] as string);
     await check(page, 375, 'the panel in English', 'client-questions-en-375');
   });
 
