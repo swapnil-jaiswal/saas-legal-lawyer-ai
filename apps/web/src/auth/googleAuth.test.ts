@@ -65,6 +65,24 @@ describe('createGoogleAuth', () => {
     expect(cb).toHaveBeenCalledWith(expect.objectContaining({ email: 'advocate@example.com' }));
   });
 
+  it('times the session from the token lifetime, so a laptop clock that is fast still signs in', async () => {
+    const t = setup();
+    await t.auth.init('client-1');
+    const realSec = Math.floor(t.now() / 1000);
+    t.setNow(t.now() + 2 * 3600_000);
+    const credential = [
+      b64url({ alg: 'RS256', typ: 'JWT' }),
+      b64url({ email: 'advocate@example.com', email_verified: true, sub: 'sub-0001', iat: realSec, exp: realSec + 3600 }),
+      'sig',
+    ].join('.');
+    const cb = vi.fn();
+    t.auth.onChange(cb);
+    t.sendCredential(credential);
+    expect(t.auth.current()?.email).toBe('advocate@example.com');
+    expect(t.auth.current()?.expiresAtMs).toBe(t.now() + 3600_000);
+    expect(cb).toHaveBeenCalledWith(expect.objectContaining({ email: 'advocate@example.com' }));
+  });
+
   it('returns null once the token has expired', async () => {
     const t = setup();
     await t.auth.init('client-1');
