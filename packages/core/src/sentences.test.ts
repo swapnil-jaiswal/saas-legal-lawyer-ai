@@ -535,3 +535,71 @@ describe('scan 6 46c M2: legal titles and appeal short forms do not end a senten
     expect(splitSentences(text)).toEqual([text])
   })
 })
+
+describe('scan 6 46d H1: a capitalised title short form ends its sentence before a new capitalised sentence', () => {
+  it.each([
+    [`The State was represented by the APP. The Court reserved orders ${M}.`,
+      ['The State was represented by the APP.', `The Court reserved orders ${M}.`]],
+    ['The application was filed as an App. The Court dismissed it.',
+      ['The application was filed as an App.', 'The Court dismissed it.']],
+    ['The mobile App. The users agreed to the terms.',
+      ['The mobile App.', 'The users agreed to the terms.']],
+    ['The relief sought is an Add. The Court rejected it.',
+      ['The relief sought is an Add.', 'The Court rejected it.']],
+  ])('ends the sentence at the title short form: %s', (text, expected) => {
+    expect(splitSentences(text)).toEqual(expected)
+  })
+
+  it('shows only the new sentence in the proposition for the citation', () => {
+    const text = `The State was represented by the APP. The Court reserved orders ${M}.`
+    expect(propOf(text)).toBe('The Court reserved orders.')
+    expect(selfOf(text)).toBe('The Court reserved orders.')
+  })
+
+  it.each([
+    'The State was represented by the APP. and the matter was heard on the next date.',
+    'The Add. Public Prosecutor submitted that notice is required.',
+    'The APP. (for the State) submitted that notice is required.',
+    'The APP. 12 of 2026 is listed for hearing before the Court.',
+    'The report was filed by Crl. APP. No. 12/2026 before the Court.',
+    'The reply was filed by learned APP. The witness was examined.',
+  ])('keeps the title short form where it truly continues: %s', (text) => {
+    expect(splitSentences(text)).toEqual([text])
+  })
+})
+
+describe('scan 6 46d M2: के. before an ordinary Hindi word or a number ends the sentence', () => {
+  it.each([
+    'यह मकान मेरे पिता के. सबूत के अभाव में याचिका खारिज है.',
+    'यह मकान मेरे पिता के. कार्रवाई की जा रही है.',
+    'यह मकान मेरे पिता के. बेटे को दिया गया.',
+    'यह मकान मेरे पिता के. 5 दिन का समय है.',
+  ])('ends the sentence after के.: %s', (text) => {
+    const sentences = splitSentences(text)
+    expect(sentences).toHaveLength(2)
+    expect(sentences[0]).toMatch(/के\.$/u)
+  })
+
+  it('shows the next sentence in the proposition for the citation', () => {
+    const text = `यह मकान मेरे पिता के. सबूत के अभाव में याचिका खारिज है ${M}।`
+    expect(splitSentences(text)).toEqual(['यह मकान मेरे पिता के.', `सबूत के अभाव में याचिका खारिज है ${M}।`])
+    expect(propOf(text)).toBe('सबूत के अभाव में याचिका खारिज है।')
+  })
+
+  it('keeps के. before a Devanagari name', () => {
+    const text = `यह के. क्विल का कहना है कि नोटिस ज़रूरी है ${M}।`
+    expect(splitSentences(text)).toEqual([text])
+  })
+})
+
+describe('scan 6 46d LOW: single-cluster Hindi words end the sentence unless they are initials before a name', () => {
+  it.each(['कि', 'वे', 'ये', 'मैं', 'ना', 'पे'])('ends the sentence at %s.', (word) => {
+    const text = `अदालत ने माना ${word}. अगली सुनवाई अगले सप्ताह है.`
+    expect(splitSentences(text)).toEqual([`अदालत ने माना ${word}.`, 'अगली सुनवाई अगले सप्ताह है.'])
+  })
+
+  it('keeps a single-cluster word before a name as an initial', () => {
+    const text = 'यह कि. क्विल का कहना है कि नोटिस ज़रूरी है.'
+    expect(splitSentences(text)).toEqual([text])
+  })
+})

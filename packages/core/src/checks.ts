@@ -306,7 +306,12 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
     if ((char === '.' || /[!?\u0964\u0965]/u.test(char)) && sentenceEndsAt(text, k)) return !closesBeforeContinuation(text, i)
     if (!isSingleQuoteMark(char) || certainApostropheAt(text, k)) continue
     const prev = text.charAt(k - 1)
-    if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(k + 1))) continue
+    if ((prev === 's' || prev === 'S') && /\s/u.test(text.charAt(k + 1))) {
+      // Scan 6 46d LOW: a later possessive after s ("the landlords' and the tenants' claims") shows the first mark
+      // is a possessive too, not the closing quote.
+      if (!closesBeforeContinuation(text, k)) return true
+      continue
+    }
     const wordPrev = isWordish(prev)
     const wordNext = isWordish(text.charAt(k + 1))
     if (wordPrev && wordNext) continue
@@ -315,14 +320,40 @@ const apostropheReadsAsPossessive = (text: string, i: number): boolean => {
   return !closesBeforeContinuation(text, i)
 }
 
-// Scan 6 46c M1: with no later single quote in the sentence, a single quote after s closes its quotation when what
-// follows is a continuation (a bracket, a dash, a new opening quote or a joining or verb word such as "are" or
-// "and"); before a noun ("tenants' rights") it stays the possessive apostrophe.
+// Scan 6 46c M1 and 46d M1: with no later single quote in the sentence, a single quote after s closes its
+// quotation when what follows is a continuation (a bracket, a dash, a new opening quote or a lower-case word that
+// carries the sentence on: prepositions, conjunctions, pronouns, auxiliaries and common verbs such as "before",
+// "without", "under", "unless", "after", "while", "when", "since", "because", "against" or "during"); before a
+// noun ("tenants' rights") it stays the possessive apostrophe.
 const CONTINUATION_AFTER_QUOTE: ReadonlySet<string> = new Set([
-  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'but', 'by', 'can', 'could', 'did', 'do', 'does', 'for',
-  'from', 'had', 'has', 'have', 'he', 'if', 'in', 'is', 'it', 'may', 'must', 'not', 'of', 'on', 'or', 'shall',
-  'she', 'should', 'that', 'the', 'they', 'this', 'to', 'was', 'we', 'were', 'which', 'who', 'will', 'with',
-  'would',
+  'a', 'about', 'above', 'across', 'after', 'again', 'against', 'ago', 'all', 'along', 'already', 'also', 'although',
+  'among', 'amongst', 'an', 'and', 'another', 'any', 'are', 'around', 'as', 'at', 'away', 'back', 'be', 'because',
+  'been', 'before', 'behind', 'below', 'beneath', 'beside', 'besides', 'between', 'beyond', 'both', 'but', 'by', 'can',
+  'could', 'despite', 'did', 'do', 'does', 'down', 'during', 'each', 'either', 'else', 'even', 'ever', 'every',
+  'except', 'few', 'for', 'from', 'further', 'had', 'has', 'have', 'he', 'her', 'here', 'hers', 'herself', 'him',
+  'himself', 'his', 'how', 'however', 'if', 'in', 'inside', 'into', 'is', 'it', 'its', 'itself', 'just', 'later',
+  'less', 'like', 'many', 'may', 'me', 'might', 'more', 'most', 'much', 'must', 'my', 'myself', 'near', 'neither',
+  'never', 'no', 'nor', 'not', 'now', 'of', 'off', 'on', 'once', 'only', 'onto', 'or', 'other', 'our', 'ours',
+  'ourselves', 'out', 'outside', 'over', 'own', 'past', 'per', 'perhaps', 'rather', 'same', 'she', 'should', 'since',
+  'so', 'some', 'still', 'such', 'than', 'that', 'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there',
+  'these', 'they', 'this', 'those', 'though', 'through', 'throughout', 'till', 'to', 'too', 'toward', 'towards',
+  'under', 'underneath', 'unless', 'until', 'up', 'upon', 'us', 'very', 'via', 'was', 'we', 'were', 'what',
+  'whatever', 'when', 'whenever', 'where', 'whereas', 'wherever', 'whether', 'which', 'while', 'who', 'whom', 'whose',
+  'why', 'will', 'with', 'within', 'without', 'would', 'yet', 'you', 'your', 'yours', 'yourself', 'yourselves',
+  'said', 'says', 'held', 'holds', 'read', 'reads', 'states', 'stated', 'provides', 'provided', 'applies', 'applied',
+  'means', 'meant', 'stands', 'stood', 'follows', 'followed', 'remains', 'remained', 'becomes', 'became', 'come',
+  'comes', 'go', 'goes', 'give', 'gives', 'gave', 'take', 'takes', 'took', 'make', 'makes', 'made', 'use', 'uses',
+  'used', 'need', 'needs', 'needed', 'show', 'shows', 'showed', 'find', 'finds', 'found', 'call', 'calls', 'called',
+  'refer', 'refers', 'referred', 'relate', 'relates', 'deal', 'deals', 'fall', 'falls', 'arise', 'arises', 'carry',
+  'carries', 'contain', 'contains', 'include', 'includes', 'require', 'requires', 'required', 'permit', 'permits',
+  'prohibit', 'prohibits', 'submit', 'submits', 'submitted', 'argue', 'argues', 'argued', 'contend', 'contends',
+  'plead', 'pleads', 'pleaded', 'allege', 'alleges', 'alleged', 'observe', 'observes', 'observed', 'note', 'notes',
+  'noted', 'record', 'records', 'recorded', 'recite', 'recites', 'mention', 'mentions', 'mentioned', 'declare',
+  'declares', 'declared', 'treat', 'treats', 'describe', 'describes', 'define', 'defines', 'prescribe', 'prescribes',
+  'impose', 'imposes', 'grant', 'grants', 'reject', 'rejects', 'dismiss', 'dismisses', 'accept', 'accepts', 'admit',
+  'admits', 'deny', 'denies', 'prove', 'proves', 'establish', 'establishes', 'support', 'supports', 'contradict',
+  'contradicts', 'vary', 'varies', 'differ', 'differs', 'change', 'changes', 'affect', 'affects', 'govern', 'governs',
+  'cover', 'covers', 'extend', 'extends', 'limit', 'limits', 'restrict', 'restricts',
 ])
 
 const closesBeforeContinuation = (text: string, i: number): boolean => {

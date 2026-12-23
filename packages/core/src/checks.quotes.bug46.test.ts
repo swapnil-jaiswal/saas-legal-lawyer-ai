@@ -163,3 +163,33 @@ describe('scan 6 46c M1: a single quote after s closes before a continuation whe
     expect(verdictsOf(text).map((row) => row.quotation)).toEqual(['exact']);
   });
 });
+
+describe('scan 6 46d M: a quote after s closes before any lower-case continuation word', () => {
+  it.each(['before', 'without', 'under', 'unless', 'after', 'while', 'when', 'since', 'because', 'against', 'during'])(
+    'closes the span and is exact before %s',
+    (word) => {
+      const text = `The Court held 'the order binds the parties' ${word} the High Court ${M1}.`;
+      const index = indexDraftQuotations(text);
+      expect(index.spans).toHaveLength(1);
+      expect(index.spans[0]?.text).toBe("'the order binds the parties'");
+      expect(index.spans[0]?.unclosed).toBe(false);
+      expect(verdictsOf(text).map((row) => row.quotation)).toEqual(['exact']);
+    },
+  );
+});
+
+describe('scan 6 46d LOW: a possessive after s inside an open quote does not close it', () => {
+  it('keeps both plural possessives as apostrophes in the landlords\' and the tenants\' claims', () => {
+    const text = `He referred to 'the landlords' and the tenants' claims ${M1}.`;
+    const index = indexDraftQuotations(text);
+    expect(index.spans.map((span) => span.text)).not.toContain("'the landlords'");
+    expect(index.spans.every((span) => span.unclosed)).toBe(true);
+  });
+
+  it('keeps tenants\' rights before a noun as an apostrophe', () => {
+    const text = `The Court held 'tenants' rights are protected' ${M1}.`;
+    const index = indexDraftQuotations(text);
+    expect(index.spans.map((span) => span.text)).toEqual(["'tenants' rights are protected'"]);
+    expect(index.spans[0]?.unclosed).toBe(false);
+  });
+});
