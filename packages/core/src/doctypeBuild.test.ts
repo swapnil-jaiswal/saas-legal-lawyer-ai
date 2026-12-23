@@ -36,7 +36,7 @@ const def = (id: string): DocTypeDefinition => {
 // The three kinds this build learned after version 1, one from each family it added.
 const AFTER_V1 = ['misc_application', 'notice_ni_138', 'second_appeal'] as const
 // The two case applications, which block an empty section or a missing required answer.
-const CASE_APPLICATION_IDS = ['other_party_application', 'interim_order_application']
+const CASE_APPLICATION_IDS = ['other_party_application', 'interim_order_application', 'criminal_application']
 
 const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: null })
 const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>

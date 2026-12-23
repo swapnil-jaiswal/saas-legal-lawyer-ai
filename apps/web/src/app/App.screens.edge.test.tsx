@@ -131,7 +131,7 @@ describe('the screens outside an open draft, at their edges', () => {
     const picker = await screen.findByLabelText('Document type');
     // The papers on trial are offered only where their switch is on; this build has it off.
     const offered = ALL_DEFINITIONS.filter((definition) => definition.trial !== true);
-    expect(ALL_DEFINITIONS.length - offered.length).toBe(3);
+    expect(ALL_DEFINITIONS.length - offered.length).toBe(4);
     const others = offered.filter((definition) => definition.id !== 'petition' && definition.id !== 'stay');
     const pickerIds = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
     // Together the two rows and the picker offer the registry, in its order: nothing invented and nothing left out.

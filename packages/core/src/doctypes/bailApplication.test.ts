@@ -1,0 +1,201 @@
+// The bail application: structure, what it asks, its titles, its table of particulars and what it blocks. Invented words only.
+import { describe, expect, it } from 'vitest'
+import { applicationIdsFor } from '../filingApplications'
+import { buildRegistry } from '../doctypeRegistry'
+import { translate } from '../i18n'
+import { documentTitleFor } from '../docAnswers'
+import { exportGate } from '../exportGate'
+import { emptyMatter } from '../matterOps'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import type { DocTypeDefinition } from '../doctype'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { ExportGateInput } from '../export'
+import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from '../matter'
+import { ALL_DEFINITIONS } from './index'
+import { BAIL_APPLICATION_DEFINITIONS, BAIL_TABLE } from './bailApplication'
+
+const NOW = '2031-04-05T09:00:00.000Z'
+const ID = 'criminal_application'
+const definition = (): DocTypeDefinition => {
+  const found = BAIL_APPLICATION_DEFINITIONS.find((d) => d.id === ID)
+  if (found === undefined) throw new Error(`no definition ${ID}`)
+  return found
+}
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+
+const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: 'records' })
+const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
+  ({ sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, paragraphs, instruction: null, model: null, promptVersion: null }] })
+
+// A matter with every section written and every required answer typed, and the provision it is filed under answered.
+const filled = (): MatterBodyV1 => {
+  const d = definition()
+  const sections: Record<string, SectionDraft> = {}
+  for (const section of d.sections) sections[section.key] = sec(section.key, [para(`${section.key}-p1`, `Invented ${section.key} text.`)])
+  const docAnswers = Object.fromEntries(d.questions.filter((q) => q.required === true).map((q) => [q.key, 'Invented answer.']))
+  const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
+  return { ...emptyMatter(), docTypeId: ID, sections, docAnswers, interview }
+}
+
+const gate = (m: MatterBodyV1): ReturnType<typeof exportGate> => exportGate({
+  matter: m, template: template(), unconfirmed: [],
+  citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+  importPending: false, defects: [], documentId: ID,
+} as ExportGateInput)
+
+describe('the bail application definition', () => {
+  it('is an unconfirmed High Court application on trial, with its title printed and a before-arrest title variant', () => {
+    const d = definition()
+    expect([d.id, d.title, d.family, d.forum, d.confirmed, d.parent, d.trial, d.titleHeading, d.dateFields, d.limitationCheck])
+      .toEqual([ID, 'Bail application', 'application', 'high_court', false, null, true, true, [], false])
+    expect(d.titleVariants).toEqual([{ question: 'before_arrest', answer: true, title: 'Application for anticipatory bail' }])
+    expect(d.parties).toEqual([{ role: 'petitioner', label: 'Applicant' }, { role: 'respondent', label: 'Opposite party' }])
+    expect(buildRegistry(BAIL_APPLICATION_DEFINITIONS).rejected).toEqual([])
+    expect(buildRegistry(ALL_DEFINITIONS).rejected).toEqual([])
+  })
+
+  it('has the application, its prayer and a sworn affidavit, numbered on their own, as the other applications do', () => {
+    const d = definition()
+    expect(d.sections.map((s) => [s.key, s.title, s.source, s.sworn, s.required, s.requiresFacts, s.contextFrom, s.blocksWhenEmpty])).toEqual([
+      ['application', 'Application', 'model', false, true, true, [], true],
+      ['application_prayer', 'Prayer', 'model', false, true, true, ['application'], true],
+      ['application_affidavit', 'Affidavit in support', 'model', true, true, true, ['application', 'application_prayer'], true],
+    ])
+    expect(d.layout).toEqual([
+      { kind: 'part', part: 'cause_title', sectionId: null },
+      { kind: 'model', section: 'application' },
+      { kind: 'model', section: 'application_prayer' },
+      { kind: 'model', section: 'application_affidavit' },
+      { kind: 'part', part: 'verification_block', sectionId: null, closes: 'application_affidavit' },
+      { kind: 'part', part: 'advocate_block', sectionId: null },
+    ])
+    expect(d.numbering).toEqual({
+      application: { group: 'application', style: 'arabic' },
+      application_prayer: { group: 'application_prayer', style: 'arabic' },
+      application_affidavit: { group: 'application_affidavit', style: 'arabic' },
+    })
+    expect(d.answersTable).toBeUndefined()
+  })
+
+  it('asks the questions in order, with the kinds and the required answers that the export gate checks', () => {
+    expect(definition().questions.map((q) => [q.key, q.label, q.kind ?? 'text', q.required ?? false])).toEqual([
+      ['filed_under', 'Filed under (section, order or rule, and the Act)', 'text', false],
+      ['before_arrest', 'Is this an application for bail before arrest (anticipatory bail)?', 'yes_no', false],
+      ['which_application', 'Is this the first, second or a later bail application for this FIR?', 'text', true],
+      ['fir_number_date', 'FIR number and date', 'text', true],
+      ['police_station', 'Police station, district and State', 'text', true],
+      ['offence_sections', 'Sections invoked', 'text', true],
+      ['maximum_punishment', 'Maximum punishment prescribed', 'text', false],
+      ['arrest_date', 'Date of arrest (write Not arrested if there was no arrest)', 'text', false],
+      ['custody_period', 'Total period of custody undergone', 'text', false],
+      ['trial_stage', 'Stage of proceedings (investigation, chargesheet, cognizance, framing of charges or trial)', 'text', false],
+      ['witnesses_cited', 'Total number of witnesses cited in the chargesheet', 'text', false],
+      ['witnesses_examined', 'Number of prosecution witnesses examined', 'text', false],
+      ['other_cases', 'Other criminal cases: FIR number and police station, sections, and status', 'text', true],
+      ['earlier_bail', 'Earlier bail applications: court, case number and outcome', 'text', true],
+      ['pending_bail', 'Is any other bail application pending for this FIR, in any court?', 'text', true],
+      ['warrant_issued', 'Was any non-bailable warrant issued? Give the details', 'text', false],
+      ['proclaimed', 'Was the applicant declared a proclaimed offender? Give the details', 'text', false],
+      ['co_accused_bail', 'Has any co-accused been given bail? Give the court, case number and date', 'text', false],
+      ['grounds_for_bail', 'Why should bail be granted?', 'text', false],
+      ['affidavit_by', 'Who swears the affidavit, and how is this person related to the applicant?', 'text', false],
+    ])
+    expect(definition().questions.every((q) => q.interviewKey === null)).toBe(true)
+    expect(definition().questions.find((q) => q.key === 'filed_under')?.guidance).toBe(
+      'Regular bail: section 483 of the BNSS (earlier section 439 of the CrPC). Anticipatory bail: section 482 of the BNSS (earlier section 438).')
+    expect(definition().questions.filter((q) => q.guidance !== undefined).map((q) => q.key))
+      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail'])
+  })
+
+  it('is not offered as the application of another paper, but its own draft names it', () => {
+    expect(applicationIdsFor('petition')).not.toContain(ID)
+    expect(applicationIdsFor(ID)).toContain(ID)
+  })
+
+  it('is offered for a new draft only with the switch for trial papers on', () => {
+    const offered = (on: boolean): string[] => ALL_DEFINITIONS.filter((one) => one.trial !== true || on).map((one) => one.id)
+    expect(offered(false)).not.toContain(ID)
+    expect(offered(true)).toContain(ID)
+  })
+})
+
+describe('the titles of the bail application', () => {
+  it('prints the variant title with a before-arrest yes, and the definition title otherwise', () => {
+    const d = definition()
+    expect(documentTitleFor(d, { before_arrest: true })).toBe('Application for anticipatory bail')
+    expect(documentTitleFor(d, { before_arrest: false })).toBe('Bail application')
+    expect(documentTitleFor(d, undefined)).toBe('Bail application')
+  })
+
+  it('has a Hindi title and a Hindi variant title in the draft language', () => {
+    const d = definition()
+    expect(translate('en', `doctype.title.${ID}`)).toBe('Bail application')
+    expect(translate('hi', `doctype.title.${ID}`)).toMatch(/[\u0900-\u097F]/)
+    expect(translate('hi', `doctype.short.${ID}`)).toMatch(/[\u0900-\u097F]/)
+    expect(translate('hi', `doctype.title_variant.${ID}.before_arrest.yes`)).toMatch(/[\u0900-\u097F]/)
+    // A bracketed Hindi word is not printed until a translator confirms it, so a Hindi draft prints the English titles.
+    expect(documentTitleFor(d, { before_arrest: true }, 'hi')).toBe('Application for anticipatory bail')
+    expect(documentTitleFor(d, { before_arrest: false }, 'hi')).toBe('Bail application')
+  })
+
+  it('has Hindi words for every question, and the guidance that the questions carry', () => {
+    for (const q of definition().questions) {
+      const own = `doctype.question.${ID}.${q.key}`
+      const shared = `doctype.question.${q.key}`
+      const key = translate('en', own) === own ? shared : own
+      expect(translate('en', key), key).toBe(q.label)
+      expect(translate('hi', key), key).toMatch(/[\u0900-\u097F]/)
+      if (q.guidance !== undefined) {
+        const guide = `doctype.guidance.${ID}.${q.key}`
+        expect(translate('en', guide), guide).toBe(q.guidance)
+        expect(translate('hi', guide), guide).toMatch(/[\u0900-\u097F]/)
+      }
+    }
+  })
+})
+
+describe('the table of particulars of the bail application (the rows, before the slot is joined)', () => {
+  it('names a real question in every answer row, once each, and every heading has Hindi words', () => {
+    const keys = definition().questions.map((q) => q.key)
+    const answered = BAIL_TABLE.rows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
+    for (const row of BAIL_TABLE.rows) {
+      expect(row.label.trim()).not.toBe('')
+      expect(row.labelHi).toMatch(/[\u0900-\u097F]/)
+    }
+    for (const question of answered) expect(keys, question).toContain(question)
+    expect(new Set(answered).size).toBe(answered.length)
+    expect(BAIL_TABLE.rows.filter((row) => row.kind === 'heading').map((row) => row.label)).toEqual([
+      'A. Case details', 'B. Custody', 'C. Status of the trial', 'D. Criminal antecedents', 'E. Bail applications',
+      'F. Coercive processes',
+    ])
+  })
+
+  it('prints the answers the table asks for, and no others', () => {
+    const answered = BAIL_TABLE.rows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
+    expect(answered).toEqual(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'maximum_punishment',
+      'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited', 'witnesses_examined', 'other_cases', 'earlier_bail',
+      'pending_bail', 'warrant_issued', 'proclaimed'])
+  })
+})
+
+describe('the export gate of the bail application', () => {
+  it('lets a filled draft through', () => {
+    const g = gate(filled())
+    expect(g.canExport, JSON.stringify(g.blockedBy)).toBe(true)
+  })
+
+  it.each(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'other_cases', 'earlier_bail', 'pending_bail'])(
+    'blocks when the required answer %s is empty', (key) => {
+      const m = filled()
+      const docAnswers = { ...m.docAnswers, [key]: '' }
+      expect(gate({ ...m, docAnswers }).canExport).toBe(false)
+    })
+
+  it('blocks when a section is empty', () => {
+    const m = filled()
+    const sections = { ...m.sections }
+    delete sections.application_prayer
+    expect(gate({ ...m, sections }).canExport).toBe(false)
+  })
+})

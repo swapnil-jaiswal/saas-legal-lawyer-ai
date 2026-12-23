@@ -8,8 +8,8 @@ import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from './neededCaseDet
 const ALL_FIELDS = DETAIL_LABELS.map(({ field }) => field)
 
 describe('neededCaseDetailsFor', () => {
-  it('covers all 22 document types', () => {
-    expect(ALL_DEFINITIONS).toHaveLength(22)
+  it('covers all 23 document types', () => {
+    expect(ALL_DEFINITIONS).toHaveLength(23)
   })
 
   it('asks for every detail except court, bench and case number only when the type asks them as cause-title questions', () => {
