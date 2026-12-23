@@ -71,6 +71,54 @@ describe('masking: the ligatures that uppercase to two letters', () => {
   });
 });
 
+describe('masking: a shared folded spelling never falls to a shorter entry', () => {
+  const cases: [id: string, entries: [string, string][], texts: string[]][] = [
+    ['a shorter entry beside two entries sharing a folded key', [
+      ['Moss', '[[PARTY_1]]'], ['Moſs', '[[PARTY_2]]'], ['Mos', '[[PARTY_3]]']],
+      ['The file says moſſ is liable.', "The file says moſſ's is liable."]],
+    ['three entries sharing a folded key and a shorter entry', [
+      ['Moss', '[[PARTY_1]]'], ['Moſs', '[[PARTY_2]]'], ['Moſſ', '[[PARTY_3]]'], ['Mo', '[[PARTY_4]]']],
+      ['The file says mosſ is liable.']],
+    ['Greek entries sharing a folded key and a shorter entry', [
+      ['Σίσυφος', '[[PARTY_1]]'], ['σίσυφοσ', '[[PARTY_2]]'], ['Σίσυφ', '[[PARTY_3]]']],
+      ['The file says Σίςυφος is liable.']],
+  ];
+
+  it.each(cases)('%s: is left to the final check and takes no token', (_id, entries, texts) => {
+    const map: MaskMap = { entries: entries.map(([original, token]) => ({ original, token })) };
+    for (const text of texts) {
+      const masked = mask(text, map);
+      expect(masked).toBe(text);
+      expect(masked).not.toContain('[[PARTY_');
+      expect(findUnmasked(masked, map)).not.toEqual([]);
+    }
+  });
+
+  it('keeps the result the old matcher gave where it left the spelling unchanged', () => {
+    const twoShared = 'Moss Moſs Mos';
+    const threeShared = 'Moss Moſs Moſſ Mo';
+    const greekShared = 'Σίσυφος σίσυφοσ Σίσυφ';
+    const mapOf = (originals: string): MaskMap => ({ entries: originals.split(' ').map((original, index) => ({
+      original, token: `[[PARTY_${String(index + 1)}]]` })) });
+    for (const [originals, text] of [
+      [twoShared, 'The file says moſſ is liable.'],
+      [twoShared, "The file says moſſ's is liable."],
+      [greekShared, 'The file says Σίςυφος is liable.'],
+    ] as [string, string][]) {
+      const map = mapOf(originals);
+      expect(oldMask(text, map)).toBe(text);
+      expect(mask(text, map)).toBe(text);
+      expect(findUnmasked(mask(text, map), map)).toEqual(oldFindUnmasked(oldMask(text, map), map));
+    }
+    // The old matcher took the exact prefix "mo" for the shorter entry Mo and left "sſ" readable; the shared
+    // whole key now leaves the spelling to the final check instead.
+    const three = mapOf(threeShared);
+    expect(oldMask('The file says mosſ is liable.', three)).toBe('The file says [[PARTY_4]]sſ is liable.');
+    expect(mask('The file says mosſ is liable.', three)).toBe('The file says mosſ is liable.');
+    expect(findUnmasked('The file says mosſ is liable.', three)).not.toEqual([]);
+  });
+});
+
 // Seeded comparison of the old matcher (c71dff6e, copied into this test folder) against the current one.
 const mulberry32 = (seed: number): () => number => {
   let a = seed >>> 0;
@@ -219,5 +267,113 @@ describe('masking: the folded matcher hides at least what c71dff6e hid', () => {
         expect(findUnmasked(masked, map)).toEqual(oldFindUnmasked(oldMask(text, map), map));
       }
     }
+  });
+
+  it('compares shared folded keys and prefix entries against the old matcher', () => {
+    const rng = mulberry32(0xfa2f0c5);
+    const mapRng = mulberry32(0xfa2f0d6);
+    const pickFrom = <T,>(source: () => number, items: readonly T[]): T =>
+      items[Math.floor(source() * items.length)] as T;
+    const namePool = [
+      'Moss', 'Moſs', 'Moſſ', 'Mos', 'Mo', 'Moss B', 'Moss Kumar', 'Smith', 'ſmith', 'Smith B',
+      'Σίσυφος', 'σίσυφοσ', 'Σίσυφ', 'νικος', 'νικοσ', 'νικ', 'Mirel Tandakar', 'मिरेल टंडाकर', 'Moss ﬆ', 'Moss ﬅ',
+    ];
+    const hiddenPool = ['Al Moss', 'House Moss', 'Secret Moss', 'Al ﬆ', 'House Moſs'];
+    const fillers = ['The file says', 'the court noted', 'and', 'the order', 'dated today', 'liable', 'here', 'met today', 'paid'];
+    const withTokens = (entries: [original: string, hidden?: boolean][]): MaskMap => ({
+      entries: entries.map(([original, hidden], index) => (hidden === true
+        ? { original, token: `[[PARTY_${String(index + 1)}]]`, hidden: true }
+        : { original, token: `[[PARTY_${String(index + 1)}]]` })),
+    });
+    const maps: MaskMap[] = [
+      withTokens([['Moss'], ['Moſs'], ['Mos']]),
+      withTokens([['Moss'], ['Moſs'], ['Moſſ'], ['Mo']]),
+      withTokens([['Σίσυφος'], ['σίσυφοσ'], ['Σίσυφ']]),
+      withTokens([['νικος'], ['νικοσ'], ['νικ']]),
+      withTokens([['Moss B'], ['Moss'], ['Moſs'], ['Mo']]),
+      withTokens([['Moss'], ['Moſs'], ['Al Moss', true]]),
+      withTokens([['Smith'], ['ſmith'], ['Smith B'], ['Al Moss', true]]),
+      withTokens([['Moss ﬆ'], ['Moss ﬅ'], ['Moss']]),
+      withTokens([['Moss'], ['Mos'], ['Moss B']]),
+      withTokens([['Moss'], ['Moſs'], ['Moſſ']]),
+    ];
+    const normalKey = (name: string): string => name.normalize('NFC').toLowerCase();
+    for (let n = 0; n < 12; n += 1) {
+      const chosen: [original: string, hidden?: boolean][] = [];
+      const count = 1 + Math.floor(mapRng() * 4);
+      for (let e = 0; e < count; e += 1) {
+        const original = pickFrom(mapRng, namePool);
+        // Two entries may share a folded key (Moss and Moſs); only an identical key is skipped.
+        if (!chosen.some(([held]) => normalKey(held) === normalKey(original))) chosen.push([original]);
+      }
+      if (chosen.length > 0 && chosen.length < 5 && mapRng() < 0.4) {
+        const hidden = pickFrom(mapRng, hiddenPool);
+        if (!chosen.some(([held]) => normalKey(held) === normalKey(hidden))) chosen.push([hidden, true]);
+      }
+      if (chosen.length > 0) maps.push(withTokens(chosen));
+    }
+    const mutate = (word: string): string => {
+      let out = '';
+      for (const char of word) {
+        if (char === 's' && rng() < 0.6) out += 'ſ';
+        else if (char === 'ſ' && rng() < 0.4) out += 's';
+        else if (char === 'σ' && rng() < 0.5) out += 'ς';
+        else if (char === 'ς' && rng() < 0.5) out += 'σ';
+        else if (char === 'ﬅ' && rng() < 0.5) out += 'ﬆ';
+        else if (char === 'ﬆ' && rng() < 0.5) out += 'ﬅ';
+        else if (/\p{L}/u.test(char) && rng() < 0.25) out += rng() < 0.5 ? char.toUpperCase() : char.toLowerCase();
+        else out += char;
+      }
+      if (rng() < 0.15) out += "'s";
+      return out;
+    };
+
+    const wrongTokens: number[] = [];
+    const acceptedLeak: number[] = [];
+    const lessHidden: number[] = [];
+    for (let index = 0; index < 5000; index += 1) {
+      const map = pickFrom(rng, maps);
+      const entries = map.entries;
+      const visible = entries.filter((entry) => entry.hidden !== true);
+      const hidden = entries.filter((entry) => entry.hidden === true);
+      const parts: string[] = [];
+      if (rng() < 0.5 && hidden.length > 0 && visible.length > 0) {
+        const firstWord = wordsOf(pickFrom(rng, visible).original)[0] ?? 'Moss';
+        parts.push(`${mutate(pickFrom(rng, hidden).original)} ${mutate(firstWord)}`);
+      }
+      const pieces = 1 + Math.floor(rng() * 3);
+      for (let p = 0; p < pieces; p += 1) {
+        if (rng() < 0.4) parts.push(pickFrom(rng, fillers));
+        else parts.push(mutate(pickFrom(rng, entries).original));
+      }
+      const text = `${parts.join(' ')} is liable.`;
+
+      const oldMasked = oldMask(text, map);
+      const newMasked = mask(text, map);
+      const oldReadable = oldFindUnmasked(oldMasked, map);
+      const newReadable = findUnmasked(newMasked, map);
+      // A token that touches a letter on either side is a wrong entry taking part of a spelling and leaving the
+      // rest readable.
+      if (/(?<=[\p{L}\p{M}])\[\[PARTY_\d+\]\]|\[\[PARTY_\d+\]\](?=[\p{L}\p{M}])/u.test(newMasked)) wrongTokens.push(index);
+      if (oldMasked !== newMasked && oldReadable.length > 0 && newReadable.length === 0) {
+        const readableWords = (masked: string): Set<string> =>
+          new Set(wordsOf(masked.replace(/\[\[PARTY_\d+\]\]/g, ' ')).map(foldForCheck));
+        const oldWords = readableWords(oldMasked);
+        const newWords = readableWords(newMasked);
+        const exposed = entries.some((entry) => wordsOf(entry.original)
+          .some((word) => Array.from(word).length >= 2
+            && newWords.has(foldForCheck(word)) && !oldWords.has(foldForCheck(word))));
+        if (exposed) acceptedLeak.push(index);
+      }
+      if (newReadable.length === 0 && oldReadable.length === 0
+        && visibleLetters(newMasked) > visibleLetters(oldMasked)) lessHidden.push(index);
+      // Every token the new matcher writes restores its own registered spelling.
+      const restored = newMasked.replace(/\[\[PARTY_\d+\]\]/g, (token) =>
+        entries.find((entry) => entry.token === token)?.original ?? token);
+      if (unmask(newMasked, map) !== restored) wrongTokens.push(index);
+    }
+    expect(wrongTokens).toEqual([]);
+    expect(acceptedLeak).toEqual([]);
+    expect(lessHidden).toEqual([]);
   });
 });

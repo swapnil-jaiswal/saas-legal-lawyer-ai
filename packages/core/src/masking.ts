@@ -377,6 +377,7 @@ interface Matcher {
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
   byFold: Map<string, string>;       // a key with the regex "iu" folds applied, to the key of its entry
+  foldedClash: Set<string>;          // a folded key two or more entries share: never resolved, left to the final check
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -563,7 +564,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     else if (held !== key) foldedClash.add(folded);
   }
   for (const folded of foldedClash) byFold.delete(folded);
-  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, byFold };
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, byFold, foldedClash };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string; folded: boolean }
@@ -578,7 +579,11 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail, folded: false };
   const direct = matcher.byKey.get(whole);
   if (direct !== undefined) return { token: direct, key: whole, body, tail, folded: false };
-  const foldedWhole = matcher.byFold.get(foldedKeyOf(body));
+  // A folded spelling two or more entries share is left to the final check as a whole: no folded prefix of it is
+  // tried either, so a shorter entry never takes the spelling and leaves the rest of it readable.
+  const foldedBody = foldedKeyOf(body);
+  if (matcher.foldedClash.has(foldedBody)) return null;
+  const foldedWhole = matcher.byFold.get(foldedBody);
   if (foldedWhole !== undefined) {
     const token = matcher.byKey.get(foldedWhole);
     if (token !== undefined) return { token, key: foldedWhole, body, tail, folded: true };
@@ -588,7 +593,9 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
     const key = keyOf(part);
     const token = matcher.byKey.get(key);
     if (token !== undefined) return { token, key, body: part, tail: body.slice(cut) + tail, folded: false };
-    const folded = matcher.byFold.get(foldedKeyOf(part));
+    const foldedPart = foldedKeyOf(part);
+    if (matcher.foldedClash.has(foldedPart)) continue;
+    const folded = matcher.byFold.get(foldedPart);
     if (folded === undefined) continue;
     const foldedToken = matcher.byKey.get(folded);
     if (foldedToken !== undefined) return { token: foldedToken, key: folded, body: part, tail: body.slice(cut) + tail, folded: true };
