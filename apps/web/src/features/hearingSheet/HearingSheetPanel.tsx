@@ -2,7 +2,7 @@
 // here is saved or sent. The sheet is React text only, so a word of the draft never runs as markup.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { choosableDates, hearingSheet, hearingSheetText, rowDay, shownDate, shownText } from '@arzi/core/hearingSheet';
+import { choosableDates, hearingSheet, hearingSheetText, restoreNames, rowDay, shownDate, shownText } from '@arzi/core/hearingSheet';
 import type { HearingSheetT } from '@arzi/core/hearingSheet';
 import { HEARING_DATES_MAX } from '@arzi/core/hearingSheetTypes';
 import type { HearingSheetInput } from '@arzi/core/hearingSheetTypes';
@@ -30,13 +30,15 @@ export interface HearingSheetPanelProps {
   labelOf: (n: number) => string;
   /** The paper open in the workspace: whose prayer the sheet shows when the draft holds more than one. */
   document?: DocumentId;
+  /** The text of the draft as the paper prints it: paragraph numbers and citations in place of their marks. */
+  renderText?: (text: string) => string;
   onClose: () => void;
 }
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
-  const { t, matter, title, nextDate, orderNote, courtName, labelOf, document: openDocument, onClose } = props;
+  const { t, matter, title, nextDate, orderNote, courtName, labelOf, document: openDocument, renderText, onClose } = props;
   // null: the advocate has not chosen, so the five newest dates stand.
   const [chosen, setChosen] = useState<string[] | null>(null);
   // The status belongs to the words copied, so it goes as soon as the sheet shows other words.
@@ -51,7 +53,8 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
     };
   }, []);
 
-  const input: HearingSheetInput = { matter, title, nextDate, orderNote, courtName, labelOf, chosen, ...(openDocument === undefined ? {} : { document: openDocument }) };
+  const input: HearingSheetInput = { matter, title, nextDate, orderNote, courtName, labelOf, chosen,
+    ...(openDocument === undefined ? {} : { document: openDocument }), ...(renderText === undefined ? {} : { renderText }) };
   const sheet = hearingSheet(input);
   const shownIds = sheet.dates.map((one) => one.id);
   const rows = choosableDates(matter);
@@ -98,7 +101,10 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
         <legend>{t('hearing_sheet.choose', { count: HEARING_DATES_MAX })}</legend>
         {rows.map((row) => {
           const ticked = shownIds.includes(row.id);
-          const label = dateOf(textOf(row.dateText) || shownDate(rowDay(row)), textOf(row.event));
+          // The label reads as the sheet's own line: hidden names put back, or the line of the language.
+          const when = shownText(restoreNames(textOf(row.dateText) || shownDate(rowDay(row)), matter.parties), t);
+          const what = shownText(restoreNames(textOf(row.event), matter.parties), t);
+          const label = dateOf(when, what);
           return (
             <label key={row.id}>
               <input
@@ -124,9 +130,9 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
         {sheet.title !== '' && <p className="hearing-sheet-title">{shownText(sheet.title, t)}</p>}
         {(sheet.sides.first.length > 0 || sheet.sides.second.length > 0) && (
           <p>
-            {sheet.sides.first.join(', ')}
+            {sheet.sides.first.map((name) => shownText(name, t)).join(', ')}
             {sheet.sides.first.length > 0 && sheet.sides.second.length > 0 && ` ${t('hearing_sheet.versus')} `}
-            {sheet.sides.second.join(', ')}
+            {sheet.sides.second.map((name) => shownText(name, t)).join(', ')}
           </p>
         )}
         <dl>
@@ -181,7 +187,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
             <ul>
               {sheet.authorities.map((one, index) => (
                 <li key={`${index}-${one.title}`}>
-                  {[shownText(one.title, t), shownText(one.citation, t), one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: one.paragraph })]
+                  {[shownText(one.title, t), shownText(one.citation, t), one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: shownText(one.paragraph, t) })]
                     .filter((part) => part !== '').join(', ')}
                 </li>
               ))}
