@@ -437,10 +437,65 @@ describe('review rv-crn4', () => {
     const guarded = withCaseNames(registerMatter(visible('Anil Rao')), texts, [personOf('p1', 'Mira Rao')], stampOf().newId)
     const map = buildMaskMapFromParties(guarded.matter.parties)
     const masked = mask('अनिल राव ने कहा।', map)
-    expect(masked).toBe('अनिल राव ने कहा।')
+    // rv-crn5 M1: the full stop is a gap the masker reads as the name, so the visible party carries its own Devanagari
+    // name and the shared surname is hidden everywhere else. The Hindi name is the visible party's own token.
+    expect(masked).toBe('[[PARTY_1]] ने कहा।')
     const hidden = guarded.matter.parties.find((party) => party.hidden === true)
     const hiddenToken = buildMaskMapFromParties([hidden!]).entries[0]?.token
     expect(masked).not.toContain('[[PARTY_9]]')
     expect(hiddenToken).toBeDefined()
+  })
+})
+
+// Review rv-crn5: the visible party's own name stays readable only where mask() reads it as its own occurrence, and
+// the hidden person's shared surname and its Devanagari readings are never dropped from the hidden aliases.
+describe('review rv-crn5', () => {
+  const visible = (name: string) => [{ id: 'pa', role: 'petitioner' as const, order: 1, name, aliases: [], description: '' }]
+  const registerMatter = (parties = visible('Anil Rao')) =>
+    matterOf({ caseRegister: { version: 1, state: 'in', links: [] }, parties })
+
+  it('keeps the hidden surname and its Hindi reading when the visible name stands with an apostrophe (M1)', () => {
+    const texts = ["Anil O'Rao signed the deed.", 'Mira Rao paid the fee.']
+    const guarded = withCaseNames(registerMatter(visible("Anil O'Rao")), texts, [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Mira Rao'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).toContain('Rao')
+    expect(hidden?.aliases).toContain('राव')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('Rao appeared today.', map)).not.toContain('Rao')
+    expect(mask('राव ने कहा।', map)).not.toContain('राव')
+    const hindi = mask('मीरा राव ने कहा।', map)
+    expect(hindi).not.toContain('मीरा')
+    expect(hindi).not.toContain('राव')
+    for (const passage of ['Rao appeared today.', 'राव ने कहा।', 'मीरा राव ने कहा।']) {
+      const masked = mask(passage, map)
+      expect(findUnmasked(masked, map)).toEqual([])
+      expect(unmask(masked, map)).toBe(passage)
+    }
+    // The visible party's own name, in either script, keeps its own token.
+    expect(mask(texts[0] ?? '', map)).toBe('[[PARTY_1]] signed the deed.')
+    expect(mask('अनिल राव ने कहा।', map)).toBe('[[PARTY_1]] ने कहा।')
+  })
+
+  it('keeps the hidden surname and its Hindi reading when the visible name stands with a letter stop (M1)', () => {
+    const texts = ['Anil.Rao signed the deed.', 'Mira Rao paid the fee.']
+    const guarded = withCaseNames(registerMatter(visible('Anil Rao')), texts, [personOf('p1', 'Mira Rao')], stampOf().newId)
+    expect(guarded.added).toEqual(['Mira Rao'])
+    const hidden = guarded.matter.parties.find((party) => party.hidden === true)
+    expect(hidden?.aliases).toContain('Rao')
+    expect(hidden?.aliases).toContain('राव')
+    const map = buildMaskMapFromParties(guarded.matter.parties)
+    expect(mask('Rao appeared today.', map)).not.toContain('Rao')
+    expect(mask('राव ने कहा।', map)).not.toContain('राव')
+    const hindi = mask('मीरा राव ने कहा।', map)
+    expect(hindi).not.toContain('मीरा')
+    expect(hindi).not.toContain('राव')
+    for (const passage of ['Rao appeared today.', 'राव ने कहा।', 'मीरा राव ने कहा।']) {
+      const masked = mask(passage, map)
+      expect(findUnmasked(masked, map)).toEqual([])
+      expect(unmask(masked, map)).toBe(passage)
+    }
+    expect(mask(texts[0] ?? '', map)).toBe('[[PARTY_1]] signed the deed.')
+    expect(mask('अनिल राव ने कहा।', map)).toBe('[[PARTY_1]] ने कहा।')
   })
 })

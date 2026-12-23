@@ -446,16 +446,17 @@ const singlePreloadReadings = (word: string): string[] => {
 }
 const devanagariPhraseReadingsOf = (raw: string): string[] => {
   if (typeof raw !== 'string') return []
-  const tokens = raw.trim().split(/\s+/u).filter((token) => token !== '')
-  if (tokens.length < 2) return []
+  // Each word of the name brings its readings; a word with no standalone reading (the "O" of "O'Rao") is left out,
+  // so the phrase is the name as a Hindi paper writes it ("अनिल राव" for "Anil O'Rao").
   const options: string[][] = []
-  for (const token of tokens) {
-    const readings = LATIN_WORD.test(token) ? latinWordReadings(token)
-      : DEVANAGARI.test(token) ? scriptVariantsOf(token).filter((variant) => isStandaloneNameWord(variant)).slice(0, MAX_WORD_READINGS)
-        : []
-    if (readings.length === 0) return []
-    options.push(readings)
+  for (const match of raw.matchAll(WORD_IN_NAME)) {
+    const token = match[0]
+    const readings = (LATIN_WORD.test(token) ? devanagariSpellingsOf(token)
+      : DEVANAGARI.test(token) ? scriptVariantsOf(token).filter((variant) => isStandaloneNameWord(variant)) : [])
+      .slice(0, MAX_WORD_READINGS)
+    if (readings.length > 0) options.push(readings)
   }
+  if (options.length < 2) return []
   const combos: { text: string; rank: number }[] = []
   const walk = (at: number, chosen: number[], text: string): void => {
     if (at === options.length) {
@@ -513,10 +514,27 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
       const coveredHidden = new Array<boolean>(tokens.length).fill(false)
       const properVisible = new Array<boolean>(tokens.length).fill(false)
       // A name covers its words only where mask() itself reads the gap between them: the same separator the masker
-      // joins a name's words with, so a full stop before a space splits the name here as it does there.
-      const gapCovered = (name: string, from: number, to: number): boolean => {
-        if (to <= from) return false
-        const dotted = /\./u.test(name)
+      // joins a name's words with (masking.ts PLAIN_SEPARATOR / DOTTED_SEPARATOR, and an apostrophe inside a word), so
+      // a full stop before a space splits the name here as it does there, and "Anil.Rao" or "Anil O'Rao" joins as
+      // mask() joins it.
+      const APOSTROPHE_RUN = /^['\u2018\u2019\u02bc`\u00b4]+$/u
+      const nameWordsOf = (name: string): { words: string[]; gaps: string[] } => {
+        const matches = [...name.matchAll(TEXT_WORD)]
+        const words = matches.map((match) => match[0])
+        const gaps: string[] = []
+        for (let k = 1; k < matches.length; k += 1) {
+          const prev = matches[k - 1] as RegExpMatchArray
+          gaps.push(name.slice((prev.index ?? 0) + prev[0].length, (matches[k] as RegExpMatchArray).index ?? 0))
+        }
+        return { words, gaps }
+      }
+      const gapCovered = (nameGap: string, from: number, to: number, dotted: boolean): boolean => {
+        if (to <= from) return nameGap === ''
+        if (APOSTROPHE_RUN.test(nameGap)) {
+          const gap = text.slice(from, to)
+          return gap.length === nameGap.length
+            && [...gap].every((char) => /^['\u2018\u2019\u02bc`\u00b4]$/u.test(char))
+        }
         for (let at = from; at < to; at += 1) {
           const char = text[at] as string
           if (/[\s\u00a0_/\-\u200b\ufeff]/u.test(char)) continue
@@ -524,7 +542,8 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
             if (dotted) continue
             const next = text[at + 1] ?? ''
             const prev = text[at - 1] ?? ''
-            if (/\s/u.test(next) || /[\p{L}\p{M}\p{N}]/u.test(prev)) return false
+            // mask() reads a stop followed by anything but a space, or a stop that follows no letter, digit or mark.
+            if (/\s/u.test(next) && /[\p{L}\p{M}\p{N}]/u.test(prev)) return false
             continue
           }
           return false
@@ -534,14 +553,15 @@ const shieldStateOf = (protection: VisibleProtection, raw: string, texts: readon
       const mark = (names: readonly string[], covered: boolean[], match: (one: string, two: string) => boolean,
         gapped: boolean, proper?: boolean[]): void => {
         for (const name of names) {
-          const words = [...name.matchAll(TEXT_WORD)].map((match) => match[0])
+          const { words, gaps } = nameWordsOf(name)
           if (words.length === 0) continue
+          const dotted = /\./u.test(name)
           for (let at = 0; at + words.length <= tokens.length; at += 1) {
             let all = true
             let plain = true
             for (let k = 0; k < words.length; k += 1) {
               if (!match(words[k] as string, tokens[at + k] as string)) { all = false; break }
-              if (k > 0 && !gapCovered(name, ends[at + k - 1] as number, starts[at + k] as number)) {
+              if (k > 0 && !gapCovered(gaps[k - 1] ?? '', ends[at + k - 1] as number, starts[at + k] as number, dotted)) {
                 plain = false
                 if (gapped) { all = false; break }
               }
@@ -709,7 +729,9 @@ const isProtectedWord = (protection: VisibleProtection, raw: string, texts: read
   }
   if (!sharedWithHidden(protection, raw)) return false
   const state = shieldStateOf(protection, raw, texts)
-  if (!state.properVisible) return state.seen && state.coveredVisible && !state.exposed
+  // The visible party's own name is protected only where mask() reads its full name around the word; a shared word
+  // that stands anywhere else (a gap the masker splits, or on its own) is hidden like any other hidden word.
+  if (!state.properVisible) return false
   return state.coveredVisible && !state.exposed && state.literalVisible && !state.literalHidden
 }
 
