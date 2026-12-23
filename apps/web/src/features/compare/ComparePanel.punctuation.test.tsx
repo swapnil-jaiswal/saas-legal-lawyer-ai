@@ -20,6 +20,11 @@ const matter: MatterBodyV1 = {
     revisions: [rev(1, 'The notice was served.'), rev(2, 'The notice was served,')] } },
   questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
 };
+const matterWith = (before: string, after: string): MatterBodyV1 => ({
+  ...matter,
+  sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 2, staleBecause: null,
+    revisions: [rev(1, before), rev(2, after)] } },
+});
 const record: DraftRecord = {
   schemaVersion: 1,
   meta: { id: 'd1', title: TITLE, status: 'in_progress', dueDate: null, urgent: false, nextDate: null, orderNote: '',
@@ -38,5 +43,19 @@ describe('ComparePanel word counts', () => {
     render(<ComparePanel t={t} store={store} draftId="d1" draftTitle={TITLE} matter={matter}
       catalogue={catalogue} onTakeParagraph={vi.fn()} />);
     expect(await screen.findByText('0 words added, 0 words removed')).toBeInTheDocument();
+  });
+
+  it('counts an amount written with a comma as one added word and one removed word', async () => {
+    const withAmount = matterWith('The fee was Rs. 500.', 'The fee was Rs. 1,000.');
+    render(<ComparePanel t={t} store={store} draftId="d1" draftTitle={TITLE} matter={withAmount}
+      catalogue={catalogue} onTakeParagraph={vi.fn()} />);
+    expect(await screen.findByText('1 words added, 1 words removed')).toBeInTheDocument();
+  });
+
+  it('counts a citation written with full stops as two added words and none removed', async () => {
+    const withCitation = matterWith('The order was passed.', 'The order was passed. See A.I.R.');
+    render(<ComparePanel t={t} store={store} draftId="d1" draftTitle={TITLE} matter={withCitation}
+      catalogue={catalogue} onTakeParagraph={vi.fn()} />);
+    expect(await screen.findByText('2 words added, 0 words removed')).toBeInTheDocument();
   });
 });

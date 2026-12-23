@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import { translate } from '@arzi/core/i18n';
 import { renderHindi } from '../../i18n/testing';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls } from './supportControls';
@@ -20,10 +21,21 @@ const props: CitationCheckPanelProps & SupportControls = {
   hasLocatableText: () => true, onConfirm: vi.fn(), onRecheck: vi.fn(), busy: false,
 };
 
-describe('CitationCheckPanel Hindi details line', () => {
+describe('CitationCheckPanel details line', () => {
   it('shows the Hindi joining word between two differing field names', () => {
     renderHindi(<CitationCheckPanel {...props} />);
     const item = within(within(screen.getByRole('list', { name: 'हवालों की जाँचें' })).getAllByRole('listitem')[0]!);
     expect(item.getByText('ये ब्यौरा अलग हैं: शीर्षक और तारीख।')).toBeInTheDocument();
+  });
+
+  it('shows the English joining word between two differing field names', () => {
+    render(<CitationCheckPanel {...props} />);
+    const item = within(within(screen.getByRole('list', { name: 'Citation checks' })).getAllByRole('listitem')[0]!);
+    expect(item.getByText('These details differ: Title and Date.')).toBeInTheDocument();
+  });
+
+  it('keeps the joining word in both languages in the catalogue', () => {
+    expect(translate('en', 'citations.list_and')).toBe(' and ');
+    expect(translate('hi', 'citations.list_and')).toBe(' और ');
   });
 });
