@@ -4,11 +4,11 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 ## The "Due" view
 
-"Due" lists every draft in four groups, by the day it is read: "Overdue", "Today", "This week" and "Later", with the soonest due date first in each group. The next seven days from today are "This week". A draft with no due date goes last, under "Later".
+"Due" lists every draft in five groups, by the day it is read: "Overdue", "Today", "This week", "Later" and "No date set". A draft is placed by its "Due date" or its "Next date", whichever is sooner, with the soonest first in each group. The next seven days from today are "This week". A draft with neither date goes last, under "No date set".
 
 Each row is a title you press to open the draft, with its type and court, when it was last edited and its dates written in words, never as numbers alone.
 
-- "Overdue" when the due date has passed, in red with the word and the date.
+- "Overdue" when that date has passed, in red with the word and the date.
 - "Due today".
 - "Due tomorrow".
 - Due in 6 days and so on.
@@ -29,7 +29,7 @@ A row of the list reads as a plain row: the title, the status, the due date, a m
 To change them, press "Edit dates" inside the row. Five fields open and a change is saved as you make it.
 
 - "Status": "In progress", "Ready", "Filed" or "Archived". An archived draft is greyed and its word "Archived" shows beside the title.
-- "Due date": the date the work is due, if it has one. This is what the "Due" view reads.
+- "Due date": the date the work is due, if it has one. The "Due" view reads this and "Next date", whichever is sooner.
 - "Urgent": a tick, for a draft that jumps ahead.
 - "Next date": the next date in the matter, such as a listing date. The hearing diary can fill it, as the section on the diary says.
 - "Note": one short line of your own, such as the stage the matter has reached.
