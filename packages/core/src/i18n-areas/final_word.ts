@@ -22,6 +22,9 @@ export const finalWordWords: UiCatalogue = {
   'final_word.too_large': { en: 'This file is over the 20 MB limit. Choose a smaller Word file.', hi: 'यह फ़ाइल 20 MB की सीमा से बड़ी है। छोटी Word फ़ाइल चुनें।' },
   // translator: check
   'final_word.locked': { en: 'This file is locked with a password. Save a copy without the password and choose that.', hi: 'यह फ़ाइल पासवर्ड से बंद है। बिना पासवर्ड की प्रति सहेजें और उसे चुनें।' },
+  // The Hindi text waits for a check by a native speaker.
+  // translator: check
+  'final_word.old_doc': { en: 'This is an old .doc file. Open it in Word, save it as .docx and choose it again.', hi: 'यह पुरानी .doc फ़ाइल है। इसे Word में खोलें, .docx के रूप में सहेजें और दोबारा चुनें।' },
   // translator: check
   'final_word.no_template': { en: 'This draft has no valid court template, so its own file cannot be prepared to compare with.', hi: 'इस मसौदे का कोई मान्य न्यायालय टेम्पलेट नहीं है, इसलिए तुलना के लिए इसकी अपनी फ़ाइल तैयार नहीं हो सकती।' },
   // translator: check

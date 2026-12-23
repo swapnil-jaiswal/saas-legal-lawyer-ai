@@ -31,6 +31,33 @@ const OWN_PAPER_EN = /\b(?:this|the\s+(?:present|instant|aforesaid|above))\s+(?:
 const BEFORE_PAPER_EN = new RegExp(`(\\b(?:in|at|from|under|of|per|to|by)\\s+)((?:\\S+\\s+){0,3}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
 const BARE_PAPER_EN = new RegExp(`^\\s*(?:[0-9\\u0966-\\u096F]+[.)]\\s*)?((?:\\S+\\s+){0,2}?)((?:${OTHER_PAPER_BEFORE})|(?:${OWN_PAPER_BEFORE}))\\b(?:\\s+dated\\b[^,;]{0,40})?\\s*(?:above\\s+)?,?\\s*(?:\\b(?:at|in|on|from|under|para|paragraph)\\b)?\\s*$`, 'i')
 const OWN_KIND_BEFORE = new RegExp(`^(?:${OWN_PAPER_BEFORE})$`, 'i')
+// A bare order or notice at the start of a short sentence is this paper's own unless a word marks it as another.
+const BARE_OWNISH = new Set(['order', 'notice'])
+// An annexure named with its own letter or number before the reference: "In Annexure P-2, para 44".
+const ANNEXURE_BEFORE = /\bannexure\b\s*[-:]?\s*(?!at\b|in\b|on\b|from\b|under\b|para\b|paragraph\b|of\b|the\b|is\b|was\b)[A-Za-z0-9]+(?:[-–][A-Za-z0-9]+)*\s*,?\s*(?:(?:at|in|on|from|under|para|paragraph)\b)?\s*$/iu
+// A ruling or order named as cited above, without a law report citation on the same line.
+const ABOVE_PAPER_EN = /\b(?:judgment|judgement|order|ruling|decree|award|report|decision)\b[^.;]{0,30}\b(?:cited|referred\s+to|mentioned|quoted|discussed|relied\s+on)\b[^.;]{0,15}\b(?:above|aforesaid|aforementioned)\b/i
+const ABOVE_PAPER_HI = /(?:(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s+(?:उल्लिखित|वर्णित|उद्धृत|कथित|लिखित)?\s*(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट|दस्तावेज़|दस्तावेज|शपथपत्र|याचिका|जवाब|नोटिस)|(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट)[^।;]{0,25}(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s*(?:उल्लिखित|वर्णित|उद्धृत|कथित))/u
+// The kind of paper the draft itself is, from its unnumbered title or headings; null when the text does not say.
+const draftKindOf = (lines: ReadLine[]): string | null => {
+  for (const line of lines) {
+    const text = line.display.trim()
+    if (text === '' || TYPED.test(text)) continue
+    if (/\bcounter[\s-]+affidavit\b/i.test(text) || /\bpara[-\s]wise\s+reply\s+to\s+the\s+writ\s+petition\b/i.test(text)) return 'counter_affidavit'
+    if (/\brejoinder\b/i.test(text)) return 'rejoinder'
+    if (/\breplication\b/i.test(text)) return 'replication'
+    if (/\bplaint\b/i.test(text)) return 'plaint'
+    if (/\breply\b/i.test(text)) return 'reply'
+    if (/^(?:writ\s+)?petition\b/i.test(text)) return 'petition'
+    if (/^(?:facts|grounds|prayer|synopsis)$/i.test(text)) return 'petition'
+    if (/\bapplication\b/i.test(text)) return 'application'
+    if (/\baffidavit\b/i.test(text)) return 'affidavit'
+  }
+  return null
+}
+// Petition, reply, plaint and rejoinder name this paper only when the draft itself is that kind; unknown keeps them own.
+const ownKindIsThis = (paper: string, draftKind: string | null): boolean =>
+  draftKind === null || !/^(?:petition|reply|plaint|rejoinder)$/i.test(paper) || draftKind === paper
 // Words that show a paper named before the reference is not this paper: "the said application", "the respondent's reply",
 // or an application or petition of another kind: "the interim application", "the execution petition".
 const PAPER_NOT_THIS = /\b(?:said|impugned|that|his|her|their|its|such|another|other|aforesaid|aforementioned|interim|stay|amendment|execution|earlier|previous|prior|former|original|separate|fresh|interlocutory|main)\b|['’]s\b/iu
@@ -45,17 +72,20 @@ const afterOtherPaperKeyEn = (after: string): string | null => {
   return paper
 }
 // The key of another paper named before a paragraph reference, or null when this paper's own is named.
-const beforeOtherPaperKeyEn = (before: string, head: string): string | null => {
+const beforeOtherPaperKeyEn = (before: string, head: string, draftKind: string | null = null): string | null => {
+  if (ANNEXURE_BEFORE.test(before)) return 'annexure'
   const hit = BEFORE_PAPER_EN.exec(before)
   if (hit) {
     const paper = paperKey(hit[3] ?? '')
-    const other = !OWN_KIND_BEFORE.test(paper) || PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
+    const other = !ownKindIsThis(paper, draftKind) || !OWN_KIND_BEFORE.test(paper)
+      || PAPER_NOT_THIS.test(`${hit[1] ?? ''}${hit[2] ?? ''}`) || /\bdated\b/iu.test(hit[0])
     return other ? paper : null
   }
   const bare = BARE_PAPER_EN.exec(head)
   if (!bare) return null
   const paper = paperKey(bare[2] ?? '')
-  const other = !OWN_KIND_BEFORE.test(paper) || PAPER_NOT_THIS.test(`${bare[1] ?? ''}${paper}`) || /\bdated\b/iu.test(bare[0])
+  const other = (!OWN_KIND_BEFORE.test(paper) && !BARE_OWNISH.has(paper)) || !ownKindIsThis(paper, draftKind)
+    || PAPER_NOT_THIS.test(`${bare[1] ?? ''}${paper}`) || /\bdated\b/iu.test(bare[0])
   return other ? paper : null
 }
 // The same after the reference in Hindi, as in "पैरा 9 आरोप पत्र में", unless it is this paper's own paper.
@@ -317,21 +347,21 @@ const sentenceAround = (text: string, at: number, end: number): Span => {
 
 // Whether a paragraph reference belongs to this paper ('own'), to a cited judgment or another paper ('other'),
 // or the sentence leaves it open ('open').
-const standingOf = (safe: string, at: number, end: number, citations: readonly { start: number; end: number }[]): 'own' | 'other' | 'open' => {
+const standingOf = (safe: string, at: number, end: number, citations: readonly { start: number; end: number }[], draftKind: string | null = null): 'own' | 'other' | 'open' => {
   const after = safe.slice(end)
   if (afterOtherPaperKeyEn(after) || afterOtherPaperKeyHi(after)) return 'other'
   const bounds = sentenceAround(safe, at, end)
   const sentence = safe.slice(bounds.at, bounds.end)
   const before = safe.slice(Math.max(0, at - 70), at)
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
-  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at)))) return 'other'
+  if (!ownBefore && (BEFORE_JUDGMENT.test(before) || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind))) return 'other'
   if (OWN_SENTENCE.test(sentence)) return 'own'
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
   const closest = prior[prior.length - 1]
   const gap = closest ? safe.slice(closest.end, at) : ''
   // A paragraph named right behind a law report citation is that judgment's, even beside aforesaid or ऊपर.
   if (OWN_POINTING.test(sentence)) {
-    if (!closest) return 'own'
+    if (!closest) return ABOVE_PAPER_EN.test(sentence) || ABOVE_PAPER_HI.test(sentence) ? 'other' : 'own'
     if (CITE_BEHIND.test(gap)) return 'other'
   }
   const nextCite = citations.find((cite) => cite.start >= end && cite.end <= bounds.end)
@@ -344,7 +374,7 @@ const standingOf = (safe: string, at: number, end: number, citations: readonly {
 }
 
 // The key of the other paper a paragraph reference belongs to, as found by standingOf.
-const otherPaperKey = (safe: string, at: number, end: number): string | null => {
+const otherPaperKey = (safe: string, at: number, end: number, draftKind: string | null = null): string | null => {
   const after = safe.slice(end)
   const afterKey = afterOtherPaperKeyEn(after) ?? afterOtherPaperKeyHi(after)
   if (afterKey) return afterKey
@@ -353,22 +383,22 @@ const otherPaperKey = (safe: string, at: number, end: number): string | null => 
   if (OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)) return null
   const beforeHi = BEFORE_JUDGMENT.exec(before)
   if (beforeHi) return beforeHi[1] ?? null
-  return beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at))
+  return beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind)
 }
 
 interface OtherReferencePool {
   papers: Set<string>
-  counts: Map<string, number>
+  seen: Set<string>
 }
 
-const otherReferencesOf = (safe: string): { paper: string; numbers: string }[] => {
+const otherReferencesOf = (safe: string, draftKind: string | null = null): { paper: string; numbers: string }[] => {
   const citations = findCitations(safe)
   const found: { paper: string; numbers: string }[] = []
   for (const hit of safe.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    if (standingOf(safe, at, end, citations) !== 'other') continue
-    const paper = otherPaperKey(safe, at, end)
+    if (standingOf(safe, at, end, citations, draftKind) !== 'other') continue
+    const paper = otherPaperKey(safe, at, end, draftKind)
     if (!paper) continue
     const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
     found.push({ paper, numbers })
@@ -376,22 +406,20 @@ const otherReferencesOf = (safe: string): { paper: string; numbers: string }[] =
   return found
 }
 
-const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool): FinalWordFinding[] => {
+const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null): FinalWordFinding[] => {
   const citations = findCitations(safe)
   const found: FinalWordFinding[] = []
   for (const hit of safe.matchAll(REFERENCE)) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
-    const standing = standingOf(safe, at, end, citations)
+    const standing = standingOf(safe, at, end, citations, draftKind)
     if (standing === 'other') {
       if (changedOther) {
-        const paper = otherPaperKey(safe, at, end)
+        const paper = otherPaperKey(safe, at, end, draftKind)
         if (paper && changedOther.papers.has(paper)) {
           const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
           const key = `${paper}\u0000${numbers}`
-          const left = changedOther.counts.get(key) ?? 0
-          if (left > 0) changedOther.counts.set(key, left - 1)
-          else found.push({ kind: 'reference', words: hit[0], line: display })
+          if (!changedOther.seen.has(key)) found.push({ kind: 'reference', words: hit[0], line: display })
         }
       }
       continue
@@ -459,15 +487,16 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   }
   const referencesChecked = numbered >= 3
   if (referencesChecked) {
-    const changedOther: OtherReferencePool = { papers: new Set(), counts: new Map() }
+    const draftKind = draftKindOf(draftLines)
+    const changedOther: OtherReferencePool = { papers: new Set(), seen: new Set() }
     for (const line of draftLines) {
-      for (const ref of otherReferencesOf(line.safe)) {
+      for (const ref of otherReferencesOf(line.safe, draftKind)) {
         changedOther.papers.add(ref.paper)
         const key = `${ref.paper}\u0000${ref.numbers}`
-        changedOther.counts.set(key, (changedOther.counts.get(key) ?? 0) + 1)
+        changedOther.seen.add(key)
       }
     }
-    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther))
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }
