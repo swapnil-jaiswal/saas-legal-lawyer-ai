@@ -294,9 +294,12 @@ export const NewDraftForm = ({
   // carried by the copy of the set itself, so the draft's meta keeps the paper it was handed).
   const paperSize: PaperSize = ownPaper ?? setNamed ?? courtPaper;
 
+  // Create is with the store: a second press makes no second draft.
+  const creating = useRef(false);
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (carry?.busy === true) return;
+    if (carry?.busy === true || creating.current) return;
     const trimmed = title.trim();
     if (trimmed.length === 0) {
       setError(t('drafts.form.title_required'));
@@ -322,17 +325,29 @@ export const NewDraftForm = ({
       setError(null);
       return;
     }
-    onCreate(docType === undefined
+    const answer: unknown = onCreate(docType === undefined
       ? { title: trimmed, paperSize, draftLanguage, ...picked, ...court }
       : { title: trimmed, paperSize, docType, draftLanguage, ...picked, ...court });
-    setTitle('');
     setError(null);
-    // The next draft starts again on the saved default, not on this draft's override.
-    setOwnLanguage(null);
-    setOwnPaper(null);
-    setCourtTemplate(DEFAULT_COURT_TEMPLATE_ID);
-    setDocType(startingDocType);
-    setTypeChoice(choiceFor(startingDocType, offered));
+    const startAgain = (): void => {
+      // Only what was stored is cleared: words typed or picks made while the store was writing are for the next draft.
+      setTitle((now) => (now === title ? '' : now));
+      // The next draft starts again on the saved default, not on this draft's override.
+      setOwnLanguage((now) => (now === ownLanguage ? null : now));
+      setOwnPaper((now) => (now === ownPaper ? null : now));
+      setCourtTemplate((now) => (now === courtTemplate ? DEFAULT_COURT_TEMPLATE_ID : now));
+      setDocType((now) => (now === docType ? startingDocType : now));
+      setTypeChoice((now) => (now === typeChoice ? choiceFor(startingDocType, offered) : now));
+    };
+    // The title and the picks are spent only when the draft was stored. false: it was not, so they stay for another try.
+    if (!(answer instanceof Promise)) { startAgain(); return; }
+    creating.current = true;
+    void answer.then((stored: unknown) => {
+      if (stored !== false) startAgain();
+      // Over the list the page's own notice lies behind this panel, so the panel says it.
+      else if (modal) setError(t('drafts.form.not_stored'));
+    }, () => undefined)
+      .finally(() => { creating.current = false; });
   };
 
   // The one line a closed "More choices" fold keeps in sight (item 12): the paper and the draft language, e.g.

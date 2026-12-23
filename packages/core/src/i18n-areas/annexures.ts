@@ -81,6 +81,14 @@ export const annexuresWords: UiCatalogue = {
   // The word between the last two page numbers of a list: "3 and 5", "1, 3 and 5".
   'annexures.import.no_text.and': { en: ' and ', hi: ' और ' },
   'annexures.import.paste_label': { en: 'Paste text', hi: 'पाठ चिपकाएँ' },
+  'annexures.import.too_large': {
+    en: 'That file is too large to read in the browser. Choose a smaller file, or paste the text instead.',
+    hi: 'यह फ़ाइल ब्राउज़र में पढ़ने के लिए बहुत बड़ी है। छोटी फ़ाइल चुनें या पाठ चिपकाएँ।',
+  },
+  'annexures.import.decide_first': {
+    en: 'Keep or discard the text you have already read, then read the next one.',
+    hi: 'जो पाठ पढ़ा जा चुका है, पहले उसे रखें या हटाएँ, फिर अगला पढ़ें।',
+  },
   'annexures.import.paste_hint': { en: 'Blank space on its own is not imported.', hi: 'अकेली खाली जगह आयात नहीं होती।' },
   'annexures.import.import_pasted': { en: 'Import pasted text', hi: 'चिपकाया पाठ आयात करें' },
   'annexures.import.choose_file': { en: 'Choose a file', hi: 'फ़ाइल चुनें' },

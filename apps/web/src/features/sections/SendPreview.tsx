@@ -240,7 +240,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
           <ul style={{ margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' }}>
             {suggestedNotInRegister.map((name) => (
               <li key={name} style={{ marginBottom: 6 }}>
-                <button type="button" className="btn-quiet" style={{ minHeight: 40, padding: '6px 12px', fontSize: 15,
+                <button type="button" className="btn-quiet" style={{ minHeight: 44, padding: '6px 12px', fontSize: 15,
                   display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   disabled={onAddName === undefined} onClick={() => onAddName?.(name)}>
                   <Icon name="plus" size={16} />
