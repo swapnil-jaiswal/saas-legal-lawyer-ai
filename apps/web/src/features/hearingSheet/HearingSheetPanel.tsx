@@ -37,7 +37,8 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
   const { t, matter, title, nextDate, orderNote, courtName, labelOf, onClose } = props;
   // null: the advocate has not chosen, so the five newest dates stand.
   const [chosen, setChosen] = useState<string[] | null>(null);
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  // The status belongs to the words copied, so it goes as soon as the sheet shows other words.
+  const [copyState, setCopyState] = useState<{ kind: 'idle' | 'copied' | 'failed'; text: string }>({ kind: 'idle', text: '' });
 
   // The mark is taken off after printing and when the panel goes away while the print dialog is open.
   useEffect(() => {
@@ -55,16 +56,17 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
 
   const toggle = (id: string, ticked: boolean) => {
     // The words copied before are no longer the words on the sheet.
-    setCopyState('idle');
+    setCopyState({ kind: 'idle', text: '' });
     setChosen(ticked ? shownIds.filter((held) => held !== id) : [...shownIds, id]);
   };
 
   const copy = async () => {
+    const words = hearingSheetText(sheet, t);
     try {
-      await navigator.clipboard.writeText(hearingSheetText(sheet, t));
-      setCopyState('copied');
+      await navigator.clipboard.writeText(words);
+      setCopyState({ kind: 'copied', text: words });
     } catch {
-      setCopyState('failed');
+      setCopyState({ kind: 'failed', text: words });
     }
   };
 
@@ -113,8 +115,8 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
         <button type="button" onClick={() => { void copy(); }}>{t('hearing_sheet.copy')}</button>
         <button type="button" onClick={onClose}>{t('hearing_sheet.close')}</button>
       </div>
-      {copyState === 'copied' && <p role="status">{t('hearing_sheet.copied')}</p>}
-      {copyState === 'failed' && <p role="alert">{t('hearing_sheet.copy_failed')}</p>}
+      {copyState.kind === 'copied' && copyState.text === hearingSheetText(sheet, t) && <p role="status">{t('hearing_sheet.copied')}</p>}
+      {copyState.kind === 'failed' && copyState.text === hearingSheetText(sheet, t) && <p role="alert">{t('hearing_sheet.copy_failed')}</p>}
 
       <article ref={paper} className="hearing-sheet" aria-label={t('hearing_sheet.open')}>
         {sheet.title !== '' && <p className="hearing-sheet-title">{sheet.title}</p>}
