@@ -383,7 +383,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
               <button type="button" className="scans__btn" onClick={() => { stop.current = true; }}>{t('scans.cancel')}</button>
             </div>
           ) : (
-            <button type="button" className="scans__btn" disabled={reading !== null} onClick={() => { void make(); }}>
+            <button type="button" className={ready ? 'scans__btn' : 'btn-primary'} disabled={reading !== null} onClick={() => { void make(); }}>
               {t('scans.make')}
             </button>
           )}
@@ -400,7 +400,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
                   </li>
                 ))}
               </ul>
-              <button type="button" className="scans__btn" onClick={download}>{t('scans.download')}</button>
+              <button type="button" className="btn-primary" onClick={download}>{t('scans.download')}</button>
             </div>
           )}
         </>

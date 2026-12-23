@@ -6,7 +6,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
-import { PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts, type PDFNumber, type PDFRawStream, type PDFRef } from 'pdf-lib';
 import { translate } from '../packages/core/src/i18n';
 import { fakeWorld, openNewDraft, openSettings, signIn } from './fixtures/flow';
 
@@ -18,8 +18,8 @@ const hi = (key: string, params?: Record<string, string | number>): string => tr
 // One invented page of 425 x 700 dots: a wide black bar near the top and a small one at the bottom left.
 const SCAN = {
   jpx: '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',
-  ccitt: 'JqBoDb/////////////INhsr//////////////////////////////////////////////////////////////////x/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////yDZsW/////////////////////////////////8f///////////////4AIAI',
-  jbig2: 'AAAAADAAAQAAABMAAAGpAAACvAAAAAAAAAAAAAAAAAAAASYAAQAAAPYAAAGpAAACvAAAAAAAAAAAAAEmoGgNv////////////8g2Gyv//////////////////////////////////////////////////////////////////H/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////INmxb/////////////////////////////////x////////////////gAgAg=',
+  ccitt: '//////8lIGYGP/////////////////////////////////////////////////H////////////////////////////////////////////////////////////////////////////yUgeGr/////////////////////////H///////+ACACA',
+  jbig2: 'AAAAADAAAQAAABMAAAGpAAACvAAAAAAAAAAAAAAAAAAAASYAAQAAAJwAAAGpAAACvAAAAAAAAAAAAAH//////yUgZgY/////////////////////////////////////////////////8f////////////////////////////////////////////////////////////////////////////JSB4av////////////////////////8f///////4AIAIA=',
 };
 
 /** A PDF of three scanned pages, one for each way of pressing, and one typed page in a font the file does not hold. */
@@ -68,7 +68,7 @@ const pagesOf = async (bytes: Uint8Array): Promise<Bits[]> => {
   const doc = await PDFDocument.load(bytes);
   return doc.getPages().map((page) => {
     const objects = page.node.Resources()!.lookup(PDFName.of('XObject')) as unknown as { values(): unknown[] };
-    const image = doc.context.lookup(objects.values()[0] as never, PDFRawStream);
+    const image = doc.context.lookup(objects.values()[0] as PDFRef) as PDFRawStream;
     const width = (image.dict.lookup(PDFName.of('Width')) as PDFNumber).asNumber();
     const height = (image.dict.lookup(PDFName.of('Height')) as PDFNumber).asNumber();
     const bits = inflateSync(image.contents);
@@ -167,6 +167,7 @@ const auditScript = `(() => {
 
 const panelOf = (page: Page) => page.getByTestId('draft-tool');
 const check = async (page: Page, width: number, view: string, shot: string): Promise<void> => {
+  await page.mouse.move(0, 0);
   await panelOf(page).screenshot({ path: `${SHOTS}/${shot}.png` });
   expect.soft(await page.evaluate<number>('document.documentElement.scrollWidth'), `${view} at ${width}px`).toBeLessThanOrEqual(width);
   expect.soft(await page.evaluate<string[]>(auditScript), `${view} at ${width}px`).toEqual([]);
@@ -252,6 +253,8 @@ test.describe('prepare scans for filing', () => {
     await page.getByLabel(en('scans.cut_top')).fill('40');
     await page.getByLabel(en('scans.tilt')).fill('3');
     await expect(panelOf(page).getByRole('img')).toHaveCount(3);
+    // The panel is taller than the window here, so the page is made tall enough to see it whole.
+    await page.setViewportSize({ width: 1280, height: 2600 });
     await check(page, 1280, 'straighten and cut', 'laptop-4-cut');
     await page.getByRole('button', { name: en('scans.make') }).click();
     const made = await pagesOf(await download(page));

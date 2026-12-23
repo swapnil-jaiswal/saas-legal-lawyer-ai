@@ -56,7 +56,6 @@
 }
 
 .scans__notice {
-  min-height: 44px;
   margin: 0 0 8px;
   display: flex;
   flex-wrap: wrap;
@@ -112,8 +111,8 @@
 }
 
 .scans__buttons {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -137,6 +136,10 @@
   cursor: default;
 }
 
+.scans__buttons .scans__btn:nth-child(n + 5) {
+  grid-column: 1 / -1;
+}
+
 .scans__trim {
   box-sizing: border-box;
   margin-top: 12px;
@@ -152,8 +155,12 @@
   margin-bottom: 8px;
 }
 
-.scans__slider input {
+.scans__slider .scans__label {
   grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.scans__slider input {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
@@ -209,16 +216,27 @@
 .scans__report {
   box-sizing: border-box;
   margin: 8px 0;
-  padding-left: 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.scans__report li {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: 8px;
+  margin: 0 0 6px;
 }
 
 .scans__word {
   font-weight: 600;
-  margin-right: 4px;
 }
 
 .scans__changed,
 .scans__failed {
   margin: 12px 0 0;
   font-weight: 600;
+}
+
+.scans__ask .scans__btn {
+  margin: 0 8px 8px 0;
 }
