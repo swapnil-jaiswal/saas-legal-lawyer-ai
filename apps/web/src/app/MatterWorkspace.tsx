@@ -2795,8 +2795,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     // The optional steps (annexures, diary) never hold up the next action: the rail marks them Optional.
     const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview' && !OPTIONAL.includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
-    // With no fact yet there is nothing to review: they are got from the order step.
-    if (nextStepId === 'facts' && matter.facts.length === 0) return { kind: 'step', step: 'order' };
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
   const onContinueOverview = useCallback((target: ContinueTarget): void => {

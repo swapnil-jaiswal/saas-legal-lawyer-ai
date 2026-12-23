@@ -15,8 +15,17 @@ const props = () => ({ entries: [entry], attribution: null, onSearch: vi.fn(() =
   onOpen: vi.fn() });
 
 describe('AuthoritiesPanel: the focus', () => {
-  it('goes to the search box when the Search button is pressed on a laptop', async () => {
+  it('stays out of the search box on a wide touch screen, where the keyboard would cover the results', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const user = userEvent.setup();
+    render(<AuthoritiesPanel {...props()} />);
+    const box = screen.getByRole('searchbox', { name: 'Search Indian Kanoon' });
+    await user.type(box, 'transfer');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(box).not.toHaveFocus();
+  });
+  it('goes to the search box when the Search button is pressed on a laptop', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-width'), addEventListener: () => {}, removeEventListener: () => {} }));
     const user = userEvent.setup();
     render(<AuthoritiesPanel {...props()} />);
     const box = screen.getByRole('searchbox', { name: 'Search Indian Kanoon' });

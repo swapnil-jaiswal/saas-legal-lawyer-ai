@@ -70,7 +70,7 @@ describe('Overview next step, with no annexure and no hearing', () => {
   });
 
   it('does not say facts were drafted when the draft holds none', async () => {
-    expect((await overviewButton({ ...ready('confirmed'), facts: [] })).textContent).toBe('Add order and facts');
+    expect((await overviewButton({ ...ready('confirmed'), facts: [] })).textContent).toBe('Continue: Check facts and dates');
     expect(screen.queryByText('Facts drafted · Awaiting review')).toBeNull();
   });
 });
