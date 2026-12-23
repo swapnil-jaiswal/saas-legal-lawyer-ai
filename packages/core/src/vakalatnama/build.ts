@@ -65,11 +65,13 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const described = (p: Party): string => [p.name, p.parentage ?? '', p.address ?? '']
     .map((s) => s.trim()).filter((s) => s !== '').join(', ')
   // The one client the signatory signs for, when that client is ticked. The signatory is printed for that client only.
+  // A minor with nobody typed to sign is named through a blank, here and on the signing line.
   const signer = signatory === '' ? undefined : chosen.find((p) => p.id === fields.signatoryFor)
   const signedThrough = (text: string): string => fill(W.through, { who: text, signatory })
   const listed = chosen.map((p, at) => {
     const text = chosen.length > 1 ? `(${numeral(at + 1)}) ${described(p)}` : described(p)
-    return p.id === signer?.id ? signedThrough(text) : text
+    if (p.id === signer?.id) return signedThrough(text)
+    return isMinor(p) ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
   })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 

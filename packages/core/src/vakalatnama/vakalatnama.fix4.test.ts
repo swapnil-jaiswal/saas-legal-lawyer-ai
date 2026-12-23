@@ -6,7 +6,7 @@ import type { CourtTemplateV1 } from '../courtFormat'
 import type { DocBlock } from '../document'
 import type { DocumentId, MatterBodyV1, Party } from '../matter'
 import type { VakalatnamaFields } from './contract'
-import { readVakalatnamaFields, vakalatnamaGaps } from './fields'
+import { isMinor, readVakalatnamaFields, vakalatnamaGaps } from './fields'
 import { buildVakalatnama } from './build'
 
 const party = (id: string, role: Party['role'], order: number, name: string, over: Partial<Party> = {}): Party =>
@@ -121,5 +121,24 @@ describe('who starts ticked in an other-party application', () => {
 describe('the opening sentence with no client ticked', () => {
   it('prints a blank for the side word so the sentence still reads', () => {
     expect(opening(build(matter(), { clients: [] }))).toContain(`I, ${BLANK_DETAIL}, ${BLANK_DETAIL} in the above case`)
+  })
+})
+
+describe('a minor named in the opening sentence, and short answers', () => {
+  const child = (age: string): MatterBodyV1 => matter({ parties: [P1, P2, R1, { ...MINOR, age }] })
+  it('never opens with the minor alone when nobody is typed to sign', () => {
+    expect(opening(build(child('9'), { clients: ['p3'] }))).toContain(`Invented Minor, through ${BLANK_DETAIL}`)
+    expect(opening(build(child('30'), { clients: ['p3'] }))).not.toContain('through')
+    expect(opening(build(child('9'), { clients: ['p3'], signatory: 'Invented Om', signatoryFor: 'p3' })))
+      .toContain('Invented Minor, through Invented Om')
+  })
+  it('reads an age in months, weeks or days as a minor\'s', () => {
+    for (const age of ['18 months', '20 weeks', '२४ माह', '40 days']) expect(isMinor({ ...MINOR, age }), age).toBe(true)
+    for (const age of ['18', '18 years', '30 वर्ष', '18 years 4 months']) expect(isMinor({ ...MINOR, age }), age).toBe(false)
+  })
+  it('reads a typed N as no', () => {
+    const m = matter({ docTypeId: 'other_party_application', parties: [P1, P2, R1, NEW], docAnswers: { made_by_new_party: 'N' },
+      caseDetails: { ...CASE, counselFor: 'Applicant' } })
+    expect(readVakalatnamaFields(m).clients).toEqual(['p2', 'p1'])
   })
 })

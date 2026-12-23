@@ -22,25 +22,27 @@ const APPLICANT_COUNSEL = /(?<!non[\s-]*)applicant|आवेदक/i
 // A yes or no to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
 // "Yes-no", "yes or no" and "yes/no" are both at once, so they are no answer at all.
 const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu
-const PLAIN_NO = /^\s*(no|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu
+const PLAIN_NO = /^\s*(no|n|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu
 // A non-applicant is the other side, whatever the answer says.
 const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
 
-/**
- * The parties who can sign: petitioners, respondents, then proforma respondents, each in register order. The person to
- * be added comes last, and only in the application that adds them: elsewhere an "other person" is no party to the case.
- */
 // A party under 18 by the register's own age field. The first number read in Latin or Devanagari digits decides; an age
 // with no number in it is unknown; an unknown age is not a minor.
 export const isMinor = (p: Party): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   const found = /\d+/.exec(latin)
+  // An age in months or days alone is a small child's.
+  if (found !== null && /^\s*(?:months?|days?|weeks?|माह|महीन|मास|दिन|सप्ताह)/iu.test(latin.slice(found.index + found[0].length))) return true
   return found !== null && Number(found[0]) < 18
 }
 
+/**
+ * The parties who can sign: petitioners, respondents, then proforma respondents, each in register order. The person to
+ * be added comes last, and only in the application that adds them: elsewhere an "other person" is no party to the case.
+ */
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
   (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
 
