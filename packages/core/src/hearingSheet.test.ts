@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { choosableDates, hearingSheet, hearingSheetText } from './hearingSheet'
+import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText } from './hearingSheet'
+import { resolveCrossRefLabels } from './numbering'
+import { citesForScreen } from './screenCites'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingSheetInput } from './hearingSheetTypes'
 import { translate } from './i18n'
@@ -359,16 +361,14 @@ describe('hearingSheet round three', () => {
     expect(hearingSheetText(lost, en)).not.toContain('[[')
   })
 
-  it('takes the next date of the diary entry chosen for the last order when the draft has none, unless it is in the past of that entry', () => {
+  it('takes the next date the draft holds and leaves a date cleared by hand cleared, even when the diary names one', () => {
     const diary = [entry('1', '2030-03-01', 'Order one.', { nextDate: '2030-04-09' }),
       entry('2', '2030-05-01', 'Newer order.', { nextDate: '2030-05-15' })]
-    expect(hearingSheet(input({ diary })).nextDate).toBe('2030-05-15')
+    const cleared = hearingSheet(input({ diary }, { nextDate: null }))
+    expect(cleared.nextDate).toBeNull()
+    expect(cleared.missing).toContain('next_date')
     expect(hearingSheet(input({ diary }, { nextDate: '2031-01-01' })).nextDate).toBe('2031-01-01')
-    expect(hearingSheet(input({ diary: [entry('1', '2030-03-01', 'Order one.', { nextDate: '2030-02-01' })] })).nextDate).toBeNull()
-    expect(hearingSheet(input({ diary: [entry('1', '2030-03-01', 'Order one.', { nextDate: '2030-02-01' })] })).missing).toContain('next_date')
-    // The diary entry whose note was not used for the last order gives no next date either.
-    const withDraft = [entry('1', '2030-03-01', 'Order one.', { nextDate: '2030-04-09' })]
-    expect(hearingSheet(input({ diary: withDraft, orderNote: '' })).nextDate).toBe('2030-04-09')
+    expect(hearingSheet(input({ diary: [entry('1', '2030-03-01', 'Order one.', { nextDate: '2030-02-01' })] }, { orderNote: '' })).nextDate).toBeNull()
   })
 
   it('never prints the same prayer under both relief and interim relief', () => {
@@ -400,34 +400,97 @@ describe('hearingSheet round three', () => {
   })
 })
 
+describe('hearingSheet round four: raw marks, cleared dates and prayers lost in silence', () => {
+  const authorities = [
+    { authority: { id: 'au1', ikDocId: '', title: 'Asha v. Bhanu', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
+      source: 'search', addedAt: '', identity: 'pending', passages: [] },
+  ] as never[]
+  const labels = new Map([['f1', '12']])
+  const renderText = (text: string): string =>
+    citesForScreen(resolveCrossRefLabels(text, labels).text, authorities as never, 'unknown case')
+  it('prints the paragraph number and the citation in the prayer as the paper does, and no raw mark in either language', () => {
+    const sections = {
+      prayer: sec('prayer', ['Quash it, see {{para:f1}} and {{cite:au1#p1}}.']),
+      interim_prayer: { ...sec('interim_prayer', ['Stay until {{para:f1}}.']), status: 'drafted' as const },
+    }
+    const sheet = hearingSheet(input({ authorities, sections }, { renderText }))
+    expect(sheet.relief).toBe('Quash it, see 12 and [Asha v. Bhanu, Invented Reports 1].')
+    expect(sheet.interim).toBe('Stay until 12.')
+    for (const text of [hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]) {
+      expect(text).not.toContain('{{')
+      expect(text).not.toContain('[[')
+      expect(text).not.toContain(']]')
+      expect(text).not.toContain('}}')
+    }
+    // A mark the app cannot settle prints as the paper's blank, never as the mark itself.
+    const damaged = hearingSheet(input({ authorities, sections: { prayer: sec('prayer', ['See {{cte:au1#p1}} and {{para:none}}.']) } }, { renderText }))
+    for (const text of [hearingSheetText(damaged, en), hearingSheetText(damaged, hiT)]) expect(text).not.toContain('{{')
+    expect(damaged.relief).not.toContain('{{')
+  })
+  it('prints both relief and interim relief when two different prayers each lose a name, and keeps the note', () => {
+    const sections = {
+      prayer: { ...sec('prayer', ['[[PARTY_8]] a']), status: 'drafted' as const },
+      interim_prayer: { ...sec('interim_prayer', ['[[PARTY_9]] b']), status: 'drafted' as const },
+    }
+    const sheet = hearingSheet(input({ parties: [party('p1', 'petitioner', 'Asha Verma')], sections }))
+    expect(sheet.relief).toBe(NAME_NOT_RESTORED)
+    expect(sheet.interim).toBe(NAME_NOT_RESTORED)
+    expect(sheet.reliefNote).toBe('not_approved')
+    expect(sheet.interimNote).toBe('not_approved')
+    const text = hearingSheetText(sheet, en)
+    expect(text).toContain('Interim relief')
+    expect(text.match(/Not approved yet/g)).toHaveLength(2)
+  })
+  it('never prints a stand-in standing as a party name or a confirmed paragraph', () => {
+    const parties = [party('p1', 'petitioner', 'Asha Verma'), party('p2', 'respondent', '[[PARTY_2]]', { order: 2 })]
+    const confirmed = [{ authority: { id: 'au1', ikDocId: '', title: 'Asha v. Bhanu', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
+    source: 'search', addedAt: '', identity: 'pending', passages: [],
+    manualConfirmation: { authorityId: 'au1', paragraphNumber: '[[PARTY_9]]', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }] as never[]
+    const sheet = hearingSheet(input({ parties, authorities: confirmed }))
+    expect(sheet.sides.second).toEqual([NAME_NOT_RESTORED])
+    expect(sheet.authorities[0]?.paragraph).toBe(NAME_NOT_RESTORED)
+    const english = hearingSheetText(sheet, en)
+    expect(english).toContain('A hidden name could not be put back')
+    expect(english).not.toContain('[[')
+    expect(hearingSheetText(sheet, hiT)).not.toContain('[[')
+  })
+})
+
 describe('hearingSheet over 200 invented drafts of every live document type in both languages', () => {
   const names = ['Asha Verma', 'Bhanu Rao', 'Chand Iqbal', 'Dev Sen', 'Ela Nair', 'Farid Add', 'Gita Das', 'Hari Menon']
   const withToken = (text: string, known: boolean): string => known ? `${text} [[PARTY_1]]` : `${text} [[PARTY_9]]`
+  const withMark = (text: string, at: number): string =>
+    at % 2 === 0 ? `${text} {{para:f1}} {{cite:au1#p1}}` : at % 3 === 0 ? `${text} {{cte:au1#p1}}` : text
   it('never prints a stand-in, names no one who is not on the paper, and leaves no line empty', () => {
     for (let i = 0; i < 200; i += 1) {
       const def = ALL_DEFINITIONS[i % ALL_DEFINITIONS.length]!
       const parties: Party[] = def.parties.slice(0, 2).map((side, at) => party(`p${at + 1}`, side.role, names[(i + at) % names.length]!, { order: at + 1 }))
       const sections: Record<string, SectionDraft> = {}
       for (const s of def.sections) {
-        if (s.source === 'model') sections[s.key] = sec(s.key as SectionId, [withToken(`Prayer ${i}.`, i % 3 !== 0)])
+        if (s.source === 'model') sections[s.key] = sec(s.key as SectionId, [withMark(withToken(`Prayer ${i}.`, i % 3 !== 0), i)])
       }
       const annexures: Annexure[] = [{ id: 'x1', label: 'P-1', description: withToken(`Notice ${i}`, i % 4 !== 0), date: null, attached: true, scanned: false }]
       const chronology: ChronologyEntry[] = [row('c1', '2030-05-01', { dateText: '1 May 2030', event: withToken(`Event ${i}.`, i % 5 !== 0), annexureId: 'x1' })]
+      const authorities = [{ authority: { id: 'au1', ikDocId: '', title: withToken('A v. B', i % 2 === 0), citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
+        source: 'search', addedAt: '', identity: 'pending', passages: [] }]
+      const renderText = (text: string): string => citesForScreen(resolveCrossRefLabels(text, new Map([['f1', '7']])).text, authorities as never, 'unknown case')
       const matter = {
         docTypeId: def.id, parties, annexures, chronology, sections,
         caseDetails: { caseNumber: `WP ${i}`, court: withToken('Invented Court', i % 2 === 0), counselFor: withToken('the petitioner', i % 6 !== 0) },
-        reliefSought: withToken('Typed relief.', i % 2 === 0),
-        stay: { sought: i % 2 === 1, interimRelief: withToken('Typed interim.', i % 3 === 0) },
+        reliefSought: withMark(withToken('Typed relief.', i % 2 === 0), i),
+        stay: { sought: i % 2 === 1, interimRelief: withMark(withToken('Typed interim.', i % 3 === 0), i) },
         diary: [entry('d1', '2030-06-01', withToken('Time granted.', i % 2 === 0), { nextDate: '2030-06-20' })],
-        authorities: [{ authority: { id: 'a1', ikDocId: '', title: withToken('A v. B', i % 2 === 0), citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
-          source: 'search', addedAt: '', identity: 'pending', passages: [] }],
+        authorities,
         impugnedOrder: { text: 'Order.', date: '2030-04-02', authority: withToken('Invented Office', i % 2 === 0), reference: withToken('R-1', i % 3 === 0) },
       }
-      const sheet = hearingSheet(input(matter as never, { title: withToken(`Paper ${i}`, i % 2 === 0), document: def.id as never }))
+      const sheet = hearingSheet(input(matter as never, { title: withToken(`Paper ${i}`, i % 2 === 0), document: def.id as never, renderText }))
       const shown = new Set(matter.parties.map((p) => p.name))
       for (const name of [...sheet.sides.first, ...sheet.sides.second]) expect(shown.has(name)).toBe(true)
       for (const sheetText of [hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]) {
         expect(sheetText).not.toMatch(/\[\[\w+\]\]/)
+        expect(sheetText).not.toContain('[[')
+        expect(sheetText).not.toContain('{{')
+        expect(sheetText).not.toContain('}}')
         for (const line of sheetText.split('\n')) expect(line.trim()).not.toBe('')
         expect(sheetText).not.toMatch(/undefined|null|hearing_sheet\./)
       }

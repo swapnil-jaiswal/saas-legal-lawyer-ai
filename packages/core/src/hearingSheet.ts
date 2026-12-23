@@ -3,6 +3,7 @@
 import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
 import { ALL_DEFINITIONS } from './doctypes'
+import { scrubExportText } from './exportRefs'
 import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
 import { readWrittenDate } from './notesBeforeDownload'
@@ -57,6 +58,36 @@ export const shownDate = (date: IsoDate | null): string => (date === null ? '' :
 
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
+// The register of names a stand-in stands for, built so a damaged list of parties reads as an empty register.
+const registerFor = (value: unknown): ReturnType<typeof buildMaskMapFromParties> => {
+  try {
+    return buildMaskMapFromParties(partiesOf(value))
+  } catch {
+    return { entries: [] }
+  }
+}
+
+// Puts every hidden name standing as a stand-in back from the register, as the paper does. When one cannot be put
+// back, the field says so plainly; and no raw export mark leaves this function either (the paper's own sweep).
+const putBack = (text: string, register: ReturnType<typeof buildMaskMapFromParties>): string => {
+  if (text === '') return ''
+  let out = text
+  if (findPrintedTokens(text).length > 0) {
+    try {
+      const back = unmask(text, register)
+      out = findPrintedTokens(back).length === 0 && findUnknownTokens(back, register).length === 0 ? back : NAME_NOT_RESTORED
+    } catch {
+      out = NAME_NOT_RESTORED
+    }
+  }
+  return scrubExportText(out).text
+}
+
+const restoreNamesIn = (text: string, partiesInput: unknown): string => putBack(text, registerFor(partiesInput))
+
+/** The same rule the sheet follows on every line, for a caller that shows a draft's words beside it. */
+export { restoreNamesIn as restoreNames }
+
 // The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
@@ -94,26 +125,12 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
     .flatMap((role) => real.filter((party) => party.role === role && party.roleChosen !== false).slice().sort(byRegisterOrder))
     .map((party) => textOf(party.name))
     .filter((name) => name !== '')
+    .map((name) => restoreNames(name))
 
   // A name still standing as a stand-in is put back from the register, as the paper does. When it cannot be, the field
   // says so plainly and never prints the stand-in.
-  const register = ((): ReturnType<typeof buildMaskMapFromParties> => {
-    try {
-      return buildMaskMapFromParties(parties)
-    } catch {
-      return { entries: [] }
-    }
-  })()
-  const restoreNames = (text: string): string => {
-    if (text === '' || findPrintedTokens(text).length === 0) return text
-    try {
-      const back = unmask(text, register)
-      return findPrintedTokens(back).length === 0 && findUnknownTokens(back, register).length === 0
-        ? back : NAME_NOT_RESTORED
-    } catch {
-      return NAME_NOT_RESTORED
-    }
-  }
+  const register = registerFor(parties)
+  const restoreNames = (text: string): string => putBack(text, register)
 
   // The paragraphs of a section's revision in force, joined as the paper prints them: each paragraph on its own line,
   // and whether the section stands approved. A damaged pointer or a damaged paragraph list is no text, never a throw.
@@ -179,8 +196,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
     .sort(laterFirst)[0]
   const draftNote = textOf(input.orderNote)
   // The diary entry whose words stand as the last order: the newest dated one, or the undated one when no draft note
-  // and no dated entry hold one. Its own next date stands in when the draft has none.
-  const lastEntry = newestDated ?? (draftNote === '' ? newestUndated : undefined)
+  // and no dated entry hold one.
   const lastOrder = newestDated !== undefined
     ? { date: isoDate(newestDated.hearingDate), text: restoreNames(textOf(newestDated.orderNote)), court: restoreNames(textOf(newestDated.courtOrJudge)) }
     : draftNote !== '' ? { date: null, text: restoreNames(draftNote), court: '' }
@@ -206,24 +222,33 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   const prayerHeld = openPrayers.length > 0 ? openPrayers : PRAYER_SECTIONS
   const prayerRead = prayerHeld.map(sectionRead).find((read) => read.text !== '')
   const interimRead = sectionRead(INTERIM_PRAYER)
-  const typedRelief = textOf(matter.reliefSought)
-  const prayer = prayerRead?.text ?? ''
-  const interimPrayer = interimRead.text
+  // A paragraph number and a citation stand in the prayer as the paper prints them, never as their raw marks.
+  const render = (text: string): string => {
+    if (text === '' || typeof input.renderText !== 'function') return text
+    try {
+      return input.renderText(text)
+    } catch {
+      return text
+    }
+  }
+  const typedRelief = render(textOf(matter.reliefSought))
+  const prayer = render(prayerRead?.text ?? '')
+  const interimPrayer = render(interimRead.text)
   const relief = restoreNames(prayer !== '' ? prayer : typedRelief !== '' ? typedRelief : interimPrayer)
-  const typedInterim = stay !== null && stay.sought === true ? textOf(stay.interimRelief) : ''
+  const typedInterim = stay !== null && stay.sought === true ? render(textOf(stay.interimRelief)) : ''
   const reliefFrom = prayer !== '' ? (prayerRead ?? null) : typedRelief !== '' ? null : interimPrayer !== '' ? interimRead : null
   const shownInterim = restoreNames(interimPrayer !== '' ? interimPrayer : typedInterim)
-  // The same prayer never stands under both relief and interim relief.
-  const interim = shownInterim === relief ? '' : shownInterim
+  // The same prayer never stands under both relief and interim relief. The two are compared before the hidden names
+  // are put back, so two different prayers that each lose a name still both print.
+  const interim = (interimPrayer !== '' ? interimPrayer : typedInterim) === (prayer !== '' ? prayer : typedRelief !== '' ? typedRelief : interimPrayer)
+    ? '' : shownInterim
   const reliefNote: HearingSheet['reliefNote'] = relief !== '' && reliefFrom !== null && !reliefFrom.approved ? 'not_approved' : ''
   const interimNote: HearingSheet['interimNote'] = interim !== '' && interimPrayer !== '' && !interimRead.approved
     ? 'not_approved' : ''
   const caseNumber = restoreNames(textOf(details.caseNumber))
-  const draftNext = isoDate(input.nextDate)
-  const entryNext = lastEntry === undefined ? null : isoDate(lastEntry.nextDate)
-  const entryDay = lastEntry === undefined ? null : isoDate(lastEntry.hearingDate)
-  // The diary's own next date stands when it is not in the past of the entry it belongs to.
-  const nextDate = draftNext ?? (entryNext !== null && (entryDay === null || entryNext >= entryDay) ? entryNext : null)
+  // The next date the draft holds, already settled by the app (the diary's rule and a date cleared by hand are the
+  // app's). The sheet never reads a diary entry's next date on its own: a date cleared by hand stays cleared.
+  const nextDate = isoDate(input.nextDate)
 
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
   const seen = new Set<string>()
@@ -237,7 +262,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
       }
       const record = entry.manualConfirmation
       const confirmed = isRecord(record) && record.affirmed === true && record.authorityId === id
-      const paragraph = confirmed ? textOf(record.paragraphNumber) : ''
+      const paragraph = confirmed ? restoreNames(textOf(record.paragraphNumber)) : ''
       return [{ title: restoreNames(textOf(entry.authority.title)), citation: restoreNames(textOf(entry.authority.citation)), paragraph }]
     })
     .filter((one) => one.title !== '' || one.citation !== '')
@@ -283,8 +308,9 @@ export function hearingSheetText(sheet: HearingSheet, t: HearingSheetT): string 
   const field = (key: string, value: string) => (value === '' ? '' : `${t(key)}: ${value}`)
   const part = (key: string, items: string[]) => { if (items.length > 0) lines.push(t(key), ...items) }
 
-  add(sheet.title)
-  const sides = [sheet.sides.first.join(', '), sheet.sides.second.join(', ')].filter((side) => side !== '')
+  add(shownText(sheet.title, t))
+  const sides = [sheet.sides.first.map((name) => shownText(name, t)).join(', '), sheet.sides.second.map((name) => shownText(name, t)).join(', ')]
+    .filter((side) => side !== '')
   add(sides.join(` ${t('hearing_sheet.versus')} `))
   add(field('hearing_sheet.court', shownText(sheet.court, t)))
   add(field('hearing_sheet.case_number', shownText(sheet.caseNumber, t)))
@@ -307,7 +333,7 @@ export function hearingSheetText(sheet: HearingSheet, t: HearingSheetT): string 
   part('hearing_sheet.annexures', sheet.annexures.map((one) => (one.description === ''
     ? shownText(one.label, t) : `${shownText(one.label, t)}: ${shownText(one.description, t)}`)))
   part('hearing_sheet.authorities', sheet.authorities.map((one) => {
-    const paragraph = one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: one.paragraph })
+    const paragraph = one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: shownText(one.paragraph, t) })
     return [shownText(one.title, t), shownText(one.citation, t), paragraph].filter((piece) => piece !== '').join(', ')
   }))
   if (sheet.missing.length > 0) add(t('hearing_sheet.missing', { items: sheet.missing.map((gap) => t(`hearing_sheet.${gap}`)).join(', ') }))
