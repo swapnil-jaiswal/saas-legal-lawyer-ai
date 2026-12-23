@@ -86,6 +86,13 @@ const seamNameEnd = (): string => {
 
 const MARK = /^\p{M}$/u
 
+// An initial's own full stop: the text ends with a short word, one or two letters (Latin "K." or a Devanagari letter
+// name such as "के." or "एस."), that is written as an initial. Its stop belongs inside the token, never left beside it.
+const initialStop = (text: string): boolean => {
+  const word = /(?:^|[^\p{L}\p{M}])([\p{L}\p{M}]+)$/u.exec(text)?.[1]
+  return word !== undefined && (word.match(/[\p{L}\p{M}]/gu) ?? []).length <= 2
+}
+
 /** One way to cut a name in two, with the half that ends a page and the half that begins the next. */
 interface SeamSplit { tail: RegExp; head: RegExp; token: string; original: string }
 
@@ -260,7 +267,7 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       let aTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
       // An initial's own full stop ends the name and stays inside the token, so no extra stop is left beside it.
       if (aTrail > 0 && endText[left.end - aTrail] === '.'
-        && /(?:^|[^\p{L}\p{M}])[\p{L}]\p{M}*$/u.test(endText.slice(0, left.end - aTrail))) aTrail -= 1
+        && initialStop(endText.slice(0, left.end - aTrail))) aTrail -= 1
       const aTo = left.end - aTrail
       const before = endText.slice(Math.max(0, at - 80), at)
       const after = startText.slice(head[0].length, head[0].length + 80)
@@ -274,7 +281,9 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
       // The dozen characters allowed before the second half are kept: a paragraph number or a bracket is no part of it.
       const lead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
       const bFrom = right.start + lead
-      const bTo = right.start + head[0].length
+      // An initial's own full stop belongs to its word and stays inside the token, never left beside it.
+      let bTo = right.start + head[0].length
+      if (startText[head[0].length] === '.' && initialStop(head[0])) bTo += 1
       const bTokens = edge.tokensOf(bIndex)
       const bWords = originalOfSlice(b.text, bFrom, bTo, bTokens)
       b.text = `${b.text.slice(0, bFrom)}${token}${b.text.slice(bTo)}`
@@ -294,7 +303,10 @@ const hideSeam = (a: MaskedPage, b: MaskedPage, splits: readonly SeamSplit[], ma
 // so the three page bodies are read as one seam: the first word is the tail, the one word of the middle page is the
 // middle and the rest is the head. The middle page must hold nothing but that word (page furniture beside it is fine),
 // so no other text is touched. Ambiguous fits are left alone, exactly as the two-page seam leaves them to the guard.
-interface TripleSplit { tail: RegExp; mid: RegExp; head: RegExp; token: string; original: string; midWord: string }
+interface TripleSplit {
+  tail: RegExp; open: RegExp; mid: RegExp; head: RegExp; token: string; original: string; midWord: string
+  midWords: number
+}
 
 // Non-letter, non-mark, non-number characters allowed beside the middle word of a three-page name: the same allowance
 // before the word and after it. Every character counts, the spaces beside the word too, so a space and eleven dots
@@ -325,7 +337,8 @@ const tripleSplits = (map: MaskMap, edge: number = TRIPLE_EDGE): TripleSplit[] =
           tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
           mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}${midWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,${String(edge)}}$`, 'iu'),
           head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
-          token: entry.token, original: entry.original, midWord,
+          open: new RegExp(`^[^\\p{L}]{0,12}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+          token: entry.token, original: entry.original, midWord, midWords: midWords.length,
         })
       }
     }
@@ -397,12 +410,13 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       }
       if (fits.length === 0) return false
       // The wide pass joins only a name no other registered name can be mistaken for at the middle word.
-      // A fit whose own words carry a sentence stop inside one page is not joined over: a shorter registered name
-      // that fits on one side of the stop takes the join, and when none fits the pages are left to the guard.
-      const allowed = fits.filter((fit) => (uniqueOnly
-        ? !anotherStarts(fit.split) && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0])
-        : (!stopsSentence(fit.tail[0]) || !anotherStarts(fit.split))
-          && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0])))
+      // A full stop after the first words on the first page ends a sentence there: after it the pages are read as one
+      // name only when the middle page holds the single next word and no other registered name can start at it.
+      // A fit whose own words carry a sentence stop inside one page is not joined over either.
+      const sentenceOk = (fit: { split: TripleSplit; tail: RegExpExecArray }): boolean =>
+        !stopsSentence(fit.tail[0]) || (fit.split.midWords === 1 && !anotherStarts(fit.split))
+      const allowed = fits.filter((fit) => (uniqueOnly ? !anotherStarts(fit.split) : true)
+        && sentenceOk(fit) && !stopsInsideName(fit.tail[0]) && !stopsInsideName(fit.head[0]))
       const surviving = allowed.filter((fit) => !allowed.some((other) => other !== fit
         && (other.tail[0].length > fit.tail[0].length || other.mid[0].length > fit.mid[0].length
           || other.head[0].length > fit.head[0].length)))
@@ -412,17 +426,25 @@ const hideThreePage = (pages: readonly MaskedPage[], triples: readonly TripleSpl
       const tailAt = tail.index ?? 0
       let tailTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(tail[0])?.[0].length ?? 0
       if (tailTrail > 0 && endText[leftWindow.end - tailTrail] === '.'
-        && /(?:^|[^\p{L}\p{M}])[\p{L}]\p{M}*$/u.test(endText.slice(0, leftWindow.end - tailTrail))) tailTrail -= 1
+        && initialStop(endText.slice(0, leftWindow.end - tailTrail))) tailTrail -= 1
       const aFrom = tailAt
       const aTo = leftWindow.end - tailTrail
       const midAt = (mid.index ?? 0)
       const midLead = /^[^\p{L}\p{M}\p{N}]*/u.exec(mid[0])?.[0].length ?? 0
-      const midTrail = /[^\p{L}\p{M}\p{N}]+$/u.exec(mid[0])?.[0].length ?? 0
+      // A hyphen or soft hyphen at the page end is the split mark itself and is hidden with the name word.
+      let midTrail = /[^\p{L}\p{M}\p{N}\u00ad-]+$/u.exec(mid[0])?.[0].length ?? 0
+      // The stop of an initial on a middle page that holds more than one word of the name belongs inside the token.
+      if (midTrail > 0 && mid[0][mid[0].length - midTrail] === '.'
+        && (mid[0].match(/[\p{L}\p{M}]+/gu) ?? []).length > 1 && initialStop(mid[0].slice(0, mid[0].length - midTrail))) {
+        midTrail -= 1
+      }
       const bFrom = midWindow.start + midAt + midLead
       const bTo = midWindow.start + midAt + mid[0].length - midTrail
       const headLead = /^[^\p{L}]*/u.exec(head[0])?.[0].length ?? 0
       const cFrom = rightWindow.start + headLead
-      const cTo = rightWindow.start + head[0].length
+      // An initial's own full stop at the start of the last page stays inside the token, never left beside it.
+      let cTo = rightWindow.start + head[0].length
+      if (startText[head[0].length] === '.' && initialStop(head[0])) cTo += 1
       const before = endText.slice(Math.max(0, aFrom - 80), aFrom)
       const after = startText.slice(head[0].length, head[0].length + 80)
       const chosenToken = maskWithContext(split.original, map, before, after)
@@ -523,49 +545,44 @@ const seamsRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySe
   return found
 }
 
-// A name whose words run over three pages in order and were not hidden with a token is reported here: the end of
-// the first page's body, the whole body of the middle page and the start of the last page's body are read as one
-// text, with the same gap the seam guard allows, and the match must run from the first page into the last one.
-// This is the guard for the three-page joins the narrow fit and the sentence stop decline: a name it still reads is
-// refused, never sent readable. The middle page holds only a word of the name (page furniture beside it is fine),
-// so its whole body is read; the first page contributes its last SEAM_WINDOW characters and the last page its first.
-// Between the words of the name a bounded run of text is allowed, and every word keeps its own edges: text on one
-// page does not lend its letters to a word on another page.
-const TRIPLE_READ_GAP = SEAM_SLACK
-// What may stand beside the name's words on the middle page: page furniture such as Annexure P-3, Page 2 or CONTD,
-// and punctuation or marks, never free text.
-const TRIPLE_FURNITURE = /^(?:(?:Annexure|Page|CONTD|ORDER|SHEET)\b|[^\p{L}\p{M}])*$/iu
-// The middle page holds only some of the name's words, in order, with nothing else that carries letters beside them.
-// A name is never read over three pages through a middle page of free text: the same structure hideThreePage needs.
-const middleHoldsOnlyWords = (middle: string, words: string[]): boolean => {
-  for (let from = 0; from < words.length; from += 1) {
-    for (let to = from + 1; to <= words.length; to += 1) {
-      const slice = words.slice(from, to).map((word) => seamWord(word))
-      const shape = new RegExp(`^[^\\p{L}\\p{M}]{0,40}${slice.join('[^\\p{L}\\p{M}]{0,40}')}[^\\p{L}\\p{M}]{0,40}$`, 'iu')
-      if (!shape.test(middle)) continue
-      const rest = middle.replace(new RegExp(slice.join('[^\\p{L}\\p{M}]{0,40}'), 'iu'), '')
-      if (TRIPLE_FURNITURE.test(rest)) return true
-    }
-  }
-  return false
-}
-const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySet<string>): string[] => {
-  const found: string[] = []
+// A name whose words run over three pages in order and were not hidden with a token is reported here: its first
+// words must end the first page's body (or open it), the middle page must hold only its next words (page furniture
+// beside them is fine) and its last words must start the last page's body. This is the guard for the three-page
+// joins the narrow fit and the sentence stop decline: a name it still reads is refused, never sent readable.
+// The names the register holds whose first words end the first page's body (or open it), whose next words are the
+// middle page's only content and whose last words start the last page's body: only those are read as one name run
+// over three pages and reported. Words that merely stand inside a sentence on an outer page are not that name.
+const tripleWatches = (map: MaskMap): { original: string; splits: TripleSplit[] }[] => {
+  const out: { original: string; splits: TripleSplit[] }[] = []
   const seen = new Set<string>()
-  const watches: { original: string; regex: RegExp; words: string[] }[] = []
   for (const entry of map.entries) {
     const words = nameWords(entry.original)
-    if (words.length < 2) continue
+    if (words.length < 3) continue
     const key = words.join(' ')
     if (seen.has(key)) continue
     seen.add(key)
-    watches.push({
-      original: entry.original,
-      words,
-      regex: new RegExp(words.map((word, index) => `${HEAD_EDGE_PLAIN}${seamWord(word)}${index === words.length - 1
-        ? seamNameEnd() : TAIL_EDGE_PLAIN}`).join(TRIPLE_READ_GAP), 'iu'),
-    })
+    const splits: TripleSplit[] = []
+    for (let cut = 1; cut < words.length - 1; cut += 1) {
+      for (let midEnd = cut + 1; midEnd < words.length; midEnd += 1) {
+        const tailWords = words.slice(0, cut)
+        const midWords = words.slice(cut, midEnd)
+        const headWords = words.slice(midEnd)
+        splits.push({
+          tail: new RegExp(`${HEAD_EDGE_PLAIN}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{N}]{0,12}$`, 'iu'),
+          mid: new RegExp(`^[^\\p{L}\\p{M}\\p{N}]{0,40}${midWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}[^\\p{L}\\p{M}\\p{N}]{0,40}$`, 'iu'),
+          head: new RegExp(`^[^\\p{L}]{0,12}${headWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+          open: new RegExp(`^[^\\p{L}]{0,12}${tailWords.map(seamWord).join(SEAM_GAP)}${seamNameEnd()}`, 'iu'),
+          token: entry.token, original: entry.original, midWord: midWords[0] as string, midWords: midWords.length,
+        })
+      }
+    }
+    if (splits.length > 0) out.push({ original: entry.original, splits })
   }
+  return out
+}
+const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: ReadonlySet<string>): string[] => {
+  const found: string[] = []
+  const watches = tripleWatches(map)
   if (watches.length === 0) return []
   const windows: ((text: string) => { start: number; end: number })[] = [
     (text) => bodyWindow(text),
@@ -588,20 +605,26 @@ const triplesRead = (pages: readonly MaskedPage[], map: MaskMap, names: Readonly
       const midWin = window(textOf(pages[midIndex]))
       const lastWin = window(textOf(pages[lastIndex]))
       if (firstWin.end <= firstWin.start || midWin.end <= midWin.start || lastWin.end <= lastWin.start) continue
-      const left = textOf(pages[at]).slice(Math.max(firstWin.start, firstWin.end - SEAM_WINDOW), firstWin.end)
+      const left = textOf(pages[at]).slice(firstWin.start, firstWin.end)
       const middle = textOf(pages[midIndex]).slice(midWin.start, midWin.end)
-      const right = textOf(pages[lastIndex]).slice(lastWin.start, lastWin.start + SEAM_WINDOW)
-      const joined = `${left}\n${middle}\n${right}`
-      const secondBreak = left.length + 1 + middle.length
+      const right = textOf(pages[lastIndex]).slice(lastWin.start, lastWin.end)
       for (const watch of watches) {
         if (found.includes(watch.original)) continue
-        if (!middleHoldsOnlyWords(middle, watch.words)) continue
-        const straddles = [...joined.matchAll(new RegExp(watch.regex.source, 'giu'))]
-          .some((match) => {
-            const from = match.index ?? 0
-            return from < left.length && from + match[0].length > secondBreak + 1
-          })
-        if (straddles) found.push(watch.original)
+        for (const split of watch.splits) {
+          if (found.includes(watch.original)) break
+          // The name's first words end the first page's body, or open it; the name's last words start the last one.
+          const tail = split.tail.exec(left)
+          const open = tail === null ? split.open.exec(left) : null
+          if (tail === null && open === null) continue
+          const head = split.head.exec(right)
+          if (head === null) continue
+          if (!split.mid.test(middle)) continue
+          const tailText = (tail ?? open)?.[0] ?? ''
+          // A full stop after the first words ends a sentence: several words on the middle page after it are not
+          // read as the rest of this name.
+          if (stopsSentence(tailText) && split.midWords > 1) continue
+          found.push(watch.original)
+        }
       }
     }
   }
