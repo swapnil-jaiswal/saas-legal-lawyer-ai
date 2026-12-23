@@ -82,8 +82,8 @@ describe('the screen label of a document-type answer line', () => {
     return Object.hasOwn(UI_CATALOGUE, typed) ? typed : `doctype.question.${key}`;
   };
 
-  it('shows the question box label in Hindi and English for every question of all 19 document types', () => {
-    expect(ALL_DEFINITIONS).toHaveLength(19);
+  it('shows the question box label in Hindi and English for every question of all 20 document types', () => {
+    expect(ALL_DEFINITIONS).toHaveLength(20);
     for (const definition of ALL_DEFINITIONS) {
       for (const question of definition.questions) {
         const key = keyOf(definition, question.key);

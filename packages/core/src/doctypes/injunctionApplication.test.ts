@@ -420,11 +420,14 @@ describe('the three necessary conditions and the court heading', () => {
     expect(all.canExport).toBe(true)
   })
 
-  it('no other document type gains a blocking condition', () => {
+  it('no other document type gains a blocking condition, but the rejoinder para-wise reply blocks as its own definition says', () => {
     for (const definition of ALL_DEFINITIONS) {
       if (definition.id === ID) continue
+      // The rejoinder affidavit's para-wise reply blocks when empty, as writRejoinder.test.ts asks.
+      const blocking = definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
       for (const section of definition.sections) {
-        expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
+        if (blocking.includes(section.key)) expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBe(true)
+        else expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
       }
     }
     // A petition with every section empty still only warns on sections_missing, exactly as before.
@@ -656,6 +659,7 @@ describe('the forum and High Court leftovers', () => {
       fafo: '58c692f998dde763b1e6a01c6e23535b8f82380cd839ae7c8630f5946af177b9',
       special_appeal: '7ceadd5e5188826a40f48972bf81ae8d73f3aaf81c8af64e1a61bd5ff69360c6',
       counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
+      writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
     // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.

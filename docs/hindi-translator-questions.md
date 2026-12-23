@@ -36,6 +36,9 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |
 | Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन (Interim relief application) — choose अंतरिम राहत आवेदन or अंतरिम राहत हेतु आवेदन | |
 | Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | |
+| Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | जवाबी शपथपत्र (Rejoinder affidavit): choose जवाबी शपथपत्र | |
+| Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | |
+| Para-wise reply to the counter affidavit | Rejoinder affidavit section heading | प्रति शपथपत्र का पैरा-वार उत्तर: no confirmed word yet | |
 | No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | |
 | It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | |
 | I, …, aged about … years, …, resident of …, the deponent, do hereby solemnly affirm and state as under: | Opening line under an affidavit heading, with the deponent's name, age, parentage and address filled in or left blank | none | |

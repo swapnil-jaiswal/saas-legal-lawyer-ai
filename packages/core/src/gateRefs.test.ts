@@ -135,7 +135,7 @@ describe('the shared visible-text rule in printedTexts', () => {
 
 describe('every document type with a correct invented draft is not newly blocked', () => {
   it('allows the download for every definition', () => {
-    expect(ALL_DEFINITIONS).toHaveLength(19)
+    expect(ALL_DEFINITIONS).toHaveLength(20)
     for (const definition of ALL_DEFINITIONS) {
       const sections: Record<string, SectionDraft> = {}
       for (const section of definition.sections) {

@@ -278,6 +278,8 @@ describe('Hindi buildDocument', () => {
     fafo: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     special_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     counter_affidavit: ['प्रारंभिक प्रस्तुतियाँ', 'Para-wise reply to the writ petition', 'सत्यापन'],
+    writ_rejoinder_affidavit: ['Rejoinder affidavit', 'प्रारंभिक प्रस्तुतियों का उत्तर',
+      'प्रति शपथपत्र का पैरा-वार उत्तर', 'सत्यापन'],
   }
 
   const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
@@ -300,6 +302,7 @@ describe('Hindi buildDocument', () => {
     fafo: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     special_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     counter_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    writ_rejoinder_affidavit: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
   }
 
   it('prints the exact Hindi headings and party labels for every document type', () => {
@@ -376,6 +379,7 @@ describe('Hindi buildDocument', () => {
       fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
       special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
       counter_affidavit: 'f35292b8bb257764c53d98a7809c7c1c6b13fea72ed43d3d4958a3eb83273a04',
+      writ_rejoinder_affidavit: 'a7ccf37101b47a8ea1e75a93cb716c20a04f642beef6e8daf174c6aa0417932e',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

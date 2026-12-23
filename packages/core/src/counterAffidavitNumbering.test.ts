@@ -224,6 +224,9 @@ describe('counter affidavit numbering does not change any other document type', 
       ['special_appeal', { facts: { group: 'facts', style: 'arabic' },
         grounds_of_appeal: { group: 'grounds_of_appeal', style: 'arabic' },
         prayer: { group: 'prayer', style: 'arabic' } }],
+      ['writ_rejoinder_affidavit', { rejoinder_preliminary: { group: 'writ_rejoinder', style: 'arabic' },
+        rejoinder_para_wise: { group: 'writ_rejoinder', style: 'arabic' },
+        verification: { group: 'verification', style: 'arabic' } }],
     ])
   })
 })
