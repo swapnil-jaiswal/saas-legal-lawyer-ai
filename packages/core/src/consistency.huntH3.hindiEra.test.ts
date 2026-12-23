@@ -25,15 +25,14 @@ const matter = (text: string): MatterBodyV1 => ({
   questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
 })
 
-const kinds = (text: string): string[] =>
-  findContradictions(matter(text), DEFAULT_TEMPLATE, () => 'id').map((c) => c.kind)
-
 describe('findContradictions: a Hindi date with an era word', () => {
-  it('flags the date 15 अप्रैल ई. 2021 against a chronology holding 12 April 2021', () => {
-    expect(kinds('आदेश १५ अप्रैल ई. २०२१ को पारित हुआ।')).toEqual(['date_not_in_chronology'])
-  })
-
-  it('accepts the same day written with ईस्वी', () => {
-    expect(kinds('आदेश १२ अप्रैल ईस्वी २०२१ को पारित हुआ।')).toEqual([])
-  })
+  const WRONG = [expect.objectContaining({ kind: 'date_not_in_chronology' })]
+  for (const era of ['सन्', 'सन', 'ई.', 'ईस्वी']) {
+    it(`reads the date: 15 अप्रैल ${era} 2021 is flagged and 12 अप्रैल ${era} 2021 is accepted`, () => {
+      expect(findContradictions(matter(`आदेश १५ अप्रैल ${era} २०२१ को पारित हुआ।`), DEFAULT_TEMPLATE, () => 'id'))
+        .toEqual(WRONG)
+      expect(findContradictions(matter(`आदेश १२ अप्रैल ${era} २०२१ को पारित हुआ।`), DEFAULT_TEMPLATE, () => 'id'))
+        .toEqual([])
+    })
+  }
 })

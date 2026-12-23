@@ -68,15 +68,24 @@ const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length 
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
 // classes instead.
 const HINDI_DAY_MONTH_YEAR = new RegExp(
-  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:सन्|सन|ईस्वी|ई\\.\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:(?:सन्|सन|ईस्वी|ई\\.)\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
-interface DateReader { re: RegExp; read(match: RegExpExecArray): [number, number, number] | null }
+// A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
+const NUMBER_WORD_BEFORE = /(?:\bno\b\.?|\bnumber\b|\bletter\b|क्रमांक|संख्या)[\s.-]*$/iu
+
+const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
+  const before = text.slice(0, match.index)
+  const after = text.slice(match.index + match[0].length)
+  return !NUMBER_WORD_BEFORE.test(before) && !before.endsWith('/') && !after.startsWith('/')
+}
+
+interface DateReader { re: RegExp; read(match: RegExpExecArray, text: string): [number, number, number] | null }
 
 // Each shape needs a different neighbourhood, so they do not shadow one another.
 const DATE_READERS: readonly DateReader[] = [
   { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, // 2021-03-12
     read: (match) => [numberAt(match, 1), numberAt(match, 2), numberAt(match, 3)] },
-  { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+|of\s+)?([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021
+  { re: /\b(\d{1,2})(?:(?:st|nd|rd|th)(?:\s+(?:day\s+)?of)?|\s+day(?:\s+of)?)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021; "of" only after an ordinal or "day"
     read: (match) => {
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
@@ -87,11 +96,12 @@ const DATE_READERS: readonly DateReader[] = [
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 2)]
     } },
   { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first; month first if no day-first date
-    read: (match) => {
+    read: (match, text) => {
       const year = numberAt(match, 3)
       const first = numberAt(match, 1)
       const second = numberAt(match, 2)
-      return normaliseDate(year, second, first) !== null ? [year, second, first] : [year, first, second]
+      if (normaliseDate(year, second, first) !== null) return [year, second, first]
+      return monthFirstAllowed(match, text) ? [year, first, second] : null
     } },
   { re: HINDI_DAY_MONTH_YEAR, // 12 मार्च 2021 / १२ मार्च २०२१ / 12 मार्च सन् 2021
     read: (match) => [numberAt(match, 3), HINDI_MONTH_OF[match[2] ?? ''] ?? 0, numberAt(match, 1)] },
@@ -103,7 +113,7 @@ const datesIn = (source: string): FoundDate[] => {
   for (const { re, read } of DATE_READERS) {
     re.lastIndex = 0
     for (let match = re.exec(text); match !== null; match = re.exec(text)) {
-      const parts = read(match)
+      const parts = read(match, text)
       if (parts === null) continue
       const iso = normaliseDate(parts[0], parts[1], parts[2])
       if (iso !== null) found.push({ iso, text: collapse(match[0]) })

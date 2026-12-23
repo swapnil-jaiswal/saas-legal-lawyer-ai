@@ -48,4 +48,19 @@ describe('notesBeforeDownload: a Hindi sentence on a thing still running', () =>
     expect(note?.detail).toBe('valid_ended')
     expect(note?.place).toBe('Facts, paragraph 2')
   })
+
+  it('stays silent on a stay, a past-tense licence and a licence kept valid till a date', () => {
+    for (const sentence of [
+      'अगली सुनवाई तक रोक प्रभावी रहेगी, आदेश दिनांक 12.03.2026।',
+      'स्थगन आदेश दिनांक 12.03.2026 से अगले आदेश तक प्रभावी है।',
+      'लाइसेंस 12.03.2026 तक वैध था।',
+      'याची ने दिनांक 12.03.2026 तक वैध लाइसेंस के नवीनीकरण का आवेदन किया।',
+      'पट्टा 12.03.2026 तक वैध नहीं है।',
+    ]) {
+      const paper = paperWith(sentence)
+      const notes = notesBeforeDownload({ matter: paper, document: 'petition', template: null, left: [] })
+      expect({ sentence, details: notes.filter((one) => one.kind === 'date_order').map((one) => one.detail) })
+        .toEqual({ sentence, details: [] })
+    }
+  })
 })

@@ -253,7 +253,11 @@ const speaksOfOnePetitioner = (text: string): boolean => {
 }
 
 // A sentence that says a licence, a lease or a stay is still running, and the words that make the claim.
-const STILL_VALID = /\b(?:is|are|remains?|shall\s+remain|continues?\s+to\s+be|subsists?)\b[^.!?\u0964]{0,40}\b(?:valid|in\s+force|effective|subsisting)\b|(?:वैध|प्रभावी)(?![\p{L}\p{N}])[^।]{0,40}(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])[^।]{0,40}(?:वैध|प्रभावी)(?![\p{L}\p{N}])/u
+const STILL_VALID = /\b(?:is|are|remains?|shall\s+remain|continues?\s+to\s+be|subsists?)\b[^.!?\u0964]{0,40}\b(?:valid|in\s+force|effective|subsisting)\b/u
+// A Hindi sentence says a thing is still valid only when a date stands directly before तक and वैध/प्रभावी is present
+// tense: 'दिनांक 12.03.2026 तक वैध है' counts; 'सुनवाई तक प्रभावी रहेगी' and 'वैध था' do not.
+const HINDI_TILL_DATE = /(?<![\p{L}\p{N}])\d[\d./-]*\s*तक(?![\p{L}\p{N}])/u
+const HINDI_STILL_VALID = /(?:वैध|प्रभावी)(?![\p{L}\p{N}])\s+(?:हैं|है)(?![\p{L}\p{N}\p{M}])/u
 const VALID_TILL = /\b(?:till|until|upto|up\s+to|expires?|expiry)\b|(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])/u
 const VALID_THING = /\b(?:licen[cs]e|lease|stay|permit|registration|approval|sanction|order)\b|लाइसेंस|अनुज्ञा|पट्टा|स्थगन|रोक|वैधता/u
 // A date being fixed for later is not a hearing that already happened: 'the matter is listed on 12.03.2027'.
@@ -433,7 +437,9 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
           'hearing_after_filing', printed.text))
         continue
       }
-      if (allBefore && STILL_VALID.test(plain) && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
+      const stillValid = STILL_VALID.test(plain)
+        || (HINDI_TILL_DATE.test(plain) && HINDI_STILL_VALID.test(plain))
+      if (allBefore && stillValid && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
         out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
           'valid_ended', printed.text))
       }
