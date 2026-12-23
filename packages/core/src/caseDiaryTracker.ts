@@ -29,8 +29,10 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 // A tombstone keeps its place in the list (caseDiary.ts), and any stamp that is not a value reads as one too, so a
 // damaged removal never shows a removed hearing as the latest one again.
-const isLive = (entry: DiaryEntry): boolean =>
-  !(typeof entry.removedAt === 'string' && entry.removedAt !== '')
+const isLive = (entry: DiaryEntry): boolean => {
+  const removed = entry.removedAt as unknown
+  return removed === null || removed === undefined || removed === ''
+}
 
 // A date is a value the entry names and nothing else: an unreadable one is no date at all, and never a day to guess at.
 const ownDate = (value: unknown): IsoDate | null => (isIsoDate(value) ? value : null)

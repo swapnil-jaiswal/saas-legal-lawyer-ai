@@ -94,15 +94,19 @@ export const parsePageSetLibrary: ParsePageSetLibraryFn = (raw) => {
   }
   let dropped = 0
   const sets: PageSet[] = []
+  const ids = new Set<string>()
   const rawSets = readField(raw, 'sets')
   if (Array.isArray(rawSets)) {
     for (const entry of rawSets) {
       const set = readSet(entry)
       if (set === null) dropped += 1
-      else sets.push(set)
+      else if (ids.has(set.id)) dropped += 1
+      else {
+        ids.add(set.id)
+        sets.push(set)
+      }
     }
   }
-  const ids = new Set(sets.map((set) => set.id))
   const defaults: Partial<Record<DocTypeId, string>> = {}
   const rawDefaults = readField(raw, 'defaults')
   if (isRecord(rawDefaults)) {
