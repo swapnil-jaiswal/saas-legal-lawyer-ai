@@ -16,7 +16,7 @@
 // date and no rule of law.
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, diaryRows } from '@arzi/core/caseDiary'
+import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, MAX_DIARY_ENTRIES, diaryRows } from '@arzi/core/caseDiary'
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
 import { diaryWord } from '@arzi/core/caseDiaryMessages'
 import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
@@ -105,6 +105,13 @@ interface EntryRowProps {
   onUndo(id: string): void
 }
 
+/**
+ * A date box's value while its year is typed digit by digit: Chrome reports 0002, 0020, 0202 on the way to a four
+ * digit year. Such a value is a day still being typed, never a day to store.
+ */
+const isPartialYear = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && Number(value.slice(0, 4)) < 1000
+
 const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
   const word = (key: DiaryKey): string => diaryWord(lang, key)
   const boxLabel = (key: DiaryKey): string => `${labelPrefix}: ${word(key)}`
@@ -137,8 +144,23 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
             aria-describedby={dateBoxDescribedBy(hearingId, hearing)}
             onChange={(event) => {
               const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
               setHearing(value)
+              // An unfinished or impossible date stays in the box and saves nothing, so the stored day stands.
+              if ((value === '' && badInput) || isPartialYear(value)) return
               onChange(entry.id, { hearingDate: value === '' ? null : value })
+            }}
+            onBlur={(event) => {
+              const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
+              if (value === '' && !badInput) {
+                // Blanked part by part from the keyboard: the browser fires no change once the value is already '',
+                // so an emptied box clears the stored day here.
+                setHearing('')
+                if ((entry.hearingDate ?? '') !== '') onChange(entry.id, { hearingDate: null })
+                return
+              }
+              if (badInput || isPartialYear(value)) setHearing(entry.hearingDate ?? '')
             }}
           />
           <DateWords id={hearingId} value={hearing} />
@@ -155,8 +177,22 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
             aria-describedby={dateBoxDescribedBy(nextId, next)}
             onChange={(event) => {
               const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
               setNext(value)
+              if ((value === '' && badInput) || isPartialYear(value)) return
               onChange(entry.id, { nextDate: value === '' ? null : value })
+            }}
+            onBlur={(event) => {
+              const value = event.target.value
+              const badInput = event.target.validity?.badInput === true
+              if (value === '' && !badInput) {
+                // Blanked part by part from the keyboard: the browser fires no change once the value is already '',
+                // so an emptied box clears the stored day here.
+                setNext('')
+                if ((entry.nextDate ?? '') !== '') onChange(entry.id, { nextDate: null })
+                return
+              }
+              if (badInput || isPartialYear(value)) setNext(entry.nextDate ?? '')
             }}
           />
           <DateWords id={nextId} value={next} />
@@ -270,6 +306,8 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     return () => document.removeEventListener('focusin', onFocusIn)
   }, [isHeld])
   const sortedRows = diaryRows(entries, legacy)
+  // The cap counts every stored entry, removed ones included; at the cap the notebook says so and offers no press.
+  const full = entries.length >= MAX_DIARY_ENTRIES
   const placeOf = (item: DiaryRow): number => {
     if (item.legacy) return -1
     const at = heldOrder?.indexOf(item.id) ?? -1
@@ -396,7 +434,8 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             </div>
           )}
           {liveRows.length === 0 ? <EmptyState icon="scroll-text" text={word('diary.empty')} /> : null}
-          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => {
+          {full ? <p className="muted" style={notice}>{word('diary.full')}</p> : null}
+          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} disabled={full} onClick={() => {
             setHeldOrder(null)
             onAdd({ ...EMPTY_INPUT })
           }}>
