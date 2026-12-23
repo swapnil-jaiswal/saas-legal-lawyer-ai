@@ -85,7 +85,7 @@ const startingSide = (matter: MatterBodyV1): StartingSide => {
     return APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner'
   }
   if (named) {
-    if (docType === 'interim_order_application' && APPLICANT_COUNSEL.test(counselFor)) return 'respondent'
+    if (docType === 'interim_order_application' && (APPLICANT_COUNSEL.test(counselFor) || NON_APPLICANT.test(counselFor))) return 'respondent'
     return 'none'
   }
   return RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner'

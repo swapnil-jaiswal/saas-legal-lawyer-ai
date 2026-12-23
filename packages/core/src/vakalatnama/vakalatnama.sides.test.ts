@@ -37,6 +37,19 @@ describe('who starts ticked from counsel for', () => {
   })
 })
 
+describe('a non-applicant on an interim order application', () => {
+  it('starts the respondent side ticked', () => {
+    for (const counselFor of ['Non-applicant', 'non applicant', 'अनावेदक', 'Counsel for the Non-applicant']) {
+      const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_order_application', parties: [
+        party('p1', 'petitioner', 1, 'Invented Rohan'),
+        party('p2', 'petitioner', 2, 'Invented Vaidehi'),
+        party('r1', 'respondent', 1, 'State of Invented Pradesh'),
+        party('pr1', 'proforma_respondent', 1, 'Invented Board')], caseDetails: { counselFor } }
+      expect(readVakalatnamaFields(m).clients, counselFor).toEqual(['r1', 'pr1'])
+    }
+  })
+})
+
 describe('a party whose role was never chosen', () => {
   it('is not printed in the cause title', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), parties: [
