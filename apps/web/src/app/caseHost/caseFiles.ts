@@ -16,16 +16,21 @@ import type { CaseHost, HostPaper } from './contract';
 /** Makes the record of a case and answers its id, or null when nothing was stored.
  *  inCase false: a new case. An id that another case holds, or a deleted one, is left alone and a fresh id is used.
  *  inCase true: the paper already names this case, so only wantedId can serve: a record that is there by now (from a
- *  sync) is joined as it is, and a deleted case can't be started again. */
+ *  sync) is joined as it is, a deleted case can't be started again, and a record that is not here is not made (the
+ *  real case lives on another device and a fresh empty record under its id would replace it on the next sync). */
 export const startCase = async (store: CaseStore, i: { wantedId: string; inCase: boolean; name: string;
   parties: readonly Party[]; stamp: CaseStamp }): Promise<string | null> => {
   const name = i.name.trim();
   if (name === '') return null;
-  const make = async (id: string): Promise<'made' | 'held' | 'deleted'> => {
-    let answer: 'made' | 'held' | 'deleted' = 'held';
+  const make = async (id: string): Promise<'made' | 'held' | 'deleted' | 'gone'> => {
+    let answer: 'made' | 'held' | 'deleted' | 'gone' = 'held';
     await store.update(id, (stored) => {
       if (stored !== null) {
         answer = readCaseRecord(stored)?.deleted === true ? 'deleted' : 'held';
+        return null;
+      }
+      if (i.inCase) {
+        answer = 'gone';
         return null;
       }
       answer = 'made';

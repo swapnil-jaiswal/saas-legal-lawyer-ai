@@ -65,3 +65,25 @@ it('Cancel goes through the unsaved-words guard, and the view draws nothing for 
   show(world({ records: [caseRecordOf({ deleted: true })], matter: inCase({ facts }) }));
   expect(screen.queryByRole('checkbox')).toBeNull();
 });
+it('answers not saved when the register stored the items but the paper refused the change', async () => {
+  const w = world({ records: [caseRecordOf({ entries: [entryOf('e0', versionOf('v0'))] })], matter: inCase({ facts: [facts[0]!] }) });
+  const before = w.matter;
+  const guard = vi.fn((action: () => void) => { action(); });
+  render(<GiveView host={w.host()} paper={{ ...w.paper(), edit: () => false }} guard={guard} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'The shop was sealed.' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Same item' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/could not be saved/i);
+  expect(w.rows.get('d1')!.entries).toHaveLength(1);
+  expect(w.matter).toBe(before);
+});
+it('answers not saved when the paper could not store its links', async () => {
+  const w = world({ records: [caseRecordOf({ entries: [entryOf('e0', versionOf('v0'))] })], matter: inCase({ facts: [facts[0]!] }) });
+  w.refuse.paper = true;
+  const guard = vi.fn((action: () => void) => { action(); });
+  render(<GiveView host={w.host()} paper={w.paper()} guard={guard} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'The shop was sealed.' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Same item' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to case register' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/could not be saved/i);
+});

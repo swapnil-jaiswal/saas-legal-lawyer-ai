@@ -71,6 +71,10 @@ export const JoinView: FC<JoinViewProps> = ({ host, paper, guard, onJoined, onCl
     return held ? link(caseId) : false;
   };
 
+  // A paper that names a case whose record is missing here offers no form: a new record under that id would replace
+  // the real case's record on the next sync.
+  if (record === 'missing') return null;
+
   return (
     <>
       {unread ? <p role="alert">{host.t('case_register.error.not_read')}</p> : null}
