@@ -1,5 +1,6 @@
-// An unread prefix word before a split name's last words refuses the paper, and a sentence stop between the
-// middle words and the last words stops the join. Invented names only.
+// An unread prefix word before a split name's last words refuses the paper, and a short prefix of punctuation or a
+// numbered paragraph before the last words still hides the name with its token and the prefix beside it. Invented
+// names only.
 import { describe, expect, it } from 'vitest';
 import { buildMaskMapFromParties, findUnmasked } from '../masking';
 import { maskDocument } from './docMask';
@@ -35,18 +36,55 @@ describe('a split name whose last page begins with an unread word before its las
   }
 });
 
-describe('a sentence stop between the middle words and the last words', () => {
-  const cases: { label: string; names: string[]; pages: string[] }[] = [
-    { label: 'three pages before a title', names: ['Asrin Dev Rao'], pages: ['The clerk met Asrin', 'Dev', '. Dr. Rao said no.'] },
-    { label: 'four pages before a title', names: ['Asrin Dev Polkar Rao'], pages: ['The clerk met Asrin', 'Dev', 'Polkar', '. Dr. Rao said no.'] },
-    { label: 'Hindi danda before a title', names: ['मिरेल देव राव'], pages: ['सूचना मिरेल', 'देव', '। डॉ. राव ने कहा।'] },
-    { label: 'three pages before plain words', names: ['Asrin Dev Rao'], pages: ['The clerk met Asrin', 'Dev', '. Rao said no.'] },
+describe('a numbered paragraph or a sentence stop before the last words of a split name', () => {
+  const cases: { label: string; names: string[]; pages: string[]; expected: string[] }[] = [
+    {
+      label: 'three pages before a numbered paragraph', names: ['Asrin Dev Rao'],
+      pages: ['The clerk met Asrin', 'Dev', '2. Rao said no.'],
+      expected: ['The clerk met [[PARTY_1]]', '[[PARTY_1]]', '2. [[PARTY_1]] said no.'],
+    },
+    {
+      label: 'three pages before a numbered paragraph and a title', names: ['Asrin Dev Rao'],
+      pages: ['The clerk met Asrin', 'Dev', '2. Dr. Rao said no.'],
+      expected: ['The clerk met [[PARTY_1]]', '[[PARTY_1]]', '2. Dr. [[PARTY_1]] said no.'],
+    },
+    {
+      label: 'four pages before a numbered paragraph and a title', names: ['Asrin Dev Polkar Rao'],
+      pages: ['The clerk met Asrin', 'Dev', 'Polkar', '2. Dr. Rao said no.'],
+      expected: ['The clerk met [[PARTY_1]]', '[[PARTY_1]]', '[[PARTY_1]]', '2. Dr. [[PARTY_1]] said no.'],
+    },
+    {
+      label: 'Hindi pages before a numbered paragraph and a title', names: ['मिरेल देव राव'],
+      pages: ['सूचना मिरेल', 'देव', '2. डॉ. राव ने कहा।'],
+      expected: ['सूचना [[PARTY_1]]', '[[PARTY_1]]', '2. डॉ. [[PARTY_1]] ने कहा।'],
+    },
+    {
+      label: 'three pages before a title', names: ['Asrin Dev Rao'],
+      pages: ['The clerk met Asrin', 'Dev', '. Dr. Rao said no.'],
+      expected: ['The clerk met [[PARTY_1]]', '[[PARTY_1]]', '. Dr. [[PARTY_1]] said no.'],
+    },
+    {
+      label: 'four pages before a title', names: ['Asrin Dev Polkar Rao'],
+      pages: ['The clerk met Asrin', 'Dev', 'Polkar', '. Dr. Rao said no.'],
+      expected: ['The clerk met [[PARTY_1]]', '[[PARTY_1]]', '[[PARTY_1]]', '. Dr. [[PARTY_1]] said no.'],
+    },
+    {
+      label: 'Hindi danda before a title', names: ['मिरेल देव राव'],
+      pages: ['सूचना मिरेल', 'देव', '। डॉ. राव ने कहा।'],
+      expected: ['सूचना [[PARTY_1]]', '[[PARTY_1]]', '। डॉ. [[PARTY_1]] ने कहा।'],
+    },
+    {
+      label: 'three pages before plain words', names: ['Asrin Dev Rao'],
+      pages: ['The clerk met Asrin', 'Dev', '. Rao said no.'],
+      expected: ['The clerk met [[PARTY_1]]', '[[PARTY_1]]', '. [[PARTY_1]] said no.'],
+    },
   ];
-  for (const { label, names, pages } of cases) {
-    it(`does not join ${label}`, () => {
+  for (const { label, names, pages, expected } of cases) {
+    it(`hides the name with its token and keeps the stop beside it: ${label}`, () => {
       const out = maskDocument(docOf(pages) as never, mapOf(names), []);
-      expect(out.pages.map((page) => page.text)).toEqual(pages);
+      expect(out.pages.map((page) => page.text)).toEqual(expected);
       expect(out.unmaskedHits).toEqual([]);
+      expect(refused(out, names)).toBe(false);
     });
   }
 });

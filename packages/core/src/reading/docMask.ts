@@ -103,9 +103,6 @@ const knownTitleWord = (word: string): boolean => {
 }
 const TITLE_PREFIX = /^([\p{L}\p{M}]+)(\.?)(\s*)/u
 const INITIAL_PREFIX = /^[\p{L}]\p{M}*\.\s*/u
-// A sentence stop skipped before the last words ends the sentence there: the words after it are a new sentence,
-// never the rest of a name from the page before.
-const HEAD_SENTENCE_STOP = /[.।॥?!]/u
 // A short run of words before the last words of a name on the last page that is not a known title or initials
 // ("Sh.", "Hon'ble", "A. B. C."): the words are read beside the last words so the run is refused, never left readable.
 const LOOSE_WORD = /[\p{L}\p{M}]+(?:['\u2019][\p{L}\p{M}]+)*\.?/uy
@@ -170,8 +167,7 @@ const headPrefixes = (startText: string): HeadPrefix[] => {
     }
   }
   for (let skip = 0; skip <= 12 && skip <= startText.length; skip += 1) {
-    if (skip > 0 && (/\p{L}/u.test(startText[skip - 1] as string)
-      || HEAD_SENTENCE_STOP.test(startText[skip - 1] as string))) break
+    if (skip > 0 && /\p{L}/u.test(startText[skip - 1] as string)) break
     walk(skip, 0, false)
   }
   return out.sort((left, right) => left.pos - right.pos || Number(left.prefixed) - Number(right.prefixed))
