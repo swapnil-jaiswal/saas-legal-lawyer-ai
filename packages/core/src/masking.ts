@@ -348,7 +348,8 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface HiddenPattern { source: string; token: string; needles: Needle[]; margin: number; wholeText: boolean }
+interface HiddenPattern { source: string; token: string; needles: Needle[]; margin: number; wholeText: boolean;
+  digits: string | null }   // digits: a pure ASCII number the guard and the masker read without a pattern
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   keep: string[];
@@ -475,6 +476,67 @@ export const numberSpellings = (text: string, word: string): string[] => {
   return [...new Set([...text.matchAll(new RegExp(numericPattern(digits, collapsed), 'giu'))].map((match) => match[0]))];
 };
 
+// A hidden number written in ASCII digits and no telephone (a 9-digit account, a 12-digit Aadhaar) has a simple rule:
+// its digits in order, either with up to five separators between two of them or with only invisible joiners between
+// them, each spelling with its own edges. Reading thousands of such entries through one regular expression each
+// costs more than the text they stand in, so the work is done off the digit fold the one-pass search keeps and no
+// expression is built. The spans are the ones the two patterns would find: the same digits in the same places.
+const ASCII_DIGITS_ONLY = /^[0-9]+$/u;
+const NUMERIC_GAP_ONLY = /^[\s\u2010-\u2015\u2212\-./()]{0,5}$/u;
+const MASK_JOINERS_ONLY = /^[\u200c-\u200d\u2060\u00ad]*$/u;
+const GUARD_JOINERS_ONLY = /^[\u200b-\u200d\u2060\ufeff\u00ad]*$/u;
+const NUMBER_EDGE = /\p{Nd}/u;
+const NAME_EDGE = /[\p{L}\p{M}]/u;
+const WORD_EDGE_RE = /[\p{L}\p{M}\p{N}]/u;
+const isMaskJoiner = (code: number): boolean =>
+  (code >= 0x200c && code <= 0x200d) || code === 0x2060 || code === 0xad;
+const codePointEndingAt = (text: string, end: number): number => {
+  if (end <= 0) return -1;
+  const low = text.charCodeAt(end - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && end >= 2) {
+    const high = text.charCodeAt(end - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return (high - 0xd800) * 0x400 + (low - 0xdc00) + 0x10000;
+  }
+  return low;
+};
+const codePointStartingAt = (text: string, at: number): number => (at >= text.length ? -1 : text.codePointAt(at) as number);
+const isEdge = (pattern: RegExp, code: number): boolean => code >= 0 && pattern.test(String.fromCodePoint(code));
+/** The span of a pure-digit entry that starts at squeezed digit `at`, when one of its two spellings matches there. */
+const pureNumberSpanAt = (text: string, squeezed: { text: string; starts: number[]; ends: number[] },
+  digits: string, at: number, guard: boolean): { from: number; to: number } | null => {
+  const count = digits.length;
+  if (at < 0 || squeezed.text.slice(at, at + count) !== digits) return null;
+  const from = squeezed.starts[at] as number;
+  const to = squeezed.ends[at + count - 1] as number;
+  let asciiDigits = true;
+  let joinersOnly = true;
+  let numericGaps = true;
+  for (let i = 0; i < count; i += 1) {
+    const code = text.charCodeAt(squeezed.starts[at + i] as number);
+    if (code < 0x30 || code > 0x39) asciiDigits = false;
+    if (i + 1 < count) {
+      const gap = text.slice(squeezed.ends[at + i] as number, squeezed.starts[at + i + 1] as number);
+      if (!(guard ? GUARD_JOINERS_ONLY : MASK_JOINERS_ONLY).test(gap)) joinersOnly = false;
+      if (!NUMERIC_GAP_ONLY.test(gap)) numericGaps = false;
+    }
+  }
+  const before = codePointEndingAt(text, from);
+  const after = codePointStartingAt(text, to);
+  if (numericGaps && !isEdge(NUMBER_EDGE, before) && !isEdge(NUMBER_EDGE, after)) return { from, to };
+  if (!asciiDigits || !joinersOnly) return null;
+  // The guard's name pattern checks the neighbouring character alone; the masker's skips joiners at either edge
+  // and refuses any word character (letter, mark or number) beyond them.
+  if (guard) return !isEdge(NAME_EDGE, before) && !isEdge(NAME_EDGE, after) ? { from, to } : null;
+  let back = from;
+  while (back > 0 && isMaskJoiner(text.charCodeAt(back - 1))) back -= 1;
+  let ahead = to;
+  while (ahead < text.length && isMaskJoiner(text.charCodeAt(ahead))) ahead += 1;
+  if (!isEdge(WORD_EDGE_RE, codePointEndingAt(text, back)) && !isEdge(WORD_EDGE_RE, codePointStartingAt(text, ahead))) {
+    return { from, to };
+  }
+  return null;
+};
+
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
 // A second entry for one name (same original, another token) is an alias's own token: it stands for the alias where
@@ -504,11 +566,15 @@ const buildMatcher = (map: MaskMap): Matcher => {
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
-      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
+      const fastDigits = digits !== null && ASCII_DIGITS_ONLY.test(original) && phoneShapeOf(original, digits) === null
+        ? digits : null;
+      const source = fastDigits !== null ? '' : digits === null
+        ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
       hidden.push({ key, source, token: entry.token, weight,
         needles: digits === null ? needlesOf(original) : [{ mode: 'digit', text: digits.slice(-6) }],
-        margin: Math.max(600, original.length * 8 + 100), wholeText: needsWholeText(original) });
+        margin: Math.max(600, original.length * 8 + 100), wholeText: fastDigits === null && needsWholeText(original),
+        digits: fastDigits });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -781,9 +847,25 @@ const replaceNames = (text: string, matcher: Matcher,
       return squeezedBy[mode] as { text: string; starts: number[]; ends: number[] };
     };
     const textWhole = needsWholeText(shadow.text);
-    for (const { source, token, needles, margin, wholeText } of matcher.hidden) {
+    for (const { source, token, needles, margin, wholeText, digits: numberDigits } of matcher.hidden) {
       const spans: { from: number; to: number }[] = [];
-      if (wholeText || needles.length === 0 || textWhole) {
+      if (numberDigits !== null) {
+        // A pure ASCII number whose pattern is the plain numeric one and the name pattern: read off the digit fold.
+        const squeezed = squeezedFor('digit');
+        if (gramsBy.digit === null) gramsBy.digit = gramIndexFor(squeezed.text, wanted.digit);
+        const found = new Set<string>();
+        const needle = needles[0] as Needle;
+        for (const at of occurrencesOf(squeezed.text, needle.text, gramsBy.digit)) {
+          const span = pureNumberSpanAt(shadow.text, squeezed, numberDigits,
+            at + needle.text.length - numberDigits.length, false);
+          if (span === null) continue;
+          const id = `${String(span.from)}:${String(span.to)}`;
+          if (found.has(id)) continue;
+          found.add(id);
+          spans.push(span);
+        }
+        spans.sort((a, b) => a.from - b.from || b.to - a.to);
+      } else if (wholeText || needles.length === 0 || textWhole) {
         for (const match of shadow.text.matchAll(new RegExp(source, 'giu'))) {
           const from = match.index ?? 0;
           const to = from + match[0].length;
@@ -792,11 +874,12 @@ const replaceNames = (text: string, matcher: Matcher,
         }
       } else {
         const found = new Set<string>();
-        const pattern = new RegExp(source, 'giu');
+        let pattern: RegExp | null = null;
         for (const needle of needles) {
           const squeezed = squeezedFor(needle.mode);
           if (gramsBy[needle.mode] === null) gramsBy[needle.mode] = gramIndexFor(squeezed.text, wanted[needle.mode]);
           for (const at of occurrencesOf(squeezed.text, needle.text, gramsBy[needle.mode])) {
+            pattern ??= new RegExp(source, 'giu');
             const start = squeezed.starts[at] as number;
             const end = squeezed.ends[at + needle.text.length - 1] as number;
             for (const span of matchesAround(shadow.text, pattern, start, end, margin)) {
@@ -936,7 +1019,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
   interface Item { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
-    margin: number; patterns: RegExp[] | null; wholeText: boolean }
+    margin: number; patterns: RegExp[] | null; wholeText: boolean; fastDigits: string | null }
   const items: Item[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
@@ -966,7 +1049,9 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       if (digits !== '') addNeedle({ mode: 'digit', text: digits });
     }
     items.push({ original, raw: entry.original, spellings, hiddenDigits, needles,
-      margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: needsWholeText(original) });
+      margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: needsWholeText(original),
+      fastDigits: hiddenDigits !== null && ASCII_DIGITS_ONLY.test(original) && spellings.length === 1
+        && spellings[0] === original && phoneShapeOf(original, hiddenDigits) === null ? hiddenDigits : null });
   }
   const patternsOf = (item: Item): RegExp[] => {
     if (item.patterns !== null) return item.patterns;
@@ -990,6 +1075,20 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const readingWhole = needsWholeText(reading);
     for (const item of items) {
       if (found.has(item)) continue;
+      if (item.fastDigits !== null) {
+        // A pure ASCII hidden number: read off the digit fold, without building either of its patterns.
+        const digits = item.fastDigits;
+        const squeezed = squeezedFor('digit');
+        if (gramsBy.digit === null) gramsBy.digit = gramIndexFor(squeezed.text, wanted.digit);
+        const last = digits.slice(-6);
+        for (const at of occurrencesOf(squeezed.text, last, gramsBy.digit)) {
+          if (pureNumberSpanAt(reading, squeezed, digits, at + last.length - digits.length, true) !== null) {
+            found.add(item);
+            break;
+          }
+        }
+        continue;
+      }
       const patterns = (): RegExp[] => patternsOf(item);
       if (item.needles.length === 0 || item.wholeText || readingWhole) {
         if (patterns().some((pattern) => pattern.test(reading))) found.add(item);
@@ -2020,3 +2119,4 @@ export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'na
   }
   return found;
 }
+
