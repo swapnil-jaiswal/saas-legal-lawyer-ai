@@ -84,7 +84,8 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     // A side with no confirmed Hindi word prints its English one, as it does in the cause title.
     if (label !== undefined && hindiPartyLabel(label) === null) return stripLead(label)
     const word = (label === undefined ? null : hindiPartyLabel(label)) ?? hindiRoleLabel(r) ?? r
-    return partyLabel(word.includes('(') ? word : `${word}(गण)`, n)
+    // The cause title's leading ellipsis is not part of the word in a sentence.
+    return stripLead(partyLabel(word.includes('(') ? word : `${word}(गण)`, n))
   }
   const sideText = (): string => joinList((['petitioner', 'respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length

@@ -43,6 +43,12 @@ describe('the cause title of the vakalatnama is the draft\'s own', () => {
     expect(titleOf(doc).join('\n')).not.toContain('Petitioner')
     expect(opening(doc)).toContain('the appellants')
   })
+  it('names the appellants in a Hindi sentence without the cause title\'s leading ellipsis', () => {
+    const doc = build(matter({ docTypeId: 'first_appeal', draftLanguage: 'hi' }), { clients: ['p1', 'p2'] }, 'first_appeal')
+    const sentence = lines(doc).find((line) => line.startsWith('हम, ')) ?? ''
+    expect(sentence).toContain('अपीलार्थीगण')
+    expect(sentence).not.toContain('\u2026')
+  })
   it('prints the court and suit number typed for an injunction application and names the same side in the sentence', () => {
     const m = matter({ docTypeId: 'injunction_application', docAnswers: { court: 'Invented District Court',
       suit_number: 'Invented Suit 7 of 2026' } })
