@@ -439,6 +439,45 @@ describe('black and white on real papers and marks', () => {
       expect(countLostInk(p, page), `the ground of the shadow is reported, grain ${spread}`).toBeGreaterThan(10_000)
     }
   })
+  it.each([[3], [5], [7]])('keeps faint pencil in a shadow with camera grain of %s levels, and counts what is too faint', (spread) => {
+    const [w, h] = [1275, 2100]
+    const line = (x: number, y: number): boolean => x > 700 && x < 1200 && y > 200 && y < 1800 && y % 40 < 3
+    const photo = (share: number): GreyPlane => {
+      const noise = grain(spread)
+      return made(w, h, (x, y) => (238 - (148 * x) / w) * (line(x, y) ? share : 1) + noise())
+    }
+    const page = toBlackWhite(photo(0.85))
+    expect(blackInside(page, line)).toBeGreaterThan(0.95)
+    expect(blackInside(page, (x, y) => x > 700 && !line(x, y))).toBeLessThan(0.05)
+    const shares = [0.955, 0.93, 0.915].map((share) => {
+      const faint = photo(share)
+      const out = toBlackWhite(faint)
+      return { share, kept: blackInside(out, line), lost: countLostInk(faint, out) }
+    })
+    expect(shares[0]!.kept, 'the faintest strokes do go white').toBeLessThan(0.5)
+    expect(shares.filter((one) => one.kept < 0.5 && one.lost === 0)).toEqual([])
+    const blank = photo(1)
+    expect(countLostInk(blank, toBlackWhite(blank)), 'blank paper').toBe(0)
+  })
+  it.each([[4], [5], [6], [7]])('reports words a little darker than a very dark seal with camera grain of %s levels', (spread) => {
+    const [w, h] = [1275, 2100]
+    const seal = (x: number, y: number): boolean => Math.hypot(x - 640, y - 1000) < 200
+    const lost = (words: number): number => {
+      const noise = grain(spread)
+      const p = made(w, h, (x, y) => (seal(x, y) ? (y % 50 < 24 && x % 22 < 4 ? words : 40) : 242) + noise())
+      return countLostInk(p, toBlackWhite(p))
+    }
+    expect(lost(30) - lost(40)).toBeGreaterThan(2_000)
+    expect(lost(40), 'a seal without words').toBeLessThan(1_000)
+  })
+  it('reports a dark photo with a fine regular texture that goes white', () => {
+    const [w, h] = [1275, 2100]
+    const inside = (x: number, y: number): boolean => x >= 300 && x < 700 && y >= 600 && y < 1000
+    for (const texture of [(x: number, y: number): number => (((x >> 1) + (y >> 1)) % 2) * 16, (x: number, y: number): number => (x * 5 + y * 3) % 17]) {
+      const p = made(w, h, (x, y) => (inside(x, y) ? texture(x, y) : 242))
+      expect(countLostInk(p, toBlackWhite(p))).toBeGreaterThan(10_000)
+    }
+  })
   it('keeps a solid seal with a soft photo edge black, on light paper and at the edge of a shadow', () => {
     const [w, h] = [1275, 2100]
     for (const soft of [0, 6, 12]) {
