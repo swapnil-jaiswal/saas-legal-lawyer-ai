@@ -30,20 +30,22 @@ If both boxes are filled and the words name another day, the row shows "The date
 
 ## Bringing the text in from a file
 
-With "Choose a file" chosen, "Import text" stands under the order box. It takes typed text, not a photograph of a page.
+With "Choose a file" chosen, "Import text" stands under the order box. It reads a Word file, a text file or a PDF. The panel says "Accepted types: .txt, .docx, .pdf.".
 
-1. Paste the text into "Paste text" and press "Import pasted text".
-2. Or press "Choose a file". A Word file or a text file is read. "Blank space on its own is not imported.".
+1. Paste the text into "Paste text" and press "Import pasted text". Blank space on its own is not imported.
+2. Or press "Choose a file" and pick the file. A Word file, a text file or a PDF is read in this browser.
 
 The text is then held to one side under "Text waiting". The app shows nothing of it in the matter until you press "Keep imported text". Press "Discard imported text" to drop it.
 
-Kept text is added to the impugned order. A text file stays on your computer and is not sent anywhere.
+Kept text is added to the impugned order. The file stays on this device and is not sent anywhere.
 
 ## A PDF is read page by page, and listed
 
-A .pdf file is read here, in the browser, one page at a time. About the file itself, the app prints one line: "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
+A .pdf file is read here, in the browser, one page at a time. The app reads a PDF of up to 150 pages and up to 20 MB. A larger file is refused with "That file is too large to read in the browser. Choose a smaller file, or paste the text instead.".
 
-The annexure list gains a row for the PDF and you attach the file by hand at the filing counter.
+The annexure list gains a row for the PDF and you attach the file by hand at the filing counter. While the imported text waits, the panel also says "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
+
+A PDF with no text at all, such as a scan, is listed and not read. So is a PDF over 150 pages and one that cannot be opened, such as one with a password. For each of these the panel says "This PDF gave no text, so it is probably a scan. Paste the text you need, or check the file yourself." For a PDF over 150 pages those words do not mean a scan. The file was not read because it is too long.
 
 A page with no readable text gives no words. That includes a blank page and a picture of a page. The app names those pages before "Keep imported text". An example: Pages 2 and 4 had no readable text. Type or paste them. For one page it says "Page 3 had no readable text. Type or paste it.". Type or paste those pages yourself. The notice stays while the imported text waits, even if you close and open the panel.
 
