@@ -63,9 +63,14 @@ const draftScope = (): string => {
   return match?.[1] ?? '';
 };
 
+// The pasted words that the text now waiting for Keep or Discard was read from, by draft id; null when it was read
+// from a chosen file.
+const askedByDraft = new Map<string, string | null>();
+
 /** Forgets the pasted words kept for a draft, e.g. when the draft is deleted. */
 export const forgetPastedImport = (draftId: string): void => {
   pastedByDraft.delete(draftId);
+  askedByDraft.delete(draftId);
 };
 
 // The page's own file-input rule outranks the visually-hidden class, so the real picker is parked out of layout
@@ -126,15 +131,19 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     if (value === '') pastedByDraft.delete(scope);
     else pastedByDraft.set(scope, value);
   };
-  // Keep or Discard decides the read text: the pasted words that asked for it are spent with that decision.
+  // Keep or Discard decides the read text: the pasted words that asked for it are spent with that decision. Words in
+  // the box that were never imported, or were changed since, stay: the decision was about another text.
   const resolvePending = (keep: boolean): void => {
-    setPasted('');
+    const asked = askedByDraft.get(scope);
+    if (asked === undefined || asked === pasted) setPasted('');
+    askedByDraft.delete(scope);
     onResolvePending(keep);
   };
 
   const importPasted = (): void => {
     // An empty or blank paste is nothing to import, so the panel does nothing.
     if (pasted.trim().length === 0) return;
+    if (!pending && !busy) askedByDraft.set(scope, pasted);
     onPaste(pasted);
   };
 
@@ -143,6 +152,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     // Clear the field so the same file can be chosen a second time.
     event.target.value = '';
     if (chosen === null) return;
+    if (!pending && !busy) askedByDraft.set(scope, null);
     onPick(chosen);
   };
 

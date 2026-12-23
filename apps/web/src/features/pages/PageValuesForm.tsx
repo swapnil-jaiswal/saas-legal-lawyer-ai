@@ -72,12 +72,14 @@ const sameValue = (a: unknown, b: unknown): boolean => {
 };
 
 // The text on the way in: kept here so a half-typed number never leaves the form, and dropped whenever the values
-// themselves arrive from outside (a reset, or the screen applying what this form sent).
+// themselves arrive from outside (a reset, or the screen applying what this form sent), save for the box being typed in.
 interface LocalText {
   snapshot: string;
   numbers: Partial<Record<NumberFieldName, string>>;
   otherFont: string | null;
   paper: { width: string; height: string } | null;
+  /** The box the advocate is typing in. Its text is never replaced until the box is left. */
+  editing: NumberFieldName | 'font' | 'paper' | null;
 }
 
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
@@ -97,8 +99,25 @@ PageValuesFormProps) => {
   const id = useId();
   const standardValues = standardPageValues(standard, paperSize);
   const snapshot = JSON.stringify(values);
-  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null }));
-  if (local.snapshot !== snapshot) setLocal({ snapshot, numbers: {}, otherFont: null, paper: null });
+  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null }));
+  if (local.snapshot !== snapshot) {
+    const { editing } = local;
+    setLocal({
+      snapshot,
+      numbers: editing === null || editing === 'font' || editing === 'paper' ? {} : { [editing]: local.numbers[editing] },
+      otherFont: editing === 'font' ? local.otherFont : null,
+      paper: editing === 'paper' ? local.paper : null,
+      editing,
+    });
+  }
+  // Leaving a box: a text that was sent, or an empty number, gives way to the stored value; a text with a problem stays.
+  const leave = (settled: boolean): void => setLocal((prev) => {
+    if (prev.editing === null) return prev;
+    if (!settled) return { ...prev, editing: null };
+    if (prev.editing === 'font') return { ...prev, otherFont: null, editing: null };
+    if (prev.editing === 'paper') return { ...prev, paper: null, editing: null };
+    return { ...prev, numbers: { ...prev.numbers, [prev.editing]: undefined }, editing: null };
+  });
 
   const send = (patch: Partial<Record<PageValueKey, PageValues[PageValueKey] | undefined>>): void => {
     const next: Record<string, unknown> = { ...values };
@@ -146,13 +165,14 @@ PageValuesFormProps) => {
           aria-describedby={problem === null ? undefined : problemId}
           onChange={(event) => {
             const nextText = event.target.value;
-            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText } }));
+            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText }, editing: field.field }));
             if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
             const next = numberOf(nextText);
             if (next === null) return;
             if (problemOf(field.field, withValue(values, field.field, next)) !== null) return;
             send({ [field.field]: next });
           }}
+          onBlur={() => leave(problem === null)}
         />
         {problem === null ? null : (
           <p id={problemId} role="alert" style={problemStyle}>{t(problem.messageKey, problem.params)}</p>
@@ -181,7 +201,7 @@ PageValuesFormProps) => {
 
   const changeCustomNumber = (which: 'width' | 'height', raw: string): void => {
     const next = { ...custom, [which]: raw };
-    setLocal((prev) => ({ ...prev, paper: next }));
+    setLocal((prev) => ({ ...prev, paper: next, editing: 'paper' }));
     const width = numberOf(next.width);
     const height = numberOf(next.height);
     if (width === null || height === null) return;
@@ -255,6 +275,7 @@ PageValuesFormProps) => {
                 aria-invalid={paperProblem !== null}
                 aria-describedby={paperProblemId}
                 onChange={(event) => changeCustomNumber('width', event.target.value)}
+                onBlur={() => leave(customPaper !== null && paperProblem === null)}
               />
             </div>
             <div style={pairFieldStyle}>
@@ -269,6 +290,7 @@ PageValuesFormProps) => {
                 aria-invalid={paperProblem !== null}
                 aria-describedby={paperProblemId}
                 onChange={(event) => changeCustomNumber('height', event.target.value)}
+                onBlur={() => leave(customPaper !== null && paperProblem === null)}
               />
             </div>
             {paperProblem === null ? null : (
@@ -315,12 +337,13 @@ PageValuesFormProps) => {
               aria-describedby={fontOtherProblem === null ? undefined : `${fontOtherId}-problem`}
               onChange={(event) => {
                 const next = event.target.value;
-                setLocal((prev) => ({ ...prev, otherFont: next }));
+                setLocal((prev) => ({ ...prev, otherFont: next, editing: 'font' }));
                 const trimmed = next.trim();
                 if (trimmed === '') { send({ fontFamily: undefined }); return; }
                 if (problemOf('fontFamily', withValue(values, 'fontFamily', trimmed)) !== null) return;
                 send({ fontFamily: trimmed });
               }}
+              onBlur={() => leave(otherFont.trim() !== '' && fontOtherProblem === null)}
             />
             {fontOtherProblem === null ? null : (
               <p id={`${fontOtherId}-problem`} role="alert" style={problemStyle}>

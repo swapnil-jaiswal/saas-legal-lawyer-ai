@@ -43,13 +43,19 @@ export function UnsavedChoice({ onSave, onKeep, onDiscard, label, kind, count = 
   const several = count > 1;
   const countWords = several ? t('stagesix_unsaved.count', { count: String(count) }) : null;
   const spoken = [sentence, about, blockedWords, countWords].filter((part) => part !== null).join(' ');
-  // On first show: read the sentence aloud and put focus on Keep editing, the answer that loses nothing.
+  // Read the sentence aloud and put focus on Keep editing, the answer that loses nothing. When the words change while
+  // the advocate types on the page behind, they are only read aloud: the focus is never taken out of a field.
+  const groupRef = useRef<HTMLDivElement | null>(null);
+  const shown = useRef(false);
   useEffect(() => {
     announce(spoken);
-    keepRef.current?.focus();
+    const at = document.activeElement;
+    const elsewhere = at !== null && at !== document.body && groupRef.current?.contains(at) !== true;
+    if (!shown.current || !elsewhere) keepRef.current?.focus();
+    shown.current = true;
   }, [spoken]);
   return (
-    <div role="group" aria-labelledby={sentenceId}
+    <div ref={groupRef} role="group" aria-labelledby={sentenceId}
       aria-describedby={[about === null ? null : aboutId, blockedWords === null ? null : blockedId].filter((id) => id !== null).join(' ') || undefined}
       className="callout callout--warn unsaved-choice">
       <p id={sentenceId} className="unsaved-choice__text">{sentence}</p>

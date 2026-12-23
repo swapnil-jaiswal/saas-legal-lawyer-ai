@@ -76,7 +76,13 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
   };
 
   const copySet = (set: PageSet): void => {
-    apply(copyPageSet(library, set.id, newId(), t('pages_sets.copy_name', { name: set.name }), now()));
+    // "Bench (copy)", then "Bench (copy) 2" and so on, so a second press makes a second copy.
+    const first = t('pages_sets.copy_name', { name: set.name });
+    let result = copyPageSet(library, set.id, newId(), first, now());
+    for (let count = 2; !result.ok && result.problem === 'name_taken' && count <= library.sets.length + 1; count += 1) {
+      result = copyPageSet(library, set.id, newId(), `${first} ${count}`, now());
+    }
+    apply(result);
   };
 
   const renameSet = (set: PageSet): void => {

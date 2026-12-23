@@ -3415,7 +3415,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               onCreate={(input) => {
                 setNewDraftOpen(false);
                 setCreatedId(null);
-                return drafts.createDraft(draftInputFor(input)).then((id) => { setCreatedId(id); });
+                return drafts.createDraft(draftInputFor(input)).then((id) => {
+                  setCreatedId(id);
+                  // Not stored: the form comes back with the words still in it. The notice says so, and over the list the form does.
+                  if (id === null) setNewDraftOpen(true);
+                  return id !== null;
+                });
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.

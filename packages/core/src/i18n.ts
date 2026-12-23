@@ -14,6 +14,10 @@ const BASE_WORDS: UiCatalogue = {
   'tracker.filter.urgent_only': { en: 'Urgent only', hi: 'केवल अत्यावश्यक' },
   'tracker.filter.due_from': { en: 'Due from', hi: 'देय तिथि से' },
   'tracker.filter.due_to': { en: 'Due to', hi: 'देय तिथि तक' },
+  'tracker.filter.due_backwards': {
+    en: 'The first date is after the second one, so no draft can match. Change one of them.',
+    hi: 'पहली तारीख दूसरी के बाद की है, इसलिए कोई मसौदा नहीं मिल सकता। इनमें से एक बदलें।',
+  },
   'tracker.filter.any': { en: 'Any', hi: 'कोई भी' },
   'tracker.filter.clear': { en: 'Clear', hi: 'साफ़ करें' },
 
@@ -129,6 +133,10 @@ const BASE_WORDS: UiCatalogue = {
   'drafts.form.title_required': {
     en: 'Enter a title before creating the draft.',
     hi: 'मसौदा बनाने से पहले शीर्षक लिखें।',
+  },
+  'drafts.form.not_stored': {
+    en: 'Your new draft could not be saved. Your title is still here. Try again.',
+    hi: 'आपका नया मसौदा सहेजा नहीं जा सका। आपका शीर्षक यहीं है। फिर कोशिश करें।',
   },
   // Said beside the list of papers when the default set of the type prints on a size no radio of the list holds.
   'drafts.form.set_custom_paper': {
