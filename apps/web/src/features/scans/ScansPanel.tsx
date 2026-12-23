@@ -1,4 +1,421 @@
+// The panel of "Prepare scans for filing". Photos and PDFs are read here, in this browser, one file after another. Nothing
+// is sent, stored or logged, and the chosen files are never changed. The pages are lost when the panel goes away.
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
+import { SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from '@arzi/core/pdfJoinFormat';
+import { DEFAULT_OPTIONS, MAX_SCAN_PAGES, NO_EDITS } from '@arzi/core/scans/contract';
+import type { ChosenPage, OpenedScan, PageEdits, QuarterTurn, ScanColour, ScanOptions, ScanPage, ScanPaper, ScanRefusal } from '@arzi/core/scans/contract';
+import { scanFileName, scanReport } from '@arzi/core/scans/report';
+import type { ReportLine } from '@arzi/core/scans/contract';
 import type { ScansPanelProps } from '../../scans/contractScans';
+import { buildScanPdf } from '../../scans/buildScanPdf';
+import { openScanFile } from '../../scans/readPages';
+import { pagePicture } from '../../scans/pagePicture';
+import { ScanPageCard } from './ScanPageCard';
+import { ScanSettings, readLimit } from './ScanSettings';
+import { usePagePictures } from './usePagePictures';
+import type { PictureView } from './usePagePictures';
+import './scans.css';
 
-export const ScansPanel: FC<ScansPanelProps> = () => null;
+const ACCEPT = '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
+const WAITING: PictureView = { status: 'wait' };
+
+/** A file that still counts: it has pages on the list, or its last removed page can still be put back. */
+interface Held { id: number; name: string; bytes: number; close(): void }
+interface Entry { page: ScanPage; edits: PageEdits; fileId: number }
+/** The one page that was removed last, and the place it had, so that it can be put back. */
+interface Removed { entry: Entry; index: number }
+interface Store { files: Held[]; entries: Entry[]; removed: Removed | null }
+type Notice = { kind: 'moved'; n: number } | { kind: 'removed'; n: number };
+type Outcome =
+  | { kind: 'ready'; bytes: Uint8Array; lines: ReportLine[]; pages: number; size: string; downloaded: boolean }
+  | { kind: 'failed'; text: string };
+
+export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture = pagePicture, safeTotalMb }) => {
+  const headingId = useId();
+  const inputId = useId();
+  const rootRef = useRef<HTMLElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const limitInput = useRef<HTMLInputElement>(null);
+  const noRef = useRef<HTMLButtonElement>(null);
+  const alive = useRef(false);
+  const stop = useRef(false);
+  const lastFile = useRef(0);
+  const focusNext = useRef<string[] | null>(null);
+  const storeRef = useRef<Store>({ files: [], entries: [], removed: null });
+  const outcomeRef = useRef<Outcome | null>(null);
+
+  const [store, setStore] = useState<Store>(storeRef.current);
+  const [reading, setReading] = useState<string | null>(null);
+  const [making, setMaking] = useState<{ n: number; total: number } | null>(null);
+  const [refusals, setRefusals] = useState<string[]>([]);
+  const [outcome, setOutcomeState] = useState<Outcome | null>(null);
+  const [stale, setStale] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [trimOpen, setTrimOpen] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [colour, setColour] = useState<ScanColour>(DEFAULT_OPTIONS.colour);
+  const [paper, setPaper] = useState<ScanPaper>(DEFAULT_OPTIONS.paper);
+  const [limit, setLimit] = useState('');
+  const [limitBad, setLimitBad] = useState(false);
+  const views = usePagePictures(store.entries, colour, picture);
+
+  useEffect(() => {
+    alive.current = true;
+    stop.current = false;
+    return () => {
+      alive.current = false;
+      stop.current = true;
+      for (const file of storeRef.current.files) file.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (asking) noRef.current?.focus();
+  }, [asking]);
+
+  // After a move or a removal, the focus goes where the keyboard user was, once the new list is drawn.
+  useEffect(() => {
+    const keys = focusNext.current;
+    if (!keys) return;
+    focusNext.current = null;
+    for (const key of keys) {
+      const button = rootRef.current?.querySelector<HTMLButtonElement>(`[data-focus="${key}"]`);
+      if (button && !button.disabled) {
+        button.focus();
+        return;
+      }
+    }
+  });
+
+  const setOutcome = (next: Outcome | null) => {
+    outcomeRef.current = next;
+    setOutcomeState(next);
+  };
+
+  /** Something the PDF was made from has changed: the finished PDF is taken away and the screen says so. */
+  const touch = () => {
+    if (outcomeRef.current?.kind === 'ready') setStale(true);
+    setOutcome(null);
+  };
+
+  /** Changes the pages, then closes any file that no longer has a page or a removed page that can be put back. */
+  const apply = (change: (s: Store) => Store) => {
+    const next = change(storeRef.current);
+    const keep = new Set<number>(next.entries.map((e) => e.fileId));
+    if (next.removed) keep.add(next.removed.entry.fileId);
+    const files: Held[] = [];
+    for (const file of next.files) {
+      if (keep.has(file.id)) files.push(file);
+      else file.close();
+    }
+    storeRef.current = { ...next, files };
+    setStore(storeRef.current);
+    touch();
+  };
+
+  const refuse = (name: string, reason: ScanRefusal, max = 0) => {
+    setRefusals((prev) => [...prev, t(`scans.refused.${reason}`, { name, max })]);
+  };
+
+  const addFile = async (file: File): Promise<void> => {
+    const id = ++lastFile.current;
+    const limitMb = safeTotalMb ?? (window.innerWidth < 600 ? SAFE_TOTAL_MB_PHONE : SAFE_TOTAL_MB_LAPTOP);
+    const heldBytes = storeRef.current.files.reduce((sum, f) => sum + f.bytes, 0);
+    if ((heldBytes + file.size) / 1_000_000 > limitMb) {
+      refuse(file.name, 'too_large', limitMb);
+      return;
+    }
+    setReading(file.name);
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      refuse(file.name, 'damaged');
+      return;
+    }
+    const now = storeRef.current;
+    const room = MAX_SCAN_PAGES - now.entries.length - (now.removed ? 1 : 0);
+    let result: OpenedScan;
+    try {
+      result = await open({ name: file.name, type: file.type, bytes }, room);
+    } catch {
+      refuse(file.name, 'damaged');
+      return;
+    }
+    // The panel may have gone while the file was opening: the file is closed at once then.
+    if (!alive.current) {
+      if (result.ok) result.close();
+      return;
+    }
+    if (!result.ok) {
+      refuse(file.name, result.reason, MAX_SCAN_PAGES);
+      return;
+    }
+    const opened = result;
+    let shut = false;
+    const close = () => {
+      if (shut) return;
+      shut = true;
+      opened.close();
+    };
+    apply((s) => ({
+      ...s,
+      files: [...s.files, { id, name: file.name, bytes: file.size, close }],
+      entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, fileId: id }))],
+    }));
+  };
+
+  const choose = async (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    if (files.length === 0) return;
+    // Cleared so that the same file can be chosen again.
+    if (fileInput.current) fileInput.current.value = '';
+    setRefusals([]);
+    for (const file of files) {
+      if (!alive.current) return;
+      await addFile(file);
+    }
+    if (alive.current) setReading(null);
+  };
+
+  const editPage = (id: string, change: (edits: PageEdits) => PageEdits) => {
+    apply((s) => ({ ...s, entries: s.entries.map((e) => (e.page.id === id ? { ...e, edits: change(e.edits) } : e)) }));
+  };
+
+  const turnPage = (id: string, by: 90 | 270) => {
+    editPage(id, (edits) => ({ ...edits, turn: ((edits.turn + by) % 360) as QuarterTurn }));
+  };
+
+  const movePage = (id: string, step: -1 | 1) => {
+    const from = storeRef.current.entries.findIndex((e) => e.page.id === id);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= storeRef.current.entries.length) return;
+    apply((s) => {
+      const list = [...s.entries];
+      const moved = list.splice(from, 1)[0]!;
+      list.splice(to, 0, moved);
+      return { ...s, entries: list };
+    });
+    setNotice({ kind: 'moved', n: to + 1 });
+    // A move to either end disables the button that was pressed, so the other one takes the focus.
+    focusNext.current = step < 0 ? [`${id}:earlier`, `${id}:later`] : [`${id}:later`, `${id}:earlier`];
+  };
+
+  const removePage = (id: string) => {
+    const index = storeRef.current.entries.findIndex((e) => e.page.id === id);
+    if (index < 0) return;
+    const entry = storeRef.current.entries[index]!;
+    apply((s) => ({ ...s, entries: s.entries.filter((e) => e.page.id !== id), removed: { entry, index } }));
+    setTrimOpen((open) => (open === id ? null : open));
+    setNotice({ kind: 'removed', n: index + 1 });
+    focusNext.current = ['put-back'];
+  };
+
+  const putBack = () => {
+    const removed = storeRef.current.removed;
+    if (!removed) return;
+    apply((s) => {
+      const list = [...s.entries];
+      list.splice(Math.min(removed.index, list.length), 0, removed.entry);
+      return { ...s, entries: list, removed: null };
+    });
+    setNotice(null);
+    focusNext.current = [`${removed.entry.page.id}:remove`];
+  };
+
+  const changeColour = (next: ScanColour) => {
+    setColour(next);
+    touch();
+  };
+  const changePaper = (next: ScanPaper) => {
+    setPaper(next);
+    touch();
+  };
+  const changeLimit = (text: string) => {
+    setLimit(text);
+    setLimitBad(false);
+    touch();
+  };
+
+  const make = async () => {
+    const parsed = readLimit(limit);
+    if (parsed === undefined) {
+      setLimitBad(true);
+      limitInput.current?.focus();
+      return;
+    }
+    setLimitBad(false);
+    const options: ScanOptions = { colour, paper, sizeLimitMb: parsed };
+    const chosen: ChosenPage[] = storeRef.current.entries.map((e) => ({ page: e.page, edits: e.edits }));
+    stop.current = false;
+    setStale(false);
+    setOutcome(null);
+    setMaking({ n: 1, total: chosen.length });
+    try {
+      const built = await build(chosen, options, {
+        onPage: (n) => { if (alive.current) setMaking({ n, total: chosen.length }); },
+        isCancelled: () => stop.current,
+      });
+      if (!alive.current) return;
+      if (built.ok) {
+        const lines = scanReport(built.facts);
+        setOutcome({ kind: 'ready', bytes: built.bytes, lines, pages: chosen.length, size: String(lines[0]?.params.size ?? ''), downloaded: false });
+      } else if (built.reason === 'cancelled') {
+        setOutcome({ kind: 'failed', text: t('scans.cancelled') });
+      } else {
+        setOutcome({ kind: 'failed', text: t('scans.failed', { n: built.page }) });
+      }
+    } catch {
+      if (alive.current) setOutcome({ kind: 'failed', text: t('scans.failed_whole') });
+    } finally {
+      if (alive.current) setMaking(null);
+    }
+  };
+
+  const download = () => {
+    const current = outcomeRef.current;
+    if (current?.kind !== 'ready') return;
+    save(scanFileName(title), current.bytes);
+    setOutcome({ ...current, downloaded: true });
+  };
+
+  const leave = () => {
+    stop.current = true;
+    onClose();
+  };
+
+  const requestClose = () => {
+    const current = outcomeRef.current;
+    const held = storeRef.current.entries.length > 0 || storeRef.current.removed !== null;
+    const downloaded = current?.kind === 'ready' && current.downloaded;
+    if (held && !downloaded) {
+      setAsking(true);
+      return;
+    }
+    leave();
+  };
+
+  const busy = making !== null;
+  const { entries } = store;
+  const hasPages = entries.length > 0;
+  const ready = outcome?.kind === 'ready' ? outcome : null;
+
+  return (
+    <section className="scans" ref={rootRef} aria-labelledby={headingId}>
+      <h2 id={headingId} className="scans__heading">{t('scans.open')}</h2>
+      <p className="scans__intro">{t('scans.intro')}</p>
+      <p className="scans__kept">{t('scans.not_kept')}</p>
+      <label htmlFor={inputId} className="scans__label">{t('scans.add')}</label>
+      <input
+        id={inputId}
+        ref={fileInput}
+        type="file"
+        multiple
+        accept={ACCEPT}
+        className="scans__file"
+        disabled={reading !== null || busy}
+        onChange={(e) => { void choose(e.currentTarget.files); }}
+      />
+      {refusals.length > 0 && (
+        <div role="alert" className="scans__alert">
+          {refusals.map((text, i) => <p key={i}>{text}</p>)}
+        </div>
+      )}
+      {reading !== null && <p className="scans__reading">{t('scans.reading', { name: reading })}</p>}
+
+      {(hasPages || store.removed) && (
+        <>
+          <h3 className="scans__sub">{t('scans.pages')}</h3>
+          <div role="status" className="scans__notice">
+            {notice && <span>{notice.kind === 'moved' ? t('scans.moved', { n: notice.n }) : t('scans.removed', { n: notice.n })}</span>}
+            {notice?.kind === 'removed' && store.removed && (
+              <button type="button" className="scans__btn" data-focus="put-back" disabled={busy} onClick={putBack}>
+                {t('scans.put_back')}
+              </button>
+            )}
+          </div>
+          <ol className="scans__list">
+            {entries.map((entry, i) => {
+              const id = entry.page.id;
+              return (
+                <ScanPageCard
+                  key={id}
+                  t={t}
+                  page={entry.page}
+                  edits={entry.edits}
+                  n={i + 1}
+                  first={i === 0}
+                  last={i === entries.length - 1}
+                  view={views[id] ?? WAITING}
+                  trimOpen={trimOpen === id}
+                  disabled={busy}
+                  onTurn={(by) => { turnPage(id, by); }}
+                  onMove={(step) => { movePage(id, step); }}
+                  onRemove={() => { removePage(id); }}
+                  onTrim={() => { setTrimOpen((open) => (open === id ? null : id)); }}
+                  onEdit={(change) => { editPage(id, change); }}
+                  onReset={() => { editPage(id, (edits) => ({ ...edits, tilt: 0, crop: { top: 0, right: 0, bottom: 0, left: 0 } })); }}
+                />
+              );
+            })}
+          </ol>
+        </>
+      )}
+
+      {hasPages && (
+        <>
+          <ScanSettings
+            t={t}
+            colour={colour}
+            paper={paper}
+            limit={limit}
+            limitBad={limitBad}
+            disabled={busy}
+            limitRef={limitInput}
+            onColour={changeColour}
+            onPaper={changePaper}
+            onLimit={changeLimit}
+          />
+          {making ? (
+            <div className="scans__making">
+              <p>{t('scans.making', { n: making.n, total: making.total })}</p>
+              <button type="button" className="scans__btn" onClick={() => { stop.current = true; }}>{t('scans.cancel')}</button>
+            </div>
+          ) : (
+            <button type="button" className="scans__btn" disabled={reading !== null} onClick={() => { void make(); }}>
+              {t('scans.make')}
+            </button>
+          )}
+          {stale && <p className="scans__changed">{t('scans.changed')}</p>}
+          {outcome?.kind === 'failed' && <p className="scans__failed">{outcome.text}</p>}
+          {ready && (
+            <div className="scans__result">
+              <p>{ready.pages === 1 ? t('scans.ready_one', { size: ready.size }) : t('scans.ready', { pages: ready.pages, size: ready.size })}</p>
+              <ul className="scans__report">
+                {ready.lines.map((line, i) => (
+                  <li key={i}>
+                    <span className="scans__word">{line.met === null ? t('scans.note') : line.met ? t('scans.met') : t('scans.not_met')}</span>{' '}
+                    <span>{t(line.key, line.params)}</span>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="scans__btn" onClick={download}>{t('scans.download')}</button>
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="scans__actions">
+        <button type="button" className="scans__btn" onClick={requestClose}>{t('scans.close')}</button>
+      </div>
+      {asking && (
+        <div className="scans__ask">
+          <p>{t('scans.close_ask')}</p>
+          <button type="button" className="scans__btn" onClick={leave}>{t('scans.close_yes')}</button>
+          <button type="button" ref={noRef} className="scans__btn" onClick={() => { setAsking(false); }}>{t('scans.close_no')}</button>
+        </div>
+      )}
+    </section>
+  );
+};
