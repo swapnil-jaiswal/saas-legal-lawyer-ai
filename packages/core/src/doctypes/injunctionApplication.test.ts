@@ -661,8 +661,8 @@ describe('the forum and High Court leftovers', () => {
       fafo: '58c692f998dde763b1e6a01c6e23535b8f82380cd839ae7c8630f5946af177b9',
       special_appeal: '7ceadd5e5188826a40f48972bf81ae8d73f3aaf81c8af64e1a61bd5ff69360c6',
       counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
-      other_party_application: 'ccc92c70f1fedda316c4400b973354b359bfc3e44b5a8d307ff304d5d675aee1',
-      interim_order_application: '8ebe823f25f235bb007beac560f29a10cbf007a69d36284bfe7bb77610aeca96',
+      other_party_application: '7e609b3e059bdb626ddf81436549dcde8f8382135f54766ecde8afba888497bc',
+      interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
       writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
