@@ -9,7 +9,8 @@ import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry, writeZipStore } from '../apps/web/src/export/zip';
 import { translate } from '../packages/core/src/i18n';
-import { fakeWorld, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
+import { addParty, fakeWorld, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
+import { AUDIT } from './fixtures/widthAudit';
 
 const WIDE = { width: 1280, height: 800 };
 const PHONE = { width: 375, height: 812 };
@@ -45,73 +46,16 @@ const CASE_DETAILS: readonly { label: string; value: string }[] = [
   { label: 'Date', value: '12 March 2030' },
 ];
 
-// Runs in the page; returns the faults of the check panel. Browser code is a string, as in the other specs.
-const AUDIT = `(() => {
-  const out = [];
-  const root = document.querySelector('[data-testid="draft-tool"]');
-  const vw = document.documentElement.clientWidth;
-  const shown = (el) => {
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 1 && r.height > 1;
-  };
-  const nameOf = (el) => ((el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/ +/g, ' ')).slice(0, 48);
-  const ownText = (el) => Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim() !== '');
-  const controls = Array.from(root.querySelectorAll('button, select, textarea, input:not([type=file]), a[href]')).filter(shown);
-  for (const el of controls) {
-    const r = el.getBoundingClientRect();
-    if (r.height < 43.5) out.push('tap target ' + Math.round(r.height) + ' px: ' + nameOf(el));
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const b = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-    if (hit === null || !(el.contains(hit) || hit.contains(el))) out.push('covered: ' + nameOf(el));
-  }
-  for (const el of root.querySelectorAll('*')) {
-    if (!shown(el)) continue;
-    const isControl = ['BUTTON', 'SELECT', 'TEXTAREA', 'INPUT', 'LABEL'].includes(el.tagName);
-    if (!isControl && !ownText(el)) continue;
-    const r = el.getBoundingClientRect();
-    if (r.right > vw + 0.5 || r.left < -0.5) out.push('off the screen: ' + nameOf(el));
-    const cs = getComputedStyle(el);
-    const clipped = ['hidden', 'clip'].includes(cs.overflowX) || ['hidden', 'clip'].includes(cs.overflowY);
-    if (clipped && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) out.push('cut off: ' + nameOf(el));
-  }
-  const boxes = controls.map((el) => [el, el.getBoundingClientRect()]);
-  for (let i = 0; i < boxes.length; i += 1) {
-    for (let j = i + 1; j < boxes.length; j += 1) {
-      const [a, ra] = boxes[i];
-      const [b, rb] = boxes[j];
-      if (a.contains(b) || b.contains(a)) continue;
-      const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
-      const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
-      if (w > 2 && h > 2) out.push('over another: ' + nameOf(a) + ' / ' + nameOf(b));
-    }
-  }
-  return out;
-})()`;
-
 /** No sideways scroll on the page and no fault from the audit, at this width. */
 const check = async (page: Page, width: number, view: string): Promise<void> => {
   const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
   expect(scrollWidth, `${view} at ${width}px: no sideways scroll`).toBeLessThanOrEqual(width);
-  expect(await page.evaluate<string[]>(AUDIT), `${view} at ${width}px`).toEqual([]);
+  expect(await page.evaluate<string[]>(AUDIT('document.querySelector(\'[data-testid="draft-tool"]\')')), `${view} at ${width}px`).toEqual([]);
 };
 
 /** The panel's words, with the spacing of each width folded, so the two widths can be compared. */
 const wordsOf = async (page: Page): Promise<string> =>
   (await page.getByTestId('draft-tool').innerText()).replace(/\s+/g, ' ').trim();
-
-const addParty = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
-  await openStep(page, 'Parties');
-  await page.getByRole('button', { name: 'Add party' }).click();
-  const sheet = page.getByRole('dialog');
-  await expect(sheet).toBeVisible();
-  await page.getByLabel('Choose the role').last().selectOption({ label: role });
-  await page.getByLabel('Name', { exact: true }).last().fill(name);
-  await sheet.getByRole('button', { name: 'Close' }).click();
-  await expect(sheet).toBeHidden();
-};
 
 /** Signs in, makes a draft with two parties and the case details, and leaves it on the Export tab. */
 const makeDraft = async (page: Page, title: string, nameA: string, nameB: string): Promise<void> => {
