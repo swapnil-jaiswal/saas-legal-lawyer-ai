@@ -668,9 +668,9 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const draftLines = cleanLines(draft).map(readLine)
   const editedLines = cleanLines(edited).map(readLine)
-  // A file far too long to compare in the panel's time gets a plain empty result at once, rather than a freeze.
+  // A file far too long to compare in the panel's time is refused at once, rather than a freeze; nothing is checked.
   if (draftLines.length + editedLines.length > 100000) {
-    return { findings: [], unlike: true, referencesChecked: false }
+    return { findings: [], unlike: false, referencesChecked: false, tooLong: true }
   }
   const draftNorms = draftLines.map((line) => line.norm)
   const editedNorms = editedLines.map((line) => line.norm)

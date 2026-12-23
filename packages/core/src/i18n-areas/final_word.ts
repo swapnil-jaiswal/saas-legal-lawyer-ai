@@ -19,6 +19,8 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.not_read': { en: 'This file could not be read. Save it again in Word as .docx and choose it again.', hi: 'यह फ़ाइल पढ़ी नहीं जा सकी। इसे Word में फिर से .docx के रूप में सहेजें और दोबारा चुनें।' },
   // translator: check
+  // translator: check
+  'final_word.too_long': { en: 'This file is too long to compare here, so nothing was checked. No finding does not mean no change.', hi: 'यह फ़ाइल यहाँ मिलान के लिए बहुत लंबी है, इसलिए कुछ भी नहीं जाँचा गया। कोई परिणाम न दिखना यह नहीं बताता कि कोई बदलाव नहीं है।' },
   'final_word.too_large': { en: 'This file is over the 20 MB limit. Choose a smaller Word file.', hi: 'यह फ़ाइल 20 MB की सीमा से बड़ी है। छोटी Word फ़ाइल चुनें।' },
   // translator: check
   'final_word.locked': { en: 'This file is locked with a password. Save a copy without the password and choose that.', hi: 'यह फ़ाइल पासवर्ड से बंद है। बिना पासवर्ड की प्रति सहेजें और उसे चुनें।' },
