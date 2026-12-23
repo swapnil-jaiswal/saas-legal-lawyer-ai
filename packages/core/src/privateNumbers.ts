@@ -91,7 +91,7 @@ const ADJACENT_HELPERS: ReadonlySet<string> = new Set([
   'no', 'nos', 'number', 'numbers', 'is', 'संख्या', 'नंबर', 'नं',
 ]);
 // A currency word or sign beside the number always keeps it as typed, and so does a case word before it.
-const CURRENCY_BEFORE = /(?:^|[^\p{L}\p{N}])(?:rs\.?|₹|inr|rupees|रुपये|रु\.?|राशि)(?:\s*:)?\s*$/iu;
+const CURRENCY_BEFORE = /(?:^|[^\p{L}\p{N}])(?:rs\.?|₹|inr|rupees|रुपये|रु\.?|राशि)\s*$/iu;
 const CURRENCY_AFTER = /^(?:rs\.?|₹|inr|rupees|रुपये|रु\.?|राशि)(?![\p{L}\p{M}])/iu;
 const CASE_BEFORE = /(?:^|[^\p{L}\p{M}])(?:(?:w\.?\s*p\.?|writ\s+petition|o\.?\s*s\.?|suit|case|appeal|fir|crl)(?:\s*\([a-z.\s]{1,10}\))?(?:\s+(?:no\.?|number))?)\s*$/iu;
 
