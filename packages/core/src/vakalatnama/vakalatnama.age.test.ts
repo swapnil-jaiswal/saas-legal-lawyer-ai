@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Party } from '../matter'
-import { isMinor } from './fields'
+import { isAgeUnknown, isMinor, readVakalatnamaFields, vakalatnamaGaps } from './fields'
+import { emptyMatter } from '../matterOps'
 
 const party = (age: string): Party =>
   ({ id: 'p1', role: 'petitioner', order: 1, name: 'Invented Person', aliases: [], description: '', age })
@@ -37,5 +38,27 @@ describe('a loose age written in words or with a unit', () => {
   })
   it('reads a full date of birth of an adult as an adult', () => {
     for (const age of ['05/06/1990', '2010-06-05']) expect(isMinor(party(age), TODAY), age).toBe(age === '2010-06-05')
+  })
+})
+
+describe('ages written as a lawyer writes them', () => {
+  it('reads an age beside a relative as a minor age', () => {
+    for (const age of ['15 years, S/o Ram', '16/17 years', '17 1/2 years']) {
+      expect(isMinor(party(age), TODAY), age).toBe(true)
+    }
+  })
+  it('reads a date with the month in words or a two-digit year as a date of birth', () => {
+    expect(isMinor(party('15 March 2020'), TODAY)).toBe(true)
+    expect(isMinor(party('15-Mar-1980'), TODAY)).toBe(false)
+    expect(isMinor(party('March 15, 1980'), TODAY)).toBe(false)
+    expect(isMinor(party('15.3.80'), TODAY)).toBe(false)
+    expect(isMinor(party('12/03/10'), TODAY)).toBe(true)
+  })
+  it('marks a date that cannot be read as unknown and warns in the vakalatnama check', () => {
+    const p = party('31/02/1990')
+    expect(isAgeUnknown(p)).toBe(true)
+    expect(isMinor(p, TODAY)).toBe(false)
+    const m = { ...emptyMatter(), parties: [p] }
+    expect(vakalatnamaGaps(m, { ...readVakalatnamaFields(m), clients: ['p1'] })).toContain('age_unknown')
   })
 })

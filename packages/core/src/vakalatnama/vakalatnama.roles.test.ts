@@ -107,3 +107,24 @@ describe('the sentence with no client ticked and on a notice', () => {
     expect(opening).not.toContain('उपर्युक्त मामले में')
   })
 })
+
+describe('numbers read from the cause title whole', () => {
+  const proforma = party('pr1', 'proforma_respondent', 3, 'Invented Board')
+  const ticked = (counselFor: string): readonly string[] =>
+    readVakalatnamaFields({ ...emptyMatter(), parties: [P1, P2, R1, R2, proforma],
+      caseDetails: { counselFor } }).clients
+  it('counts a proforma respondent in the respondent numbering', () => {
+    expect(ticked('Respondent No. 3')).toEqual(['pr1'])
+  })
+  it('reads ranges and whole lists, also with the side word repeated or in Hindi', () => {
+    expect(ticked('Respondent Nos. 1 to 3')).toEqual(['r1', 'r2', 'pr1'])
+    expect(ticked('Respondent Nos. 1, 2, and 3')).toEqual(['r1', 'r2', 'pr1'])
+    expect(ticked('Respondent No.1 and Respondent No.2')).toEqual(['r1', 'r2'])
+    expect(ticked('Respondent 1 व 2')).toEqual(['r1', 'r2'])
+    expect(ticked('Respondent 1 से 3')).toEqual(['r1', 'r2', 'pr1'])
+  })
+  it('ticks the whole side when a number cannot be read', () => {
+    expect(ticked('Respondent No. 0')).toEqual(['r1', 'r2', 'pr1'])
+    expect(ticked('Petitioner No. one')).toEqual(['p1', 'p2'])
+  })
+})
