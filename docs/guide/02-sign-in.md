@@ -27,7 +27,7 @@ There is no other way in. The office adds the address and the app only reads tha
 After you choose an account, the app asks the office about it. The line you see is "Checking your account…".
 
 - If the answer is yes, the drafts open.
-- If the office cannot be reached, you see "Your account could not be checked with the office. Check the connection, then retry." and a "Try again" button.
+- If the office cannot be reached, you see "Your account could not be checked with the office. Check the connection, then try again." and a "Try again" button.
 
 An account that was approved on this device once opens at once, even without a connection. The app still asks again when it can. If the answer is no, it closes the drafts.
 

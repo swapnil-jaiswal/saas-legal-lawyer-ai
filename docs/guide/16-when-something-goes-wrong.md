@@ -11,7 +11,7 @@ Nothing you typed is lost by a failed step. The draft was saved before the step 
 ## The messages and what they mean
 
 - "The relay cannot check your usage right now. Your drafts are safe on this device.": the count of drafts could not be read. Work on.
-- "Your account could not be checked with the office. Check the connection, then retry.": sign-in was not confirmed. Nothing of the account is open until it is.
+- "Your account could not be checked with the office. Check the connection, then try again.": sign-in was not confirmed. Nothing of the account is open until it is.
 - "Your device is offline or the connection dropped. Check the connection and try again.": the network. A phone on a weak signal does this.
 - "A service the app needs cannot be reached right now. Try again in a few minutes.": the far side, not you. Wait, then press "Try again".
 - "Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.": tell the office, with the words on the screen.
