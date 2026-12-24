@@ -554,9 +554,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
       return null;
     }
-    // A section marked to print only with text stays out of the file entirely (heading included) while empty.
-    // The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
-    if (sectionDefs.get(sectionId)?.printOnlyWithText === true
+    // An optional section, and one marked to print only with text, stays out of the file (heading included) while
+    // empty. The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
+    if ((!required || sectionDefs.get(sectionId)?.printOnlyWithText === true)
       && !revision.paragraphs.some((p) => hasVisibleText(p.text))) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
