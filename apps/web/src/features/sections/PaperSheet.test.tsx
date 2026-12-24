@@ -325,3 +325,15 @@ describe('DraftViewSwitch', () => {
     expect(onView).toHaveBeenLastCalledWith('sheet');
   });
 });
+
+describe('PaperSheet on an out-of-date section', () => {
+  it('says so beside Approve and in the outline, never only "Drafted"', () => {
+    const stale: SectionDraft = { ...grounds, status: 'stale', staleBecause: 'A fact changed after this draft.' };
+    setup({ sections: { grounds: stale, synopsis }, onApprove: vi.fn() });
+    const section = within(screen.getByRole('article', { name: 'Reading view' })).getByRole('region', { name: 'Grounds' });
+    expect(within(section).getByText('Stale')).toBeInTheDocument();
+    expect(within(section).getByText('A fact changed after this draft.')).toBeInTheDocument();
+    const row = screen.getByRole('navigation').querySelector('[data-outline="grounds"]');
+    expect(row?.textContent).toBe('GroundsStale');
+  });
+});
