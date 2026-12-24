@@ -171,7 +171,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   if (paragraph === undefined) return { ok: false, refused: 'no_paragraph' };
   const text = input.text.trim();
   if (text === '') return { ok: false, refused: 'empty_text' };
-  if (text === paragraph.text) return { ok: false, refused: 'unchanged' };
+  if (text === paragraph.text.trim()) return { ok: false, refused: 'unchanged' };
   const parts = splitEditedParagraph(paragraph.id, input.text, takenParagraphIds(m));
   if (parts.length === 0) return { ok: false, refused: 'empty_text' };
   const first = parts[0];

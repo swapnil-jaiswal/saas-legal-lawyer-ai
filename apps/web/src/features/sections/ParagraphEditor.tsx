@@ -308,7 +308,7 @@ export const ParagraphEditor = ({
   const key = pendingKey(sectionId, paragraph.id);
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
-  const pending = typing !== null && typing.trim() !== paragraph.text;
+  const pending = typing !== null && typing.trim() !== paragraph.text.trim();
   // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
   // leave that text without the box it was meant for.
   const bar = useDictationBar();
@@ -372,7 +372,7 @@ export const ParagraphEditor = ({
       setProblem(true);
       return false;
     }
-    if (text === paragraph.text) {
+    if (text === paragraph.text.trim()) {
       setProblem(false);
       setCiteAsk(null);
       pendingEdits.delete(key);
