@@ -1016,22 +1016,10 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
 }
 
 // A quotation inside a quotation is written with single marks where the judgment has double ones: the two sides are
-// read with one kind of mark. An apostrophe inside a word is unchanged by this.
-const ANY_MARK = /["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu
-const oneKindOfMark = (value: string): string => value.replace(ANY_MARK, "'")
-/** Whether a mark behind a figure may stand for feet or inches: it closes nothing, or a word of measure follows it. */
-const holdsMeasure = (value: string): boolean => {
-  const marks = oneKindOfMark(value)
-  if (/\p{N}'\s*(?:in|long|wide|high|deep|tall|thick|broad|by|x|×|\p{N})(?![\p{L}\p{M}])/iu.test(marks)) return true
-  let open = false
-  for (const hit of marks.matchAll(/'/gu)) {
-    const inWord = isWordish(marks.charAt(hit.index - 1)) && isWordish(marks.charAt(hit.index + 1))
-    if (inWord) continue
-    if (!open && /\p{N}/u.test(marks.charAt(hit.index - 1))) return true
-    open = !open
-  }
-  return false
-}
+// read with one kind of mark. An apostrophe inside a word is unchanged by this. A mark behind a figure is left as it
+// is, because it may stand for feet or inches: 6' and 6" are not the same measure.
+const oneKindOfMark = (value: string): string =>
+  value.replace(/(?<!\p{N})["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu, "'")
 
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
   passageText: string): QuotationComparison => {
@@ -1039,10 +1027,8 @@ const compareQuotedWords = (compare: (quote: string, source: string) => Quotatio
   const words = withoutTrailingStop(inner.replace(CITE_MARKER, ''))
   const direct = compare(words, passageText)
   if (direct.exact) return direct
-  if (!holdsMeasure(words)) {
-    const nested = compare(oneKindOfMark(words), oneKindOfMark(passageText))
-    if (nested.exact) return nested
-  }
+  const nested = compare(oneKindOfMark(words), oneKindOfMark(passageText))
+  if (nested.exact) return nested
   const bare = withoutSingleQuoteDelimiters(words)
   if (bare !== words) {
     const relaxed = compare(bare, passageText)

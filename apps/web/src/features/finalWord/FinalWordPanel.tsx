@@ -171,12 +171,15 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     }
     let draft: DraftRead;
     try {
-      // The draft may change while its words are being read: they are read again until they are those on the screen.
+      // The draft may change while its words are being read, so they are read again, a few times at most: a redraw
+      // makes a new reader too.
       let reader: typeof readDraft;
+      let left = 5;
       do {
         reader = readDraftNow.current;
         draft = await reader();
-      } while (fresh() && reader !== readDraftNow.current);
+        left -= 1;
+      } while (left > 0 && fresh() && reader !== readDraftNow.current);
     } catch (error) {
       if (error instanceof HiddenNameInDraft) return fail('final_word.hidden_name');
       draft = null;
