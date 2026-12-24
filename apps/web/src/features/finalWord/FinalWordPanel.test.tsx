@@ -152,6 +152,16 @@ describe('FinalWordPanel', () => {
     rerender(<FinalWordPanel {...props} comparedWith="Affidavit" />);
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
   });
+  it('keeps a file being read when the screen redraws and the draft words stay the same', async () => {
+    let finish = (_: EditedRead): void => undefined;
+    const readFile = vi.fn(() => new Promise<EditedRead>((resolve) => { finish = resolve; }));
+    const same = () => vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={same()} onClose={vi.fn()} />);
+    choose(docx());
+    rerender(<FinalWordPanel readFile={readFile} readDraft={same()} onClose={vi.fn()} />);
+    finish({ text: EDITED });
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+  });
   it('clears the report when the draft text changes and asks to check again', async () => {
     const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
     const onClose = vi.fn();

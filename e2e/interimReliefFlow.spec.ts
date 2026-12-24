@@ -172,7 +172,8 @@ test('an interim relief application draft blocks until its affidavit basis and F
   const application = await draftSection(page, world, 'Application');
   await setBasis(application, 'Personal knowledge');
   const prayer = await draftSection(page, world, 'Prayer');
-  await setBasis(prayer, 'Personal knowledge');
+  // A prayer states no fact, so it asks for no basis of verification.
+  await expect(prayer.getByRole('combobox', { name: 'Basis of verification' })).toHaveCount(0);
   // The affidavit is drafted but its paragraph has no basis yet, so the closing verification cannot print, and
   // Filed under is still empty.
   await draftSection(page, world, 'Affidavit in support');

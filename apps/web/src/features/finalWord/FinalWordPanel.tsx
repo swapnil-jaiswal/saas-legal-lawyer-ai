@@ -38,7 +38,7 @@ const excerpt = (line: string, words: string): string => {
 /** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
 const sentenceKey = (finding: FinalWordFinding, asked: (line: string, words: string) => boolean): string => {
   if (finding.kind === 'blank') return 'final_word.blank';
-  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
+  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference_check';
   if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
   return `final_word.${finding.kind}_${finding.change}`;
 };
@@ -98,6 +98,11 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   const chosen = useRef(0);
   /** False once the panel is gone, so no answer sets state after unmount. */
   const alive = useRef(false);
+  /** The reader as it stands now, so a redraw that only makes a new function does not look like a new draft. */
+  const readDraftNow = useRef(readDraft);
+  readDraftNow.current = readDraft;
+  /** The draft text the shown report or failure was made from. */
+  const checkedDraft = useRef<string | null>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -106,15 +111,43 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     };
   }, []);
 
-  // The document the file is set beside or the draft changed, so an old report (or one still being read) no longer belongs.
+  // The document the file is set beside changed, so an old report (or one still being read) no longer belongs.
   useEffect(() => {
     chosen.current += 1;
     setReading(false);
     setReport(null);
     setFailure(null);
+    checkedDraft.current = null;
     if (shown.current) setStale(true);
     shown.current = false;
-  }, [comparedWith, readDraft]);
+  }, [comparedWith]);
+
+  // The draft itself changed only when its words changed, not when the screen redrew and made a new reader.
+  useEffect(() => {
+    if (checkedDraft.current === null) return;
+    let live = true;
+    void (async () => {
+      let draft: DraftRead;
+      try {
+        draft = await readDraftNow.current();
+      } catch {
+        draft = null;
+      }
+      if (!live) return;
+      const nextText = draft !== null && !('refusal' in draft) ? draft.text : null;
+      if (nextText === checkedDraft.current) return;
+      checkedDraft.current = nextText;
+      chosen.current += 1;
+      setReading(false);
+      setReport(null);
+      setFailure(null);
+      if (shown.current) setStale(true);
+      shown.current = false;
+    })();
+    return () => {
+      live = false;
+    };
+  }, [readDraft, comparedWith]);
 
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
@@ -138,7 +171,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     }
     let draft: DraftRead;
     try {
-      draft = await readDraft();
+      draft = await readDraftNow.current();
     } catch (error) {
       if (error instanceof HiddenNameInDraft) return fail('final_word.hidden_name');
       draft = null;
@@ -146,6 +179,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (!fresh()) return;
     if (draft === null) return fail('final_word.no_draft');
     if ('refusal' in draft) return fail(draft.refusal === 'no_template' ? 'final_word.no_template' : 'final_word.no_draft');
+    checkedDraft.current = draft.text;
     let next: FinalWordReport;
     try {
       next = checkFinalWord(draft.text, edited.text);
@@ -169,6 +203,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReport(null);
     setFailure(null);
     setStale(false);
+    checkedDraft.current = null;
     // A .doc name is read too, so a real old .doc gets its own message rather than the .docx-name message.
     if (!/\.(docx|doc)$/i.test(file.name)) {
       setFailure('final_word.not_docx');
