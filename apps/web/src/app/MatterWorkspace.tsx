@@ -168,7 +168,7 @@ import { useMatterAutosave } from './useMatterAutosave';
 import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
 import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
-import type { OpenCaseHost } from './caseHost/useCaseHost';
+import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
@@ -1131,11 +1131,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
   const stored = autosave.matter;
   // The marks of the name guard count only while the paper stands in a case and the switch is on.
+  // A paper that others of its case were made from can hold nothing of the case itself: the case host knows it as a
+  // paper of the case, so it is read here with the state every other paper of the case holds.
+  const hostCase = p.caseHost === undefined || p.caseHost.caseId === null || p.caseHost.caseId === UNREAD_CASE
+    || p.caseHost.state.record === 'missing' ? null : p.caseHost.caseId;
   const matter = useMemo(() => {
-    if (caseSwitchOn && standsInCase(stored as unknown as Record<string, unknown>)) return stored;
+    const body = stored as unknown as Record<string, unknown>;
+    if (caseSwitchOn && standsInCase(body)) return stored;
+    if (hostCase === draftId && body.caseLink === undefined && body.caseRegister === undefined) {
+      return { ...stored, caseRegister: { version: 1, state: 'in', links: [] } } as unknown as MatterBodyV1;
+    }
     return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
       ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
-  }, [stored, caseSwitchOn]);
+  }, [stored, caseSwitchOn, hostCase, draftId]);
 
   // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
   const { caseHost, onCasePaper } = p;

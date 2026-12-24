@@ -82,7 +82,7 @@ const tokenFor = (sub: string): string => {
   return `made-up.${payload}.signature`;
 };
 
-type Config = 'noCase' | 'switchOff' | 'switchOn' | 'firstPaper';
+type Config = 'noCase' | 'switchOff' | 'switchOn' | 'firstPaper' | 'rootPaper';
 
 const memoryPort = (): NameChoicesPort => {
   let held: CaseNameChoices | null = null;
@@ -90,14 +90,15 @@ const memoryPort = (): NameChoicesPort => {
 };
 
 const mount = (config: Config, matter: MatterBodyV1, calls: Call[]) => {
-  const on = config === 'switchOn' || config === 'firstPaper';
+  const on = config === 'switchOn' || config === 'firstPaper' || config === 'rootPaper';
+  // rootPaper: other papers of the case were made from it, and it holds nothing of the case itself.
   // The paper a case began with holds its state in the case and no link.
-  const linked = config === 'noCase' ? {} : config === 'firstPaper' ? { caseRegister: { version: 1, state: 'in', links: [] } } : { caseLink: { root: 'c1', sourceDraftId: 'c1' }, caseRegister: { version: 1, state: 'in', links: [] } };
+  const linked = config === 'noCase' || config === 'rootPaper' ? {} : config === 'firstPaper' ? { caseRegister: { version: 1, state: 'in', links: [] } } : { caseLink: { root: 'c1', sourceDraftId: 'c1' }, caseRegister: { version: 1, state: 'in', links: [] } };
   const body = { ...matter, ...linked } as unknown as Record<string, unknown>;
   const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)]);
   const host: OpenCaseHost | undefined = on ? {
     t: (key) => key,
-    today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: 'c1',
+    today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: config === 'rootPaper' ? 'd1' : 'c1',
     state: { record: caseRecordOf({ id: 'c1', people: [personOf('person-1', HIDDEN)] }), papers: [], lastSyncedAt: null,
       busy: false, error: null, change: async () => false },
     reload: vi.fn(), openPaper: vi.fn(),
@@ -120,7 +121,7 @@ const mount = (config: Config, matter: MatterBodyV1, calls: Call[]) => {
       onRelayCall={() => undefined}
       onClose={() => undefined}
       {...(host === undefined ? {} : { caseHost: host })}
-      {...(config === 'firstPaper' ? { nameChoices: memoryPort() } : {})}
+      {...(config === 'firstPaper' || config === 'rootPaper' ? { nameChoices: memoryPort() } : {})}
       caseRegisterOn={on}
     />,
   );
@@ -262,11 +263,11 @@ describe('the paper a case began with', () => {
     expect(extractsOf(calls)[0]!.body).not.toMatch(/Mirel|Tandakar/);
   }, 30000);
 
-  it('asks about a single word first, then opens the preview again and sends only on the press', async () => {
+  it.each(['firstPaper', 'rootPaper'] as const)('asks about a single word first, then opens the preview again and sends only on the press (%s)', async (config) => {
     const calls: Call[] = [];
     const matter = { ...(await authMatter()), parties: [parties[0]!],
       bareFacts: `Notice to ${VISIBLE} was served. Tandakar signed it.` } as MatterBodyV1;
-    mount('firstPaper', matter, calls);
+    mount(config, matter, calls);
     await waitFor(() => expect(screen.getByLabelText('Bare facts')).toBeTruthy(), { timeout: 5000 });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     await act(async () => {

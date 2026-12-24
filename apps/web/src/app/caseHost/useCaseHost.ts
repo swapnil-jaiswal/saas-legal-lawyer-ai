@@ -15,7 +15,8 @@ import type { CaseHost } from './contract';
 
 // The case of the open draft when its drafts could not be read at all: no case of that id exists, so the register
 // reads as unread and the download is held back.
-const UNREAD_CASE = 'unread';
+/** The case id of a draft that could not be read: it stands for no case. */
+export const UNREAD_CASE = 'unread';
 
 /** The host of the open draft, with the state the tracker gives it. */
 export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort };
