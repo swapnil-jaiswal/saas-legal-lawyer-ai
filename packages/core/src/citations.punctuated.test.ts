@@ -62,3 +62,10 @@ describe('a page with a thousands comma', () => {
     expect(found(join(first, ', 145'))).toEqual([first])
   })
 })
+
+describe('a date, an amount or another number after the report is no page', () => {
+  it.each([
+    join('(2031) 4 ', 'SCC', ', 15.01.2030'), join('(2031) 4 ', 'SCC', ' p. 15/01/2030'), join('(2031) 4 ', 'SCR', ', 1,00,000'),
+    join('(2031) 4 ', 'SCC', ', 2032 (1) and'), 'AIR: 2031 All 5 stations.', 'AIR, 1987: SC 12',
+  ])('leaves %s', (text) => expect(found(text)).toEqual([]))
+})

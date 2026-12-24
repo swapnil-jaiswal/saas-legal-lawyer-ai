@@ -177,9 +177,10 @@ const PUNCT_REPORT = '((?:SCC|SCR|S\\.' + SPACE + '?C\\.' + SPACE + '?[CR]\\.?|'
 // Before the page: spaces, a comma, or "p." or "page" in small letters (with a capital it is read as a report word
 // already). After a comma alone, a number that goes on to name a report is the next citation's volume, not a page.
 const PUNCT_PAGE_GAP = '((?:' + SPACE + '*,)?' + SPACE + '*(?:pp?\\.|p(?=' + SPACE + ')|page(?![a-z]))' + SPACE + '*|'
-  + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*(?:SCC|SCR|AIR|S\\.|Supp))|' + SPACE + '+)'
+  + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*(?:SCC|SCR|AIR|S\\.|Supp|[\\[(]' + SPACE + '*\\d))|' + SPACE + '+)'
 // A page may carry the thousands comma ("1,012"), with no space in it and no further comma group after it.
-const PUNCT_PAGE = '(\\d{1,2},\\d{3}(?![\\dA-Za-z])(?!,\\d)|' + PART_NUMBER + '(?![\\dA-Za-z]))'
+// Never the day of a date, nor the first group of an amount in lakhs.
+const PUNCT_PAGE = '(?!\\d{1,2}[./-]\\d{1,2}[./-]\\d)(?!\\d+,\\d\\d,)(\\d{1,2},\\d{3}(?![\\dA-Za-z])(?!,\\d)|' + PART_NUMBER + '(?![\\dA-Za-z]))'
 // "SCC 12 of 2030" and "SCC 12/2030" number a Small Cause Court case, not a page.
 const NOT_A_CASE_NUMBER = '(?!' + SPACE + '*(?:/|of' + SPACE + '+)' + YEAR_TOKEN + ')'
 const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?)' + NOT_A_CASE_NUMBER
@@ -191,7 +192,8 @@ const PUNCT_YEAR_FIRST_SOURCE = EDGE + ROUND_OR_BARE_YEAR + '(?:(' + PUNCT + '|'
 const PUNCT_AIR = '((?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?|' + hindiReporterName('AIR') + '\\.?)(?![A-Za-z\\u0900-\\u097F]))'
 const PUNCT_COURT = '((?:SC|S\\.' + SPACE + '?C\\.?|All|Bom|Cal|Mad|Del|' + hindiReporterName('SC') + '\\.?)(?![A-Za-z\\u0900-\\u097F]))'
 // Groups: AIR, gap, year, gap, court, gap, page, tail.
-const PUNCT_AIR_SOURCE = EDGE + PUNCT_AIR + '(' + PUNCT + '|' + SPACE + '+)' + ROUND_OR_BARE_YEAR + '(' + PUNCT + '|' + SPACE + '+)'
+const AIR_GAP = '(' + SPACE + '*,' + SPACE + '*|' + SPACE + '+)'
+const PUNCT_AIR_SOURCE = EDGE + PUNCT_AIR + AIR_GAP + ROUND_OR_BARE_YEAR + AIR_GAP
   + PUNCT_COURT + PUNCT_PAGE_GAP + PUNCT_PAGE + PUNCT_TAIL
 
 const SIGN = /[,:p]/
