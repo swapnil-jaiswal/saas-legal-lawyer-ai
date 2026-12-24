@@ -579,6 +579,9 @@ const NEGATION = /(?<![\p{L}\p{M}])(?:not|no(?!s?\.?\s*\p{N})|never|nor|neither|
 /** The most words of the judgment one editorial bracket may replace. */
 const MAX_BRACKETED_WORDS = 12
 
+/** An editorial note is about the quotation and stands for no words of the judgment, though it may hold "not". */
+const EDITORIAL_NOTE = /\[[^\]]*(?:emphasis|citations?|footnotes?|quotation marks)[^\]]*\]/giu
+
 /**
  * Whether the bracketed words of the quotation may stand where the judgment has `replaced`. Dots in a bracket mark
  * words left out, of any length. Any other bracket is a short editorial change: it replaces a few words at most, and
@@ -586,7 +589,15 @@ const MAX_BRACKETED_WORDS = 12
  */
 const bracketMayStandFor = (bracket: string, replaced: string): boolean =>
   /\.\.\.|\u2026/u.test(bracket)
-  || (wordCount(replaced) <= MAX_BRACKETED_WORDS && NEGATION.test(bracket) === NEGATION.test(replaced))
+  // The length is read first: a gap of thousands of words is refused without being split into them.
+  || (replaced.length <= MAX_BRACKETED_WORDS * 40 && wordCount(replaced) <= MAX_BRACKETED_WORDS && NEGATION.test(bracket.replace(EDITORIAL_NOTE, '')) === NEGATION.test(replaced))
+
+/** Where the last `count` words before `at` begin. The normalised source holds single spaces. */
+const wordsBackFrom = (source: string, at: number, count: number): number => {
+  let i = at
+  for (let n = 0; n <= count && i > 0; n += 1) i = source.lastIndexOf(' ', i - 1)
+  return Math.max(i, 0)
+}
 
 /** Read a quotation that holds [brackets] with each bracket standing for anything, after the plain comparison failed. */
 function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource: string, boundaryAt: BoundaryAt,
@@ -600,17 +611,21 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
     // A leading or trailing bracket replaces nothing that can be read, so it may not bring in a negation.
     const head = segment.text.slice(0, pieces[0]!.offset)
     const tail = segment.text.slice(pieces.at(-1)!.offset + pieces.at(-1)!.text.length)
-    if (NEGATION.test(head) || NEGATION.test(tail)) return { comparison: plainFailure, start: -1, end: -1 }
+    if (NEGATION.test(head.replace(EDITORIAL_NOTE, '')) || NEGATION.test(tail.replace(EDITORIAL_NOTE, ''))) return { comparison: plainFailure, start: -1, end: -1 }
     // The pieces are placed from the earliest place of the first one. When a bracket between two of them would
     // have to stand for more than it may, the first piece is tried again at its next place.
     let from_ = cursor
+    // The earliest place each piece may still take. A later piece only moves forward, so a piece that was too far
+    // behind the next one once stays too far: without this a long judgment is read again for every recurrence.
+    const floor = pieces.map(() => 0)
+    let refused = false
     for (;;) {
       let next = from_
       let begin = -1
-      let refused = false
+      let broken = false
       for (let i = 0; i < pieces.length; i += 1) {
         const piece = pieces[i]!
-        const at = pieceAt(normalisedSource, piece.text, next, piece.boundedStart, piece.boundedEnd, boundaryAt)
+        const at = pieceAt(normalisedSource, piece.text, Math.max(next, floor[i]!), piece.boundedStart, piece.boundedEnd, boundaryAt)
         if (at < 0) {
           const offset = next
           const inSlice = (k: number): boolean => boundaryAt(offset + k)
@@ -622,12 +637,18 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
         if (before !== undefined && !bracketMayStandFor(
           segment.text.slice(before.offset + before.text.length, piece.offset), normalisedSource.slice(next, at))) {
           refused = true
+          broken = true
+          const bracket = segment.text.slice(before.offset + before.text.length, piece.offset)
+          if (!/\.\.\.|\u2026/u.test(bracket)) {
+            floor[i - 1] = Math.max(floor[i - 1]!,
+              wordsBackFrom(normalisedSource, at, MAX_BRACKETED_WORDS) - before.text.length)
+          }
           break
         }
         if (begin < 0) begin = at
         next = at + piece.text.length
       }
-      if (!refused) {
+      if (!broken) {
         if (first < 0) first = begin
         last = next
         cursor = next
