@@ -6,7 +6,7 @@ import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import type { PageNumberPlace } from '@arzi/core/courtFormat';
-import { SAFE_FONTS } from '@arzi/core/pageFormat';
+import { PAGE_LIMITS, SAFE_FONTS } from '@arzi/core/pageFormat';
 import type { BodyAlignment, PageProblem, PageValueKey, PageValues } from '@arzi/core/pageFormat';
 import { checkPageValues, standardPageValues } from '@arzi/core/pageSettings';
 import type { PageValuesFormProps } from '../../contractPages';
@@ -61,6 +61,9 @@ const withValue = (base: PageValues, key: PageValueKey, value: PageValues[PageVa
 
 const notANumber = (key: PageValueKey): PageProblem =>
   ({ key, code: 'not_a_number', messageKey: 'pages_check.not_a_number', params: {} });
+
+const outOfLimit = (limit: { min: number; max: number; unit: 'mm' | 'pt' | 'times' }, code: 'too_small' | 'too_large'): PageProblem =>
+  ({ key: 'paper', code, messageKey: `pages_check.${code}`, params: { min: limit.min, max: limit.max, unit: limit.unit } });
 
 // Two chosen values are the same when every field of the one is the field of the other. A paper choice is an object.
 const sameValue = (a: unknown, b: unknown): boolean => {
@@ -173,7 +176,18 @@ PageValuesFormProps) => {
   const customPaper = widthNumber !== null && heightNumber !== null
     ? { size: 'custom' as const, widthMm: widthNumber, heightMm: heightNumber }
     : null;
-  const paperProblem = customPaper === null ? null : problemOf('paper', withValue(values, 'paper', customPaper));
+  // Each side is checked as it is typed, so a bad width is named before the height is filled in.
+  const partProblem = (raw: string, limit: { min: number; max: number; unit: 'mm' | 'pt' | 'times' }): PageProblem | null => {
+    if (raw.trim() === '') return null;
+    const value = numberOf(raw);
+    if (value === null) return notANumber('paper');
+    if (value < limit.min) return outOfLimit(limit, 'too_small');
+    if (value > limit.max) return outOfLimit(limit, 'too_large');
+    return null;
+  };
+  const paperProblem = partProblem(custom.width, PAGE_LIMITS.paperWidthMm)
+    ?? partProblem(custom.height, PAGE_LIMITS.paperHeightMm)
+    ?? (customPaper === null ? null : problemOf('paper', withValue(values, 'paper', customPaper)));
   const namedPaper = values.paper === undefined || values.paper.size === 'custom' ? paperSize : values.paper.size;
   const paperWidthId = `${id}-paperWidth`;
   const paperHeightId = `${id}-paperHeight`;
