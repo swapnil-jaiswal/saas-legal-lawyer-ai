@@ -46,7 +46,7 @@ A reading stopped by a limit says one plain sentence with no money in it: "This 
 
 At the one-hour limit, the line gives the time you can go on. At the day limit, the line gives the date from which you can go on. Both follow the clock in India. Twelve o'clock at night is said as "midnight". In Hindi the time is said as सुबह, दोपहर, शाम or रात, and आधी रात for midnight, never with Latin am or pm.
 
-When the allowance is used up, the office renews it. Until then, you can still open, edit and download your drafts. While a limit is in force, "Start your first draft" is a plain button, so that "Request more" is the only filled button on the page.
+When the allowance is used up, the office renews it. Until then, you can still open, edit and download your drafts. While the allowance, one-hour or day limit is in force, "Start your first draft" is a plain button, so it does not stand beside "Request more" as a second filled button. At the one-document limit it stays filled, because that limit does not stop a new draft.
 
 ## Before a long document
 

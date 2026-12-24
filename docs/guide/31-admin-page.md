@@ -166,7 +166,7 @@ A value of 0 means no limit of that kind in the stored plan. The relay skips tha
 
 A document limit above the hour limit, or an hour limit above the day limit, shows a warning but may still be saved: "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". The warning appears only once you change one of the two fields it compares, never from the values already shown. A limit of 0 is no limit and is never compared with another limit.
 
-Press "Save" to send the changed values. A box lists each change and asks "Save these changes for all advocates?" when the values are for everyone, or names the advocate. Press "Yes, save these changes" to go ahead, or "Cancel" to stop.
+Press "Save" to send the changed values. A box lists each change and asks to save these changes for the advocate, by email. The form is always for one advocate, so it never asks "Save these changes for all advocates?" on this page. Press "Yes, save these changes" to go ahead, or "Cancel" to stop.
 
 ### While the rule is off
 

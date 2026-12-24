@@ -2,6 +2,7 @@
 // has its own label and points at its part heading, the per-application tick box has a label and a full touch
 // target, the signing notice is a note, a blocked Make button names its reason, and no control takes a
 // positive tabIndex.
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -118,5 +119,32 @@ describe('PdfJoinPanel accessibility', () => {
       const tabIndex = control.getAttribute('tabindex');
       expect(tabIndex === null || Number(tabIndex) <= 0).toBe(true);
     }
+  });
+});
+
+describe('PdfJoinPanel number boxes', () => {
+  it('takes a first page number typed in Devanagari digits', async () => {
+    const { onChange } = setup();
+    await open();
+    const box = screen.getByRole('textbox', { name: 'Number printed on the first page' });
+    await userEvent.clear(box);
+    await userEvent.type(box, '१०१');
+    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULTS, numberStart: 101 });
+  });
+
+  it('shows the number in force again when the box is left holding something else', async () => {
+    const Kept = () => {
+      const [settings, setSettings] = useState<FilingSettings | null>(DEFAULTS);
+      return <PdfJoinPanel t={makeT('en')} annexures={[a1]} settings={settings} onChange={setSettings}
+        onAnnexureChange={vi.fn()} docType="petition" draftTitle="Petition, Zorvan" save={vi.fn()}
+        read={vi.fn(async (key: string) => facts(key))} join={vi.fn(async () => [])} device="laptop" />;
+    };
+    render(<Kept />);
+    await open();
+    const box = screen.getByRole('textbox', { name: 'Number printed on the first page' });
+    await userEvent.clear(box);
+    await userEvent.type(box, '5,5');
+    await userEvent.tab();
+    expect(box).toHaveValue('5');
   });
 });

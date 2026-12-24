@@ -105,7 +105,7 @@ describe('PdfJoinPanel, the part that could not be opened is named', () => {
     await openPanel()
     await userEvent.upload(screen.getByLabelText(mainBox), file('matter.pdf'))
     await waitFor(() => expect(make().disabled).toBe(true))
-    expect(screen.getByText('The file Petition, Zorvan could not be opened. It needs a password.')).toBeTruthy()
+    expect(screen.getByText('The file Petition, Zorvan could not be opened. It is locked with a password.')).toBeTruthy()
     cleanup()
   })
 
@@ -130,7 +130,7 @@ describe('PdfJoinPanel, the part that could not be opened is named', () => {
     await userEvent.upload(screen.getByLabelText('तैयार वर्ड फ़ाइल, पीडीएफ में सहेजी हुई'), file('matter.pdf'))
     const button = screen.getByRole('button', { name: 'पीडीएफ बनाएँ' }) as HTMLButtonElement
     await waitFor(() => expect(button.disabled).toBe(true))
-    expect(screen.getByText('Petition, Zorvan की फ़ाइल खोली नहीं जा सकी। इसे खोलने के लिए पासवर्ड चाहिए।')).toBeTruthy()
+    expect(screen.getByText('Petition, Zorvan की फ़ाइल खोली नहीं जा सकी। यह पासवर्ड से लॉक है।')).toBeTruthy()
     cleanup()
   })
 })

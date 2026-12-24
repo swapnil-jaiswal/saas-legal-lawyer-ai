@@ -65,9 +65,11 @@ const nameOf = (error: unknown): string => {
 
 const saysPassword = (error: unknown): boolean => nameOf(error) === 'PasswordException'
 
-/** pdf-lib says the file needs a password; pdfjs says it with a PasswordException. Both mean the same fact. */
+/** pdf-lib says the file is encrypted; pdfjs says it with a PasswordException. Both mean the same fact. pdf-lib's
+ *  error keeps neither its class nor its name when it is thrown (both read as plain Error), so its words are read too. */
 const saysEncrypted = (error: unknown, lib: PdfLib): boolean =>
   error instanceof lib.EncryptedPDFError || nameOf(error) === 'EncryptedPDFError' || saysPassword(error)
+  || (error instanceof Error && /\.load` is encrypted/.test(error.message))
 
 /** A signature is a field of a form whose FT is /Sig, or any object of Type /Sig in the file. */
 const scanForm = (doc: import('pdf-lib').PDFDocument, lib: PdfLib): { signed: boolean; formFields: number | undefined } => {

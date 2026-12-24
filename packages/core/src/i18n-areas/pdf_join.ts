@@ -191,7 +191,7 @@ export const pdfJoinWords: UiCatalogue = {
     en: 'The file {file} could not be opened. {why}',
     hi: '{file} की फ़ाइल खोली नहीं जा सकी। {why}',
   },
-  'pdf_join.cannot_open.encrypted': { en: 'It needs a password.', hi: 'इसे खोलने के लिए पासवर्ड चाहिए।' },
+  'pdf_join.cannot_open.encrypted': { en: 'It is locked with a password.', hi: 'यह पासवर्ड से लॉक है।' },
   'pdf_join.cannot_open.damaged': {
     en: 'It is damaged, or it is not really a PDF.',
     hi: 'यह ख़राब है, या यह असल में पीडीएफ नहीं है।',
@@ -217,8 +217,8 @@ export const pdfJoinWords: UiCatalogue = {
     hi: 'आक्षेपित आदेश या डिक्री को टिक किया गया है और वह अपील के साथ नहीं, किसी दूसरे आवेदन के साथ दायर है।',
   },
   'pdf_join.check.encrypted': {
-    en: 'A file needs a password, so it cannot be read.',
-    hi: 'एक फ़ाइल के लिए पासवर्ड चाहिए, इसलिए उसे पढ़ा नहीं जा सकता।',
+    en: 'A file is locked with a password, so it cannot be read.',
+    hi: 'एक फ़ाइल पासवर्ड से लॉक है, इसलिए उसे पढ़ा नहीं जा सकता।',
   },
   'pdf_join.check.damaged': { en: 'A file is damaged and could not be read to the end.', hi: 'एक फ़ाइल ख़राब है और पूरी नहीं पढ़ी जा सकी।' },
   'pdf_join.check.over_limit': {
