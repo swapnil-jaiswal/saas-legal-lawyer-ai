@@ -90,25 +90,13 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'The text speaks of opposite parties, and this draft has one opposite party.',
     hi: 'पाठ में प्रत्यर्थियों की बात है, जबकि इस मसौदे में एक ही प्रत्यर्थी है।',
   },
-  'notes_before_download.kind.party_count.many_opposite_parties': {
-    en: 'The text speaks of one opposite party, and this draft has more than one.',
-    hi: 'पाठ में एक प्रत्यर्थी है, जबकि इस मसौदे में एक से अधिक प्रत्यर्थी हैं।',
-  },
   'notes_before_download.kind.party_count.one_respondent': {
     en: 'The text speaks of respondents, and this draft has one respondent.',
     hi: 'पाठ में प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रतिवादी है।',
   },
-  'notes_before_download.kind.party_count.many_respondents': {
-    en: 'The text speaks of one respondent, and this draft has more than one.',
-    hi: 'पाठ में एक प्रतिवादी है, जबकि इस मसौदे में एक से अधिक प्रतिवादी हैं।',
-  },
   'notes_before_download.kind.party_count.one_proforma_respondent': {
     en: 'The text speaks of proforma respondents, and this draft has one proforma respondent.',
     hi: 'पाठ में प्रपत्र प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रपत्र प्रतिवादी है।',
-  },
-  'notes_before_download.kind.party_count.many_proforma_respondents': {
-    en: 'The text speaks of one proforma respondent, and this draft has more than one.',
-    hi: 'पाठ में एक प्रपत्र प्रतिवादी है, जबकि इस मसौदे में एक से अधिक प्रपत्र प्रतिवादी हैं।',
   },
   'notes_before_download.kind.party_count.one_plaintiff': {
     en: 'The text speaks of plaintiffs, and this draft has one plaintiff.',
@@ -121,10 +109,6 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.kind.party_count.one_defendant': {
     en: 'The text speaks of defendants, and this draft has one defendant.',
     hi: 'पाठ में प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रतिवादी है।',
-  },
-  'notes_before_download.kind.party_count.many_defendants': {
-    en: 'The text speaks of one defendant, and this draft has more than one.',
-    hi: 'पाठ में एक प्रतिवादी है, जबकि इस मसौदे में एक से अधिक प्रतिवादी हैं।',
   },
   'notes_before_download.kind.party_count.one_sender': {
     en: 'The text speaks of senders, and this draft has one sender.',

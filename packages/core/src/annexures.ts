@@ -98,7 +98,7 @@ const buildLabelScan = (labelOf: (n: number) => string): LabelScan | null => {
   }
   if (forms.length === 0) return null
   forms.sort((a, b) => b.length - a.length)
-  // Every label of one template shares its fixed words before the number ("Annexure No." for "Annexure No. {n}"), so
+  // Every label of one template shares its fixed words before the number, so
   // one matcher tries that prefix once and then numbers only the differing words. A matcher with each label written
   // out in full tries every label at every character of the text.
   let shared = forms[0]?.words.length ?? 0

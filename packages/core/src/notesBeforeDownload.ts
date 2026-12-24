@@ -561,7 +561,8 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
         if (side.count === 1 && speaksOfPlural(text, side)) {
           out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId,
             `one_${side.singularDetail}`, text))
-        } else if (side.count > 1 && speaksOfOne(text, side)) {
+        } else if (side.role === 'petitioner' && side.count > 1 && speaksOfOne(text, side)) {
+          // Only for the filing side: a paper with several respondents rightly speaks of one of them all the time.
           out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId,
             `many_${side.pluralDetail}`, text))
         }
