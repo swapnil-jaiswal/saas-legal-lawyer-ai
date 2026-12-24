@@ -269,7 +269,7 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
 const ROLE_EDGE = '[\\p{L}\\p{N}_]'
 const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:\\s+(?:no\\.?|number)\\s*(\\d{1,3}))?`
+  + `(?!${ROLE_EDGE})(?:\\s+(?:no\\.?|number|संख्या|क्रमांक|सं[.०])\\s*([0-9०-९]{1,3}))?`
 
 interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
 
@@ -285,7 +285,7 @@ const roleMentionsIn = (text: string): RoleMention[] => {
     const claimed = match[1]
     mentions.push({
       role: found[1],
-      number: claimed === undefined ? null : Number(claimed),
+      number: claimed === undefined ? null : Number(plain(claimed)),
       start: match.index,
       end: match.index + match[0].length,
     })
