@@ -616,7 +616,7 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
       if (close < n) {
         const inner = text.slice(i + 1, close)
         // A citation marker is code, not a word, so it never turns a one-word scare quote into a quotation to check.
-        const content = inner.replace(CITE_MARKER, '')
+        const content = inner.replace(CITE_MARKER, ' ')
         const words = quoteWordCount(content)
         // A scare-quoted single word is ordinary speech or a term of art (R7).
         if (content.trim() !== '' && hasLetterOrDigit(content) && words >= 2) {
@@ -1019,7 +1019,7 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
   passageText: string): QuotationComparison => {
   // A citation marker is code, not a word of the quotation, whether it stands after the closing mark or inside it.
-  const words = withoutTrailingStop(inner.replace(CITE_MARKER, ''))
+  const words = withoutTrailingStop(inner.replace(CITE_MARKER, ' '))
   const direct = compare(words, passageText)
   if (direct.exact) return direct
   const bare = withoutSingleQuoteDelimiters(words)
