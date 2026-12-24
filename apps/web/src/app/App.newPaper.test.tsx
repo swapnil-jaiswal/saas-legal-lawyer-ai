@@ -378,8 +378,10 @@ describe('New paper from this case: wiring', () => {
     // F1-11: the carried fact arrives proposed, marked from the earlier paper; the advocate confirms it again here.
     const carried = (rows.get('new-1')?.body as MatterBodyV1).facts[0];
     expect(carried).toMatchObject({ id: 'f1', status: 'proposed', carriedFrom: 'earlier_paper' });
+    // The draft opens with its first unconfirmed fact marked, and the marked row's button says "Confirm this fact". The
+    // mark is set just after the row is first drawn, so waiting for the plain "Confirm" passes only if it looks first.
     // Found by its words: a search by role walks the whole page each time and can use up the wait on a slow computer.
-    fireEvent.click(await screen.findByText('Confirm', { selector: 'button' }));
+    fireEvent.click(await screen.findByText('Confirm this fact', { selector: 'button' }));
     await settle(50);
 
     // The new draft opens; go to its Draft tab and draft its first section through the real preview and send.
