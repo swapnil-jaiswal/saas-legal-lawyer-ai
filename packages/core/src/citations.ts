@@ -438,7 +438,7 @@ const withParallels = (text: string, found: readonly RawSpan[], skip: readonly R
 // Signs nobody sees, which pasting from a web page, a PDF or Word leaves inside words: the soft hyphen, the zero width
 // space and joiners, the direction marks and the word joiner. A citation holding one still reads and prints as a citation,
 // so it is read without them.
-const UNSEEN = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g
+const UNSEEN = /[\uFE00-\uFE0F\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g
 const isUnseen = (sign: string): boolean => sign !== '' && sign.replace(UNSEEN, '') === ''
 
 // Whether a citation read without the signs stands in place of the shorter one read with them. A sign straight before or
