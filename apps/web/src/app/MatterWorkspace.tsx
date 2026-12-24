@@ -172,6 +172,7 @@ import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
 import { DraftToolButtons, DraftToolPanel, draftToolsFor, readDraftTools } from './DraftTools';
 import type { DraftTool } from './DraftTools';
+import { useSettled } from './useSettled';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -2159,8 +2160,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       parts: (document: CaseDocument, template: CourtTemplateV1) => buildDocxParts(document, template, draftSettings) };
   }, [draftSettings]);
 
+  // The checks and the notes stand on Check and download, the details on Draft: none is on screen in the Brief. While
+  // the Brief is in front they wait for a pause in the typing; on every other tab they read the draft as it stands.
+  const bothMatters = useMemo(() => ({ settledMatter: matter, checkedMatter: printedMatter }), [matter, printedMatter]);
+  const { settledMatter, checkedMatter } = useSettled(bothMatters, stage === 'brief');
   const rawExporter = useExport({
-    matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
+    matter: checkedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
     paperSize, onPaperSize, margins: savedMarginOverride, onMargins: writeMargins,
@@ -2190,8 +2195,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // fingerprint of the words it was read in, so it stays left until that text changes and travels with the draft.
   const notesLeft = useMemo(() => readLeftNotes(matter), [matter]);
   const everyNote = useMemo(() => notesBeforeDownload({
-    matter, document: exporter.documentId, template: exporter.template, left: [],
-  }), [matter, exporter.documentId, exporter.template]);
+    matter: settledMatter, document: exporter.documentId, template: exporter.template, left: [],
+  }), [settledMatter, exporter.documentId, exporter.template]);
   const openNotes = useMemo(() => everyNote.filter((note) => !noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leftNotesHeld = useMemo(() => everyNote.filter((note) => noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leaveNote = useCallback((note: DownloadNote): void => {
@@ -2554,17 +2559,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // the list sits above.
   const factDetailGaps = useMemo(() => {
     if (document !== 'petition') return [];
-    const inForce = revisionInForce(matter.sections.facts);
+    const inForce = revisionInForce(settledMatter.sections.facts);
     const drafted = inForce === null ? '' : inForce.paragraphs.map((paragraph) => paragraph.text).join('\n\n');
     return detailGaps({
-      facts: matter.facts,
-      notes: matter.bareFacts,
+      facts: settledMatter.facts,
+      notes: settledMatter.bareFacts,
       draft: drafted,
-      listOfDates: listOfDates(matter).map((row) => `${row.dateText} ${row.event}`),
-      heldNames: matter.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
-      leftOut: matter.leftOutDetails ?? [],
+      listOfDates: listOfDates(settledMatter).map((row) => `${row.dateText} ${row.event}`),
+      heldNames: settledMatter.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
+      leftOut: settledMatter.leftOutDetails ?? [],
     });
-  }, [document, matter]);
+  }, [document, settledMatter]);
 
   const onLeaveOutDetail = useCallback((gap: DetailGap): void => {
     edit({ ...matter, leftOutDetails: [...(matter.leftOutDetails ?? []), leftOutEntry(gap)] });

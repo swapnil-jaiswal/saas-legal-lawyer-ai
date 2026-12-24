@@ -102,7 +102,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
   const descriptionLabel = t('annexures.list.description');
 
   return (
-    <li style={cardStyle}>
+    <li data-annexure-row tabIndex={-1} style={cardStyle}>
       <span id={`${fieldId}-label`} style={annexureLabelStyle}>{annexure.label}</span>
 
       <div style={fieldStyle}>
@@ -214,7 +214,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
           <Icon name="arrow-down" size={16} />
           {t('annexures.list.move_down')}
         </button>
-        <button type="button" style={buttonStyle} data-annexure-remove onClick={onRemove}>
+        <button type="button" style={buttonStyle} onClick={onRemove}>
           <Icon name="trash-2" size={16} />
           {t('annexures.list.remove')}
         </button>
@@ -303,18 +303,18 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     emitStructure(next);
   };
 
-  // The pressed button goes away with a delete and with the second press of Number again. The keyboard then goes to
-  // Delete of the row that took the place, else of the last row, else to Add annexure, never to the top of the page.
+  // The pressed button goes away with Remove and with the second press of Number again. The keyboard then goes to the
+  // row that took the place, else to the last row, else to the list as a whole, never to the top of the page. It goes
+  // to no button: an Enter held too long would remove the next annexure too.
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const addRef = useRef<HTMLButtonElement | null>(null);
-  const focusNext = useRef<number | 'add' | null>(null);
+  const focusNext = useRef<number | 'list' | null>(null);
   useEffect(() => {
     const next = focusNext.current;
     if (next === null) return;
     focusNext.current = null;
-    const removes = rootRef.current?.querySelectorAll<HTMLElement>('[data-annexure-remove]') ?? [];
-    const row = next === 'add' ? undefined : removes[Math.min(next, removes.length - 1)];
-    (row ?? addRef.current)?.focus();
+    const rows = rootRef.current?.querySelectorAll<HTMLElement>('[data-annexure-row]') ?? [];
+    const row = next === 'list' ? undefined : rows[Math.min(next, rows.length - 1)];
+    (row ?? rootRef.current)?.focus();
   }, [annexures]);
 
   const remove = (id: string) => {
@@ -336,12 +336,12 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     setToCheck(references.filter((reference) =>
       renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
     setAskedOnce(false);
-    focusNext.current = 'add';
+    focusNext.current = 'list';
     onChange(renumbered.annexures, true);
   };
 
   return (
-    <div ref={rootRef} className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+    <div ref={rootRef} tabIndex={-1} className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : (
@@ -364,7 +364,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
           ))}
         </ul>
       )}
-      <button ref={addRef} type="button" style={buttonStyle} onClick={add}>
+      <button type="button" style={buttonStyle} onClick={add}>
         <Icon name="plus" size={16} />
         {t('annexures.list.add')}
       </button>

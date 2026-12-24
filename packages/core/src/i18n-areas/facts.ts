@@ -60,6 +60,10 @@ export const factsWords: UiCatalogue = {
     hi: 'पूर्वावलोकन बनने के बाद पाठ बदल गया है। मौजूदा शब्द देखने के लिए उसे ताज़ा करें।',
   },
   // translator: check
+  'facts.fact_deleted': { en: 'The fact was deleted.', hi: 'तथ्य हटा दिया गया।' },
+  'facts.date_deleted': { en: 'The date was deleted.', hi: 'तिथि हटा दी गई।' },
+  'facts.undo_delete': { en: 'Undo delete', hi: 'हटाना वापस लें' },
+  // translator: check
   'facts.date_differs': {
     en: 'The date as written and the date chosen are different days.',
     hi: 'जैसी लिखी तिथि और चुनी गई तिथि अलग-अलग दिन हैं।',
