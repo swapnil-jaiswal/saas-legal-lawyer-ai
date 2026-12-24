@@ -66,6 +66,8 @@ export interface DictationPart {
   state: 'sending' | 'done' | 'failed';
   text: string;
   error?: DictationErrorKind;
+  /** The case register's own sentence when this part was held back before sending. */
+  blockedMessage?: string;
   /** Time from the start of this recording, in milliseconds. */
   startMs: number;
   endMs: number;
@@ -110,6 +112,8 @@ interface Segment {
   /** True once this part has actually been given to the client to send (it may then be charged). */
   dispatched: boolean;
   error?: DictationErrorKind;
+  /** The case register's own sentence when this part was held back before sending. */
+  blockedMessage?: string;
   /** Time from the start of this recording, in milliseconds. */
   startMs: number;
   endMs: number;
@@ -309,6 +313,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           startMs: segment.startMs,
           endMs: segment.endMs,
           ...(segment.state === 'failed' && segment.error !== undefined ? { error: segment.error } : {}),
+          ...(segment.state === 'failed' && segment.blockedMessage !== undefined
+            ? { blockedMessage: segment.blockedMessage } : {}),
         })),
     );
     setFailedCount(failed);
@@ -416,6 +422,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         segment.piece = null;
         piece.bytes.fill(0);
         segment.error = undefined;
+        delete segment.blockedMessage;
         if (result.text.trim() !== '' && aliveRef.current) setNoSpeech(false);
         relaySecondsRef.current = Math.max(0, Math.floor(result.secondsLeftToday));
         updateSeconds(result.secondsLeftToday, true);
@@ -438,6 +445,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       }
       segment.state = 'failed';
       segment.error = result.error;
+      if (result.blockedMessage !== undefined) segment.blockedMessage = result.blockedMessage;
+      else delete segment.blockedMessage;
       if (result.secondsLeft !== undefined) {
         relaySecondsRef.current = Math.max(0, Math.floor(result.secondsLeft));
         updateSeconds(result.secondsLeft, true);
@@ -853,6 +862,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         segment.state = 'sending';
         segment.dispatched = false;
         segment.error = undefined;
+        delete segment.blockedMessage;
         chainRef.current = chainRef.current
           .catch(() => undefined)
           .then(() => sendSegment(segment, generation));

@@ -1,0 +1,142 @@
+/* The name questions card: one row for each word, readable on a laptop and on a 360 px phone with no sideways
+   scroll. Every button is at least 44 px high. */
+.name-questions {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.name-questions__title {
+  margin: 0 0 8px;
+  font-size: 1.3rem;
+  line-height: 1.3;
+}
+
+.name-questions__title:focus {
+  outline: none;
+}
+
+.name-questions__title:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.name-questions__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.name-questions__row {
+  min-width: 0;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.name-questions__word {
+  margin: 0 0 8px;
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.name-questions__sentences {
+  margin: 0 0 8px;
+  padding-left: 1.25rem;
+}
+
+.name-questions__sentences li {
+  max-width: 70ch;
+}
+
+.name-questions__sentences li + li {
+  margin-top: 4px;
+}
+
+.name-questions__sentences mark {
+  padding: 0 1px;
+  color: inherit;
+  background: var(--mark);
+  border-radius: 2px;
+}
+
+.name-questions__more {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 4px;
+  white-space: normal;
+}
+
+.name-questions__note {
+  max-width: 70ch;
+  margin: 4px 0 0;
+  font-size: var(--small-text, 14px);
+  color: var(--ink-soft);
+}
+
+.name-questions__note--party,
+.name-questions__note--shared {
+  color: var(--warn);
+}
+
+.name-questions__answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.name-questions__answers button {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.name-questions__line {
+  margin: 12px 0 8px;
+  font-size: var(--small-text, 14px);
+  color: var(--ink-soft);
+}
+
+.name-questions__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.name-questions__foot button {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 360px) {
+  .name-questions {
+    padding: 12px;
+  }
+
+  .name-questions__row {
+    padding: 10px;
+  }
+
+  .name-questions__answers,
+  .name-questions__foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .name-questions__answers button,
+  .name-questions__foot button {
+    width: 100%;
+  }
+}

@@ -80,10 +80,12 @@ import { NO_PERMISSIONS, envelope, permissionsOf, readEnvelope } from '../author
 import type { DocPermissions } from '../authorities/docPermissions';
 import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
-import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
+import { HELD_SUPPORT_REASON, NAMES_FIRST_REASON } from '../authorities/runChecks';
 import { IK_QUERY_TOO_LONG } from '../drafting/outgoing';
 import { withRequestHidden } from '../drafting/docAnswerNames';
-import { guardLinkedRequest } from '../drafting/caseGuardRequest';
+import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
+import type { NameGate } from './useNameQuestions';
+import type { MaskMap } from '@arzi/core/masking';
 import { useT } from '../i18n/language';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { allParagraphs } from './matterBody';
@@ -125,8 +127,13 @@ export interface AuthoritiesOptions {
   people?: readonly CasePerson[] | null;
   /** Plain message shown instead of sending while the linked case record cannot be read or is loading. */
   caseBlockedMessage?: string | null;
+  /** Guards the texts of a support request with the case register names: the map to mask and check with, or null
+   *  when nothing may be sent. Absent: the register map is built from the parties as before. */
+  guardTexts?: (texts: readonly string[]) => MaskMap | null;
   /** Saves a guarded matter's added hidden parties through the paper's autosave. False: nothing could be added. */
   applyGuardedMatter?(guarded: MatterBodyV1, base: MatterBodyV1): boolean;
+  /** The paper's name questions: saved choices, leaves, and the card that holds a request while a word is open. */
+  nameGate?: NameGate;
 }
 
 export interface Authorities {
@@ -166,7 +173,7 @@ export interface Authorities {
   supportHold(key: string): HeldText | null;
   /** Occurrence keys "Check all" skipped because they are held for the tick. */
   supportSkipped: readonly string[];
-  search(query: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>>;
+  search(query: string, page: number, confirmed?: string, retry?: () => void): Promise<CallResult<IkSearchResponse>>;
   addHit(hit: IkSearchHit): Promise<void>;
   // N5: the code of a refused lookup goes back with the words, so the panel can say it in the advocate's own language
   // instead of showing the relay's English message. A judgment already listed comes back as alreadyListed.
@@ -190,6 +197,8 @@ export interface Authorities {
   checkSupport(key: string, confirmed?: string): Promise<void>;
   checkAll(): Promise<void>;
   supportPreview(key: string): SupportPreview;
+  /** Moves on each answered name question so a preview that was waiting asks again. */
+  supportPreviewReload: number;
 }
 
 const LINK_FAILED = 'That link is not an Indian Kanoon judgment';
@@ -327,7 +336,18 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const { matterId, matter, ik, model, build, core, runChecksFn, cache, now, newId, editWith, refreshMe } = o;
   const people = o.people ?? null;
   const caseBlockedMessage = o.caseBlockedMessage ?? null;
+  const guardTextsOption = o.guardTexts;
+  const guardTextsRef = useRef(guardTextsOption);
+  guardTextsRef.current = guardTextsOption;
   const applyGuardedMatter = o.applyGuardedMatter;
+  const nameGate = o.nameGate;
+  const nameGateRef = useRef(nameGate);
+  nameGateRef.current = nameGate;
+  const runRef = useRef<(only: readonly string[] | undefined, support: boolean,
+    tickets?: Readonly<Record<string, string>>) => Promise<void>>(async () => undefined);
+  const searchRef = useRef<(query: string, page: number, confirmed?: string, retry?: () => void)
+    => Promise<CallResult<IkSearchResponse>>>(
+    async () => ({ ok: false, status: 0, code: 'network', message: '', retryable: false }));
   const t = useT();
 
   const [attribution, setAttribution] = useState<IkAttribution | null>(null);
@@ -336,6 +356,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const [supportBusy, setSupportBusy] = useState(false);
   const [checksError, setChecksError] = useState<string | null>(null);
   const [supportSkipped, setSupportSkipped] = useState<readonly string[]>([]);
+  const [supportPreviewReload, setSupportPreviewReload] = useState(0);
+  const supportPreviewRef = useRef<(key: string) => SupportPreview>(() => ({ ok: false, message: '' }));
   const [viewer, setViewer] = useState<Authorities['viewer']>({ authorityId: null, status: 'loading', text: null });
   // The open the viewer is waiting for: a lookup that answers after a later open is not shown.
   const viewerSeq = useRef(0);
@@ -1165,7 +1187,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return readsRef.current[`${found.entry.authority.id}#${found.passage.id}`] ?? 'unreadable';
   }, [passageOf]);
 
-  const search = useCallback(async (query: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>> => {
+  const search = useCallback(async (query: string, page: number, confirmed?: string,
+    retry?: () => void): Promise<CallResult<IkSearchResponse>> => {
     if (caseBlockedMessage !== null) {
       setChecksError(caseBlockedMessage);
       return { ok: false, status: 0, code: 'unmasked_name', message: caseBlockedMessage, retryable: false };
@@ -1179,8 +1202,16 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     // words as a party's name, by the same builder, so nothing of the name reaches the service.
     let searchMap = map;
     if (people !== null) {
-      const guarded = guardLinkedRequest({ matter, people, build: () => ({ query }), newId });
-      if (guarded.added.length > 0) searchMap = core.buildMaskMapFromParties(guarded.matter.parties);
+      const guarded = guardLinkedRequest({ matter, people, build: () => ({ query }), newId,
+        names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
+      if (guarded.open.length > 0) {
+        // Nothing goes while a word is open. The card explains itself; without a card the message says what to do.
+        const asked = nameGateRef.current?.ask(guarded.open,
+          retry ?? (() => { void searchRef.current(query, page, confirmed); })) === true;
+        return { ok: false, status: 0, code: 'unmasked_name', message: asked ? '' : t('case_names.answer_first'), retryable: true };
+      }
+      searchMap = withLeaveSkip(guarded.added.length > 0
+        ? core.buildMaskMapFromParties(guarded.matter.parties) : map, guarded.leave);
     }
     const built = build('search', { query, page }, searchMap);
     if (!built.ok) {
@@ -1207,7 +1238,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     } catch {
       return { ok: false, status: 0, code: 'network', message: 'The search could not be made. Try again.', retryable: true };
     }
-  }, [build, ik, map, refreshMe, stopped, holdOfText, caseBlockedMessage, people, matter, newId, core]);
+  }, [build, ik, map, refreshMe, stopped, holdOfText, caseBlockedMessage, people, matter, newId, core, t]);
+  searchRef.current = search;
 
   const searchHold = useCallback((query: string): HeldText | null => holdOfText(query), [holdOfText]);
 
@@ -1512,7 +1544,37 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       setChecksError(caseBlockedMessage);
       return;
     }
+    // A word of the case that is still open holds the paid check until the advocate answers the card.
+    if (support && people !== null && nameGateRef.current !== undefined) {
+      const keys = only === undefined || only.length === 0 ? occurrences.map((one) => one.key) : only;
+      const texts: string[] = [];
+      for (const key of keys) {
+        const proposition = propositionOfKey(key);
+        if (proposition !== null && proposition.trim() !== '') texts.push(proposition);
+        const passage = passageText(key);
+        if (passage !== null && passage.trim() !== '') texts.push(passage);
+      }
+      if (texts.length > 0) {
+        const pre = guardLinkedRequest({ matter, people, build: () => ({ texts }), newId,
+          names: nameGateRef.current.names() });
+        if (pre.open.length > 0) {
+          nameGateRef.current.ask(pre.open, () => { void runRef.current(only, support, tickets); });
+          setChecksError(t('case_names.answer_first'));
+          return;
+        }
+      }
+    }
     for (const slot of slots) inFlight.current.add(slot);
+    // A word that opens the card in the middle of the run holds that check and the ones after it. Once the card is
+    // answered only those go, and never before this run has let go of its keys.
+    let held: string[] = [];
+    const waiting: { keys: string[] | null; answered: boolean } = { keys: null, answered: false };
+    const sendWaiting = (): void => {
+      if (waiting.keys === null || !waiting.answered || waiting.keys.length === 0 || stopped()) return;
+      const keys = waiting.keys;
+      waiting.keys = [];
+      void runRef.current(keys, support, tickets);
+    };
     // The run that took the slots owns the busy flags: it sets them here and clears them in its own finally, so a
     // press refused above leaves the flags of the run that is still going alone.
     setChecksError(null);
@@ -1564,12 +1626,19 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       };
       const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets, people,
         applyGuardedMatter,
+        ...(nameGateRef.current === undefined ? {} : { names: nameGateRef.current.names(), nameGate: nameGateRef.current }),
+        retry: () => { waiting.answered = true; sendWaiting(); },
         onGuardedNames: (names) => { setChecksError(t('case_register.name_added', { names: names.join(', ') })); },
         onGuardFailed: () => { setChecksError(t('case_register.name_not_saved')); },
       } as Parameters<RunChecks>[0],
         { ik: checkingIk, cache: heldForRun, model, build, core, now, signal, newId,
-          liveMatter: () => matterRef.current } as Parameters<RunChecks>[1]);
+          liveMatter: () => matterRef.current,
+          ...(guardTextsOption === undefined ? {} : {
+            guardTexts: (texts: readonly string[]) => guardTextsRef.current?.(texts) ?? null }),
+          ...(caseBlockedMessage === null ? {} : { caseBlockedMessage }) } as Parameters<RunChecks>[1]);
       if (stopped()) return;
+      held = rows.filter((row) => row.supportReason === NAMES_FIRST_REASON).map((row) => row.occurrence.key);
+      if (held.length > 0) setChecksError(t('case_names.answer_first'));
       // A check held only when its passage arrived during this run is named with the others Check all skipped.
       const heldLate = rows.filter((row) => row.supportOutcome === 'not_run' && row.supportReason === HELD_SUPPORT_REASON)
         .map((row) => row.occurrence.key);
@@ -1640,9 +1709,13 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         setChecksBusy(false);
         if (support) setSupportBusy(false);
       }
+      waiting.keys = held;
+      sendWaiting();
     }
   }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText,
-    noteTerms, noteLookupMeta, stopped, people, caseBlockedMessage, newId, applyGuardedMatter, t]);
+    noteTerms, noteLookupMeta, stopped, people, caseBlockedMessage, guardTextsOption, newId, applyGuardedMatter, t,
+    occurrences, propositionOfKey, passageText]);
+  runRef.current = run;
 
   /** The tab's own checks: local only, no paid call. */
   const runChecksNow = useCallback(async (): Promise<void> => {
@@ -1704,7 +1777,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const request: SupportCheckRequest = { task: 'support_check', matterId,
       requestId: `preview-${occurrenceStart(key)}`, proposition: core.propositionFor(paragraph.text, occurrenceStart(key)),
       passage };
-    const guarded = guardLinkedRequest({ matter, people, build: () => request, newId });
+    const guarded = guardLinkedRequest({ matter, people, build: () => request, newId,
+      names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
+    if (guarded.open.length > 0) {
+      // A word still open means nothing would go out as shown: the card asks first, and once answered the
+      // preview asks again.
+      nameGateRef.current?.ask(guarded.open, () => {
+        setSupportPreviewReload((count) => count + 1);
+        void supportPreviewRef.current(key);
+      });
+      return { ok: false, message: t('case_names.answer_first') };
+    }
     if (guarded.added.length > 0) {
       if (applyGuardedMatter === undefined || !applyGuardedMatter(guarded.matter, matter)) {
         return { ok: false, message: t('case_register.name_not_saved') };
@@ -1712,12 +1795,13 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       setChecksError(t('case_register.name_added', { names: guarded.added.join(', ') }));
     }
     // The same walk as the check itself, so the preview is the exact masked body that would go.
-    const guardedMap = core.buildMaskMapFromParties(guarded.matter.parties);
-    const requestMap = withRequestHidden(guardedMap, null, guarded.matter, guarded.request);
+    const guardedMap = withLeaveSkip(core.buildMaskMapFromParties(guarded.matter.parties), guarded.leave);
+    const requestMap = withLeaveSkip(withRequestHidden(guardedMap, null, guarded.matter, guarded.request), guarded.leave);
     const body = build('model', guarded.request, requestMap);
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };
   }, [passageOf, matter, matterId, occurrenceParagraph, occurrenceStart, passageText, core, build, permissionsFor,
     people, newId, caseBlockedMessage, applyGuardedMatter, t]);
+  supportPreviewRef.current = supportPreview;
 
   const onRecheck = useCallback((key: string, confirmed?: string): void => {
     void checkSupport(key, confirmed);
@@ -1918,6 +2002,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     checkSupport,
     checkAll,
     supportPreview,
+    supportPreviewReload,
   };
 };
 

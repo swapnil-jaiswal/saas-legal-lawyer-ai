@@ -185,7 +185,10 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
   useLayoutEffect(() => {
     if (!wide || used.current === null || used.current === step) return;
     // On another stage nothing of the Brief is on the screen, so its step stays as it was.
-    if (document.getElementById(`step-${used.current}`)?.closest('[role="tabpanel"][hidden]')) return;
+    if (document.getElementById(`step-${used.current}`)?.closest('[role="tabpanel"][hidden]')) {
+      used.current = null;
+      return;
+    }
     quiet.current = used.current;
     onStep(used.current);
     // Only the turn itself asks this; a later step is the advocate's own choice.

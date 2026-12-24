@@ -41,7 +41,7 @@ describe('a surname that stands alone before sending', () => {
     expect(marked.textContent).toContain('reading.surname_warn')
     expect(marked.textContent).toContain('H. Tolwalkar')
     // Nothing was hidden for the advocate: the pages still hold the word, and confirm waits for the tick.
-    expect(p.preview).toHaveBeenLastCalledWith(doc, [])
+    expect(p.preview).toHaveBeenLastCalledWith(doc, [], undefined, undefined, expect.any(Function))
     expect(screen.getByRole('region', { name: 'reading.what_is_sent' }).textContent).toContain('H. Tolwalkar')
     const confirm = screen.getByRole('button', { name: 'reading.confirm' })
     expect(confirm).toBeDisabled()
@@ -59,7 +59,7 @@ describe('a surname that stands alone before sending', () => {
     await pick(p)
     await userEvent.click(await screen.findByRole('button', { name: 'reading.preview' }))
     await userEvent.click(screen.getByRole('button', { name: 'reading.surname_hide_all' }))
-    expect(p.preview).toHaveBeenLastCalledWith(doc, ['H. Tolwalkar'])
+    expect(p.preview).toHaveBeenLastCalledWith(doc, ['H. Tolwalkar'], undefined, undefined, expect.any(Function))
     const region = screen.getByRole('region', { name: 'reading.what_is_sent' })
     expect(region.textContent).not.toContain('H. Tolwalkar')
     expect(region.textContent).toContain('[[PARTY_2]]')

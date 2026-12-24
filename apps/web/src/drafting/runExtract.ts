@@ -8,7 +8,8 @@ import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
 import { answersThis, hasStrangeToken } from './answerChecks';
 import { withRequestHidden } from './docAnswerNames';
-import { guardLinkedRequest } from './caseGuardRequest';
+import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
+import { translate } from '@arzi/core/i18n';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
@@ -17,6 +18,8 @@ const CUT_OFF = EXTRACT_NOTICES.cutOff;
 // A cut-off answer with no readable output: told in the same words the cut-off fault shows, never as a bad answer.
 const CUT_OFF_FAILED = 'The answer stopped before its end, so no facts or dates were read. Try again, or paste a shorter order.';
 const INVALID_OUTPUT = 'The model answer is not an extraction this app can read';
+/** The held failure's words: the hook tells it as a question to answer, never as a refused answer. */
+export const NAMES_FIRST = translate('en', 'case_names.answer_first');
 
 /** A refusal before or during the call. The matter is never touched on this path. */
 const failed = (code: ClientErrorCode, message: string, retryable: boolean): DraftingResult =>
@@ -177,7 +180,8 @@ const quotationOf = (masked: string, pasted: string, quote: string, offsets: rea
  * masked quote matched, never put back from the register. The given matter is never changed, and nothing is
  * written to storage.
  */
-export const runExtract: RunExtract = async ({ matterId, matter: givenMatter, people }, deps) => {
+export const runExtract: RunExtract = async (input, deps) => {
+  const { matterId, matter: givenMatter, people } = input;
   const { build, client, core } = deps;
 
   // An empty register means no name can be masked, so no request is built or sent.
@@ -191,13 +195,19 @@ export const runExtract: RunExtract = async ({ matterId, matter: givenMatter, pe
   const firstMap = extractMaskMap(givenMatter, registerMap, core.maskDeep);
   const firstRequest: ExtractRequest = { task: 'extract', matterId, requestId,
     maskedText: core.maskDeep(pastedBefore, firstMap) };
-  const guarded = guardLinkedRequest({ matter: givenMatter, people: people ?? null, build: () => firstRequest,
-    newId: deps.newId });
+  // The guard reads the paste as the advocate typed it: words the party map already covers must not hide a longer name.
+  const guarded = guardLinkedRequest({ matter: givenMatter, people: people ?? null,
+    build: () => ({ ...firstRequest, maskedText: pastedBefore }),
+    newId: deps.newId, names: input.names ?? input.nameGate?.names() ?? { choices: null, leaves: {} } });
+  if (guarded.open.length > 0) {
+    input.nameGate?.ask(guarded.open, input.retry ?? (() => { void runExtract(input, deps); }));
+    return failed('unmasked_name', NAMES_FIRST, false);
+  }
   const matter = guarded.matter;
 
   // The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
   const guardedRegisterMap = core.buildMaskMapFromParties(matter.parties);
-  const map = extractMaskMap(matter, guardedRegisterMap, core.maskDeep);
+  const map = withLeaveSkip(extractMaskMap(matter, guardedRegisterMap, core.maskDeep), guarded.leave);
   const pasted = extractText(matter);
   const maskedText = core.maskDeep(pasted, map);
 

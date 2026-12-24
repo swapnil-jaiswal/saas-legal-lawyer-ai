@@ -9,12 +9,18 @@ import type { EntryInput, EntryProblem, EntryResult } from '@arzi/core/caseEntri
 import { lookAlikePairs } from '@arzi/core/caseLookAlike';
 import { papersOfCase, paperStateOf, withPaperState } from '@arzi/core/caseMembership';
 import { namesToOffer } from '@arzi/core/casePeople';
+import { foldName } from '@arzi/core/caseNameForms';
+import { compareForm } from '@arzi/core/masking';
+import { emptyNameChoices, withConfirmedAlias, withWordChoice } from '@arzi/core/nameChoices';
+import type { WordChoice } from '@arzi/core/nameChoices';
 import { entryState } from '@arzi/core/caseState';
 import type { CaseMatter, CasePaperState, CaseRecord, CaseVersion, VersionReason } from '@arzi/core/caseTypes';
+import type { NameChoicesPort } from '../../drafting/nameChoicesPort';
 import { CasePage } from '../../features/caseRegister/CasePage';
 import { DeleteCase } from '../../features/caseRegister/DeleteCase';
 import { EntryConflict } from '../../features/caseRegister/EntryConflict';
 import { EntryForm } from '../../features/caseRegister/EntryForm';
+import { PeopleSpellings } from '../../features/caseRegister/PeopleSpellings';
 import { RegisterEntries } from '../../features/caseRegister/RegisterEntries';
 import { releasePapers } from './caseFiles';
 import { stampFrom } from './contract';
@@ -57,7 +63,9 @@ const inForce = (record: CaseRecord, entryId: string): EntryInput | null => {
 export const RegisterView: FC<RegisterViewProps & {
   /** Told when an entry form opens and closes, so the panel keeps this view while words may stand in it. */
   onForm?(open: boolean): void;
-}> = ({ host, paper, guard, onDeleted, onForm }) => {
+  /** The saved word choices and confirmed spellings of the case, when the paper is in a case the register knows. */
+  nameChoices?: NameChoicesPort;
+}> = ({ host, paper, guard, onDeleted, onForm, nameChoices }) => {
   const [opened, setOpened] = useState<Opened | null>(null);
   const [problem, setProblem] = useState<EntryProblem | null>(null);
   const [conflictEntry, setConflictEntry] = useState<string | null>(null);
@@ -191,6 +199,46 @@ export const RegisterView: FC<RegisterViewProps & {
     });
   };
 
+  // Confirm and Add keep the spelling on the person's own aliases in the case record and list it as confirmed in the
+  // stored choices. A word's choice is kept in the stored choices under the folded word.
+  const writeSpelling = async (personId: string, spelling: string): Promise<boolean> => {
+    const name = spelling.trim();
+    if (caseRecord === null || nameChoices === undefined || name === '') return false;
+    const caseId = caseRecord.id;
+    const key = compareForm(name);
+    const stored = await host.state.change((rec) => {
+      if (rec.id !== caseId || rec.deleted) return rec;
+      let changed = false;
+      const people = rec.people.map((person) => {
+        if (person.id !== personId) return person;
+        const aliases = Array.isArray(person.aliases) ? person.aliases : [];
+        if (aliases.some((alias) => compareForm(alias) === key)) return person;
+        changed = true;
+        return { ...person, aliases: [...aliases, name] };
+      });
+      return changed ? { ...rec, people } : rec;
+    }).catch(() => false);
+    if (!stored) return false;
+    try {
+      await nameChoices.save((item) => withConfirmedAlias(item ?? emptyNameChoices(caseId), personId, name));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const writeWordChoice = async (personId: string, word: string, choice: WordChoice): Promise<boolean> => {
+    if (caseRecord === null || nameChoices === undefined) return false;
+    const caseId = caseRecord.id;
+    try {
+      await nameChoices.save((item) =>
+        withWordChoice(item ?? emptyNameChoices(caseId), personId, foldName(word), choice, host.now()));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const remove = (): Promise<boolean> => {
     if (caseRecord === null) return Promise.resolve(false);
     // The id is taken before the first await, so the papers are freed from the case that was on screen.
@@ -253,6 +301,18 @@ export const RegisterView: FC<RegisterViewProps & {
         onWritePaperState={onWritePaperState}
         onReload={() => { host.reload(); }}
       />
+      {nameChoices === undefined || caseRecord === null ? null : (
+        <PeopleSpellings
+          t={host.t}
+          people={caseRecord.people}
+          papers={host.state.papers}
+          choices={nameChoices.item}
+          ready={nameChoices.ready}
+          onConfirm={writeSpelling}
+          onAdd={writeSpelling}
+          onChoice={writeWordChoice}
+        />
+      )}
       {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}
       {opened !== null && formRecord !== null ? (
         <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>

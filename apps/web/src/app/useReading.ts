@@ -182,7 +182,7 @@ export interface UseReadingOptions {
   /** The kept-parts store this hook owns. A test may pass one to observe what is kept across a sign-out. */
   pending?: ReadingPendingStore
   /** Guards the texts about to leave with the case register names; null: do not send. */
-  guardTexts?(texts: readonly string[]): MaskMap | null
+  guardTexts?(texts: readonly string[], retry?: () => void): MaskMap | null
   /** Plain message shown instead of sending while the linked case record cannot be read or is loading. */
   caseBlockedMessage?: string | null
 }
@@ -213,8 +213,11 @@ export interface ReadingController {
   /** How many questions left before the screen warns, from /v1/me. */
   warnAt: number
   readFile(file: File): Promise<ReadOutcome>
-  preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap, extraTexts?: readonly string[]): {
-    pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap }
+  preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap, extraTexts?: readonly string[],
+    retry?: () => void): {
+    pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap; held?: boolean }
+  /** Says why a preview was held: the case record is not ready, or the name questions wait for an answer. */
+  onHeld(): void
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
     focus?: string }): void
   /** False when the question was refused and not taken, so the box keeps the typed words. */
@@ -515,8 +518,14 @@ const chainMaskMap = (base: MaskMap, added: MaskMap): MaskMap => {
     entries.push({ ...entry, token: `[[PARTY_${String(next)}]]` })
     next += 1
   }
-  return { entries }
+  // Only the guard's own list counts: a word left readable in an older map may be hidden by now.
+  const skip = [...new Set(skipListOf(added))]
+  return skip.length === 0 ? { entries } : { entries, skip }
 }
+
+/** The guard's left-out words of a map: masking keeps them and the last check ignores them. */
+const skipListOf = (map: MaskMap): string[] =>
+  (Array.isArray(map.skip) ? map.skip : []).filter((word): word is string => typeof word === 'string' && word !== '')
 
 export const useReading = (o: UseReadingOptions): ReadingController => {
   const { relayBaseUrl, getIdToken, fetchImpl, maskMap, readings, onReadings, onRelayCall, language } = o
@@ -546,15 +555,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const readDocument: ReadDocumentFile = o.readFile ?? readDocumentFile
 
   const mapFor = useCallback((doc: ReadDocument, extra: readonly string[] = [], baseMap?: MaskMap,
-    refDoc?: ReadDocument | null): MaskMap | null => {
+    refDoc?: ReadDocument | null, retry?: () => void): MaskMap | null => {
     // The chained map in use (the base map of a second paper, else the register's own), exactly as before when there
     // is no case register guard. With the guard, its new names are added to that map and no token of it moves. Every
-    // text of the request goes through the guard first: both papers, the focus and the question.
+    // text of the request goes through the guard first: both papers, the focus and the question. When the guard holds
+    // the request for the name questions card, retry runs the same action once the card is answered.
     const base = baseMap ?? maskMapRef.current
     const guard = guardTextsRef.current
     if (guard === undefined) return base
     const texts: string[] = [...docTexts(doc), ...docTexts(refDoc), ...extra.filter((text) => text !== '')]
-    const guarded = guard(texts)
+    const guarded = guard(texts, retry)
     if (guarded === null) return null
     return chainMaskMap(base, guarded)
   }, [])
@@ -584,7 +594,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The case record of a linked paper cannot be read or is loading: every press says why it is held back.
   const showBlocked = useCallback((): void => {
     setFault(null)
-    showNotice(caseBlocked)
+    // No sentence from the caller: a plain one, never a silent refusal.
+    showNotice(caseBlocked !== null && caseBlocked !== '' ? caseBlocked : 'case_names.answer_first')
   }, [caseBlocked, showNotice])
   // The cost notice before a document of more than 50 pages is read, and the run it will send once accepted.
   const [costNotice, setCostNotice] = useState<Omit<CostNoticeProps, 'onGoOn' | 'onCancel'> | null>(null)
@@ -865,8 +876,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [relayBaseUrl, getIdToken, fetchImpl])
 
   const preview = useCallback((doc: ReadDocument, docHidden: string[], baseMap?: MaskMap,
-    extraTexts?: readonly string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[];
-      maskMap: MaskMap } => {
+    extraTexts?: readonly string[], retry?: () => void): { pages: MaskedPage[]; unmaskedHits: string[];
+      surnameWords: string[]; maskMap: MaskMap; held?: boolean } => {
     // The second paper is masked from the first paper's extended map when one is given, exactly as the send masks it.
     // The texts of the other parts of the request (second paper, focus) go through the guard with this one, so the
     // map the preview shows is the map the send uses.
@@ -875,10 +886,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     if (guardTextsOption !== undefined) {
       const texts = [...docTexts(doc), ...(Array.isArray(extraTexts)
         ? extraTexts.filter((text) => typeof text === 'string' && text !== '') : [])]
-      const added = guardTextsOption(texts)
+      const added = guardTextsOption(texts, retry)
       guarded = added === null ? null : chainMaskMap(base, added)
     }
-    if (guarded === null) return { pages: [], unmaskedHits: [], surnameWords: [], maskMap: base }
+    // Held for the name questions card: nothing is shown, and the holder never reads this as an empty document.
+    if (guarded === null) return { pages: [], unmaskedHits: [], surnameWords: [], maskMap: base, held: true }
     const masked = snapshotDocument(guarded, doc, docHidden)
     // The surnames that still stand alone: listed beside the preview, never hidden by themselves. The map that masks
     // them goes with the preview, so its own number warnings read hidden words too.
@@ -916,8 +928,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
    * current register masks them to the very same text and warnings; otherwise they are shown afresh and need a new
    * tick.
    */
-  const snapshotFor = useCallback((live: LiveReading, asked: string, docHidden: string[]): AskSnapshot => {
-    const map = mapFor(live.doc, [asked], undefined) ?? maskMapRef.current
+  const snapshotFor = useCallback((live: LiveReading, asked: string, docHidden: string[],
+    retry?: () => void): AskSnapshot | null => {
+    // The guard refused the texts of this question: nothing may be sent, whatever the screen shows.
+    const map = mapFor(live.doc, [asked], undefined, undefined, retry)
+    if (map === null) return null
     const qs = questionStateFor(map, asked, docHidden)
     const current = documentSnapshotWith(map, live.doc, docHidden)
     const stillApproved = live.approved !== null && current !== null && current.signature === live.approved
@@ -987,8 +1002,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     // Both papers, the focus and nothing else: every text that leaves goes through the guard before the map is used.
-    const map = mapFor(args.doc, focus === undefined ? [] : [focus], baseMap, reference)
-    if (map === null) return
+    const map = mapFor(args.doc, focus === undefined ? [] : [focus], baseMap, reference,
+      () => { sendRun(args); })
+    if (map === null) { showBlocked(); return }
     busyRef.current = true
     setBusy(true)
     showNotice(null)
@@ -1201,9 +1217,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const askNow = useCallback((live: LiveReading, record: ReadingRecord, asked: string,
     docHidden: string[]): boolean => {
     if (caseBlocked !== null) { showBlocked(); return false }
-    const map = mapFor(live.doc, [asked], undefined)
-    if (map === null) return false
-    const checked = snapshotFor(live, asked, docHidden).signature
+    const map = mapFor(live.doc, [asked], undefined, undefined,
+      () => { askNow(live, record, asked, docHidden); })
+    if (map === null) { showBlocked(); return false }
+    const snap = snapshotFor(live, asked, docHidden,
+      () => { askNow(live, record, asked, docHidden); })
+    if (snap === null) { showBlocked(); return false }
+    const checked = snap.signature
     // The pages just approved at this send or tick stay approved for the next unchanged question.
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
@@ -1292,7 +1312,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // changed since it was shown, nothing is sent, the fresh preview replaces it and its tick starts again.
   const openAskPreview = useCallback((recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean): void => {
-    const snap = snapshotFor(live, asked, docHidden)
+    const redo = (): void => { openAskPreview(recordId, live, asked, docHidden, forceTick) }
+    const snap = snapshotFor(live, asked, docHidden, redo)
+    if (snap === null) { showBlocked(); return }
     const choice: AskChoice = forceTick ? { ...snap.choice, forceTick: true } : snap.choice
     askFlow.wait(recordId, choice, (decision: AskDecision) => {
       if (decision === 'cancel') return
@@ -1300,7 +1322,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       const latestLive = currentDoc.current !== null && currentDoc.current.id === recordId
         ? currentDoc.current : live
       const latestHidden = [...(latestRecord?.docHidden ?? docHidden)]
-      const nowSnap = snapshotFor(latestLive, asked, latestHidden)
+      const nowSnap = snapshotFor(latestLive, asked, latestHidden,
+        () => { openPreviewRef.current(recordId, latestLive, asked, latestHidden, true) })
+      if (nowSnap === null) {
+        showBlocked()
+        return
+      }
       if (nowSnap.signature !== snap.signature) {
         openPreviewRef.current(recordId, latestLive, asked, latestHidden, true)
         return
@@ -1318,7 +1345,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       askFlow.sent(recordId, null)
       askNow(latestLive, latestRecord, asked, latestHidden)
     })
-  }, [snapshotFor, onReadings, askNow])
+  }, [snapshotFor, onReadings, askNow, showBlocked])
   openPreviewRef.current = openAskPreview
 
   const onAsk = useCallback((question: string, recordId: string): boolean => {
@@ -1334,7 +1361,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return false
     }
     const docHidden = [...record.docHidden]
-    const snap = snapshotFor(live, asked, docHidden)
+    const snap = snapshotFor(live, asked, docHidden, () => { void onAsk(question, recordId) })
+    if (snap === null) {
+      showBlocked()
+      return false
+    }
     if (snap.qs.masked.doubtful.length > 0 || snap.qs.visibleParts.length > 0 || snap.qs.warnings.length > 0
       || snap.pages !== null) {
       // Nothing is sent yet. The question waits for the advocate: hide the doubtful words for this document, or tick
@@ -1390,7 +1421,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         ...(focus === undefined ? {} : { focus }) }
       // Every text of the request goes through the guard before the map is used: the same map a send would use.
       const guarded = unchanged && doc !== null
-        ? mapFor(doc, focus === undefined ? [] : [focus], undefined, refDoc) : null
+        ? mapFor(doc, focus === undefined ? [] : [focus], undefined, refDoc, () => { retryNotice() }) : null
+      // The guard refused the texts of this run: nothing is sent and the blocked sentence is shown.
+      if (unchanged && doc !== null && guarded === null) {
+        showBlocked()
+        return
+      }
       // Signed out: refuse at once, before any masking, with the same outcome as Run; the kept parts stay. A page or
       // register changed since the tick means the old tick no longer stands, so the fresh preview is shown instead.
       if (currentToken() === null) {
@@ -1418,7 +1454,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const record = readingsRef.current.find((entry) => entry.id === last.record.id) ?? last.record
     const live = currentDoc.current !== null && currentDoc.current.id === record.id ? currentDoc.current : last.live
     const docHidden = [...record.docHidden]
-    const now = snapshotFor(live, last.asked, docHidden)
+    const now = snapshotFor(live, last.asked, docHidden, () => { retryNotice() })
+    if (now === null) {
+      showBlocked()
+      return
+    }
     if (now.signature === last.checked) {
       askNow(live, record, last.asked, docHidden)
       return
@@ -1481,6 +1521,6 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     open, onToggle, busy, noticeKey, noticeParams, fault,
     costNotice: costNotice === null ? null : { ...costNotice, onGoOn: onCostGoOn, onCancel: onCostCancel },
     retryNotice, canGoOn, goOn, maxPages, warnAt,
-    readFile, preview, onRun, onAsk, onCopy, onDownload,
+    readFile, preview, onHeld: showBlocked, onRun, onAsk, onCopy, onDownload,
   }
 }

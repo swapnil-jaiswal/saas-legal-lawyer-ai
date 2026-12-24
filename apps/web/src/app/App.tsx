@@ -3251,6 +3251,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
         {...(caseHost === undefined ? {} : { caseHost })}
+        nameChoices={caseHost?.nameChoices}
         {...(p.caseRegister === undefined ? {} : { caseRegisterOn: true })}
         {...(caseHost === undefined || newPaperFlow === null ? {} : { onCasePaper: setCasePaper })}
         {...workspaceExtras}
