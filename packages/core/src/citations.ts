@@ -178,7 +178,8 @@ const PUNCT_REPORT = '((?:SCC|SCR|S\\.' + SPACE + '?C\\.' + SPACE + '?[CR]\\.?|'
 // already). After a comma alone, a number that goes on to name a report is the next citation's volume, not a page.
 const PUNCT_PAGE_GAP = '((?:' + SPACE + '*,)?' + SPACE + '*(?:pp?\\.|p(?=' + SPACE + ')|page(?![a-z]))' + SPACE + '*|'
   + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*(?:SCC|SCR|AIR|S\\.|Supp))|' + SPACE + '+)'
-const PUNCT_PAGE = '(' + PART_NUMBER + ')(?![\\dA-Za-z])'
+// A page may carry the thousands comma ("1,012"), with no space in it and no further comma group after it.
+const PUNCT_PAGE = '(\\d{1,2},\\d{3}(?![\\dA-Za-z])(?!,\\d)|' + PART_NUMBER + '(?![\\dA-Za-z]))'
 // "SCC 12 of 2030" and "SCC 12/2030" number a Small Cause Court case, not a page.
 const NOT_A_CASE_NUMBER = '(?!' + SPACE + '*(?:/|of' + SPACE + '+)' + YEAR_TOKEN + ')'
 const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?)' + NOT_A_CASE_NUMBER
@@ -208,7 +209,10 @@ const unpunctuated = (text: string): string => [PUNCT_YEAR_FIRST_SOURCE, PUNCT_A
   out.replace(new RegExp(source, 'g'), (...args: unknown[]) => {
     const match = args.slice(0, -2) as string[]
     // Parts stand at odd places and gaps at even ones.
-    return match.slice(1).map((part = '', i) => (i % 2 === 1 && SIGN.test(part) ? ' ' : part)).join('')
+    return match.slice(1).map((part = '', i) => {
+      if (i % 2 === 1) return SIGN.test(part) ? ' ' : part
+      return i === 6 ? part.replace(',', '') : part
+    }).join('')
   }), text)
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.

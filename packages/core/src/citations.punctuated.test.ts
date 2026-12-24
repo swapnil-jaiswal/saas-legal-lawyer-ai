@@ -51,3 +51,14 @@ describe('a page word or a comma before the page', () => {
     expect(found(join('(2031) 4 ', 'SCC', ', 3 ', 'SCR', ' 45'))).toEqual([])
   })
 })
+
+describe('a page with a thousands comma', () => {
+  it.each([join('(2031) 4 ', 'SCC', ' 1,012'), join('(2031) 4 ', 'SCC', ' p. 1,012')])(
+    '%s', (spelling) => reads(spelling, join('(2031) 4 ', 'SCC', ' 1012')))
+  it('reads AIR', () => reads(join('AIR', ' 1987 ', 'SC', ' 1,234'), join('AIR', ' 1987 ', 'SC', ' 1234')))
+  it('leaves a list of pages', () => {
+    const first = join('(2031) 4 ', 'SCC', ' 12')
+    expect(found(join(first, ',145,150'))).toEqual([first])
+    expect(found(join(first, ', 145'))).toEqual([first])
+  })
+})
