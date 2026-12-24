@@ -50,4 +50,13 @@ describe('withSectionAnswer with the same fact links in another order', () => {
     expect(next?.sections.facts?.revisions).toHaveLength(2);
     expect(next?.sections.facts?.currentRev).toBe(2);
   });
+
+  it('reads a link that the answer names twice as one link', () => {
+    const first = rev(1, 'The notice was served.', ['f1'], 'records');
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [first] } } });
+    const answer: MatterBodyV1 = { ...current, sections: { facts: { sectionId: 'facts', status: 'drafted',
+      currentRev: 2, staleBecause: null, revisions: [first, rev(2, 'The notice was served.', ['f1', 'f1'])] } } };
+    expect(withSectionAnswer(current, current, answer, 'facts', 'an input changed')).toBe(current);
+  });
 });
