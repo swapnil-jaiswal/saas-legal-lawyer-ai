@@ -62,7 +62,7 @@ const setup = (fetchImpl: typeof fetch, registerIsCurrent?: () => Promise<boolea
       newUuid: () => IDS[next++] ?? `${next}`,
       ...(registerIsCurrent === undefined ? {} : { registerIsCurrent }),
     })
-    return { reading, readings }
+    return { reading, readings, setReadings }
   }, { initialProps: { names: [NAME] } })
 }
 
@@ -125,5 +125,24 @@ describe('Go on after a word was hidden', () => {
     expect(h.result.current.reading.costNotice).toBeNull()
     expect(relay.sent.slice(before).filter((body) => body.task === 'reading_summary').map((body) => body.part?.index))
       .not.toContain(0)
+  })
+
+  it('sends by the register and the choices of the moment the cost is accepted', async () => {
+    const { relay, h, id } = await stopped()
+    act(() => { h.result.current.reading.onAsk('What did gupta say?', id) })
+    act(() => askFlow.choose('hide'))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    clock = new Date(UNTIL).toISOString()
+    act(() => h.result.current.reading.goOn(id))
+    await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
+    const before = relay.sent.length
+    // The other device corrects the register, and a further choice reaches the record, while the question is open.
+    h.rerender({ names: ['Someone Else'] })
+    act(() => h.result.current.setReadings((all) => all.map((entry) => ({ ...entry, docHidden: [...entry.docHidden, 'denied'] }))))
+    act(() => h.result.current.reading.costNotice!.onGoOn())
+    await waitFor(() => expect(h.result.current.readings[0]!.results[0]?.stopped).toBeUndefined())
+    const later = JSON.stringify(relay.sent.slice(before))
+    expect(later).not.toMatch(/prem|gupta|denied/i)
+    expect(h.result.current.readings[0]!.docHidden).toEqual(['gupta', 'denied'])
   })
 })

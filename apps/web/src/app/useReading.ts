@@ -541,6 +541,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The readings of the newest body, for a result that needs the index it lands at after an await.
   const readingsRef = useRef(readings)
   readingsRef.current = readings
+  // The record keeps each choice at once, the live document only after its question was answered: both lists count.
+  const keptHidden = useCallback((recordId: string, live: readonly string[]): string[] =>
+    [...new Set([...(readingsRef.current.find((entry) => entry.id === recordId)?.docHidden ?? []), ...live])], [])
   // The interface language of the Word note's headings: the same words the copied text carries.
   const uiLang = useUiLang()
   const newUuid = useMemo((): (() => string) => o.newUuid ?? (() => crypto.randomUUID()), [o.newUuid])
@@ -602,7 +605,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The cost notice before a document of more than 50 pages is read, and the run it will send once accepted.
   const [costNotice, setCostNotice] = useState<Omit<CostNoticeProps, 'onGoOn' | 'onCancel'> | null>(null)
   const pendingCost = useRef<{ doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string; baseMap?: MaskMap } | null>(null)
+    refDoc?: ReadDocument; focus?: string; goingOn?: string } | null>(null)
   // An estimate in flight belongs to the open panel: a close cancels it (its answer is dropped, nothing is sent).
   const costSeq = useRef(0)
   const estimateInFlight = useRef(false)
@@ -1157,13 +1160,27 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, prepareRun,
     refuseSignedOutRun, showNotice, stopNotice, caseBlocked, mapFor, showBlocked, tell])
 
+  // Sends a run. One that goes on with a stopped reading (`goingOn`: its record) may have waited for its estimate and
+  // the cost question, so what it hides is worked out here, at the moment it is sent, and never when Go on was pressed.
+  const sendNow = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
+    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, goingOn?: string): void => {
+    if (goingOn === undefined) { sendRun(args, prepared); return }
+    // A name changed or taken out of the register since the tick was hidden in what the advocate approved, so it stays
+    // hidden in the parts still to be sent. Names added since are hidden too. More is hidden than approved, never less.
+    const approved = lastRun.current?.map ?? null
+    const current = new Set(maskMapRef.current.entries.map((entry) => entry.original))
+    const baseMap = approved !== null && approved.entries.some((entry) => !current.has(entry.original))
+      ? chainMaskMap(approved, maskMapRef.current) : undefined
+    sendRun({ ...args, docHidden: keptHidden(goingOn, args.docHidden) }, null, baseMap)
+  }, [sendRun, keptHidden])
+
   const onCostGoOn = useCallback((): void => {
     const pending = pendingCost.current
     if (pending === null || busyRef.current) return
     pendingCost.current = null
     setCostNotice(null)
-    sendRun(pending, null, pending.baseMap)
-  }, [sendRun])
+    sendNow(pending, null, pending.goingOn)
+  }, [sendNow])
 
   const onCostCancel = useCallback((): void => {
     pendingCost.current = null
@@ -1171,7 +1188,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, baseMap?: MaskMap): void => {
+    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, goingOn?: string): void => {
     if (caseBlocked !== null) { showBlocked(); return }
     if (busyRef.current) return
     // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
@@ -1198,7 +1215,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // Every page the document holds counts, also one that could not be read.
     const pages = documentPages(args.doc)
     if (agreed || !needsCostNotice(pages)) {
-      sendRun(args, prepared, baseMap)
+      sendNow(args, prepared, goingOn)
       return
     }
     const seq = costSeq.current
@@ -1213,7 +1230,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       if (estimate === null) {
         busyRef.current = false
         setBusy(false)
-        sendRun(args, prepared, baseMap)
+        sendNow(args, prepared, goingOn)
         return
       }
       busyRef.current = false
@@ -1221,7 +1238,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       pendingCost.current = { doc: args.doc, docHidden: [...args.docHidden], task: args.task,
         ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
         ...(args.focus === undefined ? {} : { focus: args.focus }),
-        ...(baseMap === undefined ? {} : { baseMap }) }
+        ...(goingOn === undefined ? {} : { goingOn }) }
       setCostNotice({ pages, estimateMicroUsd: estimate.aboutMicroUsd, leftMicroUsd: estimate.leftMicroUsd,
         fileName: args.doc.name })
     }).catch(() => {
@@ -1229,9 +1246,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       estimateInFlight.current = false
       busyRef.current = false
       setBusy(false)
-      sendRun(args, prepared, baseMap)
+      sendNow(args, prepared, goingOn)
     })
-  }, [requestEstimate, estimatePlanOf, sendRun, showNotice, currentToken, refuseSignedOutRun, caseBlocked, showBlocked])
+  }, [requestEstimate, estimatePlanOf, sendNow, showNotice, currentToken, refuseSignedOutRun, caseBlocked, showBlocked])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -1516,19 +1533,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const last = lastRun.current
     const live = currentDoc.current
     if (last === null || live === null || last.id !== recordId || live.id !== recordId) return
-    // A name changed or taken out of the register since the tick was hidden in what the advocate approved, so it stays
-    // hidden in the parts still to be sent. Names added since are hidden too. More is hidden than approved, never less.
-    const current = new Set(maskMapRef.current.entries.map((entry) => entry.original))
-    const baseMap = last.map !== null && last.map.entries.some((entry) => !current.has(entry.original))
-      ? chainMaskMap(last.map, maskMapRef.current) : undefined
     // The very same run: the document object and task, second paper and focus of the stopped run, so sendRun keeps
     // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
-    // The record keeps each choice at once, the live document only after its question was answered: both lists count.
-    const kept = readingsRef.current.find((entry) => entry.id === recordId)?.docHidden ?? []
-    onRun({ doc: live.doc, docHidden: [...new Set([...kept, ...live.docHidden])], task: last.task,
+    onRun({ doc: live.doc, docHidden: keptHidden(recordId, live.docHidden), task: last.task,
       ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
-      ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, baseMap)
-  }, [canGoOn, onRun])
+      ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, recordId)
+  }, [canGoOn, onRun, keptHidden])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
     void buildReadingDocx(record.name, result, uiLang).then((blob) => {
