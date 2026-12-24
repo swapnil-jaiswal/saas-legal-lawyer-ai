@@ -27,6 +27,8 @@ export interface CaseHost {
   newId(): string;
   /** The case of the open paper (openCaseId), or null when it is in none. */
   caseId: string | null;
+  /** The id the open paper's case goes by when that is not the paper's own id: it took the place of a deleted one. */
+  rootId?: string;
   /** useCaseRegister for caseId. */
   state: CaseRegisterState;
   /** Reads the record and the drafts again after a write that did not go through state.change. */

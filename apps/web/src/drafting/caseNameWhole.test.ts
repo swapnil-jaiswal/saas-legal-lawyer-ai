@@ -91,6 +91,13 @@ describe('Leave', () => {
     const out = run(text, [KAMAL], [party('v1', 'Kamal Vantrepp', ['Kamal'])], 'leave');
     expect(out.sent).not.toContain('Kamal');
   });
+  it('pressed by mistake is taken back by Hide on the case page', () => {
+    const text = 'Kamal signed the deed.';
+    const left = run(text, [KAMAL], [], 'leave');
+    expect(goes(left, text)).toBe(text);
+    const again = run(text, [KAMAL], [], null, { leaves: left.leaves, hidden: [['p1', 'Kamal']] });
+    expect(goes(again, text)).not.toContain('Kamal');
+  });
   it('covers every mention of a long sentence, and a new mention asks again', () => {
     const middle = 'and the garden of the old house was full of many such flowers in the season '.repeat(5);
     const text = `Kamal is a flower ${middle}and Kamal is seen on the pond.`;
@@ -148,6 +155,20 @@ describe('a refused place', () => {
     const text = 'Orsolin and Sons1 sold it. The buyer and the seller signed and left. Shah and Sons paid.';
     const sent = goes(run(text, [KAMAL], [party('v1', 'Orsolin and Sons')], 'hide'), text);
     expect(sent).toContain('The buyer and the seller signed and left. Shah and Sons paid.');
+  });
+  it.each([
+    ['draft', (text: string) => ({ task: 'support_check', proposition: text, passage: 'The appeal is allowed.' })],
+    ['judgment', (text: string) => ({ task: 'support_check', proposition: 'The appeal is allowed.', passage: text })],
+    ['judgment', (text: string) => ({ matter: { facts: [{ text }] }, authorities: [{ id: 'a1', title: 'X', passages: [{ id: 'p', text }] }] })],
+    ['document', (text: string) => ({ pages: [text] })],
+    ['draft', (text: string) => [text]],
+  ])('says that it stands in the %s (%#)', (where, build) => {
+    const hidden = { ...party('h1', 'Mirel Tandakar'), hidden: true } as Party;
+    const out = guardLinkedRequest({ matter: paper([party('v1', 'Tandakar Rao'), hidden]), people: [person('p1', 'Mirel Tandakar')],
+      build: () => build('Mirel Tandakar Rao came.'), newId: () => 'n1', names: { choices: null, leaves: {} } });
+    const places = out.open.filter((row) => row.place !== undefined);
+    expect(places.length).toBeGreaterThan(0);
+    expect(places.map((row) => row.where)).toEqual(places.map(() => where));
   });
   it('closes when a digit stands against the name', () => {
     const text = 'Vexa Agro Pvt Ltd1 filed. Another Pvt Ltd replied.';

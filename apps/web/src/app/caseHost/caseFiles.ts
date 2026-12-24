@@ -1,7 +1,6 @@
 // The writes of the wiring that touch the case store, or a draft that is not open. Each answers instead of throwing.
 import { emptyCase } from '@arzi/core/caseEntries';
-import { caseOf } from '@arzi/core/newPaperCase';
-import { papersOfCase, withoutCase } from '@arzi/core/caseMembership';
+import { papersOfCase, rootOfPaper, withoutCase } from '@arzi/core/caseMembership';
 import { peopleWithParties } from '@arzi/core/casePeople';
 import { readCaseRecord } from '@arzi/core/caseState';
 import type { CaseMatter, CaseStamp } from '@arzi/core/caseTypes';
@@ -71,7 +70,7 @@ export const releasePapers = async (host: CaseHost, paper: HostPaper, caseId: st
   }
   for (const draft of drafts) {
     const body = draft.body as Record<string, unknown>;
-    if (draft.meta.id === paper.draftId || draft.meta.deleted || caseOf(draft) !== caseId) continue;
+    if (draft.meta.id === paper.draftId || draft.meta.deleted || rootOfPaper(draft, drafts) !== caseId) continue;
     if (body.caseRegister === undefined && body.caseLink === undefined) continue;
     const stored = await host.writeDraft(draft.meta.id, withoutCase).catch(() => false);
     if (!stored) notFreed += 1;

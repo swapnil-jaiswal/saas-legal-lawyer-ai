@@ -1143,8 +1143,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const holdsNoCase = readCaseLink(caseBody.caseLink) === null && paperStateOf(caseBody) === null;
   // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
   const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
-  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
+  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === (caseHost.rootId ?? draftId) && caseRecord !== 'missing'
     && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
+  // A second copy of a paper of a case holds words of that case, also when it says nothing of it: nothing goes from it.
+  const copiedRecord = caseHost?.copiedCase?.record;
+  const hostCopy = holdsNoCase && copiedRecord !== undefined && copiedRecord !== 'missing' && !(copiedRecord?.deleted ?? false);
   // The marks of the name guard count only while the paper stands in a case and the switch is on.
   const matter = useMemo(() => {
     if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
@@ -1179,7 +1182,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
   // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
-  const inCase = hostUnread || hostRoot || standsInCase(matter as unknown as Record<string, unknown>);
+  const inCase = hostUnread || hostRoot || hostCopy || standsInCase(matter as unknown as Record<string, unknown>);
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
   const casePeople = caseSwitchOn && inCase && caseRecordReady ? caseRecord.people : null;
@@ -1647,12 +1650,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // the draft as it is now.
   const readingMatterRef = useRef(matter);
   readingMatterRef.current = matter;
-  /** Guards texts about to leave for reading, checks or dictation with the case's names. Null: nothing may go.
+  /** Guards texts about to leave for reading (the caller that gives a retry), checks or dictation with the case's names. Null: nothing may go.
    *  An open word opens the card; retry runs the same action once the card is answered. */
   const guardReadingTexts = useCallback((texts: readonly string[], retry?: () => void): MaskMap | null => {
     if (caseBlockedMessage !== null || casePeople === null) return null;
     const current = readingMatterRef.current;
-    const guarded = guardLinkedRequest({ matter: current, people: casePeople, build: () => texts, newId,
+    const guarded = guardLinkedRequest({ matter: current, people: casePeople,
+      build: () => (retry === undefined ? texts : { pages: texts }), newId,
       names: nameQuestions.gate.names() });
     if (guarded.open.length > 0 && nameQuestions.gate.ask(guarded.open, retry ?? (() => undefined))) return null;
     if (guarded.open.length > 0) return null;

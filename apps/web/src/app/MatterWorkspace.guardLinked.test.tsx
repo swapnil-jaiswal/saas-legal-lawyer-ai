@@ -90,7 +90,7 @@ const memoryPort = (): NameChoicesPort => {
 };
 
 type HeldRecord = OpenCaseHost['state']['record'];
-const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?: HeldRecord; caseId?: string } = {}) => {
+const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?: HeldRecord; caseId?: string | null; host?: Partial<OpenCaseHost> } = {}) => {
   const on = config === 'switchOn' || config === 'firstPaper' || config === 'rootPaper';
   // rootPaper: other papers of the case were made from it, and it holds nothing of the case itself.
   // The paper a case began with holds its state in the case and no link.
@@ -99,12 +99,12 @@ const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?
   const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)]);
   const hostWith = (held: HeldRecord): OpenCaseHost | undefined => (on ? {
     t: (key) => key,
-    today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: o.caseId ?? (config === 'rootPaper' ? 'd1' : 'c1'),
+    today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: o.caseId !== undefined ? o.caseId : (config === 'rootPaper' ? 'd1' : 'c1'),
     state: { record: held, papers: [], lastSyncedAt: null,
       busy: false, error: null, change: async () => false },
     reload: vi.fn(), openPaper: vi.fn(),
     withStore: async () => { throw new Error('not used'); },
-    readDrafts: async () => [], writeDraft: async () => false, filed: false,
+    readDrafts: async () => [], writeDraft: async () => false, filed: false, ...o.host,
   } : undefined);
   const names = memoryPort();
   const tree = (host: OpenCaseHost | undefined) => (
@@ -363,5 +363,33 @@ describe('the paper a case began with', () => {
     await screen.findByLabelText('Bare facts');
     await pressExtract();
     expect(extractsOf(calls)).toHaveLength(0);
+  }, 30000);
+
+  it('the copy that took the place of a deleted first paper asks as that paper did', async () => {
+    const calls: Call[] = [];
+    mount('rootPaper', { ...(await authMatter()), parties: [parties[0]!], bareFacts: 'Tandakar signed it.' } as MatterBodyV1,
+      calls, { caseId: 'c1', host: { rootId: 'c1' } });
+    await screen.findByLabelText('Bare facts');
+    await pressExtract();
+    expect(extractsOf(calls)).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(extractsOf(calls)).toHaveLength(1);
+    expect(extractsOf(calls)[0]!.body).not.toContain('Tandakar');
+  }, 30000);
+
+  it.each([['a live case', 0], ['no case yet', 1]] as const)('a second copy of the first paper, with %s, sends %i', async (_what, count) => {
+    const calls: Call[] = [];
+    mount('rootPaper', { ...(await authMatter()), parties: [parties[0]!], bareFacts: 'Tandakar signed it.' } as MatterBodyV1, calls,
+      { caseId: null, record: null, host: { copy: true, copiedCase: { record: count === 1 ? 'missing' : caseRecordOf({ id: 'c1', people: [personOf('person-1', HIDDEN)] }) } } });
+    await screen.findByLabelText('Bare facts');
+    await pressExtract();
+    expect(extractsOf(calls)).toHaveLength(count);
   }, 30000);
 });

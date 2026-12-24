@@ -52,7 +52,7 @@ export const JoinView: FC<JoinViewProps> = ({ host, paper, guard, onJoined, onCl
 
   const onStart = async (name: string): Promise<boolean> => {
     const reuse = made.current !== null || inCase;
-    const wanted = made.current ?? (inCase && host.caseId !== null ? host.caseId : paper.draftId);
+    const wanted = made.current ?? (inCase && host.caseId !== null ? host.caseId : host.rootId ?? paper.draftId);
     const parties = paper.matter.parties;
     const stamp = stampFrom(host);
     const id = await host.withStore((store) => startCase(store, { wantedId: wanted, inCase: reuse, name, parties, stamp }))
