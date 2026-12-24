@@ -34,11 +34,13 @@ const refuse = (why: string): never => {
   throw new Error(`joinPdfs: ${why}`)
 }
 
-/** Letters and digits of the draft's name, lower case, words joined by dashes, at most 60 characters. */
+/** Letters and digits of the draft's name in any script, lower case, words joined by dashes, at most 60 characters. */
 const stemOf = (title: string): string => {
-  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 0)
-  const joined = words.join('-')
-  const cut = joined.length > MAX_STEM_CHARS ? joined.slice(0, MAX_STEM_CHARS).replace(/-+$/, '') : joined
+  // A vowel sign is a mark (\p{M}) and stays with its letter; a joiner inside a Hindi word is dropped, not a break.
+  const words = title.toLowerCase().replace(/[\u200C\u200D]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter((word) => word.length > 0)
+  const joined = Array.from(words.join('-'))
+  const cut = joined.slice(0, MAX_STEM_CHARS).join('').replace(/-+$/, '')
   return cut.length > 0 ? cut : 'filing'
 }
 
