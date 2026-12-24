@@ -10,6 +10,7 @@ import { revisionInForce } from './sections'
 import { realParties } from './hiddenWords'
 import { annexureLabelNumbers, numberOfLabel } from './annexureRuleFormat'
 import { printedChronology } from './printedTexts'
+import { HINDI_ERA } from './hindiEra'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -61,7 +62,7 @@ const plain = (text: string): string => text.normalize('NFD')
 // The Hindi months in their usual spellings, folded the same way. सितंबर and सितम्बर are different letters, so both
 // are listed.
 const HINDI_MONTHS: readonly (readonly [string, number])[] = [
-  ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
+  ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['अप्रेल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
   ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10],
   ['नवंबर', 11], ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
 ]
@@ -71,7 +72,7 @@ const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length 
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
 // classes instead.
 const HINDI_DAY_MONTH_YEAR = new RegExp(
-  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:(?:सन्|सन|ईस्वी|ई\\.)\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*${HINDI_ERA}(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 // A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
 // 'ref', 'memo' and 'crime' name a number only with 'no.' or 'number' after them: bare, they lead a real date.
@@ -97,10 +98,10 @@ interface DateReader { re: RegExp; read(match: RegExpExecArray, text: string): [
 const DATE_READERS: readonly DateReader[] = [
   { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, // 2021-03-12
     read: (match) => [numberAt(match, 1), numberAt(match, 2), numberAt(match, 3)] },
-  { re: /\b(\d{1,2})(?:(?:st|nd|rd|th)(?:\s+(?:day\s+)?of)?|\s+day(?:\s+of)?)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021; "of" only after an ordinal or "day"
+  { re: /\b(\d{1,2})(?:(?:st|nd|rd|th)(?:\s+(?:day\s+)?of)?|\s+day(?:\s+of)?)?(?:\s+|-(?=[A-Za-z]{3,9}-\d{4}))([A-Za-z]+)(?:\.?,?\s+|-)(\d{4})\b/gi, // 12 March 2021, 12-Mar-2021, 12th Day of March 2021; "of" only after an ordinal or "day"
     read: (match, text) => {
       // "Verified on this 12th day of June, 2026" is the day of signing, not a date of the facts.
-      if (/\bday\b/.test(match[0]) && DAY_OF_SIGNING.test(text.slice(0, match.index))) return null
+      if (/\bday\b/i.test(match[0]) && DAY_OF_SIGNING.test(text.slice(0, match.index))) return null
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
     } },
