@@ -173,7 +173,7 @@ const fullYear = (raw: string): number => {
 // - a ParsedDate it could read, a part left out when the text leaves that part out;
 // - null for a date the text states that no calendar holds, which is unsupported;
 // - undefined for wording that is no date at all ('Rule 5 may apply'), which is left alone.
-interface DateSource { pattern: RegExp; read: (m: RegExpExecArray, text: string) => ParsedDate | null | undefined }
+interface DateSource { pattern: RegExp; read: (m: RegExpExecArray, text: string) => ParsedDate | null | undefined | { half: ParsedDate } }
 
 const CALENDAR: (day: number | null, month: number, year: number | null) => ParsedDate | null = (day, month, year) => {
   if (!Number.isInteger(month) || month < 1 || month > 12) return null
@@ -293,7 +293,9 @@ const DATE_SOURCES: readonly DateSource[] = [
       const rawYear = m[3] ?? ''
       if (rawYear.length === 3) {
         if (isReferenceNumber(text, m.index)) return undefined
-        return malformedYearDigits(rawYear, '', text.slice(m.index + m[0].length)) ? null : undefined
+        if (!malformedYearDigits(rawYear, '', text.slice(m.index + m[0].length))) return undefined
+        const half = CALENDAR(Number(m[1]), Number(m[2]), null) ?? CALENDAR(Number(m[2]), Number(m[1]), null)
+        return half === null ? undefined : { half }
       }
       if (rawYear.length !== 4 && isReferenceNumber(text, m.index)) return undefined
       const year = fullYear(rawYear)
@@ -336,7 +338,8 @@ const DATE_SOURCES: readonly DateSource[] = [
       if (!monthWord(name, true, false)) return undefined
       const day = DAY_BEFORE_MONTH.exec(text.slice(Math.max(0, m.index - 24), m.index))
       if (day !== null && monthWord(name, false, day[1] !== undefined)) return undefined
-      return malformedYearDigits(digits, separator, text.slice(m.index + m[0].length)) ? null : undefined
+      const half = CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, null)
+      return half !== null && malformedYearDigits(digits, separator, text.slice(m.index + m[0].length)) ? { half } : undefined
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
@@ -350,7 +353,10 @@ const DATE_SOURCES: readonly DateSource[] = [
     read: (m) => CALENDAR(null, hindiMonth(m[1]), Number(m[2])) },
   // मार्च २०२: a Hindi month followed by a year cut short to three digits is no date at all.
   { pattern: new RegExp(`(?<!\\d\\s+)${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}(\\d{3})${HINDI_EDGE_AFTER}`, 'gu'),
-    read: (m, text) => malformedYearDigits(m[2] ?? '', '', text.slice(m.index + m[0].length)) ? null : undefined },
+    read: (m, text) => {
+      const half = CALENDAR(null, hindiMonth(m[1]), null)
+      return half !== null && malformedYearDigits(m[2] ?? '', '', text.slice(m.index + m[0].length)) ? { half } : undefined
+    } },
 ]
 
 // A month name with a year that no reader could read is unsupported, never invisible. The gap between the two may
@@ -365,9 +371,9 @@ const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
 
 // A stated date with the words it is written in, so a check can quote the fact back to the advocate as it reads
 // (factDetails.ts). `datesIn` is this reading with the writing dropped, kept for grounding and consistency.ts.
-// `half` is the day and the month of a date whose year could not be read: the figure behind it may be a count ("15 March
-// 200 bags"), so a fact written that way still holds its day and month.
-export interface StatedDate { date: ParsedDate | null; written: string; half?: ParsedDate }
+// `half` is what stands before a figure that may be a year cut short or run on, or a count ("15 March 200 bags").
+// `sure` marks a half that is a date whatever the figure is: a day with its month.
+export interface StatedDate { date: ParsedDate | null; written: string; half?: ParsedDate; sure?: boolean }
 
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
 // a written date no calendar holds. The text is folded once, so one reading serves every keyboard and both scripts.
@@ -388,6 +394,10 @@ export const statedDates = (raw: string): StatedDate[] => {
     if (date === undefined) continue
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     covered.fill(1, span.start, span.end)
+    if (date !== null && 'half' in date) {
+      stated.push({ date: null, written: collapse(text.slice(span.start, span.end)), half: date.half, sure: false })
+      continue
+    }
     // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
     // A year written with three digits or more than four was cut off by the reader, so it is no date without a year.
     const written = collapse(text.slice(span.start, span.end))
@@ -396,7 +406,7 @@ export const statedDates = (raw: string): StatedDate[] => {
     const malformedYear = date !== null && date.year === null && digitsAfter !== null
       && malformedYearDigits(digitsAfter[2]!, digitsAfter[1]!, tail.slice(digitsAfter[0].length))
     if (malformedYear) {
-      stated.push({ date: null, written: collapse(text.slice(span.start, span.end + digitsAfter[0].length)), half: date })
+      stated.push({ date: null, written: collapse(text.slice(span.start, span.end + digitsAfter[0].length)), half: date, sure: true })
       continue
     }
     // The year it ran into belongs to the writing: "15 March-2023" is not "15 March-2024".
@@ -1059,11 +1069,18 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       // The writing of a fact that only looks like a broken date is held when the paragraph repeats it.
       const held = factDates(factTexts)
       const unreadable = unreadableIn(factTexts)
-      const heldAsWritten = ({ written, half }: StatedDate): boolean => unreadable.has(written.toLowerCase())
-        // A count behind a date: the facts hold the day and the month, and the count as a figure of its own.
-        || (half !== undefined && holdsDate(held, half) && holdsFigure(factTexts, /\d+$/.exec(written)?.[0] ?? ''))
+      const unreadableHeld = ({ written, half, sure }: StatedDate): boolean => {
+        if (unreadable.has(written.toLowerCase())) return true
+        if (half === undefined || (sure === true && !holdsDate(held, half))) return false
+        const figure = /\d+$/.exec(written)?.[0] ?? ''
+        if (holdsFigure(factTexts, figure)) return true
+        // Three digits are a year cut short only where a fact's own year for that date begins with them: "12 March 202"
+        // of a fact of 12 March 2021. Anything else is a count ("On 15 March, 200 bags").
+        return figure.length === 3 && !held.some((fact) => fact.month === half.month && fact.year !== null
+          && (half.day === null || fact.day === half.day) && String(fact.year).startsWith(figure))
+      }
       if (statedDates(para.text).some((stated) =>
-        (stated.date === null ? !heldAsWritten(stated) : !holdsDate(held, stated.date)))) reason = 'unsupported_date'
+        (stated.date === null ? !unreadableHeld(stated) : !holdsDate(held, stated.date)))) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
     // A class A figure that no text holds drops the paragraph, the way an unsupported date does. A class B figure never

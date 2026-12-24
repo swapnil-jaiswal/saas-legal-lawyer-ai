@@ -40,10 +40,10 @@ describe('a figure that only looks like a cut-short year', () => {
     const fact = 'On 15 March 200 bags of wheat were seized.'
     expect(run('The wheat was seized on 15 March.', [fact]).dropped).toEqual([])
     expect(run('The wheat was seized on 16 March.', [fact]).dropped).toHaveLength(1)
-    expect(run('The wheat was seized on 15 March 202.', [fact]).dropped).toHaveLength(1)
+    expect(run('The wheat was seized on 15 March 202.', ['On 15 March 2021 200 bags of wheat were seized.']).dropped).toHaveLength(1)
     const hindi = '15 मार्च 200 बोरी गेहूँ जब्त हुआ'
     expect(run('गेहूँ 15 मार्च को जब्त हुआ', [hindi]).dropped).toEqual([])
-    expect(run('गेहूँ 15 मार्च 202 को जब्त हुआ', [hindi]).dropped).toHaveLength(1)
+    expect(run('गेहूँ 15 मार्च 202 को जब्त हुआ', ['15 मार्च 2021 को 200 बोरी गेहूँ जब्त हुआ']).dropped).toHaveLength(1)
   })
 })
 
@@ -74,8 +74,22 @@ describe('a count behind a date', () => {
   it.each([['On 15 March, 200 bags of cement were sent.', '200 bags of cement were sent on 15 March 2023.'],
     ['On 15 March, 200 bags of cement were sent.', 'On 15 March 200 bags of cement were sent.'],
     ['On 15 March, 200 workers struck work.', 'On 15 March 2023, 200 workers struck work.'],
-    ['15 मार्च, 200 बोरी भेजी', '15 मार्च 200 बोरी भेजी']])('keeps "%s" for a fact of "%s"', (text, fact) => {
+    ['15 मार्च, 200 बोरी भेजी', '15 मार्च 200 बोरी भेजी'],
+    ['In March, 200 bags were sent.', 'In March 2023, 200 bags were sent.'],
+    ['मार्च 200 बोरी भेजी गई।', 'मार्च 2023 में 200 बोरी भेजी गई।'],
+    ['In 2023 March 200 bags were sent.', '200 bags were sent in March 2023.'],
+    ['On 15 March, 200 bags were sent.', 'On 15 March 2023, two hundred bags were sent.'],
+    ['On 15 March, 200.50 kg came.', 'On 15 March 2023, 200.50 kg came.'],
+    ['The plot 12/3/200 was sold.', 'The plot numbered 12/3/200 was sold on 5 May 2023.']])('keeps "%s" for a fact of "%s"', (text, fact) => {
     expect(run(text, [fact]).dropped).toEqual([])
+  })
+  it('refuses a count behind a day that no fact holds', () => {
+    expect(run('On 16 March, 200 bags were sent.', ['On 15 March 2023, 200 bags were sent.']).dropped).toHaveLength(1)
+  })
+  it('refuses a cut-short year without its day', () => {
+    expect(run('It was dismissed in March 202.', ['It was dismissed in March 2021.']).dropped).toHaveLength(1)
+    expect(run('मार्च 202 में खारिज हुआ', ['मार्च 2021 में खारिज हुआ']).dropped).toHaveLength(1)
+    expect(run('It was dismissed on 12.03.202.', ['It was dismissed on 12.03.2021.']).dropped).toHaveLength(1)
   })
   it('refuses a cut-short year, a small month name included', () => {
     for (const text of ['The suit was 12 March 202 dismissed.', 'The suit was 12 march 202 dismissed.', 'It was dismissed on 12 march 202.'])
