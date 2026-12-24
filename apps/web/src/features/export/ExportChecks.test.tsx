@@ -462,3 +462,23 @@ describe('the paper control', () => {
     expect((select as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Sheet Beta')
   })
 })
+
+describe('a section the gate reports by its key', () => {
+  it('is named on screen by its heading, never by the key', () => {
+    renderChecks(gateOf([item('sections_missing', 'warn',
+      ['grounds_of_appeal', 'application_affidavit', 'brief_facts', 'reply', 'Prayer'])]))
+    const places = screen.getByRole('list', { name: UI_CATALOGUE['export_panel.places.sections_missing']?.en ?? '' })
+    expect([...places.children].map((place) => place.textContent))
+      .toEqual(['Grounds of appeal', 'Affidavit in support', 'Brief facts', 'Reply', 'Prayer'])
+  })
+})
+
+describe('the block on the court fee of an appeal', () => {
+  it('offers the way to the Brief step where the fee is typed', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([item('appeal_particulars', 'block', ['Court fee paid on the memo of appeal'])])}
+      gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('appeal_particulars')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case']])
+  })
+})

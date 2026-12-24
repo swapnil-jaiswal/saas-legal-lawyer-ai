@@ -69,6 +69,32 @@ describe('isConflictCopyOf', () => {
     expect(isConflictCopyOf(parent.meta, record('c4', `Invented writ petition ${CONFLICT_COPY_SUFFIX}`))).toBe(false)
   })
 
+  it('matches an old copy with an empty source id by its title', () => {
+    const parent = record('d1', 'Invented writ petition')
+    const oldCopy = record('c1', `Invented writ petition${CONFLICT_COPY_SUFFIX}`,
+      matter() as unknown as Record<string, unknown>, { conflictOf: '' })
+    expect(conflictCopiesOf(parent.meta, [parent, oldCopy]).map((copy) => copy.meta.id)).toEqual(['c1'])
+  })
+
+  it('keeps a copy with a stored source id with that draft only', () => {
+    const other = record('d2', 'Invented writ petition', matter() as unknown as Record<string, unknown>)
+    const copy = record('c1', `Invented writ petition${CONFLICT_COPY_SUFFIX}`,
+      matter() as unknown as Record<string, unknown>, { conflictOf: 'd1' })
+    expect(conflictCopiesOf(other.meta, [other, copy])).toEqual([])
+  })
+
+  it('counts the draft itself when the records do not list it', () => {
+    const parent = record('d1', 'Invented writ petition')
+    const oldCopy = record('c1', `Invented writ petition${CONFLICT_COPY_SUFFIX}`)
+    expect(isConflictCopyOf(parent.meta, oldCopy, [oldCopy])).toBe(true)
+  })
+
+  it('leaves out a copy whose body is not a matter, though the version reads 1', () => {
+    const parent = record('d1', 'Invented writ petition', matter() as unknown as Record<string, unknown>)
+    const notMatter = record('c1', `Invented writ petition${CONFLICT_COPY_SUFFIX}`, { version: 1 })
+    expect(conflictCopiesOf(parent.meta, [parent, notMatter])).toEqual([])
+  })
+
   it('never calls a deleted record or the draft itself a copy', () => {
     const parent = record('d1', 'Invented writ petition')
     expect(isConflictCopyOf(parent.meta, record('c1', `Invented writ petition${CONFLICT_COPY_SUFFIX}`, {}, { deleted: true })))
@@ -157,6 +183,12 @@ describe('takeParagraphIntoSection', () => {
     // The draft it was given is untouched: the copy is added beside it, never written over.
     expect(m.sections.grounds?.revisions).toHaveLength(2)
     expect(m.sections.grounds?.currentRev).toBe(2)
+  })
+
+  it('dates the new revision at the time the paragraph was taken', () => {
+    const m = matter({ sections: { grounds: section([rev(1, [para('g1', 'The notice was served.')])], 1) } })
+    const next = takeParagraphIntoSection(m, 'grounds', para('c1', 'A further ground.'), { at: LATER }, () => 'x')
+    expect(next.sections.grounds?.revisions.at(-1)?.createdAt).toBe(LATER)
   })
 
   it('keeps the facts behind the paragraph and gives it a fresh id when the id is taken', () => {

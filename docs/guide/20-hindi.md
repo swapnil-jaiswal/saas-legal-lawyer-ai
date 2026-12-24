@@ -40,6 +40,16 @@ A heading with no single exact Hindi word stays in English. A document title sta
 
 Other words in a Hindi draft stay in English until a certified translator confirms them. The list of those words is kept for the translator.
 
+## The newer screens in Hindi
+
+Three of the newer screens have Hindi words beside the English.
+
+- The box for damaged drafts opens with "इस डिवाइस पर ये मसौदे खराब हो गए हैं और खुल नहीं सकते।" Each row offers "इसके शब्द फ़ाइल में सहेजें".
+- The case diary is "केस डायरी" when it is closed. Its add button reads "प्रविष्टि जोड़ें" and its undo button reads "हटाना वापस लें".
+- The panel for the joined PDF has the tick "हर पृष्ठ पर पृष्ठ संख्या छापें" for its page numbers.
+
+The same native speaker's check applies to these words as to the rest of the Hindi.
+
 ## What the Hindi is today
 
 The Hindi words of the screen are a first pass. Each area of the interface carries them beside the English, and the note in the source says the Hindi text waits for a check by a native speaker.

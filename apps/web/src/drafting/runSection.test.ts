@@ -270,6 +270,23 @@ describe('runSection', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it('keeps paragraph ids of the revision in force, not the last stored revision', async () => {
+    const m = matter();
+    m.sections = { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [
+        { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id: 'p-kept', text: 'The wording the advocate chose.', factIds: ['f1'], basis: null }] },
+        { rev: 2, createdAt: AT, instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id: 'p-later', text: 'A later stored wording.', factIds: ['f1'], basis: null }] },
+      ] } };
+    const output = { paragraphs: [
+      { id: 'p-kept', text: '[[PARTY_1]] received the eviction order on 2026-01-05.', factIds: ['f1'] }], questions: [] };
+    const { deps, core } = setup({ output });
+    await runSection(input(m, 'Add a date'), deps);
+    const [, ctx] = core.enforceGrounding.mock.calls[0] ?? [];
+    expect([...(ctx?.existingIds ?? [])]).toEqual(['p-kept']);
+  });
+
   it('still drafts a section that needs no fact when the matter holds no confirmed fact', async () => {
     const { deps, call, core } = setup();
     core.catalogue = [{ id: 'verification', document: 'petition', title: 'Verification', source: 'model',

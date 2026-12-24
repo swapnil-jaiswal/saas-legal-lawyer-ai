@@ -109,9 +109,14 @@ const readTextList = (value: unknown, field: string, errors: string[]): string[]
   return value.filter((item): item is string => typeof item === 'string')
 }
 
+const LONG_YEAR = /^\+?\d{5,6}-\d{2}-\d{2}$/
+
 const readDate = (value: unknown, field: string, errors: string[]): IsoDate | null => {
   if (value === undefined || value === null) return null
   if (isIsoDate(value)) return value
+  // A date box once let a year have five or six digits, and that date was saved. It is read as no date, so the draft
+  // opens again and the advocate can type the date anew. Every other value is still refused.
+  if (typeof value === 'string' && LONG_YEAR.test(value)) return null
   errors.push(`${field} is not a date`)
   return null
 }

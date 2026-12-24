@@ -87,6 +87,18 @@ describe('insertDictatedText', () => {
   it('steps over a whole emoji without looping', () => {
     expect(insertDictatedText('a😀', 3, 3, 'b')).toEqual({ value: 'a😀 b', caret: 5 })
   })
+
+  it('keeps words apart from a straight quotation mark that closes or opens a quoted phrase', () => {
+    const after = 'the word "knowingly"'
+    expect(insertDictatedText(after, after.length, after.length, 'is absent').value).toBe('the word "knowingly" is absent')
+    expect(insertDictatedText('said "no"', 5, 5, 'firmly').value).toBe('said firmly "no"')
+    expect(insertDictatedText("the tenants'", 12, 12, 'goods').value).toBe("the tenants' goods")
+    // Inside an open quotation, and before an apostrophe, no space is added.
+    expect(insertDictatedText('said "', 6, 6, 'no').value).toBe('said "no')
+    expect(insertDictatedText('said:"', 6, 6, 'no').value).toBe('said:"no')
+    expect(insertDictatedText('"no"', 3, 3, 'never').value).toBe('"no never"')
+    expect(insertDictatedText("'s shop", 0, 0, 'Ram').value).toBe("Ram's shop")
+  })
 })
 
 describe('BoxDictation', () => {

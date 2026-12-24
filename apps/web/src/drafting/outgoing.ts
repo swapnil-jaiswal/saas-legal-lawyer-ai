@@ -120,11 +120,14 @@ const validateReviseSection = (request: Record<string, unknown>): string | null 
   return isText(request.instruction) ? null : 'The request carries an instruction that is not text';
 };
 
+/** The one refusal that the advocate can put right: the search text is too long. */
+export const IK_QUERY_TOO_LONG = 'The search text is longer than the relay accepts';
+
 const validateIk = (op: IkOperation, request: Record<string, unknown>): string | null => {
   if (hasUnknownKey(request, IK_KEYS[op])) return UNKNOWN_FIELD_MESSAGE;
   if (op === 'search' || op === 'fragment') {
     if (!hasText(request.query)) return 'The request carries no search text';
-    if ((request.query as string).length > MAX_IK_QUERY_CHARS) return 'The search text is longer than the relay accepts';
+    if ((request.query as string).length > MAX_IK_QUERY_CHARS) return IK_QUERY_TOO_LONG;
   }
   if (op === 'search' && !isWholeNumber(request.page, 0)) return 'The page is not a whole page number';
   if (op === 'meta' || op === 'doc' || op === 'fragment') {

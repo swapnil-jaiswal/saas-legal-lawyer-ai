@@ -170,7 +170,7 @@ const reachBlockedExport = async (page: Page, world: World): Promise<void> => {
   await enterFacts(page, world);
   await openCards(page);
   await setBasis(await draftSection(page, world, 'Application'), 'Personal knowledge');
-  await setBasis(await draftSection(page, world, 'Prayer'), 'Personal knowledge');
+  await draftSection(page, world, 'Prayer');
   await draftSection(page, world, 'Affidavit in support');
   await openCards(page);
   await setBasis(page.getByRole('region', { name: 'Affidavit in support', exact: true }), 'Personal knowledge');
@@ -216,7 +216,7 @@ for (const width of WIDTHS) {
     await enterFacts(page, world);
     await openCards(page);
     await setBasis(await draftSection(page, world, 'Application'), 'Personal knowledge');
-    await setBasis(await draftSection(page, world, 'Prayer'), 'Personal knowledge');
+    await draftSection(page, world, 'Prayer');
     await draftSection(page, world, 'Affidavit in support');
     await openCards(page);
     await setBasis(page.getByRole('region', { name: 'Affidavit in support', exact: true }), 'Personal knowledge');

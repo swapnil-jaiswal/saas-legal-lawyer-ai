@@ -237,3 +237,21 @@ describe('SectionCard: a section a printed sworn text reads asks a basis like th
     expect(card('Application for stay').getByText(/^Affidavit in support of the stay application swears to these paragraphs\./)).toBeInTheDocument();
   });
 });
+
+describe('SectionCard, the ask before a redraft', () => {
+  it('never redrafts with an instruction that was cleared while the question stood', async () => {
+    const mine = { ...grounds, currentRev: 2, revisions: [rev(1, 'First.'),
+      { ...rev(2, 'My own words.'), paragraphs: [{ id: 'g1', text: 'My own words.', factIds: ['f1'], basis: null,
+        editedBy: 'advocate' as const, editedAt: at }] }] };
+    const onRevise = vi.fn();
+    setup({ sections: { grounds: mine }, onRevise });
+    const user = userEvent.setup();
+    const box = card('Grounds').getByRole('textbox', { name: /what to change|tell/i });
+    await user.type(box, 'Shorter');
+    await user.click(card('Grounds').getByRole('button', { name: /redraft/i }));
+    await user.clear(box);
+    const ask = within(card('Grounds').getByRole('group', { name: /edited|your/i }));
+    await user.click(ask.getAllByRole('button')[0]!);
+    expect(onRevise).not.toHaveBeenCalled();
+  });
+});

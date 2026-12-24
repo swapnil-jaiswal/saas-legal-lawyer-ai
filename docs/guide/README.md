@@ -30,7 +30,7 @@ Where an example fills a name or a count into a message the app builds, the page
 8. [The authorities and the four checks](08-authorities-and-the-four-checks.md): searching, marking a passage, confirming a citation and the report formats the app reads.
 9. [The annexures](09-annexures.md): numbering, the check, your own defect checks and the file that is never kept.
 10. [The Word file and what to check in Word](10-the-word-file.md): the download, margins, the PDF and the last look.
-11. [The drafts list and the dates](11-drafts-list-and-dates.md): the two views, the four fields and the dates they carry.
+11. [The drafts list and the dates](11-drafts-list-and-dates.md): the two views, the four fields, the hearing diary and the damaged drafts.
 12. [The phone and the laptop](12-phone-and-laptop.md): one account, one Drive, two devices.
 13. [The backup and the restore](13-backup-and-restore.md): the file to keep and the password that opens it.
 14. [The monthly limits](14-monthly-limits.md): what is counted, when the month turns and what waits.
@@ -40,7 +40,7 @@ Where an example fills a name or a count into a message the app builds, the page
 18. [The document types and their layout](18-document-types.md): the nineteen types, the badge, Filed under, appeals, the Delhi format and what is not confirmed.
 19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals and the old font that stays off.
-21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden and the monthly count.
+21. [Reading a document](21-reading-a-document.md): reading a file in the browser, your point, what is hidden, quotations over a page end and the monthly count.
 22. [The Dictate button](22-dictate.md): speech into a preview and what to check before you insert it.
 23. [Filed under and the document types that ask](23-filed-under.md): the provision box, the types that ask and the types that do not.
 24. [The counter affidavit](24-counter-affidavit.md): the reply to a writ petition, its questions and its verification.

@@ -126,13 +126,15 @@ const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
 };
 
 // Item 12: one topic on a wide screen, asked as a real question with its two ways out under the answer box.
-const WideTopicAsk = ({ title, question, boxId, boxKey, stored, onAnswer, onLater, onNotApplicable }: {
+const WideTopicAsk = ({ title, question, boxId, boxKey, stored, last, onAnswer, onLater, onNotApplicable }: {
   title: string;
   question: string;
   boxId: string;
   boxKey: string;
   stored: InterviewAnswer | undefined;
   onAnswer(patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>): void;
+  /** The last topic: there is no later one to go to, as for "Next topic". */
+  last: boolean;
   onLater(): void;
   onNotApplicable(): void;
 }) => {
@@ -153,7 +155,7 @@ const WideTopicAsk = ({ title, question, boxId, boxKey, stored, onAnswer, onLate
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
         boxKey={boxKey} label={question} tab="brief" />
       <div style={buttonRowStyle}>
-        <button type="button" onClick={onLater}>
+        <button type="button" onClick={onLater} disabled={last}>
           {t('stagesix_questions.answer_later')}
         </button>
         <button type="button" aria-pressed={stored?.notApplicable ?? false} onClick={onNotApplicable}>
@@ -239,6 +241,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         stored={stored}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
         onLater={() => goTo(index + 1)}
+        last={index === TOPICS.length - 1}
         onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: stored?.notApplicable !== true })}
       />
     );

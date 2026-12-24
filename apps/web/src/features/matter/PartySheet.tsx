@@ -1,7 +1,7 @@
 // One party in the side sheet (decision 6.5): name as it should appear in court and the role first, everything else
 // behind the fold "Address and other details". Controlled: every change leaves through onPatch and nothing here keeps
 // a copy of a name. The aliases are rows of spellings; text is trimmed only when stored, never while it is typed.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import { useT } from '../../i18n/language';
@@ -62,6 +62,8 @@ const spellingFieldStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0 };
 // Blank rows are not spellings; the stored list drops them and trims each spelling.
 const cleanSpellings = (rows: readonly string[]): string[] => rows.map((row) => row.trim()).filter((row) => row !== '');
 
+interface SpellingRow { id: string; text: string }
+
 interface SpellingsProps {
   aliases: readonly string[];
   onChange(aliases: string[]): void;
@@ -72,46 +74,47 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
   const labelId = useId();
   const uid = useId();
   // The rows keep the text exactly as typed, spaces and all, until a row is left or the parent replaces the list
-  // from outside. The stored aliases are trimmed from the same rows.
-  const [draft, setDraft] = useState<string[] | null>(null);
+  // from outside. The stored aliases are trimmed from the same rows. Each row has an id of its own, so a button never
+  // passes to the next spelling when a row goes away under the finger.
+  const [draft, setDraft] = useState<readonly SpellingRow[] | null>(null);
+  const nextId = useRef(0);
+  const addRef = useRef<HTMLButtonElement>(null);
   const storedKey = aliases.join('\n');
   const base = useRef(storedKey);
+  const stored = useMemo<readonly SpellingRow[]>(
+    () => (storedKey === '' ? [] : storedKey.split('\n')).map((text, index) => ({ id: `stored-${index}`, text })), [storedKey]);
 
   useEffect(() => {
     if (storedKey === base.current) return;
     base.current = storedKey;
-    if (draft !== null && cleanSpellings(draft).join('\n') === storedKey) return;
+    if (draft !== null && cleanSpellings(draft.map((row) => row.text)).join('\n') === storedKey) return;
     setDraft(null);
   }, [storedKey, draft]);
 
-  const rows = draft ?? aliases;
+  const rows = draft ?? stored;
 
-  const emit = (next: readonly string[]): void => {
-    const cleaned = cleanSpellings(next);
+  const put = (next: readonly SpellingRow[]): void => {
+    setDraft(next);
+    const cleaned = cleanSpellings(next.map((row) => row.text));
     if (cleaned.join('\n') !== storedKey) onChange(cleaned);
   };
 
-  const changeRow = (index: number, value: string): void => {
-    const next = [...rows];
-    next[index] = value;
-    setDraft(next);
-    emit(next);
+  const changeRow = (id: string, text: string): void => put(rows.map((row) => (row.id === id ? { ...row, text } : row)));
+
+  // A row left blank goes away, but not while the focus only moves to its own Remove button.
+  const blurRow = (id: string, toOwnButton: boolean): void => put(rows
+    .map((row) => (row.id === id ? { ...row, text: row.text.trim() } : row))
+    .filter((row) => row.text !== '' || (toOwnButton && row.id === id)));
+
+  const addRow = (): void => {
+    nextId.current += 1;
+    setDraft([...rows, { id: `new-${nextId.current}`, text: '' }]);
   };
 
-  const blurRow = (index: number): void => {
-    const next = rows.map((row, at) => (at === index ? row.trim() : row)).filter((row) => row !== '');
-    const cleaned = cleanSpellings(next);
-    setDraft(next);
-    if (cleaned.join('\n') !== storedKey) onChange(cleaned);
-  };
-
-  const addRow = (): void => setDraft([...rows, '']);
-
-  const removeRow = (index: number): void => {
-    const next = rows.filter((_, at) => at !== index);
-    setDraft(next);
-    const cleaned = cleanSpellings(next);
-    if (cleaned.join('\n') !== storedKey) onChange(cleaned);
+  // The pressed button goes away with its row, so the focus moves to "Add another spelling" and stays in the sheet.
+  const removeRow = (id: string): void => {
+    put(rows.filter((row) => row.id !== id));
+    addRef.current?.focus();
   };
 
   return (
@@ -120,23 +123,23 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
       {rows.length === 0 ? null : (
         <ul style={spellingsListStyle}>
           {rows.map((row, index) => (
-            <li key={index} style={spellingRowStyle}>
+            <li key={row.id} style={spellingRowStyle}>
               <div style={spellingFieldStyle}>
                 <input
                   id={`${uid}-spelling-${index}`}
                   style={controlStyle}
                   type="text"
-                  value={row}
+                  value={row.text}
                   aria-labelledby={labelId}
-                  onChange={(event) => changeRow(index, event.target.value)}
-                  onBlur={() => blurRow(index)}
+                  onChange={(event) => changeRow(row.id, event.target.value)}
+                  onBlur={(event) => blurRow(row.id, event.currentTarget.closest('li')?.contains(event.relatedTarget) === true)}
                 />
               </div>
               <button
                 type="button"
                 style={buttonStyle}
                 aria-label={t('stagesix_parties.remove_spelling')}
-                onClick={() => removeRow(index)}
+                onClick={() => removeRow(row.id)}
               >
                 <Icon name="x" size={16} />
               </button>
@@ -144,7 +147,7 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
           ))}
         </ul>
       )}
-      <button type="button" style={buttonStyle} onClick={addRow}>
+      <button ref={addRef} type="button" style={buttonStyle} onClick={addRow}>
         <Icon name="plus" size={16} />
         {t('stagesix_parties.add_spelling')}
       </button>

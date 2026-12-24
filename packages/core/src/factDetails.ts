@@ -159,6 +159,10 @@ const BEFORE_NAME: ReadonlySet<string> = new Set(['village', 'villages', 'gram',
   'police', 'station', 'thana', 'city', 'town', 'mauza', 'mauje', 'pargana', 'sultanpur', 'गाँव', 'गांव', 'ग्राम',
   'तहसील', 'जिला', 'थाना', 'नगर', 'मौजा', 'परगना']);
 
+// A money mark stands beside a sum, never inside a name: a run holding one is the amount reader's, not a person's.
+const MONEY_WORDS: ReadonlySet<string> = new Set(['rs', 'rupee', 'rupees', 'inr', 'रुपये', 'रुपए', 'रुपया', 'रु']
+  .map((word) => plainForReading(word).toLowerCase()));
+
 const WORD = /[\p{L}\p{M}](?:[\p{L}\p{M}]|[\u200c-\u200d\u2060\u00ad])*/gu;
 
 // A capitalised word is a name only where a sentence does not need it: the first word of a sentence is capitalised for
@@ -260,6 +264,11 @@ const namesIn = (text: string, held: readonly string[]): Found[] => {
   const found: Found[] = [];
   const seen = new Set<string>();
   const push = (kind: DetailKind, name: string, at: number): void => {
+    // A sum written in words, or a run that carries a money mark, is the sum the amount reader names: never a person
+    // or a place ('Rupees Five Lakh only', 'Paid Rs').
+    const words = name.split(/\s+/u).filter((one) => one !== '')
+      .map((one) => plainForReading(one).toLowerCase().replace(/\.+$/u, ''));
+    if (words.some((one) => MONEY_WORDS.has(one)) || statedSums(name).length > 0) return;
     const key = nameKey(name);
     if (key === '' || seen.has(`${kind}|${key}`)) return;
     if (held.some((other) => nameKey(other) === key)) return;

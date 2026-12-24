@@ -91,6 +91,19 @@ const QUESTION_WORD_KEY: ReadonlyMap<string, string> = new Map(
     })),
 );
 
+/**
+ * The heading of each section key a definition holds: the gate names an empty or broken section by its key. A key two
+ * types head differently is read as its own words.
+ */
+const SECTION_TITLE_OF_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) => definition.sections).map(({ key }) => {
+    const titles = new Set(ALL_DEFINITIONS.flatMap((definition) =>
+      definition.sections.filter((section) => section.key === key).map((section) => section.title)));
+    const words = key.replace(/_/g, ' ');
+    return [key, titles.size === 1 ? [...titles][0] ?? words : words.charAt(0).toUpperCase() + words.slice(1)] as const;
+  }),
+);
+
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
 
@@ -102,11 +115,12 @@ const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the w
 
 /**
  * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
- * (the check's own value, never rewritten), and a Hindi screen names the case details in the words of the Entry form,
+ * (only a section key is read as its heading), and a Hindi screen names the case details in the words of the Entry form,
  * so a list of fields still to fill in is never half English. A label this file has no words for is shown as it is.
  */
 export const shownLabel = (lang: UiLang, t: T, label: string): string => {
-  if (lang === 'en') return label;
+  const heading = SECTION_TITLE_OF_KEY.get(label);
+  if (lang === 'en') return heading ?? label;
   const count = ROLE_NOT_PRINTED.exec(label);
   if (count !== null) {
     return t(Number(count[1]) === 1 ? 'export_panel.detail.role_not_printed_one' : 'export_panel.detail.role_not_printed_many',
@@ -128,8 +142,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   const questionKey = QUESTION_WORD_KEY.get(label);
   if (questionKey !== undefined) return t(questionKey);
   // A sworn_basis detail names a section by its title: the heading reads in the reader's words, as on the card.
-  const titleKey = sectionTitleKey(label);
-  return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : label;
+  const titleKey = sectionTitleKey(heading ?? label);
+  return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : heading ?? label;
 };
 
 /** Status is always a word, so it never depends on colour alone. */
@@ -203,6 +217,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   required_answer_missing: 'entry',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
+  appeal_particulars: 'entry',
   refs_missing: 'sections',
 };
 
@@ -217,6 +232,7 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   dates_unconfirmed: 'facts',
   party_role_missing: 'parties',
   impugned_order_missing: 'annexures',
+  appeal_particulars: 'case',
 };
 
 /** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */

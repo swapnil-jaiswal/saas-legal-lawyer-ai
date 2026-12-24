@@ -196,3 +196,85 @@ describe('neutral citations with a fixed court code and slash separators', () =>
     }
   })
 })
+
+// BUG 43 follow-up (rv-s4344): a neutral citation written straight after a slash was lost when the slash work
+// widened the look-behind, and citationReport named a neutral citation the scanner does not find.
+describe('neutral citation directly after a slash', () => {
+  const colon = (year: number, court: string, number: number): string => [year, court, number].join(':')
+
+  it('finds the second of two neutral citations joined by a slash and removes and counts both', () => {
+    const first = colon(2033, 'DHC', 1234)
+    const second = colon(2034, 'BHC', 5678)
+    const text = `The court relied on ${first}/${second}.`
+    expect(findCitations(text).map((span) => span.text)).toEqual([first, second])
+    const stripped = stripUnlisted(text, [], [])
+    expect(stripped.text).toBe('The court relied on [citation removed]/[citation removed].')
+    expect(stripped.blocking).toBe(2)
+    expect(blockUnlisted(text, []).blocked).toHaveLength(2)
+  })
+
+  it('finds a colon-form neutral citation straight after a slash or a word and slash', () => {
+    const dhc = colon(2033, 'DHC', 12)
+    const fir = colon(2033, 'DHC', 1234)
+    expect(findCitations(`filed AIR/${dhc}`).map((span) => span.text)).toEqual([dhc])
+    expect(findCitations(`filed FIR/${fir}`).map((span) => span.text)).toEqual([fir])
+    expect(stripUnlisted(`filed FIR/${fir} today`, [], []).text).toBe('filed FIR/[citation removed] today')
+    const ker = colon(2033, 'KER', 1234)
+    const after = colon(2034, 'DHC', 5)
+    expect(findCitations(`${ker}/${after}`).map((span) => span.text)).toEqual([ker, after])
+  })
+
+  it('never takes the name of the next law report as the bench of a neutral citation', () => {
+    const insc = colon(2033, 'INSC', 4)
+    const air = ['AIR', 2033, 'SC', 5].join(' ')
+    const scc = ['(2033)', 4, 'SCC', 9].join(' ')
+    const manu = ['MANU', 'UP', '0012', 2033].join('/')
+    expect(findCitations(`${scc}/${insc}/${air}`).map((span) => span.text)).toContain(insc)
+    for (const first of [insc, colon(2033, 'AHC', 12345), ['2033:AHC-LKO', 12].join(':'), `${colon(2033, 'AHC', 12)}-DB`,
+      `${colon(2033, 'AHC', 12)}\u2013DB`, `${colon(2033, 'AHC', 12)}:DB`, ['2033:AHC\u2013LKO', 12].join(':'), [2033, 'DHC', 1234].join(' : '), [2033, 'DHC', 1234].join(': '), [2033, 'INSC', 1234].join(' ')]) {
+      for (const next of [air, scc, manu, [2033, 'SCC OnLine', 'All', 12].join(' '), ['A.I.R.', 2033, 'S.C.', 5].join(' '), ['ILR', 2033, 'KAR', 12].join(' '), ['ए.आई.आर.', 2033, 'एस.सी.', 5].join(' ')]) {
+        expect(findCitations(`held in ${first}/${next} that`).map((span) => span.text)).toEqual([first, next])
+        // Only the first is on the list, so the second one must be stopped.
+        expect(blockUnlisted(`held in ${first}/${next} that`, [{ id: 'a1', ikDocId: '1', title: 'Made up', citation: first, court: 'Made-up Court', date: '2031-01-01', fetchedAt: '' }] as never).blocked).toHaveLength(1)
+      }
+    }
+    // A chain of three is read to its end, with or without spaces round the slash.
+    expect(findCitations(`${insc}/${air}/${scc}`).map((span) => span.text)).toEqual([insc, air, scc])
+    expect(findCitations(`${insc} / ${air} /${scc}`).map((span) => span.text)).toEqual([insc, air, scc])
+    // After a Manupatra id, which ends where the next report begins, and after a citation in brackets.
+    for (const next of [air, scc]) {
+      expect(findCitations(`held in ${manu}/${next}.`).map((span) => span.text)).toEqual([manu, next])
+      expect(findCitations(`held in (${air})/${next}.`).map((span) => span.text)).toEqual([air, next])
+    }
+    expect(findCitations(`see ${manu} and ${manu}/x`).map((span) => span.text)).toEqual([manu, `${manu}/x`])
+    // A file number or a path still starts none.
+    for (const court of ['DHC', 'PHC', 'CHC']) for (const report of ['SCR 4', 'AWC 3', 'AIR 3', 'SCC 44']) {
+      expect(findCitations(`File No. ${court}/123/2033 ${report} of the Record Room`)).toEqual([])
+    }
+    expect(findCitations(`FIR/${air} and 12/${scc}`)).toEqual([])
+  })
+
+  it('still leaves a date, a letter number, a slash-form year after a slash and a URL path alone', () => {
+    for (const text of ['The order was passed on 2023/12/05 by the officer.',
+      'Letter No. 28/36/2020 was issued to the petitioner.',
+      'filed 12/2033/DHC/45', 'https://example.example/2033/DHC/12']) {
+      expect(findCitations(text), text).toEqual([])
+      expect(stripUnlisted(text, [], []).text, text).toBe(text)
+    }
+  })
+})
+
+describe('citationReport agrees with findCitations on neutral citations', () => {
+  it('gives null for every neutral shape the scanner finds nothing in', () => {
+    for (const text of ['filed 12/2033/DHC/45', 'https://example.example/2033/DHC/12',
+      '2033/dhc/12', '2033/ker/1234']) {
+      expect(findCitations(text), text).toEqual([])
+      expect(citationReport(text), text).toBeNull()
+    }
+  })
+
+  it('names neutral for a neutral citation the scanner finds', () => {
+    expect(citationReport('2033:DHC:1234/2034:BHC:5678')).toBe('neutral')
+    expect(citationReport('filed AIR/2033:DHC:12')).toBe('neutral')
+  })
+})

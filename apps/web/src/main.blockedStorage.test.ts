@@ -35,9 +35,7 @@ describe('the app starting in a browser that refuses storage', () => {
   it('renders and cleans the return address', async () => {
     const main = await import('./main');
     expect(main).toBeDefined();
-    for (let i = 0; i < 50 && window.location.search !== '?keep=1'; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await vi.waitFor(() => expect(window.location.search).toBe('?keep=1'), { timeout: 5000 });
     const root = document.getElementById('root');
     expect(root?.innerHTML ?? '').not.toBe('');
     expect(window.location.search).toBe('?keep=1');

@@ -20,6 +20,8 @@ export interface FinalWordPanelProps {
   readDraft(): Promise<DraftRead>;
   /** The document of the draft the file is set beside, when the draft has more than one. */
   comparedWith?: string;
+  /** A stable key for the draft text: the draft is read again only when it changes, not on every redraw. */
+  draftKey?: string;
   onClose(): void;
 }
 
@@ -38,7 +40,7 @@ const excerpt = (line: string, words: string): string => {
 /** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
 const sentenceKey = (finding: FinalWordFinding, asked: (line: string, words: string) => boolean): string => {
   if (finding.kind === 'blank') return 'final_word.blank';
-  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference';
+  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference_check';
   if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
   return `final_word.${finding.kind}_${finding.change}`;
 };
@@ -85,7 +87,7 @@ const ResultView: FC<ResultProps> = ({ report, t }) => {
   );
 };
 
-export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, onClose }) => {
+export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, draftKey, onClose }) => {
   const t = useT();
   const id = useId();
   const [reading, setReading] = useState(false);
@@ -98,6 +100,16 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   const chosen = useRef(0);
   /** False once the panel is gone, so no answer sets state after unmount. */
   const alive = useRef(false);
+  /** The reader as it stands now, so a redraw that only makes a new function does not look like a new draft. */
+  const readDraftNow = useRef(readDraft);
+  readDraftNow.current = readDraft;
+  /** The draft text the shown report or failure was made from. */
+  const checkedDraft = useRef<string | null>(null);
+  /** Without a key the reader itself is watched, so every new reader counts as a possible change. */
+  const watchedDraft = draftKey === undefined ? readDraft : draftKey;
+  /** The watched draft as it stands now, so a comparison still running can tell it changed. */
+  const watchedDraftNow = useRef(watchedDraft);
+  watchedDraftNow.current = watchedDraft;
 
   useEffect(() => {
     alive.current = true;
@@ -106,18 +118,47 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     };
   }, []);
 
-  // The document the file is set beside or the draft changed, so an old report (or one still being read) no longer belongs.
+  // The document the file is set beside changed, so an old report (or one still being read) no longer belongs.
   useEffect(() => {
     chosen.current += 1;
     setReading(false);
     setReport(null);
     setFailure(null);
+    checkedDraft.current = null;
     if (shown.current) setStale(true);
     shown.current = false;
-  }, [comparedWith, readDraft]);
+  }, [comparedWith]);
+
+  // The draft itself changed only when its key (or, without one, its reader) changed, not when the screen redrew.
+  useEffect(() => {
+    if (checkedDraft.current === null) return;
+    let live = true;
+    void (async () => {
+      let draft: DraftRead;
+      try {
+        draft = await readDraftNow.current();
+      } catch {
+        draft = null;
+      }
+      if (!live) return;
+      const nextText = draft !== null && !('refusal' in draft) ? draft.text : null;
+      if (nextText === checkedDraft.current) return;
+      checkedDraft.current = nextText;
+      chosen.current += 1;
+      setReading(false);
+      setReport(null);
+      setFailure(null);
+      if (shown.current) setStale(true);
+      shown.current = false;
+    })();
+    return () => {
+      live = false;
+    };
+  }, [watchedDraft, comparedWith]);
 
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
+    const watchedAtStart = watchedDraftNow.current;
     const fail = (key: string): void => {
       setReading(false);
       setFailure(key);
@@ -138,7 +179,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     }
     let draft: DraftRead;
     try {
-      draft = await readDraft();
+      draft = await readDraftNow.current();
     } catch (error) {
       if (error instanceof HiddenNameInDraft) return fail('final_word.hidden_name');
       draft = null;
@@ -146,6 +187,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (!fresh()) return;
     if (draft === null) return fail('final_word.no_draft');
     if ('refusal' in draft) return fail(draft.refusal === 'no_template' ? 'final_word.no_template' : 'final_word.no_draft');
+    const { text } = draft;
+    checkedDraft.current = text;
     let next: FinalWordReport;
     try {
       next = checkFinalWord(draft.text, edited.text);
@@ -153,6 +196,26 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       return fail('final_word.not_read');
     }
     if (!fresh()) return;
+    // The screen redrew while the file was being read. The report stands when the words of the draft are the same.
+    const sameWords = async (): Promise<boolean> => {
+      try {
+        const now = await readDraftNow.current();
+        return now !== null && !('refusal' in now) && now.text === text;
+      } catch {
+        return false;
+      }
+    };
+    const kept = watchedDraftNow.current === watchedAtStart || await sameWords();
+    if (!fresh()) return;
+    if (!kept) {
+      checkedDraft.current = null;
+      setReading(false);
+      setReport(null);
+      setFailure(null);
+      setStale(true);
+      shown.current = false;
+      return;
+    }
     if (next.tooLong === true) return fail('final_word.too_long');
     setReading(false);
     setReport(next);
@@ -169,6 +232,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReport(null);
     setFailure(null);
     setStale(false);
+    checkedDraft.current = null;
     // A .doc name is read too, so a real old .doc gets its own message rather than the .docx-name message.
     if (!/\.(docx|doc)$/i.test(file.name)) {
       setFailure('final_word.not_docx');

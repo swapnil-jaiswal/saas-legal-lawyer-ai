@@ -62,14 +62,14 @@ describe('FinalWordPanel', () => {
   it('keeps the sentence about proof beside an empty result', async () => {
     show({ file: DRAFT });
     choose(docx());
-    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found.')).toBeInTheDocument();
+    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
   it('says a file too long to compare was not checked, never that nothing was found', async () => {
     show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file is too long to compare here, so nothing was checked.');
-    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).not.toBeInTheDocument();
     expect(screen.queryByText(/does not look like this draft/)).not.toBeInTheDocument();
   });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {
@@ -77,6 +77,14 @@ describe('FinalWordPanel', () => {
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file does not look like this draft.');
     expect(screen.getByText(/References to paragraph numbers were not checked/)).toBeInTheDocument();
+  });
+  it('words a paragraph reference finding as a reference to check, not as a missing paragraph', async () => {
+    const draft = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
+    const file = draft.replace('3. The seal stands.', '3. The rule in para 99 applies.');
+    show({ draft, file });
+    choose(docx());
+    expect(await screen.findByText('Check this paragraph reference: para 99')).toBeInTheDocument();
+    expect(screen.queryByText(/No paragraph with this number/)).toBeNull();
   });
   it('refuses a file of another kind without reading it', async () => {
     const { readFile } = show();
@@ -152,6 +160,35 @@ describe('FinalWordPanel', () => {
     rerender(<FinalWordPanel {...props} comparedWith="Affidavit" />);
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
   });
+  it('asks to check again when the words of the draft changed while they were read', async () => {
+    let finish = (_: DraftRead): void => undefined;
+    const slow = vi.fn(() => new Promise<DraftRead>((resolve) => { finish = resolve; }));
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: DRAFT }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={slow} onClose={vi.fn()} />);
+    choose(docx());
+    await waitFor(() => { expect(slow).toHaveBeenCalled(); });
+    rerender(<FinalWordPanel readFile={readFile} onClose={vi.fn()}
+      readDraft={vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }))} />);
+    finish({ text: DRAFT });
+    expect(await screen.findByText('The draft changed. Check the file again.')).toBeInTheDocument();
+    expect(screen.queryByText(/No changed citation/)).toBeNull();
+  });
+  it('names a paragraph that is not there in words, not by a code', async () => {
+    show({ file: `${DRAFT}\n4. The facts of paragraph 99 above are repeated.` });
+    choose(docx());
+    expect(await screen.findByText('Check this paragraph reference: paragraph 99')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/final_word\./);
+  });
+  it('keeps a file being read when the screen redraws and the draft words stay the same', async () => {
+    let finish = (_: EditedRead): void => undefined;
+    const readFile = vi.fn(() => new Promise<EditedRead>((resolve) => { finish = resolve; }));
+    const same = () => vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={same()} onClose={vi.fn()} />);
+    choose(docx());
+    rerender(<FinalWordPanel readFile={readFile} readDraft={same()} onClose={vi.fn()} />);
+    finish({ text: EDITED });
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+  });
   it('clears the report when the draft text changes and asks to check again', async () => {
     const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
     const onClose = vi.fn();
@@ -164,6 +201,20 @@ describe('FinalWordPanel', () => {
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
+  });
+  it('compares with the words now on the screen when the draft changes while the file is still being read', async () => {
+    let finish: (read: EditedRead) => void = () => undefined;
+    const readFile = vi.fn(() => new Promise<EditedRead>((resolve) => { finish = resolve; }));
+    const onClose = vi.fn();
+    const readDraftA = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const readDraftB = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraftA} onClose={onClose} />);
+    choose(docx());
+    rerender(<FinalWordPanel readFile={readFile} readDraft={readDraftB} onClose={onClose} />);
+    finish({ text: EDITED });
+    expect(await screen.findByRole('heading', { name: /Look at these places/ })).toBeInTheDocument();
+    expect(document.body.textContent).toContain('14.03.2030');
+    expect(readDraftA).not.toHaveBeenCalled();
   });
   it('reads one line once for a thousand references on it', async () => {
     const line = `4. ${'para 99 '.repeat(1000)}`;
@@ -178,6 +229,29 @@ describe('FinalWordPanel', () => {
   it('says in its limits that headers and footers are not read', () => {
     show();
     expect(screen.getByText(/Headers and footers are not read/)).toBeInTheDocument();
+  });
+  it('says in its limits what is still not found', () => {
+    show();
+    const limits = screen.getByText(/Finding nothing is no proof/);
+    expect(limits).toHaveTextContent('A value moved between table cells may not be found, because the Word reader puts each cell on its own line');
+    expect(limits).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
+    expect(limits).toHaveTextContent('A reference that still exists after renumbering');
+    expect(limits).toHaveTextContent('Signing lines and lines with only signs are not reported');
+    expect(limits).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');
+    expect(limits).toHaveTextContent('other numbers written in words may not be read');
+    expect(limits).toHaveTextContent('Headers and footers are not read');
+  });
+  it('says beside an empty result what is still not found', async () => {
+    show({ file: DRAFT });
+    choose(docx());
+    const none = await screen.findByText(/No changed citation/);
+    expect(none).toHaveTextContent('A value moved between table cells may not be found');
+    expect(none).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
+    expect(none).toHaveTextContent('A reference that still exists after renumbering');
+    expect(none).toHaveTextContent('Signing lines and lines with only signs are not reported');
+    expect(none).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');
+    expect(none).toHaveTextContent('other numbers written in words may not be found');
+    expect(none).toHaveTextContent('Headers and footers are not read');
   });
   it('announces the result and its count in a live region after reading', async () => {
     show();
@@ -224,6 +298,25 @@ describe('FinalWordPanel', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Word file (.docx)').value).toBe('');
     choose(docx());
     await waitFor(() => expect(readDraft).toHaveBeenCalledTimes(2));
+  });
+  it('reads the draft once when five redraws change nothing, and clears on a real draft change', async () => {
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: EDITED }));
+    const readDraft = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const onClose = vi.fn();
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraft} draftKey="d1" onClose={onClose} />);
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    const before = readDraft.mock.calls.length;
+    for (let i = 0; i < 5; i += 1) {
+      rerender(<FinalWordPanel readFile={readFile} readDraft={vi.fn(async (): Promise<DraftRead> => readDraft())} draftKey="d1" onClose={onClose} />);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+    expect(readDraft.mock.calls.length - before).toBeLessThanOrEqual(1);
+    expect(screen.getByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
+    const changed = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    rerender(<FinalWordPanel readFile={readFile} readDraft={changed} draftKey="d2" onClose={onClose} />);
+    await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
+    expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
   });
   it('closes by its button', () => {
     const { onClose } = show();

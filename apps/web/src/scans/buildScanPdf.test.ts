@@ -229,3 +229,39 @@ describe('after the join of the fixes', () => {
     expect(places).toEqual([1, 2, 1, 2])
   })
 })
+
+describe('a photo with shadow or grain among black and white pages', () => {
+  const [width, height] = [510, 840]
+  const drawn = (tone: (x: number, y: number) => number) => (): GreyPlane => {
+    const data = new Uint8Array(width * height)
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[y * width + x] = y % 40 < 4 && x % 30 < 6 ? tone(x, y) * 0.2 : tone(x, y)
+    return { width, height, data }
+  }
+  const page = (render: () => GreyPlane, edits = NO_EDITS) => chosen({ aspect: width / height, nativeLongSide: height, render: async () => render() }, edits)
+  const clean = drawn(() => 245)
+  const shaded = drawn((x) => 238 - (148 * x) / width)
+  const bits = (doc: PDFDocument) => doc.getPages().map((one) => one.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict))
+    .map((found) => (doc.context.lookup(found.get(found.keys()[0]!)) as PDFRawStream).dict.get(PDFName.of('BitsPerComponent'))?.toString())
+
+  it('stays grey and is named, and the clean page stays one bit a pixel', async () => {
+    const { bytes, facts } = await made([page(clean), page(shaded)])
+    expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, true])
+    expect(facts.pages[1]!.lostInk).toBeUndefined()
+    expect(bits(await PDFDocument.load(bytes))).toEqual(['1', '8'])
+  })
+  it('is judged before it is straightened, and a clean page that is straightened stays black and white', async () => {
+    const tilted = { ...NO_EDITS, tilt: 3 }
+    const { facts } = await made([page(drawn(() => 200), tilted), page(shaded, tilted)])
+    expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, true])
+  })
+  it('is not named when the advocate chose grey', async () => {
+    expect((await made([page(shaded)], { colour: 'grey' })).facts.pages[0]!.keptGrey).toBeUndefined()
+  })
+  it('is pressed harder to meet the size limit, and the black and white pages are drawn only once', async () => {
+    const plain = page(clean)
+    const drawing = vi.spyOn(plain.page, 'render')
+    const { bytes } = await made([plain, ...Array.from({ length: 10 }, () => page(shaded))], { sizeLimitMb: 0.75 })
+    expect(bytes.length).toBeLessThanOrEqual(750_000)
+    expect(drawing).toHaveBeenCalledTimes(1)
+  })
+})

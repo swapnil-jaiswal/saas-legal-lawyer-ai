@@ -1,6 +1,8 @@
 // The annexure list editor. Controlled: every change leaves through onChange. A label is never typed here; every
 // label comes from the template through the one rule in @arzi/core/annexures, so no court format is written in this
 // file and the workspace and this list never number an annexure differently.
+import { isIsoDate } from '@arzi/core/drafts';
+import { LAST_DATE } from '../shared/lastDate';
 import { useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
@@ -153,9 +155,14 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
           id={dateId}
           style={controlStyle}
           type="date"
+          max={LAST_DATE}
           value={annexure.date ?? ''}
           aria-describedby={dateBoxDescribedBy(dateId, annexure.date ?? '')}
-          onChange={(event) => onPatch({ date: event.target.value || null })}
+          onChange={(event) => {
+            const { value } = event.target;
+            // A box that ignores its last day may still hand over a longer year; the stored date stays as it is.
+            if (value === '' || isIsoDate(value)) onPatch({ date: value || null });
+          }}
         />
         <DateWords id={dateId} value={annexure.date ?? ''} />
       </div>

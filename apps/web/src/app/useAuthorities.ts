@@ -81,6 +81,7 @@ import type { DocPermissions } from '../authorities/docPermissions';
 import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
 import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
+import { IK_QUERY_TOO_LONG } from '../drafting/outgoing';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest } from '../drafting/caseGuardRequest';
 import { useT } from '../i18n/language';
@@ -479,16 +480,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     });
   }, [editWith, stopped]);
 
-  /** Once a lookup has answered for a pending entry, its badge says what the answer found, never Checking. */
+  /** Once a lookup has answered for a pending entry, its badge says what the answer found, never Checking. A badge
+   *  that says the lookup failed is rewritten too when a later lookup answers: Try again is how the advocate gets one. */
   const recordIdentity = useCallback((docId: string,
     answer: { kind: 'found'; meta: IkDocMeta } | { kind: 'not_found' } | { kind: 'failed' }): void => {
-    const pending = entriesRef.current.some((entry) => entry.authority.ikDocId.trim() === docId
-      && (entry.identity as string) === 'pending');
-    if (!pending) return;
+    const waits = (entry: AuthorityEntry): boolean => entry.authority.ikDocId.trim() === docId
+      && ((entry.identity as string) === 'pending' || (answer.kind !== 'failed' && entry.identity === 'lookup_failed'));
+    if (!entriesRef.current.some(waits)) return;
     editWith((current) => {
       let changed = false;
       const authorities = current.authorities.map((entry) => {
-        if (entry.authority.ikDocId.trim() !== docId || (entry.identity as string) !== 'pending') return entry;
+        if (!waits(entry)) return entry;
         const identity = core.identityFromMeta({ title: entry.authority.title, citation: entry.authority.citation,
           court: entry.authority.court, date: entry.authority.date }, answer, now()).identity;
         changed = true;
@@ -1178,7 +1180,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }
     const built = build('search', { query, page }, searchMap);
     if (!built.ok) {
-      return { ok: false, status: 0, code: built.code, message: built.message, retryable: false };
+      const code = built.message === IK_QUERY_TOO_LONG ? 'payload_too_large' : built.code;
+      return { ok: false, status: 0, code, message: built.message, retryable: false };
     }
     if (stopped()) {
       return { ok: false, status: 0, code: 'unauthenticated', message: 'The search could not be made. Try again.', retryable: false };
@@ -1293,9 +1296,30 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }));
   }, [editWith, matter]);
 
+  /** A passage that could not be read is read again from the judgment just opened: no lookup is made for it, and
+   *  the mark is not left unreadable beside its own text. */
+  const readAgain = useCallback(async (entry: AuthorityEntry): Promise<void> => {
+    for (const passage of entry.passages) {
+      const key = `${entry.authority.id}#${passage.id}`;
+      if (readsRef.current[key] !== 'unreadable') continue;
+      const read = await readPassage(entry, passage);
+      if (stopped()) return;
+      const text = read.text;
+      if (text !== null) passageRef.current = { ...passageRef.current, [key]: text };
+      readsRef.current = { ...readsRef.current, [key]: read.status };
+      setPassages((current) => ({ ...current,
+        texts: text === null ? current.texts : { ...current.texts, [key]: text },
+        reads: { ...current.reads, [key]: read.status } }));
+    }
+  }, [readPassage, stopped]);
+
+  /** Which press of Open the screen is waiting for: a later press, or closing the viewer, leaves an older one behind. */
+  const viewerSeq = useRef(0);
   const open = useCallback((authorityId: string): void => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
+    viewerSeq.current += 1;
+    const seq = viewerSeq.current;
     const docId = entry.authority.ikDocId;
     // Q5: a manually confirmed judgment has no Indian Kanoon text to open; the list shows its source link instead.
     if (docId.trim() === '') {
@@ -1312,6 +1336,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (meta !== null) recordIdentity(docId, { kind: 'found', meta });
       inView.current = { docId, text: held };
       setViewer({ authorityId, status: 'ready', text: held });
+      void readAgain(entry);
       return;
     }
     setViewer({ authorityId, status: 'loading', text: null });
@@ -1319,16 +1344,23 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       // A judgment already being fetched for this visit is the same request, not a second one.
       const outcome = await fetchOnce(docId);
       if (stopped()) return;
+      if (seq !== viewerSeq.current) {
+        // Another judgment is on screen by now. What arrived still reads this one's marks, if it may be held.
+        if (heldText(docId) !== null) await readAgain(entry);
+        return;
+      }
       if (outcome.status !== 'ok') {
         setViewer({ authorityId, status: outcome.status === 'not_found' ? 'not_found' : 'lookup_failed', text: null });
         return;
       }
       inView.current = { docId, text: outcome.text };
       setViewer({ authorityId, status: 'ready', text: outcome.text });
+      await readAgain(entry);
     })();
-  }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas]);
+  }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas, readAgain]);
 
   const closeViewer = useCallback((): void => {
+    viewerSeq.current += 1;
     inView.current = null;
     setViewer({ authorityId: null, status: 'loading', text: null });
   }, []);
@@ -1345,7 +1377,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (stopped()) return;
       editWith((current) => ({
         ...current,
-        authorities: current.authorities.map((entry) => entry.authority.id !== authorityId ? entry : {
+        // The same words marked already are one passage, so a second press of Mark adds nothing.
+        authorities: current.authorities.map((entry) => entry.authority.id !== authorityId
+          || entry.passages.some((p) => p.start === start && p.end === end && p.sha256 === sha256) ? entry : {
           ...entry,
           passages: [...entry.passages, { id, start, end, sha256 }],
         }),

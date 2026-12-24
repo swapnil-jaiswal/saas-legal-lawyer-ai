@@ -27,9 +27,12 @@ describe.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as
 })
 
 it('writes the exception down: only the legal grounds and the prayer', () => {
-  expect([...BASIS_EXEMPT_SECTIONS]).toEqual(['grounds', 'prayer'])
+  expect([...BASIS_EXEMPT_SECTIONS]).toEqual(['grounds', 'prayer', 'interim_prayer', 'application_prayer'])
   expect(sectionAsksBasis('petition', 'grounds')).toBe(false)
   expect(sectionAsksBasis('petition', 'prayer')).toBe(false)
+  // The prayer of an application stands under a key of its own.
+  expect(sectionAsksBasis('interim_relief_application', 'interim_prayer')).toBe(false)
+  expect(sectionAsksBasis('interim_relief_application', 'application')).toBe(true)
   expect(sectionAsksBasis('stay', 'stay_application')).toBe(true)
   expect(sectionAsksBasis('misc_application', 'application')).toBe(true)
   expect(sectionAsksBasis('replication', 'reply')).toBe(true)

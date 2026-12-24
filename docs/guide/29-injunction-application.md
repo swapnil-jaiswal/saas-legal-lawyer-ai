@@ -4,7 +4,7 @@ This page follows the application for a temporary injunction in a pending civil 
 
 ## Make the draft
 
-1. Open "Drafts" and fill in "Title".
+1. Open "Drafts", press "+ New draft" and fill in "Title". With no drafts yet, the form is already open.
 2. Under "Document type", choose "Other document types" and then "Application for temporary injunction".
 3. Choose "Draft language" and "Paper size". Press "Create and open draft".
 
@@ -41,7 +41,7 @@ Open the "Draft" stage and press "Edit sections". The application has these sect
 
 Press "Draft this section" on a section that has no text. Read every paragraph and press "Approve" when it is right.
 
-"Urgency and ex parte relief" is optional when "Is an ex parte ad interim order sought?" is answered "No" or left unanswered, and it always prints only when it has text. When that answer is "Yes", the download is blocked until the section has text, because it states the reasons for not giving notice first. The "Affidavit in support" is the sworn section. Choose a basis for each of its paragraphs. The app then prints its verification clause. The choices of basis are on [the basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md).
+"Urgency and ex parte relief" is optional when "Is an ex parte ad interim order sought?" is answered "No" or left unanswered, and it always prints only when it has text. When that answer is "Yes", the download is blocked until the section has text, because it states the reasons for not giving notice first. The "Affidavit in support" is the sworn section. It swears to "Brief facts", "Prima facie case", "Balance of convenience", "Irreparable injury" and "Urgency and ex parte relief" as well. Choose a basis for each paragraph of the affidavit and of those sections. The app then prints its verification clause. The choices of basis are on [the basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md).
 
 ## Before you download
 
@@ -51,7 +51,7 @@ Open "Check and download". The checks stand under "Before the file is written". 
 - "Filed under (section, order or rule, and the Act)" has text.
 - "Prima facie case", "Balance of convenience", "Irreparable injury", "Prayer" and "Affidavit in support" have text.
 - When "Is an ex parte ad interim order sought?" is answered "Yes", "Urgency and ex parte relief" has text, because it states the reasons for not giving notice first.
-- The "Affidavit in support" has a basis for its paragraphs, so its verification prints.
+- The "Affidavit in support" and the sections it swears to have a basis for every paragraph.
 
 A blocked row is marked "Blocked". These are the lines that can stand against the file:
 
@@ -66,6 +66,6 @@ The "Before filing" list adds one point for this type: "Reasons for not giving n
 
 ## हिंदी में
 
-"Questions about the case" में "Court" और "Suit number and date of filing" भरिए। "Filed under (section, order or rule, and the Act)" पहले से भरा है और उसे बदला या मिटाया जा सकता है। धारा 151 वैकल्पिक है। "Prima facie case", "Balance of convenience", "Irreparable injury", "Prayer" और "Affidavit in support" खाली हों तो डाउनलोड रुक जाता है। "Is an ex parte ad interim order sought?" का जवाब "Yes" हो तो "Urgency and ex parte relief" में भी पाठ ज़रूरी है। "Affidavit in support" में हर पैराग्राफ का आधार और उसका सत्यापन भी ज़रूरी है। प्रावधान कौन सा लिखना है, यह अधिवक्ता तय करता है।
+"Questions about the case" में "Court" और "Suit number and date of filing" भरिए। "Filed under (section, order or rule, and the Act)" पहले से भरा है और उसे बदला या मिटाया जा सकता है। धारा 151 वैकल्पिक है। "Prima facie case", "Balance of convenience", "Irreparable injury", "Prayer" और "Affidavit in support" खाली हों तो डाउनलोड रुक जाता है। "Is an ex parte ad interim order sought?" का जवाब "Yes" हो तो "Urgency and ex parte relief" में भी पाठ ज़रूरी है। "Affidavit in support" और "Brief facts", "Prima facie case", "Balance of convenience", "Irreparable injury", "Urgency and ex parte relief" के हर पैराग्राफ का आधार भी ज़रूरी है। प्रावधान कौन सा लिखना है, यह अधिवक्ता तय करता है।
 
 Next: [the document types and their layout](18-document-types.md).

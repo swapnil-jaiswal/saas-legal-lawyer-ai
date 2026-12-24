@@ -18,6 +18,11 @@ export const readingResultWords: UiCatalogue = {
   // Pages that were not read, named at the top of every result. Two keys: a PDF names pages ("Pages 4 and 9 were not
   // read"), and a place list that mixes pages and paragraphs is named with the words the list itself carries.
   'reading_result.unread': { en: 'Pages {numbers} were not read', hi: 'पृष्ठ {numbers} नहीं पढ़े गए' },
+  // One place alone is named in the singular.
+  // translator: check
+  'reading_result.unread_one_page': { en: 'Page {n} was not read', hi: 'पृष्ठ {n} नहीं पढ़ा गया' },
+  // translator: check
+  'reading_result.unread_one_para': { en: 'Paragraph {n} was not read', hi: 'अनुच्छेद {n} नहीं पढ़ा गया' },
   'reading_result.unread_places': { en: '{places} were not read', hi: '{places} नहीं पढ़े जा सके' },
   // A result whose answer was cut at the output limit: its points are shown, with this one plain line.
   'reading_result.incomplete': {

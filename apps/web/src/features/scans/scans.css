@@ -25,13 +25,7 @@
 }
 
 .scans__file {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-height: 44px;
   margin-bottom: 16px;
-  font: inherit;
 }
 
 .scans__alert {

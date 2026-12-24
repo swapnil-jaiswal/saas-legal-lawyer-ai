@@ -1,6 +1,6 @@
 // F1 "New paper from this case": wiring on the real App and real workspace. Invented names and data only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
@@ -387,10 +387,9 @@ describe('New paper from this case: wiring', () => {
     await settle(20);
     fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-      await new Promise((r) => setTimeout(r, 40));
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await vi.waitFor(() => expect(fetch.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(1), { timeout: 5000 });
+    await settle(40); // a second, late send must still be counted
     const sent = fetch.calls.filter((call) => call.url.endsWith('/v1/model'));
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).not.toMatch(NAMES);

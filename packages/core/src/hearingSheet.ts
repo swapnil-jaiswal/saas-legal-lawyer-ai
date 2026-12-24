@@ -223,7 +223,17 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   const entryNext = lastEntry === undefined ? null : isoDate(lastEntry.nextDate)
   const entryDay = lastEntry === undefined ? null : isoDate(lastEntry.hearingDate)
   // The diary's own next date stands when it is not in the past of the entry it belongs to.
-  const nextDate = draftNext ?? (entryNext !== null && (entryDay === null || entryNext >= entryDay) ? entryNext : null)
+  // The draft's own date is out of date once the diary records a hearing on or after it that was adjourned to a later
+  // day: the latest such hearing's next date is printed, whether or not an order note was written for it.
+  const adjourned = draftNext === null ? undefined : openEntries(readDiary(matter.diary))
+    .flatMap((entry) => {
+      const day = isoDate(entry.hearingDate)
+      const next = isoDate(entry.nextDate)
+      return day !== null && next !== null && day >= draftNext && next > day ? [{ day, next, createdAt: entry.createdAt }] : []
+    })
+    .sort((a, b) => (a.day === b.day ? laterFirst(a, b) : a.day < b.day ? 1 : -1))[0]
+  const nextDate = adjourned?.next ?? draftNext
+    ?? (entryNext !== null && (entryDay === null || entryNext >= entryDay) ? entryNext : null)
 
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
   const seen = new Set<string>()

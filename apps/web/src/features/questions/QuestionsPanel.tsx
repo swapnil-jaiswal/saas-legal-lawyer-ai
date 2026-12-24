@@ -1,5 +1,5 @@
 import type { ContradictionCoverage } from '../sections/SectionsScreen';
-import { useId, useRef, useState } from 'react';
+import { useContext, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Contradiction, Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
@@ -10,7 +10,7 @@ import { groupQuestions, sectionName } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
-import { useReportUnsaved } from '../../app/unsavedEdits';
+import { UnsavedEditsContext, useReportUnsaved } from '../../app/unsavedEdits';
 import './questionsInDraft.css';
 
 // The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
@@ -170,6 +170,7 @@ const OpenQuestion = ({
   onDismiss(id: string): void;
 }) => {
   const t = useT();
+  const edits = useContext(UnsavedEditsContext);
   const fieldId = useId();
   const key = pendingKey(group.question.id);
   const answerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -182,6 +183,10 @@ const OpenQuestion = ({
   };
   const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
+  // An answered or dismissed question leaves the list at once, before the effect of useReportUnsaved can run, so its
+  // entry is taken off here as well.
+  const letGo = (): void => edits?.report(`question:${group.question.id}`, null);
+
   // Save answer: the words go into every question of the group and the box empties. Blank words are never saved.
   const save = (): boolean => {
     const text = answer.trim();
@@ -189,6 +194,7 @@ const OpenQuestion = ({
     for (const question of group.questions) onAnswer(question.id, text);
     pendingAnswers.delete(key);
     setAnswer('');
+    letGo();
     return true;
   };
   // Discard changes empties the box only: the question stays open, unlike Dismiss.
@@ -238,6 +244,7 @@ const OpenQuestion = ({
           for (const question of group.questions) onDismiss(question.id);
           pendingAnswers.delete(key);
           setAnswer('');
+          letGo();
         }}>
           {t('interview.dismiss')}
         </button>

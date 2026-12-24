@@ -101,6 +101,14 @@ describe('clientQuestions', () => {
     expect(list.map((one) => one.suggested)).toEqual([true])
     expect(clientQuestionText(list, ['o'], 'Please answer:')).toBe(`Please answer:\n\n1. ${ordinary}`)
   })
+  it('never ticks or offers a repeated question that holds a stand-in', () => {
+    const list = clientQuestions([ask('a', 'Did PARTY_1 sign the deed?'), ask('b', 'Did PARTY_1 sign the deed?')])
+    expect(list).toEqual([{ id: 'a', text: 'Did PARTY_1 sign the deed?', suggested: false }])
+    expect(clientQuestionText(list, ['a', 'b'], 'Please answer:')).toBe('')
+    const varied = clientQuestions([ask('a', 'Did PARTY_A sign the deed?'), ask('b', 'did party_a sign the deed?')])
+    expect(varied).toEqual([{ id: 'a', text: 'Did PARTY_A sign the deed?', suggested: false }])
+    expect(clientQuestionText(varied, ['a', 'b'], 'Please answer:')).toBe('')
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])

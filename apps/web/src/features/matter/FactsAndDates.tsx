@@ -3,6 +3,8 @@
 // nothing of its own. A proposed row needs confirming before it travels further,
 // each fact keeps the quote it was extracted from, and a contradiction is shown
 // on the row it names, matched by section id and paragraph id.
+import { isIsoDate } from '@arzi/core/drafts';
+import { LAST_DATE } from '../shared/lastDate';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { FactsAndDatesProps as FactsAndDatesBaseProps } from '../../contract';
@@ -258,12 +260,15 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     <input
                       id={dateId}
                       type="date"
+                      max={LAST_DATE}
                       style={field}
                       value={entry.date ?? ''}
                       aria-describedby={dateBoxDescribedBy(dateId, entry.date ?? '')}
-                      onChange={(event) =>
-                        editEntry(entry.id, { date: event.target.value === '' ? null : event.target.value })
-                      }
+                      onChange={(event) => {
+                        const { value } = event.target;
+                        // A box that ignores its last day may still hand over a longer year; the date stays as it is.
+                        if (value === '' || isIsoDate(value)) editEntry(entry.id, { date: value === '' ? null : value });
+                      }}
                     />
                     <DateWords id={dateId} value={entry.date ?? ''} />
                   </div>
