@@ -707,7 +707,7 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
   const draftNums = context?.draftLines.get(key)
   const allNums = own.flatMap((one) => one.numbers)
   const explained = (n: number, draft: number[]): boolean =>
-    draft.includes(n) || draft.some((old) => context?.renumber.get(old) === n)
+    draft.some((old) => (context?.renumber.has(old) ? context.renumber.get(old) === n : old === n))
   if (draftNums && draftNums.some((draft) => {
     if (allNums.some((n) => !carried.has(n))) return false
     if (allNums.some((n) => !explained(n, draft))) return false
@@ -787,6 +787,66 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   return stands * 10 < draftNorms.length * 3
 }
 
+interface NumberedLine {
+  number: number
+  norm: string
+  words: Set<string>
+}
+
+const numberedOf = (lines: ReadLine[]): NumberedLine[] => {
+  const out: NumberedLine[] = []
+  for (const line of lines) {
+    const typed = TYPED.exec(line.safe)
+    if (!typed) continue
+    const tokens = (line.norm.match(/[\p{L}\p{M}]+/gu) ?? [])
+      .filter((word) => word.length > 1).map((word) => word.toLowerCase())
+    out.push({ number: Number(Number(asAscii(typed[1] ?? ''))), norm: line.norm, words: new Set(tokens) })
+  }
+  return out
+}
+
+const alikeLines = (a: NumberedLine, b: NumberedLine): boolean => {
+  if (a.norm === b.norm) return true
+  if (a.words.size === 0 || b.words.size === 0) return false
+  let common = 0
+  for (const word of a.words) if (b.words.has(word)) common += 1
+  const union = a.words.size + b.words.size - common
+  return common * 2 >= union
+}
+
+// Pairs the numbered paragraphs of the two texts in order, allowing inserted and removed paragraphs.
+const pairNumbers = (draft: ReadLine[], edited: ReadLine[]): [number, number][] => {
+  const left = numberedOf(draft)
+  const right = numberedOf(edited)
+  const pairs: [number, number][] = []
+  let i = 0
+  let j = 0
+  const ahead = 8
+  while (i < left.length && j < right.length) {
+    const a = left[i] as NumberedLine
+    const b = right[j] as NumberedLine
+    if (alikeLines(a, b)) {
+      pairs.push([a.number, b.number])
+      i += 1
+      j += 1
+      continue
+    }
+    let nextRight = -1
+    for (let k = j + 1; k < right.length && k <= j + ahead; k += 1) {
+      if (alikeLines(a, right[k] as NumberedLine)) { nextRight = k; break }
+    }
+    if (nextRight !== -1) { j = nextRight; continue }
+    let nextLeft = -1
+    for (let k = i + 1; k < left.length && k <= i + ahead; k += 1) {
+      if (alikeLines(left[k] as NumberedLine, b)) { nextLeft = k; break }
+    }
+    if (nextLeft !== -1) { i = nextLeft; continue }
+    i += 1
+    j += 1
+  }
+  return pairs
+}
+
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const draftLines = cleanLines(draft).map(readLine)
   const editedLines = cleanLines(edited).map(readLine)
@@ -839,19 +899,8 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
       else draftLinesByKey.set(key, [ownNumbers])
     }
     const renumber = new Map<number, number>()
-    const draftNumbers = new Map<string, number>()
-    const editedNumbers = new Map<string, number>()
-    for (const line of draftLines) {
-      const typed = TYPED.exec(line.safe)
-      if (typed) draftNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
-    }
-    for (const line of editedLines) {
-      const typed = TYPED.exec(line.safe)
-      if (typed) editedNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
-    }
-    for (const [lineNorm, oldNumber] of draftNumbers) {
-      const newNumber = editedNumbers.get(lineNorm)
-      if (newNumber !== undefined && newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
+    for (const [oldNumber, newNumber] of pairNumbers(draftLines, editedLines)) {
+      if (newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
     }
     const context: ReferenceContext = { draftLines: draftLinesByKey, renumber }
     for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context))
