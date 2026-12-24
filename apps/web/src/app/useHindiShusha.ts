@@ -63,6 +63,19 @@ const beforeCaretWord = (text: string, caret: number): string => {
   return text.slice(0, at)
 }
 
+/** The word still being typed in one field: where it starts, and the base it is left out of. */
+interface Held {
+  start: number
+  base: string
+}
+
+/** True when the field differs from the base only by the held word, and the caret is inside it, not at its end. */
+const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
+  const tail = held.base.slice(held.start)
+  const end = text.length - tail.length
+  return caret >= held.start && caret < end && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
+}
+
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
   if (typeof setter === 'function') setter.call(field, text)
@@ -92,6 +105,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
   const baseOf = useRef(new WeakMap<HTMLTextAreaElement, string>())
   const undoOf = useRef(new WeakMap<HTMLTextAreaElement, Undoable>())
   const lastField = useRef<HTMLTextAreaElement | null>(null)
+  const heldOf = useRef(new WeakMap<HTMLTextAreaElement, Held>())
 
   const setOn = useCallback(
     (next: boolean) => {
@@ -145,6 +159,9 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           return
         }
         const caret = caretOf(field)
+        // A correction inside the word being typed: it is still the same unfinished word, so it stays out of the base.
+        const held = heldOf.current.get(field)
+        if (final === false && held !== undefined && held.base === base && isInsideHeld(text, held, caret)) return
         const run = shushaTypedRun(text, base, caret, final, insert)
         if (run.ok === false) {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
@@ -163,7 +180,9 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             baseOf.current.set(field, text)
           } else {
             // Keep the unfinished typed run out of the base so the next key extends the same run.
-            baseOf.current.set(field, text.slice(0, run.start) + text.slice(run.end))
+            const without = text.slice(0, run.start) + text.slice(run.end)
+            baseOf.current.set(field, without)
+            heldOf.current.set(field, { start: run.start, base: without })
           }
           return
         }
@@ -181,6 +200,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             }
             const pendingStart = lastBreak + 1
             newBase = step.text.slice(0, run.start + pendingStart) + step.text.slice(place)
+            heldOf.current.set(field, { start: run.start + pendingStart, base: newBase })
           }
         }
         baseOf.current.set(field, newBase)
