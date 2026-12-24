@@ -2162,18 +2162,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // The checks and the notes stand on Check and download, the details on Draft: none is on screen in the Brief. While
   // the Brief is in front they wait for a pause in the typing; on every other tab they read the draft as it stands.
-  const bothMatters = useMemo(() => ({ settledMatter: matter, checkedMatter: printedMatter }), [matter, printedMatter]);
-  const { settledMatter, checkedMatter } = useSettled(bothMatters, stage === 'brief');
+  const { gateFor, selfCheckedCitations } = authorities;
+  const toCheck = useMemo(() => ({ settledMatter: matter, checkedMatter: printedMatter, gateFor, selfCheckedCitations }),
+    [matter, printedMatter, gateFor, selfCheckedCitations]);
+  const checked = useSettled(toCheck, stage === 'brief');
+  const { settledMatter, checkedMatter } = checked;
+  const citationGate = useMemo(() => checked.gateFor(document), [checked, document]);
   const rawExporter = useExport({
     matter: checkedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
     paperSize, onPaperSize, margins: savedMarginOverride, onMargins: writeMargins,
-    citationGate: authorities.gateFor(document), importPending: importer.open,
+    citationGate, importPending: importer.open,
     importWaiting: importer.pending,
     // The citations the advocate checked himself, so the download checks say who checked them and the court paper
     // still prints no note at all.
-    selfCheckedCitations: authorities.selfCheckedCitations,
+    selfCheckedCitations: checked.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
     ...(registerBlocks === undefined ? {} : { registerBlocks }),
   });
@@ -2186,7 +2190,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
   // are written through the workspace's own autosave, so undo and the Drive sync behave as they do everywhere else.
   const annexureChecks = useAnnexureWarnings({
-    matter, update: autosave.editWith, template: exporter.template, format: formatNumber,
+    matter: settledMatter, update: autosave.editWith, template: exporter.template, format: formatNumber,
   });
 
   // N13: the notes an advocate reads before the download. Nothing here stops a file that is free today and nothing
