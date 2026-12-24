@@ -254,6 +254,8 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
 const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
   rejoinder_preliminary: 'affidavit_opening',
   rejoinder_para_wise: 'affidavit_opening',
+  preliminary_submissions: 'affidavit_opening',
+  para_wise_reply: 'affidavit_opening',
 };
 
 // What the file of a document type has a line for, so the download gate names no blank the file does not have. The

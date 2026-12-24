@@ -37,11 +37,11 @@ describe('one unread place on the screen', () => {
 
   it('one unread paragraph reads in the singular in English and in Hindi', () => {
     const { unmount } = render(<ReadingResultView {...props(result({ unread: [{ kind: 'para', n: 3 }] }), en)} />)
-    expect(screen.getByText('para 3 was not read')).toBeTruthy()
+    expect(screen.getByText('Paragraph 3 was not read')).toBeTruthy()
     expect(screen.queryByText(/were not read/)).toBeNull()
     unmount()
     render(<ReadingResultView {...props(result({ unread: [{ kind: 'para', n: 3 }] }), hi)} />)
-    expect(screen.getByText('अनुच्छेद 3 नहीं पढ़ा जा सका')).toBeTruthy()
+    expect(screen.getByText('अनुच्छेद 3 नहीं पढ़ा गया')).toBeTruthy()
     expect(screen.queryByText(/नहीं पढ़े जा सके/)).toBeNull()
   })
 
