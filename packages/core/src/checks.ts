@@ -560,7 +560,7 @@ const scanRightToLeft = (text: string): RightScan => {
     let openKind: QuoteKind | null = null
     if (char === '"') {
       const before = i > 0 ? text.charAt(i - 1) : ''
-      const opensAfterPunctuation = /[,:;)]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
+      const opensAfterPunctuation = /[,:;)\u0964\u0965]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
       if (i > 0 && !OPEN_CONTEXT.test(before) && !opensAfterPunctuation) role = ROLE_CLOSER
       else { role = ROLE_OPENER; openKind = 'double-straight' }
     } else if (char === '\u201C') {
