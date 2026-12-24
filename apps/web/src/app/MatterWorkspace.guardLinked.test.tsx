@@ -89,23 +89,25 @@ const memoryPort = (): NameChoicesPort => {
   return { ready: true, storageRefused: false, get item() { return held; }, async save(change) { held = change(held); } };
 };
 
-const mount = (config: Config, matter: MatterBodyV1, calls: Call[]) => {
+type HeldRecord = OpenCaseHost['state']['record'];
+const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?: HeldRecord } = {}) => {
   const on = config === 'switchOn' || config === 'firstPaper' || config === 'rootPaper';
   // rootPaper: other papers of the case were made from it, and it holds nothing of the case itself.
   // The paper a case began with holds its state in the case and no link.
   const linked = config === 'noCase' || config === 'rootPaper' ? {} : config === 'firstPaper' ? { caseRegister: { version: 1, state: 'in', links: [] } } : { caseLink: { root: 'c1', sourceDraftId: 'c1' }, caseRegister: { version: 1, state: 'in', links: [] } };
   const body = { ...matter, ...linked } as unknown as Record<string, unknown>;
-  const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)]);
-  const host: OpenCaseHost | undefined = on ? {
+  const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)]);
+  const hostWith = (held: HeldRecord): OpenCaseHost | undefined => (on ? {
     t: (key) => key,
     today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: config === 'rootPaper' ? 'd1' : 'c1',
-    state: { record: caseRecordOf({ id: 'c1', people: [personOf('person-1', HIDDEN)] }), papers: [], lastSyncedAt: null,
+    state: { record: held, papers: [], lastSyncedAt: null,
       busy: false, error: null, change: async () => false },
     reload: vi.fn(), openPaper: vi.fn(),
     withStore: async () => { throw new Error('not used'); },
     readDrafts: async () => [], writeDraft: async () => false, filed: false,
-  } : undefined;
-  return render(
+  } : undefined);
+  const names = memoryPort();
+  const tree = (host: OpenCaseHost | undefined) => (
     <MatterWorkspace
       draftId="d1"
       store={store}
@@ -121,10 +123,13 @@ const mount = (config: Config, matter: MatterBodyV1, calls: Call[]) => {
       onRelayCall={() => undefined}
       onClose={() => undefined}
       {...(host === undefined ? {} : { caseHost: host })}
-      {...(config === 'firstPaper' || config === 'rootPaper' ? { nameChoices: memoryPort() } : {})}
+      {...(config === 'firstPaper' || config === 'rootPaper' ? { nameChoices: names } : {})}
       caseRegisterOn={on}
-    />,
-  );
+    />);
+  const view = render(tree(hostWith(o.record === undefined
+    ? caseRecordOf({ id: 'c1', people: [personOf('person-1', HIDDEN)] }) : o.record)));
+  return { storedBody: () => rows.get('d1')!.body as Record<string, unknown>,
+    showRecord: (held: HeldRecord) => { view.rerender(tree(hostWith(held))); } };
 };
 
 beforeEach(() => {
@@ -286,5 +291,47 @@ describe('the paper a case began with', () => {
     });
     expect(extractsOf(calls)).toHaveLength(1);
     expect(extractsOf(calls)[0]!.body).not.toContain('Tandakar');
+  }, 30000);
+
+  const pressExtract = async (): Promise<void> => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
+    const send = screen.queryByRole('button', { name: 'Confirm and send' });
+    if (send === null) return;
+    await act(async () => { fireEvent.click(send); await new Promise((r) => setTimeout(r, 150)); });
+  };
+
+  it('papers made from one another with no case stay as they are, also when edited before the register is read', async () => {
+    const calls: Call[] = [];
+    const matter = { ...(await authMatter()), parties: [parties[0]!] } as MatterBodyV1;
+    const view = mount('rootPaper', matter, calls, { record: null });
+    const facts = await screen.findByLabelText('Bare facts');
+    await act(async () => {
+      fireEvent.change(facts, { target: { value: 'New words typed.' } });
+      fireEvent.blur(facts);
+      await new Promise((r) => setTimeout(r, 1500));
+    });
+    expect(view.storedBody().bareFacts).toBe('New words typed.');
+    expect(view.storedBody().caseRegister).toBeUndefined();
+    await act(async () => { view.showRecord('missing'); });
+    await pressExtract();
+    expect(extractsOf(calls)).toHaveLength(1);
+  }, 30000);
+
+  it('a paper of the case that held no state drafts a section at the first press, with its hidden words already on it', async () => {
+    const calls: Call[] = [];
+    const word = { id: 'h1', role: 'other_person', order: 2, name: HIDDEN, aliases: [], description: '', hidden: true } as unknown as Party;
+    const base = await authMatter();
+    const matter = { ...base, parties: [parties[0]!, word], facts: [{ ...base.facts[0]!, text: `${HIDDEN} signed the notice.` }] } as MatterBodyV1;
+    const view = mount('rootPaper', matter, calls);
+    await screen.findByLabelText('Bare facts');
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Draft' })); await new Promise((r) => setTimeout(r, 100)); });
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!); await new Promise((r) => setTimeout(r, 200)); });
+    const send = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    await act(async () => { fireEvent.click(send); await new Promise((r) => setTimeout(r, 200)); });
+    const sent = calls.filter((call) => call.url.endsWith('/v1/model'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body).not.toMatch(/Mirel|Tandakar/);
+    await waitFor(() => { expect(view.storedBody().caseRegister).toEqual({ version: 1, state: 'in', links: [] }); }, { timeout: 5000 });
   }, 30000);
 });
