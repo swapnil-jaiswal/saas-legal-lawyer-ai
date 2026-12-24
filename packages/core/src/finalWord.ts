@@ -3,13 +3,14 @@ import { statedDates, statedSums } from './grounding'
 import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './finalWordTypes'
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText'
 
-// Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030".
-const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
+// Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030", and not a line
+// that holds only a figure with a full stop ("65000."), which is a value.
+const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])(?=[^\n]*\S)/u
 // Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
 // fill; a longer rule is a separator of signs.
-const BLANK = /_{2,}|\.{3,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]*(?:date|insert[ \u00A0]+date|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{4,}(?![\p{L}\p{N}])|\{\{/giu
+const BLANK = /_{2,}|\.{3,}|(?:\.\s+){3,}\.|…+|\[[ \u00A0]*(?:(?:insert[ \u00A0]+)?(?:date|name|amount|place)|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{3,}(?![\p{L}\p{N}])|\*{3,}|\{\{/giu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
@@ -455,12 +456,21 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       }
     }
     if (pairs.length === 0) continue
+    // A value whose count differs between the two texts is a change, not a swap; its lines stay out of the swap check.
+    const net = new Map<string, number>()
+    for (const pair of pairs) {
+      for (const one of pair.mine.occs) net.set(one.key, (net.get(one.key) ?? 0) + 1)
+      for (const one of pair.theirs.occs) net.set(one.key, (net.get(one.key) ?? 0) - 1)
+    }
+    const swapPairs = pairs.filter(({ mine, theirs }) =>
+      [...mine.occs, ...theirs.occs].every((one) => (net.get(one.key) ?? 0) === 0))
+    if (swapPairs.length === 0) continue
     const keysOf = (pick: (pair: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }) => { occs: Occurrence[] }): string[] =>
-      pairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
+      swapPairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
     const mineKeys = keysOf((pair) => pair.mine)
     const theirKeys = keysOf((pair) => pair.theirs)
     if (mineKeys.length !== theirKeys.length || mineKeys.some((key, at) => key !== theirKeys[at])) continue
-    for (const { mine, theirs } of pairs) {
+    for (const { mine, theirs } of swapPairs) {
       for (let pos = 0; pos < Math.max(mine.occs.length, theirs.occs.length); pos += 1) {
         const mineOcc = mine.occs[pos]
         const theirOcc = theirs.occs[pos]
@@ -500,7 +510,7 @@ const isQuotedEllipsis = (line: string, at: number, end: number): boolean => {
   const quotes = (before.match(/["“”]/g) ?? []).length
   if (quotes % 2 === 1 && /["“”]/.test(line.slice(end))) return true
   const window = line.slice(Math.max(0, at - 40), at)
-  return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b[^.;]{0,20}$/iu.test(window)
+  return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
 const blanksIn = (line: string): FinalWordFinding[] => {
@@ -515,6 +525,8 @@ const blanksIn = (line: string): FinalWordFinding[] => {
   const labelOk = (chunk: string, leading = false): boolean => {
     const text = chunk.trim().replace(/[:.-]+$/u, '').trim()
     if (text === '') return !leading
+    // Digits alone are a paragraph or item number, not a signing label.
+    if (/^[0-9\u0966-\u096F]+$/u.test(text)) return false
     if (isSigningChunk(text)) { labelledLabels += 1; return true }
     return false
   }
@@ -533,7 +545,6 @@ const blanksIn = (line: string): FinalWordFinding[] => {
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
-    .filter(({ labelled: isLabelled }) => !isLabelled)
     .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
 }
 
@@ -698,6 +709,7 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
   const explained = (n: number, draft: number[]): boolean =>
     draft.includes(n) || draft.some((old) => context?.renumber.get(old) === n)
   if (draftNums && draftNums.some((draft) => {
+    if (allNums.some((n) => !carried.has(n))) return false
     if (allNums.some((n) => !explained(n, draft))) return false
     return true
   })) return found

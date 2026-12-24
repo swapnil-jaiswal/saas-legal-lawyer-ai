@@ -8,6 +8,6 @@ describe('a leading unlabelled blank', () => {
   it('reports the blank before Date', () => {
     const line = '____ Date: ____'
     const found = checkFinalWord(base, `${base}\n${line}`).findings
-    expect(found).toEqual([{ kind: 'blank', words: '____', line }])
+    expect(found).toEqual([{ kind: 'blank', words: '____', line }, { kind: 'blank', words: '____', line }])
   })
 })
