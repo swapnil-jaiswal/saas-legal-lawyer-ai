@@ -15,7 +15,8 @@ import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { definitionFor, documentTitleHeadingFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
-import { listsAnnexures, listedAnnexures } from './indexPlan';
+import { listsAnnexures, orderedAnnexures } from './indexPlan';
+import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { docAnswerOf, variantHeadingFor } from './docAnswers';
@@ -414,7 +415,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (printsIndex(definition, template) && listsAnnexures(document)) {
     // The columns are the writer's own, so a field the index does not print is not read.
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
-    listedAnnexures(document, m.annexures).forEach((annexure, at) => {
+    orderedAnnexures(document, m.annexures, readFilingSettings(m)?.order ?? []).forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
       for (const field of fields) {
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
