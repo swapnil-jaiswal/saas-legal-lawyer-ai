@@ -657,6 +657,17 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
   }, [readings, now, goOnClock])
 
+  // The screen's shared state is told of a run only while this hook lives: an answer that arrives after the draft was
+  // left is still saved on it, but never marks the draft opened next.
+  const alive = useRef(true)
+  const tell = useCallback((patch: Parameters<typeof readingShared.update>[0]): void => {
+    if (alive.current) readingShared.update(patch)
+  }, [])
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
   // A hook that goes away leaves nothing of its own in the shared state for the next screen.
   useEffect(() => () => {
     // An estimate still on its way is dropped, as on a close: its late failure must not send the document.
@@ -1086,11 +1097,11 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
           // An earlier part may already be counted: the next Confirm of this document keeps its one id, also on
           // the month's last unit.
           if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
-          readingShared.update({ retryDoc: args.doc, repreview: readingShared.get().repreview + 1 })
+          tell({ retryDoc: args.doc, repreview: readingShared.get().repreview + 1 })
           return
         }
         if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
-        readingShared.update({ failed: true, retryDoc: lastRun.current?.doc ?? args.doc })
+        tell({ failed: true, retryDoc: lastRun.current?.doc ?? args.doc })
         const fault = faultFor(outcome)
         const stop = stopOfOutcome(outcome)
         setFault(fault)
@@ -1106,7 +1117,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         if (outcome.stage === 'refused') onRelayCall?.()
         return
       }
-      readingShared.update({ failed: false, retryDoc: null })
+      tell({ failed: false, retryDoc: null })
       if (lastRun.current !== null) {
         lastRun.current = { ...lastRun.current, failed: false, stopped: outcome.result.stopped !== undefined }
       }
@@ -1127,7 +1138,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setOpen(false)
       onRelayCall?.()
     }).catch(() => {
-      readingShared.update({ failed: true, retryDoc: args.doc })
+      tell({ failed: true, retryDoc: args.doc })
       if (sentFlag.sent) {
         setFault(relayFault('reading', 'internal'))
         showNotice(null)
@@ -1142,7 +1153,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       loadLimits()
     })
   }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, prepareRun,
-    refuseSignedOutRun, showNotice, stopNotice, caseBlocked, mapFor, showBlocked])
+    refuseSignedOutRun, showNotice, stopNotice, caseBlocked, mapFor, showBlocked, tell])
 
   const onCostGoOn = useCallback((): void => {
     const pending = pendingCost.current
@@ -1263,7 +1274,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
           openPreviewRef.current(record.id, latestLive, asked, latestHidden, true)
           return
         }
-        readingShared.update({ failed: true })
+        tell({ failed: true })
         const fault = faultFor(outcome)
         const stop = stopOfOutcome(outcome)
         setFault(fault)
@@ -1279,7 +1290,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         if (outcome.stage === 'refused') onRelayCall?.()
         return
       }
-      readingShared.update({ failed: false })
+      tell({ failed: false })
       // The question as it was in the request: shown only when it is not what the advocate typed.
       const sent = maskQuestion(asked, questionMap(map, docHidden)).text
       const latest = readingsRef.current.find((entry) => entry.id === record.id) ?? record
@@ -1295,7 +1306,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       }))
       onRelayCall?.()
     }).catch(() => {
-      readingShared.update({ failed: true })
+      tell({ failed: true })
       if (posted.sent) {
         setFault(relayFault('reading', 'internal'))
         showNotice(null)
@@ -1312,7 +1323,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     })
     return true
   }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice,
-    caseBlocked, mapFor, showBlocked])
+    caseBlocked, mapFor, showBlocked, tell])
 
   const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean) => void>(() => undefined)

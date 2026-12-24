@@ -2,7 +2,7 @@
 // The real hook and client, a fake relay. Invented names and pages only.
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { buildMaskMap } from '@arzi/core/masking'
 import type { ReadDocument, ReadingRecord } from '@arzi/core/reading/contract'
 import { ESTIMATE_TIMEOUT_MS, readingShared, useReading } from './useReading'
@@ -17,15 +17,17 @@ const docOf = (pages: number, repeat = 1, name = 'long-document.pdf'): ReadDocum
 
 const fakeRelay = () => {
   const calls: { url: string; body: string }[] = []
+  let answerReading: (response: Response) => void = () => undefined
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({ url, body: typeof init?.body === 'string' ? init.body : '' })
     if (url.endsWith('/v1/reading/estimate')) return new Promise<Response>(() => undefined)
-    if (url.endsWith('/v1/reading')) return new Promise<Response>(() => undefined)
+    if (url.endsWith('/v1/reading')) return new Promise<Response>((resolve) => { answerReading = resolve })
     return new Response('{}', { status: 404 })
   }) as typeof fetch
   return {
     fetchImpl,
+    fail: () => answerReading(new Response(JSON.stringify({ error: { code: 'internal', message: 'x' } }), { status: 500 })),
     estimateCalls: () => calls.filter((call) => call.url.endsWith('/v1/reading/estimate')),
     readingCalls: () => calls.filter((call) => call.url.endsWith('/v1/reading')),
   }
@@ -54,4 +56,14 @@ describe('useReading: the draft is left while it reads', () => {
     expect(relay.readingCalls()).toHaveLength(0)
   })
 
+  it('a failure that arrives afterwards does not mark the next draft', async () => {
+    const relay = fakeRelay()
+    const h = setup(relay)
+    act(() => h.result.current.onRun({ doc: docOf(2), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(relay.readingCalls()).toHaveLength(1))
+    h.unmount()
+    await act(async () => { relay.fail(); await new Promise((done) => setTimeout(done, 20)) })
+    expect(readingShared.get().failed).toBe(false)
+    expect(readingShared.get().retryDoc).toBeNull()
+  })
 })
