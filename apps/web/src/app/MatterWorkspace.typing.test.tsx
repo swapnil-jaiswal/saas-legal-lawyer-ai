@@ -1,7 +1,7 @@
 // Typing in the Brief of a long draft runs none of the download checks letter by letter, and opening Check and download
 // reads the words typed a moment before. Invented data only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type * as Gate from '@arzi/core/exportGate';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -26,6 +26,21 @@ const nothing = (): undefined => undefined;
 afterEach(cleanup);
 
 describe('MatterWorkspace: typing in the Brief', () => {
+  it('gives an open file tool the words as they stand', async () => {
+    const fake = fakeStore([record({ id: 'd1' }, { ...emptyMatter() } as unknown as Record<string, unknown>)]);
+    render(
+      <MatterWorkspace draftId="d1" store={fake.store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
+        relayBaseUrl="https://relay.example.com" getIdToken={oneToken} accountKey="sub-0001" draftTools={['final_word']}
+        fetchImpl={noRequest} now={now} newId={nextId} onRelayCall={nothing} onClose={nothing} />,
+    );
+    const box = await screen.findByLabelText('Bare facts');
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check my final Word file' }));
+    await screen.findByTestId('draft-tool');
+    fireEvent.change(box, { target: { value: 'the newest words' } });
+    expect(read.at(-1)).toBe('the newest words');
+  }, 15000);
+
   it('waits for a pause before the checks, and reads the newest words as soon as they are on screen', async () => {
     const fake = fakeStore([record({ id: 'd1' }, { ...emptyMatter() } as unknown as Record<string, unknown>)]);
     render(

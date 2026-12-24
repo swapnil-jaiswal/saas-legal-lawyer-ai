@@ -173,6 +173,8 @@ import { useAuthorities } from './useAuthorities';
 import { DraftToolButtons, DraftToolPanel, draftToolsFor, readDraftTools } from './DraftTools';
 import type { DraftTool } from './DraftTools';
 import { useSettled } from './useSettled';
+import { undoneFactDelete } from './undoFactDelete';
+import type { FactDelete } from './undoFactDelete';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -2165,7 +2167,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const { gateFor, selfCheckedCitations } = authorities;
   const toCheck = useMemo(() => ({ settledMatter: matter, checkedMatter: printedMatter, gateFor, selfCheckedCitations }),
     [matter, printedMatter, gateFor, selfCheckedCitations]);
-  const checked = useSettled(toCheck, stage === 'brief');
+  // A panel over the Brief (the vakalatnama, the final Word check) and a download still waiting for its margins write or
+  // read a file, so they always get the draft as it stands.
+  const fileAtWork = draftTool !== null || exportWaitingRef.current.size > 0 || exportWakeRef.current;
+  const checked = useSettled(toCheck, stage === 'brief' && !fileAtWork);
   const { settledMatter, checkedMatter } = checked;
   const citationGate = useMemo(() => checked.gateFor(document), [checked, document]);
   const rawExporter = useExport({
@@ -2778,6 +2783,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const read = all.filter((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)).length;
     return read === 0 ? 'none' : read === all.length ? 'full' : 'partial';
   }, [documentChoices]);
+  // The fact deleted last, with the sections as they stood before: Undo gives them back their status.
+  const factDeleteRef = useRef<FactDelete | null>(null);
   const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
   const placeOfContradiction = (contradiction: Contradiction): string =>
@@ -3117,7 +3124,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
             ];
             const next = { ...matter, facts, chronology };
-            edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
+            const gone = matter.facts.find((old) => !facts.some((fact) => fact.id === old.id));
+            const undone = change.facts === undefined ? null : undoneFactDelete(factDeleteRef.current, matter, facts);
+            const after = undone !== null ? { ...next, sections: undone }
+              : changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed');
+            if (changedIds.length > 0) {
+              factDeleteRef.current = gone === undefined ? null : { fact: gone, before: matter.sections, after };
+            }
+            edit(after);
           }}
         />
       ),

@@ -1,7 +1,7 @@
 // A deleted fact or date can be brought back with one press, in its place and as it was. Invented data only.
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ChronologyEntry, Fact } from '@arzi/core/matter';
 import { FactsAndDates } from './FactsAndDates';
@@ -12,9 +12,11 @@ const date = (n: number): ChronologyEntry => ({ id: `c${n}`, date: `2025-04-0${n
   factIds: ['f1'], annexureId: null, quote: null, status: 'confirmed' });
 const START = { facts: [fact(1), fact(2), fact(3)], chronology: [date(1), date(2), date(3)] };
 let held = START;
+let drop: (id: string) => void = () => undefined;
 const Harness = () => {
   const [now, setNow] = useState(START);
   held = now;
+  drop = (id) => setNow((before) => ({ ...before, facts: before.facts.filter((one) => one.id !== id) }));
   return <FactsAndDates facts={now.facts} chronology={now.chronology} contradictions={[]}
     onChange={(patch) => setNow((before) => ({ ...before, ...patch }))} />;
 };
@@ -56,5 +58,23 @@ describe('Undo delete in facts and dates', () => {
     expect(held.facts).toEqual([]);
     await userEvent.click(undo());
     expect(held.facts.map((one) => one.id)).toEqual(['f3']);
+  });
+
+  it.each(['Facts', 'List of dates'])('gives the keyboard to the row that came back in %s, not to a button', async (name) => {
+    render(<Harness />);
+    remove(name, 1).focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter>4/}');
+    expect(held).toEqual(START);
+    expect(within(list(name)).getAllByRole('listitem')[1]).toHaveFocus();
+  });
+
+  it('puts the row back under its old neighbour when a row above it has gone in the meantime', async () => {
+    render(<Harness />);
+    await userEvent.click(remove('Facts', 2));
+    act(() => { drop('f1'); });
+    await userEvent.click(undo());
+    expect(held.facts.map((one) => one.id)).toEqual(['f2', 'f3']);
   });
 });
