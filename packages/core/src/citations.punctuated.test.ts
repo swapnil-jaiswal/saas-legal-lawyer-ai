@@ -14,13 +14,14 @@ const reads = (spelling: string, as: string): void => {
 
 describe('a comma or colon after the year or the volume', () => {
   it.each([
-    join('(2031), 4 ', 'SCC', ' 912'), join('(2031): 4 ', 'SCC', ' 912'), join('2031: 4 ', 'SCC', ' 912'),
-    join('2031, 4 ', 'SCC', ' 912'), join('(2031) 4, ', 'SCC', ' 912'), join('[2031] 4: ', 'SCC', ' 912'),
+    join('(2031), 4 ', 'SCC', ' 912'), join('(2031): 4 ', 'SCC', ' 912'),
+    join('(2031) 4, ', 'SCC', ' 912'), join('[2031] 4: ', 'SCC', ' 912'),
   ])('%s', (spelling) => reads(spelling, spelling.replace(/[,:]/, '')))
   it('reads Hindi', () => reads(join('(2031), 4 ', 'एस.सी.सी.', ' 912'), plain))
   it.each([
     'In 2031, 4 SCC cases were filed.', 'In 2031: 4 SCC suits, 12 appeals.', 'Sections 2031, 4 and 912 apply.',
     join('In 2031, 4 ', 'SCC', ' 12 of 2030 was heard.'), join('Dated 12.03.2031, 4 ', 'SCC', ' 912'),
+    join('Between 2015 and 2031, 4 ', 'SCC', ' 9 judge benches sat.'), join('dated 12 March 2031, 4 ', 'SCC', ' 45'),
     '2031,\n4 SCC 912', 'In (2031), 4 Form 912 was used.',
   ])('leaves %s', (text) => expect(found(text)).toEqual([]))
   it('does not cut into a citation already found', () => {
@@ -33,15 +34,16 @@ describe('AIR with a comma', () => {
   it.each([join('AIR', ' 1987, ', 'SC', ' 123'), join('AIR', ', 1987 ', 'SC', ' 123'), join('A.I.R.', ', 1987, ', 'S.C.', ' 123')])(
     '%s', (spelling) => reads(spelling, air))
   it('reads Hindi', () => reads(join('ए.आई.आर.', ' 1987, ', 'एस.सी.', ' 123'), air))
-  it.each(['He heard it on AIR, 1987 was the year.', 'AIR, 1987, 12 flights.', 'ए.आई.आर., 1987 से 12 बजे', 'AIR, 1987. SC 12'])(
+  it.each(['He heard it on AIR, 1987 was the year.', 'AIR, 1987, 12 flights.', 'ए.आई.आर., 1987 से 12 बजे', 'AIR, 1987. SC 12',
+    'On AIR, 1987 All 5 stations', 'AIR, 1987 Del 12 flights landed.'])(
     'leaves %s', (text) => expect(found(text)).toEqual([]))
 })
 
 describe('a page word or a comma before the page', () => {
   it.each([
     join('(2031) 4 ', 'SCC', ' p. 912'), join('(2031) 4 ', 'SCC', ' page 912'), join('(2031) 4 ', 'SCC', ', 912'),
-    join('(2031) 4 ', 'SCC', ', p. 912'), join('2031 4 ', 'SCC', ' p 912'),
-  ])('%s', (spelling) => reads(spelling, join(spelling.startsWith('(') ? '(2031)' : '2031', ' 4 ', 'SCC', ' 912')))
+    join('(2031) 4 ', 'SCC', ', p. 912'), join('(2031) 4 ', 'SCC', ' p 912'),
+  ])('%s', (spelling) => reads(spelling, plain))
   it('reads AIR', () => reads(join('AIR', ' 1987 ', 'SC', ', p. 123'), air))
   it.each([
     'In 2031, 4 SCC, 12 HC and 3 other matters.', '2031, 4, SCC, 912', 'In (2031) SCC, 12 were listed.',
@@ -52,21 +54,24 @@ describe('a page word or a comma before the page', () => {
   })
 })
 
-describe('a page with a thousands comma', () => {
-  it.each([join('(2031) 4 ', 'SCC', ' 1,012'), join('(2031) 4 ', 'SCC', ' p. 1,012')])(
-    '%s', (spelling) => reads(spelling, join('(2031) 4 ', 'SCC', ' 1012')))
-  it('reads AIR', () => reads(join('AIR', ' 1987 ', 'SC', ' 1,234'), join('AIR', ' 1987 ', 'SC', ' 1234')))
-  it('leaves a list of pages', () => {
-    const first = join('(2031) 4 ', 'SCC', ' 12')
-    expect(found(join(first, ',145,150'))).toEqual([first])
-    expect(found(join(first, ', 145'))).toEqual([first])
-    expect(found(join(first, ',145 and'))).toEqual([first])
+describe('a page that a comma carries on', () => {
+  // "1,145" may be page 1 with the page the quotation stands on: read as page 1145, a listed citation would be removed.
+  it('leaves the page before the comma', () => {
+    for (const page of ['1,145', '1,012', '12,145', '12,145,150', '12, 145']) {
+      expect(found(join('(2031) 4 ', 'SCC', ' ', page, ' and'))).toEqual([join('(2031) 4 ', 'SCC', ' ', page.split(',')[0]!)])
+    }
   })
+  it('reads no new spelling over it', () => expect(found(join('AIR', ' 1987, ', 'SC', ' 3,011 on this'))).toEqual([]))
 })
 
 describe('a date, an amount or another number after the report is no page', () => {
   it.each([
     join('(2031) 4 ', 'SCC', ', 15.01.2030'), join('(2031) 4 ', 'SCC', ' p. 15/01/2030'), join('(2031) 4 ', 'SCR', ', 1,00,000'),
-    join('(2031) 4 ', 'SCC', ', 2032 (1) and'), 'AIR: 2031 All 5 stations.', 'AIR, 1987: SC 12',
+    join('(2031) 4 ', 'SCC', ', 2032 (1) and'),
+    join('(2031) 4 ', 'SCC', ', 45 ', 'ALR', ' 12.'), join('(2031) 4 ', 'SCC', ', 15 March 2030'), join('(2031) 4 ', 'SCC', ', 25,000 rupees'), 'AIR: 2031 All 5 stations.', 'AIR, 1987: SC 12',
   ])('leaves %s', (text) => expect(found(text)).toEqual([]))
+  it('keeps a paragraph letter out of the citation', () => {
+    const cited = join('(2031) 4 ', 'SCC', ' p. 912')
+    expect(found(join(cited, ' (a) the rule'))).toEqual([cited])
+  })
 })

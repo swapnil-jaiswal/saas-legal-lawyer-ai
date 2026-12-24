@@ -171,22 +171,23 @@ const NEUTRAL_CANONICAL = new RegExp(
 // that citationKey can take the signs out and leave the rest as it was written.
 const PUNCT = SPACE + '*[,:]' + SPACE + '*'
 const EDGE = '(?<![\\w/\\u0900-\\u097F])(?<!\\d[.-])'
+// The year of an SCC or SCR stands in brackets here: with a bare one, "in 2019, 12 SCC 5" is no citation.
+const BRACKET_YEAR = '([\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])])'
 const ROUND_OR_BARE_YEAR = '([\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])]|' + YEAR_TOKEN + '(?!\\d))'
 const PUNCT_REPORT = '((?:SCC|SCR|S\\.' + SPACE + '?C\\.' + SPACE + '?[CR]\\.?|' + hindiName('एस', 'सी', 'सी') + '\\.?|'
   + hindiName('एस', 'सी', 'आर') + '\\.?)(?![A-Za-z\\u0900-\\u097F])(?:' + SPACE + '*' + BRACKET_PART + ')?)'
 // Before the page: spaces, a comma, or "p." or "page" in small letters (with a capital it is read as a report word
-// already). After a comma alone, a number that goes on to name a report is the next citation's volume, not a page.
+// already). After a comma alone, a number before a capital letter is the next citation's volume, or a date.
 const PUNCT_PAGE_GAP = '((?:' + SPACE + '*,)?' + SPACE + '*(?:pp?\\.|p(?=' + SPACE + ')|page(?![a-z]))' + SPACE + '*|'
-  + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*(?:SCC|SCR|AIR|S\\.|Supp|[\\[(]' + SPACE + '*\\d))|' + SPACE + '+)'
-// A page may carry the thousands comma ("1,012"), with no space in it and no further comma group after it.
-// No volume has 3,000 pages: "12,145" is page 12 and the page the quotation stands on.
-// Never the day of a date, nor the first group of an amount in lakhs.
-const PUNCT_PAGE = '(?!\\d{1,2}[./-]\\d{1,2}[./-]\\d)(?!\\d+,\\d\\d,)([12],\\d{3}(?![\\dA-Za-z])(?!,\\d)|' + PART_NUMBER + '(?![\\dA-Za-z]))'
+  + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*[A-Z\\[(])|' + SPACE + '+)'
+// Never the day of a date, nor a number that a comma carries on: "1,145" may be page 1145, or page 1 with the page the
+// quotation stands on, and an amount has commas too.
+const PUNCT_PAGE = '(?!\\d{1,2}[./-]\\d{1,2}[./-]\\d)(' + PART_NUMBER + '(?![\\dA-Za-z])(?!,\\d))'
 // "SCC 12 of 2030" and "SCC 12/2030" number a Small Cause Court case, not a page.
 const NOT_A_CASE_NUMBER = '(?!' + SPACE + '*(?:/|of' + SPACE + '+)' + YEAR_TOKEN + ')'
-const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?)' + NOT_A_CASE_NUMBER
+const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Z][A-Za-z&]{1,3}' + SPACE + '*\\))?)' + NOT_A_CASE_NUMBER
 // Groups: year, gap, volume, gap, report, gap, page, tail.
-const PUNCT_YEAR_FIRST_SOURCE = EDGE + ROUND_OR_BARE_YEAR + '(?:(' + PUNCT + '|' + SPACE + '*)(\\(' + SPACE + '*\\d{1,3}' + SPACE
+const PUNCT_YEAR_FIRST_SOURCE = EDGE + BRACKET_YEAR + '(?:(' + PUNCT + '|' + SPACE + '*)(\\(' + SPACE + '*\\d{1,3}' + SPACE
   + '*\\)|\\d{1,3}(?!\\d)))?(' + PUNCT + '|' + SPACE + '+)' + PUNCT_REPORT + PUNCT_PAGE_GAP + PUNCT_PAGE + PUNCT_TAIL
 
 // AIR with its year and a court. Without the court, "AIR, 1987" is a radio station or an airline.
@@ -198,13 +199,15 @@ const PUNCT_AIR_SOURCE = EDGE + PUNCT_AIR + AIR_GAP + ROUND_OR_BARE_YEAR + AIR_G
   + PUNCT_COURT + PUNCT_PAGE_GAP + PUNCT_PAGE + PUNCT_TAIL
 
 const SIGN = /[,:p]/
-// With a bare year the shape is weaker: it needs its volume wherever a sign stands.
+// A comma before the page needs the volume too: a list of counts has commas as well.
 const acceptsYearFirst = (match: RegExpExecArray): boolean => {
-  const [, year = '', , volume, gap = '', , pageGap = ''] = match
-  const bracketed = /^[([]/.test(year)
-  // A comma before the page needs the fullest shape: a list of counts has commas too.
-  if (pageGap.includes(',') && !pageGap.includes('p')) return bracketed && volume !== undefined
-  return bracketed || volume !== undefined || (!SIGN.test(gap) && !SIGN.test(pageGap))
+  const [, , , volume, , , pageGap = ''] = match
+  return volume !== undefined || !pageGap.includes(',') || pageGap.includes('p')
+}
+// "On AIR, 2019 All 5 stations": straight after AIR a comma is read only before the Supreme Court.
+const acceptsAir = (match: RegExpExecArray): boolean => {
+  const [, , gap = '', , , court = ''] = match
+  return !gap.includes(',') || !/^(?:All|Bom|Cal|Mad|Del)$/.test(court)
 }
 
 // The plain spelling of every punctuated citation in the text.
@@ -213,8 +216,7 @@ const unpunctuated = (text: string): string => [PUNCT_YEAR_FIRST_SOURCE, PUNCT_A
     const match = args.slice(0, -2) as string[]
     // Parts stand at odd places and gaps at even ones.
     return match.slice(1).map((part = '', i) => {
-      if (i % 2 === 1) return SIGN.test(part) ? ' ' : part
-      return i === 6 ? part.replace(',', '') : part
+      return i % 2 === 1 && SIGN.test(part) ? ' ' : part
     }).join('')
   }), text)
 
@@ -229,7 +231,7 @@ const citationSources = (): CitationSource[] => [
   { source: MANU_SOURCE, needsKnownReporter: false },
   { source: NEUTRAL_SOURCE, needsKnownReporter: false },
   { source: PUNCT_YEAR_FIRST_SOURCE, needsKnownReporter: false, punctuated: acceptsYearFirst },
-  { source: PUNCT_AIR_SOURCE, needsKnownReporter: false, punctuated: () => true },
+  { source: PUNCT_AIR_SOURCE, needsKnownReporter: false, punctuated: acceptsAir },
 ]
 
 // The reporters and court codes a citation may carry, in three classes.
@@ -545,14 +547,18 @@ const findInSeen = (source: string): CitationMatch[] => {
   const found: RawSpan[] = []
   for (const kind of citationSources()) {
     const pattern = new RegExp(kind.source, 'g')
+    // What the kinds before found, in order, for a punctuated shape to keep out of.
+    const before = kind.punctuated === undefined ? [] : mergeSpans([...found])
+    let at = 0
     let match: RegExpExecArray | null = pattern.exec(text)
     while (match !== null) {
       if (match[0].length === 0) {
         pattern.lastIndex = nextChar(text, match.index)
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
-        const cuts = kind.punctuated !== undefined
-          && found.some((other) => overlapsAny(span, [other]) && (other.start !== span.start || other.end > span.end))
+        while (at < before.length && before[at]!.end <= span.start) at += 1
+        const other = before[at]
+        const cuts = other !== undefined && other.start < span.end && (other.start !== span.start || other.end > span.end)
         if (!overlapsAny(span, skip) && !cuts && (kind.punctuated?.(match) ?? true)
           && (!kind.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
         // A run that is no citation may still hold the start of one, so the search goes on inside it.
