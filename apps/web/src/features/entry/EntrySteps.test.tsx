@@ -91,6 +91,40 @@ describe('turning a tablet from the stacked folds to the wide layout', () => {
     expect(document.getElementById('step-overview-heading')).toHaveFocus();
   });
 
+  it('does not take a finger that starts a scroll on another step for its use', async () => {
+    const { rerender } = render(<Harness wide={false} initial="order" onFinish={vi.fn()} />);
+    const box = screen.getByLabelText('Note for facts');
+    const fold = document.getElementById('step-facts-fold-button')!;
+    if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold);
+    act(() => { box.focus(); });
+    fireEvent.pointerDown(pane('annexures'));
+    rerender(<Harness wide initial="order" onFinish={vi.fn()} />);
+    expect(pane('facts')).toBeVisible();
+    expect(box).toHaveFocus();
+  });
+
+  it('gives the focus to the heading when the last press was on a fold head, which the wide layout does not have', () => {
+    const { rerender } = render(<Harness wide={false} onFinish={vi.fn()} />);
+    const head = document.getElementById('step-annexures-fold-button')!;
+    head.focus();
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    rerender(<Harness wide onFinish={vi.fn()} />);
+    expect(document.getElementById('step-annexures-heading')).toHaveFocus();
+  });
+
+  it('forgets the step in use when the draft is opened again from the list', () => {
+    const at = (wide: boolean, openNonce: number) => (
+      <EntrySteps steps={STEPS} step="overview" onStep={onStep} wide={wide} onFinish={vi.fn()} finishLabel="Next: Draft"
+        openNonce={openNonce} />);
+    const onStep = vi.fn();
+    const { rerender } = render(at(false, 1));
+    fireEvent.click(pane('order'));
+    rerender(at(false, 2));
+    rerender(at(true, 2));
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
   it('keeps the chosen step when nothing was touched', () => {
     const { rerender } = render(<Harness wide={false} initial="facts" onFinish={vi.fn()} />);
     rerender(<Harness wide initial="facts" onFinish={vi.fn()} />);

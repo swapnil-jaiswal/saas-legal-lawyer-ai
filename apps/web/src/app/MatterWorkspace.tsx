@@ -2812,9 +2812,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const statusShown = drafting.status !== null && !statusHidden ? drafting.status : null;
   // While a section is being written the line says so, on every stage: an answer can take a minute, and leaving the
   // draft drops it.
-  const draftingSpec = drafting.busy === null ? undefined : ALL_CATALOGUE.find((spec) => spec.id === drafting.busy);
-  const statusLine = statusShown !== null ? showInLang(t, statusShown)
-    : draftingSpec === undefined ? null : t('sections.drafting_named', { section: titleInLang(t, draftingSpec.title) });
+  const draftingSpec = drafting.busy === null ? undefined : ALL_CATALOGUE.find((spec) => spec.id === drafting.busy
+    // Two types may name a section with the same id, so only this draft's own documents are read.
+    && documentChoices.some((choice) => choice.id === spec.document));
+  const lines = [...(statusShown === null ? [] : [showInLang(t, statusShown)]),
+    ...(draftingSpec === undefined ? [] : [t('sections.drafting_named', { section: titleInLang(t, draftingSpec.title) })])];
+  const statusLine = lines.length === 0 ? null : lines.join(' ');
   // The line stands until the advocate opens the place it names or acts on the matter it points at: then it is
   // cleared, so a result already read or acted on is never read again as the newest one. The Entry tab is the facts
   // step of Brief now, the Sections and Questions tabs are the Draft stage.
@@ -3424,7 +3427,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       <StagePanel id="brief" shown={stage === 'brief'}>
         <EntrySteps steps={stepPanes} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
-          revealFocus={revealFocus} revealField={revealField}
+          revealFocus={revealFocus} revealField={revealField} openNonce={p.openNonce}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
         {papersDrawn ? (
