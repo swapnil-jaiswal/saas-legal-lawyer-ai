@@ -659,6 +659,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
 
   // A hook that goes away leaves nothing of its own in the shared state for the next screen.
   useEffect(() => () => {
+    // An estimate still on its way is dropped, as on a close: its late failure must not send the document.
+    costSeq.current += 1
     pendingReadings.current.pending.clear()
     pendingReadings.current.running.clear()
     pendingCost.current = null
