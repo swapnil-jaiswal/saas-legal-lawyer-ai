@@ -165,8 +165,42 @@ const NEUTRAL_CANONICAL = new RegExp(
   + '(?:' + NEUTRAL_GAP + '(' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + '(?![\\d])', 'gi')
 
+// ---- punctuated spellings ------------------------------------------------------
+// Spellings lawyers type with a comma or a colon inside a citation. They are read only in one closed shape, for the
+// reports below, so ordinary text with the same signs is left alone. Every part and every gap is captured in turn, so
+// that citationKey can take the signs out and leave the rest as it was written.
+const PUNCT = SPACE + '*[,:]' + SPACE + '*'
+const EDGE = '(?<![\\w/\\u0900-\\u097F])(?<!\\d[.-])'
+const ROUND_OR_BARE_YEAR = '([\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])]|' + YEAR_TOKEN + '(?!\\d))'
+const PUNCT_REPORT = '((?:SCC|SCR|S\\.' + SPACE + '?C\\.' + SPACE + '?[CR]\\.?|' + hindiName('एस', 'सी', 'सी') + '\\.?|'
+  + hindiName('एस', 'सी', 'आर') + '\\.?)(?![A-Za-z\\u0900-\\u097F])(?:' + SPACE + '*' + BRACKET_PART + ')?)'
+const PUNCT_PAGE_GAP = '(' + SPACE + '+)'
+const PUNCT_PAGE = '(' + PART_NUMBER + ')(?![\\dA-Za-z])'
+// "SCC 12 of 2030" and "SCC 12/2030" number a Small Cause Court case, not a page.
+const NOT_A_CASE_NUMBER = '(?!' + SPACE + '*(?:/|of' + SPACE + '+)' + YEAR_TOKEN + ')'
+const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?)' + NOT_A_CASE_NUMBER
+// Groups: year, gap, volume, gap, report, gap, page, tail.
+const PUNCT_YEAR_FIRST_SOURCE = EDGE + ROUND_OR_BARE_YEAR + '(?:(' + PUNCT + '|' + SPACE + '*)(\\(' + SPACE + '*\\d{1,3}' + SPACE
+  + '*\\)|\\d{1,3}(?!\\d)))?(' + PUNCT + '|' + SPACE + '+)' + PUNCT_REPORT + PUNCT_PAGE_GAP + PUNCT_PAGE + PUNCT_TAIL
+
+const SIGN = /[,:p]/
+// With a bare year the shape is weaker: it needs its volume wherever a sign stands.
+const acceptsYearFirst = (match: RegExpExecArray): boolean => {
+  const [, year = '', , volume, gap = ''] = match
+  return /^[([]/.test(year) || volume !== undefined || !SIGN.test(gap)
+}
+
+// The plain spelling of every punctuated citation in the text.
+const unpunctuated = (text: string): string => [PUNCT_YEAR_FIRST_SOURCE].reduce((out, source) =>
+  out.replace(new RegExp(source, 'g'), (...args: unknown[]) => {
+    const match = args.slice(0, -2) as string[]
+    // Parts stand at odd places and gaps at even ones.
+    return match.slice(1).map((part = '', i) => (i % 2 === 1 && SIGN.test(part) ? ' ' : part)).join('')
+  }), text)
+
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
-interface CitationSource { source: string; needsKnownReporter: boolean }
+// `punctuated` marks a shape that must also pass its own test, and never cuts into a citation the others found.
+interface CitationSource { source: string; needsKnownReporter: boolean; punctuated?: (match: RegExpExecArray) => boolean }
 const citationSources = (): CitationSource[] => [
   { source: YEAR_FIRST_SOURCE, needsKnownReporter: true },
   { source: REPORTER_FIRST_SOURCE, needsKnownReporter: true },
@@ -174,6 +208,7 @@ const citationSources = (): CitationSource[] => [
   { source: HINDI_REPORTER_FIRST_SOURCE, needsKnownReporter: true },
   { source: MANU_SOURCE, needsKnownReporter: false },
   { source: NEUTRAL_SOURCE, needsKnownReporter: false },
+  { source: PUNCT_YEAR_FIRST_SOURCE, needsKnownReporter: false, punctuated: acceptsYearFirst },
 ]
 
 // The reporters and court codes a citation may carry, in three classes.
@@ -427,7 +462,8 @@ const withParallels = (text: string, found: readonly RawSpan[], skip: readonly R
       kind.at.lastIndex = 0
       const match = kind.at.exec(rest)
       // A match that runs into the end of the window may be cut short, so it is not trusted.
-      if (match !== null && match[0].length < PARALLEL_MAX && (!kind.needsKnownReporter || isCitationRun(match[0], ''))) end = Math.max(end, match[0].length)
+      if (match !== null && match[0].length < PARALLEL_MAX && (!kind.needsKnownReporter || isCitationRun(match[0], ''))
+        && (kind.punctuated?.(match) ?? true)) end = Math.max(end, match[0].length)
     }
     const span = { start, end: start + end }
     if (end > 0 && !overlapsAny(span, [...skip])) all.push(span)
@@ -494,7 +530,10 @@ const findInSeen = (source: string): CitationMatch[] => {
         pattern.lastIndex = nextChar(text, match.index)
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
-        if (!overlapsAny(span, skip) && (!kind.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
+        const cuts = kind.punctuated !== undefined
+          && found.some((other) => overlapsAny(span, [other]) && (other.start !== span.start || other.end > span.end))
+        if (!overlapsAny(span, skip) && !cuts && (kind.punctuated?.(match) ?? true)
+          && (!kind.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
         // A run that is no citation may still hold the start of one, so the search goes on inside it.
         else pattern.lastIndex = nextChar(text, match.index)
       }
@@ -659,7 +698,7 @@ export const legacyNormalizeCitation = (c: string): string => normalizeWith(c, f
 // is exported so those readers cannot drift into two keys again (a self-check once covered a citation Indian Kanoon
 // had not found under its other spelling).
 const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
-export const citationKey = (c: string): string => normalizeCitation(plainDigits(typeof c === 'string' ? c.replace(UNSEEN, '') : '')).replace(/[a-z]/g, (letter) => letter.toUpperCase())
+export const citationKey = (c: string): string => normalizeCitation(unpunctuated(plainDigits(typeof c === 'string' ? c.replace(UNSEEN, '') : ''))).replace(/[a-z]/g, (letter) => letter.toUpperCase())
   .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
 
 // The report a citation names, so the advocate can group or order citations by report. Null when the text names no

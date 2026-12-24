@@ -1,0 +1,30 @@
+// Citations typed with commas, colons and page words. Made-up citations only, put together at run time.
+import { describe, expect, it } from 'vitest'
+import { citationKey, findCitations } from './citations'
+
+const join = (...parts: (string | number)[]): string => parts.join('')
+const found = (text: string): string[] => findCitations(text).map((match) => match.text)
+const plain = join('(2031) 4 ', 'SCC', ' 912')
+const air = join('AIR', ' 1987 ', 'SC', ' 123')
+
+const reads = (spelling: string, as: string): void => {
+  expect(found(`As held in ${spelling}, it fails.`)).toEqual([spelling])
+  expect(citationKey(spelling)).toBe(citationKey(as))
+}
+
+describe('a comma or colon after the year or the volume', () => {
+  it.each([
+    join('(2031), 4 ', 'SCC', ' 912'), join('(2031): 4 ', 'SCC', ' 912'), join('2031: 4 ', 'SCC', ' 912'),
+    join('2031, 4 ', 'SCC', ' 912'), join('(2031) 4, ', 'SCC', ' 912'), join('[2031] 4: ', 'SCC', ' 912'),
+  ])('%s', (spelling) => reads(spelling, spelling.replace(/[,:]/, '')))
+  it('reads Hindi', () => reads(join('(2031), 4 ', 'एस.सी.सी.', ' 912'), plain))
+  it.each([
+    'In 2031, 4 SCC cases were filed.', 'In 2031: 4 SCC suits, 12 appeals.', 'Sections 2031, 4 and 912 apply.',
+    join('In 2031, 4 ', 'SCC', ' 12 of 2030 was heard.'), join('Dated 12.03.2031, 4 ', 'SCC', ' 912'),
+    '2031,\n4 SCC 912', 'In (2031), 4 Form 912 was used.',
+  ])('leaves %s', (text) => expect(found(text)).toEqual([]))
+  it('does not cut into a citation already found', () => {
+    const first = join('(2030) 5 ', 'SCC', ' 2031')
+    expect(found(join(first, ', 4 ', 'SCC', ' 912'))).toEqual([first])
+  })
+})
