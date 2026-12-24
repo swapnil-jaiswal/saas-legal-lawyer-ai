@@ -47,16 +47,28 @@ export const partyLabel = (label: string, count: number): string => {
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
 
+// A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
+// when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
+const SAID_BY_LINE: Readonly<Record<string, { before?: RegExp; after?: RegExp; drop: RegExp }>> = {
+  deponent_age: { after: /^\s*years\b/i, drop: /\s*(?:years?(?:\s+old)?|yrs?|वर्ष|साल)[\s.,]*$/iu },
+};
+const unrepeated = (name: string, value: string, before: string, after: string): string => {
+  const rule = SAID_BY_LINE[name];
+  if (rule === undefined || rule.before?.test(before) === false || rule.after?.test(after) === false) return value;
+  return value.replace(rule.drop, '');
+};
+
 // One pass only: a filled value is never expanded again. A token with no value in the map at all is reported once and
 // printed as the blank, so the file never shows a {{placeholder}}.
 function fillLine(line: string, values: Readonly<Record<string, string | null>>, missing: string[]): string {
-  return line.replace(PLACEHOLDER, (token: string, name: string) => {
+  return line.replace(PLACEHOLDER, (token: string, name: string, at: number) => {
     const value = values[name];
     if (typeof value !== 'string') {
       if (!missing.includes(token)) missing.push(token);
       return BLANK_DETAIL;
     }
-    return hasVisibleText(value) ? value : BLANK_DETAIL;
+    const said = hasVisibleText(value) ? unrepeated(name, value, line.slice(0, at), line.slice(at + token.length)) : value;
+    return hasVisibleText(said) ? said : BLANK_DETAIL;
   });
 }
 
