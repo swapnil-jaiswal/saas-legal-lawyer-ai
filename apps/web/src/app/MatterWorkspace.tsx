@@ -1130,15 +1130,25 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
   const stored = autosave.matter;
-  // The marks of the name guard count only while the paper stands in a case and the switch is on.
-  const matter = useMemo(() => {
-    if (caseSwitchOn && standsInCase(stored as unknown as Record<string, unknown>)) return stored;
-    return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
-      ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
-  }, [stored, caseSwitchOn]);
-
   // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
   const { caseHost, onCasePaper } = p;
+  const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
+  // A paper that others of its case were made from can hold nothing of the case itself, while the case host knows it as
+  // a paper of the case. It is guarded like the others, and its state is written with the first name the guard adds:
+  // opening it writes nothing. With no record there is no case yet, only papers made from one another.
+  const caseBody = stored as unknown as Record<string, unknown>;
+  const holdsNoCase = readCaseLink(caseBody.caseLink) === null && paperStateOf(caseBody) === null;
+  // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
+  const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
+  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
+    && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
+  // The marks of the name guard count only while the paper stands in a case and the switch is on.
+  const matter = useMemo(() => {
+    if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
+    return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
+      ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
+  }, [stored, caseSwitchOn, hostRoot]);
+
   const [caseOpen, setCaseOpen] = useState(false);
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
   const draftTools = useMemo(() => draftToolsFor(p.draftTools ?? readDraftTools(), matter.docTypeId), [p.draftTools, matter.docTypeId]);
@@ -1163,19 +1173,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   [caseOn, caseFiled, draftId, initial.meta.title, matter, editCasePaper, flushCasePaper]);
   useEffect(() => { onCasePaper?.(casePaper); }, [onCasePaper, casePaper]);
   useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
-  const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
   // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
   // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
-  // A paper that others of its case were made from can hold nothing of the case itself, while the case host knows it as
-  // a paper of the case. It is guarded like the others, and its state is written with the first name the guard adds:
-  // opening it writes nothing. With no record there is no case yet, only papers made from one another.
-  const caseBody = matter as unknown as Record<string, unknown>;
-  const holdsNoCase = caseLink === null && paperStateOf(caseBody) === null;
-  // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
-  const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
-  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
-    && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
   const inCase = hostUnread || hostRoot || standsInCase(matter as unknown as Record<string, unknown>);
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
@@ -1199,7 +1199,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // being read: nothing is sent.
   const caseBlockedMessage = caseSwitchOn && inCase && !caseRecordReady
     ? translate(uiLang, caseHost?.copy === true ? 'case_names.copy_not_in_case'
-      : caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
+      : caseRecord === 'missing' && !hostUnread ? 'case_register.missing' : 'case_register.send_unread')
     : namesWaiting ? translate(uiLang, 'case_register.send_unread')
     : null;
   // The name guard is handed on only for a linked paper whose record is ready or whose refusal must be shown:
@@ -1216,13 +1216,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         .map((name) => (typeof name === 'string' ? name.trim() : '')));
       const added = guarded.parties.filter((party) => party.hidden === true && !known.has(party.id)
         && !hiddenNames.has(party.name.trim()));
-      if (added.length === 0) return current;
-      return { ...current, parties: [...current.parties, ...added] };
+      // The first name of a paper that held nothing of its case brings the case's state with it.
+      const now = current as unknown as Record<string, unknown>;
+      const state = (guarded as unknown as Record<string, unknown>).caseRegister;
+      const withState = now.caseLink === undefined && now.caseRegister === undefined && state !== undefined
+        ? { ...current, caseRegister: state } as unknown as MatterBodyV1 : current;
+      if (added.length === 0) return withState;
+      return { ...withState, parties: [...current.parties, ...added] };
     }), [editCasePaper]);
   // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
   // own state is passed as it is, so an unread or missing record holds the download back with the reason.
-  const registerBlocks = useMemo(() => (caseRecord === undefined ? undefined
-    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled]);
+  // Papers made from one another with no record are in no case yet, so nothing holds their download.
+  const noCaseYet = holdsNoCase && !hostUnread && caseRecord === 'missing';
+  const registerBlocks = useMemo(() => (caseRecord === undefined || noCaseYet ? undefined
+    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled, noCaseYet]);
 
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
   const registerFlush = p.registerFlush;

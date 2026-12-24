@@ -21,6 +21,10 @@ export const UNREAD_CASE = 'unread';
 /** The host of the open draft, with the state the tracker gives it. */
 export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort };
 
+/** The case of the open draft. One deleted on another device stays open and usable here, so its case still counts. */
+const caseOfOpen = (open: DraftRecord, drafts: readonly DraftRecord[]): string | null =>
+  openCaseId({ ...open, meta: { ...open.meta, deleted: false } }, drafts);
+
 type CaseRegisterWiring = CaseRegisterDeps & { nameChoices?: NameChoicesDeps };
 
 export const useCaseHost = (i: {
@@ -45,7 +49,7 @@ export const useCaseHost = (i: {
   const [read, setRead] = useState<{ store: DraftStore; drafts: readonly DraftRecord[] } | null>(null);
   // The drafts could not be read: the open draft is kept as it was read on its own, or with a case id that is held
   // as unread when even that failed, so a paper in a case never drops the register check from a failed read.
-  const [unread, setUnread] = useState<{ store: DraftStore; draft: DraftRecord | null; caseId: string } | null>(null);
+  const [unread, setUnread] = useState<{ store: DraftStore; openId: string; draft: DraftRecord | null; caseId: string } | null>(null);
   const [again, setAgain] = useState(0);
   const watching = store !== null && openId !== null;
   useEffect(() => {
@@ -54,18 +58,18 @@ export const useCaseHost = (i: {
     const failed = (): void => {
       const hold = (draft: DraftRecord | null): void => {
         if (!alive) return;
-        setUnread(draft === null ? { store, draft: null, caseId: UNREAD_CASE }
-          : { store, draft, caseId: openCaseId(draft, [draft]) ?? UNREAD_CASE });
+        setUnread(draft === null ? { store, openId, draft: null, caseId: UNREAD_CASE }
+          : { store, openId, draft, caseId: caseOfOpen(draft, [draft]) ?? UNREAD_CASE });
       };
       store.get(openId).then(hold, () => { hold(null); });
     };
     store.all().then((drafts) => { if (alive) { setRead({ store, drafts }); setUnread(null); } }, failed);
     return () => { alive = false; };
   }, [store, watching, rows, again, openId]);
-  const unreadHere = unread !== null && unread.store === store ? unread : null;
+  const unreadHere = unread !== null && unread.store === store && unread.openId === openId ? unread : null;
   const drafts = useMemo(() => (read !== null && read.store === store ? read.drafts : []), [read, store]);
   const open = drafts.find((one) => one.meta.id === openId) ?? (unreadHere?.draft ?? undefined);
-  const caseId = useMemo(() => (open !== undefined ? openCaseId(open, drafts) ?? unreadHere?.caseId ?? null
+  const caseId = useMemo(() => (open !== undefined ? caseOfOpen(open, drafts) ?? unreadHere?.caseId ?? null
     : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
   const register = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId, drafts, now });

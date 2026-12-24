@@ -317,11 +317,12 @@ describe('the paper a case began with', () => {
     expect(extractsOf(calls)).toHaveLength(1);
   }, 30000);
 
-  it('a paper of the case that held no state drafts a section at the first press, with its hidden words already on it', async () => {
+  it.each([['no state', {} as { caseRegister?: unknown }], ['a state of a newer version', { caseRegister: { version: 2, state: 'in', links: [] } }]] satisfies [string, { caseRegister?: unknown }][])(
+    'a paper of the case that held %s drafts a section at the first press, with its hidden words already on it', async (_what, extra) => {
     const calls: Call[] = [];
     const word = { id: 'h1', role: 'other_person', order: 2, name: HIDDEN, aliases: [], description: '', hidden: true } as unknown as Party;
     const base = await authMatter();
-    const matter = { ...base, parties: [parties[0]!, word], facts: [{ ...base.facts[0]!, text: `${HIDDEN} signed the notice.` }] } as MatterBodyV1;
+    const matter = { ...base, parties: [parties[0]!, word], facts: [{ ...base.facts[0]!, text: `${HIDDEN} signed the notice.` }], ...extra } as unknown as MatterBodyV1;
     const view = mount('rootPaper', matter, calls);
     await screen.findByLabelText('Bare facts');
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Draft' })); await new Promise((r) => setTimeout(r, 100)); });
@@ -332,7 +333,7 @@ describe('the paper a case began with', () => {
     const sent = calls.filter((call) => call.url.endsWith('/v1/model'));
     expect(sent).toHaveLength(1);
     expect(sent[0]!.body).not.toMatch(/Mirel|Tandakar/);
-    await waitFor(() => { expect(view.storedBody().caseRegister).toEqual({ version: 1, state: 'in', links: [] }); }, { timeout: 5000 });
+    await waitFor(() => { expect(view.storedBody().caseRegister).toEqual(extra.caseRegister ?? { version: 1, state: 'in', links: [] }); }, { timeout: 5000 });
   }, 30000);
 
   it.each([
