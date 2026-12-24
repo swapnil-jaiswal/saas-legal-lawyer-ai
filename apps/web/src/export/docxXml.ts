@@ -191,9 +191,15 @@ function bookmarkEnd(id: number): string {
   return `<w:bookmarkEnd${attr('w:id', id)}/>`;
 }
 
+const DEVANAGARI = /\p{Script_Extensions=Devanagari}/u;
+
 function textRun(text: string, bold: boolean, italic: boolean): string {
   if (text === '') return '';
-  const props = bold || italic ? `<w:rPr>${bold ? '<w:b/>' : ''}${italic ? '<w:i/>' : ''}</w:rPr>` : '';
+  // Word takes the weight and slant of Devanagari from the complex-script marks; w:b and w:i alone leave it plain.
+  const complex = DEVANAGARI.test(text);
+  const props = bold || italic
+    ? `<w:rPr>${bold ? `<w:b/>${complex ? '<w:bCs/>' : ''}` : ''}${italic ? `<w:i/>${complex ? '<w:iCs/>' : ''}` : ''}</w:rPr>`
+    : '';
   // Word shows a line break or a tab inside w:t as a space, so an address of three lines would come out as one.
   const content = text.split(/(\r\n|[\r\n\t\u2028])/u).map((piece) => {
     if (piece === '') return '';

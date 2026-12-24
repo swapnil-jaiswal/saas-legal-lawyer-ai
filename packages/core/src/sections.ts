@@ -234,6 +234,15 @@ export const affidavitVerificationClause = (
   labelOf: (paragraph: Paragraph, position: number) => string | null,
 ): string | null => affidavitVerificationClauseOf([{ paragraphs, labelOf }])
 
+// The revisions a section keeps once one more is added: the newest twenty. The revision that was in force until now is
+// never the one dropped: an advocate who went back to the oldest and typed into it keeps those words, and the oldest of
+// the others goes in its place.
+export const capRevisions = (revisions: readonly SectionRevision[],
+  held: SectionRevision | null): SectionRevision[] => {
+  const newest = revisions.slice(-MAX_REVISIONS)
+  return held === null || newest.includes(held) ? newest : [held, ...newest.slice(1)]
+}
+
 // Appends one revision, drops the oldest beyond the cap, and invalidates approval and staleness: a new text has
 // not been reviewed yet.
 export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta) => {
@@ -244,7 +253,7 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
     paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })),
     instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
   }
-  const revisions = [...(existing?.revisions ?? []), revision].slice(-MAX_REVISIONS)
+  const revisions = capRevisions([...(existing?.revisions ?? []), revision], revisionInForce(existing))
   return { ...m, sections: { ...m.sections, [sectionId]: {
     sectionId, status: 'drafted', currentRev: rev, staleBecause: null, revisions } } }
 }
