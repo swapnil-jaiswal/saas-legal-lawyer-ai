@@ -109,7 +109,7 @@ const pickMark = (x: WordChoiceMark, y: WordChoiceMark, now = Date.now()): WordC
 const readChecked = (value: unknown): SpellingsMark | null => {
   if (!isPlain(value) || !hasOwn(value, 'at') || !hasOwn(value, 'name')) return null
   if (!isTime(value.at) || typeof value.name !== 'string' || value.name === '') return null
-  return { at: value.at, name: value.name }
+  return { ...value, at: value.at, name: value.name }
 }
 
 /** Two devices: the later check wins. At the same instant the choice does not depend on which side is given first. */

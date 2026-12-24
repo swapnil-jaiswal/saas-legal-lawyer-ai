@@ -392,4 +392,16 @@ describe('the paper a case began with', () => {
     await pressExtract();
     expect(extractsOf(calls)).toHaveLength(count);
   }, 30000);
+
+  it.each([
+    ['the copy', { caseId: null, host: { copy: true, copiedCase: { record: 'missing' } } }],
+    ['the copy that took its place', { caseId: 'c1', record: 'missing', host: { rootId: 'c1' } }],
+  ] as const)('%s of a paper that is in a case waits for a case record that is not here yet', async (_what, o) => {
+    const calls: Call[] = [];
+    mount('rootPaper', { ...(await authMatter()), parties: [parties[0]!], bareFacts: 'Tandakar signed it.' } as MatterBodyV1, calls,
+      { ...o, host: { ...o.host, saysInCase: true } });
+    await screen.findByLabelText('Bare facts');
+    await pressExtract();
+    expect(extractsOf(calls)).toHaveLength(0);
+  }, 30000);
 });

@@ -95,3 +95,11 @@ it('does not guess the case of a copy while the drafts cannot be read', async ()
   const { result } = host(draftStore(async () => { throw new Error('The drafts could not be read'); }, async () => copy));
   await waitFor(() => expect(result.current?.caseId).toBe('unread'));
 });
+
+it.each([[false], [true]])('says that a copy of a paper in a case is in one, also when the record is not here (deleted: %s)', async (deleted) => {
+  const first = paperOf('d1', matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }), { deleted });
+  const copy = copyOf('d2', 'd1');
+  const { result } = host(draftStore(async () => [first, copy], async () => copy));
+  await waitFor(() => expect(deleted ? result.current?.state.record : result.current?.copiedCase?.record).toBe('missing'));
+  expect(result.current?.saysInCase).toBe(true);
+});

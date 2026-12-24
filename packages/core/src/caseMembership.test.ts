@@ -1,7 +1,7 @@
 // C1: which papers make a case.
 import { describe, expect, it } from 'vitest'
 import { linkOf, matterOf, paperOf, versionOf } from './caseFixtures'
-import { caseIdOfPaper, caseOfCopy, joinRefusal, linkPaper, paperStateOf, papersOfCase, rootOfPaper, takeOutPaper, undoTakeOut, withoutCase, withPaperState } from './caseMembership'
+import { caseIdOfPaper, caseOfCopy, joinRefusal, linkPaper, paperStateOf, papersOfCase, rootOfPaper, saysInCase, takeOutPaper, undoTakeOut, withoutCase, withOriginals, withPaperState } from './caseMembership'
 
 const child = (id: string, root = 'd1', extra: Record<string, unknown> = {}) =>
   paperOf(id, matterOf({ caseLink: { root, sourceDraftId: root }, ...extra }))
@@ -112,5 +112,37 @@ describe('the copy kept of a paper', () => {
     const out = { caseRegister: { version: 1, state: 'taken_out', links: [] } }
     const copy = copyOf('c1', 'd1')
     expect(caseIdOfPaper(copy, [gone(paperOf('d1', matterOf(out))), child('d2'), copy])).toBeNull()
+  })
+  it('keeps the papers made from it in one case, whatever happens to the copy or its draft', () => {
+    const link = { caseLink: { root: 'd1', sourceDraftId: 'd1' } }
+    const made = child('p1', 'c1')
+    const first = paperOf('d1', matterOf())
+    const out = { caseRegister: { version: 1, state: 'taken_out', links: [] } }
+    for (const d1 of [first, gone(first)]) {
+      for (const extra of [{}, IN, link, { ...link, ...out }, out, { caseLink: { root: 'x', sourceDraftId: 'x' }, ...IN }]) {
+        expect(caseIdOfPaper(made, [d1, copyOf('c1', 'd1', extra), made])).toBe('d1')
+      }
+    }
+  })
+  it('that started a case stays in it when its draft is restored, and the draft is in it too', () => {
+    const copy = copyOf('c1', 'd1', { caseLink: { root: 'd1', sourceDraftId: 'd1' }, ...IN })
+    const all = [paperOf('d1'), copy]
+    expect(ids(papersOfCase('d1', all))).toEqual(['d1', 'c1'])
+    expect([joinRefusal(copy, all), joinRefusal(all[0]!, all)]).toEqual(['in_a_case', 'has_papers'])
+    expect(joinRefusal(copy, [paperOf('d1', matterOf(IN)), copy])).toBe('conflict_copy')
+  })
+  it('is counted the same over the papers of its case as over every draft', () => {
+    const copy = copyOf('c1', 'd9', { caseLink: { root: 'x', sourceDraftId: 'x' }, ...IN })
+    const all = [gone(paperOf('d9')), paperOf('x', matterOf(IN)), copy, paperOf('other')]
+    const part = withOriginals(all.filter((one) => rootOfPaper(one, all) === 'x'), all)
+    expect(ids(part)).toEqual(['d9', 'x', 'c1'])
+    expect(ids(papersOfCase('x', part))).toEqual(ids(papersOfCase('x', all)))
+  })
+  it('says that it is in a case only when its draft says so, not when papers were merely made from that draft', () => {
+    const copy = copyOf('c1', 'd1')
+    expect(saysInCase(copy, [paperOf('d1', matterOf(IN)), copy])).toBe(true)
+    expect(saysInCase(copy, [gone(paperOf('d1', matterOf(IN))), copy])).toBe(true)
+    expect(saysInCase(copy, [paperOf('d1'), child('d2'), copy])).toBe(false)
+    expect(saysInCase(copy, [paperOf('d1'), copy])).toBe(false)
   })
 })
