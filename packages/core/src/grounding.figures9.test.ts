@@ -66,3 +66,19 @@ describe('Latin arab and kharab are a scale only of money', () => {
     expect(run('The fee was 2 kharab rupees.', ['The fee was Rs 2,00,00,00,00,000.']).dropped).toEqual([])
   })
 })
+
+describe('three digits after a date are a year only when they read as one', () => {
+  const KEEPS: readonly string[] = [
+    'The order dated 12 March 150 persons were heard.',
+    'The order dated 12 March 302 IPC was passed.',
+    'The order dated 12 March 200 of the CrPC was passed.',
+    'दिनांक १२ मार्च १५० व्यक्ति उपस्थित थे।',
+    'दिनांक १२ मार्च ३०२ भारतीय दंड संहिता के अधीन पारित हुआ।',
+  ]
+  for (const text of KEEPS) {
+    it(`keeps "${text}"`, () => {
+      const result = run(text, [text])
+      expect(result.dropped, text).toEqual([])
+    })
+  }
+})

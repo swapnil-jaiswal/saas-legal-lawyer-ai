@@ -32,3 +32,18 @@ describe('the drafts list count and order', () => {
     expect(titles).toEqual(['Invented newest plea', 'Invented middle plea', 'Invented oldest plea']);
   });
 });
+
+describe('the drafts list order reads the instant, not the text of the stamp', () => {
+  it('puts a stamp with milliseconds after the same second written without them', () => {
+    render(
+      <DraftsList
+        drafts={[
+          meta('a', 'Invented older plea', '2026-12-12T10:00:00Z'),
+          meta('b', 'Invented later plea', '2026-12-12T10:00:00.500Z'),
+        ]}
+        today="2026-12-13" onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={['in_progress']} />
+    );
+    const titles = screen.getAllByRole('listitem').map((row) => row.querySelector('.draft-row__open')?.getAttribute('aria-label'));
+    expect(titles).toEqual(['Invented later plea', 'Invented older plea']);
+  });
+});

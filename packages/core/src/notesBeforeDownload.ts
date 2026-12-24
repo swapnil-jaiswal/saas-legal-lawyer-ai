@@ -287,7 +287,7 @@ const sideWordsOf = (role: SideRole, label: string): SideWords => {
   const wordEdges = (source: string, flags: string): RegExp =>
     new RegExp(`(?<!${REGEX_EDGE})${source}(?!${REGEX_EDGE})`, flags)
   const pluralWords = [englishPlural, ...hindiPlurals(hindi)]
-  const plural = new RegExp(`(?<!${REGEX_EDGE})(?:${pluralWords.map(escapeWord).join('|')})(?!${REGEX_EDGE})`, 'giu')
+  const plural = new RegExp(`(?<!${REGEX_EDGE})${proforma}(?:${pluralWords.map(escapeWord).join('|')})(?!${REGEX_EDGE})`, 'giu')
   return {
     role,
     singularDetail: detailSlug(english),

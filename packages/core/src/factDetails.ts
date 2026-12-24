@@ -106,7 +106,7 @@ const plainTextOf = (text: string): PlainText => {
     for (const piece of char.normalize('NFD')) {
       // Joiners, nukta and every other format character (a soft hyphen or zero-width space from a paste) print
       // nothing and are dropped from the reading copy, as plainForReading drops them.
-      if (/\p{Cf}/u.test(piece) || piece === '\u093C') continue;
+      if (/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(piece) || piece === '\u093C') continue;
       const out = piece >= '\u0966' && piece <= '\u096F'
         ? String(piece.charCodeAt(0) - 0x0966)
         : piece;

@@ -182,8 +182,9 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   }
 
   const existing = current.sections[sectionId];
-  const newest = existing?.revisions[existing.revisions.length - 1];
-  if (newest !== undefined && sameParagraphs(newest, incoming)) {
+  // The revision in force is the one that counts, also when an older record lists it before a later-numbered one.
+  const newest = revisionInForce(existing);
+  if (newest !== null && sameParagraphs(newest, incoming)) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
     const fresh = freshQuestions(current.questions, adding.questions);

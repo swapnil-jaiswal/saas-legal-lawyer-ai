@@ -393,3 +393,18 @@ describe('withSectionAnswer: an answer made from inputs that moved meanwhile', (
     expect(next?.sections.facts?.staleBecause).toBeNull();
   });
 });
+
+describe('withSectionAnswer applied twice', () => {
+  it('writes no duplicate when the answer matches the revision in force though its record sits earlier', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'a1', 'once')] } } };
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'a1', 'once'), revision(2, 'b1', 'another wording')] } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2]);
+    expect(next?.sections.facts?.currentRev).toBe(1);
+  });
+});
