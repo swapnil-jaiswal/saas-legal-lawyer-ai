@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyNameChoices, mergeNameChoices, withWordChoice, type CaseNameChoices } from '@arzi/core/nameChoices';
 import type { NameChoicesStore } from '../storage/nameChoicesStore';
 import type { NameChoicesDriveApi, RemoteNameChoicesFile } from '../sync/nameChoicesDrive';
-import { deleteAccountNameChoices, useNameChoices, type NameChoicesDeps } from './useNameChoices';
+import { DRIVE_WAIT_MS, deleteAccountNameChoices, useNameChoices, type NameChoicesDeps } from './useNameChoices';
 
 const AT = '2031-03-01T10:00:00.000Z';
 const EMAIL = 'advocate@example.com';
@@ -157,6 +157,25 @@ describe('useNameChoices', () => {
     const alone = depsFor(makeStore(order).store, null);
     const third = renderHook(() => useNameChoices({ deps: alone.deps, accountKey: 'acct-1', email: EMAIL, caseId: 'c1' }));
     await waitFor(() => expect(third.result.current?.driveAsked).toBe(true));
+  });
+
+  it('stops waiting for a Drive that never answers', async () => {
+    vi.stubEnv('VITE_CASE_REGISTER', 'on');
+    vi.useFakeTimers();
+    try {
+      const order: string[] = [];
+      const remote = makeDrive(order);
+      remote.api.listNameChoices = () => new Promise(() => undefined);
+      const { deps } = depsFor(makeStore(order).store, remote.api);
+      const { result } = renderHook(() => useNameChoices({ deps, accountKey: 'acct-1', email: EMAIL, caseId: 'c1' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(DRIVE_WAIT_MS - 1000); });
+      expect(result.current?.ready).toBe(true);
+      expect(result.current?.driveAsked).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(result.current?.driveAsked).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads this device first, then merges what Drive holds', async () => {

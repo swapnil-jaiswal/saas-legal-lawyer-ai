@@ -24,7 +24,7 @@ export interface NameQuestionsCardProps {
 const stuckWords = (one: OpenNameWord): string => (one.where === 'judgment' ? 'case_names.place_stuck_judgment'
   : one.where === 'document' ? 'case_names.place_stuck_document' : 'case_names.place_stuck');
 
-const rowKey = (one: OpenNameWord): string => JSON.stringify([one.word, one.sentences, one.place ?? null]);
+const rowKey = (one: OpenNameWord): string => JSON.stringify([one.word, one.sentences, one.place ?? null, one.stuck === true]);
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]';
 const THREE_SENTENCES = 3;
 

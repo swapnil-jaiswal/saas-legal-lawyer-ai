@@ -224,6 +224,17 @@ describe('NameQuestionsCard', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   });
 
+  it('gives the keyboard to the words when their Hide was refused and only the advice is left', () => {
+    const none = vi.fn();
+    const card = (open: OpenNameWord[]) => (
+      <UiLangProvider value="en"><NameQuestionsCard open={open} onHide={none} onLeave={none} onHideAll={none} onCancel={none} /></UiLangProvider>);
+    const place = { ...SAGAR, joined: [], sentences: [], place: 'Sa/gar' };
+    const { rerender } = render(card([place]));
+    screen.getByRole('button', { name: 'Hide these words here' }).focus();
+    rerender(card([{ ...place, stuck: true }]));
+    expect(screen.getByRole('heading', { name: 'SAGAR' })).toHaveFocus();
+  });
+
   it('starts afresh when the same word is asked again with other sentences', () => {
     const none = vi.fn();
     const card = (open: OpenNameWord[]) => (

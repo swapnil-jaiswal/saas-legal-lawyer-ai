@@ -36,6 +36,9 @@ interface OpenedDrive {
   revoke(): void;
 }
 
+/** How long the first answer of Drive is waited for before the page speaks from this device alone. */
+export const DRIVE_WAIT_MS = 15_000;
+
 const keyOf = (accountKey: string, caseId: string): string => `${accountKey}\u0000${caseId}`;
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -86,6 +89,7 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
     itemRef.current = null;
     setSnap({ key: forKey, item: null, ready: false });
     setAsked(null);
+    let waiting: ReturnType<typeof setTimeout> | undefined;
     const markAsked = (): void => { if (alive && keyRef.current === forKey) setAsked(forKey); };
 
     let settle: (store: NameChoicesStore | null) => void = () => undefined;
@@ -237,11 +241,16 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
       if (local !== null && local.caseId !== caseId) local = null;
       publish(local);
       if (driveRef.current === null) markAsked();
-      else void runDriveRef.current().then(markAsked, markAsked);
+      else {
+        // Drive may never answer, for example behind a sign-in window left open: the wait then ends by itself.
+        waiting = setTimeout(markAsked, DRIVE_WAIT_MS);
+        void runDriveRef.current().then(markAsked, markAsked);
+      }
     })();
 
     return () => {
       alive = false;
+      clearTimeout(waiting);
       if (keyRef.current === forKey) keyRef.current = null;
       runDriveRef.current = () => Promise.resolve();
       const store = storeRef.current;
