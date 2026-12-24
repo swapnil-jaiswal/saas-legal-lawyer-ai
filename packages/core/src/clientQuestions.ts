@@ -23,12 +23,17 @@ const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
 // [Party 5]), or a numbered form in any spelling (party_3, Party-3, Party3, party3), not inside a longer word
 // such as THIRDPARTY_2 or third-party-2. Capital words after PARTY that are ordinary words (WHICH PARTY PAID THE
 // FEE?, THIRD PARTY INSURANCE, PARTY WISE, PARTY NAME, PARTY LIST), lowercase PARTY_WISE and party wise, partywise,
-// "party 3 days before", "third party 3", "opposite party 2" and "Party 1 or party 2" are not stand-ins.
+// "party 3 days before", "third party 3", "opposite party 2", "Party 1 or party 2" and a sentence that opens
+// with a capital word, a number and small words ("PARTY 3 days before the hearing") are not stand-ins.
+const SENTENCE_START_NUMBERED = /(^|[.!?][ \t\u00A0]+)(PARTY[ \t\u00A0]*\d+)(?=[ \t\u00A0]+\p{Ll})/gu;
 const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]*)?|[Pp][Aa][Rr][Tt][Yy](?:[ \t\u00A0]*_[ \t\u00A0]*[A-Za-z0-9]*|[ \t\u00A0]*\d+[A-Za-z]?))\]{0,2}|(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]*\d+[A-Z]*|[ \t\u00A0]+[A-Z](?![A-Z0-9])|[ \t\u00A0]+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)(?![A-Z0-9]))|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?))(?![A-Za-z0-9])/u;
 /** True when the words still hold a stand-in for a hidden name, which the client cannot read. Invisible format
  * characters (U+200B, U+200D, U+2060, U+FEFF and the rest of Cf) are left out before the test. */
 const FORMAT_CHARS = /\p{Cf}/gu
-export const holdsStandIn = (text: string): boolean => STAND_IN.test(text.replace(FORMAT_CHARS, ''))
+export const holdsStandIn = (text: string): boolean => {
+  const plain = text.replace(FORMAT_CHARS, '').replace(SENTENCE_START_NUMBERED, '$1PARTY')
+  return STAND_IN.test(plain)
+}
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
 
 const questionKey = (text: string): string =>
