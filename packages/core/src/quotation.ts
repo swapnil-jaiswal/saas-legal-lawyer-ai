@@ -49,37 +49,42 @@ const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
 
 const isWordChar = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char)
 
-// A figure is not quoted by a part of it: "15" is not the "15,000" or the "15.5" of the judgment, and "section 13" is
-// neither its "section 13(1)" nor its "section 13-A".
+// A figure is not quoted by a part of it: "Rs. 15" is not the "Rs. 15,000" of the judgment, "7" not its "7.5 per cent"
+// and "section 13" not its "section 13-A". A judgment also writes lists without a space ("u/s 302,307 and 34") and
+// glues a footnote's number to a word ("Article 21.5 The State"). So a part of a figure is refused only where the
+// text shows one figure: money, round thousands, a date, a count with its unit, or a lettered section.
 const DIGIT = /\p{Nd}/u
-const FIGURE_GOES_ON = /^(?:\.\p{Nd}|,\p{Nd}{2}|\([\p{L}\p{N}]{1,3}\)|-\p{Lu}(?![\p{L}\p{M}]))/u
-// A copied judgment glues a footnote's number to the full stop: "under Article 21.5 The State" ends the sentence at 21.
-// A sum of money and a count with its unit ("7.5 Lakhs") go on.
-const CAPITAL_AFTER = /^\.\p{Nd}{1,3}(?: ["'(]?\p{Lu}|$)/u
-const UNIT_AFTER = /^\.\p{Nd}{1,3} (?:lakh|lac|crore|thousand|million|billion|per|percent)s?\b/iu
-const MONEY_BEFORE = /(?:\brs\.?|\binr|\u20b9) ?[\p{Nd},]+$/iu
-// "Sections 302,307 and 34" is a list, not one figure.
-const LISTED_BEFORE = /(?:\b(?:sections?|ss?\.|articles?|arts?\.|rules?|paras?|paragraphs?|clauses?|nos?\.)|धारा|धाराओं|अनुच्छेद|अनुच्छेदों|नियम|पैरा) ?[\p{Nd},]+$/iu
-// "Section 14—A person aggrieved" opens a sentence after the dash; "section 14-A of the Act" is one section.
-const DASH_OPENS = /^-A (?!(?:of|and|or|to|is|was|are|has|had|shall|will|does|did|in|on|for|by|as|at|with|under|read|which|that|can|cannot|may|must|provides?|deals?|applies|requires?|says|reads)\b)\p{Ll}/u
+const FIGURE_RUN = /[\p{Nd}.,]+$/u
+const MONEY = /(?:\brs\.?|\brupees|\binr|\u20b9|रु\.?|रुपये) ?$/iu
+const THOUSANDS = /^\p{Nd}{1,3}(?:,\p{Nd}{2,3})*,[0\u0966]{3}(?![\p{Nd},])/u
+const DATE = /^\p{Nd}{1,2}\.\p{Nd}{1,2}\.\p{Nd}{4}(?!\p{Nd})/u
+const WITH_UNIT = /^\p{Nd}+\.\p{Nd}+ ?(?:%|(?:per ?cent|percent|lakhs?|lacs?|crores?|acres?|hectares?|kg|kms?|metres?|meters?|years?|प्रतिशत|लाख|करोड़|एकड़|हेक्टेयर)(?![\p{L}\p{M}]))/iu
+const LETTERED = /^-\p{Lu}(?:[,.;:)]|$| (?:of|and|or|to|read|was|is)(?![\p{L}\p{M}]))/u
+const LAW_BEFORE = /(?:\b(?:sections?|ss?\.|secs?\.|u\/ss?\.?|articles?|arts?\.|rules?|orders?)|धारा|अनुच्छेद|नियम) ?\p{Nd}+$/iu
 
+/** True when `at` falls inside one figure of the source: digits before it, and more of the same figure after it. */
+const insideFigure = (source: string, at: number): boolean => {
+  const head = FIGURE_RUN.exec(source.slice(Math.max(0, at - 24), at))?.[0] ?? ''
+  if (!DIGIT.test(head)) return false
+  const from = at - head.length
+  const whole = source.slice(from, at + 32)
+  if (DATE.test(whole) || WITH_UNIT.test(whole)) return true
+  const money = MONEY.test(source.slice(Math.max(0, from - 8), from))
+  const comma = source.charAt(at) === ',' || source.charAt(at - 1) === ','
+  if (comma) return money || THOUSANDS.test(whole)
+  // Paise have two digits; one digit is a footnote's number. "Rs. 15,000.00" is no more than "Rs. 15,000".
+  return money && /^\.?(?![0\u0966]{2})\p{Nd}{2}(?!\p{Nd})/u.test(source.slice(at, at + 5))
+}
 const endsInFigure = (source: string, end: number): boolean => {
+  const after = source.charAt(end)
+  if (after === '-') return LETTERED.test(source.slice(end, end + 12)) && LAW_BEFORE.test(source.slice(Math.max(0, end - 24), end))
   const last = source.charAt(end - 1)
-  if (last === ',') return DIGIT.test(source.charAt(end)) && endsInFigure(source, end - 1)
-  if (!DIGIT.test(last)) return false
-  const after = source.slice(end, end + 24)
-  if (!FIGURE_GOES_ON.test(after)) return false
-  const before = source.slice(Math.max(0, end - 40), end)
-  if (after.startsWith(',')) return !LISTED_BEFORE.test(before)
-  if (after.startsWith('-')) return !DASH_OPENS.test(after)
-  return !(CAPITAL_AFTER.test(after) && !UNIT_AFTER.test(after) && !MONEY_BEFORE.test(before))
+  const joined = DIGIT.test(last) ? /[.,]/u.test(after) && DIGIT.test(source.charAt(end + 1))
+    : /[.,]/u.test(last) && DIGIT.test(source.charAt(end - 2)) && DIGIT.test(after)
+  return joined && insideFigure(source, end)
 }
-const startsInFigure = (source: string, at: number): boolean => {
-  if (!DIGIT.test(source.charAt(at)) || !DIGIT.test(source.charAt(at - 2))) return false
-  if (source.charAt(at - 1) === '.') return true
-  return source.charAt(at - 1) === ',' && DIGIT.test(source.charAt(at + 1))
-    && !LISTED_BEFORE.test(source.slice(Math.max(0, at - 40), at))
-}
+const startsInFigure = (source: string, at: number): boolean =>
+  DIGIT.test(source.charAt(at)) && /[.,]/u.test(source.charAt(at - 1)) && DIGIT.test(source.charAt(at - 2)) && insideFigure(source, at)
 
 /** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
 type BoundaryAt = (index: number) => boolean
@@ -639,13 +644,12 @@ const withoutNotes = (text: string): string => text.replace(/\[([^\]]*)\]/gu, (_
 /** Dots or stars that mark words left out. */
 const LEFT_OUT = /\.(?:\s*\.){2,}|\u2026|\*(?:\s*\*)+/gu
 
-// A figure in a bracket never stands for another figure of the judgment: "[41]" is not its "14". Only a bare figure is
-// compared with a bare figure: "[15 March 2024]" may stand for "15.03.2024" and "[Section 302 IPC]" for the full name.
+// A figure in a bracket never stands for another figure of the judgment: "[41]" is not its "14". Only a bare number is
+// compared with a bare number: dates, spans and names are written in many ways.
 const bareFigure = (text: string): string => {
-  const bare = text.trim().replace(/^\[\s*|\s*\]$/gu, '').replace(/[.,;:)\u0964]+$/u, '')
-  if (!/^\p{Nd}[\p{Nd}.,/-]*$/u.test(bare)) return ''
-  return bare.replace(/,/g, '').replace(/[\u0966-\u096f]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
-    .split(/[./-]/).map((part) => part.replace(/^0+(?=.)/, '')).join('/')
+  const bare = text.trim().replace(/^\[\s*|\s*\]$/gu, '').replace(/(?:\.0{1,2})?(?:\/-)?[.,;:)\u0964]*$/u, '').replace(/,/g, '')
+    .replace(/[\u0966-\u096f]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  return /^\d+$/.test(bare) ? bare.replace(/^0+(?=.)/, '') : ''
 }
 const otherFigure = (judgment: string, bracket: string): boolean => {
   const theirs = bareFigure(judgment)

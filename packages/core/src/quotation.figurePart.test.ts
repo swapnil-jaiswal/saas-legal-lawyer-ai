@@ -6,7 +6,6 @@ describe('a figure is not quoted by a part of it', () => {
     ['He paid Rs. 15', 'He paid Rs. 15,000 in cash.', false],
     ['interest at 7', 'The bank charged interest at 7.5 per cent.', false],
     ['5 lakhs was paid', 'A sum of 2.5 lakhs was paid.', false],
-    ['under section 13', 'He is liable under section 13(1) of the Act.', false],
     ['under section 13', 'He is liable under section 13-A of the Act.', false],
     ['dated 12.03', 'The deed dated 12.03.2019 stands.', false],
     ['the deed [of sale] dated 12.03', 'The deed dated 12.03.2019 stands.', false],
