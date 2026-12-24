@@ -161,7 +161,7 @@ const MONTH_NAMES: readonly (readonly string[])[] = [
   ['december', 'dec'],
 ];
 const MONTH_NAMES_HI: readonly (readonly string[])[] = [
-  ['जनवरी'], ['फ़रवरी', 'फरवरी'], ['मार्च'], ['अप्रैल'], ['मई'], ['जून'], ['जुलाई'], ['अगस्त'],
+  ['जनवरी'], ['फ़रवरी', 'फरवरी'], ['मार्च'], ['अप्रैल', 'अप्रेल'], ['मई'], ['जून'], ['जुलाई'], ['अगस्त'],
   ['सितंबर', 'सितम्बर'], ['अक्टूबर', 'अक्तूबर'], ['नवंबर', 'नवम्बर'], ['दिसंबर', 'दिसम्बर'],
 ];
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -182,7 +182,8 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
   // One or two digits, with the ordinary ordinal marks after the day: '13', '3rd', '03'.
   const dayPart = `0?${dayNumber}(?:st|nd|rd|th)?`;
   const forms = [
-    `${dayPart}\\s+${monthWord}[\\s,]+${HINDI_ERA}${year}`,           // 13 October 2026, 13th Oct. 2026, १३ अक्टूबर सन् २०२६
+    `${dayPart}\\s+(?:of\\s+)?${monthWord}[\\s,]+${HINDI_ERA}${year}`, // 13 October 2026, 13th of Oct. 2026, १३ अक्टूबर सन् २०२६
+    `${dayPart}-${monthWord}-${year}`,                    // 13-Oct-2026
     `${dayPart}\\s+day\\s+of\\s+${monthWord}[\\s,]+${HINDI_ERA}${year}`, // 13th day of October, 2026
     `${monthWord}\\s+${dayPart}[\\s,]+${HINDI_ERA}${year}`,           // October 13 2026
     `0?${dayNumber}[./-]0?${monthNumber}[./-]${year}`,    // 13.10.2026, 13/10/2026, 13-10-2026
