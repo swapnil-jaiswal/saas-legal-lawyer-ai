@@ -232,6 +232,37 @@ describe('handleDictate: refusals before any claim or call', () => {
     nothingSpent(s)
   })
 
+  it('answers a too-large chunked body without waiting for a cancel that never ends', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_024 } } })
+    let pulled = 0
+    const chunk = new Uint8Array(1_000).fill(0x41)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const request = new Request('https://relay.example/v1/dictate', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit)
+    const answer = await Promise.race([
+      handleDictate(request, env, s.deps),
+      new Promise<'held'>((resolve) => {
+        setTimeout(() => resolve('held'), 100)
+      }),
+    ])
+    expect(answer).not.toBe('held')
+    expect(answer instanceof Response && answer.status).toBe(413)
+    expect(pulled).toBeLessThan(30_000)
+    nothingSpent(s)
+  })
+
   it('accepts a full maximum-length audio/mp4 piece at 128 kbit/s within the body byte cap', async () => {
     const durationMs = 34_990
     const base = buildMp4({ durationMs })

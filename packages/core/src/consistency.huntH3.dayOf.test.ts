@@ -46,7 +46,8 @@ describe('findContradictions: a date written as the day of a month', () => {
   })
 
   it('reads no month-first date in the number of a letter or a case', () => {
-    for (const word of ['No.', 'Nos.', 'No.:', 'No. A-', 'Ref.', 'Memo', 'Case Crime No.', 'पत्रांक', 'पत्र सं.', 'पत्र सं०', 'क्रमांक']) {
+    // 'ref' and 'memo' name a number only with 'no.' or 'number' after them (brief: bare ones lead a real date).
+    for (const word of ['No.', 'Nos.', 'No.:', 'No. A-', 'Ref. No.', 'Memo No.', 'Memo number', 'Case Crime No.', 'पत्रांक', 'पत्र सं.', 'पत्र सं०', 'क्रमांक']) {
       expect(kinds(`Vide ${word} 12/25/2021 the order was passed.`), word).toEqual([])
     }
   })

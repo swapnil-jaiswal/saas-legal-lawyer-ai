@@ -54,6 +54,22 @@ describe('withSectionAnswer', () => {
     expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2, 3]);
   });
 
+  it('keeps at most 20 revisions, dropping the oldest when the answer adds a 21st', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'n1', 'the newest, from the answer')] } } };
+    const many = Array.from({ length: 20 }, (_, i) => revision(i + 1, `p${i + 1}`, `wording ${i + 1}`));
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 20, staleBecause: null,
+      revisions: many } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'the matter changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(20);
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 2));
+    expect(next?.sections.facts?.currentRev).toBe(21);
+  });
+
   it('marks the new section stale when a fact or the register changed while the call ran', () => {
     const sent = base();
     const answer: MatterBodyV1 = { ...sent,
@@ -109,6 +125,20 @@ describe('withSectionAnswer', () => {
     const next = withSectionAnswer(alreadyThere, sent, answer, 'facts', 'changed');
 
     expect(next?.sections.facts?.revisions).toHaveLength(1);
+  });
+
+  it('adds a fresh answer whose words match an older revision while a newer one is in force', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'the older wording')] } } };
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+      revisions: [revision(1, 'p1', 'the older wording'), revision(2, 'p1', 'the newer wording')] } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2, 3]);
+    expect(next?.sections.facts?.currentRev).toBe(3);
+    expect(next?.sections.facts?.revisions[2]?.paragraphs[0]?.text).toBe('the older wording');
   });
 
   it('an answer with no section is not applied', () => {
@@ -392,5 +422,20 @@ describe('withSectionAnswer: an answer made from inputs that moved meanwhile', (
     expect(next?.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['drafted from the old inputs']);
     expect(next?.sections.facts?.status).toBe('drafted');
     expect(next?.sections.facts?.staleBecause).toBeNull();
+  });
+});
+
+describe('withSectionAnswer applied twice', () => {
+  it('writes no duplicate when the answer matches the revision in force though its record sits earlier', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'a1', 'once')] } } };
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'a1', 'once'), revision(2, 'b1', 'another wording')] } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2]);
+    expect(next?.sections.facts?.currentRev).toBe(1);
   });
 });

@@ -179,7 +179,7 @@ const limitKey = (count: number): string =>
  */
 export interface JudgmentBack {
   section: string;
-  paragraph: number;
+  paragraph: number | string;
   onBack: () => void;
 }
 

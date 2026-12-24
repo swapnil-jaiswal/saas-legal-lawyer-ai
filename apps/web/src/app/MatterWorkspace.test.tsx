@@ -735,6 +735,34 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('shows the printed paragraph label when the numbering is not arabic', async () => {
+    cleanup();
+    const roman: CourtTemplate = {
+      ...DEFAULT_TEMPLATE,
+      numbering: { facts: { group: 'body', style: 'lower_roman' }, grounds: { group: 'body', style: 'lower_roman' } },
+    };
+    const m = await authMatter('none');
+    m.sections.facts = { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'f1', text: 'The facts are stated in the petition.', factIds: [], basis: null }] }] };
+    const { store } = fakeStore([record({ id: 'd1' }, m)]);
+    mount({ store, fetchImpl: ikFetch().impl, templates: [roman] });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    const sheet = screen.getByRole('article', { name: 'Reading view' });
+    const link = within(sheet).getByRole('button', { name: '[Invented Board v. Invented Clerk, (2001) 1 INV 1]' });
+    await act(async () => {
+      fireEvent.click(link);
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    // Grounds follows the one fact in the same numbering group, so its paragraph is number 2 and not 1.
+    expect(await screen.findByRole('button', { name: 'Back to Grounds ¶2' })).toBeTruthy();
+  });
+
   it('on a phone the reading view holds one row: the two-part switch and Outline, with View citations in the outline sheet', async () => {
     cleanup();
     const { store } = fakeStore([record({ id: 'd1' }, await authMatter('none'))]);

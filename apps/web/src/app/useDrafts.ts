@@ -24,6 +24,21 @@ export interface DraftsSyncSnapshot extends SyncSnapshot {
 
 const MAX_WRITE_ATTEMPTS = 3;
 
+// Another tab of this browser on the same account reads this key on a storage event and reads its list again.
+const CHANGED_KEY_PREFIX = 'arzi.drafts-changed:';
+const changedKeyOf = (accountKey: string): string => `${CHANGED_KEY_PREFIX}${encodeURIComponent(accountKey)}`;
+let changeMark = 0;
+const tellOtherTabs = (accountKey: string): void => {
+  try {
+    const storage = typeof window === 'undefined' ? null : window.localStorage;
+    if (storage === null) return;
+    changeMark += 1;
+    storage.setItem(changedKeyOf(accountKey), `${Date.now()}:${changeMark}`);
+  } catch {
+    // A browser that refuses storage has no other tab to tell.
+  }
+};
+
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
 const STORE_UNAVAILABLE = 'The drafts saved on this device could not be opened. Try again.';
@@ -283,8 +298,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       if (fresh()) setSync(next);
     };
     const onSynced = (): void => {
+      tellOtherTabs(accountKey);
       void reload();
     };
+    const onStorage = (event: StorageEvent): void => {
+      if (cancelled || generationRef.current !== generation) return;
+      if (event.key !== changedKeyOf(accountKey)) return;
+      void reload();
+    };
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
 
     void (async () => {
       let store: DraftStore;
@@ -333,15 +355,22 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         put: async (record) => {
           await store.put(record);
           mark();
+          tellOtherTabs(accountKey);
         },
         replaceIf: async (id, expected, next) => {
           const written = await store.replaceIf(id, expected, next);
-          if (written) mark();
+          if (written) {
+            mark();
+            tellOtherTabs(accountKey);
+          }
           return written;
         },
         remove: async (id, expected, device, at) => {
           const written = await store.remove(id, expected, device, at);
-          if (written) mark();
+          if (written) {
+            mark();
+            tellOtherTabs(accountKey);
+          }
           return written;
         },
       };
@@ -378,6 +407,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
     return () => {
       cancelled = true;
+      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
       if (syncRef.current !== null) {
         syncRef.current.stop();
         syncRef.current = null;
@@ -552,10 +582,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     [now, reload],
   );
 
+  // Bound to the account this hook handed its callers: a change queued for a closed account is refused and never
+  // reaches the next account's store, draft or screen.
   const updateMeta = useCallback(
     (id: string, patch: MetaPatch): Promise<boolean> => {
-      const current = accountRef.current;
+      // The render may not carry the account yet: the ref holds the open one. A rendered account that is no longer
+      // the open one is a stale caller, and its change is refused.
+      const current = account ?? accountRef.current;
       if (current === null) return Promise.resolve(false);
+      if (account !== null && accountRef.current?.generation !== account.generation) return Promise.resolve(false);
       const isDate = 'dueDate' in patch || 'nextDate' in patch;
       if (!isDate) return writeMeta(current, id, patch);
 
@@ -600,7 +635,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         void run(patch, resolve);
       });
     },
-    [writeMeta],
+    [account, writeMeta],
   );
 
   const removeDraft = useCallback(

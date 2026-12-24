@@ -15,6 +15,7 @@
  * is answered with one of the fixed texts below.
  */
 import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
+import { readTextLimited } from '../http'
 import type { ErrorBody, ErrorCode, ModelResponse, ModelUsage, PromptAuthority } from '@arzi/core/api'
 import type { AnyModelRequest, DocDraftRequest } from '@arzi/core/apiNext'
 import { V1_DOC_TYPES } from '@arzi/core/apiNext'
@@ -265,16 +266,10 @@ type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; s
 export const handleModel: HandleModel = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return fail(deps, 'bad_request', MESSAGES.badRequest)
-  }
-  // Bytes, not characters: a body of accented or non-Latin text is larger than its character count.
-  if (new TextEncoder().encode(text).length > MAX_MODEL_BODY_BYTES) {
-    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
-  }
+  const read = await readTextLimited(req, MAX_MODEL_BODY_BYTES)
+  if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const text = read.text
 
   let raw: unknown
   try {

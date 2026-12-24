@@ -41,8 +41,21 @@ export const identityFromMeta: IdentityFromMetaFn = (claimed, result, _now) => {
   // An empty citation is a detail that is not known yet, never a difference: a search hit carries none and a lookup
   // by id fills it. A citation the advocate has, and which is not among the document's citations, still differs.
   if (wanted !== '' && !foundCitations.includes(wanted)) differs.citation = true;
-  if (!sameField(claimed.court, meta.court)) differs.court = true;
-  if (!sameField(claimed.date, meta.date)) differs.date = true;
+  const heldCourt = fieldKey(claimed.court) !== '';
+  const heldDate = fieldKey(claimed.date) !== '';
+  // A court or date the search hit did not carry is a detail not known yet, never a difference: a lookup by id
+  // fills it, and there is no place to type the missing value in. A value the advocate has, and which differs,
+  // still differs.
+  if (heldCourt && !sameField(claimed.court, meta.court)) differs.court = true;
+  if (heldDate && !sameField(claimed.date, meta.date)) differs.date = true;
+  // A judgment held by title only cannot be told apart from another judgment of the same title: the advocate must
+  // confirm which one it is, so the details of the lookup are put to them instead of passing as found.
+  const titleOnly = fieldKey(claimed.title) !== '' && wanted === '' && !heldCourt && !heldDate;
+  if (titleOnly && sameField(claimed.title, meta.title)) {
+    differs.citation = true;
+    differs.court = true;
+    differs.date = true;
+  }
   const differingFields = DIFFERING_FIELDS.filter((f) => differs[f] === true);
   return { identity: differingFields.length === 0 ? 'found' : 'details_differ', differingFields: [...differingFields] };
 };
@@ -551,7 +564,7 @@ const scanRightToLeft = (text: string): RightScan => {
     let openKind: QuoteKind | null = null
     if (char === '"') {
       const before = i > 0 ? text.charAt(i - 1) : ''
-      const opensAfterPunctuation = /[,:;)]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
+      const opensAfterPunctuation = /[,:;)\u0964\u0965]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
       if (i > 0 && !OPEN_CONTEXT.test(before) && !opensAfterPunctuation) role = ROLE_CLOSER
       else { role = ROLE_OPENER; openKind = 'double-straight' }
     } else if (char === '\u201C') {

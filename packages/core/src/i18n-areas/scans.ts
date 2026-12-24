@@ -155,7 +155,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.paper_legal': { en: 'The paper is Legal.', hi: 'काग़ज़ लीगल है।' },
   // translator: check
-  'scans.report.paper_a4': { en: 'The paper is A4.', hi: 'काग़ज़ ए4 है।' },
+  'scans.report.paper_a4': { en: 'The paper is A4.', hi: 'काग़ज़ A4 है।' },
   // translator: check
   'scans.report.typed_page': { en: 'Page {pages} had text that could be searched and is now a picture, so its words can’t be searched. If the court wants searchable text, file the original of that page.', hi: 'पृष्ठ {pages} में खोजने योग्य पाठ था और अब वह चित्र है, इसलिए उसके शब्द खोजे नहीं जा सकते। यदि न्यायालय ऐसा पाठ माँगे, तो उस पृष्ठ की मूल फ़ाइल दाख़िल करें।' },
   // translator: check

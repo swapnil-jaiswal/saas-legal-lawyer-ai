@@ -116,7 +116,7 @@ A failed save keeps your text in the field and shows the reason.
 
 ## Reference papers switch
 
-The side panel for an advocate has a part headed "Reference papers". It sits above the part headed "Extra for this month". It says in words whether reference papers are on or off for this advocate: "Reference papers are on for this advocate." or "Reference papers are off for this advocate.". The button reads "Turn on" while it is off and "Turn off" while it is on.
+The reference papers feature is behind a build switch that is off by default. Without it the advocate sees nothing of reference papers. Where the app is built with the switch on, the side panel for an advocate has a part headed "Reference papers". It sits above the part headed "Extra for this month". It says in words whether reference papers are on or off for this advocate: "Reference papers are on for this advocate." or "Reference papers are off for this advocate.". The button reads "Turn on" while it is off and "Turn off" while it is on.
 
 If the advocate has not signed in yet, the line "Unavailable: this advocate has not signed in yet." shows and the button can't be pressed. The setting belongs to the advocate's Google account, so it can't be turned on before the first sign-in.
 

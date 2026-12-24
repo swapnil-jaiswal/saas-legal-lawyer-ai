@@ -125,6 +125,24 @@ describe('RelayFaultNotice: a paused service', () => {
   });
 });
 
+describe('RelayFaultNotice: the words never name a button that is not drawn', () => {
+  it('on any route and code, a notice without a Try again button never tells the advocate to press it', () => {
+    for (const route of ['model', 'reading', 'ik'] as const) {
+      for (const code of ['bad_request', 'unauthenticated', 'not_allowed', 'quota_exceeded', 'spend_ceiling_reached',
+        'ik_cap_reached', 'service_paused', 'upstream_unavailable', 'upstream_busy', 'internal', 'payload_too_large',
+        'not_configured', 'upstream_error', 'upstream_timeout', 'network', 'invalid_output', 'unmasked_name', 'truncated']) {
+        const { unmount } = render(<RelayFaultNotice fault={relayFault(route, code)} onTryAgain={() => undefined} />);
+        const notice = screen.getByRole('alert');
+        if (screen.queryByRole('button') === null) {
+          expect(notice.textContent ?? '', `${route} ${code}`).not.toMatch(/press Try again/i);
+          expect(notice.textContent ?? '', `${route} ${code}`).not.toContain('फिर कोशिश करें');
+        }
+        unmount();
+      }
+    }
+  });
+});
+
 describe('RelayFaultNotice: a section cut at the output limit', () => {
   it('says the answer was too long and cut off, advises a shorter section, and offers Try again', async () => {
     const onTryAgain = vi.fn();

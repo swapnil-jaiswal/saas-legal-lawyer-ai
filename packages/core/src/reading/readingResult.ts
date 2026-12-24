@@ -581,13 +581,16 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   // result cut off without a stop carries the cut-off warning. A stopped result takes precedence over the cut-off
   // flag, as on the screen.
   const stopped = result.stopped
+  // A count of one part reads in the singular, in English and in Hindi.
+  const partsKey = stopped?.of === 1
   if (result.task === 'review' && stopped !== undefined) {
-    lines.push(translate(language, 'reading_result.stopped_review',
+    lines.push(translate(language, partsKey ? 'reading_result.stopped_review_one' : 'reading_result.stopped_review',
       { done: stopped.partsDone, of: stopped.of }))
   } else if (stopped !== undefined) {
     // A summary or a follow-up stopped by a limit says in one line that it stopped at a limit and how many parts
     // were read, so the note never reads as complete.
-    lines.push(translate(language, 'reading_result.stopped_parts', { done: stopped.partsDone, of: stopped.of }))
+    lines.push(translate(language, partsKey ? 'reading_result.stopped_parts_one' : 'reading_result.stopped_parts',
+      { done: stopped.partsDone, of: stopped.of }))
   } else if (isIncomplete(result)) {
     lines.push(translate(language, 'reading_result.incomplete'))
   }

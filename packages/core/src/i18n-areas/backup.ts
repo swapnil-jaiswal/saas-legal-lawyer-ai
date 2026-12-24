@@ -134,8 +134,8 @@ export const backupWords: UiCatalogue = {
     hi: 'टकराव वाली {count} प्रति अलग मसौदे के रूप में रखी गई।',
   },
   'backup.conflict_many': {
-    en: '{count} conflict copies were kept as a separate draft.',
-    hi: 'टकराव वाली {count} प्रतियाँ अलग मसौदे के रूप में रखी गईं।',
+    en: '{count} conflict copies were kept as separate drafts.',
+    hi: 'टकराव वाली {count} प्रतियाँ अलग मसौदों के रूप में रखी गईं।',
   },
 
   // Storage, the third part of the panel.

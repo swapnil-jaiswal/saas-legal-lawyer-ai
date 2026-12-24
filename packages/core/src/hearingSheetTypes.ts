@@ -26,6 +26,11 @@ export interface HearingSheetInput {
   chosen: readonly string[] | null
   /** The paper open in the workspace (the DocumentId). Its prayer stands when the draft holds more than one. */
   document?: DocumentId
+  /**
+   * A text of the draft as the paper prints it, with a paragraph number in place of {{para:...}} and the citation in
+   * place of {{cite:...}} (the workspace's own renderText). Left out, a mark is swept to the paper's blank.
+   */
+  renderText?(text: string): string
 }
 export interface HearingDate { id: string; dateText: string; event: string; annexure: string | null }
 export type HearingGap = 'case_number' | 'next_date' | 'last_order' | 'dates' | 'relief'

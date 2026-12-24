@@ -104,4 +104,33 @@ describe('a stored record without readable details', () => {
     await expect(store.put(draft('bad', {}))).rejects.toThrow();
     expect(await raw('bad')).toEqual(damaged);
   });
+
+  it('an unknown schema version is left out too, named damaged, and a backup of the others still works', async () => {
+    const old = { ...draft('old', {}, { note: 'old words' }) } as unknown as Record<string, unknown>;
+    delete old.schemaVersion;
+    const newer = { ...draft('newer'), schemaVersion: 2 } as unknown as DraftRecord;
+    // A record of the app that wrote the version as text "1" is still read as version 1.
+    const asText = { ...draft('text'), schemaVersion: '1' } as unknown as DraftRecord;
+    const { store, raw } = await holding(draft('good', {}), old as unknown as DraftRecord, newer, asText);
+    expect((await store.list()).map((meta) => meta.id)).toEqual(['good', 'text']);
+    const all = await store.all();
+    expect(all.map((record) => record.meta.id)).toEqual(['good', 'text']);
+    expect(() => checkBackupPayload(file(all))).not.toThrow();
+    expect(all.find((record) => record.meta.id === 'text')?.schemaVersion).toBe(1);
+    expect((await store.unreadable?.())?.map((one) => one.key)).toEqual(['newer', 'old']);
+    await expect(store.get('old')).rejects.toThrow(UnreadableDraftError);
+    await expect(store.get('newer')).rejects.toThrow(UnreadableDraftError);
+    expect(await store.replaceIf('old', null, draft('old', {}))).toBe(false);
+    expect(await raw('old')).toEqual(old);
+  });
+
+  it('get does not report a stored empty value as a missing draft', async () => {
+    const { store, seed } = await holding(draft('good', {}));
+    for (const [id, value] of [['null', null], ['zero', 0], ['empty', ''], ['no', false]] as const) {
+      await seed(id, value as unknown as DraftRecord);
+      await expect(store.get(id), id).rejects.toThrow(UnreadableDraftError);
+    }
+    expect((await store.list()).map((meta) => meta.id)).toEqual(['good']);
+    expect((await store.unreadable?.())?.map((one) => one.key)).toEqual(['empty', 'no', 'null', 'zero']);
+  });
 });

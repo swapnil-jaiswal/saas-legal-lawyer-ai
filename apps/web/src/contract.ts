@@ -311,7 +311,9 @@ export interface PasteEntryProps { orderText: string; bareFacts: string; suggest
   changedSinceSnapshot: boolean; stalePreview: boolean; onChange(p: { orderText?: string; bareFacts?: string }): void;
   onAddName(name: string): void; onSubmit(): void; onRefreshPreview(): void; busy: boolean }
 export interface InterviewProps { answers: M.InterviewAnswer[]; mode: 'interview' | 'full_form'; onModeChange(m: 'interview' | 'full_form'): void;
-  onAnswer(a: M.InterviewAnswer): void; stay: M.MatterBodyV1['stay']; onStayChange(s: M.MatterBodyV1['stay']): void }
+  onAnswer(a: M.InterviewAnswer): void; stay: M.MatterBodyV1['stay']; onStayChange(s: M.MatterBodyV1['stay']): void;
+  /** What this type of paper asks under a topic, in the interface language; absent, the topic's own question is asked. */
+  asks?: Partial<Record<M.InterviewKey, string>> }
 export interface PartyRegisterProps { parties: M.Party[]; onChange(p: M.Party[]): void }
 export interface AnnexureListProps { annexures: M.Annexure[]; onChange(a: M.Annexure[]): void; template: CourtTemplate }
 export interface FactsAndDatesProps { facts: M.Fact[]; chronology: M.ChronologyEntry[]; contradictions: M.Contradiction[];

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { translate } from '@arzi/core/i18n';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 
@@ -116,5 +117,14 @@ describe('document type questions in the workspace', () => {
       if (key === 'bareFacts') continue;
       expect(storedBody![key]).toEqual(value);
     }
+  });
+
+  it('asks an interview topic in the words of the paper', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented counter', docType: 'counter_affidavit' }, { ...emptyMatter() })]);
+    mount(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Questions about the case/ }, { timeout: 10_000 }));
+    const asked = translate('en', 'doctype.question.counter_affidavit.deponent_authority');
+    fireEvent.click(await screen.findByRole('button', { name: translate('en', 'interview.topic.deponent_authority') }));
+    expect(await screen.findByRole('textbox', { name: asked })).toBeInTheDocument();
   });
 });

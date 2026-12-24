@@ -76,6 +76,8 @@ import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
 import { createPageSetStore } from '../lib/pageSetStore';
 import { UiLangProvider, showInLang, useT } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
+import { UI_LANG_STORAGE_KEY } from '../contractNext';
+import { PAGE_SETS_STORAGE_KEY } from '../contractPages';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
 
@@ -844,6 +846,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pageSetStore().save(next);
   }, []);
 
+  // Settings kept in this browser follow a change made in another tab of the same browser.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === UI_LANG_STORAGE_KEY) setUiLang(uiLanguageStore().load());
+      if (event.key === null || event.key === DRAFT_LANGUAGE_KEY) setDraftLanguage(readDraftLanguage());
+      if (event.key === null || event.key === DEVANAGARI_NUMERALS_KEY) setDevanagariNumerals(readDevanagariNumerals());
+      if (event.key === null || event.key === PAGE_SETS_STORAGE_KEY) setPageLibrary(pageSetStore().load());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [setUiLang]);
+
   // An account approved on this device before opens at once, also offline: the relay is
   // asked again in the background and its answer can still close the workspace.
   const approvedBefore = session !== null && approval.isApproved(session.sub);
@@ -1597,7 +1612,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setRestoreNotice(null);
 
       // A bad password or a file that is not a backup throws before anything is written.
-      const payload = await decryptBackup(JSON.parse(await file.text()), password);
+      let parsedFile: unknown;
+      try {
+        parsedFile = JSON.parse(await file.text());
+      } catch {
+        // A file whose bytes are not JSON at all is not an Arzi backup; give it the same code the
+        // decrypt path uses so the panel names the file instead of sending the advocate to the password.
+        const error = new Error('backup contents are not readable') as Error & { code: string };
+        error.code = 'bad_format';
+        throw error;
+      }
+      const payload = await decryptBackup(parsedFile, password);
       // Decryption takes long enough for the account to change. No restore and no settings change for an account
       // that was left.
       if (!isOpen(store)) throw new Error('The account changed');
@@ -2247,9 +2272,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (draftInFront || !returnFocusToOpener.current) return;
     returnFocusToOpener.current = false;
     const opener = openerRef.current;
-    if (opener !== null && opener.isConnected) {
+    if (opener !== null && opener.isConnected && opener.closest('[hidden]') === null) {
       opener.focus();
-      return;
+      // The button of the New draft form is still there but folded away after the draft is made, and takes no focus.
+      if (document.activeElement === opener) return;
     }
     const heading = document.getElementById(viewRef.current === 'due' ? 'due-heading' : 'drafts-heading');
     if (heading !== null) {

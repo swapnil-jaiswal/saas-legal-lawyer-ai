@@ -15,7 +15,8 @@ import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { definitionFor, documentTitleHeadingFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
-import { listsAnnexures, listedAnnexures } from './indexPlan';
+import { listsAnnexures, orderedAnnexures } from './indexPlan';
+import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { docAnswerOf, variantHeadingFor } from './docAnswers';
@@ -23,10 +24,18 @@ import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { paragraphLabels } from './paragraphLabels';
+import { hindiHeading, printLanguageOf } from './hindiPrint';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
   ['petitioner', 'respondent', 'proforma_respondent'];
+
+// The roles one document's cause title prints. A document type that names an other_person side (the impleadment
+// application) prints the person to be added in its cause title (parts.ts), so that party is printed text of that
+// file; every other document keeps the standard roles and never prints that role.
+export const printedRolesFor = (document: DocumentId): readonly MatterBodyV1['parties'][number]['role'][] =>
+  definitionFor(document)?.parties.some((side) => side.role === 'other_person') === true
+    ? [...PRINTED_ROLES, 'other_person'] : PRINTED_ROLES;
 
 // The sections of one document kind, in definition order: what this file may print and what its pointers must
 // resolve. A type this build does not know has no sections, and the gate refuses it before that empty answer matters.
@@ -219,6 +228,14 @@ const lineOfPlaceholder = (block: BlockSpec | undefined, name: string): number |
   return at < 0 ? null : at + 1;
 };
 
+// The sections an affidavit's opening line is set in or above: the builder sets it inside the section (SECTION_LINES
+// in buildDocument) or above the first of the narrative sections that has text (SHARED_OPENING). The checks and the
+// notes read this one list for the deponent, his particulars and the blank they leave.
+export const AFFIDAVIT_OPENING_SECTIONS: readonly SectionId[] = [
+  'affidavit', 'stay_affidavit', 'application_affidavit', 'rejoinder_affidavit', 'rejoinder_para_wise',
+  'rejoinder_preliminary', 'deponent_particulars', 'preliminary_submissions', 'para_wise_reply',
+];
+
 // The deponent's particulars, each with the template placeholder that prints it and the words the place names it by.
 const DEPONENT_PARTICULARS: readonly { placeholder: string; field: 'age' | 'parentage' | 'address'; label: string }[] = [
   { placeholder: 'deponent_age', field: 'age', label: 'deponent age' },
@@ -246,15 +263,16 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const holdsPart = (...parts: string[]): boolean => slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
   // The register in register order, without hidden words: what the party parts print.
   const register = [...realParties(m.parties)].sort(byRegisterOrder);
+  const printedRoles = printedRolesFor(document);
   const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
   const sideHas = (which: 'parties' | 'petitioners' | 'respondents'): boolean => {
     const roles: readonly string[] = which === 'petitioners' ? ['petitioner']
       : which === 'respondents' ? ['respondent', 'proforma_respondent']
-        : ['petitioner', 'respondent', 'proforma_respondent'];
+        : [...printedRoles];
     return register.some((party) => roles.includes(party.role) && party.name.trim() !== '');
   };
   const sideCovers = (which: 'parties' | 'petitioners' | 'respondents', role: string): boolean =>
-    which === 'parties' ? PRINTED_ROLES.includes(role as Party['role'])
+    which === 'parties' ? printedRoles.includes(role as Party['role'])
       : which === 'petitioners' ? role === 'petitioner' : role === 'respondent' || role === 'proforma_respondent';
   // One template line prints when it is a list line with a named party on its side, or any other non-blank line (the
   // builder fills its placeholders with a value or the blank). A blank line prints nothing.
@@ -284,7 +302,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const filedUnder = filedUnderAnswer(m, definition);
     if (filedUnder !== '') {
       out.push({ place: 'Filed under, provision', section: 'Filed under', text: filedUnder,
-        sectionId: 'filed_under', itemId: 'filed_under', checked: false, refsResolved: holdsPart('cause_title') });
+        sectionId: 'filed_under', itemId: 'filed_under', checked: false,
+        refsResolved: holdsPart('cause_title', 'stay_title') });
     }
   }
 
@@ -308,14 +327,17 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // the builder leaves out (no revision in force, or a printOnlyWithText section with nothing to print) contributes no
   // heading, so a placeholder in that heading is not a printed text. The title is the one the builder chooses: a
   // variant answer first, then the template title (empty for no heading), then the definition title.
+  const hindiDraft = printLanguageOf(m) === 'hi';
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = template?.sectionTitles?.[sectionId];
-    if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
-    const fromDefinition = definition.sections.find((section) => section.key === sectionId)?.title;
-    return fromDefinition === undefined || fromDefinition.trim() === '' ? null : fromDefinition;
+    const english = fromTemplate !== undefined
+      ? (fromTemplate.trim() === '' ? null : fromTemplate)
+      : (definition.sections.find((section) => section.key === sectionId)?.title ?? null);
+    if (english === null || english.trim() === '' || !hindiDraft) return english;
+    return hindiHeading(english, sectionId) ?? english;
   };
   const draftedText = (sectionId: SectionId): boolean => {
     const revision = revisionInForce(m.sections[sectionId]);
@@ -347,7 +369,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       }
     }
     if (printsListOfDates(definition, template) && printedChronology(m).length > 0) {
-      const title = template?.sectionTitles?.list_of_dates ?? template?.listOfDates?.title;
+      const rawTitle = template?.sectionTitles?.list_of_dates ?? template?.listOfDates?.title;
+      const title = typeof rawTitle === 'string' && hindiDraft
+        ? (hindiHeading(rawTitle, 'list_of_dates') ?? rawTitle) : rawTitle;
       if (typeof title === 'string' && hasVisibleText(title)) {
         out.push({ place: 'Section heading, list_of_dates', section: 'Headings', text: title,
           sectionId: 'list_of_dates', itemId: 'list_of_dates_heading', checked: false, refsResolved: false });
@@ -391,7 +415,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (printsIndex(definition, template) && listsAnnexures(document)) {
     // The columns are the writer's own, so a field the index does not print is not read.
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
-    listedAnnexures(document, m.annexures).forEach((annexure, at) => {
+    orderedAnnexures(document, m.annexures, readFilingSettings(m)?.order ?? []).forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
       for (const field of fields) {
         // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
@@ -411,11 +435,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const printsCourt = holdsPart('cause_title', 'stay_title');
   const printsAdvocate = holdsPart('advocate_block');
   const printsVerification = holdsPart('verification_block');
-  // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES in
-  // buildDocument) prints it. The verification's closing signature alone does not name anyone.
-  const printsAffidavitOpening = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit'
-    || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'rejoinder_para_wise'
-    || id === 'deponent_particulars');
+  // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES and
+  // SHARED_OPENING in buildDocument) prints it. The verification's closing signature alone does not name anyone.
+  const printsAffidavitOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id));
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
       // A type that asks the court and the suit number itself prints those answers, never these three details.
@@ -436,9 +458,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     && slot.part === 'verification_block'
     && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes },
       (paragraph) => labelsForVerification.get(paragraph.id) ?? null));
-  const affidavitOpeningPrints = sectionsOf(document).some((id) => (id === 'affidavit' || id === 'stay_affidavit'
-    || id === 'application_affidavit' || id === 'rejoinder_affidavit' || id === 'rejoinder_para_wise'
-    || id === 'deponent_particulars')
+  const affidavitOpeningPrints = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && draftedText(id));
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
   // Only a block the builder really prints contributes its heading: a block with no printed body leaves its heading
@@ -478,8 +498,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   ];
   // A part heading is printed as it stands, so a placeholder-like text in one is read by the checks too.
   printedBlocks.forEach((block, at) => {
-    const heading = block?.heading;
-    if (typeof heading === 'string' && hasVisibleText(heading)) {
+    const rawHeading = block?.heading;
+    if (typeof rawHeading === 'string' && hasVisibleText(rawHeading)) {
+      const heading = hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading;
       out.push({ place: `Template heading, line ${String(at + 1)}`, section: 'Headings', text: heading,
         sectionId: 'headings', itemId: `template_heading_${String(at + 1)}`, checked: false });
     }
@@ -522,12 +543,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   });
   const memoPrintsParticulars = memoNames && specHasBody(parts?.memoOfParties);
   register.forEach((party, at) => {
-    const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNames) && PRINTED_ROLES.includes(party.role))
+    const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNames) && printedRoles.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));
     if (here && hasVisibleText(party.name)) {
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
     }
-    if (memoPrintsParticulars && PRINTED_ROLES.includes(party.role) && party.name.trim() !== ''
+    if (memoPrintsParticulars && printedRoles.includes(party.role) && party.name.trim() !== ''
       && memoListCovers(party.role)) {
       for (const [field, label] of [['address', 'address'], ['description', 'description']] as const) {
         const raw = party[field];

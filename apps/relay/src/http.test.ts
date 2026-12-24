@@ -6,7 +6,7 @@
 //     always { Vary: 'Origin' }; adds Access-Control-Allow-Origin: <origin> only when origin is in
 //     the comma-separated allowedOrigins list.
 import { describe, expect, it } from 'vitest'
-import { allowedOrigin, corsHeaders, errorResponse } from './http'
+import { allowedOrigin, corsHeaders, errorResponse, readTextLimited } from './http'
 
 const ALLOWED = 'https://app.example, https://staging.example'
 
@@ -36,5 +36,69 @@ describe('http', () => {
     expect(allowedOrigin(withOrigin(null), ALLOWED)).toBeNull()
     expect(allowedOrigin(withOrigin(''), ALLOWED)).toBeNull()
     expect(allowedOrigin(withOrigin('https://evil.example'), ALLOWED)).toBeNull()
+  })
+})
+
+const post = (body: BodyInit | null | undefined, duplex = false): Request =>
+  new Request('https://relay.example/v1/x', duplex
+    ? ({ method: 'POST', body, duplex: 'half' } as RequestInit)
+    : { method: 'POST', body: body ?? undefined })
+
+describe('readTextLimited', () => {
+  it('reads an exact limit, strips the byte order mark, reads no body as empty and refuses one byte more', async () => {
+    expect(await readTextLimited(post(new Uint8Array(64).fill(0x61)), 64)).toEqual({ kind: 'ok', text: 'a'.repeat(64) })
+    expect(await readTextLimited(post(new Uint8Array(65).fill(0x61)), 64)).toEqual({ kind: 'too_large' })
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, 0x61])
+    expect(await readTextLimited(post(bom), 4)).toEqual({ kind: 'ok', text: 'a' })
+    expect(await readTextLimited(post(undefined), 4)).toEqual({ kind: 'ok', text: '' })
+  })
+
+  it('stops reading at the first chunk past the limit', async () => {
+    let pulled = 0
+    const chunk = new Uint8Array(1000).fill(0x41)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= 300_000) {
+          controller.close()
+          return
+        }
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+    })
+    expect(await readTextLimited(post(body, true), 8 * 1024)).toEqual({ kind: 'too_large' })
+    expect(pulled).toBeGreaterThan(0)
+    expect(pulled).toBeLessThan(30_000)
+  })
+
+  it('answers too_large without waiting for a cancel that never ends', async () => {
+    let pulled = 0
+    const chunk = new Uint8Array(1000).fill(0x41)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const answer = await Promise.race([
+      readTextLimited(post(body, true), 8 * 1024),
+      new Promise<'held'>((resolve) => {
+        setTimeout(() => resolve('held'), 100)
+      }),
+    ])
+    expect(answer).toEqual({ kind: 'too_large' })
+    expect(pulled).toBeLessThan(30_000)
+  })
+
+  it('reports a stream that fails as unreadable', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('gone'))
+      },
+    })
+    expect(await readTextLimited(post(body, true), 64)).toEqual({ kind: 'unreadable' })
   })
 })

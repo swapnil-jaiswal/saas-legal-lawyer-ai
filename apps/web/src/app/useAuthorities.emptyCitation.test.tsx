@@ -144,4 +144,22 @@ describe('useAuthorities: a search hit with no citation, the whole way', () => {
     ]);
     expect(auth().gate.allowed).toBe(false);
   });
+
+  it('asks to confirm a title-only judgment when the lookup answers a same-titled judgment', async () => {
+    const start = initialMatter('', true);
+    const held = start.authorities[0]!;
+    held.authority = { ...held.authority, citation: '', court: '', date: null, title: DOC_META.title };
+    held.passages = [];
+    const otherMeta = { ...DOC_META, docId: '9999', court: 'Other Invented Court', date: '2002-02-02',
+      citations: ['(2002) 2 INV 2'] };
+    const h = setup(start);
+    const answer = { ok: true, data: { ...base, found: true, meta: otherMeta, text: DOC_TEXT } } as const;
+    (h.ik.meta as unknown as { mockResolvedValue: (value: unknown) => void }).mockResolvedValue(answer);
+    (h.ik.doc as unknown as { mockResolvedValue: (value: unknown) => void }).mockResolvedValue(answer);
+    const auth = () => h.hook.result.current.authorities;
+    await act(async () => { auth().open(held.authority.id); });
+    await waitFor(() => expect(h.hook.result.current.matter.authorities[0]?.identity).toBe('details_differ'));
+    await act(async () => { await auth().runChecksNow(); });
+    expect(auth().gate.allowed).toBe(false);
+  });
 });

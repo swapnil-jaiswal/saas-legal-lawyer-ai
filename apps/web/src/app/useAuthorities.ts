@@ -335,6 +335,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const [checksError, setChecksError] = useState<string | null>(null);
   const [supportSkipped, setSupportSkipped] = useState<readonly string[]>([]);
   const [viewer, setViewer] = useState<Authorities['viewer']>({ authorityId: null, status: 'loading', text: null });
+  // The open the viewer is waiting for: a lookup that answers after a later open is not shown.
+  const viewerSeq = useRef(0);
   const [passages, setPassages] = useState<PassagesState>(NO_PASSAGES);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   // True once a lookup the advocate really made has been refused as not set up. The field of /v1/me says the same thing
@@ -1313,11 +1315,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }
   }, [readPassage, stopped]);
 
-  /** Which press of Open the screen is waiting for: a later press, or closing the viewer, leaves an older one behind. */
-  const viewerSeq = useRef(0);
   const open = useCallback((authorityId: string): void => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
+    // Every open takes a ticket: a lookup that answers after a later open (or after the viewer is closed) is an
+    // older one and never replaces what is on screen now.
     viewerSeq.current += 1;
     const seq = viewerSeq.current;
     const docId = entry.authority.ikDocId;
@@ -1360,6 +1362,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas, readAgain]);
 
   const closeViewer = useCallback((): void => {
+    // A lookup still in flight belongs to the closed view: its answer is dropped when it lands.
     viewerSeq.current += 1;
     inView.current = null;
     setViewer({ authorityId: null, status: 'loading', text: null });

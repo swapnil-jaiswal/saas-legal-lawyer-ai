@@ -157,6 +157,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   // 'redirect' until a clear oneSignIn: false chooses the older button. A relay that did not answer never does.
   let modeState: 'redirect' | 'button' = 'redirect';
   let noticeState: SignInNotice = null;
+  // The last sign-in or renewal named an account that is not approved. Kept apart from the notice, which a later
+  // failed start overwrites, until a sign-in succeeds, so the account list is offered again without a hint of the
+  // refused account.
+  let refusedAccount = false;
 
   // All tokens and the renewal key live in this closure only. Nothing secret touches storage.
   let session: GoogleSession | null = null;
@@ -537,6 +541,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
         clearDriveGrant();
         removeRemembered();
         noticeState = 'not_allowed';
+        refusedAccount = true;
       }
       markNeedsSignIn();
       return { result, sessionUpdated: false, dropped: false, applied: false };
@@ -736,7 +741,11 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (startedEpoch !== epoch) return;
     if (!result.ok) {
       if (result.reason === 'unavailable' || result.reason === 'changed') exchangeFailed = true;
-      if (result.reason === 'not_allowed') removeRemembered();
+      if (result.reason === 'changed') relayChanged = true;
+      if (result.reason === 'not_allowed') {
+        removeRemembered();
+        refusedAccount = true;
+      }
       updateNotice(
         result.reason === 'refused' ? 'refused' : result.reason === 'not_allowed' ? 'not_allowed' : 'unavailable',
       );
@@ -773,6 +782,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     renewKey = data.renewKey;
     renewEndsAtMs = renewKey === null ? null : answeredAt + RENEWAL_LIFETIME_MS;
     pendingConsent = data.needsConsent;
+    refusedAccount = false;
     applyDriveAnswer(data.drive, driveChosen);
     rememberSignIn();
     armSessionTimers();
@@ -819,6 +829,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       await older.init(clientId);
       return;
     }
+    // The relay answers /config again: it is the one it was, so a reload is no longer needed for it.
+    relayChanged = false;
     const ret = capturedReturn ?? { kind: 'none' };
     capturedReturn = null;
     if (ret.kind === 'mismatch') {
@@ -936,6 +948,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     driveInFlight = null;
     capturedReturn = null;
     noticeState = null;
+    refusedAccount = false;
     sessionMark = null;
     clearSessionTimers();
     signedOutHere = true;
@@ -963,7 +976,9 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       return;
     }
     const remembered = readRemembered();
-    const wantChoose = o.choose === true || signedOutHere || (remembered !== null && remembered.kind === 'choose');
+    const wantChoose =
+      o.choose === true || signedOutHere || refusedAccount
+      || (remembered !== null && remembered.kind === 'choose');
     const kind: RedirectKind = wantChoose ? 'choose' : pendingConsent ? 'consent' : 'normal';
     // login_hint carries the account id (sub), never the email. A choose request needs Google's account list.
     const hint =

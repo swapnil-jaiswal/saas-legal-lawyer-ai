@@ -386,6 +386,42 @@ describe('handleAuth: methods, configuration, Origin and body envelope', () => {
     expect(s.oauth.exchangeCode).not.toHaveBeenCalled()
   })
 
+  it('stops reading a chunked body as soon as it passes 8 KB and does not wait for a cancel that never ends', async () => {
+    for (const op of postOps) {
+      const s = setup()
+      let pulled = 0
+      const chunk = new Uint8Array(1024).fill(0x41)
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (pulled >= 2_000_000) {
+            controller.close()
+            return
+          }
+          pulled += chunk.byteLength
+          controller.enqueue(chunk)
+        },
+        cancel() {
+          return new Promise<void>(() => undefined)
+        },
+      })
+      const request = new Request(BASE + '/v1/auth/' + op, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body,
+        duplex: 'half',
+      } as RequestInit)
+      const response = await handleAuth(request, env(), s.deps, op)
+      const json = JSON.parse(await response.text()) as { error?: { code: string } }
+      expect(response.status, op).toBe(413)
+      expect(json.error?.code, op).toBe('payload_too_large')
+      expect(pulled, op).toBeLessThan(20_000)
+      expect(s.oauth.exchangeCode).not.toHaveBeenCalled()
+      expect(s.oauth.refresh).not.toHaveBeenCalled()
+      expect(s.grants.findSession).not.toHaveBeenCalled()
+      expect(s.authorize).not.toHaveBeenCalled()
+    }
+  })
+
   it.each([
     ['not JSON', '{not json'],
     ['empty body', ''],

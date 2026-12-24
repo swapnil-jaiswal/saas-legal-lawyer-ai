@@ -248,7 +248,13 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   const fromLang = useT();
   const t = boundT ?? fromLang;
   const lang = useUiLang();
-  const visible = drafts.filter((draft) => !draft.deleted);
+  // Newest edited first, as the Drafts view reads, by the instant its stamp names; equal instants keep input order.
+  const instant = (draft: DraftMeta): number => {
+    const at = Date.parse(draft.updatedAt ?? '');
+    return Number.isNaN(at) ? 0 : at;
+  };
+  const visible = drafts.filter((draft) => !draft.deleted)
+    .sort((a, b) => instant(b) - instant(a));
 
   if (visible.length === 0) {
     return (

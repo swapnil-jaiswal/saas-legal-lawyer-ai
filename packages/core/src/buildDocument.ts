@@ -254,6 +254,8 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
 const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
   rejoinder_preliminary: 'affidavit_opening',
   rejoinder_para_wise: 'affidavit_opening',
+  preliminary_submissions: 'affidavit_opening',
+  para_wise_reply: 'affidavit_opening',
 };
 
 // What the file of a document type has a line for, so the download gate names no blank the file does not have. The
@@ -917,7 +919,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // lines). A type with no cause title (a notice) prints the line under its opening heading: the document's title.
   const filedUnderSection = (sections: readonly DocSection[]): DocSection[] => {
     if (!filedUnderAsked || underLine === undefined) return [...sections];
-    if (sections.some((section) => section.part === 'cause_title')) return [...sections];
+    // The cause title and the stay title print the line under their own case-number line (parts.ts).
+    if (sections.some((section) => section.part === 'cause_title' || section.part === 'stay_title')) return [...sections];
     const first = sections[0];
     if (first === undefined) return [...sections];
     const line: DocParagraph = {

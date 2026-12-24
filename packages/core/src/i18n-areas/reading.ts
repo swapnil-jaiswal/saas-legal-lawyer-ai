@@ -55,19 +55,19 @@ export const readingWords: UiCatalogue = {
   'reading.focus_preview': { en: 'Your case (masked)', hi: 'आपका मामला (छिपा हुआ)' },
   'reading.focus_warn.doubtful': {
     en: 'These words in your case note could name a person: {words}. Tick that you have checked them, or hide them with the word box.',
-    hi: 'आपके मामला नोट में ये शब्द किसी व्यक्ति का नाम हो सकते हैं: {words}। निशान लगाएँ कि आपने इन्हें जाँच लिया है, या शब्द वाले बॉक्स से इन्हें छिपाएँ।',
+    hi: 'आपके मामले के नोट में ये शब्द किसी व्यक्ति का नाम हो सकते हैं: {words}। निशान लगाएँ कि आपने इन्हें जाँच लिया है, या शब्द वाले बॉक्स से इन्हें छिपाएँ।',
   },
   'reading.focus_warn.visible': {
     en: "Parts of a party's name are still visible in your case note: {words}. Tick that you have checked them before sending.",
-    hi: 'आपके मामला नोट में किसी पक्ष के नाम के कुछ हिस्से अभी दिख रहे हैं: {words}। भेजने से पहले निशान लगाएँ कि आपने इन्हें जाँच लिया है।',
+    hi: 'आपके मामले के नोट में किसी पक्ष के नाम के कुछ हिस्से अभी दिख रहे हैं: {words}। भेजने से पहले निशान लगाएँ कि आपने इन्हें जाँच लिया है।',
   },
   'reading.focus_warn.phone': {
     en: 'The description of your case contains a phone number.',
-    hi: 'आपका मामला बताने वाला विवरण में एक फ़ोन नंबर है।',
+    hi: 'आपके मामले के विवरण में एक फ़ोन नंबर है।',
   },
   'reading.focus_warn.aadhaar_like': {
     en: 'The description of your case contains an Aadhaar-like number.',
-    hi: 'आपका मामला बताने वाला विवरण में आधार जैसा नंबर है।',
+    hi: 'आपके मामले के विवरण में आधार जैसा नंबर है।',
   },
 
   // Decision 10: an optional second paper under Review only, compared with the first. The Hindi waits for a check by
@@ -160,7 +160,7 @@ export const readingWords: UiCatalogue = {
   },
   'reading.error.unsupported': {
     en: 'This kind of file cannot be read here. Choose a PDF, a Word file or a text file.',
-    hi: 'यह तरह की फ़ाइल यहाँ नहीं पढ़ी जा सकती। पीडीएफ़, वर्ड फ़ाइल या टेक्स्ट फ़ाइल चुनें।',
+    hi: 'इस तरह की फ़ाइल यहाँ नहीं पढ़ी जा सकती। पीडीएफ़, वर्ड फ़ाइल या टेक्स्ट फ़ाइल चुनें।',
   },
   'reading.error.empty': { en: 'This file has nothing in it.', hi: 'इस फ़ाइल में कुछ नहीं है।' },
   'reading.error.nothing_readable': {
@@ -175,7 +175,7 @@ export const readingWords: UiCatalogue = {
   // P7: the focus of a summary became longer than the relay's cap once names were hidden.
   'reading.error.focus_too_long': {
     en: 'The description of your case is too long after names are hidden. Shorten it before sending.',
-    hi: 'नाम छिपाने के बाद आपका मामला बताने वाला विवरण बहुत लंबा हो गया है। भेजने से पहले इसे छोटा करें।',
+    hi: 'नाम छिपाने के बाद आपके मामले का विवरण बहुत लंबा हो गया है। भेजने से पहले इसे छोटा करें।',
   },
   // M2: the document cannot be sent in parts at all, so trying again cannot work. The number of pages that fit is
   // named (measured when the parts were planned); no Try again is offered for these two codes.

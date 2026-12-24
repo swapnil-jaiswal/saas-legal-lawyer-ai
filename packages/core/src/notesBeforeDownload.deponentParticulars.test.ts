@@ -1,0 +1,92 @@
+// The deponent's age, parentage and address print as blanks in the affidavit's opening line when the register has
+// none; the notes before the download say so and point at the register entry. Invented words only.
+import { describe, expect, it } from 'vitest'
+import { PARTY_REGISTER_PLACE, notesBeforeDownload } from './notesBeforeDownload'
+import type { DownloadNote } from './notesBeforeDownload'
+import { emptyMatter } from './matterOps'
+import type { DocumentId, MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from './matter'
+
+const AT = '2099-01-01T00:00:00Z'
+
+const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], basis: 'records' })
+const section = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, paragraphs, instruction: null, model: null, promptVersion: null }],
+})
+const party = (id: string, role: Party['role'], order: number, name: string, over: Partial<Party> = {}): Party =>
+  ({ id, role, order, name, aliases: [], description: '', ...over })
+
+const paper = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  ...emptyMatter(),
+  docTypeId: 'petition',
+  parties: [
+    party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+    party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+    party('d-1', 'deponent', 3, 'Kavren Solwick', { age: '44', parentage: 'son of Invented Father',
+      address: '9 Invented Lane' }),
+  ],
+  caseDetails: { deponent: 'Kavren Solwick', place: 'Invented Town', date: '1 June 2031' },
+  sections: {
+    affidavit: section('affidavit', [para('a-1', 'I say that the facts above are true.')]),
+    verification: section('verification', [para('v-1', 'I verify that the facts are true.')]),
+  },
+  ...over,
+})
+
+const notes = (m: MatterBodyV1, document: DocumentId = 'petition'): DownloadNote[] =>
+  notesBeforeDownload({ matter: m, document, template: null, left: [] })
+const missing = (list: readonly DownloadNote[]): DownloadNote[] =>
+  list.filter((note) => note.kind === 'deponent_particulars')
+
+describe('notesBeforeDownload: the deponent particulars in the opening line', () => {
+  it('says nothing when age, parentage and address are all in the register entry', () => {
+    expect(missing(notes(paper()))).toEqual([])
+  })
+
+  it('notes each missing particular once, at the deponent register row it is filled in at', () => {
+    const m = paper({ parties: [
+      party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      party('d-1', 'deponent', 3, 'Kavren Solwick', { address: '9 Invented Lane' }),
+    ] })
+    const list = missing(notes(m))
+    expect(list.map((note) => note.detail)).toEqual(['age', 'parentage'])
+    expect(list.map((note) => note.place)).toEqual(['Party register, row 3', 'Party register, row 3'])
+    expect(list.map((note) => note.sectionId)).toEqual([PARTY_REGISTER_PLACE, PARTY_REGISTER_PLACE])
+    expect(list.map((note) => note.itemId)).toEqual(['d-1', 'd-1'])
+    expect(list.map((note) => note.document)).toEqual(['petition', 'petition'])
+  })
+
+  it('notes all three when the register entry has none of them', () => {
+    const m = paper({ parties: [
+      party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      party('d-1', 'deponent', 3, 'Kavren Solwick'),
+    ] })
+    expect(missing(notes(m)).map((note) => note.detail)).toEqual(['age', 'parentage', 'address'])
+  })
+
+  it('stays quiet where the paper prints no opening line', () => {
+    const m = paper({ parties: [
+      party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      party('d-1', 'deponent', 3, 'Kavren Solwick'),
+    ], docTypeId: 'notice_ni_138' })
+    expect(missing(notes(m, 'notice_ni_138'))).toEqual([])
+  })
+
+  it('stays quiet when the affidavit has no text, because no opening line prints', () => {
+    const m = paper({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+        party('d-1', 'deponent', 3, 'Kavren Solwick'),
+      ],
+      sections: {
+        affidavit: section('affidavit', [para('a-1', '\u200D')]),
+        verification: section('verification', [para('v-1', 'I verify that the facts are true.')]),
+      },
+    })
+    expect(missing(notes(m))).toEqual([])
+  })
+})
