@@ -14,19 +14,24 @@ afterEach(cleanup);
 const AT = '2031-03-01T10:00:00.000Z';
 const checked = withSpellingsChecked(emptyNameChoices('d1'), { id: 'p1', name: 'Kamal Sagar' }, AT);
 
-const show = (item: CaseNameChoices | null, over: { ready?: boolean; paper?: Partial<HostPaper>; port?: boolean } = {}) => {
+const show = (item: CaseNameChoices | null, over: { ready?: boolean; driveAsked?: boolean; paper?: Partial<HostPaper>; port?: boolean } = {}) => {
   const w = world({
     records: [caseRecordOf({ people: [personOf('p1', 'Kamal Sagar', []), personOf('p2', 'Meera Joshi', [])] as never })],
     drafts: [paperOf('d1', linkPaper(matterOf(), 'd1', 'd1'))],
     matter: linkPaper(matterOf(), 'd1', 'd1'),
   });
-  const nameChoices: NameChoicesPort = { ready: over.ready ?? true, item, save: async () => undefined };
+  const nameChoices: NameChoicesPort = { ready: over.ready ?? true, driveAsked: over.driveAsked ?? true, item, save: async () => undefined };
   const host = over.port === false ? w.host() : { ...w.host(), nameChoices };
   const paper = { ...w.paper(), ...over.paper };
   const Wrapper = () => {
     const [open, setOpen] = useState(false);
-    return <CasePanel host={host} paper={paper} open={open} guard={(action) => { action(); }}
-      onOpen={() => { setOpen(true); }} onClose={() => { setOpen(false); }} />;
+    return (
+      <>
+        <button type="button" onClick={() => { setOpen(true); }}>Ordinary opening</button>
+        <CasePanel host={host} paper={paper} open={open} guard={(action) => { action(); }}
+          onOpen={() => { setOpen(true); }} onClose={() => { setOpen(false); }} />
+      </>
+    );
   };
   render(<Wrapper />);
 };
@@ -54,6 +59,11 @@ it('says nothing while the saved checks are being read, on a filed paper and wit
   expect(button()).toBeNull();
 });
 
+it('waits for the first answer of Drive, which may hold the checks of another device', () => {
+  show(null, { driveAsked: false });
+  expect(button()).toBeNull();
+});
+
 it('opens the case page at the people, and an ordinary opening still starts at Back', async () => {
   show(null);
   button()!.focus();
@@ -61,4 +71,6 @@ it('opens the case page at the people, and an ordinary opening still starts at B
   await waitFor(() => expect(screen.getByRole('heading', { name: 'People and spellings' })).toHaveFocus());
   fireEvent.click(screen.getByRole('button', { name: 'Back to this paper' }));
   expect(button()).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Ordinary opening' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back to this paper' })).toHaveFocus());
 });

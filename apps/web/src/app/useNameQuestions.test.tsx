@@ -69,7 +69,7 @@ function Harness({ port, text, matter, people = PEOPLE }: { port: NameChoicesPor
       <button type="button" onClick={send}>send</button>
       {nq.open.length === 0 ? null : (
         <NameQuestionsCard open={nq.open} answeredBefore={nq.answeredBefore} storageRefused={nq.storageRefused} onHide={nq.onHide} onLeave={nq.onLeave}
-          onHideAll={nq.onHideAll} onCancel={nq.onCancel} />
+          onHideAll={nq.onHideAll} paperOnly={nq.paperOnly} onCancel={nq.onCancel} />
       )}
       {nq.error === null ? null : <p role="alert">{nq.error}</p>}
     </UiLangProvider>
@@ -109,6 +109,17 @@ describe('useNameQuestions', () => {
     const read = readNameChoices(item());
     expect(read?.papers?.m1?.tandakar?.length).toBeGreaterThan(0);
     expect(sent).toHaveLength(1);
+  });
+
+  it('promises to hide in the case only what the case keeps, and in this paper anything else', () => {
+    setup('मिरेल टंडाकर signed it.');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(screen.getAllByRole('button', { name: /^Hide in this paper: / }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Hide in this case: / })).toBeNull();
+    cleanup();
+    setup('Tandakar signed it.');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(screen.getByRole('button', { name: 'Hide in this case: Tandakar' })).toBeVisible();
   });
 
   it('says that a word was left before when a new sentence brings it back', async () => {

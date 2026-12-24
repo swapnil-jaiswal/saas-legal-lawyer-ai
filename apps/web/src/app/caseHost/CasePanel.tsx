@@ -74,8 +74,8 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
     // A change in the register is told on the draft itself, or it would be found only at the download.
     const waiting = live !== null && !paper.filed
       && flagsOf(paper.matter, live, false).some((flag) => flag.reason !== 'own_words' && !flag.decided);
-    // Nothing is said until this device has read the saved checks, or every opening would begin with a false notice.
-    const unchecked = live === null || paper.filed || nameChoices?.ready !== true ? 0
+    // Nothing is said until the saved checks are read here and Drive has been asked for those of another device.
+    const unchecked = live === null || paper.filed || nameChoices?.ready !== true || nameChoices.driveAsked === false ? 0
       : hiddenPeople(live.people).filter((person) => !spellingsChecked(nameChoices.item, person)).length;
     if (!waiting && unchecked === 0) return null;
     return (

@@ -22,6 +22,8 @@ export interface PeopleSpellingsProps {
   onConfirm(personId: string, spelling: string): Promise<boolean>;
   onAdd(personId: string, spelling: string): Promise<boolean>;
   onChoice(personId: string, word: string, choice: WordChoice): Promise<boolean>;
+  /** True when this device keeps the answers for this session only. */
+  storageRefused?: boolean;
   /** The advocate has checked this person's spellings. */
   onChecked?(personId: string, name: string): Promise<boolean>;
 }
@@ -142,7 +144,7 @@ const displayForms = (forms: readonly string[]): Map<string, string> => {
 };
 
 export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, choices, ready, onConfirm, onAdd,
-  onChoice, onChecked }) => {
+  onChoice, onChecked, storageRefused = false }) => {
   const headingId = useId();
   const [refused, setRefused] = useState(false);
   const hidden = useMemo(() => hiddenPeople(people), [people]);
@@ -160,6 +162,7 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
     <section className="case-page__people" aria-labelledby={headingId}>
       <h2 id={headingId} tabIndex={-1} className="section-title">{t('case_names.people_spellings')}</h2>
       {refused ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
+      {storageRefused ? <p role="status">{t('case_names.not_saved_device')}</p> : null}
       {hidden.map((person) => {
         const confirmedAliases = readNameChoices(choices)?.people[person.id]?.confirmedAliases ?? [];
         const forms = uniqueSpellings([person.name, ...(person.aliases ?? []), ...confirmedAliases]);
@@ -185,7 +188,7 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
             onAdd={(spelling) => press(() => onAdd(person.id, spelling))}
             onChoice={(word, choice) => { void press(() => onChoice(person.id, word, choice)); }}
             checked={spellingsChecked(choices, person)}
-            {...(onChecked === undefined ? {} : { onChecked: () => { void press(() => onChecked(person.id, person.name)); } })}
+            {...(onChecked === undefined ? {} : { onChecked: () => press(() => onChecked(person.id, person.name)) })}
           />
         );
       })}

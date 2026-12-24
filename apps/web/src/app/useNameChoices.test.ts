@@ -133,6 +133,32 @@ describe('useNameChoices', () => {
     expect(openDrive).not.toHaveBeenCalled();
   });
 
+  it('says whether Drive has been asked once, also when Drive fails or there is none', async () => {
+    vi.stubEnv('VITE_CASE_REGISTER', 'on');
+    const order: string[] = [];
+    const remote = makeDrive(order, [{ fileId: 'f1', caseId: 'c1', item: choice('c1', 'p1', 'Mirel', 'hide') }]);
+    const held: { answer: () => void } = { answer: () => undefined };
+    const list = remote.api.listNameChoices.bind(remote.api);
+    remote.api.listNameChoices = async () => { await new Promise<void>((resolve) => { held.answer = resolve; }); return list(); };
+    const slow = depsFor(makeStore(order).store, remote.api);
+    const { result } = renderHook(() => useNameChoices({ deps: slow.deps, accountKey: 'acct-1', email: EMAIL, caseId: 'c1' }));
+    await waitFor(() => expect(result.current?.ready).toBe(true));
+    expect(result.current?.driveAsked).toBe(false);
+    await act(async () => { held.answer(); });
+    await waitFor(() => expect(result.current?.driveAsked).toBe(true));
+    expect(result.current?.item?.people.p1).toBeDefined();
+
+    const offline = makeDrive(order);
+    offline.api.listNameChoices = async () => { throw new Error('offline'); };
+    const failing = depsFor(makeStore(order).store, offline.api);
+    const second = renderHook(() => useNameChoices({ deps: failing.deps, accountKey: 'acct-1', email: EMAIL, caseId: 'c1' }));
+    await waitFor(() => expect(second.result.current?.driveAsked).toBe(true));
+
+    const alone = depsFor(makeStore(order).store, null);
+    const third = renderHook(() => useNameChoices({ deps: alone.deps, accountKey: 'acct-1', email: EMAIL, caseId: 'c1' }));
+    await waitFor(() => expect(third.result.current?.driveAsked).toBe(true));
+  });
+
   it('reads this device first, then merges what Drive holds', async () => {
     vi.stubEnv('VITE_CASE_REGISTER', 'on');
     const order: string[] = [];

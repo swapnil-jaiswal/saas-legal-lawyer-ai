@@ -89,7 +89,7 @@ describe('NameQuestionsCard', () => {
     expect(screen.getByText('This may be the name of: Kamal Sagar, Meera Sagar')).toBeVisible();
     expect(screen.getByText('It is also a short name of Sagar Traders, a party named openly in this case.')).toBeVisible();
     expect(screen.getByText('Two or more people you hid have this word: Kamal Sagar, Meera Sagar.')).toBeVisible();
-    expect(screen.getByText('It also begins these longer words: SAGARWAL, Sagarika.')).toBeVisible();
+    expect(screen.getByText('It also begins these longer words: SAGARWAL, Sagarika. Hide covers them in this paper only.')).toBeVisible();
   });
 
   it('shows no party, shared or joined note when the row has none', () => {
@@ -195,12 +195,47 @@ describe('NameQuestionsCard', () => {
     expect(screen.getByText(/Change them in the text and try again: Sa\/gar/)).toBeVisible();
   });
 
-  it('says where an answer can be changed later, and not on a card with places only', () => {
-    show([SAGAR]);
-    expect(screen.getByText(/You can change your answers later in the case register/)).toBeVisible();
+  it('says that a left word can be hidden later only when that is true of every word asked about', () => {
+    const later = /If you choose Leave, you can still hide the word later in the case register/;
+    show([जान({ joined: [] })]);
+    expect(screen.getByText(later)).toBeVisible();
+    for (const rows of [[{ ...SAGAR, joined: ['Sagarwala'] }], [{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true as const }]]) {
+      cleanup();
+      show(rows);
+      expect(screen.queryByText(later)).toBeNull();
+    }
     cleanup();
-    show([{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true }]);
-    expect(screen.queryByText(/You can change your answers later/)).toBeNull();
+    const none = vi.fn();
+    render(<UiLangProvider value="en"><NameQuestionsCard open={[जान({ joined: [] })]} paperOnly={['जानकी']} onHide={none}
+      onLeave={none} onHideAll={none} onCancel={none} /></UiLangProvider>);
+    expect(screen.queryByText(later)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Hide in this paper: जानकी' })).toHaveTextContent('Hide in this paper');
+  });
+
+  it('keeps Shift and Tab inside the card from the word that took the keyboard', () => {
+    const none = vi.fn();
+    const card = (open: OpenNameWord[]) => (
+      <UiLangProvider value="en"><NameQuestionsCard open={open} onHide={none} onLeave={none} onHideAll={none} onCancel={none} /></UiLangProvider>);
+    const { rerender } = render(card([SAGAR, जान()]));
+    screen.getByRole('button', { name: 'Hide in this case: SAGAR' }).focus();
+    rerender(card([जान()]));
+    expect(screen.getByRole('heading', { name: 'जानकी' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('starts afresh when the same word is asked again with other sentences', () => {
+    const none = vi.fn();
+    const card = (open: OpenNameWord[]) => (
+      <UiLangProvider value="en"><NameQuestionsCard open={open} onHide={none} onLeave={none} onHideAll={none} onCancel={none} /></UiLangProvider>);
+    const { rerender } = render(card([SAGAR]));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 sentences' }));
+    screen.getByRole('button', { name: 'Leave SAGAR' }).focus();
+    rerender(card([{ ...SAGAR, sentences: [...SAGAR.sentences.slice(0, 4), 'A new sentence names Sagar.'] }]));
+    expect(screen.getByRole('heading', { name: 'SAGAR' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Leave SAGAR' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 sentences' }));
+    expect(screen.getByRole('button', { name: 'Leave SAGAR' })).toBeEnabled();
   });
 
   it('lets Leave wait until every sentence has been on screen, and says why; Hide never waits', () => {

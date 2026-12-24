@@ -51,6 +51,8 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
   const key = active ? keyOf(accountKey, caseId) : null;
 
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  // The key Drive has answered for, or failed for, at least once.
+  const [asked, setAsked] = useState<string | null>(null);
   const storeRef = useRef<NameChoicesStore | null>(null);
   const driveRef = useRef<OpenedDrive | null>(null);
   const itemRef = useRef<CaseNameChoices | null>(null);
@@ -83,6 +85,8 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
     driveQueueRef.current = Promise.resolve();
     itemRef.current = null;
     setSnap({ key: forKey, item: null, ready: false });
+    setAsked(null);
+    const markAsked = (): void => { if (alive && keyRef.current === forKey) setAsked(forKey); };
 
     let settle: (store: NameChoicesStore | null) => void = () => undefined;
     const opening = new Promise<NameChoicesStore | null>((resolve) => {
@@ -207,6 +211,7 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
       settle(store);
       if (store === null) {
         publish(null);
+        markAsked();
         return;
       }
       if (deletedRef.current) {
@@ -231,7 +236,8 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
       if (!alive || keyRef.current !== forKey) return;
       if (local !== null && local.caseId !== caseId) local = null;
       publish(local);
-      if (driveRef.current !== null) void runDriveRef.current();
+      if (driveRef.current === null) markAsked();
+      else void runDriveRef.current().then(markAsked, markAsked);
     })();
 
     return () => {
@@ -367,9 +373,10 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
       ready: mine?.ready === true,
       item: mine?.item ?? null,
       storageRefused: mine?.refused === true,
+      driveAsked: asked === key,
       save,
     };
-  }, [active, key, mine, save]);
+  }, [active, key, mine, asked, save]);
 };
 
 /** Removes every word choice and confirmed spelling of one account, on this device and in Drive. */

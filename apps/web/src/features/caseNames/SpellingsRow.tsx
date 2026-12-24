@@ -24,7 +24,7 @@ export interface SpellingsRowProps {
   /** True once the advocate has said that this person's spellings are checked. */
   checked?: boolean;
   /** The advocate has checked the spellings. Absent: the row does not ask. */
-  onChecked?(): void;
+  onChecked?(): void | Promise<boolean>;
 }
 
 const unique = (list: readonly string[]): string[] => {
@@ -181,16 +181,23 @@ export const SpellingsRow: FC<SpellingsRowProps> = ({ person, proposals, confirm
 
       <p className="spellings-row__not-found">{t('case_names.not_found_line')}</p>
 
-      {onChecked === undefined ? null : checked ? (
-        <p role="status" className="spellings-row__check"><span className="badge badge--ok">{t('case_names.checked')}</span></p>
-      ) : (
+      {/* The status stands empty before the check, so that a screen reader hears the words come in. */}
+      {onChecked === undefined ? null : (
+        <p role="status" className={checked ? 'spellings-row__check' : 'spellings-row__status'}>
+          {checked ? <span className="badge badge--ok">{t('case_names.checked')}</span> : null}
+        </p>
+      )}
+      {onChecked === undefined || checked ? null : (
         <div className="spellings-row__check">
           <button
             type="button"
             aria-label={t('case_names.mark_checked_of', { name: person.name })}
             aria-describedby={waits ? waitsId : undefined}
             disabled={waits}
-            onClick={() => { pressed.current = true; onChecked(); }}
+            onClick={() => {
+              pressed.current = true;
+              void Promise.resolve(onChecked()).then((kept) => { if (kept === false) pressed.current = false; });
+            }}
           >
             {t('case_names.mark_checked')}
           </button>

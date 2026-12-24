@@ -325,6 +325,7 @@ export const RegisterView: FC<RegisterViewProps & {
           onAdd={writeSpelling}
           onChoice={writeWordChoice}
           onChecked={writeChecked}
+          storageRefused={nameChoices.storageRefused === true}
         />
       )}
       {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}

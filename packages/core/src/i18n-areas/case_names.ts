@@ -20,6 +20,8 @@ export const caseNamesWords: UiCatalogue = {
   'case_names.hide': { en: 'Hide in this case', hi: 'इस मुकदमे में छिपाएँ' },
   'case_names.leave': { en: 'Leave', hi: 'छोड़ें' },
   'case_names.hide_word': { en: 'Hide in this case: {word}', hi: 'इस मुकदमे में छिपाएँ: {word}' },
+  'case_names.hide_paper': { en: 'Hide in this paper', hi: 'इस मसौदे में छिपाएँ' },
+  'case_names.hide_paper_word': { en: 'Hide in this paper: {word}', hi: 'इस मसौदे में छिपाएँ: {word}' },
   'case_names.leave_word': { en: 'Leave {word}', hi: '{word} छोड़ें' },
   'case_names.hide_all': { en: 'Hide all', hi: 'सभी छिपाएँ' },
   'case_names.cancel': { en: 'Cancel', hi: 'रद्द करें' },
@@ -36,8 +38,8 @@ export const caseNamesWords: UiCatalogue = {
     hi: 'यह शब्द आपके छिपाए दो या अधिक लोगों में समान है: {people}।',
   },
   'case_names.joined': {
-    en: 'It also begins these longer words: {words}.',
-    hi: 'यह इन लंबे शब्दों की शुरुआत भी है: {words}।',
+    en: 'It also begins these longer words: {words}. Hide covers them in this paper only.',
+    hi: 'यह इन लंबे शब्दों की शुरुआत भी है: {words}। छिपाने पर ये केवल इसी मसौदे में छिपेंगे।',
   },
   'case_names.hide_these_words': { en: 'Hide these words here', hi: 'ये शब्द यहाँ छिपाएँ' },
   'case_names.places_count': {
@@ -65,8 +67,8 @@ export const caseNamesWords: UiCatalogue = {
     hi: 'ये शब्द दस्तावेज़ में हैं और वहाँ छिपाए नहीं जा सकते: {piece}। इस नाम के साथ वह पृष्ठ पढ़ा नहीं जा सकता।',
   },
   'case_names.change_later': {
-    en: 'You can change your answers later in the case register, under "People and spellings".',
-    hi: 'आप अपने जवाब बाद में मुकदमा रजिस्टर में "लोग और वर्तनियाँ" के नीचे बदल सकते हैं।',
+    en: 'If you choose Leave, you can still hide the word later in the case register, under "People and spellings".',
+    hi: '"छोड़ें" चुनने पर भी आप यह शब्द बाद में मुकदमे के रजिस्टर में "लोग और वर्तनियाँ" के नीचे छिपा सकते हैं।',
   },
   'case_names.show_all': { en: 'Show all {count} sentences', hi: 'सभी {count} वाक्य दिखाएँ' },
   'case_names.read_all_first': {
@@ -74,8 +76,8 @@ export const caseNamesWords: UiCatalogue = {
     hi: 'यह शब्द {count} वाक्यों में है। "छोड़ें" चुनने से पहले सभी वाक्य पढ़ें।',
   },
   'case_names.answered_before': {
-    en: 'You left this word before. A sentence is new or has changed, so please answer again.',
-    hi: 'आप यह शब्द पहले छोड़ चुके हैं। कोई वाक्य नया है या बदल गया है, इसलिए कृपया फिर जवाब दें।',
+    en: 'You left this word before, but not in all of these sentences. Please answer again.',
+    hi: 'आप यह शब्द पहले छोड़ चुके हैं, लेकिन इन सभी वाक्यों में नहीं। कृपया फिर जवाब दें।',
   },
   'case_names.show_fewer': { en: 'Show fewer', hi: 'कम दिखाएँ' },
   'case_names.spellings_for': { en: 'Spellings for {name}', hi: '{name} के नाम की वर्तनियाँ' },
