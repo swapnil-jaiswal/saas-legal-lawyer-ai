@@ -176,9 +176,13 @@ const NumberBox = ({ id, words, value, limits, emptyMeans, disabled, onValue }: 
         autoComplete="off"
         value={text}
         disabled={disabled === true}
+        // A box left holding no whole value shows the one in force again, so it never shows a number the filing
+        // does not have.
+        onBlur={() => { setText(value === null ? '' : String(value)); }}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           if (disabled === true) return;
-          const typed = event.target.value;
+          // A Hindi keyboard types Devanagari digits: they are the same number.
+          const typed = event.target.value.replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));
           setText(typed);
           if (typed.trim() === '') {
             if (emptyMeans === 'none') onValue(null);

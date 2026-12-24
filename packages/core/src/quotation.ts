@@ -49,8 +49,46 @@ const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
 
 const isWordChar = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char)
 
+// A figure is not quoted by a part of it: "15" is not the "15,000" of the judgment, "7" not its "7.5 per cent" and
+// "section 13" not its "section 13-A of the Act". A judgment also writes lists without a space ("u/s 302,307 and 34"),
+// glues a footnote's number to a word ("dated 12.03.2019.5 The State") and opens a sentence after a dash ("Section 14—A
+// person"). So a part is refused only where the text can be nothing else: round thousands, a date, a count with its unit and
+// a lettered section "of the" Act.
+const DIGIT = /\p{Nd}/u
+const FIGURE_RUN = /[\p{Nd}.,]+$/u
+const THOUSANDS = /^(?:\p{Nd}{1,3}(?:,\p{Nd}{3})*|\p{Nd}{1,2}(?:,\p{Nd}{2})+),[0\u0966]{3}(?![\p{Nd},])/u
+const WITH_UNIT = /^\p{Nd}+\.\p{Nd}+ ?(?:%|(?:per ?cent|percent|[lL]akhs?|[lL]acs?|[cC]rores?|acres?|hectares?|kg|kms?|metres?|प्रतिशत|लाख|करोड़|एकड़|हेक्टेयर)(?![\p{L}\p{M}]))/u
+const DATE = /^\p{Nd}{1,2}\.\p{Nd}{1,2}\.\p{Nd}{4}(?!\p{Nd})/u
+const LETTERED = /^-\p{Lu} (?:of (?:the|this|that)|read with)(?![\p{L}\p{M}])/u
+const LAW_BEFORE = /\b(?:sections?|ss?\.|secs?\.|u\/ss?\.?|articles?|arts?\.|rules?|orders?) ?\p{Nd}+$/iu
+
+/** True when `at` falls inside one figure of the source: digits before it, and more of the same figure after it. */
+const insideFigure = (source: string, at: number): boolean => {
+  const head = FIGURE_RUN.exec(source.slice(Math.max(0, at - 24), at))?.[0] ?? ''
+  if (!DIGIT.test(head)) return false
+  const whole = source.slice(at - head.length, at + 32)
+  const figure = (THOUSANDS.exec(whole) ?? WITH_UNIT.exec(whole) ?? DATE.exec(whole))?.[0]
+  return figure !== undefined && head.length < figure.length
+}
+const endsInFigure = (source: string, end: number): boolean => {
+  const after = source.charAt(end)
+  if (after === '-') return LETTERED.test(source.slice(end, end + 16)) && LAW_BEFORE.test(source.slice(Math.max(0, end - 24), end))
+  const last = source.charAt(end - 1)
+  const joined = DIGIT.test(last) ? /[.,]/u.test(after) && DIGIT.test(source.charAt(end + 1))
+    : /[.,]/u.test(last) && DIGIT.test(source.charAt(end - 2)) && DIGIT.test(after)
+  return joined && insideFigure(source, end)
+}
+const startsInFigure = (source: string, at: number): boolean =>
+  DIGIT.test(source.charAt(at)) && /[.,]/u.test(source.charAt(at - 1)) && DIGIT.test(source.charAt(at - 2)) && insideFigure(source, at)
+
 /** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
 type BoundaryAt = (index: number) => boolean
+
+// Half of a hyphenated negative is the opposite of the whole: "lawful" is not quoted from "un-lawful". A
+// name with a capital ("Anti-Corruption Bureau") is often shortened.
+const NEGATIVE_HYPHEN = /(?<![\p{L}\p{M}])(?:un|non|dis|anti|गैर)-$/iu
+const behindNegativeHyphen = (source: string, at: number): boolean =>
+  source.charAt(at - 1) === '-' && /[\p{Ll}\p{Lo}]/u.test(source.charAt(at)) && NEGATIVE_HYPHEN.test(source.slice(Math.max(0, at - 6), at))
 
 /** True when `needle` occurs at `at` in `haystack`, on cluster boundaries where known, and neither word end sits
  *  inside a longer word. An edge that falls inside a cluster would return a passage only part of which matched. */
@@ -61,7 +99,7 @@ function boundedAt(haystack: string, needle: string, at: number, boundaryAt?: Bo
   const endsWithWordChar = isWordChar(needle.charAt(needle.length - 1))
   if (startsWithWordChar && isWordChar(at === 0 ? undefined : haystack.charAt(at - 1))) return false
   if (endsWithWordChar && isWordChar(haystack.charAt(at + needle.length))) return false
-  return true
+  return !behindNegativeHyphen(haystack, at) && !startsInFigure(haystack, at) && !endsInFigure(haystack, at + needle.length)
 }
 
 /** The first occurrence of `needle` at or after `from` that sits on word boundaries, or -1. */
@@ -129,8 +167,11 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
-// A single full stop right after the dots closes the words left out, so it belongs to the elision.
-const ELLIPSIS_AT = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/y
+// A single full stop right after the dots closes the words left out, so it belongs to the elision. Indian drafting
+// also writes the dots spaced (". . .") and marks words or paragraphs left out with stars ("* * *").
+// A full stop straight after a word is the sentence's own, never the first of spaced dots, and stars around a word
+// only stress it.
+const ELLIPSIS_AT = /(?:\.\.\.|\u2026)(?:\.(?!\.))?|(?<!\S)(?:\.(?: \.){2}(?: \.(?! ?\.))?|\*(?: ?\*){2,}(?=[\s.,;:]|$))/y
 
 /** Straight forms of the curly characters main 1.8.0 folded together: no guillemets. */
 const LEGACY_FOLDED: Readonly<Record<string, string>> = {
@@ -182,12 +223,13 @@ const isWhitespaceCodePoint = (cp: number): boolean =>
   (cp >= 0x2000 && cp <= 0x200a) || cp === 0x2028 || cp === 0x2029 || cp === 0x202f ||
   cp === 0x205f || cp === 0x3000 || cp === 0xfeff
 
-/** The straight forms the current normalisation folds: curly quotes, guillemets and en and em dashes. */
+/** The straight forms the current normalisation folds: curly quotes, guillemets, en and em dashes, and the hyphen and
+ *  non-breaking hyphen that a printed judgment may hold. */
 const foldCodePoint = (cp: number): number => {
   switch (cp) {
     case 0x2018: case 0x2019: case 0x201a: case 0x201b: return 0x27
     case 0x201c: case 0x201d: case 0x201e: case 0x201f: case 0x00ab: case 0x00bb: return 0x22
-    case 0x2013: case 0x2014: return 0x2d
+    case 0x2010: case 0x2011: case 0x2013: case 0x2014: return 0x2d
     default: return cp
   }
 }
@@ -438,7 +480,7 @@ function splitSegments(quote: string): QuoteSegment[] {
       const close = quote.indexOf(']', i + 1)
       if (close >= 0) { i = close; continue }
     }
-    if (char !== '.' && char !== '\u2026') continue
+    if (char !== '.' && char !== '\u2026' && char !== '*') continue
     ELLIPSIS_AT.lastIndex = i
     const match = ELLIPSIS_AT.exec(quote)
     if (match === null) continue
@@ -495,10 +537,10 @@ const pieceAt = (source: string, needle: string, from: number, checkStart: boole
   let at = source.indexOf(needle, Math.max(from, 0))
   while (at !== -1) {
     const onCluster = boundaryAt === undefined || (boundaryAt(at) && boundaryAt(at + needle.length))
-    const startOk = !checkStart || !isWordChar(needle.charAt(0))
-      || at === 0 || !isWordChar(source.charAt(at - 1))
-    const endOk = !checkEnd || !isWordChar(needle.charAt(needle.length - 1))
-      || !isWordChar(source.charAt(at + needle.length))
+    const startOk = !checkStart || (!behindNegativeHyphen(source, at) && !startsInFigure(source, at) && (!isWordChar(needle.charAt(0))
+      || at === 0 || !isWordChar(source.charAt(at - 1))))
+    const endOk = !checkEnd || (!endsInFigure(source, at + needle.length)
+      && (!isWordChar(needle.charAt(needle.length - 1)) || !isWordChar(source.charAt(at + needle.length))))
     if (onCluster && startOk && endOk) return at
     at = source.indexOf(needle, at + 1)
   }
@@ -597,6 +639,19 @@ const withoutNotes = (text: string): string => text.replace(/\[([^\]]*)\]/gu, (_
 
 /** Dots or stars that mark words left out. */
 const LEFT_OUT = /\.(?:\s*\.){2,}|\u2026|\*(?:\s*\*)+/gu
+
+// A figure in a bracket never stands for another figure of the judgment: "[41]" is not its "14". Only a bare number is
+// compared with a bare number of as many digits: dates, spans and names are written in many ways, and "[1]" is a note.
+const bareFigure = (text: string): string => {
+  const bare = text.trim().replace(/^\[\s*|\s*\]$/gu, '').replace(/(?:\.0{1,2})?(?:\/-)?[.,;:)\u0964]*$/u, '').replace(/,/g, '')
+    .replace(/[\u0966-\u096f]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  return /^\d+$/.test(bare) ? bare.replace(/^0+(?=.)/, '') : ''
+}
+const otherFigure = (judgment: string, bracket: string): boolean => {
+  const theirs = bareFigure(judgment)
+  const ours = bareFigure(bracket)
+  return ours !== '' && theirs.length === ours.length && theirs !== ours
+}
 
 /** What the brackets between two pieces of a quotation allow. */
 interface BracketRule {
@@ -715,6 +770,7 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
       const prefix = /\[([^\][]*)\]$/u.exec(between)?.[1] ?? ''
       const inWord = /[\p{L}\p{M}]\[[^\][]*\]$/u.test(`${before?.text.slice(-1) ?? ''}${between}`)
       const turned = !inWord && NEGATIVE_PREFIX.test(prefix) && LETTER.test(piece.text.charAt(0))
+      const lone = !rule.dotted && bareFigure(between) !== ''
       const next: Placed[] = []
       let occurs = false
       const least = before === undefined ? cursor : places[0]!.end
@@ -736,6 +792,7 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
           // Dots show that words were left out, so they may hide a negation but not bring one in.
           let chosen: Placed | undefined
           for (let j = rule.dotted ? 0 : near; j < places.length && places[j]!.end <= at; j += 1) {
+            if (lone && otherFigure(source.slice(places[j]!.end, at), between)) continue
             const turns = negationEnd > wordStart(source, places[j]!.end)
             if (turns === rule.negated || rule.either || (rule.dotted && !rule.negated)) { chosen = places[j]; break }
             // The later places lie closer still: a negation that is missing here is missing there too.

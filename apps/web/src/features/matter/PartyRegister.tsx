@@ -40,12 +40,13 @@ const rowMainStyle: CSSProperties = {
 };
 
 // The name and its chip share the row's free width; the name gives way (wrapping inside itself) so the chip and Edit
-// keep their place on the same line at 375 px.
+// keep their place on the same line at 375 px. Its basis is in em: with large text (200%) Edit moves to the next line
+// instead of squeezing the name into a column of single letters.
 const namesStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  flex: '1 1 0%',
+  flex: '1 1 9em',
   minWidth: 0,
   maxWidth: '100%',
   overflowWrap: 'anywhere',
