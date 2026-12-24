@@ -4,6 +4,7 @@ import type { MaskMap } from '@arzi/core/masking';
 import type * as M from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { BuildOutgoing, CallResult, DraftingCore, DraftingDeps, OutgoingBody, RunSection } from '../contract';
+import { withSectionAnswer } from './answerDelta';
 import { runSection } from './runSection';
 
 const AT = '2026-12-13T10:00:00.000Z';
@@ -151,5 +152,20 @@ describe('runSection guards', () => {
     expect(core.appendRevision).not.toHaveBeenCalled();
     expect(r.matter.sections.facts).toBeUndefined();
     expect(r.matter.questions.filter((x) => x.origin === 'citation')).toHaveLength(1);
+  });
+
+  it('adds no revision when nothing of the answer survives and an earlier revision is the chosen one', async () => {
+    const rev = (n: number, text: string) => ({ rev: n, createdAt: AT, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: `p${n}`, text, factIds: ['f1'], basis: null }] });
+    const m = matter();
+    // The advocate went back to the first version, then asked for a new draft.
+    m.sections = { facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [rev(1, 'The chosen words.'), rev(2, 'The rejected words.')] } };
+    const { deps } = setup({ output: { paragraphs: [{ id: 'new-1', text: 'Nothing stands behind this.', factIds: [] }], questions: [] } });
+    const r = await runSection(input(m), deps);
+    if (!r.ok) throw new Error(r.code);
+    const next = withSectionAnswer(m, m, r.matter, 'facts', 'an input changed');
+    expect(next?.sections.facts).toEqual(m.sections.facts);
+    expect(next?.questions).toHaveLength(1);
   });
 });
