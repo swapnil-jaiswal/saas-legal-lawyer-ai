@@ -435,8 +435,27 @@ const withParallels = (text: string, found: readonly RawSpan[], skip: readonly R
   return all
 }
 
+// Signs nobody sees, which pasting from a web page, a PDF or Word leaves inside words: the soft hyphen, the zero width
+// space and joiners, the direction marks and the word joiner. A citation holding one still reads and prints as a citation,
+// so it is read without them.
+const UNSEEN = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g
+
 export const findCitations = (source: string): CitationMatch[] => {
   if (typeof source !== 'string' || source.length === 0) return []
+  const seen = source.replace(UNSEEN, '')
+  if (seen.length === source.length) return findInSeen(source)
+  // places[i] is where the i-th seen character stands in the source.
+  const places: number[] = []
+  const unseen = new RegExp(UNSEEN.source)
+  for (let at = 0; at < source.length; at += 1) if (!unseen.test(source.charAt(at))) places.push(at)
+  return findInSeen(seen).map((found) => {
+    const start = places[found.start]!
+    const end = places[found.end - 1]! + 1
+    return { text: source.slice(start, end), start, end }
+  })
+}
+
+const findInSeen = (source: string): CitationMatch[] => {
   const text = plainDigits(source)
   const skip = markerSpans(text)
   const found: RawSpan[] = []
@@ -613,7 +632,7 @@ export const legacyNormalizeCitation = (c: string): string => normalizeWith(c, f
 // is exported so those readers cannot drift into two keys again (a self-check once covered a citation Indian Kanoon
 // had not found under its other spelling).
 const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
-export const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
+export const citationKey = (c: string): string => normalizeCitation(plainDigits(typeof c === 'string' ? c.replace(UNSEEN, '') : '')).replace(/[a-z]/g, (letter) => letter.toUpperCase())
   .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
 
 // The report a citation names, so the advocate can group or order citations by report. Null when the text names no
