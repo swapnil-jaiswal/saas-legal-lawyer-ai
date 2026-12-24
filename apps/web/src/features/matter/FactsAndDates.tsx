@@ -245,7 +245,8 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
         <h3 className="section-title" id={datesLabelId}>{t('facts.dates_heading')}</h3>
         <ul aria-labelledby={datesLabelId} style={list}>
           {chronology.map((entry, index) => {
-            const writtenId = `${datesLabelId}-written-${index}`;
+            // A note before the download brings the keyboard to this box, so its id is the row's own.
+            const writtenId = `chronology-written-${entry.id}`;
             const dateId = `${datesLabelId}-date-${index}`;
             const eventId = `${datesLabelId}-event-${index}`;
             return (
@@ -327,7 +328,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
           })}
         </ul>
         {chronology.length === 0 ? <p className="muted">{t('facts.no_dates')}</p> : null}
-        <button type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addDate}>
+        <button id="chronology-add" type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addDate}>
           <Icon name="plus" size={16} />
           {t('facts.add_date')}
         </button>

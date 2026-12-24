@@ -385,10 +385,12 @@ const dateFormNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTem
   return out
 }
 
-// The date a row of the list of dates names: the stored date where the draft has one, else the date it wrote.
+// The date a row of the list of dates names: the day its written words name, because the file prints those words, else
+// the calendar date.
 const rowDate = (entry: ChronologyEntry): string | null => {
-  if (typeof entry.date === 'string' && isIsoDate(entry.date)) return entry.date
-  return typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+  const written = typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+  if (written !== null) return written
+  return typeof entry.date === 'string' && isIsoDate(entry.date) ? entry.date : null
 }
 
 const chronologyText = (entry: ChronologyEntry): string => `${entry.dateText ?? ''}\u001f${entry.event ?? ''}`

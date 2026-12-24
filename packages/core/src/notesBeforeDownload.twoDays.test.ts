@@ -33,4 +33,11 @@ describe('a date row with two different days', () => {
     expect(found(left)).toEqual([])
     expect(found({ ...left, chronology: [row({ date: '2026-04-10' })] })).toHaveLength(1)
   })
+  it('the order of the rows is read from the written words, which the file prints', () => {
+    const rows = (second: Partial<ChronologyEntry>): string[] => notesBeforeDownload({
+      matter: { ...emptyMatter(), chronology: [row({}), row({ id: 'c-2', ...second })] },
+      document: 'petition', template: null, left: readLeftNotes(emptyMatter()) }).map((note) => note.detail)
+    expect(rows({ date: '2026-04-09', dateText: '9 February 2026' })).toContain('list_out_of_order')
+    expect(rows({ date: '2026-02-09', dateText: '9 April 2026' })).not.toContain('list_out_of_order')
+  })
 })
