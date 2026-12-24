@@ -812,14 +812,20 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [readDocument, maxPages])
 
   // M3: the parts and bytes the shared client will really plan, so a Hindi paper is estimated at its byte cost.
-  const estimatePlanOf = useCallback((doc: ReadDocument, docHidden: string[]): { plannedParts: number; totalBytes: number } | null => {
+  const estimatePlanOf = useCallback((doc: ReadDocument, docHidden: string[], refDoc?: ReadDocument):
+    { plannedParts: number; totalBytes: number } | null => {
     try {
       const masked = maskDocument(doc, maskMapRef.current, docHidden)
       const pages = masked.pages.filter((page) => typeof page.text === 'string' && page.text !== '')
       if (pages.length === 0) return null
-      const plan = planParts(pages, READING_PART_MAX_CHARS, READING_PART_MAX_BYTES)
+      // A review's second paper rides on every part and leaves each part that much less room, as the client plans it.
+      const reference = refDoc === undefined ? []
+        : maskDocument(refDoc, masked.map, docHidden).pages.filter((page) => typeof page.text === 'string')
+      const referenceBytes = reference.reduce((sum, page) => sum + utf8Bytes(page.text), 0)
+      const plan = planParts(pages, READING_PART_MAX_CHARS - reference.reduce((sum, page) => sum + page.text.length, 0),
+        READING_PART_MAX_BYTES - referenceBytes)
       if (!plan.ok) return null
-      const totalBytes = pages.reduce((sum, page) => sum + utf8Bytes(page.text), 0)
+      const totalBytes = pages.reduce((sum, page) => sum + utf8Bytes(page.text), referenceBytes * plan.parts.length)
       if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) return null
       return { plannedParts: plan.parts.length, totalBytes }
     } catch {
@@ -1183,7 +1189,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     busyRef.current = true
     setBusy(true)
     estimateInFlight.current = true
-    void requestEstimate(pages, args.task, estimatePlanOf(args.doc, args.docHidden)).then((estimate) => {
+    void requestEstimate(pages, args.task, estimatePlanOf(args.doc, args.docHidden,
+      args.task === 'review' ? args.refDoc : undefined)).then((estimate) => {
       // The panel was closed while the estimate was on its way: nothing is shown for it and nothing is sent.
       if (costSeq.current !== seq) return
       estimateInFlight.current = false
