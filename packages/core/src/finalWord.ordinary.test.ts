@@ -97,4 +97,27 @@ describe('an ordinary corrected petition', () => {
     expect(report.unlike).toBe(false)
     expect(report.findings).toEqual([])
   })
+  it.each([
+    [
+      '1. The shop was sealed.\n2. The record was cept.\n3. The deed was signed.\n4. See para 2.',
+      '1. The shop was sealed.\n2. A new paragraph.\n3. The record was kept.\n4. The deed was signed.\n5. See para 3.',
+    ],
+    [
+      '1. The shop was sealed.\n2. The record was kept.\n3. The deed was signed.\n4. The record was kept.\n5. See para 2.',
+      '1. The shop was sealed.\n2. A new paragraph.\n3. The record was kept.\n4. The deed was signed.\n5. The record was kept.\n6. See para 3.',
+    ],
+    [
+      '1. The shop was sealed.\n2. The record was kept.\n3. The deed was signed.\n4. See para 2.\n5. See paras 2 and 3.',
+      '1. The shop was sealed.\n2. A new paragraph.\n3. The record was kept.\n4. The deed was signed.\n5. See para 3.\n6. See paras 3 and 4.',
+    ],
+  ])('gives no finding for a correct renumbering (%#)', (draft, edited) => {
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+  it.each([
+    'प्रतिवादी ____', 'आवेदक ____', 'प्रार्थी ____', 'शपथकर्ता ____', 'प्रतिवादी संख्या १ ____',
+    'Petitioner/Applicant: ______', 'Applicant/Petitioner: ____',
+  ])('gives no finding for the signing line %s', (line) => {
+    const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
+    expect(checkFinalWord(base, `${base}\n${line}`).findings).toEqual([])
+  })
 })
