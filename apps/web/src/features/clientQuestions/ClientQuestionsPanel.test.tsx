@@ -55,13 +55,16 @@ describe('ClientQuestionsPanel', () => {
     clipboard(async () => undefined);
     show();
     const status = screen.getByRole('status');
-    expect(status).toHaveClass('callout');
+    expect(status).not.toHaveClass('callout');
+    expect(status).not.toHaveClass('callout--info');
     expect(status.textContent?.trim()).toBe('');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy the message' })); });
     expect(screen.getByRole('status')).toHaveTextContent('Copied');
+    expect(screen.getByRole('status')).toHaveClass('callout');
     fireEvent.click(screen.getByRole('checkbox', { name: 'When was the shop sealed?' }));
     const empty = screen.getByRole('status');
-    expect(empty).toHaveClass('callout');
+    expect(empty).not.toHaveClass('callout');
+    expect(empty).not.toHaveClass('callout--info');
     expect(empty.textContent?.trim()).toBe('');
   });
   it('says so when the browser refuses the copy, or has no clipboard', async () => {

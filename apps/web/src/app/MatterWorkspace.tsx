@@ -2498,8 +2498,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
-    edit(setParagraphBasis(matter, sectionId, paragraphId, basis));
-  }, [edit, matter]);
+    autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
+  }, [autosave]);
 
   // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
   // is pure and runs on the device: nothing here goes to the relay or to a model, nothing here changes a word of the
