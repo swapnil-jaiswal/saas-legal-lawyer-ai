@@ -41,6 +41,18 @@ describe('finalWordReaders', () => {
     const text = await readDraftAsFile(inputFor(matterWith('The form [[invented]] stands here.')));
     expect(text).toContain('invented');
   });
+  it('reports a mixed-case or single-bracket form with a number as a hidden name', async () => {
+    for (const form of ['[[Party 3]]', '[[PARTY 3]]', '[PARTY_1]', '[Party 3]']) {
+      await expect(readDraftAsFile(inputFor(matterWith(`The name ${form} stands here.`)))).rejects.toThrow('hidden name');
+    }
+  });
+  it('leaves an ordinary word in brackets alone, while capitals alone stay a hidden name', async () => {
+    for (const form of ['[[party]]', '[[Party]]']) {
+      const text = await readDraftAsFile(inputFor(matterWith(`The word ${form} stands here.`)));
+      expect(text).toContain('stands here');
+    }
+    await expect(readDraftAsFile(inputFor(matterWith('The name [[PARTY]] stands here.')))).rejects.toThrow('hidden name');
+  });
   it('reads the draft through its own Word file, one paragraph a line with its number, and downloads nothing', async () => {
     const url = vi.spyOn(URL, 'createObjectURL');
     const text = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 12.03.2030.', 'The fee was Rs. 5,00,000/-.')));

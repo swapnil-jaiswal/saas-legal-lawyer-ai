@@ -11,3 +11,23 @@ describe('more blanks inside a sentence', () => {
       expect(checkFinalWord(base, `${base}\n${line}`).findings).toContainEqual({ kind: 'blank', words: blank, line })
     })
 })
+
+describe('an ellipsis inside a quotation', () => {
+  it.each([
+    "'the court waited ... for a reply'",
+    '‘the court waited ... for a reply’',
+    '"the court waited .... for a reply"',
+    '"the court waited . . . . . for a reply"',
+  ])('leaves %s alone', (line) => {
+    expect(checkFinalWord(base, `${base}\n${line}`).findings).toEqual([])
+  })
+  it('leaves an ellipsis alone in a quotation opened on the line before', () => {
+    const opened = 'The witness said, "the court waited'
+    const line = 'for a reply ... and left."'
+    expect(checkFinalWord(base, `${base}\n${opened}\n${line}`).findings).toEqual([])
+  })
+  it('still reports an ellipsis outside a quotation in an ordinary sentence', () => {
+    const line = 'The court waited ... for a reply.'
+    expect(checkFinalWord(base, `${base}\n${line}`).findings).toContainEqual({ kind: 'blank', words: '...', line })
+  })
+})

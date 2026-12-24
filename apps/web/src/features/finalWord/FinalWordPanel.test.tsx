@@ -62,14 +62,14 @@ describe('FinalWordPanel', () => {
   it('keeps the sentence about proof beside an empty result', async () => {
     show({ file: DRAFT });
     choose(docx());
-    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering and a number written in words are not found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).toBeInTheDocument();
+    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
   it('says a file too long to compare was not checked, never that nothing was found', async () => {
     show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file is too long to compare here, so nothing was checked.');
-    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering and a number written in words are not found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be found. Signing lines and lines with only signs are not reported. Headers and footers are not read.')).not.toBeInTheDocument();
     expect(screen.queryByText(/does not look like this draft/)).not.toBeInTheDocument();
   });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {
@@ -173,6 +173,19 @@ describe('FinalWordPanel', () => {
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
   });
+  it('asks to check again when the draft changes while a comparison is still running', async () => {
+    let finish: (read: EditedRead) => void = () => undefined;
+    const readFile = vi.fn(() => new Promise<EditedRead>((resolve) => { finish = resolve; }));
+    const onClose = vi.fn();
+    const readDraftA = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const readDraftB = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraftA} onClose={onClose} />);
+    choose(docx());
+    rerender(<FinalWordPanel readFile={readFile} readDraft={readDraftB} onClose={onClose} />);
+    finish({ text: EDITED });
+    expect(await screen.findByText('The draft changed. Check the file again.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Look at these places/ })).toBeNull();
+  });
   it('reads one line once for a thousand references on it', async () => {
     const line = `4. ${'para 99 '.repeat(1000)}`;
     show({ file: `${DRAFT}\n${line}` });
@@ -194,7 +207,8 @@ describe('FinalWordPanel', () => {
     expect(limits).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
     expect(limits).toHaveTextContent('A reference that still exists after renumbering');
     expect(limits).toHaveTextContent('Signing lines and lines with only signs are not reported');
-    expect(limits).toHaveTextContent('Numbers written in words');
+    expect(limits).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');
+    expect(limits).toHaveTextContent('other numbers written in words may not be read');
     expect(limits).toHaveTextContent('Headers and footers are not read');
   });
   it('says beside an empty result what is still not found', async () => {
@@ -205,7 +219,8 @@ describe('FinalWordPanel', () => {
     expect(none).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
     expect(none).toHaveTextContent('A reference that still exists after renumbering');
     expect(none).toHaveTextContent('Signing lines and lines with only signs are not reported');
-    expect(none).toHaveTextContent('a number written in words');
+    expect(none).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');
+    expect(none).toHaveTextContent('other numbers written in words may not be found');
     expect(none).toHaveTextContent('Headers and footers are not read');
   });
   it('announces the result and its count in a live region after reading', async () => {

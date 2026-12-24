@@ -11,3 +11,18 @@ describe('likeness across 200 lines that share common words', () => {
     expect(checkFinalWord(make('old'), make('new')).unlike).toBe(false)
   })
 })
+
+describe('likeness across more than a thousand lines that share common words', () => {
+  const make = (count: number, word: string): string => Array.from({ length: count }, (_, at) => {
+    const n = at + 1
+    return `${n}. The respondent shall file the affidavit before the court and the petitioner shall reply to it ${word} ${n}.`
+  }).join('\n')
+  it.each([1001, 1200])('does not call %i changed lines another file', (count) => {
+    expect(checkFinalWord(make(count, 'old'), make(count, 'new')).unlike).toBe(false)
+  })
+  it('still calls fifty different lines another file', () => {
+    const draft = Array.from({ length: 50 }, (_, at) => `${at + 1}. Alpha beta gamma delta epsilon ${at + 1}.`).join('\n')
+    const edited = Array.from({ length: 50 }, (_, at) => `${at + 1}. Zeta eta theta iota kappa ${at + 1}.`).join('\n')
+    expect(checkFinalWord(draft, edited).unlike).toBe(true)
+  })
+})

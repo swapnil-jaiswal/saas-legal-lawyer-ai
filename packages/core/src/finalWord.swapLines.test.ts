@@ -38,4 +38,25 @@ describe('values swapped between two lines', () => {
       '| A | 15.06.2031 |', '| B | 12.03.2030 |')
     expect(checkFinalWord(draft, edited).findings.map((one) => one.kind)).toEqual(['date', 'date', 'date', 'date'])
   })
+  it('names amounts swapped between two paragraphs with the same other words', () => {
+    const draft = text('4. The fee was Rs. 5,000.', '5. The fee was Rs. 2,000.')
+    const edited = text('4. The fee was Rs. 2,000.', '5. The fee was Rs. 5,000.')
+    expect(checkFinalWord(draft, edited).findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([
+      ['amount', 'gone'], ['amount', 'added'], ['amount', 'gone'], ['amount', 'added'],
+    ])
+  })
+  it('names dates swapped between two table rows with the same other words', () => {
+    const draft = text('A\t12.03.2030', 'A\t15.06.2031')
+    const edited = text('A\t15.06.2031', 'A\t12.03.2030')
+    expect(checkFinalWord(draft, edited).findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([
+      ['date', 'gone'], ['date', 'added'], ['date', 'gone'], ['date', 'added'],
+    ])
+  })
+  it('names numbers swapped between two paragraphs with the same other words', () => {
+    const draft = text('4. The fee was 500 units.', '5. The fee was 900 units.')
+    const edited = text('4. The fee was 900 units.', '5. The fee was 500 units.')
+    expect(checkFinalWord(draft, edited).findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([
+      ['number', 'gone'], ['number', 'added'], ['number', 'gone'], ['number', 'added'],
+    ])
+  })
 })

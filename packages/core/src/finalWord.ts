@@ -16,11 +16,17 @@ const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
 const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
   'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
-  'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित'])
+  'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित',
+  'प्रतिवादी', 'आवेदक', 'प्रार्थी', 'शपथकर्ता', 'संख्या'])
 const isSigningChunk = (text: string): boolean => {
   const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
   if (tokens.length === 0) return false
-  return tokens.every((token) => /^[0-9]+$/u.test(token) || SIGNING_WORDS.has(token.replace(/[.:,]+$/u, '')))
+  return tokens.every((token) => {
+    const bare = token.replace(/[.:,]+$/u, '')
+    if (/^[0-9\u0966-\u096F]+$/u.test(bare) || SIGNING_WORDS.has(bare)) return true
+    const parts = bare.split('/').filter((part) => part !== '')
+    return parts.length > 1 && parts.every((part) => SIGNING_WORDS.has(part))
+  })
 }
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
@@ -443,16 +449,11 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       if (!mineLines) continue
       const mineLeft = [...mineLines]
       const theirLeft = [...theirLines]
-      // Lines whose values stand in the same order are unchanged; leave them paired off.
-      for (let i = mineLeft.length - 1; i >= 0; i -= 1) {
-        const at = theirLeft.findIndex((line) => line.sig === mineLeft[i]!.sig)
-        if (at === -1) continue
-        mineLeft.splice(i, 1)
-        theirLeft.splice(at, 1)
-      }
-      if (mineLeft.length === 0 || mineLeft.length !== theirLeft.length) continue
+      if (mineLeft.length !== theirLeft.length) continue
       for (let at = 0; at < mineLeft.length; at += 1) {
-        pairs.push({ mine: mineLeft[at]!, theirs: theirLeft[at]! })
+        const mine = mineLeft[at]!
+        const theirs = theirLeft[at]!
+        if (mine.sig !== theirs.sig) pairs.push({ mine, theirs })
       }
     }
     if (pairs.length === 0) continue
@@ -503,17 +504,23 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 }
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
-const isQuotedEllipsis = (line: string, at: number, end: number): boolean => {
+const quoteCount = (text: string): number =>
+  (text.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+
+const leavesQuoteOpen = (line: string, open: boolean): boolean =>
+  ((open ? 1 : 0) + quoteCount(line)) % 2 === 1
+
+const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = false): boolean => {
   const hit = line.slice(at, end)
-  if (!/^(?:\.\.\.|…)$/u.test(hit)) return false
+  if (!/^(?:\.(?:\s*\.){2,}|…)$/u.test(hit)) return false
   const before = line.slice(0, at)
-  const quotes = (before.match(/["“”]/g) ?? []).length
-  if (quotes % 2 === 1 && /["“”]/.test(line.slice(end))) return true
+  const quotes = (openAtStart ? 1 : 0) + quoteCount(before)
+  if (quotes % 2 === 1) return true
   const window = line.slice(Math.max(0, at - 40), at)
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
-const blanksIn = (line: string): FinalWordFinding[] => {
+const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
   if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
@@ -544,7 +551,7 @@ const blanksIn = (line: string): FinalWordFinding[] => {
     .map((hit, at) => ({ hit, labelled: labelledHit[at] ?? false }))
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
-    .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
+    .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length, quoteOpen))
     .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
 }
 
@@ -707,7 +714,7 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
   const draftNums = context?.draftLines.get(key)
   const allNums = own.flatMap((one) => one.numbers)
   const explained = (n: number, draft: number[]): boolean =>
-    draft.includes(n) || draft.some((old) => context?.renumber.get(old) === n)
+    draft.some((old) => (context?.renumber.has(old) ? context.renumber.get(old) === n : old === n))
   if (draftNums && draftNums.some((draft) => {
     if (allNums.some((n) => !carried.has(n))) return false
     if (allNums.some((n) => !explained(n, draft))) return false
@@ -745,13 +752,14 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   if (draftNorms.length === 0) return false
   const editedSet = new Set(editedNorms)
   let stands = 0
-  const rest: string[] = []
-  for (const line of draftNorms) {
+  const rest: { line: string; at: number }[] = []
+  for (let at = 0; at < draftNorms.length; at += 1) {
+    const line = draftNorms[at] as string
     if (line !== '' && editedSet.has(line)) {
       stands += 1
       if (stands * 10 >= draftNorms.length * 3) return false
     } else {
-      rest.push(line)
+      rest.push({ line, at })
     }
   }
   if (rest.length === 0) return stands * 10 < draftNorms.length * 3
@@ -771,8 +779,8 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     if (skipCommon && list.length > COMMON_LINES) continue
     index.set(word, list)
   }
-  for (const line of rest) {
-    const own = words(line)
+  for (const entry of rest) {
+    const own = words(entry.line)
     if (own.length === 0) continue
     const hits = new Map<number, number>()
     for (const word of own) {
@@ -782,9 +790,82 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     }
     let best = 0
     for (const count of hits.values()) if (count > best) best = count
+    // When common words are not indexed, lines are also compared at the same place in each text.
+    if (skipCommon && best * 10 < own.length * 7) {
+      const span = Math.max(0, editedAt.length - 1)
+      const guess = draftNorms.length <= 1 ? 0 : Math.round(entry.at * span / (draftNorms.length - 1))
+      const spots = new Set([entry.at, guess, entry.at - 1, entry.at + 1, guess - 1, guess + 1])
+      for (const spot of spots) {
+        if (spot < 0 || spot >= editedAt.length) continue
+        const theirs = new Set(editedAt[spot])
+        let common = 0
+        for (const word of own) if (theirs.has(word)) common += 1
+        if (common > best) best = common
+      }
+    }
     if (best * 10 >= own.length * 7) stands += 1
   }
   return stands * 10 < draftNorms.length * 3
+}
+
+interface NumberedLine {
+  number: number
+  norm: string
+  words: Set<string>
+}
+
+const numberedOf = (lines: ReadLine[]): NumberedLine[] => {
+  const out: NumberedLine[] = []
+  for (const line of lines) {
+    const typed = TYPED.exec(line.safe)
+    if (!typed) continue
+    const tokens = (line.norm.match(/[\p{L}\p{M}]+/gu) ?? [])
+      .filter((word) => word.length > 1).map((word) => word.toLowerCase())
+    out.push({ number: Number(Number(asAscii(typed[1] ?? ''))), norm: line.norm, words: new Set(tokens) })
+  }
+  return out
+}
+
+const alikeLines = (a: NumberedLine, b: NumberedLine): boolean => {
+  if (a.norm === b.norm) return true
+  if (a.words.size === 0 || b.words.size === 0) return false
+  let common = 0
+  for (const word of a.words) if (b.words.has(word)) common += 1
+  const union = a.words.size + b.words.size - common
+  return common * 2 >= union
+}
+
+// Pairs the numbered paragraphs of the two texts in order, allowing inserted and removed paragraphs.
+const pairNumbers = (draft: ReadLine[], edited: ReadLine[]): [number, number][] => {
+  const left = numberedOf(draft)
+  const right = numberedOf(edited)
+  const pairs: [number, number][] = []
+  let i = 0
+  let j = 0
+  const ahead = 8
+  while (i < left.length && j < right.length) {
+    const a = left[i] as NumberedLine
+    const b = right[j] as NumberedLine
+    if (alikeLines(a, b)) {
+      pairs.push([a.number, b.number])
+      i += 1
+      j += 1
+      continue
+    }
+    let nextRight = -1
+    for (let k = j + 1; k < right.length && k <= j + ahead; k += 1) {
+      if (alikeLines(a, right[k] as NumberedLine)) { nextRight = k; break }
+    }
+    if (nextRight !== -1) { j = nextRight; continue }
+    let nextLeft = -1
+    for (let k = i + 1; k < left.length && k <= i + ahead; k += 1) {
+      if (alikeLines(left[k] as NumberedLine, b)) { nextLeft = k; break }
+    }
+    if (nextLeft !== -1) { i = nextLeft; continue }
+    i += 1
+    j += 1
+  }
+  return pairs
 }
 
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
@@ -797,7 +878,11 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const draftNorms = draftLines.map((line) => line.norm)
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
-  for (const line of editedLines) findings.push(...blanksIn(line.display))
+  let quoteOpen = false
+  for (const line of editedLines) {
+    findings.push(...blanksIn(line.display, quoteOpen))
+    quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
+  }
   // References are checked only when the edited paragraphs carry typed numbers.
   const carried = new Set<number>()
   let numbered = 0
@@ -839,19 +924,8 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
       else draftLinesByKey.set(key, [ownNumbers])
     }
     const renumber = new Map<number, number>()
-    const draftNumbers = new Map<string, number>()
-    const editedNumbers = new Map<string, number>()
-    for (const line of draftLines) {
-      const typed = TYPED.exec(line.safe)
-      if (typed) draftNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
-    }
-    for (const line of editedLines) {
-      const typed = TYPED.exec(line.safe)
-      if (typed) editedNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
-    }
-    for (const [lineNorm, oldNumber] of draftNumbers) {
-      const newNumber = editedNumbers.get(lineNorm)
-      if (newNumber !== undefined && newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
+    for (const [oldNumber, newNumber] of pairNumbers(draftLines, editedLines)) {
+      if (newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
     }
     const context: ReferenceContext = { draftLines: draftLinesByKey, renumber }
     for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context))
