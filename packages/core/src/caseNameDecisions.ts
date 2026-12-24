@@ -19,10 +19,14 @@ export interface OpenNameWord {
   sentences: string[]
   /** How many times the word stands in each shown sentence, when known. */
   sentenceCounts?: number[]
+  /** The keys of the whole sentences, for Leave: a long sentence is shown only in parts. */
+  sentenceKeys?: string[]
   /** Longer words that begin with it, as they stand. */
   joined: string[]
   /** A place the last check refused, shown with "Hide these words here". */
   place?: string
+  /** The place was answered Hide and the last check still refuses it: only changing the text helps. */
+  stuck?: true
 }
 
 /** The words left readable in this paper: folded word to the keys of the sentences they were left in. */
@@ -31,6 +35,10 @@ export type PaperLeaves = Record<string, string[]>
 export interface NameDecision {
   /** Exact pieces to hide, without their endings. */
   hide: string[]
+  /** Where each found piece stands: the text's index and the piece's own offsets in it. */
+  places: { textIndex: number; start: number; end: number }[]
+  /** What the last check must also look for, found or not: every whole form and every word marked Hide. */
+  watch: string[]
   /** Exact words that masking and the last check skip. */
   leave: string[]
   /** Empty when the request may go. */
@@ -135,16 +143,6 @@ const blankDottedFormDots = (texts: readonly string[], people: readonly FormsPer
   })
 }
 
-const originalsOf = (tokens: readonly RawToken[][], folded: string): string[] => {
-  const out: string[] = []
-  for (const list of tokens) {
-    for (const tok of list) {
-      if (tok.folded === folded && !out.includes(tok.orig)) out.push(tok.orig)
-    }
-  }
-  return out
-}
-
 const firstStanding = (tokens: readonly RawToken[][], folded: string, forms: readonly string[]): string => {
   for (const list of tokens) {
     for (const tok of list) {
@@ -220,7 +218,7 @@ const choicesOf = (people: readonly CasePerson[], raw: CaseNameChoices | null | 
     }
     const one: Record<string, 'hide' | 'ask'> = {}
     for (const word of wordsOfForms({ id: person.id, name: person.name, aliases: person.aliases }).words) {
-      one[word] = given.get(word) ?? 'ask'
+      one[word] = given.get(word) ?? given.get(foldName(word)) ?? 'ask'
     }
     out[person.id] = one
   }
@@ -236,8 +234,30 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   const visiblePeople = people.filter((person) => !hiddenIds.has(person.id))
 
   const formsPeople: FormsPerson[] = []
+  // A person of the case who is a visible party of this very paper keeps the party's own token: the names the party
+  // holds are left to the register, and the words of those names are no question. Other spellings stay hidden.
+  const partyForms = new Set<string>()
+  for (const party of parties) {
+    if (party === null || typeof party !== 'object' || party.hidden === true) continue
+    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+      if (typeof raw === 'string' && raw.trim() !== '') partyForms.add(foldName(raw))
+    }
+  }
+  const onPaper = new Set(hidden.filter((person) => partyForms.has(foldName(person.name))).map((person) => person.id))
+  const watch: string[] = []
+  const watchSeen = new Set<string>()
+  const addWatch = (raw: string): void => {
+    const exact = raw.trim()
+    if (exact === '' || watchSeen.has(exact)) return
+    watchSeen.add(exact)
+    watch.push(exact)
+  }
   for (const person of hidden) {
-    formsPeople.push({ id: person.id, name: person.name, aliases: Array.isArray(person.aliases) ? person.aliases : [], visible: false })
+    const raws = [person.name, ...(Array.isArray(person.aliases) ? person.aliases : [])]
+      .filter((raw): raw is string => typeof raw === 'string')
+    const own = onPaper.has(person.id) ? raws.filter((raw) => !partyForms.has(foldName(raw))) : raws
+    formsPeople.push({ id: person.id, name: own[0] ?? '', aliases: own.slice(1), visible: false })
+    for (const raw of own) if (!partyForms.has(foldName(raw)) && wordsOfFolded(foldName(raw)).length >= 2 && /\s/u.test(raw.trim())) addWatch(raw)
   }
   for (const person of visiblePeople) {
     formsPeople.push({ id: person.id, name: person.name, aliases: Array.isArray(person.aliases) ? person.aliases : [], visible: true })
@@ -248,15 +268,20 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   }
 
   const choices = choicesOf(hidden, input.choices)
+  for (const person of hidden) {
+    for (const [word, choice] of Object.entries(choices[person.id] ?? {})) if (choice === 'hide') addWatch(word)
+  }
   const matchTexts = blankDottedFormDots(texts, formsPeople)
-  const found = findPieces(matchTexts, formsPeople, choices)
+  const found = findPieces(matchTexts, formsPeople, choices, texts)
   const hide: string[] = []
   const hideSeen = new Set<string>()
+  const places: NameDecision['places'] = []
   for (const piece of found.hide) {
     const source = texts[piece.textIndex] ?? ''
     let end = piece.end
     while (end < source.length && source[end] === '\u093C') end += 1
     const exact = source.slice(piece.start, end)
+    places.push({ textIndex: piece.textIndex, start: piece.start, end })
     if (typeof exact === 'string' && exact !== '' && !hideSeen.has(exact)) {
       hideSeen.add(exact)
       hide.push(exact)
@@ -275,13 +300,16 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   }
   const alreadyHidden = alreadyHiddenWords(parties)
   const hiddenJoined = hiddenExactWords(parties)
+  const hiddenTyped = new Set(parties.filter((party) => party !== null && typeof party === 'object' && party.hidden === true)
+    .flatMap((party) => [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]))
   const personById = new Map(hidden.map((person) => [person.id, person] as const))
   const leaves: PaperLeaves = input.leaves ?? {}
 
   interface Group {
     word: string
     people: string[]
-    sentences: string[]
+    /** The whole sentence to the way it is shown. */
+    sentences: Map<string, string>
     sentenceCounts: Map<string, number>
     joined: string[]
     personIds: string[]
@@ -290,12 +318,21 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   }
   const groups = new Map<string, Group>()
   for (const row of found.rows) {
+    if (onPaper.has(row.personId) && choices[row.personId]?.[row.word] !== 'hide') continue
     if (alreadyHidden.has(row.word) && row.joined.length === 0) continue
-    const joined = row.joined.filter((one) => !hiddenJoined.has(foldName(one).trim()))
+    const joined: string[] = []
+    for (const one of row.joinedAsTyped ?? row.joined) {
+      if (!hiddenJoined.has(foldName(one).trim())) joined.push(one)
+      else if (!hiddenTyped.has(one) && !hideSeen.has(one)) {
+        // Hidden already in one spelling: this spelling is hidden too, as it stands, so it comes back as typed.
+        hideSeen.add(one)
+        hide.push(one)
+      }
+    }
     if (row.joined.length > 0 && joined.length === 0) continue
     let group = groups.get(row.word)
     if (group === undefined) {
-      group = { word: row.word, people: [], sentences: [], sentenceCounts: new Map(), joined: [], personIds: [], ask: false, hideJoined: false }
+      group = { word: row.word, people: [], sentences: new Map(), sentenceCounts: new Map(), joined: [], personIds: [], ask: false, hideJoined: false }
       groups.set(row.word, group)
     }
     const person = personById.get(row.personId)
@@ -304,8 +341,8 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
     if (choices[row.personId]?.[row.word] === 'hide') group.hideJoined = true
     else group.ask = true
     for (let si = 0; si < row.sentences.length; si += 1) {
-      const sentence = row.sentences[si] as string
-      if (!group.sentences.includes(sentence)) group.sentences.push(sentence)
+      const sentence = row.wholeSentences?.[si] ?? row.sentences[si] as string
+      if (!group.sentences.has(sentence)) group.sentences.set(sentence, row.sentences[si] as string)
       const count = row.sentenceCounts?.[si] ?? 1
       const held = group.sentenceCounts.get(sentence) ?? 0
       if (count > held) group.sentenceCounts.set(sentence, count)
@@ -318,17 +355,10 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   for (const word of [...groups.keys()].sort()) {
     const group = groups.get(word) as Group
     const leftKeys = new Set(leaves[word] ?? [])
-    const closed = group.sentences.length > 0 && group.sentences.every((sentence) => leftKeys.has(sentenceKeyOf(sentence)))
+    const whole = [...group.sentences.keys()]
+    const sentenceKeys = whole.map(sentenceKeyOf)
+    const closed = whole.length > 0 && sentenceKeys.every((key) => leftKeys.has(key))
     if (!closed) {
-      const joinedShown: string[] = []
-      for (const joined of group.joined) {
-        const standing = originalsOf(tokens(), joined)
-        if (standing.length === 0) {
-          if (!joinedShown.includes(joined)) joinedShown.push(joined)
-        } else {
-          for (const one of standing) if (!joinedShown.includes(one)) joinedShown.push(one)
-        }
-      }
       const forms: string[] = []
       for (const id of group.personIds) {
         const person = personById.get(id)
@@ -339,16 +369,15 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
         shown: firstStanding([...tokens(), ...hiddenTokens()], word, forms),
         people: group.people,
         visibleParty: visiblePartyOf(word, parties, visiblePeople),
-        sentences: group.sentences,
-        sentenceCounts: group.sentences.map((sentence) => group.sentenceCounts.get(sentence) ?? 1),
-        joined: joinedShown,
+        sentences: [...group.sentences.values()],
+        sentenceCounts: whole.map((sentence) => group.sentenceCounts.get(sentence) ?? 1),
+        sentenceKeys,
+        joined: group.joined,
       })
       continue
     }
     if (group.hideJoined) {
-      for (const joined of group.joined) {
-        for (const orig of originalsOf(tokens(), joined)) if (!leave.includes(orig)) leave.push(orig)
-      }
+      for (const joined of group.joined) if (!leave.includes(joined)) leave.push(joined)
     }
     if (group.ask && !group.hideJoined) {
       for (const list of tokens()) {
@@ -364,15 +393,15 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   }
 
   leave.sort()
-  return { hide, leave, open }
+  return { hide, places, watch, leave, open }
 }
 
 /** Leave: every shown sentence of the word is kept as a key; a new sentence opens the word again. */
 export const withLeave = (leaves: PaperLeaves, open: OpenNameWord): PaperLeaves => {
   const base = leaves ?? {}
   const keys = new Set(base[open.word] ?? [])
-  for (const sentence of Array.isArray(open.sentences) ? open.sentences : []) {
-    const key = sentenceKeyOf(sentence)
+  const shown = Array.isArray(open.sentences) ? open.sentences : []
+  for (const key of Array.isArray(open.sentenceKeys) ? open.sentenceKeys : shown.map(sentenceKeyOf)) {
     if (key !== '') keys.add(key)
   }
   return { ...base, [open.word]: [...keys].sort() }

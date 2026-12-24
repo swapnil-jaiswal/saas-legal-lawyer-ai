@@ -3,7 +3,8 @@
 // evidence affidavit keep the labels they print today. The existing
 // partyLabelsByCount choice keeps working for the new labels.
 import { describe, expect, it } from 'vitest';
-import { buildCaseDocument } from './buildDocument';
+import { buildCaseDocument, definitionFor } from './buildDocument';
+import { causeTitleContextFor } from './causeTitleContext';
 import { buildPart } from './parts';
 import { buildIndexPlan } from './indexPlan';
 import { resolveExportRefs } from './exportRefs';
@@ -113,6 +114,18 @@ describe('cause-title side labels', () => {
       expect(hi, id).toContain('Plaintiff');
       expect(hi, id).toContain('Defendant');
       expect(hi.join('\n'), id).not.toMatch(/अपीलार्थी|याचिकाकर्ता/);
+    }
+  });
+
+  it('names a notice sender by the typed label and the other side Addressee', () => {
+    for (const id of ['notice_tpa_106', 'notice_ni_138'] as const) {
+      const def = definitionFor(id)!;
+      expect(causeTitleContextFor(def, matter(id, 'en')).partyLabels, id)
+        .toEqual({ petitioner: 'Sender', respondent: 'Addressee' });
+      for (const lang of ['en', 'hi'] as const) {
+        expect(causeTitleContextFor(def, matter(id, lang, { docAnswers: { sender_label: 'Landlord' } })).partyLabels, id)
+          .toEqual({ petitioner: 'Landlord', respondent: 'Addressee' });
+      }
     }
   });
 

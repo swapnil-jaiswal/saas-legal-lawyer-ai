@@ -105,6 +105,20 @@ describe('sync clears a bad draft date on the way in', () => {
     expect(report.conflictCopies).toEqual([]);
   });
 
+  it('uploads a draft that could not be stored clean without its bad date or restore marker', async () => {
+    const local = rec({ dueDate: '20266-01-05' as never, restoredAt: NOW });
+    const fake = fakeStore([local]);
+    fake.store.replaceIf.mockImplementation(async () => false);
+    const { drive } = fakeDrive([]);
+
+    await expect(run(fake.store, drive)).rejects.toThrow(/skipped.*d1/i);
+
+    expect(drive.upload).toHaveBeenCalledTimes(1);
+    const sent = drive.upload.mock.calls[0]![0];
+    expect(hasBadDate(sent)).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sent.meta, 'restoredAt')).toBe(false);
+  });
+
   it('repairs a bad date already stored on this device and uploads the clean draft', async () => {
     const local = rec({ nextDate: '0999-12-31' as never });
     const fake = fakeStore([local]);

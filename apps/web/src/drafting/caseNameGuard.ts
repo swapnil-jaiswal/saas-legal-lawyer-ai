@@ -3,13 +3,12 @@ import type { CasePerson } from '@arzi/core/caseTypes';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import type { CaseNameChoices } from '@arzi/core/nameChoices';
 import { paperStateOf } from '@arzi/core/caseMembership';
-import { decideNames, sentenceKeyOf, type OpenNameWord, type PaperLeaves } from '@arzi/core/caseNameDecisions';
-import { devanagariRunsForHidden, devanagariWordsOfName, latinRunsForHidden, withCaseNames } from '@arzi/core/caseWords';
+import { decideNames, sentenceKeyOf, type NameDecision, type OpenNameWord, type PaperLeaves } from '@arzi/core/caseNameDecisions';
+import { devanagariRunsForHidden, latinRunsForHidden, withCaseNames } from '@arzi/core/caseWords';
 import { hiddenPeople } from '@arzi/core/casePeople';
-import { ENDINGS, foldName, wordsOfForms } from '@arzi/core/caseNameForms';
+import { foldName } from '@arzi/core/caseNameForms';
 import { addGuardEntries } from '@arzi/core/hiddenWords';
-import { buildMaskMapFromParties, compareForm, findUnmaskedPlaces, maskDeep, unmask } from '@arzi/core/masking';
-import { suggestNames } from '@arzi/core/masking';
+import { buildMaskMapFromParties, findUnmaskedPlaces, hiddenPlaces, isCommonWord, maskDeep, suggestNames, unmask, type MaskMap } from '@arzi/core/masking';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
 // Fixed app-generated request fields and enum values: ids, keys and the task names, never free text.
@@ -41,191 +40,123 @@ const requestTexts = (request: unknown): string[] => {
   return [...new Set(out.filter((text) => text.trim() !== ''))];
 };
 
-const MAX_PASSES = 3;
-const DEVANAGARI_SCRIPT = /[\u0900-\u097F]/u;
-const sentencesIn = (text: string): string[] =>
-  text.split(/(?<=[।॥.!?])\s+|\n+/u).map((part) => part.trim()).filter((part) => part !== '');
-const hiddenEntryKeys = (parties: readonly Party[]): Set<string> => {
-  const out = new Set<string>();
-  for (const party of parties) {
-    if (party === null || typeof party !== 'object' || party.hidden !== true) continue;
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
-      if (typeof raw !== 'string') continue;
-      const key = foldName(raw).trim();
-      if (key !== '') out.add(key);
+const MAX_PASSES = 4;
+type Piece = NameDecision['places'][number];
+
+/** The words of the found pieces that the map would leave readable: a gap between what the finder and the masker read. */
+const uncovered = (texts: readonly string[], pieces: readonly Piece[], map: MaskMap): string[] => {
+  if (pieces.length === 0) return [];
+  const hidden = hiddenPlaces(texts, map);
+  const left: string[] = [];
+  for (const piece of pieces) {
+    const text = texts[piece.textIndex] as string;
+    const places = hidden[piece.textIndex] ?? [];
+    if (places.some((place) => place.start <= piece.start && piece.end <= place.end)) continue;
+    for (const word of text.slice(piece.start, piece.end).matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+      const start = piece.start + word.index;
+      const end = start + word[0].length;
+      if (places.some((place) => place.start <= start && end <= place.end)) continue;
+      // A lone initial can't be hidden by itself: the whole piece is offered instead.
+      const alone = Array.from(word[0].replace(/[^\p{L}]/gu, '')).length < 2;
+      const whole = alone ? wholeWordsAt(text, piece.start, piece.end) : wholeWordsAt(text, start, end);
+      if (!left.includes(whole)) left.push(whole);
     }
   }
-  return out;
+  return left;
 };
-const otherScriptRows = (i: { texts: readonly string[]; people: readonly CasePerson[]; parties: readonly Party[];
-  leaves: PaperLeaves; have: ReadonlySet<string> }): OpenNameWord[] => {
-  const hidden = hiddenPeople(i.people);
-  if (hidden.length === 0) return [];
-  const rawForms = (raw: unknown): string[] =>
-    (typeof raw === 'string' ? [raw] : []);
-  const partiesFields = (list: readonly Party[]): string[] => {
-    const out: string[] = [];
-    for (const party of list) {
-      if (party === null || typeof party !== 'object' || party.hidden === true) continue;
-      out.push(...rawForms(party.name), ...(Array.isArray(party.aliases) ? party.aliases : []));
-    }
-    return out;
-  };
-  const devKeysOf = (raws: readonly string[]): { phrases: Set<string>; words: Set<string> } => {
-    const phrases = new Set<string>();
-    const words = new Set<string>();
-    for (const raw of raws) {
-      const key = compareForm(raw.replace(/\s+/gu, ' ').trim());
-      if (key !== '') phrases.add(key);
-      for (const word of devanagariWordsOfName(raw)) words.add(compareForm(word));
-    }
-    return { phrases, words };
-  };
-  const registeredOf = (person: CasePerson): Set<string> => {
-    const out = new Set<string>();
-    const raws = [person.name, ...(Array.isArray(person.aliases) ? person.aliases : [])];
-    for (const raw of raws) {
-      const folded = foldName(raw).trim();
-      if (folded !== '') out.add(folded);
-      const key = compareForm(raw.replace(/\s+/gu, ' ').trim());
-      if (key !== '') out.add(key);
-    }
-    for (const word of wordsOfForms({ id: person.id, name: person.name,
-      aliases: Array.isArray(person.aliases) ? person.aliases : [] }).words) {
-      const folded = foldName(word);
-      if (folded !== '') out.add(folded);
-      const key = compareForm(word);
-      if (key !== '') out.add(key);
-    }
-    return out;
-  };
-  const hiddenSets = hidden.map((person) => ({
-    person,
-    registered: registeredOf(person),
-    ...devKeysOf([person.name, ...(Array.isArray(person.aliases) ? person.aliases : [])]),
-  }));
-  const hiddenPhrases = new Set<string>();
-  const hiddenWords = new Set<string>();
-  for (const set of hiddenSets) {
-    for (const item of set.words) hiddenWords.add(item);
-    for (const item of set.phrases) hiddenPhrases.add(item);
-  }
-  const visible = devKeysOf(partiesFields(i.parties));
-  const devMatches = (raw: string): boolean => {
-    const phrase = raw.replace(/\s+/gu, ' ').trim();
-    const key = compareForm(phrase);
-    if (key === '') return false;
-    const words = phrase.split(/\s+/u).map(compareForm).filter((word) => word !== '');
-    if (visible.phrases.has(key) || (words.length > 0 && words.every((word) => visible.words.has(word)))) return false;
-    return hiddenPhrases.has(key) || (words.length > 0 && words.every((word) => hiddenWords.has(word)));
-  };
-  const devPersons = (raw: string): typeof hiddenSets => {
-    const phrase = raw.replace(/\s+/gu, ' ').trim();
-    const key = compareForm(phrase);
-    const words = phrase.split(/\s+/u).map(compareForm).filter((word) => word !== '');
-    const visibleHit = visible.phrases.has(key) || (words.length > 0 && words.every((word) => visible.words.has(word)));
-    if (visibleHit) return [];
-    return hiddenSets.filter((set) => set.phrases.has(key)
-      || (words.length > 0 && words.every((word) => set.words.has(word))));
-  };
-  const hasDevOnly = hidden.some((person) => {
-    const raws = [person.name, ...(Array.isArray(person.aliases) ? person.aliases : [])];
-    const words = raws.flatMap((raw) => [...raw.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].map((match) => match[0]));
-    return words.length > 0 && words.every((word) => DEVANAGARI_SCRIPT.test(word));
+
+const WORD_CHAR = /[\p{L}\p{M}\p{N}\u200b-\u200d\u2060\ufeff\u00ad]/u;
+/** The piece with the letters, marks and digits written against it: hiding "Ltd" alone would not hide "Ltd1". */
+const wholeWordsAt = (text: string, start: number, end: number): string => {
+  let from = start;
+  let to = end;
+  while (from > 0 && WORD_CHAR.test(text[from - 1] as string)) from -= 1;
+  while (to < text.length && WORD_CHAR.test(text[to] as string)) to += 1;
+  return text.slice(from, to).trim();
+};
+
+/** Where the letters of a name stand in a text with a few other marks between them, or null. */
+const lettersApart = (text: string, name: string): { start: number; end: number } | null => {
+  const letters = Array.from(name.normalize('NFC')).filter((char) => /[\p{L}\p{M}\p{N}]/u.test(char));
+  if (letters.length < 2) return null;
+  const match = new RegExp(letters.join('(?:%[0-9a-f]{2}|[^\\p{L}\\p{N}]){0,8}?'), 'iu').exec(text);
+  return match === null ? null : { start: match.index, end: match.index + match[0].length };
+};
+
+const placeRow = (piece: string, tried: ReadonlySet<string>, words: readonly string[] = [piece]): OpenNameWord => ({
+  word: foldName(piece), shown: piece, people: [], visibleParty: null, sentences: [], joined: [...words], place: piece,
+  ...(words.every((word) => tried.has(word)) ? { stuck: true as const } : {}),
+});
+
+/** The words of a name that still stand in a text when another part of it is hidden already. */
+const wordsLeft = (text: string, name: string): string[] => {
+  const standing = new Set((text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []));
+  return (name.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).flatMap((word) => {
+    if (Array.from(word.replace(/[^\p{L}]/gu, '')).length < 3 || isCommonWord(word)) return [];
+    return [...standing].filter((one) => foldName(one) === foldName(word));
   });
-  const devVariants = (raw: string): string[] => {
-    const out = [raw];
-    const add = (value: string): void => { if (value !== '' && !out.includes(value)) out.push(value) };
-    add(raw.replace(/[0-9]+$/u, ''));
-    for (const base of [...out]) {
-      for (const ending of ENDINGS) {
-        if (base.endsWith(ending) && base.length > ending.length) add(base.slice(0, -ending.length));
-      }
-    }
-    return out;
-  };
-  const latinVariants = (raw: string): string[] => {
-    const out = [raw];
-    const add = (value: string): void => { if (value !== '' && !out.includes(value)) out.push(value) };
-    add(raw.replace(/[0-9]+$/u, ''));
-    for (const base of [...out]) {
-      if (base.endsWith('ji') && base.length > 2) add(base.slice(0, -2));
-      if (base.endsWith('s') && base.length > 1) add(base.slice(0, -1));
-      if (base.length > 1 && /^[Xx]/.test(base)) add(base.slice(1));
-    }
-    return out;
-  };
-  const devRun = (run: string): boolean => devVariants(run).some((candidate) => devMatches(candidate));
-  const latinRun = (run: string): boolean => latinVariants(run).some((candidate) =>
-    latinRunsForHidden([candidate], i.people, i.parties).length > 0);
-  const runs = new Set<string>();
-  for (const text of i.texts) {
-    for (const run of suggestHindiNames(text)) if (devRun(run)) runs.add(run);
-    for (const match of text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
-      const token = match[0];
-      if (DEVANAGARI_SCRIPT.test(token)) {
-        if (devRun(token)) runs.add(token);
-      } else if (hasDevOnly && /^[A-Z]/u.test(token) && latinRun(token)) {
-        runs.add(token);
-      }
-    }
-    if (hasDevOnly) {
-      for (const run of suggestNames(text)) if (latinRun(run)) runs.add(run);
-    }
-  }
-  const covered = hiddenEntryKeys(i.parties);
+};
+
+/** The places the last check would refuse, read before anything is sent. The case's own names are looked for whether
+ *  or not the finder saw them, so a spelling it misses is asked about and never sent. */
+const refusedRows = (i: { request: unknown; map: MaskMap; have: Set<string>; tried: ReadonlySet<string> }): OpenNameWord[] => {
   const rows: OpenNameWord[] = [];
-  for (const run of [...runs].sort()) {
-    const word = foldName(run);
-    if (word === '' || i.have.has(word) || covered.has(word)) continue;
-    const isDev = DEVANAGARI_SCRIPT.test(run);
-    const matched = isDev
-      ? (() => {
-        const found: CasePerson[] = [];
-        for (const candidate of devVariants(run)) {
-          for (const set of devPersons(candidate)) if (!found.includes(set.person)) found.push(set.person);
-        }
-        return found;
-      })()
-      : hidden.filter((person) => latinVariants(run).some((candidate) =>
-        latinRunsForHidden([candidate], [person], i.parties).length > 0));
-    const variants = isDev ? devVariants(run) : latinVariants(run);
-    const free = matched.filter((person) => {
-      const set = hiddenSets.find((entry) => entry.person.id === person.id)?.registered;
-      if (set === undefined) return true;
-      return !variants.some((candidate) => set.has(foldName(candidate).trim()) || set.has(compareForm(candidate)));
-    });
-    if (free.length === 0) continue;
-    const sentences: string[] = [];
-    for (const text of i.texts) {
-      for (const sentence of sentencesIn(text)) {
-        if (foldName(sentence).includes(word) && !sentences.includes(sentence)) sentences.push(sentence);
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      for (const hit of findUnmaskedPlaces(value, i.map)) {
+        const at = hit.piece === null ? -1 : value.indexOf(hit.piece);
+        const found = at < 0 ? lettersApart(value, hit.name) : { start: at, end: at + (hit.piece as string).length };
+        const words = found === null ? wordsLeft(value, hit.name) : [];
+        const piece = found !== null ? wholeWordsAt(value, found.start, found.end)
+          : words.length > 0 ? words.join(' ') : hit.piece ?? hit.name;
+        const word = foldName(piece);
+        if (word === '' || i.have.has(word)) continue;
+        i.have.add(word);
+        rows.push(placeRow(piece, i.tried, words.length > 0 ? words : [piece]));
       }
-    }
-    if (sentences.length === 0) continue;
-    const left = new Set(i.leaves[word] ?? []);
-    if (sentences.every((sentence) => left.has(sentenceKeyOf(sentence)))) continue;
-    rows.push({ word, shown: run, people: free.map((person) => person.name), visibleParty: null,
-      sentences, sentenceCounts: sentences.map(() => 1), joined: [run] });
-  }
+    } else if (Array.isArray(value)) value.forEach(visit);
+    else if (value !== null && typeof value === 'object') Object.values(value).forEach(visit);
+  };
+  visit(maskDeep(i.request, i.map));
   return rows;
 };
-const refusedRows = (i: { request: unknown; parties: readonly Party[]; leave: readonly string[];
-  have: Set<string> }): OpenNameWord[] => {
-  const base = buildMaskMapFromParties([...i.parties]);
-  const map = i.leave.length === 0 ? base
-    : { ...base, skip: [...new Set([...(base.skip ?? []), ...i.leave.filter((word) => word !== '')])] };
-  const masked = maskDeep(i.request, map);
-  const places = findUnmaskedPlaces(masked, map);
+
+/** A hidden person's whole name in the other script, when that spelling was never confirmed: it is asked about and
+ *  never hidden by itself. Only names of two words or more: a single word of the other script (कमल, राज) is most
+ *  often an ordinary word, and is looked for only once the advocate has added the spelling. */
+const otherScriptRows = (i: { texts: readonly string[]; people: readonly CasePerson[]; parties: readonly Party[];
+  leaves: PaperLeaves; have: Set<string> }): OpenNameWord[] => {
+  const hidden = hiddenPeople(i.people);
+  const formsOf = (person: CasePerson): string[] => [person.name, ...(Array.isArray(person.aliases) ? person.aliases : [])]
+    .filter((raw) => typeof raw === 'string');
+  const wholeRuns = (found: readonly string[]): string[] => [...new Set(found)].filter((run) => /\S\s+\S/u.test(run.trim()));
+  const hindi = wholeRuns(i.texts.flatMap((text) => suggestHindiNames(text)));
+  const noLatin = hidden.filter((person) => !formsOf(person).some((raw) => /\p{Script=Latin}/u.test(raw)));
+  const latin = noLatin.length === 0 ? [] : wholeRuns(i.texts.flatMap((text) => suggestNames(text)));
+  const runs = [...devanagariRunsForHidden(hindi, hidden, i.parties), ...latinRunsForHidden(latin, noLatin, i.parties)];
+  const covered = new Set(i.parties.filter((party) => party.hidden === true).map((party) => foldName(party.name)));
   const rows: OpenNameWord[] = [];
-  for (const hit of places) {
-    const piece = hit.piece ?? hit.name;
-    const word = foldName(piece);
-    if (word === '' || i.have.has(word)) continue;
+  for (const run of [...new Set(runs)].sort()) {
+    const word = foldName(run);
+    if (word === '' || i.have.has(word) || covered.has(word)) continue;
+    // One person must own every word of it, and must not hold this very spelling already.
+    const owners = hidden.filter((person) => !formsOf(person).some((raw) => foldName(raw) === word)
+      && (devanagariRunsForHidden([run], [person], []).length > 0 || latinRunsForHidden([run], [person], []).length > 0));
+    if (owners.length === 0) continue;
+    const typed = new Set<string>();
+    const sentences: string[] = [];
+    const letters = new RegExp(run.trim().split(/\s+/u).map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('\\s+'), 'giu');
+    for (const text of i.texts) {
+      for (const match of text.matchAll(letters)) typed.add(match[0]);
+      for (const sentence of text.split(/(?<=[।॥.!?])\s+|\n+/u).map((part) => part.trim())) {
+        if (!sentences.includes(sentence) && foldName(sentence).includes(word)) sentences.push(sentence);
+      }
+    }
+    const left = new Set(i.leaves[word] ?? []);
+    if (sentences.length > 0 && sentences.every((sentence) => left.has(sentenceKeyOf(sentence)))) continue;
     i.have.add(word);
-    const words = piece.split(/[^\p{L}\p{M}\p{N}]+/u).filter((one) => one !== '');
-    rows.push({ word, shown: piece, people: [], visibleParty: null, sentences: [],
-      joined: [piece, ...words], place: piece });
+    rows.push({ word, shown: run, people: owners.map((person) => person.name), visibleParty: null, sentences,
+      sentenceCounts: sentences.map(() => 1), joined: typed.size === 0 ? [run] : [...typed] });
   }
   return rows;
 };
@@ -251,37 +182,62 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
     }
     const names = i.names;
     const hideWords = (names.hideWords ?? []).filter((word) => typeof word === 'string' && word.trim() !== '');
-    let open: OpenNameWord[] = [];
-    let leave: string[] = [];
     const partiesOf = (body: MatterBodyV1): readonly Party[] => (Array.isArray(body.parties) ? body.parties : []);
-    const decide = (texts: readonly string[]): ReturnType<typeof decideNames> => decideNames({
-      texts, people: i.people as readonly CasePerson[], parties: partiesOf(matter),
-      choices: names.choices, leaves: names.leaves,
-    });
-    for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-      const decision = decide(shownTexts(request, partiesOf(matter)));
-      const before = partiesOf(matter).length;
-      const guarded = addGuardEntries(matter, [...decision.hide, ...hideWords], i.newId) as MatterBodyV1;
-      const fresh = partiesOf(guarded).slice(before);
-      if (fresh.length === 0) {
-        open = decision.open;
-        leave = decision.leave;
-        break;
-      }
+    const add = (pieces: readonly string[]): boolean => {
+      const before = new Set<Party>(partiesOf(matter));
+      const guarded = addGuardEntries(matter, pieces, i.newId) as MatterBodyV1;
+      const fresh = partiesOf(guarded).filter((party) => !before.has(party));
+      if (fresh.length === 0) return false;
       added.push(...fresh.map((party) => party.name));
       matter = guarded;
       request = i.build(matter);
-      const last = decide(shownTexts(request, partiesOf(matter)));
-      open = last.open;
-      leave = last.leave;
+      return true;
+    };
+    // The paper's own map, and with it every confirmed form and every word marked Hide, found or not. The extra
+    // entries serve this check only: they are never saved on the paper and never sent.
+    const mapWith = (extra: readonly string[], leave: readonly string[]): MaskMap => {
+      const parties = extra.length === 0 ? partiesOf(matter) : addGuardEntries({ parties: partiesOf(matter) }, extra).parties;
+      const map = buildMaskMapFromParties([...parties]);
+      const skip = leave.filter((word) => word !== '');
+      return skip.length === 0 ? map : { ...map, skip };
+    };
+    let texts = shownTexts(request, partiesOf(matter));
+    const decide = (): NameDecision => decideNames({ texts, people: i.people as readonly CasePerson[],
+      parties: partiesOf(matter), choices: names.choices, leaves: names.leaves });
+    let decision = decide();
+    // Names in a shape the finder does not read (a tab, a wrapped line) but the masker does are hidden as they stand.
+    const seenByMask = (): string[] => {
+      const map = mapWith(decision.watch, decision.leave);
+      const own = new Set(partiesOf(matter).map((party) => party.name));
+      const guards = new Map(map.entries.filter((entry) => entry.guard === true).map((entry) => [entry.token, entry.original]));
+      // A name not on the paper yet, or one that stands here in another spelling: each spelling gets an entry of its
+      // own, so it comes back exactly as typed.
+      return hiddenPlaces(texts, map).flatMap((places, index) => places.flatMap((place) => {
+        const original = guards.get(place.token);
+        if (original === undefined) return [];
+        const typed = (texts[index] as string).slice(place.start, place.end);
+        return typed !== original || !own.has(original) ? [typed] : [];
+      }));
+    };
+    for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+      const wanted = [...decision.hide, ...hideWords, ...seenByMask()];
+      if (!add(wanted)) break;
+      texts = shownTexts(request, partiesOf(matter));
+      decision = decide();
     }
-    const parties = partiesOf(matter);
-    const have = new Set(open.map((row) => row.word));
-    const extra = otherScriptRows({ texts: shownTexts(request, parties), people: i.people as readonly CasePerson[],
-      parties, leaves: names.leaves, have });
-    for (const row of extra) { have.add(row.word); open.push(row) }
-    const refused = refusedRows({ request, parties, leave, have });
-    for (const row of refused) open.push(row);
+    const { leave } = decision;
+    const open = [...decision.open];
+    // The longer words shown on a row are answered there, never a second time as a place of their own.
+    const have = new Set(open.flatMap((row) => [row.word, ...row.joined.map(foldName)]));
+    open.push(...otherScriptRows({ texts, people: i.people, parties: partiesOf(matter), leaves: names.leaves, have }));
+    const tried = new Set(hideWords);
+    for (const piece of uncovered(texts, decision.places, mapWith([], leave))) {
+      const row = placeRow(piece, tried);
+      if (row.word === '' || have.has(row.word)) continue;
+      have.add(row.word);
+      open.push(row);
+    }
+    open.push(...refusedRows({ request, map: mapWith(decision.watch, leave), have, tried }));
     return { matter, request, added, open, leave };
   }
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {

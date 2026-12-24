@@ -32,7 +32,8 @@ const POSSESSIVE_TAIL = /['’]s$/i;
 // One ending of the closed list may follow a hidden word written against it, and stays outside the token:
 // "सागरने कहा" becomes "[[PARTY_2]]ने कहा" and comes back exactly. Only a hidden word takes one.
 const HIDDEN_ENDINGS = 'ने|को|का|के|की|से|में|पर|तक|द्वारा|भी|ही';
-const HIDDEN_ENDING = `(?:${HIDDEN_ENDINGS}|(?:जी|ji)(?:${HIDDEN_ENDINGS})?)`;
+// One or two of them, as caseNameForms.ts reads them: what that file takes as an ending must be one here too.
+const HIDDEN_ENDING = `(?:['’]?(?:${HIDDEN_ENDINGS}|जी|ji|(?<=['’])s)){1,2}`;
 const WHITESPACE_RUN = /\s+/gu;
 const MARK = /^\p{M}$/u;
 // A vowel sign, a virama or a nukta belongs to the word it follows, so a word never ends or starts at one.
@@ -64,6 +65,9 @@ const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
 // sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
 // then refuses the text rather than letting the name through.
 const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
+// The same two for a guard entry, where a joiner may stand among the marks between two words ("Pvt<joiner> Ltd").
+const JOINERS_CLASS = '\\u200c\\u200d\\u2060\\u00ad';
+const withJoiners = (separator: string): string => separator.replace(ZERO_WIDTH_SPACE_CLASS, ZERO_WIDTH_SPACE_CLASS + JOINERS_CLASS);
 const SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu;
 // The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
 const LEAD_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+/u;
@@ -301,8 +305,12 @@ const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMB
 // The guard is looser still: every invisible character may sit between the letters of a name's word, because on
 // screen the word reads whole and a name split that way is a name in the text.
 const GUARD_JOINER_OPTIONAL = '[\u200b-\u200d\u2060\ufeff\u00ad]*';
-const wordPattern = (word: string, loose = false): string =>
-  Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char))).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL);
+// A word of a guard entry may also be cut by a soft hyphen at a line end.
+const SOFT_CUT = /\u00ad[^\S\n]*\r?\n\s*/gu;
+const CUT_OPTIONAL = `(?:${JOINER_OPTIONAL}(?:(?<=\u00ad)[^\\S\\n]*\\r?\\n[^\\S\\n]*)?)`;
+const wordPattern = (word: string, loose = false, cut = false): string =>
+  Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char)))
+    .join(loose ? GUARD_JOINER_OPTIONAL : cut ? CUT_OPTIONAL : JOINER_OPTIONAL);
 
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
 // The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
@@ -310,13 +318,14 @@ const wordPattern = (word: string, loose = false): string =>
 // typed, so unmask puts back exactly the characters mask took out. The guard passes loose = true: it accepts any
 // non-letter run between the words and leaves an alias's end punctuation optional.
 const namePattern = (original: string, loose = false, endings = false): string => {
-  const base = collapse(original);
+  const base = collapse(endings ? original.replace(SOFT_CUT, '') : original);
   const form = matchForm(base);
   const lead = loose ? '' : (base.match(LEAD_PUNCTUATION)?.[0] ?? '');
   const trail = loose ? '' : (base.match(TRAIL_PUNCTUATION)?.[0] ?? '');
   const middle = base.slice(lead.length, base.length - trail.length);
-  const between = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
-  const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose)).join(between);
+  const separator = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
+  const between = endings && !loose ? withJoiners(separator) : separator;
+  const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose, endings)).join(between);
   const head = lead === '' && WORD_START.test(form) ? (loose ? PLAIN_HEAD_EDGE : HEAD_EDGE) : '';
   const tail = trail === '' && WORD_END.test(form) ? (loose ? PLAIN_TAIL_EDGE : TAIL_EDGE) : '';
   const joined = endings && trail === '' && tail !== '' ? `(?=(?:${HIDDEN_ENDING})?${tail})` : tail;
@@ -651,7 +660,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
       }
       if (!hiddenExact.has(original)) hiddenExact.set(original, entry.token);
       if (!hiddenKeys.has(key)) hiddenKeys.set(key, entry.token);
-      const normalized = collapse(original);
+      const normalized = collapse(original.replace(SOFT_CUT, ''));
       const words = matchForm(normalized).split(' ').filter((word) => word !== '');
       if (words.length === 0) continue;
       const weight = words.length * 100_000 + key.length;
@@ -925,7 +934,7 @@ const replaceNames = (text: string, matcher: Matcher,
       const found = resolveMatch(match[0], matcher);
       if (found === null) continue;
       const to = at + found.body.length;
-      if (insideToken(at, to) || insideKeep(at, to) || insideSkip(at, to)) continue;
+      if (insideToken(at, to) || insideKeep(at, to)) continue;
       const alternative = matcher.alt.get(found.key);
       const token = alternative !== undefined
         && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
@@ -1324,7 +1333,10 @@ const findIn = (text: string, map: MaskMap): string[] => {
     if (!hits.includes(original)) hits.push(original);
   }
   const skip = new Set(skipWordsOf(map));
-  return skip.size === 0 ? hits : hits.filter((name) => !skip.has(collapse(name)) && !skip.has(name));
+  if (skip.size === 0) return hits;
+  // A word left readable is a hidden person's word: a party of the paper with that name is still refused.
+  const parties = new Set(map.entries.filter((entry) => entry.hidden !== true).map((entry) => entry.original));
+  return hits.filter((name) => parties.has(name) || (!skip.has(collapse(name)) && !skip.has(name)));
 };
 
 /** Every name of the map that can be read in the text, in any of its readings. */
@@ -1332,9 +1344,10 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
-  const skipWords = skipWordsOf(map);
+  // A left word is looked for as each reading shows it, so one cut at a line end is known in the reading that joins it.
+  const skipWords = [...new Set(skipWordsOf(map).flatMap((word) => [word, ...readingsOf(word)]))].filter((word) => word !== '');
   interface Item { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
-    margin: number; patterns: RegExp[] | null; wholeText: boolean; fastDigits: string | null; guard: boolean }
+    margin: number; patterns: RegExp[] | null; wholeText: boolean; fastDigits: string | null; guard: boolean; hidden: boolean }
   const items: Item[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
@@ -1372,13 +1385,14 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: needsWholeText(original),
       fastDigits: hiddenDigits !== null && ASCII_DIGITS_ONLY.test(original) && spellings.length === 1
         && spellings[0] === original && phoneShapeOf(original, hiddenDigits) === null ? hiddenDigits : null,
-      guard });
+      guard, hidden: entry.hidden === true });
   }
   const patternsOf = (item: Item): RegExp[] => {
     if (item.patterns !== null) return item.patterns;
     const sources = [...(item.hiddenDigits === null ? [] : [numericPattern(item.hiddenDigits, item.original)]),
       ...item.spellings.flatMap((name) => (/^\p{N}/u.test(name)
-        ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
+        ? [namePattern(name, true, item.guard)]
+        : [namePattern(name, true, item.guard), gappedPattern(name), gluedPattern(name)]))];
     item.patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     return item.patterns;
   };
@@ -1391,8 +1405,9 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   for (const { reading, guardOnly } of passes) {
     const skipRanges = skipRangesIn(reading, skipWords);
     const outsideSkip = (from: number, to: number): boolean => !insideRanges(skipRanges, from, to);
-    const foundBy = (pattern: RegExp): boolean => {
-      if (skipRanges.length === 0) return pattern.test(reading);
+    // Only a hidden word can be left readable: a party's own name is looked for everywhere.
+    const foundBy = (pattern: RegExp, hidden: boolean): boolean => {
+      if (skipRanges.length === 0 || !hidden) return pattern.test(reading);
       const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
       for (const match of reading.matchAll(global)) {
         const from = match.index ?? 0;
@@ -1429,13 +1444,13 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       }
       const patterns = (): RegExp[] => patternsOf(item);
       if (item.needles.length === 0 || item.wholeText || readingWhole) {
-        if (patterns().some(foundBy)) found.add(item);
+        if (patterns().some((pattern) => foundBy(pattern, item.hidden))) found.add(item);
         continue;
       }
       let hit = false;
       for (const needle of item.needles) {
         if (needle.text.length < GRAM) {
-          if (patterns().some(foundBy)) hit = true;
+          if (patterns().some((pattern) => foundBy(pattern, item.hidden))) hit = true;
           if (hit) break;
           continue;
         }
@@ -1445,7 +1460,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
           const start = squeezed.starts[at] as number;
           const end = squeezed.ends[at + needle.text.length - 1] as number;
           if (patterns().some((pattern) => matchesAround(reading, pattern, start, end, item.margin)
-            .some((span) => outsideSkip(span.from, span.to)))) {
+            .some((span) => !item.hidden || outsideSkip(span.from, span.to)))) {
             hit = true;
             break;
           }
@@ -1534,7 +1549,17 @@ const besideHidden = (text: string, map: MaskMap): string[] => {
   const suspects = namesIn(restore(text), names);
   if (suspects.length === 0) return [];
   const hidden = new Set(phrases.keys());
+  // The guard hides a refused place as it stands ("Orsolin and Sons1"): that token holds the whole name, so the name
+  // counts only when it can be read without it.
+  const guards = map.entries.filter((entry) => entry.guard === true && present.has(entry.token));
+  const heldWhole = (name: string): boolean => {
+    const only: MaskMap = { entries: names.entries.filter((entry) => entry.original === name) };
+    const holders = new Set(guards.filter((entry) => namesIn(entry.original, only).length > 0).map((entry) => entry.token));
+    return holders.size > 0
+      && namesIn(restore(text.replace(TOKEN_REFERENCE, (token) => (holders.has(token) ? APART : token))), only).length === 0;
+  };
   return suspects.filter((name) => {
+    if (guards.length > 0 && heldWhole(name)) return false;
     if (partlyRead(name, text, hidden)) return true;
     // Where hidden words that stand together hold the whole name between them, they stay tokens. Found all the same,
     // the name runs out of them into what was typed, if only by one letter.

@@ -18,7 +18,15 @@ export const readingResultWords: UiCatalogue = {
   // Pages that were not read, named at the top of every result. Two keys: a PDF names pages ("Pages 4 and 9 were not
   // read"), and a place list that mixes pages and paragraphs is named with the words the list itself carries.
   'reading_result.unread': { en: 'Pages {numbers} were not read', hi: 'पृष्ठ {numbers} नहीं पढ़े गए' },
+  // One place alone is named in the singular.
+  // translator: check
+  'reading_result.unread_one_page': { en: 'Page {n} was not read', hi: 'पृष्ठ {n} नहीं पढ़ा गया' },
+  // translator: check
+  'reading_result.unread_one_para': { en: 'Paragraph {n} was not read', hi: 'अनुच्छेद {n} नहीं पढ़ा गया' },
   'reading_result.unread_places': { en: '{places} were not read', hi: '{places} नहीं पढ़े जा सके' },
+  // One page, one place: a count of one reads in the singular.
+  'reading_result.unread_one': { en: 'Page {numbers} was not read', hi: 'पृष्ठ {numbers} नहीं पढ़ा गया' },
+  'reading_result.unread_places_one': { en: '{places} was not read', hi: '{places} नहीं पढ़ा जा सका' },
   // A result whose answer was cut at the output limit: its points are shown, with this one plain line.
   'reading_result.incomplete': {
     en: 'This result is not complete because the answer was cut off before its end.',
@@ -79,6 +87,15 @@ export const readingResultWords: UiCatalogue = {
     en: '{done} of {of} parts were read. The headings without a point were not assessed.',
     hi: '{of} में से {done} भाग पढ़े गए। जिन शीर्षकों के अंतर्गत कोई बिंदु नहीं है, उनकी जाँच नहीं हुई।',
   },
+  // One part in all: the same two lines with a count of one.
+  'reading_result.stopped_parts_one': {
+    en: 'Stopped by a limit: {done} of {of} part was read.',
+    hi: 'एक सीमा के कारण रुका: {of} में से {done} भाग पढ़ा गया।',
+  },
+  'reading_result.stopped_review_one': {
+    en: '{done} of {of} part was read. The headings without a point were not assessed.',
+    hi: '{of} में से {done} भाग पढ़ा गया। जिन शीर्षकों के अंतर्गत कोई बिंदु नहीं है, उनकी जाँच नहीं हुई।',
+  },
 
   // What a result is: the first one and the follow-up answers after it.
   'reading_result.kind.summary': { en: 'Summary', hi: 'सार' },
@@ -86,6 +103,8 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.kind.followup': { en: 'Follow-up answer', hi: 'पूछे गए सवाल का जवाब' },
   'reading_result.your_question': { en: 'Your question: {question}', hi: 'आपका सवाल: {question}' },
   'reading_result.looked_at': { en: 'Looked at {places}', hi: '{places} देखे गए' },
+  // One place reads in the singular in Hindi ("पृष्ठ 5 देखा गया"); English says the same either way.
+  'reading_result.looked_at_one': { en: 'Looked at {places}', hi: '{places} देखा गया' },
 
   // The follow-up box: its own name, the question, the button, the count, the warning and the sentence for none left.
   'reading_result.follow_up': { en: 'Ask a follow-up question', hi: 'आगे का सवाल पूछें' },
@@ -93,9 +112,10 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.ask': { en: 'Ask', hi: 'पूछें' },
   'reading_result.left_one': { en: '1 question left', hi: '1 सवाल बाकी' },
   'reading_result.left': { en: '{count} questions left', hi: '{count} सवाल बाकी' },
+  // One wording for one and for many: "Only 1 questions left" was wrong, and Hindi "1 सवाल बाकी हैं" disagreed too.
   'reading_result.few_left': {
-    en: 'Only {count} questions left for this document. Ask what matters most.',
-    hi: 'इस दस्तावेज़ के लिए सिर्फ़ {count} सवाल बाकी हैं। जो सबसे ज़रूरी हो वही पूछें।',
+    en: 'Only {count} left for this document. Ask what matters most.',
+    hi: 'इस दस्तावेज़ के लिए सिर्फ़ {count} और सवाल पूछ सकते हैं। जो सबसे ज़रूरी हो वही पूछें।',
   },
   'reading_result.no_left': {
     en: 'No questions left for this document.',

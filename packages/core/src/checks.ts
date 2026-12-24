@@ -41,8 +41,21 @@ export const identityFromMeta: IdentityFromMetaFn = (claimed, result, _now) => {
   // An empty citation is a detail that is not known yet, never a difference: a search hit carries none and a lookup
   // by id fills it. A citation the advocate has, and which is not among the document's citations, still differs.
   if (wanted !== '' && !foundCitations.includes(wanted)) differs.citation = true;
-  if (!sameField(claimed.court, meta.court)) differs.court = true;
-  if (!sameField(claimed.date, meta.date)) differs.date = true;
+  const heldCourt = fieldKey(claimed.court) !== '';
+  const heldDate = fieldKey(claimed.date) !== '';
+  // A court or date the search hit did not carry is a detail not known yet, never a difference: a lookup by id
+  // fills it, and there is no place to type the missing value in. A value the advocate has, and which differs,
+  // still differs.
+  if (heldCourt && !sameField(claimed.court, meta.court)) differs.court = true;
+  if (heldDate && !sameField(claimed.date, meta.date)) differs.date = true;
+  // A judgment held by title only cannot be told apart from another judgment of the same title: the advocate must
+  // confirm which one it is, so the details of the lookup are put to them instead of passing as found.
+  const titleOnly = fieldKey(claimed.title) !== '' && wanted === '' && !heldCourt && !heldDate;
+  if (titleOnly && sameField(claimed.title, meta.title)) {
+    differs.citation = true;
+    differs.court = true;
+    differs.date = true;
+  }
   const differingFields = DIFFERING_FIELDS.filter((f) => differs[f] === true);
   return { identity: differingFields.length === 0 ? 'found' : 'details_differ', differingFields: [...differingFields] };
 };
@@ -116,13 +129,14 @@ export const differingDetailsOf = (check: unknown): readonly DifferingDetail[] =
 export const overallStatus: OverallStatusFn = (check) => {
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed'
     || check.supportOutcome === 'lookup_failed') return 'lookup_failed';
-  if (check.identity === 'not_checked') return 'not_checked';
   if (check.identity === 'not_found') return 'not_found';
   // A confirmed passage that can no longer be located in the judgment is not_found too: the citation is not shown as
-  // found, whatever the confirmation says.
+  // found, whatever the confirmation says, even before the judgment itself has been checked.
   if (check.passageStatus === 'not_found') return 'not_found';
+  if (check.passageStatus === 'changed') return 'found_details_differ';
+  if (check.identity === 'not_checked' && check.quotation !== 'differs') return 'not_checked';
   if (check.support === 'unsupported') return 'found_passage_unsupported';
-  if (check.identity === 'details_differ' || check.quotation === 'differs' || check.passageStatus === 'changed') {
+  if (check.identity === 'details_differ' || check.quotation === 'differs') {
     return 'found_details_differ';
   }
   return 'found';
@@ -154,6 +168,9 @@ export const citeOccurrences: CiteOccurrencesFn = (paragraphs) => {
 };
 
 const CITE_MARKER = new RegExp(CITE_MARKER_SOURCE, 'g');
+// A citation marker may carry spaces around its parts, the spacing the quotation reader accepts; the same marker is
+// taken out of a quotation's words here so the words on either side are kept apart.
+const QUOTE_CITE_MARKER = /\{\{\s*cite\s*:\s*[A-Za-z0-9_-]+\s*#\s*[A-Za-z0-9_-]+\s*\}\}/g;
 
 // The proposition is the sentence holding the marker, as it stands in the unnumbered source: citation markers are
 // taken out and cross-references stay, so the paragraph's own number never enters the text. Which sentence that is
@@ -547,7 +564,7 @@ const scanRightToLeft = (text: string): RightScan => {
     let openKind: QuoteKind | null = null
     if (char === '"') {
       const before = i > 0 ? text.charAt(i - 1) : ''
-      const opensAfterPunctuation = /[,:;)]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
+      const opensAfterPunctuation = /[,:;)\u0964\u0965]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
       if (i > 0 && !OPEN_CONTEXT.test(before) && !opensAfterPunctuation) role = ROLE_CLOSER
       else { role = ROLE_OPENER; openKind = 'double-straight' }
     } else if (char === '\u201C') {
@@ -614,9 +631,11 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
       const close = scan.nextClose[kind]![i + 1] as number
       if (close < n) {
         const inner = text.slice(i + 1, close)
-        const words = quoteWordCount(inner)
+        // A citation marker is code, not a word, so it never turns a one-word scare quote into a quotation to check.
+        const content = inner.replace(QUOTE_CITE_MARKER, ' ')
+        const words = quoteWordCount(content)
         // A scare-quoted single word is ordinary speech or a term of art (R7).
-        if (inner.trim() !== '' && hasLetterOrDigit(inner) && words >= 2) {
+        if (content.trim() !== '' && hasLetterOrDigit(content) && words >= 2) {
           spans.push({ text: text.slice(i, close + 1), inner, start: i, end: close + 1, words, single, unclosed: false })
         }
         i = close + 1
@@ -998,7 +1017,7 @@ export interface QuotationVerdict {
 // A comma, full stop or danda inside a draft's closing mark belongs to the draft's sentence, not to the quoted words:
 // it never blocks a right quotation. A single-quoted term of art inside a quotation is a mark, not a word: when the
 // comparison fails with those marks, it is tried again without them, and a wrong word still fails.
-const withoutTrailingStop = (inner: string): string => inner.replace(/[.,।]\s*$/u, '')
+const withoutTrailingStop = (inner: string): string => inner.replace(/[.,।॥]\s*$/u, '')
 const withoutSingleQuoteDelimiters = (value: string): string => {
   let out = ''
   for (let i = 0; i < value.length; i += 1) {
@@ -1013,11 +1032,20 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
   return out
 }
 
+// A quotation inside a quotation is written with single marks where the judgment has double ones: the two sides are
+// read with one kind of mark. An apostrophe inside a word is unchanged by this. A mark behind a figure is left as it
+// is, because it may stand for feet or inches: 6' and 6" are not the same measure.
+const oneKindOfMark = (value: string): string =>
+  value.replace(/(?<!\p{N})["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu, "'")
+
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
   passageText: string): QuotationComparison => {
-  const words = withoutTrailingStop(inner)
+  // A citation marker is code, not a word of the quotation, whether it stands after the closing mark or inside it.
+  const words = withoutTrailingStop(inner.replace(QUOTE_CITE_MARKER, ' '))
   const direct = compare(words, passageText)
   if (direct.exact) return direct
+  const nested = compare(oneKindOfMark(words), oneKindOfMark(passageText))
+  if (nested.exact) return nested
   const bare = withoutSingleQuoteDelimiters(words)
   if (bare !== words) {
     const relaxed = compare(bare, passageText)

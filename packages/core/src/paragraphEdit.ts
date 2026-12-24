@@ -12,7 +12,7 @@
 // module prints, sends or numbers anything, and nothing is invented: the words are the advocate's own.
 //
 // Pure: no I/O, no clock, no id. The time of an edit arrives from the caller.
-import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
+import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
 
@@ -126,6 +126,34 @@ export const snapshotOf = (paragraph: Paragraph): ParagraphSnapshot =>
 const revisionOf = (draft: SectionDraft | undefined): SectionDraft['revisions'][number] | null => revisionInForce(draft);
 
 /**
+ * Sets the basis of one paragraph, or of every paragraph with no basis yet when `paragraphId` is null, in the
+ * revision in force only. An older stored revision that shares the current number is left as it was stored.
+ */
+export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null,
+  basis: Basis | null): MatterBodyV1 => {
+  const draft = m.sections[sectionId];
+  if (draft === undefined) return m;
+  let target = -1;
+  draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
+  if (target < 0) return m;
+  return {
+    ...m,
+    sections: {
+      ...m.sections,
+      [sectionId]: {
+        ...draft,
+        revisions: draft.revisions.map((revision, index) => index !== target ? revision : {
+          ...revision,
+          paragraphs: revision.paragraphs.map((paragraph) =>
+            (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId)
+              ? { ...paragraph, basis } : paragraph),
+        }),
+      },
+    },
+  };
+};
+
+/**
  * Replaces the words of one paragraph in the revision in force. A blank line in the typed text makes a new paragraph
  * for each part: the first part keeps the paragraph's id, its fact links and its basis; each later part is a new
  * paragraph, with a new id and no basis until the advocate states one. A single line break stays a line break.
@@ -143,7 +171,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   if (paragraph === undefined) return { ok: false, refused: 'no_paragraph' };
   const text = input.text.trim();
   if (text === '') return { ok: false, refused: 'empty_text' };
-  if (text === paragraph.text) return { ok: false, refused: 'unchanged' };
+  if (text === paragraph.text.trim()) return { ok: false, refused: 'unchanged' };
   const parts = splitEditedParagraph(paragraph.id, input.text, takenParagraphIds(m));
   if (parts.length === 0) return { ok: false, refused: 'empty_text' };
   const first = parts[0];
@@ -152,7 +180,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
     const edited: Paragraph = { ...paragraph, text, editedBy: 'advocate', editedAt: input.at };
     return {
       ok: true,
-      matter: withParagraphs(m, draft, revision.rev,
+      matter: withParagraphs(m, draft, revision,
         (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate)),
       before: snapshotOf(paragraph),
     };
@@ -168,7 +196,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   };
   return {
     ok: true,
-    matter: withParagraphs(m, draft, revision.rev,
+    matter: withParagraphs(m, draft, revision,
       (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate])),
     before,
   };
@@ -199,7 +227,7 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   // A split made new parts after this one. Undo removes them (while they still hold the words the split gave them)
   // and puts the one paragraph back as it was.
   const addedText = new Map((before.added ?? []).map((part) => [part.id, part.text]));
-  return withParagraphs(m, draft, revision.rev, (paragraphs) => paragraphs
+  return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
     .map((candidate) => candidate.id === paragraphId ? restored : candidate));
 };
@@ -218,7 +246,7 @@ export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): bo
   paragraphs.some((paragraph) => paragraph.editedBy === 'advocate');
 
 /** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
-const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, rev: number,
+const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDraft['revisions'][number],
   edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => ({
   ...m,
   sections: {
@@ -228,7 +256,9 @@ const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, rev: number,
       // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
       status: 'drafted',
       staleBecause: null,
-      revisions: draft.revisions.map((revision) => revision.rev !== rev ? revision : {
+      // Only the revision in force is changed. An older record may hold two revisions with the same number;
+      // the later one is the one in force, so the earlier one stays as it was instead of being edited with it.
+      revisions: draft.revisions.map((revision) => revision !== target ? revision : {
         ...revision,
         paragraphs: edit(revision.paragraphs),
       }),

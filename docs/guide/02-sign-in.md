@@ -27,7 +27,7 @@ There is no other way in. The office adds the address and the app only reads tha
 After you choose an account, the app asks the office about it. The line you see is "Checking your account…".
 
 - If the answer is yes, the drafts open.
-- If the office cannot be reached, you see "Your account could not be checked with the office. Check the connection, then retry." and a "Try again" button.
+- If the office cannot be reached, you see "Your account could not be checked with the office. Check the connection, then try again." and a "Try again" button.
 
 An account that was approved on this device once opens at once, even without a connection. The app still asks again when it can. If the answer is no, it closes the drafts.
 
@@ -44,6 +44,8 @@ Once you are in, the header shows three things.
 - "Arzi", the name of the app.
 - The address of the signed-in account, so you can see at a glance which account is open.
 - "Sign out".
+
+On a phone the header leaves the address out, and inside an open draft the header is not shown. The address and "Sign out" are then under "Settings".
 
 The views are "Due", "Drafts", "Backup" and "Settings". They stand in a column on the left of a laptop and in a bar at the foot of a phone. The one you are on is marked for a screen reader as the current page.
 

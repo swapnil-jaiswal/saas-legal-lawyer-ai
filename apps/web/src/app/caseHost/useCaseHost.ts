@@ -2,6 +2,7 @@
 // need. Without deps (the switch is off) nothing is read or opened and the answer is undefined.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openCaseId } from '@arzi/core/caseHostOps';
+import { joinRefusal } from '@arzi/core/caseMembership';
 import type { DraftMeta, DraftRecord, IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { DraftStore } from '../../contract';
 import type { CaseRegisterDeps, CaseStore } from '../../contractCaseRegister';
@@ -14,10 +15,15 @@ import type { CaseHost } from './contract';
 
 // The case of the open draft when its drafts could not be read at all: no case of that id exists, so the register
 // reads as unread and the download is held back.
-const UNREAD_CASE = 'unread';
+/** The case id while the drafts can't be read and the open draft's own words name no case: nobody knows yet. */
+export const UNREAD_CASE = 'unread';
 
 /** The host of the open draft, with the state the tracker gives it. */
-export type OpenCaseHost = CaseHost & { filed: boolean; nameChoices?: NameChoicesPort };
+export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort };
+
+/** The case of the open draft. One deleted on another device stays open and usable here, so its case still counts. */
+const caseOfOpen = (open: DraftRecord, drafts: readonly DraftRecord[]): string | null =>
+  openCaseId({ ...open, meta: { ...open.meta, deleted: false } }, drafts);
 
 type CaseRegisterWiring = CaseRegisterDeps & { nameChoices?: NameChoicesDeps };
 
@@ -43,7 +49,7 @@ export const useCaseHost = (i: {
   const [read, setRead] = useState<{ store: DraftStore; drafts: readonly DraftRecord[] } | null>(null);
   // The drafts could not be read: the open draft is kept as it was read on its own, or with a case id that is held
   // as unread when even that failed, so a paper in a case never drops the register check from a failed read.
-  const [unread, setUnread] = useState<{ store: DraftStore; draft: DraftRecord | null; caseId: string } | null>(null);
+  const [unread, setUnread] = useState<{ store: DraftStore; openId: string; draft: DraftRecord | null; caseId: string } | null>(null);
   const [again, setAgain] = useState(0);
   const watching = store !== null && openId !== null;
   useEffect(() => {
@@ -52,18 +58,18 @@ export const useCaseHost = (i: {
     const failed = (): void => {
       const hold = (draft: DraftRecord | null): void => {
         if (!alive) return;
-        setUnread(draft === null ? { store, draft: null, caseId: UNREAD_CASE }
-          : { store, draft, caseId: openCaseId(draft, [draft]) ?? UNREAD_CASE });
+        setUnread(draft === null ? { store, openId, draft: null, caseId: UNREAD_CASE }
+          : { store, openId, draft, caseId: caseOfOpen(draft, [draft]) ?? UNREAD_CASE });
       };
       store.get(openId).then(hold, () => { hold(null); });
     };
     store.all().then((drafts) => { if (alive) { setRead({ store, drafts }); setUnread(null); } }, failed);
     return () => { alive = false; };
   }, [store, watching, rows, again, openId]);
-  const unreadHere = unread !== null && unread.store === store ? unread : null;
+  const unreadHere = unread !== null && unread.store === store && unread.openId === openId ? unread : null;
   const drafts = useMemo(() => (read !== null && read.store === store ? read.drafts : []), [read, store]);
   const open = drafts.find((one) => one.meta.id === openId) ?? (unreadHere?.draft ?? undefined);
-  const caseId = useMemo(() => (open !== undefined ? openCaseId(open, drafts)
+  const caseId = useMemo(() => (open !== undefined ? caseOfOpen(open, drafts) ?? unreadHere?.caseId ?? null
     : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
   const register = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId, drafts, now });
@@ -100,5 +106,6 @@ export const useCaseHost = (i: {
 
   if (deps === undefined || store === null || (open === undefined && unreadHere === null)) return undefined;
   return { t: i.t, today: i.today, deviceId, now, newId, caseId, state: register, reload, withStore, readDrafts, writeDraft,
-    openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed' };
+    openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed',
+    copy: open !== undefined && joinRefusal(open, drafts) === 'conflict_copy' };
 };

@@ -1,5 +1,5 @@
 // The spellings row of the person form: proposed spellings, the box to add one and the choice for each single word.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { UiLangProvider } from '../../i18n/language';
@@ -108,5 +108,18 @@ describe('SpellingsRow', () => {
     expect(screen.getByRole('button', { name: 'कमल सागर की पुष्टि करें' })).toBeVisible();
     expect(within(screen.getByRole('group', { name: 'Kamal' })).getByRole('radio', { name: 'जहाँ अकेला हो वहाँ छिपाएँ' })).toBeChecked();
     expect(screen.getByLabelText('वर्तनी जोड़ें')).toBeVisible();
+  });
+
+  it('keeps the typed spelling in the box when it could not be saved', async () => {
+    const onAdd = vi.fn(async () => false);
+    show({ onAdd });
+    const box = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'Kamaal' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await Promise.resolve();
+    expect(box.value).toBe('Kamaal');
+    onAdd.mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => { expect(box.value).toBe(''); });
   });
 });

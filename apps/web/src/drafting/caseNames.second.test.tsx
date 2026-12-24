@@ -169,10 +169,10 @@ describe('point 2: a linked paper is held while the host is still loading, an un
     expect(calls.some((url) => url.endsWith('/v1/model'))).toBe(false);
   });
 
-  it('lets a paper with no case link go through as today', async () => {
+  it('holds a paper with no case link too: other papers of a case may have been made from it', async () => {
     const calls = mount(false);
     await redraft();
-    expect(await screen.findByRole('region', { name: 'What will be sent' })).toBeInTheDocument();
+    expect(screen.getAllByText(/still loading or could not be read/).length).toBeGreaterThan(0);
     expect(calls.some((url) => url.endsWith('/v1/model'))).toBe(false);
   });
 });

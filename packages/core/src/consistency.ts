@@ -9,6 +9,8 @@ import type { FindContradictionsFn } from './signatures'
 import { revisionInForce } from './sections'
 import { realParties } from './hiddenWords'
 import { annexureLabelNumbers, numberOfLabel } from './annexureRuleFormat'
+import { printedChronology } from './printedTexts'
+import { HINDI_ERA } from './hindiEra'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -41,7 +43,9 @@ const monthNumber = (word: string): number | null => MONTH_NAMES[word.toLowerCas
 const normaliseDate = (year: number, month: number, day: number): string | null => {
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
   if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  const utc = new Date(Date.UTC(year, month - 1, day))
+  // setUTCFullYear, because Date.UTC reads the years 0 to 99 as 1900 to 1999: 0050 is year 50.
+  const utc = new Date(0)
+  utc.setUTCFullYear(year, month - 1, day)
   if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) return null
   const pad = (value: number, width: number): string => String(value).padStart(width, '0')
   return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`
@@ -58,7 +62,7 @@ const plain = (text: string): string => text.normalize('NFD')
 // The Hindi months in their usual spellings, folded the same way. सितंबर and सितम्बर are different letters, so both
 // are listed.
 const HINDI_MONTHS: readonly (readonly [string, number])[] = [
-  ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
+  ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['अप्रेल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
   ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10],
   ['नवंबर', 11], ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
 ]
@@ -68,10 +72,12 @@ const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length 
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
 // classes instead.
 const HINDI_DAY_MONTH_YEAR = new RegExp(
-  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:(?:सन्|सन|ईस्वी|ई\\.)\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*${HINDI_ERA}(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 // A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
-const NUMBER_WORD_BEFORE = /(?:\bnos?\b|\bnumbers?\b|\bletter\b|\bref\b|\bmemo\b|\bcrime\b|क्रमांक|पत्रांक|संख्या|सं[.०0])[\s.:-]*(?:[A-Z]-\s*)?$/iu
+// 'ref', 'memo' and 'crime' name a number only with 'no.' or 'number' after them: bare, they lead a real date.
+const NUMBER_WORD_BEFORE =
+  /(?:\bnos?\b|\bnumbers?\b|\bletter\b|(?:\bref\b|\bmemo\b|\bcrime\b)[\s.:-]*(?:nos?\.?|numbers?)(?![A-Za-z])|क्रमांक|पत्रांक|संख्या|सं[.०0])[\s.:-]*(?:[A-Z]-\s*)?$/iu
 
 const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
   const before = text.slice(0, match.index)
@@ -79,8 +85,19 @@ const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
   return !NUMBER_WORD_BEFORE.test(before) && !before.endsWith('/') && !after.startsWith('/')
 }
 
-// The words before the day of signing: "on this the", or a verification, affirmation or oath earlier in the sentence.
-const DAY_OF_SIGNING = /\bthis(?:\s+the)?\s*$|\b(?:verified|affirmed|sworn)\b[^.;\u0964]{0,120}$/iu
+// "File No. 13-Mar-2021", "Invoice 2-Aug-2021/77" and "WP-12-May-2021" are numbers written like a date.
+const FILE_WORD_BEFORE = /\b(?:receipt|invoice|bill|file)\b[\s.:-]*$/i
+const hyphenDateAllowed = (match: RegExpExecArray, text: string): boolean => {
+  const before = text.slice(0, match.index)
+  return monthFirstAllowed(match, text) && !before.endsWith('-') && !FILE_WORD_BEFORE.test(before)
+}
+
+// The words before the day of signing: "on this the", or the signing verb with only a place (never a named person
+// who swore, nor another verb) between it and "on the": "Solemnly affirmed on the 12th day of June, 2026".
+const SIGNING_PLACE_WORD = String.raw`(?!by\b)[\p{L}\p{M}][\p{L}\p{M}.'-]*`
+const DAY_OF_SIGNING = new RegExp(
+  String.raw`\bthis(?:\s+the)?\s*$|\b(?:verified|affirmed|sworn)\b\s+(?:at\s+${SIGNING_PLACE_WORD}(?:\s+${SIGNING_PLACE_WORD}){0,4}\s+)?on\s+(?:this\s+|the\s+)*$`,
+  'iu')
 
 interface DateReader { re: RegExp; read(match: RegExpExecArray, text: string): [number, number, number] | null }
 
@@ -88,10 +105,11 @@ interface DateReader { re: RegExp; read(match: RegExpExecArray, text: string): [
 const DATE_READERS: readonly DateReader[] = [
   { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, // 2021-03-12
     read: (match) => [numberAt(match, 1), numberAt(match, 2), numberAt(match, 3)] },
-  { re: /\b(\d{1,2})(?:(?:st|nd|rd|th)(?:\s+(?:day\s+)?of)?|\s+day(?:\s+of)?)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021, 12th day of March 2021; "of" only after an ordinal or "day"
+  { re: /\b(\d{1,2})(?:(?:st|nd|rd|th)(?:\s+(?:day\s+)?of)?|\s+day(?:\s+of)?)?(?:\s+|-(?=[A-Za-z]{3,9}-\d{4}))([A-Za-z]+)(?:\.?,?\s+|-)(\d{4})\b/gi, // 12 March 2021, 12-Mar-2021, 12th Day of March 2021; "of" only after an ordinal or "day"
     read: (match, text) => {
       // "Verified on this 12th day of June, 2026" is the day of signing, not a date of the facts.
-      if (/\bday\b/.test(match[0]) && DAY_OF_SIGNING.test(text.slice(0, match.index))) return null
+      if (/\bday\b/i.test(match[0]) && DAY_OF_SIGNING.test(text.slice(0, match.index))) return null
+      if (match[0].includes('-') && !hyphenDateAllowed(match, text)) return null
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
     } },
@@ -127,10 +145,11 @@ const datesIn = (source: string): FoundDate[] => {
   return found
 }
 
-// A section date is supported when the chronology holds it, in either its machine date or its written form.
+// A section date is supported when the chronology the list prints holds it, in either its machine date or its written
+// form. A row that never reaches the page is no date of the list.
 const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
   const known = new Set<string>()
-  for (const entry of m.chronology) {
+  for (const entry of printedChronology(m)) {
     const written = datesIn(entry.dateText)
     for (const date of written) known.add(date.iso)
     if (entry.date !== null) {
@@ -199,7 +218,7 @@ const annexureLabels = (m: MatterBodyV1, template: CourtTemplate): AnnexureLabel
   }
   const [head = '', ...rest] = pattern.split('{n}')
   const tail = rest.join('')
-  const source = escapeRegex(head).replace(/\s+$/, '') + '\\s*([A-Za-z0-9]+)'
+  const source = escapeRegex(head).replace(/\s+$/, '') + '\\s*([A-Za-z0-9\\u0966-\\u096F]+)'
     + escapeRegex(tail).replace(/^\s+/, '')
   return { numerals, matcher: new RegExp(source, 'gi') }
 }
@@ -208,7 +227,7 @@ const firstUnknownLabel = (text: string, labels: AnnexureLabels): string | null 
   labels.matcher.lastIndex = 0
   for (let match = labels.matcher.exec(text); match !== null; match = labels.matcher.exec(text)) {
     const written = match[1] ?? ''
-    if (!labels.numerals.has(written.toLowerCase())) return collapse(match[0])
+    if (!labels.numerals.has(plain(written).toLowerCase())) return collapse(match[0])
   }
   return null
 }
@@ -258,22 +277,28 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 // The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
 const ROLE_EDGE = '[\\p{L}\\p{N}_]'
+// "respondent no. 2", "respondent no-2", "विपक्षी संख्या 2", "याची नं0 1": the party is named by its number. A
+// bare number is not read: it may be something else ("the petitioner 3 times applied").
+const ROLE_NUMBER_LEAD = '\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*'
+const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९])'
 const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:\\s+(?:no\\.?|number)\\s*(\\d{1,3}))?`
+  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
 
 interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
 
+const ROLE_MATCHER = new RegExp(ROLE_SOURCE, 'giu')
+
 const roleMentionsIn = (text: string): RoleMention[] => {
-  const matcher = new RegExp(ROLE_SOURCE, 'giu')
   const mentions: RoleMention[] = []
-  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
+  ROLE_MATCHER.lastIndex = 0
+  for (let match = ROLE_MATCHER.exec(text); match !== null; match = ROLE_MATCHER.exec(text)) {
     const written = collapse(match[0]).toLowerCase()
     const found = ROLE_WORDS.find(([phrase]) => written.startsWith(phrase))
     if (!found) continue
     const claimed = match[1]
     mentions.push({
       role: found[1],
-      number: claimed === undefined ? null : Number(claimed),
+      number: claimed === undefined ? null : Number(plain(claimed)),
       start: match.index,
       end: match.index + match[0].length,
     })
@@ -283,11 +308,79 @@ const roleMentionsIn = (text: string): RoleMention[] => {
 
 interface Occluder { start: number; end: number }
 
-const occurrencesOf = (text: string, needle: string): Occluder[] => {
+// A role word near a name is read as describing it, except where the sentence plainly speaks of two persons: "The
+// petitioner filed a complaint against X", "X heard the petitioner", "the petitioner's landlord X". Only such shapes are
+// passed over, so an unusual way of naming a party with the wrong role is still flagged.
+const POINTING_WORDS: ReadonlySet<string> = new Set(['to', 'by', 'against', 'with', 'from', 'before', 'of', 'for', 'on', 'upon',
+  'at', 'after', 'and', 'or', 'nor', 'that', 'than', 'between', 'through', 'towards', 'unto', 'over', 'when', 'while', 'if', 'because',
+  'met', 'sued', 'told', 'gave', 'paid', 'saw', 'beat', 'sent', 'sold', 'left', 'heard', 'took', 'threw', 'sought', 'wrote', 'hit', 'let'])
+// Words in "-ed" that describe a party and are no verb between two persons.
+const DESCRIBING_ED = /^(?:aggrieved|(?:above|afore|under|said)?-?named|aforementioned|abovementioned|undersigned|deceased|accused|termed|styled|referred|arrayed|impleaded|aged|retired|married|described|so-called)$/u
+// Words between that word and the role or the name: "to the said petitioner", "met Shri X".
+const LEADING_WORDS = /(?:(?<![\p{L}\p{N}])(?:the|a|an|said|sole|only|present|original|main|first|second|third|\d(?:st|nd|rd|th)|writ|answering|contesting|private|shri|sri|smt|late|kumari|mr|mrs|ms|dr)\.?\s+)+$/iu
+
+/** The words between end with a preposition or a verb that points at somebody else: "sent a notice to the", "heard". */
+const pointsElsewhere = (between: string): boolean => {
+  // Only a plain English word in small letters counts: after a comma, a bracket, a quotation mark or a name nothing does.
+  const last = /(?<![\p{L}\p{M}\p{N}/'’-])[a-z]+$/u.exec(between.replace(LEADING_WORDS, '').trimEnd())?.[0]
+  if (last === undefined) return false
+  // "X called the petitioner" is a call; "X (called the petitioner)" and "hereinafter called the petitioner" are names.
+  if (last === 'called') return /^\s+called\b/u.test(between)
+  return POINTING_WORDS.has(last) || (last.length > 4 && last.endsWith('ed') && !DESCRIBING_ED.test(last))
+}
+
+const POSSESSIVE = /^['’]s(?![\p{L}])/iu
+// "By order of X, the petitioner was removed", "After hearing X, the petitioner left": the name ends its own clause.
+const NAME_ENDS_CLAUSE =
+  /(?:\b(?:orders?|directions?|instructions?|instance|behest|request)\s+(?:of|from)\s+(?:(?:the|shri|sri|smt|mr|mrs|ms|dr)\.?\s+)*|\b(?:after|when|while|since|because|if|upon)\b[^,;.]*)$/iu
+// What may follow a role word that only describes the name before it. A verb there starts a new clause.
+const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|above[\s-]?named)\b|(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}]))/iu
+// "did not pay, as the petitioner had objected": "as" gives a reason here.
+const AS_REASON = /,\s*as\s+(?:the\s+)?$/iu
+const VERB_NEXT = /^\s+(?:had|has|have|was|is|did|does|could|would|will)\b/iu
+// Hindi: the small word after a noun says who acts and on whom.
+const HINDI_CASE_AFTER_ROLE = /^\s+(?:ने|को|से|द्वारा|के(?!\s+रूप\s+में)|की|का(?!\s+(?:(?:पूरा|सही|वास्तविक|असली)\s+)?नाम))\s/u
+// "याची के रूप में": as the petitioner.
+const HINDI_AS_ROLE = /^\s+के\s+रूप\s+में(?![\p{L}\p{M}])/u
+const HINDI_ACTOR_BETWEEN = /(?:^|\s)(?:ने|द्वारा)\s/u
+const HINDI_CASE_AFTER_NAME = /^\s+(?:को|से|के|की|का)\s/u
+const HINDI_MADE = /^\s+(?:बनाया|बनाई|माना|कहा)(?![\p{L}\p{M}])/u
+const HINDI_RELATION = /^\s+(?:से\s|(?:का|की|के)\s+(?:पिता|माता|भाई|बहन|पुत्र|पुत्री|बेटा|बेटी|पत्नी|पति|चाचा|मामा|ससुर|सास|दामाद|पड़ोसी|मित्र|मकान\s*मालिक|किरायेदार|अधिवक्ता|वकील|नियोक्ता|कर्मचारी)(?![\p{L}\p{M}]))/u
+
+const describesName = (text: string, hit: Occluder, mention: RoleMention): boolean => {
+  if (mention.end <= hit.start) {
+    const between = text.slice(mention.end, hit.start)
+    if (POSSESSIVE.test(between) && !/\bname\s+is\s+/i.test(between)) return false
+    if (/\b(?:is|was)\b/i.test(between) && POSSESSIVE.test(text.slice(hit.end))) return false
+    return !HINDI_CASE_AFTER_ROLE.test(between) && !pointsElsewhere(between)
+  }
+  const between = text.slice(hit.end, mention.start)
+  const rest = text.slice(mention.end)
+  if (HINDI_AS_ROLE.test(rest)) return true
+  if (POSSESSIVE.test(rest) || HINDI_RELATION.test(rest) || HINDI_ACTOR_BETWEEN.test(between)) return false
+  if (HINDI_CASE_AFTER_NAME.test(between) && !HINDI_MADE.test(rest)) return false
+  if (AS_REASON.test(between) && VERB_NEXT.test(rest)) return false
+  if (pointsElsewhere(between)) return false
+  // ", the petitioner": in apposition, or the start of the next clause.
+  if (/,\s*(?:the\s+)?$/i.test(between) && !APPOSITION_CLOSES.test(rest)) {
+    if (NAME_ENDS_CLAUSE.test(text.slice(0, hit.start))) return false
+    if (/^\s+[a-z]+\b(?!\/)/.test(between)) return false
+  }
+  return true
+}
+
+// The matcher of one name or alias, made once for the whole check rather than once for every paragraph.
+const occurrenceMatcher = (needle: string): RegExp | null => {
   const trimmed = needle.trim()
-  if (trimmed === '') return []
-  const matcher = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{N}])`, 'giu')
+  if (trimmed === '') return null
+  // A mark is part of the word it sits on: "राम कुमार" is not found inside "राम कुमारी".
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{M}\\p{N}])`, 'giu')
+}
+
+const occurrencesWith = (text: string, matcher: RegExp | null): Occluder[] => {
+  if (matcher === null) return []
   const hits: Occluder[] = []
+  matcher.lastIndex = 0
   for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
     hits.push({ start: match.index, end: match.index + match[0].length })
   }
@@ -297,10 +390,10 @@ const occurrencesOf = (text: string, needle: string): Occluder[] => {
 // The mask map numbers parties in register order, so [[PARTY_<n>]] is the n-th party. Reading it here means a masked
 // paragraph is checked like a plain one instead of being passed over.
 const occurrencesOfToken = (text: string, place: number): Occluder[] => {
-  const matcher = new RegExp(`\\[\\[PARTY_${String(place)}\\]\\]`, 'g')
+  const needle = `[[PARTY_${String(place)}]]`
   const hits: Occluder[] = []
-  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
-    hits.push({ start: match.index, end: match.index + match[0].length })
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
+    hits.push({ start: at, end: at + needle.length })
   }
   return hits
 }
@@ -322,16 +415,38 @@ const placeWithinRole = (parties: readonly Party[], party: Party): number => {
 
 type RoleClaim = { claimed: PartyRole; registered: PartyRole } | null
 
-const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyMap<string, number>): RoleClaim => {
+interface ActiveParty { party: Party; matchers: readonly RegExp[]; tokenPlace: number }
+
+const roleConflict = (text: string, active: readonly ActiveParty[],
+  placesOfRole: ReadonlyMap<string, number>): RoleClaim => {
   const mentions = roleMentionsIn(text)
   if (mentions.length === 0) return null
-  for (const party of parties) {
-    const hits = [
-      ...occurrencesOf(text, party.name),
-      ...party.aliases.flatMap((alias) => occurrencesOf(text, alias)),
-      ...occurrencesOfToken(text, places.get(party.id) ?? 0),
-    ]
+  // The matcher of each party is made once for the whole check; only this paragraph's own hits are read here.
+  const hitsOfParty = (entry: ActiveParty): Occluder[] => [
+    ...entry.matchers.flatMap((matcher) => occurrencesWith(text, matcher)),
+    ...occurrencesOfToken(text, entry.tokenPlace),
+  ]
+  const activeHits = active.map((entry) => ({ party: entry.party, hits: hitsOfParty(entry) }))
+  const withHits = activeHits.filter((one) => one.hits.length > 0)
+  // The parties that own an occurrence: a name standing inside a longer party's name belongs to the longer name, and
+  // two parties with one name share it.
+  const ownersOf = (hit: Occluder): Party[] => {
+    let longest = 0
+    let owners: Party[] = []
+    for (const { party: other, hits } of withHits) {
+      for (const span of hits) {
+        if (span.start > hit.start || span.end < hit.end) continue
+        const length = span.end - span.start
+        if (length > longest) { longest = length; owners = [] }
+        if (length === longest && !owners.some((one) => one.id === other.id)) owners.push(other)
+      }
+    }
+    return longest > hit.end - hit.start ? [] : owners
+  }
+  for (const { party, hits } of withHits) {
     for (const hit of hits) {
+      const owners = ownersOf(hit)
+      if (owners.length === 0) continue
       let nearest: { mention: RoleMention; distance: number } | null = null
       for (const mention of mentions) {
         const after = mention.start >= hit.end
@@ -343,13 +458,17 @@ const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyM
         if (/[.;\n!?]/.test(between)) continue
         if (nearest === null || distance < nearest.distance) nearest = { mention, distance }
       }
+      // The nearest word decides, and it alone: when it speaks of somebody else, no farther word takes its place.
       const mention = nearest?.mention
-      if (mention === undefined) continue
+      if (mention === undefined || !describesName(text, hit, mention)) continue
       if (mention.number !== null) {
-        const named = parties.find((other) => other.role === mention.role && placeWithinRole(parties, other) === mention.number)
+        const named = active.find((other) => other.party.role === mention.role
+          && placesOfRole.get(other.party.id) === mention.number)?.party
         // A numbered mention that no party holds says nothing about this party.
-        if (named !== undefined && named.id !== party.id) return { claimed: mention.role, registered: party.role }
-      } else if (mention.role !== party.role) {
+        if (named !== undefined && !owners.some((one) => one.id === named.id)) {
+          return { claimed: mention.role, registered: party.role }
+        }
+      } else if (!owners.some((one) => one.role === mention.role)) {
         return { claimed: mention.role, registered: party.role }
       }
     }
@@ -392,6 +511,17 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   // the numbers the mask map writes, because that map numbers the real parties first too (masking.ts).
   const parties = realParties(m.parties)
   const places = partyPlaces(parties)
+  // A party whose role is not chosen yet holds only a placeholder role and is no party of it. Its name matcher and its
+  // place within its role are read once for the whole check, not once for every paragraph.
+  const activeParties = parties.filter((party) => party.roleChosen !== false)
+  const active: ActiveParty[] = activeParties.map((party) => ({
+    party,
+    matchers: [party.name, ...party.aliases].map(occurrenceMatcher)
+      .filter((matcher): matcher is RegExp => matcher !== null),
+    tokenPlace: places.get(party.id) ?? 0,
+  }))
+  const placesOfRole = new Map<string, number>()
+  for (const party of activeParties) placesOfRole.set(party.id, placeWithinRole(activeParties, party))
 
   const contradictions: Contradiction[] = []
   for (const { sectionId, paragraphs } of drafted) {
@@ -407,7 +537,7 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
         add('date_not_in_chronology', `This paragraph uses the date ${unsupported.text}, which the chronology does not list.`)
       }
 
-      const claim = roleConflict(paragraph.text, parties, places)
+      const claim = roleConflict(paragraph.text, active, placesOfRole)
       if (claim !== null) {
         add('party_role_mismatch',
           `This paragraph describes a party as the ${ROLE_WORD_OF[claim.claimed]} but the register lists that party as the ${ROLE_WORD_OF[claim.registered]}.`)

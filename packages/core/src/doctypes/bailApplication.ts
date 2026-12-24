@@ -81,6 +81,8 @@ export const BAIL_TABLE: DocAnswersTable = {
     { kind: 'answer', question: 'earlier_bail', label: 'Earlier bail applications', labelHi: 'पूर्व ज़मानत आवेदन' },
     { kind: 'answer', question: 'pending_bail', label: 'Other bail application pending for this FIR, in any court',
       labelHi: 'इस एफ.आई.आर. में किसी भी न्यायालय में लंबित अन्य ज़मानत आवेदन' },
+    { kind: 'answer', question: 'co_accused_bail', label: 'Co-accused granted bail',
+      labelHi: 'सह-अभियुक्त को दी गई ज़मानत' },
     { kind: 'heading', label: 'F. Coercive processes', labelHi: 'च. बाध्यकारी प्रक्रियाएँ' },
     { kind: 'answer', question: 'warrant_issued', label: 'Whether any non-bailable warrant was issued',
       labelHi: 'क्या कोई अजमानतीय वारंट जारी हुआ था' },

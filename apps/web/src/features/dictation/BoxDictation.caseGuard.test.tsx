@@ -26,6 +26,9 @@ const relayAnswer = (text: string, secondsLeftToday = 280) => ({
   text: async () => JSON.stringify({ text, secondsLeftToday }),
 })
 
+const hiddenMap = (): MaskMap => ({
+  entries: buildMaskMap([CASE_NAME]).entries.map((entry) => ({ ...entry, hidden: true as const })) })
+
 const Box = ({ label = 'One', initial = 'Hello' }: { label?: string; initial?: string }) => {
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLTextAreaElement | null>(null)
@@ -101,7 +104,7 @@ describe('the case guard on the dictation word list', () => {
     const seen: string[][] = []
     const guardTexts = (texts: readonly string[]): MaskMap => {
       seen.push([...texts])
-      return buildMaskMap([CASE_NAME])
+      return hiddenMap()
     }
     render(tree({ fetchImpl: fetchImpl as unknown as typeof fetch, guardTexts, caseBlockedMessage: BLOCKED }))
     focusBox()
@@ -114,7 +117,7 @@ describe('the case guard on the dictation word list', () => {
     const body = bodyOf(fetchImpl, 0)
     expect(typeof body['words']).toBe('string')
     expect(body['words'] as string).not.toContain(CASE_NAME)
-    expect(body['words'] as string).toContain('[[PARTY_')
+    expect(body['words'] as string).toBe('shop ledger')
     expect(body['audio']).toBe(encodeBase64(new Uint8Array([1, 2, 3, 4])))
   })
 
@@ -122,7 +125,7 @@ describe('the case guard on the dictation word list', () => {
     const fetchImpl = vi.fn(async () => relayAnswer('first words'))
     let blocked = true
     const guard = (_texts: readonly string[]): MaskMap | null =>
-      blocked ? null : buildMaskMap([CASE_NAME])
+      blocked ? null : hiddenMap()
     render(tree({
       fetchImpl: fetchImpl as unknown as typeof fetch, guardTexts: guard, caseBlockedMessage: BLOCKED,
     }))
@@ -157,7 +160,7 @@ describe('the case guard on the dictation word list', () => {
     const callsB: string[][] = []
     const guardA = (texts: readonly string[]): MaskMap => {
       callsA.push([...texts])
-      return buildMaskMap([CASE_NAME])
+      return hiddenMap()
     }
     const guardB = (texts: readonly string[]): MaskMap | null => {
       callsB.push([...texts])

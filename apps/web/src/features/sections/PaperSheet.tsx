@@ -264,6 +264,7 @@ const jumpToSection = (root: HTMLElement | null, sectionId: string): void => {
 const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string => {
   if (!hasText) return 'stagesix_paper.status_not_drafted';
   if (draft?.status === 'approved') return 'sections.approved';
+  if (draft?.status === 'stale') return 'sections.stale';
   return 'stagesix_paper.status_drafted';
 };
 
@@ -662,6 +663,16 @@ export function PaperSheet({
               {/* At the end of a drafted section: approve it here, or open it to tell Arzi what to change. */}
               {paragraphs.length > 0 && spec.source === 'model' && onApprove !== undefined ? (
                 <div className="paper-sheet__section-end">
+                  {/* An out-of-date section says so here too, before it is approved. Screen only, as this row is. */}
+                  {draft?.status === 'stale' ? (
+                    <p className="muted" style={{ flexBasis: '100%', margin: 0, fontSize: 14 }}>
+                      <span className="badge badge--warn">
+                        <Icon name="triangle-alert" size={18} />
+                        {t('sections.stale')}
+                      </span>{' '}
+                      <span>{draft.staleBecause}</span>
+                    </p>
+                  ) : null}
                   {draft?.status === 'approved' ? (
                     <span className="paper-sheet__approved">{t('sections.approved')}</span>
                   ) : (

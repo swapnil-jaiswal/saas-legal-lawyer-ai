@@ -8,7 +8,7 @@ import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, Sec
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
+import { MAX_REVISIONS, revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -78,12 +78,18 @@ export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDe
  * The section answer's new draft and questions.
  *
  * appendRevision puts the new revision last and leaves every earlier one as it was, so the last revision of the
- * answer's section is the new one. A revision the newest body already holds (same paragraph texts) is not added
+ * answer's section is the new one. An answer equal to the revision in force (same words and fact links) is not added
  * twice: a double click on Confirm must not make two identical revisions.
  */
 export const sectionDelta = (sent: MatterBodyV1, answer: MatterBodyV1, sectionId: ModelSectionId): AnswerDelta | null => {
   const drafted = answer.sections[sectionId];
-  if (drafted === undefined || drafted.revisions.length === 0) return null;
+  if (drafted === undefined) return null;
+  const last = drafted.revisions[drafted.revisions.length - 1];
+  if (last === undefined) return null;
+  // An answer with nothing to draft still carries the draft it was asked from. Its last revision is one already held,
+  // and adding it again would put an old text over the revision the advocate chose.
+  const held = (sent.sections[sectionId]?.revisions ?? []).some((revision) => JSON.stringify(revision) === JSON.stringify(last));
+  if (held) return null;
   return {
     kind: 'section',
     sectionId,
@@ -98,7 +104,13 @@ const highestRev = (draft: SectionDraft | undefined): number =>
 
 const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['revisions'][number]): boolean =>
   a.paragraphs.length === b.paragraphs.length
-  && a.paragraphs.every((p, i) => p.id === b.paragraphs[i]?.id && p.text === b.paragraphs[i]?.text);
+  && a.paragraphs.every((p, i) => {
+    const other = b.paragraphs[i];
+    if (other === undefined || p.id !== other.id || p.text !== other.text) return false;
+    const factIds = new Set(p.factIds);
+    const otherIds = new Set(other.factIds);
+    return factIds.size === otherIds.size && [...otherIds].every((factId) => factIds.has(factId));
+  });
 
 /** Facts that differ, by id or text, between the snapshot the call used and the newest body. */
 const changedFactIds = (sent: MatterBodyV1, current: MatterBodyV1): string[] => {
@@ -182,7 +194,10 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   }
 
   const existing = current.sections[sectionId];
-  if (existing !== undefined && existing.revisions.some((revision) => sameParagraphs(revision, incoming))) {
+  // Only the revision in force is compared: words the model brings back that match an older, replaced revision are a
+  // new draft of the section, while the same words as the text on screen are the same revision asked twice.
+  const inForce = revisionInForce(existing);
+  if (inForce !== null && sameParagraphs(inForce, incoming)) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
     const fresh = freshQuestions(current.questions, adding.questions);
@@ -197,7 +212,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     status: stale ? 'stale' : 'drafted',
     currentRev: rev,
     staleBecause: stale ? reason : null,
-    revisions: [...(existing?.revisions ?? []), { ...incoming, rev }],
+    revisions: [...(existing?.revisions ?? []), { ...incoming, rev }].slice(-MAX_REVISIONS),
   };
   return {
     ...current,

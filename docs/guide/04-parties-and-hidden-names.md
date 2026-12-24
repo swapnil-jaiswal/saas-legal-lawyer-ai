@@ -20,7 +20,7 @@ Press "Add party" for the next one. "Move up" and "Move down" set the order of t
 
 Every name and every alias in the register is replaced by a token before the text leaves your browser. The tokens are put back when the words come home.
 
-A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Aliases". Read the masked text before you send it: that is the check that counts.
+A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Other spellings of this name". Read the masked text before you send it: that is the check that counts.
 
 You can see the exact result on the "Preview" sheet, opened by "Review masked text". The heading is "Masked text" and the line under it reads: "This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.".
 

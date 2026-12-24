@@ -21,10 +21,15 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
-import { PRINTED_ROLES, asciiDigits, byRegisterOrder, chronologyDateText, printedChronology, printedTexts } from './printedTexts'
+import { PRINTED_ROLES, AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
+  printedChronology, printedTexts, sectionsOf } from './printedTexts'
+import type { PrintedText } from './printedTexts'
+import { deponentEntry, deponentOnRegister } from './filingChoices'
+import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
+import { hindiSideLabel } from './hindiPrint'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
 
@@ -37,6 +42,7 @@ export type NoteKind =
   | 'date_order'            // a date that cannot be right against the filing date or another date
   | 'party_count'           // one petitioner but "petitioners", or the other way round
   | 'party_address'         // a printed party with no address in the register
+  | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -146,6 +152,8 @@ const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecA
 
 /** Every full date a text holds, in the order it stands in the text, longest written form first and never twice. */
 const writtenDates = (text: string): WrittenDate[] => {
+  // Every form of a date this file reads holds a digit; a text with none holds no date, and folding it is wasted.
+  if (!/[0-9\u0966-\u096F]/u.test(text)) return []
   const folded = fold(text)
   const found: WrittenDate[] = []
   for (const source of SOURCES) {
@@ -208,7 +216,7 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
   { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
-  { what: 'letter', word: /\bletters?\b|पत्र/iu,
+  { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
 
@@ -228,26 +236,102 @@ const identifies = (texts: readonly string[], what: ReferenceWhat): boolean => {
     family.word.test(sentence) && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
 }
 
-// The words a party count is spoken in. The English plural and its Hindi forms; the English singular never matches
-// 'petitioners', because a word edge cannot fall before the s.
-const PETITIONERS = /\bpetitioners\b|याचिकाकर्तागण|याचिकाकर्ताओं|याचिकाकर्ताएँ|याचीगण|याचियों/iu
-const PETITIONER = /\bpetitioner\b/giu
-const HINDI_PETITIONER = /याचिकाकर्ता(?![\p{L}\p{M}\p{N}])/gu
-// A numbered petitioner is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
+// The words a party count is spoken in: one family for each side the document prints. The English plural and its
+// Hindi forms; the English singular never matches 'petitioners', because a word edge cannot fall before the s.
+type SideRole = 'petitioner' | 'respondent' | 'proforma_respondent'
+interface SideWords {
+  role: SideRole
+  singularDetail: string
+  pluralDetail: string
+  singular: RegExp
+  plural: RegExp
+  hindiSingular: RegExp
+  hindiPlural: RegExp
+}
+// A vowel sign goes on with the word: 'आवेदक' is no word of its own inside 'आवेदकों'.
+const REGEX_EDGE = '[\\p{L}\\p{M}\\p{N}]'
+const escapeWord = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const pluralLabel = (label: string): string => {
+  const match = /^(.*?)([A-Za-z]+)$/.exec(label)
+  if (match === null) return label
+  const head = match[1] ?? ''
+  const word = match[2] ?? ''
+  if (/[^aeiouAEIOU]y$/.test(word)) return `${head}${word.slice(0, -1)}ies`
+  if (/(?:s|x|z|ch|sh)$/i.test(word)) return `${head}${word}es`
+  return `${head}${word}s`
+}
+const detailSlug = (label: string): string =>
+  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+// A Hindi side word's plural forms: गण, and the direct/oblique plural the word takes by its ending.
+const HINDI_PLURAL_EXTRA: Readonly<Record<string, readonly string[]>> = {
+  'याचिकाकर्ता': ['याचिकाकर्तागण', 'याचिकाकर्ताओं', 'याचिकाकर्ताएँ', 'याचीगण', 'याचियों'],
+}
+const hindiPlurals = (word: string): string[] => {
+  const forms = new Set<string>(HINDI_PLURAL_EXTRA[word] ?? [])
+  forms.add(`${word}गण`)
+  if (word.endsWith('ा')) {
+    const stem = word.slice(0, -1)
+    forms.add(`${stem}ाओं`)
+    forms.add(`${stem}ाएँ`)
+  } else if (word.endsWith('ी')) {
+    forms.add(`${word.slice(0, -1)}ियों`)
+  } else {
+    forms.add(`${word}ों`)
+  }
+  return [...forms]
+}
+const sideWordsOf = (role: SideRole, label: string): SideWords => {
+  const english = label.trim()
+  const englishPlural = pluralLabel(english)
+  const hindi = hindiSideLabel(role, english)
+  const proforma = /^respondent$/i.test(english) ? '(?<!\\bproforma\\s)(?<!औपचारिक\\s)(?<!प्रपत्र\\s)' : ''
+  const wordEdges = (source: string, flags: string): RegExp =>
+    new RegExp(`(?<!${REGEX_EDGE})${source}(?!${REGEX_EDGE})`, flags)
+  const pluralWords = [englishPlural, ...hindiPlurals(hindi)]
+  const plural = new RegExp(`(?<!${REGEX_EDGE})${proforma}(?:${pluralWords.map(escapeWord).join('|')})(?!${REGEX_EDGE})`, 'giu')
+  return {
+    role,
+    singularDetail: detailSlug(english),
+    pluralDetail: detailSlug(englishPlural),
+    singular: wordEdges(`${proforma}${escapeWord(english)}`, 'giu'),
+    plural,
+    hindiSingular: wordEdges(`${proforma}${escapeWord(hindi)}`, 'gu'),
+    hindiPlural: plural,
+  }
+}
+const sidesOf = (document: DocumentId): SideWords[] => {
+  const definition = definitionFor(document)
+  const declared = definition?.parties ?? [
+    { role: 'petitioner' as const, label: 'Petitioner' }, { role: 'respondent' as const, label: 'Respondent' },
+  ]
+  const out: SideWords[] = []
+  const seen = new Set<string>()
+  for (const side of declared) {
+    if (side.role !== 'petitioner' && side.role !== 'respondent' && side.role !== 'proforma_respondent') continue
+    if (seen.has(side.role)) continue
+    seen.add(side.role)
+    out.push(sideWordsOf(side.role, side.label))
+  }
+  return out
+}
+// A numbered party is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
 const PETITIONER_NUMBERED = /^\s*\.?\s*(?:nos?\.?|no\.?|\d)/iu
 const HINDI_NUMBERED = /^\s*(?:सं\.?|संख्या|क्रमांक|\d)/u
 
-const speaksOfPetitioners = (text: string): boolean => PETITIONERS.test(text)
+const speaksOfPlural = (text: string, side: SideWords): boolean => {
+  side.plural.lastIndex = 0
+  return side.plural.test(text)
+}
 
 // True when the singular is used of the whole side somewhere in the text: 'the petitioner', but not 'the petitioner No. 2'.
-const speaksOfOnePetitioner = (text: string): boolean => {
-  for (const match of text.matchAll(PETITIONER)) {
-    const rest = text.slice(match.index + match[0].length)
-    if (!PETITIONER_NUMBERED.test(rest)) return true
-  }
-  for (const match of text.matchAll(HINDI_PETITIONER)) {
-    const rest = text.slice(match.index + match[0].length)
-    if (!HINDI_NUMBERED.test(rest)) return true
+const speaksOfOne = (text: string, side: SideWords): boolean => {
+  for (const matcher of [side.singular, side.hindiSingular]) {
+    matcher.lastIndex = 0
+    for (const match of text.matchAll(matcher)) {
+      const rest = text.slice((match.index ?? 0) + match[0].length)
+      const numbered = matcher === side.singular ? PETITIONER_NUMBERED : HINDI_NUMBERED
+      if (!numbered.test(rest)) return true
+    }
   }
   return false
 }
@@ -293,21 +377,23 @@ const impugnedTexts = (m: MatterBodyV1): string[] => {
 
 // One entry for every place the file prints, in document order: the same paragraph is printed once even where the
 // template prints two columns of one row.
-interface Place { place: string; sectionId: string; itemId: string; texts: string[] }
+interface Place { place: string; section: string; sectionId: string; itemId: string; texts: string[] }
 
-const placesOf = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Place[] => {
+const placesOf = (printed: readonly PrintedText[]): Place[] => {
   const out: Place[] = []
   const at = new Map<string, Place>()
-  for (const printed of printedTexts(m, document, template)) {
-    const id = `${printed.sectionId}\u001f${printed.itemId}`
+  for (const one of printed) {
+    // A heading is a title of the paper, not a sentence of it: "Subject of the notice" refers to nothing.
+    if (one.section === 'Headings') continue
+    const id = `${one.sectionId}\u001f${one.itemId}`
     const held = at.get(id)
     if (held !== undefined) {
-      held.texts.push(printed.text)
+      held.texts.push(one.text)
       continue
     }
-    const one = { place: printed.place, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] }
-    at.set(id, one)
-    out.push(one)
+    const place = { place: one.place, section: one.section, sectionId: one.sectionId, itemId: one.itemId, texts: [one.text] }
+    at.set(id, place)
+    out.push(place)
   }
   return out
 }
@@ -335,8 +421,9 @@ const partNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplat
   return out
 }
 
-const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
-  const places = placesOf(m, document, template)
+const referenceNotes = (m: MatterBodyV1, document: DocumentId,
+  printed: readonly PrintedText[]): Draft[] => {
+  const places = placesOf(printed)
   // A row of the list of dates is read as one sentence of its own: its date and its event together name the order it
   // speaks of. The facts and the impugned order are read as well, because a reference in the grounds is defined there.
   // The date of a row is the one the file prints (chronologyDateText): a row dated only in the calendar dates its
@@ -347,13 +434,16 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   const known = new Map<ReferenceWhat, boolean>()
   const out: Draft[] = []
   for (const place of places) {
+    // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
+    // is no dangling reference to a notice.
+    if (place.section === 'Headings') continue
     for (const text of place.texts) {
       const plain = asciiDigits(text)
       const numbered = ANY_DIGIT.test(plain) || datesOf(text).length > 0
+      // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
+      if (numbered) continue
       for (const family of FAMILIES) {
         if (!family.phrase.test(plain)) continue
-        // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
-        if (numbered) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
@@ -367,42 +457,54 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   return out
 }
 
-const dateFormNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+const dateFormNotes = (document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
   const seen = new Map<string, { form: DateForm; place: string }>()
   const out: Draft[] = []
-  for (const printed of printedTexts(m, document, template)) {
-    for (const span of writtenDates(printed.text)) {
+  for (const one of printed) {
+    for (const span of writtenDates(one.text)) {
       const held = seen.get(span.date)
       if (held === undefined) {
-        seen.set(span.date, { form: span.form, place: printed.place })
+        seen.set(span.date, { form: span.form, place: one.place })
         continue
       }
       if (held.form === span.form) continue
-      out.push(noteOf(document, 'date_two_forms', printed.place, printed.sectionId, printed.itemId,
-        `${held.form}|${span.form}`, printed.text))
+      out.push(noteOf(document, 'date_two_forms', one.place, one.sectionId, one.itemId,
+        `${held.form}|${span.form}`, one.text))
     }
   }
   return out
 }
 
-// The date a row of the list of dates names: the stored date where the draft has one, else the date it wrote.
+// The date a row of the list of dates names: the written date the file prints when that box is filled, else the
+// stored calendar date, exactly as chronologyDateText chooses the printed one.
 const rowDate = (entry: ChronologyEntry): string | null => {
+  const written = typeof entry.dateText === 'string' && entry.dateText.trim() !== ''
+    ? readWrittenDate(entry.dateText) : null
+  if (written !== null) return written
   if (typeof entry.date === 'string' && isIsoDate(entry.date)) return entry.date
-  return typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+  return null
 }
 
 const chronologyText = (entry: ChronologyEntry): string => `${entry.dateText ?? ''}\u001f${entry.event ?? ''}`
 
-const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const typed = m.caseDetails?.date
   const filing = typeof typed === 'string' ? readWrittenDate(typed) : null
   const rows = printsListOfDates(definitionFor(document), template) ? printedChronology(m) : []
   let latest: string | null = null
   rows.forEach((entry, at) => {
+    const place = `List of dates, row ${String(at + 1)}`
+    // The file prints the written words, so a row whose words name another day than the calendar date prints a day the
+    // advocate may have corrected in the calendar only. The date is part of the text the note was found in.
+    const written = typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+    if (written !== null && typeof entry.date === 'string' && isIsoDate(entry.date) && written !== entry.date) {
+      out.push(noteOf(document, 'date_order', place, 'list_of_dates', entry.id, 'row_two_days',
+        `${entry.date}\u001f${chronologyText(entry)}`))
+    }
     const date = rowDate(entry)
     if (date === null) return
-    const place = `List of dates, row ${String(at + 1)}`
     const after = filing !== null && date > filing
     const disorder = latest !== null && date < latest
     if (disorder || after) {
@@ -423,51 +525,57 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   if (filing === null) return out
   // A sentence of the paper that puts a hearing or an order after the filing date, and a licence, a lease or a stay
   // said to run till a day that is already past, are dates that cannot be right in a paper filed on that day.
-  for (const printed of printedTexts(m, document, template)) {
-    for (const sentence of sentencesOf(printed.text)) {
-      const plain = asciiDigits(sentence)
+  for (const one of printed) {
+    for (const sentence of sentencesOf(one.text)) {
       const dates = datesOf(sentence)
       if (dates.length === 0) continue
+      const plain = asciiDigits(sentence)
       const allAfter = dates.every((date) => date > filing)
       // Its last day is before the filing date only when every date the sentence names is before it: a sentence that
       // also gives the day the licence or lease began, or any later day, does not say a thing has run out.
       const allBefore = dates.every((date) => date < filing)
       if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain)) {
-        out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
-          'hearing_after_filing', printed.text))
+        out.push(noteOf(document, 'date_order', one.place, one.sectionId, one.itemId,
+          'hearing_after_filing', one.text))
         continue
       }
       const stillValid = STILL_VALID.test(plain)
         || (HINDI_TILL_DATE.test(plain) && HINDI_STILL_VALID.test(plain))
       if (allBefore && stillValid && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
-        out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
-          'valid_ended', printed.text))
+        out.push(noteOf(document, 'date_order', one.place, one.sectionId, one.itemId,
+          'valid_ended', one.text))
       }
     }
   }
   return out
 }
 
-const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+const partyNotes = (m: MatterBodyV1, document: DocumentId,
+  printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
-  const petitioners = register.filter((party) => party.role === 'petitioner' && party.name.trim() !== '')
-  const one = petitioners.length === 1
+  const sides = sidesOf(document).map((side) => ({
+    ...side,
+    count: register.filter((party) => party.role === side.role && party.name.trim() !== '').length,
+  }))
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
-  const printedNames = new Set(printedTexts(m, document, template)
-    .map((printed) => printed.itemId).filter((id) => partyIds.has(id)))
-  const places = placesOf(m, document, template)
+  const printedNames = new Set(printed
+    .map((entry) => entry.itemId).filter((id) => partyIds.has(id)))
+  const places = placesOf(printed)
   for (const place of places) {
     for (const text of place.texts) {
       // The party count is spoken about in the paper's prose, so a name stands no place for it.
       if (place.sectionId === 'cause_title' && printedNames.has(place.itemId)) continue
-      if (one && speaksOfPetitioners(text)) {
-        out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId, 'one_petitioner', text))
-        continue
-      }
-      if (!one && speaksOfOnePetitioner(text)) {
-        out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId, 'many_petitioners', text))
+      for (const side of sides) {
+        if (side.count === 1 && speaksOfPlural(text, side)) {
+          out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId,
+            `one_${side.singularDetail}`, text))
+        } else if (side.role === 'petitioner' && side.count > 1 && speaksOfOne(text, side)) {
+          // Only for the filing side: a paper with several respondents rightly speaks of one of them all the time.
+          out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId,
+            `many_${side.pluralDetail}`, text))
+        }
       }
     }
   }
@@ -482,18 +590,47 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   return out
 }
 
+// The deponent's three particulars that print in the affidavit's opening line, each as a blank when the register entry
+// does not hold it. The note points at the register row the blank is filled in at, or at the register where no party
+// matches the deponent's printed name.
+const DEPONENT_PARTICULARS = ['age', 'parentage', 'address'] as const
+
+const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
+  const printsOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
+    && sectionHasText(m, id))
+  if (!printsOpening) return []
+  const register = [...realParties(m.parties)].sort(byRegisterOrder)
+  const typed = m.caseDetails?.deponent
+  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
+    : deponentOnRegister(m)?.name ?? null
+  const entry = deponentEntry(m, printedName)
+  const row = entry === null ? -1 : register.findIndex((party) => party.id === entry.id)
+  const place = row >= 0 ? `Party register, row ${String(row + 1)}` : 'Party register'
+  const out: Draft[] = []
+  for (const detail of DEPONENT_PARTICULARS) {
+    const value = entry?.[detail]
+    if (typeof value === 'string' && hasVisibleText(value)) continue
+    out.push(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null, detail,
+      `${printedName ?? ''}\u001f${typeof value === 'string' ? value : ''}`))
+  }
+  return out
+}
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
   // A body damaged by hand is no reason to fail: nothing is read from a shape this file cannot read, and the download
   // goes on exactly as it did before.
   if (!readable(m)) return []
+  // The printed text of every part is built once for the whole list, not once in each reader.
+  const printed = printedTexts(m, input.document, input.template)
   return [
     ...partNotes(m, input.document, input.template),
-    ...referenceNotes(m, input.document, input.template),
-    ...dateFormNotes(m, input.document, input.template),
-    ...dateOrderNotes(m, input.document, input.template),
-    ...partyNotes(m, input.document, input.template),
+    ...referenceNotes(m, input.document, printed),
+    ...dateFormNotes(input.document, printed),
+    ...dateOrderNotes(m, input.document, input.template, printed),
+    ...partyNotes(m, input.document, printed),
+    ...deponentParticularsNotes(m, input.document),
   ]
 }
 

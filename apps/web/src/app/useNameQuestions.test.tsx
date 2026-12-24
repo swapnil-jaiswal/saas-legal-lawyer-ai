@@ -1,6 +1,6 @@
 // The name questions of one linked paper: a request waits for the card, each answer is saved, and the action goes
 // on once, built afresh. Invented names only.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useRef } from 'react';
 import type { CasePerson } from '@arzi/core/caseTypes';
@@ -230,4 +230,16 @@ describe('useNameQuestions', () => {
       expect(sent[i]).toBe(text)
     }
   }, 60000);
+
+  it('keeps an answer pressed while another one is being saved', async () => {
+    const { saves, matterRef } = setup('Notice to Tandakar was served. Sorvath signed it.');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Sorvath' }));
+    await waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(saves).toHaveLength(2);
+    const hidden = matterRef.current.parties.filter((party) => party.hidden === true).map((party) => party.name);
+    expect(hidden.join()).toContain('Tandakar');
+    expect(hidden.join()).not.toContain('Sorvath');
+  });
 });

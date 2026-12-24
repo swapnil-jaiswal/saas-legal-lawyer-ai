@@ -23,6 +23,7 @@ import {
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
+import { translate } from '@arzi/core/i18n';
 import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
@@ -72,7 +73,16 @@ const CHANGED_PASSAGE = 'The passage has changed since it was marked, so support
 /** An answer that does not belong to this check, or that was cut off, leaves the row unchecked with a retry. */
 const CUT_OFF_ANSWER = 'The answer was cut off before it was complete, so support was not checked. Check support again.';
 const OTHER_ANSWER = 'The answer did not belong to this check, so support was not checked. Check support again.';
-const NOTHING_SENT = 'Nothing was sent. Answer the questions about the names in this paper first.';
+/** A word of the case is still open: this check and every later one of the run wait for the card. */
+export const NAMES_FIRST_REASON = translate('en', 'case_names.answer_first');
+
+/** The parties without what the case guard itself adds while a run goes: hiding more never changes what was seen. */
+const partiesSeen = (parties: readonly M.Party[], before: readonly M.Party[]): string => {
+  const known = new Set(before.map((party) => party.id));
+  return JSON.stringify(parties
+    .filter((party) => (party as { guard?: unknown }).guard !== true || known.has(party.id))
+    .map((party) => ({ ...party, guard: undefined })));
+};
 
 /** The current revision of every section, in the order the matter holds its sections. */
 const currentParagraphs = (matter: M.MatterBodyV1): M.Paragraph[] => {
@@ -129,6 +139,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const locatedBy = new Map<string, Located>();
   const stamp = deps.now();
   const rows: CitationCheck[] = [];
+  let heldForNames = false;
 
   /** One meta and one document request per judgment in a run, and none for a cached one. */
   const fetchDocument = async (docId: string): Promise<Loaded> => {
@@ -279,6 +290,9 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       supportReason = CHANGED_PASSAGE;
     } else if (!located.permissions.allowModelTransfer) {
       supportReason = NO_MODEL_PERMISSION;
+    } else if (heldForNames) {
+      // The card is open for an earlier check of this run: nothing more goes until it is answered.
+      supportReason = deps.caseBlockedMessage ?? NAMES_FIRST_REASON;
     } else if (proposition.trim() === '') {
       // Nothing to state as the claim: the body would be refused, so nothing is built or sent.
       supportReason = BODY_REFUSED;
@@ -288,7 +302,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       // passage, against the register and the mask map as they stand NOW, not the snapshot taken at the press. A claim
       // or passage that still shows part of a name or a number goes only with a valid tick for these present words.
       const liveMatter = deps.liveMatter?.() ?? input.matter;
-      if (JSON.stringify(liveMatter.parties) !== JSON.stringify(input.matter.parties)) {
+      if (partiesSeen(liveMatter.parties, input.matter.parties) !== partiesSeen(input.matter.parties, input.matter.parties)) {
         // The register changed while this check waited, here or on another device. What would go out now is not what the
         // advocate saw at the press, so nothing is sent, not even masked the new way: they press once more.
         const liveBefore = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
@@ -298,21 +312,20 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       } else {
         const requestBase: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
           requestId: `check-${stamp}-${index}`, proposition, passage };
+        const caseGuarded = guardLinkedRequest({ matter: liveMatter, people: input.people ?? null,
+          build: () => requestBase, newId: deps.newId ?? (() => crypto.randomUUID()),
+          names: input.nameGate?.names() ?? input.names ?? { choices: null, leaves: {} } });
         // Every text this request carries: the drafted claim and the judgment passage. null: nothing is sent.
-        const guardFn = deps.guardTexts;
-        const guardedMap = guardFn === undefined ? undefined : guardFn([proposition, passage]);
+        const guardedMap = caseGuarded.open.length > 0 ? undefined : deps.guardTexts?.([proposition, passage]);
         if (guardedMap === null) {
           supportOutcome = 'not_run';
           supportReason = deps.caseBlockedMessage ?? CASE_BLOCKED;
-        } else {
-        const caseGuarded = guardLinkedRequest({ matter: liveMatter, people: input.people ?? null,
-          build: () => requestBase, newId: deps.newId ?? (() => crypto.randomUUID()),
-          names: input.names ?? input.nameGate?.names() ?? { choices: null, leaves: {} } });
-        if (caseGuarded.open.length > 0) {
+        } else if (caseGuarded.open.length > 0) {
           // A word of the case is still open: nothing is sent and the card asks first.
           input.nameGate?.ask(caseGuarded.open, input.retry ?? (() => { void runChecks(input, deps); }));
           supportOutcome = 'not_run';
-          supportReason = deps.caseBlockedMessage ?? NOTHING_SENT;
+          supportReason = deps.caseBlockedMessage ?? NAMES_FIRST_REASON;
+          heldForNames = true;
         } else {
         const sendMatter = caseGuarded.matter;
         const saveAdded = input.applyGuardedMatter ?? deps.applyGuardedMatter;
@@ -380,7 +393,6 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
               }
             }
           }
-        }
         }
         }
       }

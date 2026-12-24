@@ -42,3 +42,27 @@ it('keeps the host and holds the download back when the open draft cannot be rea
   const matter = matterOf();
   expect(registerBlocks(matter, result.current!.state.record, false).unread).toBe(true);
 });
+it('keeps the case of the open draft when it is deleted on another device', async () => {
+  const root = paperOf('d2', matterOf(), { deleted: true });
+  const child = paperOf('d3', matterOf({ caseLink: { root: 'd2', sourceDraftId: 'd2' } }));
+  const { result } = host(draftStore(async () => [root, child], async () => root));
+  await waitFor(() => expect(result.current).toBeDefined());
+  expect(result.current?.caseId).toBe('d2');
+});
+it('never gives a draft the case of the one open before it', async () => {
+  let fails = false;
+  const alone = paperOf('d9', matterOf());
+  const wait = new Promise<DraftRecord | null>(() => undefined);
+  const store = draftStore(async () => { if (fails) throw new Error('The drafts could not be read'); return [inCase, alone]; },
+    (id) => (id === 'd2' ? Promise.resolve(inCase) : wait));
+  const account = { store, deviceId: 'dev-a' };
+  const props = { deps, accountKey: 'invented-a', email: null, account, t, today: '2031-03-02', now: () => AT,
+    newId: () => 'id-1', onOpen: vi.fn(), onWritten: vi.fn() };
+  const view = renderHook((p: { openId: string; rows: [] }) => useCaseHost({ ...props, ...p }), { initialProps: { openId: 'd2', rows: [] as [] } });
+  await waitFor(() => expect(view.result.current?.caseId).toBe('d1'));
+  fails = true;
+  view.rerender({ openId: 'd2', rows: [] });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  view.rerender({ openId: 'd9', rows: [] });
+  expect(view.result.current?.caseId ?? null).toBeNull();
+});

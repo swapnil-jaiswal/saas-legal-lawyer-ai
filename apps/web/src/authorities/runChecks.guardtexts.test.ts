@@ -12,7 +12,8 @@ import { parseSupportOutput } from '@arzi/core/grounding';
 import { buildMaskMap, buildMaskMapFromParties, maskDeep, findUnmasked } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
 import type { BuildOutgoing, CallResult, ChecksCore, IkClient, JudgmentCache, OutgoingBody } from '../contract';
-import { runChecks } from './runChecks';
+import { personOf } from '@arzi/core/caseFixtures';
+import { NAMES_FIRST_REASON, runChecks } from './runChecks';
 
 const AT = '2026-12-13T10:00:00.000Z';
 const MATTER_ID = '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f';
@@ -108,7 +109,8 @@ describe('runChecks: the case guard on the support request', () => {
   it('keeps the guard left-out words on the map that masks and checks the request', async () => {
     const s = setup();
     const m = matter(`The notice to ${CASE_NAME} was void {{cite:a1#p1}}.`);
-    const guardTexts = (): MaskMap => ({ ...buildMaskMap([CASE_NAME]), skip: [CASE_NAME] });
+    const guardTexts = (): MaskMap => ({
+      entries: buildMaskMap([CASE_NAME]).entries.map((entry) => ({ ...entry, hidden: true as const })), skip: [CASE_NAME] });
     await runChecks({ matterId: MATTER_ID, matter: m, support: true } as Parameters<typeof runChecks>[0],
       { ...s.deps, guardTexts } as Parameters<typeof runChecks>[1]);
     expect(s.call).toHaveBeenCalledTimes(1);
@@ -131,5 +133,22 @@ describe('runChecks: the case guard on the support request', () => {
     expect(b.call).toHaveBeenCalledTimes(1);
     expect((a.call.mock.calls[0] as unknown as [OutgoingBody<'model'>])[0].json)
       .toBe((b.call.mock.calls[0] as unknown as [OutgoingBody<'model'>])[0].json);
+  });
+
+  it('holds every later check of the run once one of them asks about a name', async () => {
+    const s = setup();
+    const m = { ...matter('Tandakar was heard {{cite:a1#p1}}.'),
+      caseRegister: { version: 1, state: 'in', links: [] } } as unknown as M.MatterBodyV1;
+    m.sections.grounds!.revisions[0]!.paragraphs.push(
+      { id: 'g2', text: 'The order is void {{cite:a1#p1}}.', factIds: [], basis: null });
+    const ask = vi.fn(() => true);
+    const guardTexts = vi.fn(() => null);
+    const rows = await runChecks({ matterId: MATTER_ID, matter: m, support: true, people: [personOf('x1', CASE_NAME)],
+      nameGate: { names: () => ({ choices: null, leaves: {} }), ask }, retry: vi.fn() } as Parameters<typeof runChecks>[0],
+      { ...s.deps, guardTexts } as Parameters<typeof runChecks>[1]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(guardTexts).not.toHaveBeenCalled();
+    expect(s.call).not.toHaveBeenCalled();
+    expect(rows.map((row) => row.supportReason)).toEqual([NAMES_FIRST_REASON, NAMES_FIRST_REASON]);
   });
 });

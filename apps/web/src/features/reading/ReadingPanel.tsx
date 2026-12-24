@@ -6,10 +6,11 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
-import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
+import { planParts } from '@arzi/core/reading/docMask'
+import { utf8Bytes } from '@arzi/core/reserve'
 import type { MaskMap } from '@arzi/core/masking'
 import { previewMask } from '@arzi/core/masking'
-import { utf8Bytes } from '@arzi/core/reserve'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
@@ -218,11 +219,23 @@ const surnamesIn = (shown: Shown | null): string[] =>
 
 // Final design check, item 8: in the Brief the "Read a document" button sits in one column with "Check what will be
 // sent", 8 px under it, so the caller may draw the button and let the panel draw only its open card.
-export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => (
-  <button type="button" style={buttonStyle} aria-expanded={false} onClick={onToggle}>
-    {t('reading.open')}
-  </button>
-)
+export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => {
+  const ref = useRef<HTMLButtonElement>(null)
+  // Closing the panel takes its button away: this one, drawn in its place, takes the focus.
+  useEffect(() => {
+    if (!closedByKeyboardOrClick) return
+    closedByKeyboardOrClick = false
+    ref.current?.focus()
+  }, [])
+  return (
+    <button type="button" ref={ref} style={buttonStyle} aria-expanded={false} onClick={onToggle}>
+      {t('reading.open')}
+    </button>
+  )
+}
+
+// Set by "Close this panel" and read once by the button that comes back, which the caller may draw outside the panel.
+let closedByKeyboardOrClick = false
 
 
 // The hook's own preview takes the first paper's extended mask map as a third argument and the other texts of the
@@ -262,10 +275,11 @@ export function ReadingPanel({
   maxPages,
   readFile,
   preview,
+  onHeld,
   onRun,
   busy,
   hideToggle = false,
-}: ReadingPanelProps & { hideToggle?: boolean }): ReactElement {
+}: ReadingPanelProps & { hideToggle?: boolean; onHeld?: () => void }): ReactElement {
   const ids = {
     heading: useId(),
     file: useId(),
@@ -309,22 +323,28 @@ export function ReadingPanel({
 
   const waiting = busy || reading || refReading
 
+  // True while a preview press is waiting on the name questions card and its answer has rerun it. A guard that adds
+  // hidden words to the paper changes the preview prop once; the preview is made again then, so it stays on screen.
+  const pendingAnswer = useRef(false)
   const dropShown = (): void => {
+    pendingAnswer.current = false
     setShown(null)
     setRefShown(null)
     setShownRev((was) => was + 1)
   }
 
   const showPreviewRef = useRef<() => void>(() => undefined)
-  // True while a preview press is waiting on the name questions card and its answer has rerun it. A guard that adds
-  // hidden words to the paper changes the preview prop once; the preview is made again then, so it stays on screen.
-  const pendingAnswer = useRef(false)
   const retryAfterAnswer = (): void => {
-    pendingAnswer.current = true
     showPreviewRef.current()
+    pendingAnswer.current = true
   }
+  const onHeldRef = useRef(onHeld)
+  onHeldRef.current = onHeld
   const applyPair = (pair: { shown: Shown; refShown: Shown | null; held: boolean }): void => {
-    if (pair.held) return
+    if (pair.held) {
+      onHeldRef.current?.()
+      return
+    }
     setShown(pair.shown)
     setRefShown(pair.refShown)
   }
@@ -365,6 +385,17 @@ export function ReadingPanel({
     applyPair(pair)
   }, [shared.repreview, doc, docHidden, open, preview, task, refDoc, focus])
 
+  // Opening takes away the button that was pressed, so the panel's own Close takes the focus.
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    // The button that was pressed is gone by now, so the page body holds the focus. A panel that opens by itself takes
+    // no focus from a box the advocate is typing in.
+    const held = document.activeElement
+    if (open && !wasOpen.current && (held === null || held === document.body)) closeRef.current?.focus({ preventScroll: true })
+    wasOpen.current = open
+  }, [open])
+
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
   useEffect(() => {
     if (shown !== null) sentRef.current?.focus()
@@ -377,11 +408,16 @@ export function ReadingPanel({
   const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
   // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
   // wait until the advocate replaces it or removes it, so a Review never quietly drops the paper they meant to compare.
-  // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client
-  // uses: the client caps both its characters and its UTF-8 bytes, so Hindi text can pass the one and fail the other.
+  // The second paper's masked text over the comparison cap is refused before the tick, with the same key the client uses.
+  const refChars = refShown === null ? 0 : refShown.pages.reduce((total, page) => total + page.text.length, 0)
+  const refBytes = refShown === null ? 0 : refShown.pages.reduce((total, page) => total + utf8Bytes(page.text), 0)
+  // The client plans the first paper with the caps less the reference, and blames the reference when the first
+  // paper fits on its own but not beside it. The panel shows that same refusal at preview time.
   const refTooLong = refShown !== null
-    && (refShown.pages.reduce((total, page) => total + page.text.length, 0) > READING_REFERENCE_MAX_CHARS
-      || refShown.pages.reduce((total, page) => total + utf8Bytes(page.text), 0) > READING_PART_MAX_BYTES)
+    && (refChars > READING_REFERENCE_MAX_CHARS || refBytes > READING_PART_MAX_BYTES
+      || (shown !== null
+        && !planParts(shown.pages, READING_PART_MAX_CHARS - refChars, READING_PART_MAX_BYTES - refBytes).ok
+        && planParts(shown.pages, READING_PART_MAX_CHARS, READING_PART_MAX_BYTES).ok))
   const unmaskedWords = [...(shown?.unmaskedHits ?? []), ...(refShown?.unmaskedHits ?? [])]
   const nothingToSend = (shown !== null && shown.pages.length === 0) || (refShown !== null && refShown.pages.length === 0)
   // One tick covers both papers: the short names and the numbers of the second paper are listed with the first's.
@@ -564,7 +600,8 @@ export function ReadingPanel({
           <Icon name="file-text" size={18} />
           {t('reading.heading')}
         </h2>
-        <button type="button" style={buttonStyle} aria-expanded={true} onClick={onToggle}>
+        <button type="button" ref={closeRef} style={buttonStyle} aria-expanded={true}
+          onClick={() => { closedByKeyboardOrClick = true; onToggle() }}>
           {t('reading.close')}
         </button>
       </div>
@@ -870,7 +907,8 @@ export function ReadingPanel({
           ) : null}
           <CheckedTick state={checked} t={t} disabled={waiting} />
           <div style={actionRowStyle}>
-            <button type="button" style={iconButtonStyle} disabled={!canConfirm} onClick={confirm}>
+            <button type="button" style={iconButtonStyle} disabled={!canConfirm}
+              onClick={() => { sentRef.current?.focus({ preventScroll: true }); confirm() }}>
               <Icon name="check" size={18} />
               {busy ? t('reading.working') : t('reading.confirm')}
             </button>

@@ -76,6 +76,8 @@ import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
 import { createPageSetStore } from '../lib/pageSetStore';
 import { UiLangProvider, showInLang, useT } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
+import { UI_LANG_STORAGE_KEY } from '../contractNext';
+import { PAGE_SETS_STORAGE_KEY } from '../contractPages';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
 
@@ -844,6 +846,19 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pageSetStore().save(next);
   }, []);
 
+  // Settings kept in this browser follow a change made in another tab of the same browser.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === UI_LANG_STORAGE_KEY) setUiLang(uiLanguageStore().load());
+      if (event.key === null || event.key === DRAFT_LANGUAGE_KEY) setDraftLanguage(readDraftLanguage());
+      if (event.key === null || event.key === DEVANAGARI_NUMERALS_KEY) setDevanagariNumerals(readDevanagariNumerals());
+      if (event.key === null || event.key === PAGE_SETS_STORAGE_KEY) setPageLibrary(pageSetStore().load());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [setUiLang]);
+
   // An account approved on this device before opens at once, also offline: the relay is
   // asked again in the background and its answer can still close the workspace.
   const approvedBefore = session !== null && approval.isApproved(session.sub);
@@ -1597,7 +1612,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setRestoreNotice(null);
 
       // A bad password or a file that is not a backup throws before anything is written.
-      const payload = await decryptBackup(JSON.parse(await file.text()), password);
+      let parsedFile: unknown;
+      try {
+        parsedFile = JSON.parse(await file.text());
+      } catch {
+        // A file whose bytes are not JSON at all is not an Arzi backup; give it the same code the
+        // decrypt path uses so the panel names the file instead of sending the advocate to the password.
+        const error = new Error('backup contents are not readable') as Error & { code: string };
+        error.code = 'bad_format';
+        throw error;
+      }
+      const payload = await decryptBackup(parsedFile, password);
       // Decryption takes long enough for the account to change. No restore and no settings change for an account
       // that was left.
       if (!isOpen(store)) throw new Error('The account changed');
@@ -2247,9 +2272,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (draftInFront || !returnFocusToOpener.current) return;
     returnFocusToOpener.current = false;
     const opener = openerRef.current;
-    if (opener !== null && opener.isConnected) {
+    if (opener !== null && opener.isConnected && opener.closest('[hidden]') === null) {
       opener.focus();
-      return;
+      // The button of the New draft form is still there but folded away after the draft is made, and takes no focus.
+      if (document.activeElement === opener) return;
     }
     const heading = document.getElementById(viewRef.current === 'due' ? 'due-heading' : 'drafts-heading');
     if (heading !== null) {
@@ -2761,9 +2787,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     const nextStage: Stage = stageOfTab(next.tab ?? '') ?? 'brief';
-    if (drafts.drafts === null && drafts.notice === null) {
-      // The list has not loaded yet: the place waits for it, kept as the address named it (an old tab id is mapped
-      // only when the draft opens), and is opened once the list is in and the draft exists.
+    if (drafts.drafts === null) {
+      // The list has not loaded yet, or its read failed for the moment: the place waits for it, kept as the address
+      // named it (an old tab id is mapped only when the draft opens), and is opened once the list is in and the
+      // draft exists.
       setView('drafts');
       setPendingPlace({ view: 'drafts', draft: next.draft, tab: next.tab ?? nextStage });
       return;
@@ -2868,7 +2895,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     };
     if (nextStage !== stageNowRef.current) askUnsaved(sameDraft, () => undefined, 'place');
     else sameDraft();
-  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
+  }, [rows, drafts.drafts, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
     endHold, notifySwitchSaving]);
   // Whether the unsaved-words question holds the place shown: Forward onto a closed sheet's entry is then the app's to
   // refuse, as any other second move is (review 27).
@@ -2881,7 +2908,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Drafts view, and its ghost entry is replaced by #/drafts.
   useEffect(() => {
     if (pendingPlace === null || pendingPlace.draft === null) return;
-    if (drafts.drafts === null && drafts.notice === null) return;
+    // A list that could not be read for the moment is not a draft that is gone: the place waits for a list that is in.
+    if (drafts.drafts === null) return;
     const id = pendingPlace.draft;
     const nextStage: Stage = stageOfTab(pendingPlace.tab ?? '') ?? 'brief';
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
@@ -3085,7 +3113,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
-      Loading drafts…
+      {t('drafts.loading')}
     </p>
   );
   // Drafts on this device that can't be read. The app opens on Due, so they are named there too; the drafts list shows
@@ -3416,7 +3444,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               onCreate={(input) => {
                 setNewDraftOpen(false);
                 setCreatedId(null);
-                return drafts.createDraft(draftInputFor(input)).then((id) => { setCreatedId(id); });
+                return drafts.createDraft(draftInputFor(input)).then((id) => {
+                  setCreatedId(id);
+                  // Not stored: the form comes back with the words still in it. The notice says so, and over the list the form does.
+                  if (id === null) setNewDraftOpen(true);
+                  return id !== null;
+                });
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.

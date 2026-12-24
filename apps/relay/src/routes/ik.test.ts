@@ -73,6 +73,45 @@ const nothingSpent = (s: ReturnType<typeof setup>) => {
 describe('handleIk: refusals before any lookup', () => {
   it('GET is 405', async () => { const s = setup(); expect((await run(s, 'search', undefined, 'GET')).status).toBe(405); nothingSpent(s) })
 
+  it('a body over 8 KB is 413 payload_too_large before the ledger', async () => {
+    const s = setup()
+    const r = await run(s, 'search', { query: 'q'.repeat(9_000), page: 0 })
+    expect(r.status).toBe(413)
+    expect(r.json.error?.code).toBe('payload_too_large')
+    nothingSpent(s)
+  })
+
+  it('stops a chunked body as soon as it passes the limit and does not wait for a cancel that never ends', async () => {
+    const s = setup()
+    let pulled = 0
+    const chunk = new Uint8Array(1024).fill(0x41)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const request = new Request('https://relay.example/v1/ik/search', {
+      method: 'POST',
+      headers: { authorization: 'Bearer t', 'content-type': 'application/json' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    const answer = await Promise.race([
+      handleIk(request, env, s.deps, 'search'),
+      new Promise<'held'>((resolve) => {
+        setTimeout(() => resolve('held'), 100)
+      }),
+    ])
+    expect(answer).not.toBe('held')
+    expect(answer instanceof Response && answer.status).toBe(413)
+    expect(pulled).toBeLessThan(30_000)
+    nothingSpent(s)
+  })
+
   it.each([
     ['search', { query: 'x'.repeat(MAX_IK_QUERY_CHARS + 1), page: 0 }], ['search', { query: '', page: 0 }], ['search', { query: QUERY, page: -1 }],
     ['search', { query: QUERY, page: 1.5 }], ['meta', { docId: 'abc' }], ['doc', { docId: '12/../3' }], ['doc', { docId: 4521 }],

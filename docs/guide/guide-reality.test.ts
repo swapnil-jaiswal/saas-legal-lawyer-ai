@@ -73,3 +73,22 @@ describe('the interim relief application', () => {
     expect(text).toContain('(25-interim-relief-application.md)');
   });
 });
+
+describe('a feature the build switches off', () => {
+  it('says reference papers sit behind a build switch that is off by default', () => {
+    const setting = readFileSync(join(ROOT, 'apps/web/src/app/referencePapersSetting.ts'), 'utf8');
+    expect(setting).toContain("=== 'on'");
+    const workspace = readFileSync(join(ROOT, 'apps/web/src/app/MatterWorkspace.tsx'), 'utf8');
+    expect(workspace).toContain('readReferencePapersSetting().enabled && p.referencePapers === true');
+    const text = flatten(read('31-admin-page.md'));
+    expect(text).toContain('The reference papers feature is behind a build switch that is off by default.');
+    expect(text).toContain('Without it the advocate sees nothing of reference papers.');
+  });
+
+  it('quotes the whole message the backup panel prints for a wrong password', () => {
+    const words = readFileSync(join(ROOT, 'packages/core/src/i18n-areas/backup.ts'), 'utf8');
+    const message = 'Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.';
+    expect(words).toContain(message);
+    expect(read('13-backup-and-restore.md')).toContain(`"${message}"`);
+  });
+});

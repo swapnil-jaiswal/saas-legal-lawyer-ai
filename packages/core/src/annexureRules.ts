@@ -335,9 +335,22 @@ export const annexureWarnings: AnnexureWarningsFn = (m, template, format, settin
   const kept = on.filter((warning) => dismissedKeys.has(warning.key) === false)
     .filter((warning) => warning.id !== 'number_skipped' || tooManyGaps)
 
+  const listOrder = new Map<string, number>()
+  if (Array.isArray(m.annexures)) {
+    m.annexures.forEach((entry, index) => {
+      if (entry === null || typeof entry !== 'object') return
+      const id = (entry as { id?: unknown }).id
+      if (typeof id === 'string' && !listOrder.has(id)) listOrder.set(id, index)
+    })
+  }
+  const rankOf = (id: string | null): number => (id === null ? -1 : listOrder.get(id) ?? -1)
+
   return kept.slice().sort((a, b) => {
     const byRule = (warningOrder.get(a.id) ?? 0) - (warningOrder.get(b.id) ?? 0)
     if (byRule !== 0) return byRule
+    const leftRank = rankOf(a.annexureId)
+    const rightRank = rankOf(b.annexureId)
+    if (leftRank !== rightRank) return leftRank - rightRank
     const left = a.annexureId ?? ''
     const right = b.annexureId ?? ''
     if (left !== right) return left < right ? -1 : 1

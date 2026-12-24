@@ -46,6 +46,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'This row of the list of dates is earlier than the row above it.',
     hi: 'तारीखों की सूची की यह पंक्ति अपने ऊपर की पंक्ति से पहले की है।',
   },
+  'notes_before_download.why.row_two_days': {
+    en: 'The date as written and the date chosen in the calendar are different days. The file prints the date as written.',
+    hi: 'लिखी हुई तिथि और कैलेंडर में चुनी हुई तिथि अलग-अलग दिन की हैं। फ़ाइल में वही तिथि छपती है जो लिखी हुई है।',
+  },
   'notes_before_download.why.list_after_filing': {
     en: 'This date is after the filing date.',
     hi: 'यह तारीख दायर करने की तारीख के बाद की है।',
@@ -70,9 +74,77 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'The text speaks of one petitioner, and this draft has more than one.',
     hi: 'पाठ में एक याचिकाकर्ता है, जबकि इस मसौदे में एक से अधिक याचिकाकर्ता हैं।',
   },
+  'notes_before_download.kind.party_count.one_appellant': {
+    en: 'The text speaks of appellants, and this draft has one appellant.',
+    hi: 'पाठ में अपीलार्थियों की बात है, जबकि इस मसौदे में एक ही अपीलार्थी है।',
+  },
+  'notes_before_download.kind.party_count.many_appellants': {
+    en: 'The text speaks of one appellant, and this draft has more than one.',
+    hi: 'पाठ में एक अपीलार्थी है, जबकि इस मसौदे में एक से अधिक अपीलार्थी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_applicant': {
+    en: 'The text speaks of applicants, and this draft has one applicant.',
+    hi: 'पाठ में आवेदकों की बात है, जबकि इस मसौदे में एक ही आवेदक है।',
+  },
+  'notes_before_download.kind.party_count.many_applicants': {
+    en: 'The text speaks of one applicant, and this draft has more than one.',
+    hi: 'पाठ में एक आवेदक है, जबकि इस मसौदे में एक से अधिक आवेदक हैं।',
+  },
+  'notes_before_download.kind.party_count.one_opposite_party': {
+    en: 'The text speaks of opposite parties, and this draft has one opposite party.',
+    hi: 'पाठ में प्रत्यर्थियों की बात है, जबकि इस मसौदे में एक ही प्रत्यर्थी है।',
+  },
+  'notes_before_download.kind.party_count.one_respondent': {
+    en: 'The text speaks of respondents, and this draft has one respondent.',
+    hi: 'पाठ में प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रतिवादी है।',
+  },
+  'notes_before_download.kind.party_count.one_proforma_respondent': {
+    en: 'The text speaks of proforma respondents, and this draft has one proforma respondent.',
+    hi: 'पाठ में प्रपत्र प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रपत्र प्रतिवादी है।',
+  },
+  'notes_before_download.kind.party_count.one_plaintiff': {
+    en: 'The text speaks of plaintiffs, and this draft has one plaintiff.',
+    hi: 'पाठ में वादियों की बात है, जबकि इस मसौदे में एक ही वादी है।',
+  },
+  'notes_before_download.kind.party_count.many_plaintiffs': {
+    en: 'The text speaks of one plaintiff, and this draft has more than one.',
+    hi: 'पाठ में एक वादी है, जबकि इस मसौदे में एक से अधिक वादी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_defendant': {
+    en: 'The text speaks of defendants, and this draft has one defendant.',
+    hi: 'पाठ में प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रतिवादी है।',
+  },
+  'notes_before_download.kind.party_count.one_sender': {
+    en: 'The text speaks of senders, and this draft has one sender.',
+    hi: 'पाठ में प्रेषकों की बात है, जबकि इस मसौदे में एक ही प्रेषक है।',
+  },
+  'notes_before_download.kind.party_count.many_senders': {
+    en: 'The text speaks of one sender, and this draft has more than one.',
+    hi: 'पाठ में एक प्रेषक है, जबकि इस मसौदे में एक से अधिक प्रेषक हैं।',
+  },
+  'notes_before_download.kind.party_count.one_addressee': {
+    en: 'The text speaks of addressees, and this draft has one addressee.',
+    hi: 'पाठ में प्राप्तकर्ताओं की बात है, जबकि इस मसौदे में एक ही प्राप्तकर्ता है।',
+  },
+  'notes_before_download.kind.party_count.many_addressees': {
+    en: 'The text speaks of one addressee, and this draft has more than one.',
+    hi: 'पाठ में एक प्राप्तकर्ता है, जबकि इस मसौदे में एक से अधिक प्राप्तकर्ता हैं।',
+  },
   'notes_before_download.kind.party_address': {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',
+  },
+  'notes_before_download.kind.deponent_particulars.age': {
+    en: "The deponent's age is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता की आयु खाली है।',
+  },
+  'notes_before_download.kind.deponent_particulars.parentage': {
+    en: "The deponent's parentage is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता के माता-पिता का नाम खाली है।',
+  },
+  'notes_before_download.kind.deponent_particulars.address': {
+    en: "The deponent's address is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का पता खाली है।',
   },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },

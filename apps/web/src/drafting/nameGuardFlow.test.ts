@@ -73,11 +73,11 @@ describe('guardLinkedRequest with saved name choices', () => {
     expect(after.leave).toEqual([]);
   });
 
-  it('a paper with no case link keeps its request byte for byte', () => {
+  it('a paper of no case, for which no people are handed over, keeps its request byte for byte', () => {
     const matter = matterOf({ docTypeId: 'petition', parties: [{ ...visible }],
       reliefSought: 'Direct Mirel Tandakar to open.' } as unknown as Partial<MatterBodyV1>);
     const built = { text: 'Direct Mirel Tandakar to open.' };
-    const guarded = guardLinkedRequest({ matter, people, build: () => built, newId,
+    const guarded = guardLinkedRequest({ matter, people: null, build: () => built, newId,
       names: { choices: hideTandakar(), leaves: {} } });
     expect(guarded.request).toBe(built);
     expect(guarded.matter).toBe(matter);

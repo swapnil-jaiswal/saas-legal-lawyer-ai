@@ -4,7 +4,7 @@ import type { DictationAnswer, DictationLanguage, DictationRequest } from '@arzi
 import { DICTATE_PATH } from '@arzi/core/apiDictation';
 import type { AudioPiece } from './recorder';
 import { storedWordsForRequest } from './personalWords';
-import { mask } from '@arzi/core/masking';
+import { findUnmasked, mask } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
 
 export type DictationErrorKind =
@@ -179,6 +179,18 @@ export const renewPieceId = (piece: AudioPiece): string => {
   return id;
 };
 
+/**
+ * The words hint without the hidden names of the case. The hint is a plain word list, so a hidden name is left out
+ * rather than replaced by a token the relay would refuse. When anything of a name is still found, no words go at all.
+ */
+const wordsWithoutHidden = (words: string, map: MaskMap): string => {
+  const hidden: MaskMap = { ...map, entries: map.entries.filter((entry) => entry.hidden === true) };
+  if (hidden.entries.length === 0) return words;
+  const kept = mask(words, hidden).replace(/\[\[[^\]]*\]\]/gu, ' ').split(/\s+/u)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word)).join(' ');
+  return findUnmasked(kept, hidden).length > 0 ? '' : kept;
+};
+
 export const createDictationClient = (deps: DictationClientDeps): DictationClient => {
   const root = deps.baseUrl.replace(/\/+$/, '');
   const url = `${root}${DICTATE_PATH}`;
@@ -228,7 +240,7 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
               ? { blockedMessage: deps.caseBlockedMessage } : {}) },
         };
       }
-      if (words !== '') sentWords = mask(words, wordsMap);
+      if (words !== '') sentWords = wordsWithoutHidden(words, wordsMap);
     }
     const body: DictationRequest & { pieceId: string } = {
       audio: encodeBase64(piece.bytes),

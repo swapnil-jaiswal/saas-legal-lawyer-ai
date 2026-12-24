@@ -12,9 +12,9 @@ const linked = () => matterOf({ docTypeId: 'petition', parties: [{ ...visible }]
   caseRegister: { version: 1, state: 'in', links: [] } } as unknown as Partial<MatterBodyV1>)
 
 const PEOPLE: { person: CasePerson; en: string[]; hi: string[]; words: string[] }[] = [
-  { person: personOf('p1', 'Mirel Tandakar'), en: ['Mirel Tandakar', 'Mirel', 'Tandakar'],
+  { person: personOf('p1', 'Mirel Tandakar', ['मिरेल टंडाकर']), en: ['Mirel Tandakar', 'Mirel', 'Tandakar'],
     hi: ['मिरेल टंडाकर', 'मिरेल', 'टंडाकर'], words: ['mirel', 'tandakar', 'मिरेल', 'टंडाकर'] },
-  { person: personOf('p2', 'Kiran Bhandari'), en: ['Kiran Bhandari', 'Kiran', 'Bhandari'],
+  { person: personOf('p2', 'Kiran Bhandari', ['किरण भंडारी']), en: ['Kiran Bhandari', 'Kiran', 'Bhandari'],
     hi: ['किरण भंडारी', 'किरण', 'भंडारी'], words: ['kiran', 'bhandari', 'किरण', 'भंडारी'] },
   { person: personOf('p3', 'Siddhi Rao', ['सिद्धि राव']), en: ['Siddhi Rao', 'Siddhi', 'Rao'],
     hi: ['सिद्धि राव', 'सिद्धि', 'राव'], words: ['siddhi', 'rao', 'सिद्धि', 'राव'] },

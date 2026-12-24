@@ -10,7 +10,7 @@ import type { CaseDetails } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
-import { deponentEntry, earlierPetitionChoice } from './filingChoices';
+import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
@@ -30,7 +30,7 @@ const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
-const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+application\s+(?:no\.?|number)\.?\s*/i;
+const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+applications?(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
 // The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
 // Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
 // second wording and no word is invented here.
@@ -47,16 +47,29 @@ export const partyLabel = (label: string, count: number): string => {
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
 
+// A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
+// when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
+const SAID_BY_LINE: Readonly<Record<string, { before?: RegExp; after?: RegExp; drop: RegExp }>> = {
+  deponent_age: { after: /^\s*years\b/i, drop: /[\s-]*(?:years?(?:\s+old)?|yrs?|वर्ष|साल)[\s.,]*$/iu },
+  deponent_address: { before: /resident of\s*$/i, drop: /^\s*(?:resident\s+of\b|r\s*\/\s*o\b\.?|निवासी(?=[\s,:-]))[\s,:-]*/iu },
+};
+const unrepeated = (name: string, value: string, before: string, after: string): string => {
+  const rule = SAID_BY_LINE[name];
+  if (rule === undefined || rule.before?.test(before) === false || rule.after?.test(after) === false) return value;
+  return value.replace(rule.drop, '');
+};
+
 // One pass only: a filled value is never expanded again. A token with no value in the map at all is reported once and
 // printed as the blank, so the file never shows a {{placeholder}}.
 function fillLine(line: string, values: Readonly<Record<string, string | null>>, missing: string[]): string {
-  return line.replace(PLACEHOLDER, (token: string, name: string) => {
+  return line.replace(PLACEHOLDER, (token: string, name: string, at: number) => {
     const value = values[name];
     if (typeof value !== 'string') {
       if (!missing.includes(token)) missing.push(token);
       return BLANK_DETAIL;
     }
-    return hasVisibleText(value) ? value : BLANK_DETAIL;
+    const said = hasVisibleText(value) ? unrepeated(name, value, line.slice(0, at), line.slice(at + token.length)) : value;
+    return hasVisibleText(said) ? said : BLANK_DETAIL;
   });
 }
 
@@ -67,7 +80,9 @@ interface Register { petitioners: Party[]; respondents: Party[]; proforma: Party
 // The party register in register order, without the hidden words: a hidden word is no party and is never printed.
 // filter and slice copy, so the matter is never sorted in place.
 function registerOrder(m: MatterBodyV1): Register {
-  const of = (role: PartyRole): Party[] => realParties(m.parties).filter((p) => p.role === role).slice().sort(byRegisterOrder);
+  // A party whose role is not chosen yet holds only a placeholder role: it is no party of it and is never printed.
+  const real = realParties(m.parties).filter((p) => p.roleChosen !== false)
+  const of = (role: PartyRole): Party[] => real.filter((p) => p.role === role).slice().sort(byRegisterOrder);
   return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent'),
     otherPerson: of('other_person') };
 }
@@ -104,7 +119,10 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
-  const deponent = or(d.deponent, v.deponent);
+  const registered = deponentOnRegister(c.matter);
+  const deponent = hasVisibleText(d.deponent) ? (d.deponent as string)
+    : hasVisibleText(v.deponent) ? (v.deponent as string)
+      : registered !== null && hasVisibleText(registered.name) ? registered.name : BLANK_DETAIL;
   const entry = deponentEntry(c.matter, deponent);
   const held = (value: string | undefined): string =>
     hasVisibleText(value) ? (value as string) : BLANK_DETAIL;
@@ -420,8 +438,27 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     case 'verification_block':
       return done(block(t.parts.verification));
 
-    case 'stay_title':
-      return done(block(t.parts.stayTitle));
+    case 'stay_title': {
+      const spec = t.parts.stayTitle;
+      const rawHeading = spec.heading;
+      const headingText = rawHeading === null ? null
+        : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+      const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
+      const body: DocParagraph[] = [];
+      let placed = false;
+      for (const raw of spec.lines) {
+        body.push(...lineParagraphs(raw, spec.align));
+        if (!placed && ctx.underLine !== undefined && /\{\{\s*case_number\s*\}\}/.test(raw)) {
+          body.push(paragraph(ctx.underLine, 'center'));
+          placed = true;
+        }
+      }
+      if (body.length === 0) return done([]);
+      if (!placed && ctx.underLine !== undefined) {
+        body.splice(Math.min(1, body.length), 0, paragraph(ctx.underLine, 'center'));
+      }
+      return done([...head, ...body]);
+    }
 
     // A line of template wording set inside a drafted section. A template written before these blocks prints none.
     case 'affidavit_opening':

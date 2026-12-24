@@ -134,3 +134,25 @@ describe('the file name', () => {
     expect(scanFileName('a'.repeat(300)).length).toBeLessThanOrEqual(80)
   })
 })
+
+describe('the photos kept in grey', () => {
+  const kept = page(300, false, { keptGrey: true })
+  it('names one page, and several, and says why', () => {
+    expect(line(facts([page(300), page(300), kept]), 'scans.report.photo_page')).toEqual({ key: 'scans.report.photo_page', params: { pages: '3' }, met: false })
+    expect(line(facts([kept, page(300), kept]), 'scans.report.photo_pages')?.params).toEqual({ pages: '1, 3' })
+    expect(said(facts([page(300), page(300), kept])).join(' ')).toContain('Page 3 was kept in grey because it looks like a photo, or has a shadow, grain or writing on a dark patch.')
+  })
+  it('never says that all pages are black and white when some are grey', () => {
+    const keys = (pages: PageFacts[]) => scanReport(facts(pages)).map((one) => one.key).filter((key) => key.includes('colour'))
+    expect(keys([page(300), kept])).toEqual(['scans.report.colour_mixed'])
+    expect(keys([kept, kept])).toEqual(['scans.report.colour_grey'])
+    expect(keys([page(300)])).toEqual(['scans.report.colour_bw'])
+  })
+  it('has English and Hindi words for each line', () => {
+    for (const pages of [[page(300), kept], [kept, kept, page(300)]]) for (const one of scanReport(facts(pages))) for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, one.key, one.params)
+      expect(words).not.toContain(one.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+  })
+})

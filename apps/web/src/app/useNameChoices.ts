@@ -64,6 +64,9 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
   const runDriveRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const clearedDeletedRef = useRef<string | null>(null);
   const lastSyncRef = useRef(syncRuns);
+  // Cases deleted in this session whose Drive file may still stand: the case is often closed before Drive answers, so
+  // these outlive it and are tried again whenever another case opens or the case register finishes a sync run.
+  const removalsRef = useRef(new Map<string, { accountKey: string; caseId: string }>());
 
   // One read of the device and one Drive merge for each account and case.
   useEffect(() => {
@@ -111,6 +114,7 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
         if (drive !== null) {
           try {
             await clearNameChoicesFiles(drive, caseId);
+            removalsRef.current.delete(forKey);
           } catch {
             // A Drive file that could not be removed now is tried at the next run.
           }
@@ -208,6 +212,7 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
       if (deletedRef.current) {
         publish(null);
         clearedDeletedRef.current = forKey;
+        removalsRef.current.set(forKey, { accountKey, caseId });
         try {
           await store.remove(caseId);
         } catch {
@@ -263,18 +268,41 @@ export const useNameChoices = (input: NameChoicesInput): NameChoicesPort | undef
     if (!active || key === null || !deleted) return;
     if (clearedDeletedRef.current === key) return;
     clearedDeletedRef.current = key;
+    if (accountKey !== null && caseId !== null) removalsRef.current.set(key, { accountKey, caseId });
     pendingRef.current = null;
     itemRef.current = null;
     setSnap((prev) => (prev !== null && prev.key === key ? { key, item: null, ready: prev.ready } : prev));
     void runDriveRef.current();
-  }, [active, key, deleted]);
+  }, [active, key, deleted, accountKey, caseId]);
+
+  // Only the account that deleted the case clears its Drive file, with a Drive opened for this alone.
+  useEffect(() => {
+    if (accountKey === null || email === null || openDrive === undefined) return;
+    const left = [...removalsRef.current].filter(([one, job]) => job.accountKey === accountKey && one !== key);
+    if (left.length === 0) return;
+    void (async () => {
+      const opened = openDrive(email);
+      try {
+        for (const [one, job] of left) {
+          try {
+            await clearNameChoicesFiles(opened.drive, job.caseId);
+            removalsRef.current.delete(one);
+          } catch {
+            // Tried again after the next sync run.
+          }
+        }
+      } finally {
+        opened.revoke();
+      }
+    })();
+  }, [accountKey, email, openDrive, key, syncRuns]);
 
   // A Drive write that did not go through is tried once more after the next finished sync run.
   useEffect(() => {
     const moved = lastSyncRef.current !== syncRuns;
     lastSyncRef.current = syncRuns;
-    if (!moved || !active || key === null || deletedRef.current) return;
-    if (pendingRef.current !== null) void runDriveRef.current();
+    if (!moved || !active || key === null) return;
+    if (deletedRef.current ? removalsRef.current.has(key) : pendingRef.current !== null) void runDriveRef.current();
   }, [active, key, syncRuns]);
 
   const save = useCallback(

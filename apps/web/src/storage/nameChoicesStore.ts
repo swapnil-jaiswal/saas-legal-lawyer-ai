@@ -63,6 +63,8 @@ export const openNameChoicesStore: OpenNameChoicesStore = async (accountKey) => 
       try {
         const stored = await tx.store.get(read.caseId);
         const prior = stored === undefined ? null : readNameChoices(stored);
+        // A stored item this version cannot read is never written over: it may hold another device's answers.
+        if (stored !== undefined && prior === null) throw new Error('The saved word choices could not be read');
         const merged = mergeNameChoices(prior, read);
         await tx.store.put(merged, read.caseId);
         await tx.done;

@@ -34,11 +34,13 @@ const refuse = (why: string): never => {
   throw new Error(`joinPdfs: ${why}`)
 }
 
-/** Letters and digits of the draft's name, lower case, words joined by dashes, at most 60 characters. */
+/** Letters and digits of the draft's name in any script, lower case, words joined by dashes, at most 60 characters. */
 const stemOf = (title: string): string => {
-  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 0)
-  const joined = words.join('-')
-  const cut = joined.length > MAX_STEM_CHARS ? joined.slice(0, MAX_STEM_CHARS).replace(/-+$/, '') : joined
+  // A vowel sign is a mark (\p{M}) and stays with its letter; a joiner inside a Hindi word is dropped, not a break.
+  const words = title.toLowerCase().replace(/[\u200C\u200D]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter((word) => word.length > 0)
+  const joined = Array.from(words.join('-'))
+  const cut = joined.slice(0, MAX_STEM_CHARS).join('').replace(/-+$/, '')
   return cut.length > 0 ? cut : 'filing'
 }
 
@@ -118,6 +120,19 @@ const isTopPlace = (settings: FilingSettings): boolean =>
 
 /** One line of margin text placed in the page as it is seen: its left end, its baseline and its size. */
 type TextSpot = { u: number; v: number; size: number }
+
+// US Legal holds every paper a court takes, upright or turned. A page larger than it (a phone photo, an oversize scan)
+// is shrunk to be printed, so its marks are drawn larger by the same measure.
+const LARGEST_SHORT_PT = 612
+const LARGEST_LONG_PT = 1008
+
+const placedFor = (place: typeof labelPlace, font: PDFFont, text: string, settings: FilingSettings,
+  seen: { width: number; height: number }): TextSpot | null => {
+  const k = Math.max(1, Math.min(Math.min(seen.width, seen.height) / LARGEST_SHORT_PT,
+    Math.max(seen.width, seen.height) / LARGEST_LONG_PT))
+  const spot = place(font, text, settings, { width: seen.width / k, height: seen.height / k })
+  return spot === null ? null : { u: spot.u * k, v: spot.v * k, size: spot.size * k }
+}
 
 /**
  * How much the margins and the text must shrink to fit the visible box: at most 1, and never so far that the text
@@ -320,13 +335,13 @@ const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: 
       if (settings.labelAnnexures && entry.part.kind === 'annexure' && index === 0) {
         const text = oneLine(entry.part.label ?? '')
         if (text.length > 0) {
-          const spot = canShow(font, text) ? labelPlace(font, text, settings, seen) : null
+          const spot = canShow(font, text) ? placedFor(labelPlace, font, text, settings, seen) : null
           if (spot === null) leftOff.add(pageNo)
           else label = { text, spot }
         }
       }
       const numberText = String(printed)
-      const number = settings.pageNumbers ? { text: numberText, spot: numberPlace(font, numberText, settings, seen) } : null
+      const number = settings.pageNumbers ? { text: numberText, spot: placedFor(numberPlace, font, numberText, settings, seen) } : null
       if (number !== null && number.spot === null) leftOff.add(pageNo)
       if (label !== null && number?.spot) {
         const numberBox = boxOf(font, number.text, number.spot)

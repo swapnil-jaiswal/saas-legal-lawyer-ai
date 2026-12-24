@@ -35,9 +35,11 @@ interface AskState {
   /** The reading whose question was sent as masked text other than what was typed. */
   sentFor: string | null
   sent: string | null
+  /** The question that is on its way now, exactly as it was typed, and its reading. In memory only, never sent on. */
+  asking: { recordId: string; question: string } | null
 }
 
-const EMPTY: AskState = { pendingFor: null, pending: null, seq: 0, sentFor: null, sent: null }
+const EMPTY: AskState = { pendingFor: null, pending: null, seq: 0, sentFor: null, sent: null, asking: null }
 
 let state: AskState = EMPTY
 let decide: ((decision: AskDecision) => void) | null = null
@@ -79,6 +81,10 @@ export const askFlow = {
   sent(recordId: string, text: string | null): void {
     decide = null
     set({ ...state, pendingFor: null, pending: null, sentFor: text === null ? null : recordId, sent: text })
+  },
+  /** A question starts on its way, or its call has ended (null). */
+  asking(now: AskState['asking']): void {
+    set({ ...state, asking: now })
   },
   /** A new reading of the same draft: nothing of the last one is shown on it. */
   clear(): void {

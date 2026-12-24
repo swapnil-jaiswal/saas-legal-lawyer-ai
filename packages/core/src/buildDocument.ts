@@ -44,14 +44,15 @@ export const sectionRequiresFacts = (document: DocumentId, sectionId: string): b
 
 // The legal grounds and the prayer are argument, not fact. They ask for no basis and never stop a download until the
 // lawyer decides otherwise. Every other section a printed sworn text reads, and every sworn section itself, asks.
-export const BASIS_EXEMPT_SECTIONS: readonly SectionId[] = ['grounds', 'prayer'];
+// An application keeps its prayer under a key of its own; it is a prayer all the same.
+export const BASIS_EXEMPT_SECTIONS: readonly string[] = ['grounds', 'prayer', 'interim_prayer', 'application_prayer'];
 
 // True when the advocate is asked for the basis of each paragraph of a section: the section is sworn, or a sworn model
 // section of the document type (its verification or any affidavit) names it in contextFrom and so swears to it. Read
 // from the document type, the way the download gate reads it, so no section can stop a download without a place to
 // state its basis. The grounds and the prayer are the one written exception (BASIS_EXEMPT_SECTIONS).
 export const sectionAsksBasis = (document: DocumentId, sectionId: string): boolean => {
-  if ((BASIS_EXEMPT_SECTIONS as readonly string[]).includes(sectionId)) return false;
+  if (BASIS_EXEMPT_SECTIONS.includes(sectionId)) return false;
   const definition = definitionFor(document);
   const section = definition?.sections.find((one) => one.key === sectionId);
   if (definition === undefined || definition === null || section === undefined) return false;
@@ -248,6 +249,26 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   verification: { close: 'deponent_signature' },
 };
 
+// The oath two narrative sections share: it prints as its own section before the first of them that has text, so
+// each model section still starts with its own heading.
+const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
+  rejoinder_preliminary: 'affidavit_opening',
+  rejoinder_para_wise: 'affidavit_opening',
+  preliminary_submissions: 'affidavit_opening',
+  para_wise_reply: 'affidavit_opening',
+};
+
+// What the file of a document type has a line for, so the download gate names no blank the file does not have. The
+// deponent's name is printed by the opening line of an affidavit only; the court, the case number and the parties by a
+// cause title, a stay title or a memo of parties, none of which a notice holds.
+export const printsDeponentName = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
+  (slot) => slot.kind === 'model'
+    && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
+
+export const printsCauseTitle = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
+  (slot) => slot.kind === 'part'
+    && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
+
 // The last drafted paragraph and every template line that follows it up to the signature stand on one page: each
 // carries keepWithNext except the final line, the deponent's own. Word takes no property for a table or a break.
 function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | undefined): void {
@@ -334,7 +355,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
-    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
+    // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
+    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम)(?![\p{L}\p{M}]))/iu, '')}` : undefined;
 
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);
@@ -865,12 +887,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
   };
 
-  // The oath two narrative sections share: it prints as its own section before the first of them that has text, so
-  // each model section still starts with its own heading.
-  const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
-    rejoinder_preliminary: 'affidavit_opening',
-    rejoinder_para_wise: 'affidavit_opening',
-  };
   const openingsShown = new Set<StandardPartId>();
 
   const body: DocSection[] = [];
@@ -904,7 +920,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // lines). A type with no cause title (a notice) prints the line under its opening heading: the document's title.
   const filedUnderSection = (sections: readonly DocSection[]): DocSection[] => {
     if (!filedUnderAsked || underLine === undefined) return [...sections];
-    if (sections.some((section) => section.part === 'cause_title')) return [...sections];
+    // The cause title and the stay title print the line under their own case-number line (parts.ts).
+    if (sections.some((section) => section.part === 'cause_title' || section.part === 'stay_title')) return [...sections];
     const first = sections[0];
     if (first === undefined) return [...sections];
     const line: DocParagraph = {

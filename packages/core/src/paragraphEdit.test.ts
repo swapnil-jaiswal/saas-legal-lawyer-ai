@@ -324,6 +324,23 @@ describe('undoEdit', () => {
     expect(restored?.editedAt).toBe(LATER);
   });
 
+  it('changes only the revision in force when an old record holds two revisions numbered alike', () => {
+    const base: SectionDraft = {
+      sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [
+        { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null, paragraphs: [para('p1', 'The earlier text.')] },
+        { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null, paragraphs: [para('p1', 'The later text.')] },
+      ],
+    };
+    const m = matter({ facts: base });
+    const { matter: edited, before } = ok(m, 'facts', 'p1', 'The advocate text.');
+    expect(edited.sections.facts?.revisions[0]?.paragraphs[0]?.text).toBe('The earlier text.');
+    expect(edited.sections.facts?.revisions[1]?.paragraphs[0]?.text).toBe('The advocate text.');
+    const back = undoEdit(edited, 'facts', 'p1', before);
+    expect(back.sections.facts?.revisions[0]?.paragraphs[0]?.text).toBe('The earlier text.');
+    expect(back.sections.facts?.revisions[1]?.paragraphs[0]?.text).toBe('The later text.');
+  });
+
   it('returns the matter as it is when the paragraph has gone', () => {
     const m = matter({ facts: section('facts', [para('p1', 'One.')]) });
     const before: ParagraphSnapshot = { text: 'One.', editedBy: undefined, editedAt: undefined };

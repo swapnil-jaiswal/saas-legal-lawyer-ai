@@ -95,10 +95,17 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     }
     case 'date_order':
       return whyWord(t, note.detail)
-    case 'party_count':
-      return t(`notes_before_download.kind.party_count.${note.detail === 'many_petitioners' ? 'many_petitioners' : 'one_petitioner'}`)
+    case 'party_count': {
+      const key = `notes_before_download.kind.party_count.${note.detail}`
+      return t(Object.hasOwn(UI_CATALOGUE, key) ? key
+        : `notes_before_download.kind.party_count.${note.detail === 'many_petitioners' ? 'many_petitioners' : 'one_petitioner'}`)
+    }
     case 'party_address':
       return t('notes_before_download.kind.party_address')
+    case 'deponent_particulars':
+      return t(note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
+        : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'
+          : 'notes_before_download.kind.deponent_particulars.age')
     default:
       return ''
   }
@@ -111,20 +118,27 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
 export const notePlace = (t: T, note: DownloadNote): string => {
   // A part named on its own is a title of the screen, so it is said in the reader's language as well.
   if (note.kind === 'part_missing') return partName(t, note.place)
-  if (note.sectionId === 'party_register') return t('notes_before_download.party_row', { row: note.place.replace(/[^0-9]/g, '') })
+  if (note.sectionId === 'party_register') {
+    const row = note.place.replace(/[^0-9]/g, '')
+    return row === '' ? t('design_m.party_register') : t('notes_before_download.party_row', { row })
+  }
   if (note.sectionId === 'impugned_order') return t('notes_before_download.impugned_order')
   return note.place
 }
 
+/** The id of the box the order under challenge is typed in, given to it by the workspace. */
+export const IMPUGNED_ORDER_BOX = 'impugned-order-text'
+
 /**
  * The element id of the place a note names, written here once and read by the workspace: the paragraph of a drafted
- * section, the section itself where the note is about the whole part, the register of the parties, the list of dates
- * or the order under challenge. An id no screen draws simply leaves the reader on the tab that holds the place.
+ * section, the section itself where the note is about the whole part, the Edit button of the party, the first box of
+ * the date row (Add a date where the whole list is missing) or the box of the order under challenge. An id no screen
+ * draws simply leaves the reader on the step or the tab that holds the place.
  */
 export const noteAnchor = (note: DownloadNote): string => {
-  if (note.sectionId === 'party_register') return 'party-register'
-  if (note.sectionId === 'impugned_order') return 'panel-entry'
-  if (note.sectionId === 'list_of_dates') return 'chronology-list'
+  if (note.sectionId === 'party_register') return note.itemId === null ? 'party-register-add' : `party-edit-${note.itemId}`
+  if (note.sectionId === 'impugned_order') return IMPUGNED_ORDER_BOX
+  if (note.sectionId === 'list_of_dates') return note.itemId === null ? 'chronology-add' : `chronology-written-${note.itemId}`
   if (note.itemId !== null) return `paragraph-${note.itemId}`
   return `section-${note.sectionId}`
 }

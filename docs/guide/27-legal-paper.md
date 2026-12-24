@@ -4,7 +4,7 @@ The app offers "Legal (F.S.)" paper and "A4" for a new draft. "Legal (F.S.)" is 
 
 ## Choosing the paper for a new draft
 
-1. Press "Create and open draft".
+1. Press "+ New draft". With no drafts yet, the form is already open.
 2. Open "More choices".
 3. Find the group headed "Paper size".
 4. Choose "Legal (F.S.)" or "A4".

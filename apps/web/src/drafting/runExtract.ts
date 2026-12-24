@@ -18,7 +18,8 @@ const CUT_OFF = EXTRACT_NOTICES.cutOff;
 // A cut-off answer with no readable output: told in the same words the cut-off fault shows, never as a bad answer.
 const CUT_OFF_FAILED = 'The answer stopped before its end, so no facts or dates were read. Try again, or paste a shorter order.';
 const INVALID_OUTPUT = 'The model answer is not an extraction this app can read';
-const NOTHING_SENT = translate('en', 'case_names.answer_first');
+/** The held failure's words: the hook tells it as a question to answer, never as a refused answer. */
+export const NAMES_FIRST = translate('en', 'case_names.answer_first');
 
 /** A refusal before or during the call. The matter is never touched on this path. */
 const failed = (code: ClientErrorCode, message: string, retryable: boolean): DraftingResult =>
@@ -195,11 +196,13 @@ export const runExtract: RunExtract = async (input, deps) => {
   const firstMap = extractMaskMap(givenMatter, registerMap, core.maskDeep);
   const firstRequest: ExtractRequest = { task: 'extract', matterId, requestId,
     maskedText: core.maskDeep(pastedBefore, firstMap) };
-  const guarded = guardLinkedRequest({ matter: givenMatter, people: people ?? null, build: () => firstRequest,
+  // The guard reads the paste as the advocate typed it: words the party map already covers must not hide a longer name.
+  const guarded = guardLinkedRequest({ matter: givenMatter, people: people ?? null,
+    build: () => ({ ...firstRequest, maskedText: pastedBefore }),
     newId: deps.newId, names: input.names ?? input.nameGate?.names() ?? { choices: null, leaves: {} } });
   if (guarded.open.length > 0) {
     input.nameGate?.ask(guarded.open, input.retry ?? (() => { void runExtract(input, deps); }));
-    return failed('unmasked_name', NOTHING_SENT, false);
+    return failed('unmasked_name', NAMES_FIRST, false);
   }
   const matter = guarded.matter;
 

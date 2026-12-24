@@ -90,6 +90,37 @@ describe('handleModel: before the call', () => {
     expect(s.authorize).not.toHaveBeenCalled(); noSpend(s)
   })
 
+  it('stops a chunked body past the limit and does not wait for a cancel that never ends', async () => {
+    const s = setup()
+    let pulled = 0
+    const chunk = new Uint8Array(64_000).fill(0x41)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const request = new Request('https://relay.example/v1/model', {
+      method: 'POST',
+      headers: { authorization: 'Bearer t', 'content-type': 'application/json', origin: 'https://app.example' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    const answer = await Promise.race([
+      handleModel(request, env, s.deps),
+      new Promise<'held'>((resolve) => {
+        setTimeout(() => resolve('held'), 100)
+      }),
+    ])
+    expect(answer).not.toBe('held')
+    expect(answer instanceof Response && answer.status).toBe(413)
+    expect(pulled).toBeLessThan(2_000_000)
+    expect(s.authorize).not.toHaveBeenCalled(); noSpend(s)
+  })
+
   it.each([['not json', '{'], ['unknown task', { ...bodies.extract, task: 'chat' }], ['name as matterId', { ...bodies.extract, matterId: 'Zorvan matter' }],
     ['missing field', { task: 'extract', matterId: MATTER, requestId: 'r1' }]])('%s is 400 and spends nothing', async (_n, body) => {
     const s = setup(); const r = await run(s, body)

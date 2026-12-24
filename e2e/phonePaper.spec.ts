@@ -43,7 +43,7 @@ const WORDS = {
   hi: {
     menu: 'मेन्यू', navMain: 'मुख्य', navDrafts: 'मसौदे',
     tabBrief: 'सार', tabExport: 'जाँच और डाउनलोड',
-    caseTitle: 'मुकदमे का शीर्षक', otherType: 'अन्य दस्तावेज़', docType: 'दस्तावेज़ का प्रकार',
+    caseTitle: 'मुकदमे का शीर्षक', otherType: 'अन्य प्रकार के दस्तावेज़', docType: 'दस्तावेज़ का प्रकार',
     create: 'मसौदा बनाकर खोलें', stepAnnexures: 'संलग्नक',
     addAnnexure: 'अनुलग्नक जोड़ें', description: 'विवरण', filedWith: 'किसके साथ दायर',
     impugned: 'यह आक्षेपित आदेश या डिक्री है',

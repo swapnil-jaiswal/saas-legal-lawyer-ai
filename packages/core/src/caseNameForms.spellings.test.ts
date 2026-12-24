@@ -27,10 +27,11 @@ describe('forms with every kind of gap and cut', () => {
     }
   })
 
-  it('finds a form across six spaces and refuses seven', () => {
+  it('finds a form across any run of spaces, tabs and line ends', () => {
     const people = [person('p1', 'Mirel Tandakar')]
     expect(forms(findPieces(['Mirel      Tandakar'], people, { p1: {} }))).toHaveLength(1)
-    expect(forms(findPieces(['Mirel       Tandakar'], people, { p1: {} }))).toHaveLength(0)
+    expect(forms(findPieces(['Mirel       Tandakar'], people, { p1: {} }))).toHaveLength(1)
+    expect(forms(findPieces(['Mirel\n\t\t        Tandakar'], people, { p1: {} }))).toHaveLength(1)
   })
 
   it('reads the same initials written with dots, spaces or joined', () => {

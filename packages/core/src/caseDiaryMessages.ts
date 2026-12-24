@@ -24,6 +24,11 @@ export const CASE_DIARY_WORDS = {
     en: 'No diary entries yet.',
     hi: 'अभी कोई डायरी प्रविष्टि नहीं है।',
   },
+  // Said when the diary holds its full share of entries, counting the ones kept as removed.
+  'diary.full': {
+    en: 'This diary is full. It keeps 200 entries, deleted ones included.',
+    hi: 'यह डायरी भरी हुई है। इसमें हटाई गई प्रविष्टियों सहित 200 प्रविष्टियाँ रहती हैं।',
+  },
   // The label of a diary box whose entry has no date yet, with its place in the list.
   'diary.entry': {
     en: 'Entry',

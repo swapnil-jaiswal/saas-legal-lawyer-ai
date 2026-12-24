@@ -195,7 +195,7 @@ const noticeStyles = {
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 } as const,
   choice: { margin: '4px 0 0', paddingLeft: 20 } as const,
   done: { margin: '4px 0 0' } as const,
-  button: { boxSizing: 'border-box', minHeight: 40, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
     display: 'inline-flex', alignItems: 'center', gap: 6 } as const,
 } as const;
 

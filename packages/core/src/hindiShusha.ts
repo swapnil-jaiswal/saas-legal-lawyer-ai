@@ -636,6 +636,8 @@ export interface ShushaTyped {
 export interface ShushaCommitOptions {
   /** The advocate left the field (or asked to convert): the word the caret touches is converted too. */
   readonly final?: boolean
+  /** The step is a key typed in (insertText), not a deletion or the app setting the field. */
+  readonly insert?: boolean
 }
 
 const isSpace = (cp: string): boolean => cp === ' ' || cp === '\t' || cp === '\n' || cp === '\r'
@@ -654,7 +656,7 @@ export interface ShushaRun {
  * matches the field on both sides of one run ending at the caret, or when the whole field was
  * replaced instead of one selection.
  */
-export const shushaTypedRun = (text: string, base: string, caret: number): ShushaRun => {
+export const shushaTypedRun = (text: string, base: string, caret: number, final = false, insert = false): ShushaRun => {
   const field = typeof text === 'string' ? text : ''
   const beforeText = typeof base === 'string' ? base : ''
   const rawCaret = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : field.length
@@ -676,9 +678,22 @@ export const shushaTypedRun = (text: string, base: string, caret: number): Shush
   const end = place
   const typed = field.slice(start, end)
   const removed = beforeText.slice(start, baseSuffixStart)
-  if (typed.length === 0) return { ok: false, start, end: start }
-  // A whole-field replacement is the app changing the text, not keys typed over a selection.
-  if (removed.length > 0 && start === 0 && suffixLen === 0) return { ok: false, start, end }
+  if (typed.length === 0) {
+    // A key typed over a selection whose first letter equals the old first letter: the common prefix swallows the
+    // typed key, so the run is that one key at the caret. A deletion types nothing and the app setting the field is
+    // never read.
+    if (insert === true && final === false && removed.length > 0 && place > 0) {
+      return { ok: true, start: place - 1, end: place }
+    }
+    return { ok: false, start, end: start }
+  }
+  // A whole-field replacement is the app changing the text, not keys typed over a selection. One typed character over
+  // a selection is the advocate's own key while typing (the rest of the word follows on its own input events); on
+  // leaving the field it is the app setting the field to one character, which is never read.
+  const singleKey = Array.from(typed).length === 1
+  if (removed.length > 0 && start === 0 && suffixLen === 0 && (singleKey === false || final === true)) {
+    return { ok: false, start, end }
+  }
   return { ok: true, start, end }
 }
 
@@ -723,7 +738,7 @@ export const shushaCommit = (
   const rawCaret = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : field.length
   const place = rawCaret < 0 ? 0 : rawCaret > field.length ? field.length : rawCaret
   const final = options?.final === true
-  const run = shushaTypedRun(field, base, caret)
+  const run = shushaTypedRun(field, base, caret, final, options?.insert === true)
   if (run.ok === false) return { text: field, caret: place, changed: false }
   const typed = field.slice(run.start, run.end)
   const converted = convertRun(typed, final)

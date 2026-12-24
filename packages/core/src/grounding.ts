@@ -173,7 +173,7 @@ const fullYear = (raw: string): number => {
 // - a ParsedDate it could read, a part left out when the text leaves that part out;
 // - null for a date the text states that no calendar holds, which is unsupported;
 // - undefined for wording that is no date at all ('Rule 5 may apply'), which is left alone.
-interface DateSource { pattern: RegExp; read: (m: RegExpExecArray, text: string) => ParsedDate | null | undefined }
+interface DateSource { pattern: RegExp; read: (m: RegExpExecArray, text: string) => ParsedDate | null | undefined | { half: ParsedDate } }
 
 const CALENDAR: (day: number | null, month: number, year: number | null) => ParsedDate | null = (day, month, year) => {
   if (!Number.isInteger(month) || month < 1 || month > 12) return null
@@ -204,10 +204,12 @@ const MONTH = `(${MONTH_PATTERN})`
 // and number classes instead. And फ़ may arrive as one code point or as फ with a nukta, so the nukta, the zero-width
 // joiners and the Devanagari digits are all made plain before anything is matched.
 
-// The text as one spelling: letters decomposed, nukta and joiners dropped, Devanagari digits as Arabic digits. Only
-// the reading uses this copy; the text that came in is never rewritten, and no place in it is ever quoted back.
+// The text as one spelling: letters decomposed, nukta, joiners and every other format character dropped (a soft
+// hyphen or zero-width space pasted from Word or a PDF prints nothing, and a number or a date broken by one is one
+// number and one date), Devanagari digits as Arabic digits. Only the reading uses this copy; the text that came in
+// is never rewritten, and no place in it is ever quoted back.
 export const plainForReading = (text: string): string => text.normalize('NFD')
-  .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
+  .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
 // The Hindi months in their usual spellings, each folded the same way, with the number it stands for. सितंबर and
@@ -239,8 +241,39 @@ const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,:](?!\\s*\\d)
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
-// '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year.
-const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?`
+// '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year. A two-digit year
+// that opens a longer grouped figure ('12 March 25,000') is not a year.
+const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}(?!\\d)|\\d{2}(?!\\d|,\\d)))?`
+const ENGLISH_GAP = `(\\s*,\\s*|\\s+of\\s+|\\s+)`
+
+// True when the digits written after a date are a year cut short (three digits) or run on into more digits, not a
+// plain number, sum, case number or count. `separator` is what stood between the date and the digits, `after` what
+// follows the digits.
+const CUT_SHORT_YEAR = /^(?:1[89]\d|20\d|21\d)$/
+// A word right after a three-digit number that shows the number is a count, a section or a provision, not a year.
+const NOT_A_YEAR_NEXT = new Set(['persons', 'people', 'rupees', 'ipc', 'crpc', 'bnss', 'act', 'code', 'of', 'under',
+  'section', 'sections', 'no', 'nos', 'number'])
+
+const malformedYearDigits = (digits: string, separator: string, after: string): boolean => {
+  if (digits.length === 3) {
+    if (after.startsWith('/')) return false
+    // Only a part of a longer figure or of a word: "202,000 bags", "202.5 kg", "a 202-page reply".
+    if (/^(?:[.,]\d|-[\p{L}\p{N}])/u.test(after)) return false
+    // Only digits that can begin a year are a year cut short; '150 persons' or '302 IPC' are a count or a section.
+    if (!CUT_SHORT_YEAR.test(digits)) return false
+    const word = /^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1]?.toLowerCase() ?? ''
+    return !NOT_A_YEAR_NEXT.has(word)
+  }
+  if (digits.length >= 5) {
+    if (after.startsWith('/')) return false
+    if (separator.includes(',')) return false
+    if (/^\s*[\p{L}\p{M}]/u.test(after)) return false
+    return /^(?:1[89]\d{2}|20\d{2}|21\d{2})\d+$/.test(digits)
+  }
+  return false
+}
+
+const DAY_BEFORE_MONTH = /(?<!\d)\d{1,2}(st|nd|rd|th)?\s+(?:day\s+of\s+|of\s+)?$/i
 
 const DATE_SOURCES: readonly DateSource[] = [
   // 2031-07-01, with or without a time and zone after it, and 2031-7-1: a month or a day written with one digit is the
@@ -257,10 +290,17 @@ const DATE_SOURCES: readonly DateSource[] = [
   // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. A triple with a
   // four-digit year is a calendar date whatever word stands before it ('order 15.03.2031'); the exception for a
   // clause number stays only for a triple without one ('clause 3.2.11').
-  { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/g,
+  { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{3}|\d{2})(?!\d)/g,
     read: (m, text) => {
-      if ((m[3] ?? '').length !== 4 && isReferenceNumber(text, m.index)) return undefined
-      const year = fullYear(m[3] ?? '')
+      const rawYear = m[3] ?? ''
+      if (rawYear.length === 3) {
+        if (isReferenceNumber(text, m.index)) return undefined
+        if (!malformedYearDigits(rawYear, '', text.slice(m.index + m[0].length))) return undefined
+        const half = CALENDAR(Number(m[1]), Number(m[2]), null) ?? CALENDAR(Number(m[2]), Number(m[1]), null)
+        return half === null ? undefined : { half }
+      }
+      if (rawYear.length !== 4 && isReferenceNumber(text, m.index)) return undefined
+      const year = fullYear(rawYear)
       return CALENDAR(Number(m[1]), Number(m[2]), year) ?? CALENDAR(Number(m[2]), Number(m[1]), year)
     } },
   // 15th day of March, 2031 / 15th of March,2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
@@ -281,7 +321,7 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
   // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose.
-  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2})\\b`, 'gi'),
+  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{4}(?!\\d)|\\d{2}(?!\\d|,\\d))`, 'gi'),
     read: (m) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
@@ -289,6 +329,19 @@ const DATE_SOURCES: readonly DateSource[] = [
       const joined = separator.includes(',') || /of/i.test(separator)
       if (year.length === 2 && !joined) return undefined
       return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(year))
+    } },
+  // March 202: a year cut short to three digits is no date at all. A case number or a count is not a year.
+  // With a day in front, the day and the month are read by their own reader, which looks at the digits behind them.
+  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{3})(?!\\d)`, 'gi'),
+    read: (m, text) => {
+      const name = m[1] ?? ''
+      const separator = m[2] ?? ''
+      const digits = m[3] ?? ''
+      if (!monthWord(name, true, false)) return undefined
+      const day = DAY_BEFORE_MONTH.exec(text.slice(Math.max(0, m.index - 24), m.index))
+      if (day !== null && monthWord(name, false, day[1] !== undefined)) return undefined
+      const half = CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, null)
+      return half !== null && malformedYearDigits(digits, separator, text.slice(m.index + m[0].length)) ? { half } : undefined
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
@@ -300,6 +353,12 @@ const DATE_SOURCES: readonly DateSource[] = [
   // अक्टूबर 2026 / अक्टूबर, 2026, with no day.
   { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
     read: (m) => CALENDAR(null, hindiMonth(m[1]), Number(m[2])) },
+  // मार्च २०२: a Hindi month followed by a year cut short to three digits is no date at all.
+  { pattern: new RegExp(`(?<!\\d\\s+)${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}(\\d{3})${HINDI_EDGE_AFTER}`, 'gu'),
+    read: (m, text) => {
+      const half = CALENDAR(null, hindiMonth(m[1]), null)
+      return half !== null && malformedYearDigits(m[2] ?? '', '', text.slice(m.index + m[0].length)) ? { half } : undefined
+    } },
 ]
 
 // A month name with a year that no reader could read is unsupported, never invisible. The gap between the two may
@@ -314,7 +373,9 @@ const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
 
 // A stated date with the words it is written in, so a check can quote the fact back to the advocate as it reads
 // (factDetails.ts). `datesIn` is this reading with the writing dropped, kept for grounding and consistency.ts.
-export interface StatedDate { date: ParsedDate | null; written: string }
+// `half` is what stands before a figure that may be a year cut short or run on, or a count ("15 March 200 bags").
+// `sure` marks a half that is a date whatever the figure is: a day with its month.
+export interface StatedDate { date: ParsedDate | null; written: string; half?: ParsedDate; sure?: boolean }
 
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
 // a written date no calendar holds. The text is folded once, so one reading serves every keyboard and both scripts.
@@ -335,9 +396,25 @@ export const statedDates = (raw: string): StatedDate[] => {
     if (date === undefined) continue
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     covered.fill(1, span.start, span.end)
+    if (date !== null && 'half' in date) {
+      stated.push({ date: null, written: collapse(text.slice(span.start, span.end)), half: date.half, sure: false })
+      continue
+    }
     // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
+    // A year written with three digits or more than four was cut off by the reader, so it is no date without a year.
     const written = collapse(text.slice(span.start, span.end))
-    stated.push({ date: date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date, written })
+    const tail = text.slice(span.end)
+    const digitsAfter = /^([\s,]*)(\d+)/.exec(tail)
+    const malformedYear = date !== null && date.year === null && digitsAfter !== null
+      && malformedYearDigits(digitsAfter[2]!, digitsAfter[1]!, tail.slice(digitsAfter[0].length))
+    if (malformedYear) {
+      stated.push({ date: null, written: collapse(text.slice(span.start, span.end + digitsAfter[0].length)), half: date, sure: true })
+      continue
+    }
+    // The year it ran into belongs to the writing: "15 March-2023" is not "15 March-2024".
+    const halfRead = date === null ? null : HALF_READ_DATE.exec(text.slice(span.end, span.end + 7))
+    stated.push(halfRead === null ? { date, written }
+      : { date: null, written: collapse(text.slice(span.start, span.end + halfRead[0].length)) })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
@@ -349,7 +426,6 @@ export const statedDates = (raw: string): StatedDate[] => {
   return stated
 }
 
-const datesIn = (raw: string): (ParsedDate | null)[] => statedDates(raw).map((stated) => stated.date)
 
 // A fact holds a stated date when every part the paragraph states agrees with it. A year-less date needs the day
 // and the month; a day-less one needs the month and the year.
@@ -362,7 +438,17 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
   })
 
 const factDates = (texts: readonly string[]): ParsedDate[] =>
-  texts.flatMap((text) => datesIn(text)).filter((date): date is ParsedDate => date !== null)
+  texts.flatMap((text) => statedDates(text)).map((stated) => stated.date ?? stated.half ?? null)
+    .filter((date): date is ParsedDate => date !== null)
+
+const holdsFigure = (texts: readonly string[], figure: string): boolean => figure !== ''
+  && texts.some((text) => new RegExp(`(?<![\\d,./-])${figure}(?![\\d/-]|[.,]\\d)`).test(plainForReading(text)))
+
+// The figures a text writes like a date that no calendar holds, as they stand there: "15 March 200" before "bags" and
+// "12/3/200" of a plot number. A paragraph that repeats its fact's own writing says nothing the fact does not say.
+const unreadableIn = (texts: readonly string[]): Set<string> =>
+  new Set(texts.flatMap((text) => statedDates(text)).filter((stated) => stated.date === null)
+    .map((stated) => stated.written.toLowerCase()))
 
 // ---- amounts -------------------------------------------------------------------------------------------------------
 // Only a sum written in DIGITS with a money mark at it can be class A, and only class A drops a paragraph. A sum
@@ -455,6 +541,7 @@ const adjacent = (text: string, a: Token, b: Token): boolean => {
 
 // A quantity in words, one to twenty and the tens of each language. A word this reader does not hold is no quantity.
 const WORD_NUMBERS: readonly (readonly [string, number])[] = [
+  ['zero', 0], ['शून्य', 0],
   ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5], ['six', 6], ['seven', 7], ['eight', 8],
   ['nine', 9], ['ten', 10], ['eleven', 11], ['twelve', 12], ['thirteen', 13], ['fourteen', 14], ['fifteen', 15],
   ['sixteen', 16], ['seventeen', 17], ['eighteen', 18], ['nineteen', 19], ['twenty', 20], ['thirty', 30],
@@ -470,9 +557,10 @@ const WORD_NUMBERS: readonly (readonly [string, number])[] = [
 const SCALE_WORDS: readonly (readonly [string, number])[] = [
   ['hundred', 100], ['hundreds', 100], ['thousand', 1e3], ['thousands', 1e3], ['million', 1e6],
   ['millions', 1e6], ['lakh', 1e5], ['lakhs', 1e5], ['lac', 1e5], ['lacs', 1e5], ['crore', 1e7],
-  ['crores', 1e7], ['cr', 1e7], ['crs', 1e7], ['k', 1e3],
+  ['crores', 1e7], ['cr', 1e7], ['crs', 1e7], ['k', 1e3], ['billion', 1e9], ['billions', 1e9],
+  ['arab', 1e9], ['arabs', 1e9], ['kharab', 1e11], ['kharabs', 1e11],
   ['सौ', 100], ['सो', 100], ['हजार', 1e3], ['हज़ार', 1e3], ['लाख', 1e5], ['लक्ष', 1e5],
-  ['करोड़', 1e7], ['करोड', 1e7],
+  ['करोड़', 1e7], ['करोड', 1e7], ['अरब', 1e9], ['खरब', 1e11],
 ]
 
 const keyed = (rows: readonly (readonly [string, number])[]): Map<string, number> => {
@@ -483,6 +571,8 @@ const keyed = (rows: readonly (readonly [string, number])[]): Map<string, number
 
 const WORD_NUMBER = keyed(WORD_NUMBERS)
 const SCALE_WORD = keyed(SCALE_WORDS)
+// 'Arab' and 'Kharab' in Latin letters are ordinary words too, so they scale a figure only beside money.
+const LATIN_ARAB_SCALE = new Set(['arab', 'arabs', 'kharab', 'kharabs'])
 
 // The words that join one number word to the next inside a phrase: 'one hundred and twenty five'.
 const JOIN_WORDS: ReadonlySet<string> = new Set(['and', 'और'])
@@ -504,11 +594,14 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
   if (first.kind === 'word' && WORD_NUMBER.get(firstWord) === undefined && SCALE_WORD.has(firstWord)) return null
   let total = 0
   let current = 0
+  let currentSet = false
   let any = false
   let digits = false
   let big = false
   let kilo = false
   let scale = false
+  let scaleSeen = false
+  let lastScale = 0
   let thousandSeen = false
   let last = at - 1
   for (let i = at; i < tokens.length; i += 1) {
@@ -533,6 +626,7 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
       const word = WORD_NUMBER.get(name)
       if (word !== undefined) {
         current += word
+        currentSet = true
         any = true
         last = i
         continue
@@ -540,15 +634,22 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
       const weight = SCALE_WORD.get(name)
       if (weight === undefined) break
       if (weight >= 1000) {
-        total += (current === 0 ? 1 : current) * weight
+        const base = currentSet ? current : 1
+        // A larger scale after a smaller one is the smaller multiplied by it: 'one thousand crore' is 1000 crore.
+        if (scaleSeen && weight > lastScale) total = (total + current) * weight
+        else total += base * weight
         current = 0
+        currentSet = false
+        scaleSeen = true
+        lastScale = Math.max(lastScale, weight)
         if (weight >= 1e5) big = true
         else {
           thousandSeen = true
           if (name === 'k') kilo = true
         }
       } else {
-        current = (current === 0 ? 1 : current) * weight
+        current = (currentSet ? current : 1) * weight
+        currentSet = true
       }
       scale = true
       any = true
@@ -557,8 +658,9 @@ const readSum = (text: string, tokens: readonly Token[], at: number): Group | nu
     }
     if (token.kind === 'num') {
       const value = Number(token.text.replace(/,/g, ''))
-      if (!Number.isFinite(value) || current !== 0) break
+      if (!Number.isFinite(value) || currentSet) break
       current = value
+      currentSet = true
       digits = true
       any = true
       last = i
@@ -717,6 +819,11 @@ const amountSpans = (text: string, tokens: readonly Token[]): AmountSpan[] => {
     if (first === undefined || last === undefined) continue
     const before = markBefore(text, tokens, group.first)
     const after = markAfter(text, tokens, group.last)
+    const currencyMark = (token: Token | undefined): boolean =>
+      token !== undefined && token.kind === 'money' && token.text !== '/-'
+    const latinArab = tokens.slice(group.first, group.last + 1)
+      .some((token) => token.kind === 'word' && LATIN_ARAB_SCALE.has(lowerWord(token.text)))
+    if (latinArab && !currencyMark(before) && !currencyMark(after)) continue
     const marked = before !== undefined || after !== undefined
     // A sum in words is a sum with a scale word or a money word at it; a lone 'one' or 'five' is ordinary prose.
     if (!group.digits && !group.scale && !marked) continue
@@ -961,8 +1068,21 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
     if (reason === null && !badToken) {
       // Every date the paragraph states must be held by a fact it cites, whether or not the section needs facts.
       // A written date no calendar holds, or one no fact holds, is unsupported.
+      // The writing of a fact that only looks like a broken date is held when the paragraph repeats it.
       const held = factDates(factTexts)
-      if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
+      const unreadable = unreadableIn(factTexts)
+      const unreadableHeld = ({ written, half, sure }: StatedDate): boolean => {
+        if (unreadable.has(written.toLowerCase())) return true
+        if (half === undefined || (sure === true && !holdsDate(held, half))) return false
+        const figure = /\d+$/.exec(written)?.[0] ?? ''
+        if (holdsFigure(factTexts, figure)) return true
+        // Three digits are a year cut short only where a fact's own year for that date begins with them: "12 March 202"
+        // of a fact of 12 March 2021. Anything else is a count ("On 15 March, 200 bags").
+        return figure.length === 3 && !held.some((fact) => fact.month === half.month && fact.year !== null
+          && (half.day === null || fact.day === half.day) && String(fact.year).startsWith(figure))
+      }
+      if (statedDates(para.text).some((stated) =>
+        (stated.date === null ? !unreadableHeld(stated) : !holdsDate(held, stated.date)))) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
     // A class A figure that no text holds drops the paragraph, the way an unsupported date does. A class B figure never

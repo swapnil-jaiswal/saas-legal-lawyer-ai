@@ -132,7 +132,7 @@ describe('runExtract: the case register guard', () => {
     'मिरेल टंडाकर shall vacate the shop.',
   ])('hides a hidden case name in an extract request: %s', async (text) => {
     const sent: string[] = [];
-    const result = await run(matterWith(text), people, sent);
+    const result = await run(matterWith(text), people.map((one) => ({ ...one, aliases: [...one.aliases, 'मिरेल टंडाकर'] })), sent);
     expect(result.ok).toBe(true);
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toMatch(NAMES);

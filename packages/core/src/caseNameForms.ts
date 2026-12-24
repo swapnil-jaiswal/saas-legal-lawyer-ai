@@ -31,8 +31,12 @@ export interface Row {
   sentences: string[]
   /** How many times the word stands in each shown sentence. */
   sentenceCounts?: number[]
+  /** The whole sentence behind each shown one: a long sentence is shown in parts, and its key needs every word. */
+  wholeSentences?: string[]
   /** Longer words that begin with this hidden word (जानकी for जान). */
   joined: string[]
+  /** The same longer words exactly as they stand in the texts, every spelling once. */
+  joinedAsTyped?: string[]
 }
 
 export interface FindResult {
@@ -321,7 +325,7 @@ const hyphenLineGap = (gap: string): boolean => /^[ \t]*[-\u2010\u2011][ \t]*\r?
 const lineBreakGap = (gap: string): boolean => /^[ \t]*\r?\n[\s]*$/u.test(gap)
 const spaceGap = (gap: string): boolean => /^\s+$/u.test(gap)
 const wordGap = (gap: string): boolean =>
-  gap.length > 0 && gap.length <= 6 && !WORD_FORBIDDEN_RE.test(gap)
+  gap.length > 0 && (gap.length <= 6 || gap.replace(/\s+/gu, ' ').length <= 6) && !WORD_FORBIDDEN_RE.test(gap)
 
 const foldText = (text: string): FoldedText => {
   const folded = foldClusters(text)
@@ -727,26 +731,31 @@ const sentenceIndexAt = (bounds: SentenceBounds, pos: number): number => {
 
 const MAX_SHOWN = 300
 
-const shownSentence = (text: string, bounds: SentenceBounds, idx: number, occStart: number, occEnd: number): string => {
-  let s = bounds.starts[idx] as number
-  let e = bounds.ends[idx] as number
-  while (s < e && /\s/u.test(text[s] as string)) s++
-  while (e > s && /\s/u.test(text[e - 1] as string)) e--
-  if (e <= s) return ''
-  if (e - s > MAX_SHOWN) {
-    const occLen = Math.max(1, occEnd - occStart)
-    let ws = Math.max(s, occStart - Math.floor((MAX_SHOWN - Math.min(occLen, MAX_SHOWN)) / 2))
-    let we = ws + MAX_SHOWN
-    if (we > e) { we = e; ws = Math.max(s, we - MAX_SHOWN) }
-    if (ws > occStart) ws = occStart
-    if (we < occEnd) we = Math.min(e, occEnd)
-    s = ws
-    e = we
-    while (s < e && /\s/u.test(text[s] as string)) s++
-    while (e > s && /\s/u.test(text[e - 1] as string)) e--
-    if (e <= s) return ''
+interface Mention { start: number; end: number }
+
+/** The sentence as it stands, without the spaces at its ends. */
+const wholeSentence = (text: string, bounds: SentenceBounds, idx: number): string =>
+  text.slice(bounds.starts[idx] as number, bounds.ends[idx] as number).trim()
+
+/** A sentence up to MAX_SHOWN characters is shown whole. Of a longer one, a part round every mention is shown. */
+const shownSentence = (text: string, bounds: SentenceBounds, idx: number, mentions: readonly Mention[]): string => {
+  const whole = wholeSentence(text, bounds, idx)
+  if (whole.length <= MAX_SHOWN || mentions.length === 0) return whole
+  const s = bounds.starts[idx] as number
+  const e = Math.max(bounds.ends[idx] as number, ...mentions.map((one) => one.end))
+  const side = mentions.length === 1 ? MAX_SHOWN / 2 : MAX_SHOWN / 3
+  const parts: Mention[] = []
+  for (const one of [...mentions].sort((a, b) => a.start - b.start)) {
+    let from = Math.max(s, one.start - side)
+    let to = Math.min(e, one.end + side)
+    // A part never begins or ends inside a word.
+    while (from > s && from < one.start && !/\s/u.test(text[from - 1] as string)) from++
+    while (to < e && to > one.end && !/\s/u.test(text[to] as string)) to--
+    const last = parts[parts.length - 1]
+    if (last !== undefined && from <= last.end + 1) last.end = Math.max(last.end, to)
+    else parts.push({ start: from, end: to })
   }
-  return text.slice(s, e)
+  return parts.map((part) => text.slice(part.start, part.end).trim()).join(' … ')
 }
 
 const isDigitAt = (norm: string, at: number): boolean => {
@@ -812,12 +821,12 @@ const occInfo = (ft: FoldedText, occ: Occurrence): {
   }
 }
 
-const alnumRunAt = (ft: FoldedText, startNorm: number, endNorm: number): string => {
+const alnumRunAt = (ft: FoldedText, startNorm: number, endNorm: number): [number, number] => {
   let l = startNorm
   while (l > 0 && isAlnumAt(ft.norm, l - 1)) l--
   let r = endNorm
   while (r < ft.norm.length && isAlnumAt(ft.norm, r)) r++
-  return ft.norm.slice(l, r)
+  return [l, r]
 }
 
 const choiceKeyForms = (key: string): string[] => {
@@ -919,6 +928,8 @@ export function findPieces(
   texts: readonly string[],
   people: readonly FormsPerson[],
   choices: Readonly<Record<string, Readonly<Record<string, 'hide' | 'ask'>> | undefined>>,
+  /** The texts as typed, when some marks of `texts` were read as spaces: same lengths, and what is shown. */
+  asTyped: readonly string[] = texts,
 ): FindResult {
   const folded = texts.map((text) => foldText(text))
 
@@ -958,9 +969,11 @@ export function findPieces(
     return id
   }
   for (const entry of formEntries) addTarget(entry.words[0] as string)
+  // Only a hidden person's words are looked for alone: a visible party's own words are never a question.
+  const asked = people.filter((person) => person.visible !== true)
   const personWords = new Map<string, string[]>()
   const markedWords = new Set<string>()
-  for (const person of people) {
+  for (const person of asked) {
     const words = offeredFromParts(personParts.get(person.id) ?? []).words
     personWords.set(person.id, words)
     for (const word of words) {
@@ -1078,7 +1091,7 @@ export function findPieces(
 
   // Word pieces: one pass per word for every person sharing it.
   const hidersByWord = new Map<string, string[]>()
-  for (const person of people) {
+  for (const person of asked) {
     const words = personWords.get(person.id) ?? []
     const chosen = foldedChoices(person.id, choices)
     for (const word of words) {
@@ -1141,7 +1154,7 @@ export function findPieces(
 
   // Rows for every word marked ask or hide: computed once per word, given to every person who has it.
   const rowWordSet = new Set<string>()
-  for (const person of people) {
+  for (const person of asked) {
     const ownInitials = personInitials.get(person.id)
     const words = personWords.get(person.id) ?? []
     const initialsOnly = words.length > 0 && words.every((word) => ownInitials?.has(word) === true)
@@ -1150,49 +1163,44 @@ export function findPieces(
       rowWordSet.add(word)
     }
   }
-  const wordResults = new Map<string, { sentences: string[]; sentenceCounts: number[]; joined: string[] }>()
+  const wordResults = new Map<string, Required<Omit<Row, 'personId' | 'word'>>>()
   for (const word of rowWordSet) {
     const id = targetIndex.get(word)
     if (id === undefined) continue
-    const sentences: string[] = []
-    const sentenceCounts: number[] = []
-    const sentenceAt = new Map<string, number>()
-    const noteSentence = (sentenceKey: string, sentence: string): number | null => {
-      const at = sentenceAt.get(sentenceKey)
-      if (at !== undefined) {
-        sentenceCounts[at] = (sentenceCounts[at] as number) + 1
-        return at
-      }
-      if (sentence === '') return null
-      const index = sentences.length
-      sentences.push(sentence)
-      sentenceCounts.push(1)
-      sentenceAt.set(sentenceKey, index)
-      return index
+    const places = new Map<string, { ti: number; idx: number; mentions: Mention[] }>()
+    const noteMention = (ti: number, start: number, end: number): void => {
+      const idx = sentenceIndexAt(getBounds(ti), start)
+      const key = `${ti}:${idx}`
+      const held = places.get(key)
+      if (held === undefined) places.set(key, { ti, idx, mentions: [{ start, end }] })
+      else held.mentions.push({ start, end })
     }
     const joined: string[] = []
     const joinedSet = new Set<string>()
-    const addJoined = (value: string): void => {
-      if (value === '' || value === word || joinedSet.has(value)) return
+    const joinedAsTyped: string[] = []
+    const addJoined = (value: string, typed: string): void => {
+      if (value === '' || value === word) return
+      if (typed !== '' && !joinedAsTyped.includes(typed)) joinedAsTyped.push(typed)
+      if (joinedSet.has(value)) return
       joinedSet.add(value)
       joined.push(value)
     }
+    const addRun = (ft: FoldedText, text: string, startNorm: number, endNorm: number): void => {
+      const [l, r] = alnumRunAt(ft, startNorm, endNorm)
+      addJoined(ft.norm.slice(l, r), text.slice(ft.fStart[l] as number, ft.fEnd[r - 1] as number))
+    }
     const marked = !isPlainWord(word)
     for (let ti = 0; ti < texts.length; ti++) {
-      const text = texts[ti] as string
+      const text = asTyped[ti] as string
       const ft = folded[ti] as FoldedText
-      const bounds = getBounds(ti)
       if (marked) {
         const list = markedOccurrences[ti]?.get(word)
         if (list === undefined) continue
         for (const occ of list) {
           if (pieceIndex[ti]?.overlaps(occ.startOrig, occ.endOrig) === true) continue
           if (visibleIndex[ti]?.overlaps(occ.startOrig, occ.endOrig) === true) continue
-          if (occ.borderBefore || occ.borderAfter) addJoined(alnumRunAt(ft, occ.normStart, occ.normEnd))
-          const sentenceIdx = sentenceIndexAt(bounds, occ.startOrig)
-          const sentenceKey = `${ti}:${sentenceIdx}`
-          const sentence = shownSentence(text, bounds, sentenceIdx, occ.startOrig, occ.endOrig)
-          noteSentence(sentenceKey, sentence)
+          if (occ.borderBefore || occ.borderAfter) addRun(ft, text, occ.normStart, occ.normEnd)
+          noteMention(ti, occ.startOrig, occ.endOrig)
         }
         continue
       }
@@ -1224,22 +1232,30 @@ export function findPieces(
           }
         }
         if (!plainEnding) {
-          if (endingWord !== null) addJoined(endingWord)
-          else if (info.borderBefore || info.borderAfter) addJoined(alnumRunAt(ft, info.startNorm, info.endNorm))
+          const su = ft.units[occ.startUi] as Unit
+          if (endingWord !== null) addJoined(endingWord, text.slice(info.startOrig, eu.endOrig))
+          else if (info.borderBefore || info.borderAfter) addRun(ft, text, info.startNorm, info.endNorm)
           else if (!info.atStart) {
-            const unitWord = occ.startUi === occ.endUi ? eu.word : `${(ft.units[occ.startUi] as Unit).word}${eu.word}`
-            addJoined(unitWord)
+            const unitWord = occ.startUi === occ.endUi ? eu.word : `${su.word}${eu.word}`
+            addJoined(unitWord, text.slice(su.startOrig, eu.endOrig))
           }
         }
-        const sentenceIdx = sentenceIndexAt(bounds, info.startOrig)
-        const sentenceKey = `${ti}:${sentenceIdx}`
-        const sentence = shownSentence(text, bounds, sentenceIdx, info.startOrig, info.endOrig)
-        noteSentence(sentenceKey, sentence)
+        noteMention(ti, info.startOrig, info.endOrig)
       }
     }
-    if (sentences.length > 0) wordResults.set(word, { sentences, sentenceCounts, joined })
+    const wholeSentences: string[] = []
+    const sentences: string[] = []
+    const sentenceCounts: number[] = []
+    for (const { ti, idx, mentions } of places.values()) {
+      const shown = shownSentence(asTyped[ti] as string, getBounds(ti), idx, mentions)
+      if (shown === '') continue
+      wholeSentences.push(wholeSentence(asTyped[ti] as string, getBounds(ti), idx))
+      sentences.push(shown)
+      sentenceCounts.push(mentions.length)
+    }
+    if (sentences.length > 0) wordResults.set(word, { sentences, sentenceCounts, wholeSentences, joined, joinedAsTyped })
   }
-  for (const person of people) {
+  for (const person of asked) {
     const words = personWords.get(person.id) ?? []
     const ownInitials = personInitials.get(person.id)
     const initialsOnly = words.length > 0 && words.every((word) => ownInitials?.has(word) === true)
@@ -1247,7 +1263,7 @@ export function findPieces(
       if (ownInitials?.has(word) === true && !initialsOnly) continue
       const result = wordResults.get(word)
       if (result === undefined) continue
-      rows.push({ personId: person.id, word, sentences: result.sentences, sentenceCounts: result.sentenceCounts, joined: result.joined })
+      rows.push({ personId: person.id, word, ...result })
     }
   }
 

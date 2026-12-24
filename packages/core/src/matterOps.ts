@@ -17,6 +17,7 @@ import { filingChecklistFor } from './filingChecklist'
 import { isOwnDefectTickId } from './defectSettings'
 import { ALL_DEFINITIONS } from './doctypes'
 import { realParties } from './hiddenWords'
+import { standsInCase } from './caseMembership'
 import { readDiary } from './caseDiary'
 import { sanitizeSelfChecks } from './selfCheck'
 
@@ -109,9 +110,14 @@ const readTextList = (value: unknown, field: string, errors: string[]): string[]
   return value.filter((item): item is string => typeof item === 'string')
 }
 
+const LONG_YEAR = /^\+?\d{5,6}-\d{2}-\d{2}$/
+
 const readDate = (value: unknown, field: string, errors: string[]): IsoDate | null => {
   if (value === undefined || value === null) return null
   if (isIsoDate(value)) return value
+  // A date box once let a year have five or six digits, and that date was saved. It is read as no date, so the draft
+  // opens again and the advocate can type the date anew. Every other value is still refused.
+  if (typeof value === 'string' && LONG_YEAR.test(value)) return null
   errors.push(`${field} is not a date`)
   return null
 }
@@ -189,7 +195,7 @@ const readRoleChosen = (value: unknown, field: string, errors: string[]): false 
   return undefined
 }
 
-const parseParties = (value: unknown, errors: string[]): Party[] => {
+const parseParties = (value: unknown, errors: string[], inCase = false): Party[] => {
   const list = readList(value, 'parties', errors)
   if (list === null) return []
   const parties: Party[] = []
@@ -219,6 +225,8 @@ const parseParties = (value: unknown, errors: string[]): Party[] => {
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
       ...(hidden === true ? { hidden: true as const } : {}),
+      // The case register's mark on a hidden word (hiddenWords.ts), kept only while the paper belongs to a case.
+      ...(inCase && hidden === true && raw.guard === true ? { guard: true as const } : {}),
       ...(roleChosen === false ? { roleChosen: false as const } : {}),
     })
   })
@@ -552,7 +560,7 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
       sought: readBoolean(stayRecord.sought, 'stay.sought', errors, false),
       interimRelief: readText(stayRecord.interimRelief, 'stay.interimRelief', errors),
     },
-    parties: parseParties(body.parties, errors),
+    parties: parseParties(body.parties, errors, standsInCase(body)),
     facts: parseFacts(body.facts, errors),
     chronology: parseChronology(body.chronology, errors),
     annexures: parseAnnexures(body.annexures, errors),

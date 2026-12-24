@@ -14,7 +14,7 @@ The box takes the dates you type. They are the date on the cheque, the date it w
 
 From these it shows the days below, each with its last day.
 
-The last day to present the cheque is three months from the date on the cheque. The box does not know of a shorter validity printed on the cheque, so check that yourself.
+The last day to present the cheque is three months from the date on the cheque, or six months for a cheque dated before 1 April 2012. The box does not know of a shorter validity printed on the cheque, so check that yourself.
 
 The last day to send the notice is 30 days from the bank's information that the cheque was returned unpaid. If that date is blank, the date of the return memo is used instead. The box counts the notice as sent, not as received.
 

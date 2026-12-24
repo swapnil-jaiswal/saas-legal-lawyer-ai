@@ -179,7 +179,7 @@ const limitKey = (count: number): string =>
  */
 export interface JudgmentBack {
   section: string;
-  paragraph: number;
+  paragraph: number | string;
   onBack: () => void;
 }
 
@@ -282,7 +282,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
             {passages.map((passage) => (
               <li key={passage.id} style={rowStyle}>
                 <span style={excerptStyle}>{excerptOf(text, passage.start, passage.end)}</span>
-                <button type="button" onClick={() => onRemovePassage(passage.id)}>
+                <button type="button" onClick={() => { textRef.current?.focus({ preventScroll: true }); onRemovePassage(passage.id); }}>
                   {t('authorities.viewer.remove')}
                 </button>
               </li>

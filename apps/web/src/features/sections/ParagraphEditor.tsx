@@ -272,6 +272,14 @@ export const ParagraphEditor = ({
   const onFocusedRef = useRef(onFocused);
   onFocusedRef.current = onFocused;
   const boxOpen = open !== false && held !== null;
+  // The box that closes takes the focused control with it (Escape, Cancel, Save), so Edit takes the focus back.
+  const editRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(boxOpen);
+  useEffect(() => {
+    const closed = wasOpen.current && !boxOpen;
+    wasOpen.current = boxOpen;
+    if (closed && document.activeElement === document.body) editRef.current?.focus({ preventScroll: true });
+  }, [boxOpen]);
   useEffect(() => {
     if (!boxOpen || (!wantFocus.current && !focusOnOpen)) return;
     wantFocus.current = false;
@@ -300,7 +308,7 @@ export const ParagraphEditor = ({
   const key = pendingKey(sectionId, paragraph.id);
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
-  const pending = typing !== null && typing.trim() !== paragraph.text;
+  const pending = typing !== null && typing.trim() !== paragraph.text.trim();
   // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
   // leave that text without the box it was meant for.
   const bar = useDictationBar();
@@ -364,7 +372,7 @@ export const ParagraphEditor = ({
       setProblem(true);
       return false;
     }
-    if (text === paragraph.text) {
+    if (text === paragraph.text.trim()) {
       setProblem(false);
       setCiteAsk(null);
       pendingEdits.delete(key);
@@ -498,7 +506,7 @@ export const ParagraphEditor = ({
         {shown}
         {onSave === undefined ? null : (
           <div style={rowStyle}>
-            <button type="button" disabled={disabled} onClick={() => {
+            <button type="button" ref={editRef} disabled={disabled} onClick={() => {
               setProblem(false);
               setAsking(false);
               wantFocus.current = true;

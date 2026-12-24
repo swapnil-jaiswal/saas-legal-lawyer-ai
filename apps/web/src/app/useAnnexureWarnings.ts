@@ -14,6 +14,7 @@ import type {
   AnnexureNumberFormat, AnnexureRecord, AnnexureRuleLibrary, AnnexureRuleSet,
   AnnexureRuleSetting, AnnexureWarning,
 } from '@arzi/core/annexureRuleFormat'
+import { ANNEXURE_RULES_STORAGE_KEY } from '@arzi/core/annexureRuleFormat'
 import { annexureRecordsOf, withAnnexureRecord } from '@arzi/core/annexureContentChecks'
 import {
   annexureWarnings, courtRuleSettings, readAnnexureDismissals, setAnnexureDismissed,
@@ -81,7 +82,15 @@ export const useAnnexureRuleLibrary = (
       setLibrary(change.store === store ? change.library : store.load())
     }
     libraryListeners.add(listener)
-    return () => { libraryListeners.delete(listener) }
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== null && event.key !== ANNEXURE_RULES_STORAGE_KEY) return
+      setLibrary(store.load())
+    }
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+    return () => {
+      libraryListeners.delete(listener)
+      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+    }
   }, [store])
 
   const settings = useMemo(() => courtRuleSettings(library, courtId), [library, courtId])

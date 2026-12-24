@@ -48,6 +48,14 @@ export const caseNamesWords: UiCatalogue = {
     en: 'The last check refused this place in the sentence: {piece}',
     hi: 'अंतिम जाँच ने वाक्य में इस स्थान को रोका: {piece}',
   },
+  'case_names.copy_not_in_case': {
+    en: 'Nothing was sent. This is a second copy of a paper in a case, so the names of the case cannot be checked here. Work in the paper that is in the case.',
+    hi: 'कुछ नहीं भेजा गया। यह मुकदमे के एक मसौदे की दूसरी प्रति है, इसलिए मुकदमे के नाम यहाँ जाँचे नहीं जा सकते। मुकदमे में मौजूद मसौदे में ही काम करें।',
+  },
+  'case_names.place_stuck': {
+    en: 'These words cannot be hidden as they stand here. Change them in the text and try again: {piece}',
+    hi: 'ये शब्द यहाँ जैसे लिखे हैं, वैसे छिपाए नहीं जा सकते। मूल पाठ में इन्हें बदलकर फिर कोशिश करें: {piece}',
+  },
   'case_names.show_all': { en: 'Show all', hi: 'सभी दिखाएँ' },
   'case_names.show_fewer': { en: 'Show fewer', hi: 'कम दिखाएँ' },
   'case_names.spellings_for': { en: 'Spellings for {name}', hi: '{name} के नाम की वर्तनियाँ' },

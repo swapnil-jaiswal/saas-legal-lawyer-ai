@@ -135,6 +135,25 @@ describe('period-history through the real DO', () => {
   })
 })
 
+describe('renewal with the current period missing through the real DO', () => {
+  it('starts after the highest stored history number, not again at 1', async () => {
+    const data = new Map<string, unknown>([
+      [periodHistKey(A, 1), rec(1, { endedMs: NOW - 3000, endedBy: 'renewed' })],
+      [periodHistKey(A, 2), rec(2, { endedMs: NOW - 2000, endedBy: 'renewed' })],
+      [periodHistKey(A, 3), rec(3, { endedMs: NOW - 1000, endedBy: 'renewed' })],
+    ])
+    const { post } = makeDo(data)
+    const res = await post<{ ok: boolean; value: { result: string; before: null; after: PeriodView } }>(act(1, {
+      act: 'renewPeriod', seenN: 0, advocate: { email: EMAIL, account: A, allowed: true, bound: true }, setting,
+    }))
+    expect(res.ok).toBe(true)
+    expect(res.value.before).toBeNull()
+    expect(res.value.after.n).toBe(4)
+    expect((data.get(periodKey(A)) as PeriodRecord).n).toBe(4)
+    expect(data.has(periodHistKey(A, 1))).toBe(true)
+  })
+})
+
 describe('a damaged moreReq through the real DO', () => {
   const damagedReq = { v: 1, askedMs: 1, note: 'x', state: 'open' }
 

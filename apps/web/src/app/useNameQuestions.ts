@@ -1,6 +1,6 @@
 // The name questions of a paper: holds a request while any word of it is still open, asks the advocate with the
 // card, saves each answer in the case's name choices item and then lets the held action go on once, built afresh.
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { hiddenPeople } from '@arzi/core/casePeople';
 import type { OpenNameWord, PaperLeaves } from '@arzi/core/caseNameDecisions';
@@ -56,7 +56,16 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
   const [error, setError] = useState<string | null>(null);
   const [memoryOnly, setMemoryOnly] = useState(false);
   const pendingRef = useRef<Pending | null>(null);
-  const savingRef = useRef(false);
+  const savingRef = useRef<Promise<void>>(Promise.resolve());
+  // The paper and case the card stands for. A card of another paper is taken away: its answers would go to the wrong one.
+  const place = JSON.stringify([active, caseId, paperId]);
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  useEffect(() => () => {
+    pendingRef.current = null;
+    setOpen([]);
+    setError(null);
+  }, [place]);
   // The exact joined words answered Hide for each paper: they become hidden entries of that paper's next request.
   const joinedHidesRef = useRef<Record<string, string[]>>({});
   const addJoinedHides = useCallback((words: readonly string[]): void => {
@@ -105,10 +114,12 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     return hidden.filter((person) => namesWant.has(person.name)).map((person) => person.id);
   }, [people]);
 
-  const dropWord = useCallback((word: string): void => {
+  /** Takes answered rows off the card. The held action goes on once, when no row is left. */
+  const dropWords = useCallback((words: readonly string[]): void => {
     const current = pendingRef.current;
     if (current === null) return;
-    const rest = current.open.filter((row) => row.word !== word);
+    const rest = current.open.filter((row) => !words.includes(row.word));
+    if (rest.length === current.open.length) return;
     if (rest.length === 0) {
       pendingRef.current = null;
       setOpen([]);
@@ -125,30 +136,31 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     return emptyNameChoices(caseId);
   };
 
-  const save = useCallback(async (change: (item: CaseNameChoices | null) => CaseNameChoices, next: CaseNameChoices,
-    after: () => void): Promise<void> => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    try {
-      if (port === undefined) {
-        // No port at all: the answer is kept in memory for this session and the request goes on.
-        itemRef.current = next;
-        setMemoryOnly(true);
-        setError(null);
-        after();
+  // One answer is saved at a time: an answer pressed while another is being saved waits its turn and is never lost.
+  const save = useCallback((change: (item: CaseNameChoices | null) => CaseNameChoices, after: () => void): void => {
+    const forPaper = placeRef.current;
+    const run = async (): Promise<void> => {
+      if (placeRef.current !== forPaper) return;
+      const next = change(itemRef.current);
+      try {
+        if (port === undefined) {
+          // No port at all: the answer is kept in memory for this session and the request goes on.
+          setMemoryOnly(true);
+        } else {
+          await port.save(change);
+          if (port.storageRefused === true) setMemoryOnly(true);
+        }
+      } catch {
+        // A failed save keeps the card open with the same words and sends nothing.
+        if (placeRef.current === forPaper) setError(saveFailedText());
         return;
       }
-      await port.save(change);
+      if (placeRef.current !== forPaper) return;
       itemRef.current = next;
-      if (port.storageRefused === true) setMemoryOnly(true);
       setError(null);
       after();
-    } catch {
-      // A failed save keeps the card open with the same words and sends nothing.
-      setError(saveFailedText());
-    } finally {
-      savingRef.current = false;
-    }
+    };
+    savingRef.current = savingRef.current.then(run, run);
   }, [port, saveFailedText]);
 
   const onHide = useCallback((word: string): void => {
@@ -165,10 +177,9 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
       for (const id of ids) next = withWordChoice(next, id, row.word, 'hide', at);
       return next;
     };
-    const next = change(itemRef.current);
-    void save(change, next, () => dropWord(word));
+    save(change, () => dropWords([word]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addJoinedHides, idsFor, now, save, dropWord]);
+  }, [addJoinedHides, idsFor, now, save, dropWords]);
 
   const onHideAll = useCallback((): void => {
     const pending = pendingRef.current;
@@ -183,16 +194,9 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
       }
       return next;
     };
-    const next = change(itemRef.current);
-    void save(change, next, () => {
-      const current = pendingRef.current;
-      if (current === null) return;
-      pendingRef.current = null;
-      setOpen([]);
-      current.retry();
-    });
+    save(change, () => dropWords(rows.map((row) => row.word)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addJoinedHides, idsFor, now, save]);
+  }, [addJoinedHides, idsFor, now, save, dropWords]);
 
   const onLeave = useCallback((word: string): void => {
     const pending = pendingRef.current;
@@ -204,10 +208,9 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
       const leaves = base.papers?.[paperId] ?? {};
       return { ...base, papers: { ...(base.papers ?? {}), [paperId]: withLeave(leaves, row) } };
     };
-    const next = change(itemRef.current);
-    void save(change, next, () => dropWord(word));
+    save(change, () => dropWords([word]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paperId, save, dropWord]);
+  }, [paperId, save, dropWords]);
 
   const onCancel = useCallback((): void => {
     pendingRef.current = null;

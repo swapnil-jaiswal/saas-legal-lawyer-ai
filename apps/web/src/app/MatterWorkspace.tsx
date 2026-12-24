@@ -40,7 +40,7 @@ import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Pa
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
-import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
+import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -54,9 +54,11 @@ import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
+import { paperStateOf, standsInCase } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
@@ -67,7 +69,7 @@ import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber,
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
-import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
+import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withoutGuardMarks, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
 import { enforceGrounding, groundExtraction, parseExtractOutput, parseSectionOutput, parseSupportOutput } from '@arzi/core/grounding';
@@ -124,7 +126,7 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
@@ -166,7 +168,7 @@ import { useMatterAutosave } from './useMatterAutosave';
 import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
 import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
-import type { OpenCaseHost } from './caseHost/useCaseHost';
+import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
@@ -189,7 +191,7 @@ import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
-import { EntrySteps } from '../features/entry/EntrySteps';
+import { EntrySteps, OPTIONAL } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
 import { DraftOverview } from '../features/entry/DraftOverview';
 import type { ContinueTarget } from '../features/entry/DraftOverview';
@@ -739,6 +741,35 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
 // before, and a date typed for today must not read as a later one. The machine's own time zone never moves it.
 export const localDay = (at: IsoDateTime): IsoDate => indiaDay(new Date(at));
 
+// The number a printed paragraph label stands for: arabic digits, a bijective alphabetic label or a lower-case
+// roman numeral. A label of another style gives null and the caller falls back to the place in the section.
+const numberOfLabel = (label: string, style: string | undefined): number | null => {
+  if (/^\d+$/.test(label)) return Number.parseInt(label, 10)
+  if (style === 'lower_roman') {
+    if (!/^[ivxlcdm]+$/.test(label)) return null
+    const values: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
+    let total = 0
+    for (let at = 0; at < label.length; at += 1) {
+      const value = values[label.charAt(at)] ?? 0
+      const next = values[label.charAt(at + 1)] ?? 0
+      total += value < next ? -value : value
+    }
+    return total > 0 ? total : null
+  }
+  if (style === 'upper_alpha' || style === 'lower_alpha') {
+    if (!/^[A-Za-z]+$/.test(label)) return null
+    let total = 0
+    for (let at = 0; at < label.length; at += 1) {
+      const code = label.charCodeAt(at)
+      const digit = style === 'upper_alpha' ? code - 65 : code - 97
+      if (digit < 0 || digit > 25) return null
+      total = total * 26 + digit + 1
+    }
+    return total
+  }
+  return null
+}
+
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
   // language this browser kept is only the fallback for a workspace opened on its own.
@@ -1095,10 +1126,29 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     patchMeta(written);
   }, [patchMeta, initialId]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
-  const matter = autosave.matter;
-
+  // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
+  // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
+  const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
+  const stored = autosave.matter;
   // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
   const { caseHost, onCasePaper } = p;
+  const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
+  // A paper that others of its case were made from can hold nothing of the case itself, while the case host knows it as
+  // a paper of the case. It is guarded like the others, and its state is written with the first name the guard adds:
+  // opening it writes nothing. With no record there is no case yet, only papers made from one another.
+  const caseBody = stored as unknown as Record<string, unknown>;
+  const holdsNoCase = readCaseLink(caseBody.caseLink) === null && paperStateOf(caseBody) === null;
+  // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
+  const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
+  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
+    && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
+  // The marks of the name guard count only while the paper stands in a case and the switch is on.
+  const matter = useMemo(() => {
+    if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
+    return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
+      ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
+  }, [stored, caseSwitchOn, hostRoot]);
+
   const [caseOpen, setCaseOpen] = useState(false);
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
   const draftTools = useMemo(() => draftToolsFor(p.draftTools ?? readDraftTools(), matter.docTypeId), [p.draftTools, matter.docTypeId]);
@@ -1123,21 +1173,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   [caseOn, caseFiled, draftId, initial.meta.title, matter, editCasePaper, flushCasePaper]);
   useEffect(() => { onCasePaper?.(casePaper); }, [onCasePaper, casePaper]);
   useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
-  const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
   // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
+  // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
-  // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
-  // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
-  const caseSwitchOn = p.caseRegisterOn === true || caseHost !== undefined || readCaseRegisterSetting().enabled;
+  const inCase = hostUnread || hostRoot || standsInCase(matter as unknown as Record<string, unknown>);
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
-  const casePeople = caseSwitchOn && caseLink !== null && caseRecordReady ? caseRecord.people : null;
+  const casePeople = caseSwitchOn && inCase && caseRecordReady ? caseRecord.people : null;
   // The case's saved name choices for this paper. Without the port, or with the switch off or no case link, the
   // paper is guarded exactly as before.
   const namePort = p.nameChoices;
-  const namesOn = caseSwitchOn && caseLink !== null && namePort !== undefined;
+  const namesOn = caseSwitchOn && inCase && namePort !== undefined;
   const namesWaiting = namesOn && namePort !== undefined && !namePort.ready;
-  const nameCaseId = caseRecordReady ? caseRecord.id : (caseLink?.root ?? '');
+  const nameCaseId = caseRecordReady ? caseRecord.id : (caseLink?.root ?? draftId);
   const nameQuestions = useNameQuestions({
     ...(namePort === undefined ? {} : { port: namePort }),
     active: namesOn,
@@ -1149,8 +1197,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   });
   // Linked to a case whose host or record is loading, missing or unreadable, or whose saved name choices are still
   // being read: nothing is sent.
-  const caseBlockedMessage = caseSwitchOn && caseLink !== null && !caseRecordReady
-    ? translate(uiLang, caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
+  const caseBlockedMessage = caseSwitchOn && inCase && !caseRecordReady
+    ? translate(uiLang, caseHost?.copy === true ? 'case_names.copy_not_in_case'
+      : caseRecord === 'missing' && !hostUnread ? 'case_register.missing' : 'case_register.send_unread')
     : namesWaiting ? translate(uiLang, 'case_register.send_unread')
     : null;
   // The name guard is handed on only for a linked paper whose record is ready or whose refusal must be shown:
@@ -1160,20 +1209,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     editCasePaper((current) => {
       if (current === base) return guarded;
       const known = new Set(current.parties.map((party) => party.id));
-      // A hidden word the paper already holds under that name is never added twice: two roads may guard the same
-      // press before the first save has drawn again.
+      // A hidden word the paper already holds under that very name is never added twice: two roads may guard the same
+      // press before the first save has drawn again. Another spelling is its own word, so each comes back as typed.
       const hiddenNames = new Set(current.parties.filter((party) => party.hidden === true)
         .flatMap((party) => [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])])
-        .map((name) => compareForm(typeof name === 'string' ? name : '')));
+        .map((name) => (typeof name === 'string' ? name.trim() : '')));
       const added = guarded.parties.filter((party) => party.hidden === true && !known.has(party.id)
-        && !hiddenNames.has(compareForm(party.name)));
-      if (added.length === 0) return current;
-      return { ...current, parties: [...current.parties, ...added] };
+        && !hiddenNames.has(party.name.trim()));
+      // The first name of a paper that held nothing of its case brings the case's state with it.
+      const now = current as unknown as Record<string, unknown>;
+      const state = (guarded as unknown as Record<string, unknown>).caseRegister;
+      const withState = now.caseLink === undefined && now.caseRegister === undefined && state !== undefined
+        ? { ...current, caseRegister: state } as unknown as MatterBodyV1 : current;
+      if (added.length === 0) return withState;
+      return { ...withState, parties: [...current.parties, ...added] };
     }), [editCasePaper]);
   // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
   // own state is passed as it is, so an unread or missing record holds the download back with the reason.
-  const registerBlocks = useMemo(() => (caseRecord === undefined ? undefined
-    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled]);
+  // Papers made from one another with no record are in no case yet, so nothing holds their download.
+  const noCaseYet = holdsNoCase && !hostUnread && caseRecord === 'missing';
+  const registerBlocks = useMemo(() => (caseRecord === undefined || noCaseYet ? undefined
+    : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled, noCaseYet]);
 
   // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
   const registerFlush = p.registerFlush;
@@ -1630,6 +1686,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     caseBlockedMessage,
     applyGuardedMatter,
     nameGate: nameQuestions.gate,
+    openExtractPreview: () => { setPreviewOpen(true); },
   });
 
   const authorities = useAuthorities({
@@ -2211,18 +2268,31 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // a paragraph brings the paragraph into sight and puts the keyboard at it.
   const [placeToOpen, setPlaceToOpen] = useState<string | null>(null);
   const openNote = useCallback((note: DownloadNote): void => {
-    const entry = note.sectionId === PARTY_REGISTER_PLACE || note.sectionId === IMPUGNED_ORDER_PLACE
-      || note.sectionId === 'list_of_dates';
+    const entry: EntryStep | null = note.sectionId === PARTY_REGISTER_PLACE ? 'parties'
+      : note.sectionId === IMPUGNED_ORDER_PLACE ? 'order'
+        : note.sectionId === 'list_of_dates' ? 'facts' : null;
     // A question already open refuses this press before it changes the document, the view or the place (review 20).
     if (isAsking()) {
-      guard(() => { setStage(entry ? 'brief' : 'draft'); });
+      guard(() => { setStage(entry === null ? 'draft' : 'brief'); });
       return;
     }
-    if (!entry && note.document !== document) setDocument(note.document);
-    guard(() => { setStage(entry ? 'brief' : 'draft'); });
-    if (!entry) setDraftView('cards');
+    // A place in the Brief stands on one of its steps: the step is opened and the reveal puts the keyboard on the place.
+    if (entry !== null) {
+      guard(() => {
+        setStage('brief');
+        setStep(entry);
+        // The list is missing from the paper while its rows still wait for Confirm: the first of them is the place.
+        const waiting = note.sectionId === 'list_of_dates' && note.itemId === null
+          ? matter.chronology.find((row) => row.status === 'proposed') : undefined;
+        requestReveal('target', noteAnchor(waiting === undefined ? note : { ...note, itemId: waiting.id }));
+      });
+      return;
+    }
+    if (note.document !== document) setDocument(note.document);
+    guard(() => { setStage('draft'); });
+    setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, isAsking, setDocument, setStage]);
+  }, [document, guard, isAsking, matter.chronology, requestReveal, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.
@@ -2241,6 +2311,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const renderText = useCallback((text: string): string =>
     citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
     [labels, matter.authorities, t]);
+  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
+  const sheetRenderText = useCallback((text: string): string =>
+    resolveExportRefs(text, labels, matter.authorities).text,
+    [labels, matter.authorities]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
@@ -2321,13 +2395,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
-    edit(undoEdit(matter, sectionId, paragraphId, before));
+    autosave.editWith((current) => undoEdit(current, sectionId, paragraphId, before));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [edit, matter]);
+  }, [autosave]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));
@@ -2535,23 +2609,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
-    const draft = matter.sections[sectionId];
-    if (draft === undefined) return;
-    edit({
-      ...matter,
-      sections: {
-        ...matter.sections,
-        [sectionId]: {
-          ...draft,
-          revisions: draft.revisions.map((revision) => revision.rev !== draft.currentRev ? revision : {
-            ...revision,
-            paragraphs: revision.paragraphs.map((paragraph) =>
-              (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId) ? { ...paragraph, basis } : paragraph),
-          }),
-        },
-      },
-    });
-  }, [edit, matter]);
+    autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
+  }, [autosave]);
 
   // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
   // is pure and runs on the device: nothing here goes to the relay or to a model, nothing here changes a word of the
@@ -2699,7 +2758,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
   // A citation on the paper opens its authority on the Authorities stage (Fable 14, Astra 10); the link above the
   // judgment then reads "Back to <section> ¶<n>" and returns to the Draft stage. Cleared when another way opens it.
-  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number;
+  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number | string;
     passageId: string | null; cite: string } | null>(null);
   // Back from the judgment: the citation the advocate pressed takes the focus again on the paper.
   const [citationReturn, setCitationReturn] = useState<string | null>(null);
@@ -2708,7 +2767,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const isListedAuthority = useCallback((authorityId: string): boolean => listedAuthorities.has(authorityId),
     [listedAuthorities]);
   const onOpenCitedAuthority = useCallback((authorityId: string, paragraphId: string, quoteStart: number): void => {
-    let back: { section: string; paragraph: number; passageId: string | null } | null = null;
+    let back: { section: string; paragraph: number | string; passageId: string | null } | null = null;
     for (const [sectionId, draft] of Object.entries(matter.sections)) {
       const paragraphs = revisionInForce(draft)?.paragraphs ?? [];
       const index = paragraphs.findIndex((entry) => entry.id === paragraphId);
@@ -2716,9 +2775,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // The marker at quoteStart names the passage this citation cites.
       const cited = citedAt(paragraphs[index]?.text ?? '', quoteStart);
       const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
-      const number = Number.parseInt((labels.get(paragraphId) ?? '').replace(/[^0-9]/g, ''), 10);
+      const label = labels.get(paragraphId) ?? '';
+      const number = numberOfLabel(label, template.numbering[sectionId as SectionId]?.style);
       back = { section: spec === undefined ? sectionId : titleInLang(t, spec.title),
-        paragraph: Number.isNaN(number) ? index + 1 : number,
+        paragraph: number ?? (label === '' ? index + 1 : label),
         passageId: cited !== null && cited.authorityId === authorityId ? cited.passageId : null };
       break;
     }
@@ -2727,7 +2787,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       authorities.open(authorityId);
       setCitationBack(back === null ? null : { authorityId, ...back, cite: `${paragraphId}:${String(quoteStart)}` });
     });
-  }, [matter.sections, labels, t, guard, setStage, authorities]);
+  }, [matter.sections, labels, t, guard, setStage, authorities, template.numbering]);
   // Opened from a citation: once the judgment's text is in, its marked passage is brought into view when it has one.
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const viewerReady = authorities.viewer.status === 'ready';
@@ -2844,7 +2904,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
   const continueTo = useMemo<ContinueTarget>(() => {
-    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview'
+    // The optional steps (annexures, diary) never hold up the next action: the rail marks them Optional.
+    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview' && !OPTIONAL.includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
@@ -2866,6 +2927,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const focusFactId = firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
+
+  // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
+  // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
+  const askingPaper = stayDocument ? definitionFor('stay') : definition;
+  const ownAsks = askingPaper === null || askingPaper.id === 'petition' ? null : Object.fromEntries(
+    askingPaper.questions.flatMap((question) => {
+      const key = `doctype.question.${askingPaper.id}.${question.key}`;
+      const asked = t(key);
+      return question.interviewKey === null || asked === key ? [] : [[question.interviewKey, asked]];
+    }));
   const stepPanes = [
     {
       id: 'overview' as const,
@@ -2880,6 +2951,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           sectionsDrafted={sectionsDrafted}
           sectionsTotal={docSections.length}
           empty={emptyDraft}
+          factsExist={matter.facts.length > 0}
           continueTo={continueTo}
           onContinue={onContinueOverview}
         />
@@ -2891,6 +2963,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <div>
           <PasteEntry
+            orderBoxId={IMPUGNED_ORDER_BOX}
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
@@ -2960,6 +3033,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             maxPages={reading.maxPages}
             readFile={reading.readFile}
             preview={reading.preview}
+            onHeld={reading.onHeld}
             onRun={reading.onRun}
             busy={reading.busy}
             hideToggle
@@ -3018,6 +3092,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             })}
             stay={matter.stay}
             onStayChange={(stay) => edit({ ...matter, stay })}
+            {...(ownAsks === null ? {} : { asks: ownAsks })}
           />
           {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
             <DocQuestionsPanel
@@ -3302,7 +3377,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
         <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
-          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document} renderText={sheetRenderText}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
@@ -3644,6 +3719,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           />
           {selfCheckKey === null ? null : (
             <SelfCheckForm
+              key={selfCheckKey}
               citation={authorities.selfCheckCitation(selfCheckKey)}
               place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
               today={liveDay}

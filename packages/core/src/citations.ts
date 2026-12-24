@@ -91,6 +91,11 @@ const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|(?:' + SPACE + '
 // The page is a whole number: never the start of a lettered part ("3B") or an ordinal ("45th").
 const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + '(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
 
+// The fixed court codes that do not end in HC. The Delhi code DHC and the Kerala code KER are confirmed forms; the
+// Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
+const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
+const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
+
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
 // A year that ends a case number (123/2031) or a date (12.03.2031) starts no citation; one after an opening bracket may,
@@ -102,7 +107,9 @@ const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, RE
 const REPORTER_FIRST_SOURCE = ['(?<![\\w/])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
-const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
+// The name of a report is no part of the id: with a slash before it, it begins the next citation, as an opening bracket does.
+const MANU_NEXT = '\\/' + SPACE + '*(?:[(\\[]|(?:AIR|ILR|SCC|SCR|ACJ|ADJ|ARC|AWC|RD|MANU)(?![A-Za-z0-9])|[AI]\\.)'
+const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:(?!' + MANU_NEXT + ')\\/[A-Za-z0-9]{1,8}){1,4}(?:(?![\\w/])|(?=' + MANU_NEXT + '))'
 
 // ---- Hindi -------------------------------------------------------------------------------------------------------
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges of a Hindi citation are
@@ -131,24 +138,27 @@ const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
 // and a date such as 2031/12/05 has digits where the code belongs, so both stay where they are.
 const NEUTRAL_GAP = SPACE + '*'
 const NEUTRAL_SEP = '[:/]'
-// The fixed court codes that do not end in HC. The Delhi code DHC and the Kerala code KER are confirmed forms; the
-// Rajasthan codes RJ-JD and RJ-JP are unverified: their spelling stays on this list until a source confirms it.
-const NEUTRAL_EXTRA_CODES: readonly string[] = ['DHC', 'KER', 'RJ-JD', 'RJ-JP']
-const NEUTRAL_COURT_CODES = '(?:INSC|[A-Z]{1,6}HC|' + NEUTRAL_EXTRA_CODES.join('|') + ')'
 // A bench code such as DB, LKO or DB2 carries at least one letter. A bare number after the case number is prose
 // (such as a dash and five weeks), never a bench part.
 const BENCH_CODE = '(?=[A-Z0-9]{0,5}[A-Z])[A-Z0-9]{1,6}'
 const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE
 // A bench part may also follow the number (the Allahabad High Court writes its neutral citations so). It is a
 // whole token, never the start of a longer word.
-const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + BENCH_CODE + '(?![A-Za-z0-9])'
-const NEUTRAL_SOURCE = '(?<![\\w:/])' + YEAR_TOKEN + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
+// The name of a law report there begins the next citation.
+const NEUTRAL_TRAILING_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP
+  + '(?!(?:AIR|ILR|SCC|SCR|ACJ|ADJ|ARC|AWC|RD|MANU)(?![A-Za-z0-9])|[AI]\\.)' + BENCH_CODE + '(?![A-Za-z0-9])'
+// A slash directly before the year may belong to the citation's own separator chain (a date, a letter number, a
+// URL path), so a slash-form neutral citation is refused after a slash, as a date such as 2033/12/05 is refused.
+// A colon-form neutral citation cannot be part of such a chain, so one written straight after a slash
+// ("2033:DHC:1234/2034:BHC:5678", "AIR/2033:DHC:12") is still found.
+const NEUTRAL_START = '(?:(?<![\\w:])(?=' + YEAR_TOKEN + NEUTRAL_GAP + ':)|(?<![\\w:/])(?=' + YEAR_TOKEN + NEUTRAL_GAP + '/))'
+const NEUTRAL_SOURCE = NEUTRAL_START + YEAR_TOKEN + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
   + NEUTRAL_COURT_CODES + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
   + '(?:' + NEUTRAL_TRAILING_BENCH + ')?'
 // The same neutral citation in one canonical spelling: no spaces round the separators, a hyphen before a bench part,
 // and capital letters in the court and bench codes.
 const NEUTRAL_CANONICAL = new RegExp(
-  '(?<![\\w:/])(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
+  NEUTRAL_START + '(' + YEAR_TOKEN + ')' + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP
   + '(' + NEUTRAL_COURT_CODES + ')'
   + '(?:' + NEUTRAL_GAP + '(' + DASH + '|' + NEUTRAL_SEP + ')' + NEUTRAL_GAP + '(' + BENCH_CODE + '))?'
   + NEUTRAL_GAP + NEUTRAL_SEP + NEUTRAL_GAP + '(\\d{1,8})'
@@ -392,6 +402,39 @@ const plainDigits = (text: string): string => text
   .replace(/[\uFF01-\uFF5E]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xFEE0))
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
+// A slash before a report belongs to a file number or a path, so no citation starts there by itself. The one exception
+// is a slash straight after a citation, where lawyers write the next report of the same judgment ("citation/AIR ..."),
+// and so on from report to report. The text after that slash is read on its own, as if it stood at the start of a line.
+// The citation before the slash may stand in brackets.
+const PARALLEL_SLASH = new RegExp(NEUTRAL_GAP + '[)\\]]?' + NEUTRAL_GAP + '/' + NEUTRAL_GAP, 'y')
+/** No citation is longer than this, so only so much of the text after a slash is read. */
+const PARALLEL_MAX = 200
+const withParallels = (text: string, found: readonly RawSpan[], skip: readonly RawSpan[]): RawSpan[] => {
+  const all = mergeSpans([...found])
+  const known = new Set(all.map((span) => span.start))
+  const sources = citationSources().map((kind) => ({ ...kind, at: new RegExp(kind.source, 'y') }))
+  // Each new span is looked behind too, so a chain of reports is read to its end.
+  for (let i = 0; i < all.length; i += 1) {
+    PARALLEL_SLASH.lastIndex = all[i]!.end
+    const slash = PARALLEL_SLASH.exec(text)
+    if (slash === null) continue
+    const start = all[i]!.end + slash[0].length
+    if (known.has(start)) continue
+    known.add(start)
+    const rest = text.slice(start, start + PARALLEL_MAX)
+    let end = 0
+    for (const kind of sources) {
+      kind.at.lastIndex = 0
+      const match = kind.at.exec(rest)
+      // A match that runs into the end of the window may be cut short, so it is not trusted.
+      if (match !== null && match[0].length < PARALLEL_MAX && (!kind.needsKnownReporter || isCitationRun(match[0], ''))) end = Math.max(end, match[0].length)
+    }
+    const span = { start, end: start + end }
+    if (end > 0 && !overlapsAny(span, [...skip])) all.push(span)
+  }
+  return all
+}
+
 export const findCitations = (source: string): CitationMatch[] => {
   if (typeof source !== 'string' || source.length === 0) return []
   const text = plainDigits(source)
@@ -412,7 +455,7 @@ export const findCitations = (source: string): CitationMatch[] => {
       match = pattern.exec(text)
     }
   }
-  return mergeSpans(found).map((span) => ({ text: source.slice(span.start, span.end), start: span.start, end: span.end }))
+  return mergeSpans(withParallels(text, found, skip)).map((span) => ({ text: source.slice(span.start, span.end), start: span.start, end: span.end }))
 }
 
 // ---- resolveAuthorities -------------------------------------------------------
@@ -578,8 +621,13 @@ export const citationKey = (c: string): string => normalizeCitation(plainDigits(
 // of the same report gives the same name.
 export type CitationReport = 'SCC' | 'SCC OnLine' | 'AIR' | 'ACJ' | 'RD' | 'ARC' | 'LiveLaw' | 'ADJ' | 'neutral'
 export type ReportName = CitationReport
-const REPORT_NEUTRAL_SHAPE = new RegExp('\\b' + YEAR_TOKEN + '\\s*' + NEUTRAL_SEP + '\\s*' + NEUTRAL_COURT_CODES
-  + '(?:\\s*[-:/]\\s*[A-Z0-9]{1,6})?\\s*' + NEUTRAL_SEP + '\\s*\\d{1,8}(?!\\d)')
+// The neutral shape the scanner reads, with its case and edge rules kept, and the older colon-separated and spaced
+// INSC shapes the report has always read in any case. The report names a neutral citation only where the scanner
+// finds the same citation (or one of the older colon or spaced spellings), so the two never disagree on a slash form
+// the scanner cannot see.
+const REPORT_NEUTRAL_SHAPE = new RegExp(NEUTRAL_SOURCE)
+const REPORT_NEUTRAL_COLON_ANY_CASE = new RegExp('\\b' + YEAR_TOKEN + '\\s*:\\s*' + NEUTRAL_COURT_CODES
+  + '(?:\\s*[-:]\\s*[A-Z0-9]{1,6})?\\s*:\\s*\\d{1,8}(?!\\d)', 'i')
 const REPORT_NEUTRAL_SPACED = /\b(?:19|20)\d{2}\s+INSC\s+\d{1,8}\b/
 const BRACKETED_YEAR_ANY = /[([]\s*(?:19|20)\d{2}\s*[)\]]/
 const BARE_YEAR_BRACKETED_VOLUME = /\b(?:19|20)\d{2}\s*\(\s*\d{1,6}\s*\)/
@@ -597,9 +645,8 @@ const shapedAmbiguousToken = (key: string, token: string): boolean => {
   }
   return false
 }
-const reportOfKey = (key: string): CitationReport | null => {
+const reportOfOtherKey = (key: string): CitationReport | null => {
   if (key === '') return null
-  if (REPORT_NEUTRAL_SHAPE.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
   if (/\bSCC\s*ONLINE\b/.test(key)) return 'SCC OnLine'
   if (/\bLIVELAW\b/.test(key)) return 'LiveLaw'
   if (/\bAIR(?:ONLINE)?\b/.test(key)) return 'AIR'
@@ -609,6 +656,18 @@ const reportOfKey = (key: string): CitationReport | null => {
   if (shapedAmbiguousToken(key, 'ADJ')) return 'ADJ'
   if (/\bSCC\b/.test(key)) return 'SCC'
   return null
+}
+const reportOfKey = (key: string): CitationReport | null => {
+  if (key === '') return null
+  if (REPORT_NEUTRAL_SHAPE.test(key) || REPORT_NEUTRAL_SPACED.test(key)) return 'neutral'
+  return reportOfOtherKey(key)
+}
+// True when the text names a neutral citation the report knows: the scanner's own shape on the text as written, or
+// one of the older colon-separated or spaced INSC spellings, whatever its case.
+const namesNeutral = (citation: string, key: string): boolean => {
+  const plain = plainDigits(citation)
+  return REPORT_NEUTRAL_SHAPE.test(plain) || REPORT_NEUTRAL_COLON_ANY_CASE.test(plain)
+    || REPORT_NEUTRAL_SPACED.test(key)
 }
 export const citationReport = (citation: string): CitationReport | null => {
   if (typeof citation !== 'string') return null
@@ -622,9 +681,9 @@ export const citationReport = (citation: string): CitationReport | null => {
       const report = reportOfKey(citationKey(span.text).trim())
       if (report !== null) return report
     }
-    return reportOfKey(key)
   }
-  return reportOfKey(key)
+  if (namesNeutral(citation, key)) return 'neutral'
+  return reportOfOtherKey(key)
 }
 export const reportName = citationReport
 export const reportOfCitation = citationReport
@@ -636,8 +695,11 @@ export const stripUnlisted = (text: string, list: Authority[], allow: string[]):
   text: string; removed: CitationMatch[]; unmarked: CitationMatch[]; blocking: number
 } => {
   const source = typeof text === 'string' ? text : ''
+  const found = findCitations(source)
+  // No citation stands in the text: nothing can be removed, unmarked or exempted, and the authority list is not read.
+  if (found.length === 0) return { text: source, removed: [], unmarked: [], blocking: 0 }
   const exempt = new Set((Array.isArray(allow) ? allow : []).map((entry) => citationKey(entry)))
-  const resolved = resolveAuthorities(findCitations(source), list)
+  const resolved = resolveAuthorities(found, list)
   const spans: RawSpan[] = []
   const unmarked: CitationMatch[] = []
   for (const entry of resolved) {

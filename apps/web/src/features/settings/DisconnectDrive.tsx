@@ -22,6 +22,23 @@ export const DisconnectDrive: FC<DisconnectDriveProps & DisconnectDriveExtra> = 
   const [step, setStep] = useState<Step>('closed');
   const mounted = useRef(true);
   const busy = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const questionRef = useRef<HTMLParagraphElement | null>(null);
+  const statusRef = useRef<HTMLParagraphElement | null>(null);
+  const retryRef = useRef<HTMLButtonElement | null>(null);
+  const previousStep = useRef<Step>('closed');
+
+  // Each change of step takes the keyboard with it: the question when it is asked, the status line while the call
+  // runs and when its word is said, Try again on a failure, and the trigger when Keep it closes the question. The
+  // first drawing moves no focus.
+  useEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    if (step === 'confirm') questionRef.current?.focus();
+    else if (step === 'working' || step === 'done' || step === 'nothing') statusRef.current?.focus();
+    else if (step === 'failed') retryRef.current?.focus();
+    else triggerRef.current?.focus();
+  }, [step]);
 
   useEffect(() => {
     mounted.current = true;
@@ -50,68 +67,54 @@ export const DisconnectDrive: FC<DisconnectDriveProps & DisconnectDriveExtra> = 
     setStep(outcome);
   };
 
-  if (step === 'closed') {
-    return (
-      <div className="disconnect-drive">
-        <button type="button" onClick={() => setStep('confirm')}>
-          {t(driveMode ? 'backup.disconnect_drive' : 'backup.disconnect_google')}
-        </button>
-      </div>
-    );
-  }
-
-  if (step === 'confirm' || step === 'working') {
-    const working = step === 'working';
-    return (
-      <div className="disconnect-drive">
-        <p>{t(driveMode ? 'backup.disconnect_confirm' : 'backup.disconnect_confirm_google')}</p>
-        {working ? <p role="status">{t('backup.disconnect_working')}</p> : null}
-        <div className="disconnect-drive__row">
-          <button
-            type="button"
-            className="disconnect-drive__confirm"
-            onClick={() => {
-              void run();
-            }}
-            disabled={working}
-          >
-            {t('backup.disconnect_button')}
-          </button>
-          <button type="button" onClick={() => setStep('closed')} disabled={working}>
-            {t('backup.disconnect_keep')}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (step === 'done') {
-    return (
-      <div className="disconnect-drive">
-        <p role="status">{t(driveMode ? 'backup.disconnect_done' : 'backup.disconnect_done_google')}</p>
-      </div>
-    );
-  }
-
-  if (step === 'nothing') {
-    return (
-      <div className="disconnect-drive">
-        <p role="status">{t('backup.disconnect_nothing')}</p>
-      </div>
-    );
-  }
+  const working = step === 'working';
+  const statusWord = working
+    ? t('backup.disconnect_working')
+    : step === 'done'
+      ? t(driveMode ? 'backup.disconnect_done' : 'backup.disconnect_done_google')
+      : step === 'nothing' ? t('backup.disconnect_nothing') : '';
 
   return (
     <div className="disconnect-drive">
-      <p role="alert">{t(driveMode ? 'backup.disconnect_failed' : 'backup.disconnect_failed_google')}</p>
-      <button
-        type="button"
-        onClick={() => {
-          void run();
-        }}
-      >
-        {t('backup.disconnect_try_again')}
-      </button>
+      {step === 'closed' ? (
+        <button ref={triggerRef} type="button" onClick={() => setStep('confirm')}>
+          {t(driveMode ? 'backup.disconnect_drive' : 'backup.disconnect_google')}
+        </button>
+      ) : step === 'confirm' || working ? (
+        <>
+          <p ref={questionRef} tabIndex={-1}>{t(driveMode ? 'backup.disconnect_confirm' : 'backup.disconnect_confirm_google')}</p>
+          <div className="disconnect-drive__row">
+            <button
+              type="button"
+              className="disconnect-drive__confirm"
+              onClick={() => {
+                void run();
+              }}
+              disabled={working}
+            >
+              {t('backup.disconnect_button')}
+            </button>
+            <button type="button" onClick={() => setStep('closed')} disabled={working}>
+              {t('backup.disconnect_keep')}
+            </button>
+          </div>
+        </>
+      ) : step === 'done' || step === 'nothing' ? null : (
+        <>
+          <p role="alert">{t(driveMode ? 'backup.disconnect_failed' : 'backup.disconnect_failed_google')}</p>
+          <button
+            ref={retryRef}
+            type="button"
+            onClick={() => {
+              void run();
+            }}
+          >
+            {t('backup.disconnect_try_again')}
+          </button>
+        </>
+      )}
+      {/* One live region stays in place through every step, so a screen reader reads its word when it changes. */}
+      <p ref={statusRef} role="status" tabIndex={-1} style={{ margin: statusWord === '' ? 0 : undefined }}>{statusWord}</p>
     </div>
   );
 };

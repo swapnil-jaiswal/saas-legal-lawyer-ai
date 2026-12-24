@@ -1,4 +1,6 @@
 // Expects apps/web/src/drafting/modelClient.ts to export createModelClient: CreateModelClient (contract.ts).
+import { translate } from '@arzi/core/i18n';
+import { relayFault } from '@arzi/core/relayFaults';
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelResponse } from '@arzi/core/api';
 import type { CreateModelClient, OutgoingBody } from '../contract';
@@ -101,6 +103,15 @@ describe('createModelClient', () => {
       fetchImpl: vi.fn(async () => response) as unknown as typeof fetch });
     const r = await client.call(body);
     expect(r).toMatchObject({ ok: false, status: 200 });
+  });
+
+  it('tells an answer that broke off on the way as a lost connection, not as a fault of the app', async () => {
+    const stream = new ReadableStream({ start: (controller) => { controller.error(new TypeError('connection reset')); } });
+    const r = await setup(async () => new Response(stream, { status: 200 })).client.call(body);
+    expect(r).toMatchObject({ ok: false, status: 200, code: 'network', retryable: true });
+    const fault = relayFault('model', r.ok ? null : r.code);
+    expect(translate('en', fault.keys.happened)).toBe(translate('en', relayFault('model', 'network').keys.happened));
+    expect(fault.counted).toBe('unknown');
   });
 
   it('a rejected fetch is network', async () => {

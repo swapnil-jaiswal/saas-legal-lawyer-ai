@@ -20,6 +20,12 @@ export const frameWords: UiCatalogue = {
   'frame.usage.drafts_many': { en: '{used} of {limit} drafts used, {left} left', hi: '{limit} में से {used} मसौदे इस्तेमाल हुए, {left} शेष' },
   'frame.usage.summaries_one': { en: '{used} of {limit} summaries and reviews used', hi: '{limit} में से {used} सारांश और समीक्षा इस्तेमाल हुई' },
   'frame.usage.summaries_many': { en: '{used} of {limit} summaries and reviews used', hi: '{limit} में से {used} सारांश और समीक्षाएँ इस्तेमाल हुईं' },
+  // A monthly limit of one: the English noun of one is used for that single allowed unit, while Hindi still follows
+  // the number already used. The screen picks these two when the limit is one.
+  'frame.usage.drafts_cap_one_used_one': { en: '{used} of {limit} draft used, {left} left', hi: '{limit} में से {used} मसौदा इस्तेमाल हुआ, {left} शेष' },
+  'frame.usage.drafts_cap_one_used_other': { en: '{used} of {limit} draft used, {left} left', hi: '{limit} में से {used} मसौदे इस्तेमाल हुए, {left} शेष' },
+  'frame.usage.summaries_cap_one_used_one': { en: '{used} of {limit} summary and review used', hi: '{limit} में से {used} सारांश और समीक्षा इस्तेमाल हुई' },
+  'frame.usage.summaries_cap_one_used_other': { en: '{used} of {limit} summary and review used', hi: '{limit} में से {used} सारांश और समीक्षाएँ इस्तेमाल हुईं' },
   'frame.usage.drafts_at_limit': {
     en: 'Draft limit reached for this month. New drafts wait until next month.',
     hi: 'इस महीने मसौदों की सीमा पूरी हो गई है। नए मसौदे अगले महीने तक रुकेंगे।',
@@ -27,6 +33,15 @@ export const frameWords: UiCatalogue = {
   'frame.usage.summaries_at_limit': {
     en: 'Summary and review limit reached for this month.',
     hi: 'इस महीने सारांश और समीक्षाओं की सीमा पूरी हो गई है।',
+  },
+  // A monthly limit of zero means none at all: there is no month whose turn would allow it.
+  'frame.usage.drafts_none': {
+    en: 'Drafts are not allowed on this account.',
+    hi: 'इस खाते पर मसौदे अनुमत नहीं हैं।',
+  },
+  'frame.usage.summaries_none': {
+    en: 'Summaries and reviews are not allowed on this account.',
+    hi: 'इस खाते पर सारांश और समीक्षाएँ अनुमत नहीं हैं।',
   },
 
   // Sync with Drive. {time} is a time as the clock shows it, not a word.

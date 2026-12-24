@@ -84,7 +84,7 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
   return built
 }
 const buildLabelScan = (labelOf: (n: number) => string): LabelScan | null => {
-  const forms: { length: number; pattern: string }[] = []
+  const forms: { length: number; pattern: string; words: string[] }[] = []
   const labelOfText = new Map<string, string>()
   for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
     const parts = labelWords(labelOf(n))
@@ -93,13 +93,31 @@ const buildLabelScan = (labelOf: (n: number) => string): LabelScan | null => {
     // The short word a number in words may begin with is not the annexure a letter style would call NO.
     if (read === '' || parts.at(-1) === 'no' || labelOfText.has(read)) continue
     labelOfText.set(read, labelOf(n))
-    forms.push({ length: parts.join('').length, pattern: patternWords(parts).map(wordPattern).join(GAP) })
+    const words = patternWords(parts)
+    forms.push({ length: parts.join('').length, pattern: words.map(wordPattern).join(GAP), words })
   }
   if (forms.length === 0) return null
   forms.sort((a, b) => b.length - a.length)
+  // Every label of one template shares its fixed words before the number, so
+  // one matcher tries that prefix once and then numbers only the differing words. A matcher with each label written
+  // out in full tries every label at every character of the text.
+  let shared = forms[0]?.words.length ?? 0
+  for (const form of forms) {
+    let at = 0
+    while (at < shared && at < form.words.length && form.words[at] === forms[0]?.words[at]) at += 1
+    shared = at
+  }
+  // A form naming only the shared words is left in the plain list, where its place in the order stands as before.
+  if (forms.some((form) => form.words.length <= shared)) shared = 0
+  let body = forms.map((form) => form.pattern).join('|')
+  if (shared > 0) {
+    const prefix = (forms[0]?.words.slice(0, shared) ?? []).map(wordPattern).join(GAP)
+    const rest = forms.map((form) => form.words.slice(shared).map(wordPattern).join(GAP))
+    body = `${prefix}${GAP}(?:${rest.join('|')})`
+  }
   // The matcher is global and kept with the scan, so it is shared: it is only used through matchAll (which works on a
   // copy) after lastIndex is set to 0, never with test or exec.
-  return { matcher: new RegExp(`${BEFORE_LABEL}(?:${forms.map((form) => form.pattern).join('|')})${AFTER_LABEL}`, 'g'),
+  return { matcher: new RegExp(`${BEFORE_LABEL}(?:${body})${AFTER_LABEL}`, 'g'),
     labelOfText, lists: listScan(labelOf) }
 }
 

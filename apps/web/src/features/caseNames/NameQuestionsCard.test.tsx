@@ -173,4 +173,12 @@ describe('NameQuestionsCard', () => {
     expect(screen.getByRole('button', { name: 'सभी छिपाएँ' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeVisible();
   });
+
+  it('says that a place that cannot be hidden must be changed in the text, with no answer to press', () => {
+    show([{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true }]);
+    expect(screen.getByText(/Change them in the text and try again: Sa\/gar/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Hide these words here' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hide all' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  });
 });

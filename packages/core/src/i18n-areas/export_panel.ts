@@ -123,7 +123,7 @@ export const exportPanelWords: UiCatalogue = {
   },
   'export_panel.detail.parawise_numbers': {
     en: 'Para-wise reply to the writ petition: {numbers}',
-    hi: 'लिखित याचिका का पैरा-वार उत्तर: {numbers}',
+    hi: 'रिट याचिका का पैरा-वार उत्तर: {numbers}',
   },
   'export_panel.detail.no_numbers': { en: 'none', hi: 'कोई नहीं' },
   // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the

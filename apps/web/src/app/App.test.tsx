@@ -162,7 +162,7 @@ describe('App', () => {
     const { auth } = fakeAuth(sessionA);
     renderApp({ auth, relay: fakeRelay({ ok: false, status: 503, code: 'upstream_unavailable', message: 'Try again shortly' }) });
     await vi.waitFor(() => expect(auth.init).toHaveBeenCalled());
-    await vi.waitFor(() => expect(screen.getByText(/try again/i)).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument());
     expect(auth.signOut).not.toHaveBeenCalled();
   });
 

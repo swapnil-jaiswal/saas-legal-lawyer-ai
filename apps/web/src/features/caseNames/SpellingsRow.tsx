@@ -18,7 +18,8 @@ export interface SpellingsRowProps {
   words: SpellingsRowWord[];
   notLookedForAlone: string[];
   onConfirm(spelling: string): void;
-  onAdd(spelling: string): void;
+  /** The box is emptied only when the spelling was kept: false, or a promise of false, leaves it as typed. */
+  onAdd(spelling: string): void | Promise<boolean>;
   onChoice(word: string, choice: 'hide' | 'ask'): void;
 }
 
@@ -48,8 +49,14 @@ export const SpellingsRow: FC<SpellingsRowProps> = ({ person, proposals, confirm
   const add = (): void => {
     const value = typed.trim();
     if (value === '') return;
-    onAdd(value);
-    setTyped('');
+    const kept = onAdd(value);
+    if (kept === undefined) {
+      setTyped('');
+      return;
+    }
+    void kept.then((ok) => {
+      if (ok) setTyped((now) => (now.trim() === value ? '' : now));
+    });
   };
 
   return (
