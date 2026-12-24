@@ -277,13 +277,14 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 // The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
 const ROLE_EDGE = '[\\p{L}\\p{N}_]'
-// "respondent no. 2", "respondent no-2", "Respondent 2", "विपक्षी संख्या 2", "याची नं0 1": all name the party by its number.
-const ROLE_NUMBER_LEAD = '(?:\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*|\\s*-\\s*|\\s+)'
-const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९]|\\s*(?:years?|months?|days?|वर्ष|माह|दिन))'
+// "respondent no. 2", "respondent no-2", "विपक्षी संख्या 2", "याची नं0 1": the party is named by its number. So it is in
+// "Respondent 2" and "respondent-2", but a bare number may also be something else ("the petitioner 3 times applied").
+const ROLE_NUMBER_LEAD = '\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*'
+const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९])'
 const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
+  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER}|[ \\t-]{1,3}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
 
-interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
+interface RoleMention { role: PartyRole; number: number | null; bareNumber: boolean; start: number; end: number }
 
 const ROLE_MATCHER = new RegExp(ROLE_SOURCE, 'giu')
 
@@ -294,10 +295,11 @@ const roleMentionsIn = (text: string): RoleMention[] => {
     const written = collapse(match[0]).toLowerCase()
     const found = ROLE_WORDS.find(([phrase]) => written.startsWith(phrase))
     if (!found) continue
-    const claimed = match[1]
+    const claimed = match[1] ?? match[2]
     mentions.push({
       role: found[1],
       number: claimed === undefined ? null : Number(plain(claimed)),
+      bareNumber: match[2] !== undefined,
       start: match.index,
       end: match.index + match[0].length,
     })
@@ -307,51 +309,60 @@ const roleMentionsIn = (text: string): RoleMention[] => {
 
 interface Occluder { start: number; end: number }
 
-// A role word describes a name only when the two stand together. "The petitioner filed a complaint against X" names
-// two actors: that X is near the word "petitioner" says nothing about X.
-// Before the name: the word, then only marks, a title or a joining word ("The petitioner, Shri X", "The petitioner in
-// this case is X", "याची का नाम X").
-const ROLE_THEN_NAME = new RegExp(String.raw`^[\s,()[\]\-–—:"'“”‘’]*(?:(?:is|was|namely|named|one|herein|above[\s-]?named`
-  + String.raw`|(?:in|of)\s+(?:this|the)\s+(?:(?:present|instant|writ)\s+)*(?:case|petition|matter|appeal|suit|application)`
-  + String.raw`|shri|sri|smt|mr|mrs|ms|dr|m\/s|श्री|श्रीमती|सुश्री|का\s+नाम)[\s,()[\]:"'“”‘’]+)*$`, 'iu')
-// After the name: directly or after a comma, or through "is", "as", "who is", "hereinafter called" and the like.
-const NAME_THEN_ROLE = new RegExp(String.raw`^[\s,()[\]\-–—:"'“”‘’]*(?:(?:who|is|was|as|being`
-  + String.raw`|(?:herein|hereinafter)(?:\s+(?:also\s+)?(?:referred\s+to|called|described|known)(?:\s+as)?)?|arrayed|impleaded\s+as`
-  + String.raw`|the|a|an|sole|only|present|said|original|main|जो|कि|ही)[\s,()[\]:"'“”‘’]+)*$`, 'iu')
-// A description may stand in between ("X, son of Y, the petitioner,"), or "is the", "as the" after other words.
-const NAME_PREDICATE = /\b(?:is|was|as|being)\s+(?:(?:the|a|an)\s+)?(?:(?:sole|only|present|said)\s+)?$/iu
-const NAME_APPOSITION = /[,(]\s*(?:(?:the|herein|hereinafter)\s+)?$/iu
-// What may follow a role word set off by a comma. A verb there starts a new clause: "..., the petitioner replied".
-const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|above[\s-]?named)\b|(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}]))/iu
-const HINDI_PREDICATE_AFTER = /^\s*(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}])/u
-// "By order of X, the petitioner was removed", "After X refused": the name ends its own clause, and the role word
-// after the comma begins the next one.
+// A role word near a name is read as describing it, except where the sentence plainly speaks of two persons: "The
+// petitioner filed a complaint against X", "X heard the petitioner", "the petitioner's landlord X". Only such shapes are
+// passed over, so an unusual way of naming a party with the wrong role is still flagged.
+const LINKING_WORDS: ReadonlySet<string> = new Set(['is', 'was', 'am', 'are', 'being', 'been', 'as', 'who', 'namely', 'named',
+  'one', 'name', 'herein', 'hereinafter', 'late', 'shri', 'sri', 'smt', 'kumari', 'mr', 'mrs', 'ms', 'dr', 'also', 'short', 'years',
+  'arrayed'])
+// Words between the joining word and the role or the name: "is the sole petitioner", "the writ petitioner".
+const LEADING_WORDS = /(?:(?<![\p{L}\p{N}])(?:the|a|an|said|sole|only|present|original|main|first|second|third|\d(?:st|nd|rd|th)|writ|shri|sri|smt|late|kumari|mr|mrs|ms|dr)\s+)+$/iu
+const HEREINAFTER_CALLED = /\bherein(?:after)?\s+(?:also\s+)?(?:called|described|known|termed)$/iu
+
+/** The words between end with a verb or a preposition that points at somebody else: "sent a notice to the", "heard". */
+const pointsElsewhere = (between: string): boolean => {
+  const words = between.replace(LEADING_WORDS, '').trimEnd()
+  if (HEREINAFTER_CALLED.test(words)) return false
+  // Only a plain English word in small letters counts: after a comma, a bracket, a quotation mark or a name nothing does.
+  const last = /(?<![\p{L}\p{M}\p{N}/'’])[a-z]+$/u.exec(words)?.[0]
+  return last !== undefined && !LINKING_WORDS.has(last)
+}
+
+const POSSESSIVE = /^['’]s(?![\p{L}])/iu
+// "By order of X, the petitioner was removed", "After hearing X, the petitioner left": the name ends its own clause.
 const NAME_ENDS_CLAUSE =
-  /(?:\b(?:of|by|to|before|from|with|against|for)\s+(?:(?:the|shri|sri|smt|mr|mrs|ms|dr)\.?\s+)*|\b(?:after|when|while|since|because|if|upon)\b[^,;.]*)$/iu
-// "the petitioner's landlord", "याची का भाई": somebody else, named through the role.
-const OF_THE_ROLE = /^['’]s\b/iu
-const OF_THE_ROLE_HI = /^\s+(?:का|की|के|से|को|पर)(?![\p{L}\p{M}])/u
+  /(?:\b(?:orders?|directions?|instructions?|instance|behest|request)\s+(?:of|from)\s+(?:(?:the|shri|sri|smt|mr|mrs|ms|dr)\.?\s+)*|\b(?:after|when|while|since|because|if|upon)\b[^,;.]*)$/iu
+// What may follow a role word that only describes the name before it. A verb there starts a new clause.
+const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|above[\s-]?named)\b|(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}]))/iu
 // "did not pay, as the petitioner had objected": "as" gives a reason here.
 const AS_REASON = /,\s*as\s+(?:the\s+)?$/iu
 const VERB_NEXT = /^\s+(?:had|has|have|was|is|did|does|could|would|will)\b/iu
+// Hindi: the small word after a noun says who acts and on whom.
+const HINDI_CASE_AFTER_ROLE = /^\s+(?:ने|को|से|द्वारा|के|की|का(?!\s+नाम))\s/u
+const HINDI_ACTOR_BETWEEN = /(?:^|\s)(?:ने|द्वारा)\s/u
+const HINDI_CASE_AFTER_NAME = /^\s+(?:को|से|के|की|का)\s/u
+const HINDI_MADE = /^\s+(?:बनाया|बनाई|माना|कहा)(?![\p{L}\p{M}])/u
+const HINDI_RELATION = /^\s+(?:से\s|(?:का|की|के)\s+(?:पिता|माता|भाई|बहन|पुत्र|पुत्री|बेटा|बेटी|पत्नी|पति|चाचा|मामा|ससुर|सास|दामाद|पड़ोसी|मित्र|मकान\s*मालिक|किरायेदार|अधिवक्ता|वकील|नियोक्ता|कर्मचारी)(?![\p{L}\p{M}]))/u
 
 const describesName = (text: string, hit: Occluder, mention: RoleMention): boolean => {
   if (mention.end <= hit.start) {
     const between = text.slice(mention.end, hit.start)
-    if (/\b(?:is|was)\b/i.test(between) && OF_THE_ROLE.test(text.slice(hit.end))) return false
-    return ROLE_THEN_NAME.test(between)
+    if (POSSESSIVE.test(between) && !/\bname\s+is\s+/i.test(between)) return false
+    if (/\b(?:is|was)\b/i.test(between) && POSSESSIVE.test(text.slice(hit.end))) return false
+    return !HINDI_CASE_AFTER_ROLE.test(between) && !pointsElsewhere(between)
   }
   const between = text.slice(hit.end, mention.start)
   const rest = text.slice(mention.end)
-  if (OF_THE_ROLE.test(rest)) return false
+  if (POSSESSIVE.test(rest) || HINDI_RELATION.test(rest) || HINDI_ACTOR_BETWEEN.test(between)) return false
+  if (HINDI_CASE_AFTER_NAME.test(between) && !HINDI_MADE.test(rest)) return false
   if (AS_REASON.test(between) && VERB_NEXT.test(rest)) return false
-  if (NAME_THEN_ROLE.test(between)) {
-    if (!between.includes(',')) return !OF_THE_ROLE_HI.test(rest)
-    return APPOSITION_CLOSES.test(rest) || !NAME_ENDS_CLAUSE.test(text.slice(0, hit.start))
+  if (pointsElsewhere(between)) return false
+  // ", the petitioner": in apposition, or the start of the next clause.
+  if (/,\s*(?:the\s+)?$/i.test(between) && !APPOSITION_CLOSES.test(rest)) {
+    if (NAME_ENDS_CLAUSE.test(text.slice(0, hit.start))) return false
+    if (/^\s+[a-z]+\b(?!\/)/.test(between)) return false
   }
-  return NAME_PREDICATE.test(between)
-    || (NAME_APPOSITION.test(between) && APPOSITION_CLOSES.test(rest))
-    || (/(?:में|का|ही)\s+$/u.test(between) && HINDI_PREDICATE_AFTER.test(rest))
+  return true
 }
 
 // The matcher of one name or alias, made once for the whole check rather than once for every paragraph.
@@ -448,7 +459,10 @@ const roleConflict = (text: string, active: readonly ActiveParty[],
       if (mention.number !== null) {
         const named = active.find((other) => other.party.role === mention.role
           && placesOfRole.get(other.party.id) === mention.number)?.party
-        // A numbered mention that no party holds says nothing about this party.
+        // A numbered mention that no party holds says nothing about this party, unless the number was only a bare one.
+        if (named === undefined && mention.bareNumber && !owners.some((one) => one.role === mention.role)) {
+          return { claimed: mention.role, registered: party.role }
+        }
         if (named !== undefined && !owners.some((one) => one.id === named.id)) {
           return { claimed: mention.role, registered: party.role }
         }

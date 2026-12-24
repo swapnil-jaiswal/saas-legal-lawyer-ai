@@ -57,6 +57,16 @@ afterEach(() => {
 })
 
 describe('a Shusha word corrected inside itself', () => {
+  it('leaves English that the app wrote into the box as it is, also after a correction in it', () => {
+    const el = setup()
+    type(el, 'Gr')
+    el.value = 'Gr The petitioner filed ths petition.'
+    caret(el, el.value.indexOf('hs petition') + 1)
+    type(el, 'i')
+    act(() => { fireEvent.blur(el) })
+    expect(el.value).toBe('Gr The petitioner filed this petition.')
+  })
+
   it('converts after a letter is added inside it', () => {
     const el = setup()
     type(el, 'Gr')

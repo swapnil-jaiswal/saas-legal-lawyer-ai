@@ -70,11 +70,14 @@ interface Held {
   value: string
 }
 
-/** True when the field differs from the base only by the held word, and the caret is inside it, not at its end. */
+/**
+ * True when the field differs from the base only by the held word, the caret is inside it, not at its end, and what
+ * stands after the caret was there before: text the app itself wrote into the field is never taken for the held word.
+ */
 const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
   const tail = held.base.slice(held.start)
   const end = text.length - tail.length
-  return caret >= held.start && caret < end && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
+  return caret >= held.start && caret < end && held.value.endsWith(text.slice(caret)) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
 }
 
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {

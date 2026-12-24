@@ -41,5 +41,6 @@ describe('Hindi by sound, a shorthand typed key by key', () => {
     expect(typed('kal/')).toBe('कल/')
     expect(typed('kal/aaj ')).toBe('कल/आज ')
     expect(typed('ka/ ')).toBe('क/ ')
+    for (const pair of ['ka/ki ', 'ek/do ', 'ko/ya ', 'ka/ki/ke ']) expect(typed(pair)).not.toMatch(/[A-Za-z]/)
   })
 })
