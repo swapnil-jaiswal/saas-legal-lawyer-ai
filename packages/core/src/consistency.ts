@@ -295,6 +295,29 @@ const roleMentionsIn = (text: string): RoleMention[] => {
 
 interface Occluder { start: number; end: number }
 
+// A role word describes a name only when the two stand together. "The petitioner filed a complaint against X" names
+// two actors: that X is near the word "petitioner" says nothing about X.
+// Before the name: the word, then at most punctuation, "is" or an honorific ("The petitioner, Shri X").
+const ROLE_THEN_NAME = /^[\s,([\-–—:"'“‘]*(?:(?:is|was|namely|herein|shri|sri|smt|mr|mrs|ms|dr|m\/s|श्री|श्रीमती|सुश्री)[\s,:]+)*$/iu
+// After the name: directly, or through "is", "as", "who is" and the like ("X is the petitioner").
+const NAME_THEN_ROLE =
+  /^[\s\-–—:"'”’\]]*(?:(?:who|is|was|as|being|herein|hereinafter|arrayed|impleaded|the|a|an|जो|कि)\s+)*$/iu
+// A description may stand in between ("X, son of Y, the petitioner,"), or "is the", "as the" after other words.
+const NAME_PREDICATE = /\b(?:is|was|as|being)\s+(?:(?:the|a|an)\s+)?$/iu
+const NAME_APPOSITION = /[,(]\s*(?:(?:the|herein|hereinafter)\s+)?$/iu
+// What may follow a role word set off by a comma. A verb there starts a new clause: "..., the petitioner replied".
+const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|abovenamed)\b|(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}]))/iu
+const HINDI_PREDICATE_AFTER = /^\s*(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}])/u
+
+const describesName = (text: string, hit: Occluder, mention: RoleMention): boolean => {
+  if (mention.end <= hit.start) return ROLE_THEN_NAME.test(text.slice(mention.end, hit.start))
+  const between = text.slice(hit.end, mention.start)
+  const rest = text.slice(mention.end)
+  return NAME_THEN_ROLE.test(between) || NAME_PREDICATE.test(between)
+    || (NAME_APPOSITION.test(between) && APPOSITION_CLOSES.test(rest))
+    || (/में\s+$/u.test(between) && HINDI_PREDICATE_AFTER.test(rest))
+}
+
 // The matcher of one name or alias, made once for the whole check rather than once for every paragraph.
 const occurrenceMatcher = (needle: string): RegExp | null => {
   const trimmed = needle.trim()
@@ -381,7 +404,7 @@ const roleConflict = (text: string, active: readonly ActiveParty[],
         const distance = after ? mention.start - hit.end : hit.start - mention.end
         if (distance > ROLE_WINDOW) continue
         const between = after ? text.slice(hit.end, mention.start) : text.slice(mention.end, hit.start)
-        if (/[.;\n!?]/.test(between)) continue
+        if (/[.;\n!?]/.test(between) || !describesName(text, hit, mention)) continue
         if (nearest === null || distance < nearest.distance) nearest = { mention, distance }
       }
       const mention = nearest?.mention
