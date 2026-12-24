@@ -3391,7 +3391,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       {nameQuestions.open.length === 0 ? null : (
         <>
-          <NameQuestionsCard open={nameQuestions.open} storageRefused={nameQuestions.storageRefused}
+          <NameQuestionsCard open={nameQuestions.open} answeredBefore={nameQuestions.answeredBefore}
+            storageRefused={nameQuestions.storageRefused}
             onHide={nameQuestions.onHide} onLeave={nameQuestions.onLeave}
             onHideAll={nameQuestions.onHideAll} onCancel={nameQuestions.onCancel} />
           {nameQuestions.error === null ? null : (

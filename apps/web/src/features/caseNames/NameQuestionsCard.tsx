@@ -10,12 +10,15 @@ export interface NameQuestionsCardProps {
   open: OpenNameWord[];
   /** True when the answers cannot be saved on this device and are kept for this session only. */
   storageRefused?: boolean;
+  /** Words left in this paper before, asked again because a sentence is new or has changed. */
+  answeredBefore?: readonly string[];
   onHide(word: string): void;
   onLeave(word: string): void;
   onHideAll(): void;
   onCancel(): void;
 }
 
+const rowKey = (one: OpenNameWord): string => JSON.stringify([one.word, one.sentences]);
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]';
 const THREE_SENTENCES = 3;
 
@@ -49,7 +52,7 @@ const focusableIn = (card: HTMLElement): HTMLElement[] =>
       element.closest('[hidden]') === null,
   );
 
-export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRefused = false, onHide, onLeave, onHideAll, onCancel }) => {
+export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRefused = false, answeredBefore = [], onHide, onLeave, onHideAll, onCancel }) => {
   const t = useT();
   const titleId = useId();
   const baseId = useId();
@@ -58,7 +61,24 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
   const [showedAll, setShowedAll] = useState<ReadonlySet<string>>(new Set());
+  // The rows whose sentences have all been on screen. Leave covers every one of them, so it waits until then; a row
+  // that comes with other sentences starts again.
+  const [read, setRead] = useState<ReadonlySet<string>>(new Set());
   const hasRows = open.length > 0;
+  // An answered row goes away with the button that had the focus. The next row's word takes it, never a button: a key
+  // still held down would answer that row too.
+  const rowsBefore = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const now = open.map((one) => one.word);
+    const before = rowsBefore.current;
+    rowsBefore.current = now;
+    const at = before.findIndex((word) => !now.includes(word));
+    if (at < 0 || now.length === 0) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const words = rootRef.current?.querySelectorAll<HTMLElement>('.name-questions__word');
+    words?.[Math.min(at, words.length - 1)]?.focus();
+  }, [open]);
 
   // Focus moves to the title when the card opens and goes back where it was when it closes. Tab stays inside the
   // card and Escape means Cancel.
@@ -104,7 +124,9 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
 
   if (!hasRows) return null;
 
-  const toggleAll = (word: string): void => {
+  const toggleAll = (one: OpenNameWord): void => {
+    const { word } = one;
+    setRead((before) => new Set(before).add(rowKey(one)));
     setShowedAll((before) => {
       const next = new Set(before);
       if (next.has(word)) next.delete(word);
@@ -131,9 +153,15 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
           const sentencesId = `${baseId}-sentences-${one.word}`;
           const shown = expanded ? one.sentences : one.sentences.slice(0, THREE_SENTENCES);
           const people = one.people.join(', ');
+          const unread = one.place === undefined && one.sentences.length > THREE_SENTENCES && !read.has(rowKey(one));
+          const unreadId = `${baseId}-unread-${one.word}`;
           return (
             <li className="name-questions__row" key={one.word}>
-              <h3 className="name-questions__word">{one.shown}</h3>
+              <h3 className="name-questions__word" tabIndex={-1}>{one.shown}</h3>
+
+              {answeredBefore.includes(one.word) ? (
+                <p className="name-questions__note">{t('case_names.answered_before')}</p>
+              ) : null}
 
               {one.sentences.length === 0 ? null : (
                 <>
@@ -158,9 +186,9 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
                       className="btn-quiet name-questions__more"
                       aria-expanded={expanded}
                       aria-controls={sentencesId}
-                      onClick={() => toggleAll(one.word)}
+                      onClick={() => toggleAll(one)}
                     >
-                      {t(expanded ? 'case_names.show_fewer' : 'case_names.show_all')}
+                      {expanded ? t('case_names.show_fewer') : t('case_names.show_all', { count: one.sentences.length })}
                     </button>
                   ) : null}
                 </>
@@ -190,6 +218,11 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
                 </p>
               ) : null}
 
+              {unread ? (
+                <p id={unreadId} className="name-questions__note">
+                  {t('case_names.read_all_first', { count: one.sentences.length })}
+                </p>
+              ) : null}
               <div className="name-questions__answers">
                 {one.stuck === true ? null : <button
                   type="button"
@@ -205,6 +238,8 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
                   <button
                     type="button"
                     aria-label={t('case_names.leave_word', { word: one.shown })}
+                    disabled={unread}
+                    aria-describedby={unread ? unreadId : undefined}
                     onClick={() => onLeave(one.word)}
                   >
                     {t('case_names.leave')}

@@ -35,6 +35,8 @@ export interface NameQuestionsOptions {
 
 export interface NameQuestions {
   open: OpenNameWord[];
+  /** The open words that were left in this paper before: a sentence of theirs is new or has changed. */
+  answeredBefore: string[];
   error: string | null;
   /** True when the answers could not be saved on this device and are kept in memory for this session only. */
   storageRefused: boolean;
@@ -53,6 +55,7 @@ interface Pending {
 export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
   const { port, active, caseId, paperId, people, now, saveFailedText } = o;
   const [open, setOpen] = useState<OpenNameWord[]>([]);
+  const [answeredBefore, setAnsweredBefore] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [memoryOnly, setMemoryOnly] = useState(false);
   const pendingRef = useRef<Pending | null>(null);
@@ -102,9 +105,12 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     if (pendingRef.current !== null) return true;
     setError(null);
     pendingRef.current = { open: words, retry };
+    const left = names().leaves;
+    setAnsweredBefore(words.filter((row) => row.place === undefined && Object.hasOwn(left, row.word)
+      && (left[row.word] ?? []).length > 0).map((row) => row.word));
     setOpen(words);
     return true;
-  }, []);
+  }, [names]);
 
   const gate = useMemo<NameGate>(() => ({ names, ask }), [names, ask]);
 
@@ -218,5 +224,5 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     setError(null);
   }, []);
 
-  return { open, error, storageRefused: memoryOnly || port?.storageRefused === true, gate, onHide, onLeave, onHideAll, onCancel };
+  return { open, answeredBefore, error, storageRefused: memoryOnly || port?.storageRefused === true, gate, onHide, onLeave, onHideAll, onCancel };
 };

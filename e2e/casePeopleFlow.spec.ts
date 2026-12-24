@@ -282,7 +282,7 @@ test.describe('the people of a case and the questions of a paper', () => {
     await expect(card(page)).toContainText(`${PERSON_ONE}, ${PERSON_TWO}`);
     await expect(card(page)).toContainText('Two or more people you hid have this word');
 
-    await card(page).getByRole('button', { name: `Hide ${SHARED}`, exact: true }).click();
+    await card(page).getByRole('button', { name: `Hide in this case: ${SHARED}`, exact: true }).click();
     await expect(card(page)).toBeHidden({ timeout: 10_000 });
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
     const sent = modelBodies(world)[0] as string;
@@ -323,7 +323,7 @@ test.describe('the people of a case and the questions of a paper', () => {
 
     await confirmExtract(page);
     await expect(card(page)).toBeVisible({ timeout: 10_000 });
-    await card(page).getByRole('button', { name: `Hide ${SHARED}`, exact: true }).click();
+    await card(page).getByRole('button', { name: `Hide in this case: ${SHARED}`, exact: true }).click();
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
 
     await page.reload();
@@ -392,7 +392,7 @@ test.describe('the people of a case and the questions of a paper', () => {
     await expect(card(page)).toContainText(SHARED);
     expect(readingSent, 'nothing is sent while the word is unanswered').toHaveLength(0);
 
-    await card(page).getByRole('button', { name: `Hide ${SHARED}`, exact: true }).click();
+    await card(page).getByRole('button', { name: `Hide in this case: ${SHARED}`, exact: true }).click();
     await expect(card(page)).toBeHidden({ timeout: 10_000 });
     // The preview comes back by itself once the word has its answer: no second press of the preview button.
     const region = page.getByRole('region', { name: 'What will be sent' });
@@ -415,7 +415,7 @@ test.describe('the people of a case and the questions of a paper', () => {
     await expect(card(page)).toContainText(OTHER_WORD);
     expect(readingSent, 'the question is held while the word is unanswered').toHaveLength(1);
 
-    await card(page).getByRole('button', { name: `Hide ${OTHER_WORD}`, exact: true }).click();
+    await card(page).getByRole('button', { name: `Hide in this case: ${OTHER_WORD}`, exact: true }).click();
     await expect(card(page)).toBeHidden({ timeout: 10_000 });
     // A held question that still needs a tick is ticked; one that needs none goes on its own.
     const sendAsIs = page.getByRole('button', { name: 'Send it as it is', exact: true });
@@ -448,7 +448,7 @@ test.describe('the people of a case and the questions of a paper', () => {
       return el !== null && el.closest('[role="dialog"]') !== null;
     })()`);
     expect(inside, 'the focus is inside the question card').toBe(true);
-    await tabTo(page, /Hide Janaki/);
+    await tabTo(page, /Hide in this case: Janaki/);
     await page.keyboard.press('Enter');
     await expect(open).toBeHidden({ timeout: 10_000 });
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
