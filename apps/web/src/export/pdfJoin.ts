@@ -119,6 +119,19 @@ const isTopPlace = (settings: FilingSettings): boolean =>
 /** One line of margin text placed in the page as it is seen: its left end, its baseline and its size. */
 type TextSpot = { u: number; v: number; size: number }
 
+// US Legal holds every paper a court takes, upright or turned. A page larger than it (a phone photo, an oversize scan)
+// is shrunk to be printed, so its marks are drawn larger by the same measure.
+const LARGEST_SHORT_PT = 612
+const LARGEST_LONG_PT = 1008
+
+const placedFor = (place: typeof labelPlace, font: PDFFont, text: string, settings: FilingSettings,
+  seen: { width: number; height: number }): TextSpot | null => {
+  const k = Math.max(1, Math.min(Math.min(seen.width, seen.height) / LARGEST_SHORT_PT,
+    Math.max(seen.width, seen.height) / LARGEST_LONG_PT))
+  const spot = place(font, text, settings, { width: seen.width / k, height: seen.height / k })
+  return spot === null ? null : { u: spot.u * k, v: spot.v * k, size: spot.size * k }
+}
+
 /**
  * How much the margins and the text must shrink to fit the visible box: at most 1, and never so far that the text
  * falls below MIN_TEXT_PT. Null when even the smallest readable size will not fit, so the text is left off.
@@ -320,13 +333,13 @@ const buildFile = async (pdfLib: PdfLib, filed: readonly FiledPart[], settings: 
       if (settings.labelAnnexures && entry.part.kind === 'annexure' && index === 0) {
         const text = oneLine(entry.part.label ?? '')
         if (text.length > 0) {
-          const spot = canShow(font, text) ? labelPlace(font, text, settings, seen) : null
+          const spot = canShow(font, text) ? placedFor(labelPlace, font, text, settings, seen) : null
           if (spot === null) leftOff.add(pageNo)
           else label = { text, spot }
         }
       }
       const numberText = String(printed)
-      const number = settings.pageNumbers ? { text: numberText, spot: numberPlace(font, numberText, settings, seen) } : null
+      const number = settings.pageNumbers ? { text: numberText, spot: placedFor(numberPlace, font, numberText, settings, seen) } : null
       if (number !== null && number.spot === null) leftOff.add(pageNo)
       if (label !== null && number?.spot) {
         const numberBox = boxOf(font, number.text, number.spot)
