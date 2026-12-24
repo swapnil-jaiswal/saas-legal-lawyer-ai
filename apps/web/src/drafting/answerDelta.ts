@@ -100,9 +100,9 @@ const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['r
   a.paragraphs.length === b.paragraphs.length
   && a.paragraphs.every((p, i) => {
     const other = b.paragraphs[i];
-    return other !== undefined && p.id === other.id && p.text === other.text
-      && p.factIds.length === other.factIds.length
-      && p.factIds.every((factId, index) => factId === other.factIds[index]);
+    if (other === undefined || p.id !== other.id || p.text !== other.text) return false;
+    const factIds = new Set(p.factIds);
+    return factIds.size === other.factIds.length && other.factIds.every((factId) => factIds.has(factId));
   });
 
 /** Facts that differ, by id or text, between the snapshot the call used and the newest body. */
