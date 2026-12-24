@@ -378,8 +378,10 @@ describe('New paper from this case: wiring', () => {
     // F1-11: the carried fact arrives proposed, marked from the earlier paper; the advocate confirms it again here.
     const carried = (rows.get('new-1')?.body as MatterBodyV1).facts[0];
     expect(carried).toMatchObject({ id: 'f1', status: 'proposed', carriedFrom: 'earlier_paper' });
+    // The draft opens with its first unconfirmed fact marked, and the marked row's button says "Confirm this fact". The
+    // mark is set just after the row is first drawn, so waiting for the plain "Confirm" passes only if it looks first.
     // Found by its words: a search by role walks the whole page each time and can use up the wait on a slow computer.
-    fireEvent.click(await screen.findByText('Confirm', { selector: 'button' }));
+    fireEvent.click(await screen.findByText('Confirm this fact', { selector: 'button' }));
     await settle(50);
 
     // The new draft opens; go to its Draft tab and draft its first section through the real preview and send.
@@ -508,5 +510,32 @@ describe('New paper from this case: wiring', () => {
     await settle(30);
     expect(rows.get('new-1')).toBeDefined();
     expect(store.put).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts reading at the heading of the form, and Escape gives the keyboard back to its button', async () => {
+    renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    const opener = await screen.findByRole('button', { name: 'New paper from this case' });
+    opener.focus();
+    fireEvent.click(opener);
+    const form = await screen.findByRole('dialog', { name: 'New draft' });
+    expect(within(form).getByRole('heading', { name: 'New paper from this case' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('gives the keyboard to More on Cancel when the press did not take the focus from a text box', async () => {
+    renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const more = screen.getByRole('button', { name: 'More' });
+    fireEvent.click(more);
+    const opener = await screen.findByRole('button', { name: 'New paper from this case' });
+    (document.querySelector('textarea') as HTMLTextAreaElement).focus();
+    fireEvent.click(opener);
+    const form = await screen.findByRole('dialog', { name: 'New draft' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(more).toHaveFocus());
   });
 });

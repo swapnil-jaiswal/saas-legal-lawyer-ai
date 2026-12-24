@@ -72,6 +72,89 @@ afterEach(() => {
   restorePhoneMedia = null;
 });
 
+describe('turning a tablet from the stacked folds to the wide layout', () => {
+  it('shows the step last touched, with the box, its words and the focus as they were', async () => {
+    const { rerender } = render(<Harness wide={false} initial="facts" onFinish={vi.fn()} />);
+    const box = screen.getByLabelText('Note for order');
+    const fold = document.getElementById('step-order-fold-button')!;
+    if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold);
+    await userEvent.type(box, 'made-up words');
+    scrollIntoView.mockClear();
+    rerender(<Harness wide initial="facts" onFinish={vi.fn()} />);
+    expect(pane('order')).toBeVisible();
+    expect(pane('facts')).not.toBeVisible();
+    expect(box).toHaveValue('made-up words');
+    expect(box).toHaveFocus();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    // The next step chosen on the rail is shown and focused as always.
+    await userEvent.click(within(screen.getByRole('navigation')).getAllByRole('button')[0]!);
+    expect(document.getElementById('step-overview-heading')).toHaveFocus();
+  });
+
+  it('does not take a finger that starts a scroll on another step for its use', async () => {
+    const { rerender } = render(<Harness wide={false} initial="order" onFinish={vi.fn()} />);
+    const box = screen.getByLabelText('Note for facts');
+    const fold = document.getElementById('step-facts-fold-button')!;
+    if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold);
+    act(() => { box.focus(); });
+    fireEvent.pointerDown(pane('annexures'));
+    rerender(<Harness wide initial="order" onFinish={vi.fn()} />);
+    expect(pane('facts')).toBeVisible();
+    expect(box).toHaveFocus();
+  });
+
+  it('gives the focus to the heading when the last press was on a fold head, which the wide layout does not have', () => {
+    const { rerender } = render(<Harness wide={false} onFinish={vi.fn()} />);
+    const head = document.getElementById('step-annexures-fold-button')!;
+    head.focus();
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    rerender(<Harness wide onFinish={vi.fn()} />);
+    expect(document.getElementById('step-annexures-heading')).toHaveFocus();
+  });
+
+  it('leaves the focus in an open sheet or anywhere else outside the steps', () => {
+    const at = (wide: boolean) => (<><Harness wide={wide} onFinish={vi.fn()} /><input aria-label="In the sheet" /></>);
+    const { rerender } = render(at(false));
+    fireEvent.click(pane('order'));
+    const box = screen.getByLabelText('In the sheet');
+    act(() => { box.focus(); });
+    rerender(at(true));
+    expect(pane('order')).toBeVisible();
+    expect(box).toHaveFocus();
+  });
+
+  it('changes no step while the Brief is not on the screen', () => {
+    const onStep = vi.fn();
+    const at = (wide: boolean) => (
+      <div role="tabpanel" hidden>
+        <EntrySteps steps={STEPS} step="overview" onStep={onStep} wide={wide} onFinish={vi.fn()} finishLabel="Next: Draft" />
+      </div>);
+    const { rerender } = render(at(false));
+    fireEvent.click(pane('facts'));
+    rerender(at(true));
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it('forgets the step in use when the draft is opened again from the list', () => {
+    const at = (wide: boolean, openNonce: number) => (
+      <EntrySteps steps={STEPS} step="overview" onStep={onStep} wide={wide} onFinish={vi.fn()} finishLabel="Next: Draft"
+        openNonce={openNonce} />);
+    const onStep = vi.fn();
+    const { rerender } = render(at(false, 1));
+    fireEvent.click(pane('order'));
+    rerender(at(false, 2));
+    rerender(at(true, 2));
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it('keeps the chosen step when nothing was touched', () => {
+    const { rerender } = render(<Harness wide={false} initial="facts" onFinish={vi.fn()} />);
+    rerender(<Harness wide initial="facts" onFinish={vi.fn()} />);
+    expect(pane('facts')).toBeVisible();
+  });
+});
+
 describe('EntrySteps on a wide screen', () => {
   it('shows one pane and keeps every other pane mounted but hidden', () => {
     render(<Harness wide onFinish={vi.fn()} />);

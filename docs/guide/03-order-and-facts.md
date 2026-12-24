@@ -60,7 +60,7 @@ A party is added on the step "Parties" with "Add party". The page [the parties a
 
 ## What the app does with the text
 
-The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the "Preview" sheet, opened by "Review masked text". Names in the register are replaced by tokens and the tokens are put back before you read a section.
+The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the sheet headed "This is what will be sent", opened by "Review masked text". Names in the register are replaced by tokens and the tokens are put back before you read a section.
 
 Open the order text again as often as you like. An edit after the preview was made means the preview has to be made again before anything is sent.
 

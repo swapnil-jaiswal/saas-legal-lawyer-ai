@@ -41,6 +41,11 @@ export const foldSearchText = (text: string): string => {
   return out.toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
+// A nasal joined to a consonant of its own group (न् before त to ध, म् before प to भ, and so on) and the chandrabindu
+// are both written as the anusvara by many: संबंध is सम्बन्ध, पांच is पाँच.
+const JOINED_NASAL = /(?:\u0919\u094D(?=[\u0915-\u0918])|\u091E\u094D(?=[\u091A-\u091D])|\u0923\u094D(?=[\u091F-\u0922])|\u0928\u094D(?=[\u0924-\u0927])|\u092E\u094D(?=[\u092A-\u092D])|\u0901)/g
+const withAnusvara = (folded: string): string => folded.replace(JOINED_NASAL, '\u0902')
+
 /** The words a query is read as: folded, without a repeat, at most MAX_TERMS words of at most MAX_TERM_LENGTH letters. */
 export const searchTerms = (query: string): string[] => {
   const terms: string[] = []
@@ -83,7 +88,10 @@ export const draftSearchText = (fields: DraftSearchFields): string => {
     ...(Array.isArray(fields.diaryNotes) ? fields.diaryNotes.map(asText) : []),
     asText(fields.orderNote),
   ]
-  return foldSearchText(parts.filter((part) => part !== '').join(' '))
+  const folded = foldSearchText(parts.filter((part) => part !== '').join(' '))
+  // Both spellings are kept, so a word half typed is still found as it was written.
+  const nasal = withAnusvara(folded)
+  return nasal === folded ? folded : `${folded} ${nasal}`
 }
 
 /** What the search reads out of a stored draft body, damaged values read as nothing. */
@@ -240,7 +248,7 @@ export const searchDraftIds = (
       continue
     }
     const text = typeof entry.searchText === 'string' ? entry.searchText : ''
-    if (!terms.every((term) => text.includes(term))) continue
+    if (!terms.every((term) => text.includes(term) || text.includes(withAnusvara(term)))) continue
     ids.push(entry.id)
   }
   return ids

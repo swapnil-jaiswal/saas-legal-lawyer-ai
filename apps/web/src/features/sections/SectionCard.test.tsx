@@ -48,6 +48,12 @@ describe('SectionCard', () => {
     expect(card('Grounds').queryByText(/First ground/)).not.toBeInTheDocument();
   });
 
+  it('says on the card being drafted that the answer is on its way, and on no other card', () => {
+    setup({ busy: 'grounds', sections: { affidavit } });
+    expect(card('Grounds').getByText('Drafting now. Keep this draft open until the answer arrives.')).toBeInTheDocument();
+    expect(card('Affidavit').queryByText(/Drafting now/)).not.toBeInTheDocument();
+  });
+
   it('Revise needs a non-blank instruction', async () => {
     const p = setup();
     const btn = card('Grounds').getByRole('button', { name: 'Redraft' });

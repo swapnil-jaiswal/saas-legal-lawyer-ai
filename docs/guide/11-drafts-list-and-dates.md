@@ -18,9 +18,17 @@ An empty list says "Nothing due". The app opens on this view, so it is also the 
 
 ## The "Drafts" view
 
-"Drafts" carries the form for a new draft and then every draft, newest first.
+"Drafts" shows every draft, newest first. With no draft yet, the form for a new draft is already open. After that, press "+ New draft" to open it.
 
 The form asks for "Title" (the name you will recognise later), a "Document type" (three choices: "Writ petition", "Stay application only" and "Other document types"), a "Draft language" ("English" or "हिन्दी") and "Paper size" (the paper the file is written for). Press "Create and open draft"; the new draft opens itself on its "Overview". An empty title gives "Enter a title before creating the draft.".
+
+## Finding a draft
+
+With eight drafts or more, a box labelled "Search" stands above the list. It looks in the title, the party names, the case number, the court, the type of document and the diary notes. Type one or more words.
+
+The "Filters" button shows how many filters are on. It opens "What kind of document", "When is the next date" and "Finished or not". "Clear search and filters" shows every draft again. When nothing fits, the list says "No draft matches the search and the filters.".
+
+The search works in your browser. What you type is not stored or sent.
 
 ## The five fields on a draft
 
@@ -68,9 +76,17 @@ You can look at another view without closing the draft. A bar at the top then na
 
 A press on "Back to drafts" at the top saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
 
-The "Draft actions" menu holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list and the "Due" view with it.
+The "More" button at the top of the open draft holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list and the "Due" view with it.
 
 Deleting is the one step that cannot be undone in the app. A backup taken before the deletion can bring the draft back.
+
+## A new paper from the same case
+
+To start another paper in the same matter, open the draft, press "More" and then "New paper from this case". Choose the type of the new paper. Under "Carry into the new paper", leave ticked only what should come along. Hidden words always come along.
+
+If the parties come along, choose a role for each one under "Confirm party roles" and tick "These roles are correct". A case that has a case register shows the register's list in place of some ticks, as [the case register](34-case-register.md) says.
+
+Read what was carried before you draft. It was written for the earlier paper.
 
 ## Reopening a draft from its address
 

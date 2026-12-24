@@ -5,7 +5,7 @@
 // on the row it names, matched by section id and paragraph id.
 import { isIsoDate } from '@arzi/core/drafts';
 import { LAST_DATE } from '../shared/lastDate';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { FactsAndDatesProps as FactsAndDatesBaseProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
@@ -61,17 +61,35 @@ const dateDiffers = (entry: ChronologyEntry): boolean => {
   const written = readWrittenDate(entry.dateText);
   return written !== null && written !== date;
 };
+// Whether the keyboard pressed the button. An older browser that does not know the selector reads as no: the focus is
+// then left alone.
+const byKeyboard = (button: HTMLButtonElement): boolean => {
+  try {
+    return button.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+};
+// Where a deleted row belongs now: under the nearest row that stood above it and is still there, else at the top. Rows
+// that came or went in the meantime therefore do not move it.
+const placeAmong = (rows: readonly { id: string }[], above: readonly string[]): number => {
+  for (let i = above.length - 1; i >= 0; i -= 1) {
+    const at = rows.findIndex((row) => row.id === above[i]);
+    if (at >= 0) return at + 1;
+  }
+  return 0;
+};
+const putBack = <R extends { id: string }>(rows: readonly R[], above: readonly string[], row: R): R[] => {
+  const at = placeAmong(rows, above);
+  return [...rows.slice(0, at), row, ...rows.slice(at)];
+};
+/** A row the advocate deleted, and the ids of the rows that stood above it. */
+type DeletedRow = { kind: 'fact'; row: Fact; above: string[] } | { kind: 'date'; row: ChronologyEntry; above: string[] };
 // The Confirm button goes away with the press. The focus stays on the same row, so a keyboard goes on from there and
 // not from the top of the page. The row itself takes it, not its text box: an Enter held a little too long would type
 // line breaks into the words just confirmed. Only for a keyboard, so a tap or a click draws no frame round the row.
 const focusRowAfter = (button: HTMLButtonElement): void => {
-  let keyboard = false;
-  try {
-    keyboard = button.matches(':focus-visible');
-  } catch {
-    // An older browser that does not know the selector: the focus is left alone.
-  }
-  if (keyboard) button.closest('li')?.focus();
+  if (byKeyboard(button)) button.closest('li')?.focus();
 };
 const warning: CSSProperties = { margin: 0, overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--warn)' };
 
@@ -163,6 +181,48 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     onChange({ chronology: chronology.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
   };
 
+  // The row deleted last, and where it stood, so one press brings it back as it was. It is held until the next delete or
+  // until this step is left; the draft itself holds nothing of it.
+  const [deleted, setDeleted] = useState<DeletedRow | null>(null);
+  const deletedNote = useRef<HTMLLIElement | null>(null);
+  const focusNote = useRef(false);
+  const focusRestored = useRef<{ list: Element; at: number } | null>(null);
+  useEffect(() => {
+    const restored = focusRestored.current;
+    focusRestored.current = null;
+    if (restored !== null) (restored.list.children[restored.at] as HTMLElement | undefined)?.focus();
+    if (!focusNote.current) return;
+    focusNote.current = false;
+    deletedNote.current?.focus();
+  }, [deleted]);
+  const deleteRow = (row: DeletedRow, button: HTMLButtonElement): void => {
+    // The pressed button goes with its row. The keyboard goes to the note in its place, whose next stop is Undo.
+    focusNote.current = byKeyboard(button);
+    setDeleted(row);
+    if (row.kind === 'fact') onChange({ facts: facts.filter((f) => f.id !== row.row.id) });
+    else onChange({ chronology: chronology.filter((e) => e.id !== row.row.id) });
+  };
+  const undoDelete = (button: HTMLButtonElement): void => {
+    if (deleted === null) return;
+    // The note goes with the press, so the keyboard goes to the row that came back, never to a button in it.
+    const list = deletedNote.current?.parentElement ?? null;
+    if (list !== null && byKeyboard(button)) focusRestored.current = { list, at: placeAmong(rowsOf(deleted.kind), deleted.above) };
+    setDeleted(null);
+    if (deleted.kind === 'fact') {
+      if (!facts.some((f) => f.id === deleted.row.id)) onChange({ facts: putBack(facts, deleted.above, deleted.row) });
+    } else if (!chronology.some((e) => e.id === deleted.row.id)) {
+      onChange({ chronology: putBack(chronology, deleted.above, deleted.row) });
+    }
+  };
+  const rowsOf = (kind: DeletedRow['kind']): readonly { id: string }[] => (kind === 'fact' ? facts : chronology);
+  const noteOf = (kind: DeletedRow['kind'], at: number): ReactNode =>
+    deleted === null || deleted.kind !== kind || placeAmong(rowsOf(kind), deleted.above) !== at ? null : (
+      <li ref={deletedNote} tabIndex={-1} style={{ ...row, ...buttons }}>
+        <span role="status">{t(kind === 'fact' ? 'facts.fact_deleted' : 'facts.date_deleted')}</span>
+        <button type="button" style={actionButton} onClick={(event) => { undoDelete(event.currentTarget); }}>{t('facts.undo_delete')}</button>
+      </li>
+    );
+
   const addFact = (): void => {
     const fact: Fact = { id: newRowId('fact'), text: '', source: 'advocate', status: 'proposed',
       quote: null, createdAt: new Date().toISOString() };
@@ -188,7 +248,9 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
             const textId = `${factsLabelId}-fact-${index}`;
             const focused = focusMark?.id === fact.id;
             return (
-              <li key={fact.id} ref={(element) => {
+              <Fragment key={fact.id}>
+              {noteOf('fact', index)}
+              <li ref={(element) => {
                 if (element === null) factRowRefs.current.delete(fact.id);
                 else factRowRefs.current.set(fact.id, element);
               }} style={focused ? { ...row, ...focusRule } : row} className={focused ? 'fact-row--focus' : undefined}
@@ -230,15 +292,17 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                           {t('stagesix_brief.go_to_drafting')}
                         </button>
                       ) : null}
-                      <button type="button" style={actionButton} onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
+                      <button type="button" style={actionButton} onClick={(event) => { deleteRow({ kind: 'fact', row: fact, above: facts.slice(0, index).map((f) => f.id) }, event.currentTarget); }}>
                         <Icon name="trash-2" size={16} />
                         {t('facts.delete')}
                       </button>
                     </div>
                   )} />
               </li>
+              </Fragment>
             );
           })}
+          {noteOf('fact', facts.length)}
         </ul>
         {facts.length === 0 ? <p className="muted">{t('facts.no_facts')}</p> : null}
         <button type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addFact}>
@@ -256,7 +320,9 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
             const dateId = `${datesLabelId}-date-${index}`;
             const eventId = `${datesLabelId}-event-${index}`;
             return (
-              <li key={entry.id} style={row} tabIndex={-1}>
+              <Fragment key={entry.id}>
+              {noteOf('date', index)}
+              <li style={row} tabIndex={-1}>
                 <div style={fields}>
                   <div style={fieldBox}>
                     <label style={fieldLabel} htmlFor={writtenId}>{t('facts.date_as_written')}</label>
@@ -322,7 +388,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       <button
                         type="button"
                         style={actionButton}
-                        onClick={() => onChange({ chronology: chronology.filter((e) => e.id !== entry.id) })}
+                        onClick={(event) => { deleteRow({ kind: 'date', row: entry, above: chronology.slice(0, index).map((e) => e.id) }, event.currentTarget); }}
                       >
                         <Icon name="trash-2" size={16} />
                         {t('facts.delete')}
@@ -330,8 +396,10 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     </div>
                   )} />
               </li>
+              </Fragment>
             );
           })}
+          {noteOf('date', chronology.length)}
         </ul>
         {chronology.length === 0 ? <p className="muted">{t('facts.no_dates')}</p> : null}
         <button id="chronology-add" type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addDate}>
