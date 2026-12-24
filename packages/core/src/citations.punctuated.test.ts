@@ -36,3 +36,18 @@ describe('AIR with a comma', () => {
   it.each(['He heard it on AIR, 1987 was the year.', 'AIR, 1987, 12 flights.', 'ए.आई.आर., 1987 से 12 बजे', 'AIR, 1987. SC 12'])(
     'leaves %s', (text) => expect(found(text)).toEqual([]))
 })
+
+describe('a page word or a comma before the page', () => {
+  it.each([
+    join('(2031) 4 ', 'SCC', ' p. 912'), join('(2031) 4 ', 'SCC', ' page 912'), join('(2031) 4 ', 'SCC', ', 912'),
+    join('(2031) 4 ', 'SCC', ', p. 912'), join('2031 4 ', 'SCC', ' p 912'),
+  ])('%s', (spelling) => reads(spelling, join(spelling.startsWith('(') ? '(2031)' : '2031', ' 4 ', 'SCC', ' 912')))
+  it('reads AIR', () => reads(join('AIR', ' 1987 ', 'SC', ', p. 123'), air))
+  it.each([
+    'In 2031, 4 SCC, 12 HC and 3 other matters.', '2031, 4, SCC, 912', 'In (2031) SCC, 12 were listed.',
+    'The 2031 SCC page 5 is blank.', join('(2031) 4 ', 'SCC', ' pages 912'),
+  ])('leaves %s', (text) => expect(found(text)).toEqual([]))
+  it('does not take the next volume for a page', () => {
+    expect(found(join('(2031) 4 ', 'SCC', ', 3 ', 'SCR', ' 45'))).toEqual([])
+  })
+})

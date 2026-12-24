@@ -174,7 +174,10 @@ const EDGE = '(?<![\\w/\\u0900-\\u097F])(?<!\\d[.-])'
 const ROUND_OR_BARE_YEAR = '([\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])]|' + YEAR_TOKEN + '(?!\\d))'
 const PUNCT_REPORT = '((?:SCC|SCR|S\\.' + SPACE + '?C\\.' + SPACE + '?[CR]\\.?|' + hindiName('एस', 'सी', 'सी') + '\\.?|'
   + hindiName('एस', 'सी', 'आर') + '\\.?)(?![A-Za-z\\u0900-\\u097F])(?:' + SPACE + '*' + BRACKET_PART + ')?)'
-const PUNCT_PAGE_GAP = '(' + SPACE + '+)'
+// Before the page: spaces, a comma, or "p." or "page" in small letters (with a capital it is read as a report word
+// already). After a comma alone, a number that goes on to name a report is the next citation's volume, not a page.
+const PUNCT_PAGE_GAP = '((?:' + SPACE + '*,)?' + SPACE + '*(?:pp?\\.|p(?=' + SPACE + ')|page(?![a-z]))' + SPACE + '*|'
+  + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*(?:SCC|SCR|AIR|S\\.|Supp))|' + SPACE + '+)'
 const PUNCT_PAGE = '(' + PART_NUMBER + ')(?![\\dA-Za-z])'
 // "SCC 12 of 2030" and "SCC 12/2030" number a Small Cause Court case, not a page.
 const NOT_A_CASE_NUMBER = '(?!' + SPACE + '*(?:/|of' + SPACE + '+)' + YEAR_TOKEN + ')'
@@ -193,8 +196,11 @@ const PUNCT_AIR_SOURCE = EDGE + PUNCT_AIR + '(' + PUNCT + '|' + SPACE + '+)' + R
 const SIGN = /[,:p]/
 // With a bare year the shape is weaker: it needs its volume wherever a sign stands.
 const acceptsYearFirst = (match: RegExpExecArray): boolean => {
-  const [, year = '', , volume, gap = ''] = match
-  return /^[([]/.test(year) || volume !== undefined || !SIGN.test(gap)
+  const [, year = '', , volume, gap = '', , pageGap = ''] = match
+  const bracketed = /^[([]/.test(year)
+  // A comma before the page needs the fullest shape: a list of counts has commas too.
+  if (pageGap.includes(',') && !pageGap.includes('p')) return bracketed && volume !== undefined
+  return bracketed || volume !== undefined || (!SIGN.test(gap) && !SIGN.test(pageGap))
 }
 
 // The plain spelling of every punctuated citation in the text.
