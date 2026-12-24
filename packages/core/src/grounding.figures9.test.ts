@@ -38,6 +38,8 @@ describe('a year cut short after a date is refused', () => {
     ['The order was passed on March 12, 202.', 'The order was passed on 12 March 2020.'],
     ['The order was passed on 12.03.202.', 'The order was passed on 12 March 2021.'],
     ['The order was passed in March 202.', 'The order was passed on 12 March 2021.'],
+    ['The order dated 12 March 202 dismissed the petition.', 'The order dated 12 March 2021 dismissed the petition.'],
+    ['The order was passed in March 202 dismissed the petition.', 'The order was passed in March 2021 dismissed the petition.'],
   ]
   for (const [text, fact] of CASES) {
     it(`drops "${text}"`, () => {

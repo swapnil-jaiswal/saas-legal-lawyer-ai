@@ -246,22 +246,13 @@ const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name
 const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2})(?!\\d|,\\d))?`
 const ENGLISH_GAP = `(\\s*,\\s*|\\s+of\\s+|\\s+)`
 
-// The words that may follow a date whose year is cut short to three digits: such a word shows the number is a year
-// ('12 March 202 by the officer', '१२ मार्च २०२ को') and not a count or another number.
-const DATE_FOLLOWING_WORDS = new Set([
-  'by', 'at', 'the', 'on', 'in', 'of', 'to', 'for', 'from', 'with', 'and', 'or',
-  'was', 'were', 'is', 'are', 'has', 'have', 'had',
-  'को', 'का', 'की', 'के', 'में', 'से', 'पर', 'तक', 'ने', 'द्वारा', 'बाद',
-])
-
 // True when the digits written after a date are a year cut short (three digits) or run on into more digits, not a
 // plain number, sum, case number or count. `separator` is what stood between the date and the digits, `after` what
 // follows the digits.
 const malformedYearDigits = (digits: string, separator: string, after: string): boolean => {
   if (digits.length === 3) {
-    if (after.startsWith('/')) return false
-    const word = /^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1]?.toLowerCase() ?? ''
-    return word === '' ? true : DATE_FOLLOWING_WORDS.has(word)
+    // Three digits are a year cut short wherever they stand after a date; only '302/2019' is a case number.
+    return !after.startsWith('/')
   }
   if (digits.length >= 5) {
     if (after.startsWith('/')) return false
