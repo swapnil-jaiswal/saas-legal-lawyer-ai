@@ -46,10 +46,14 @@ export const foldSearchText = (text: string): string => {
 const JOINED_NASAL = /(?:\u0919\u094D(?=[\u0915-\u0918])|\u091E\u094D(?=[\u091A-\u091D])|\u0923\u094D(?=[\u091F-\u0922])|\u0928\u094D(?=[\u0924-\u0927])|\u092E\u094D(?=[\u092A-\u092D])|\u0901)/g
 const withAnusvara = (folded: string): string => folded.replace(JOINED_NASAL, '\u0902')
 
+const CASE_OF_YEAR = /(?<![\d/])(\d+) of (\d{4})(?!\d)/g
+const CASE_SLASH_YEAR = /^(\d+)\/(\d{4})$/
+
 /** The words a query is read as: folded, without a repeat, at most MAX_TERMS words of at most MAX_TERM_LENGTH letters. */
 export const searchTerms = (query: string): string[] => {
   const terms: string[] = []
-  for (const word of foldSearchText(query).split(' ')) {
+  // "1234 of 2024" and "1234/2024" are one case number.
+  for (const word of foldSearchText(query).replace(CASE_OF_YEAR, '$1/$2').split(' ')) {
     if (word === '') continue
     // A word is cut by letters, never by code units, so half a surrogate pair is never looked for.
     const term = [...word].slice(0, MAX_TERM_LENGTH).join('')
@@ -232,7 +236,10 @@ const OUTER_MARKS = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu
 // stands alone is no word and narrows nothing.
 const holds = (text: string, term: string): boolean => {
   const bare = term.replace(OUTER_MARKS, '')
-  return [term, bare].some((word) => text.includes(word) || text.includes(withAnusvara(word)))
+  if ([term, bare].some((word) => text.includes(word) || text.includes(withAnusvara(word)))) return true
+  // A case number: the same number and year, whether the paper joins them by a stroke or by "of".
+  const [, number, year] = CASE_SLASH_YEAR.exec(bare) ?? []
+  return number !== undefined && new RegExp(`(?<![\\d/])${number} ?(?:/|of) ?${year}(?!\\d)`).test(text)
 }
 
 /**
