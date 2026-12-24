@@ -157,7 +157,7 @@ export const withOriginals = (papers: readonly PaperRecord[], all: readonly Pape
   for (let one = wait.pop(); one !== undefined; one = wait.pop()) {
     const link = linkOf(one)
     const named = link === null ? undefined : all.find((other) => other.meta.id === link.root)
-    for (const next of [storedOriginal(one, all), named]) {
+    for (const next of [storedOriginal(one, all) ?? titledOriginal(one, all), named]) {
       if (next === undefined || ids.has(next.meta.id)) continue
       ids.add(next.meta.id)
       wait.push(next)
@@ -213,7 +213,7 @@ export const saysInCase = (record: PaperRecord, all: readonly PaperRecord[]): bo
     if (original === null || original === 'unknown') break
     at = original
   }
-  const root = rootOfPaper(record, all)
+  const root = rootOfPaper(at, all)
   return all.some((one) => paperStateOf(one.body as Record<string, unknown>)?.state === 'in' && rootOfPaper(one, all) === root)
 }
 

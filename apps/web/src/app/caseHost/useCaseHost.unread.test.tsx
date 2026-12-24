@@ -103,3 +103,11 @@ it.each([[false], [true]])('says that a copy of a paper in a case is in one, als
   await waitFor(() => expect(deleted ? result.current?.state.record : result.current?.copiedCase?.record).toBe('missing'));
   expect(result.current?.saysInCase).toBe(true);
 });
+
+it('keeps the case of an older copy that is deleted on another device while it is open', async () => {
+  const first = paperOf('d1', matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }));
+  const old = paperOf('d2', matterOf(), { title: 'Invented paper d1 (conflict copy)', deleted: true });
+  const { result } = host(draftStore(async () => [first, old], async () => old));
+  await waitFor(() => expect(result.current?.copiedCase?.record).toBe('missing'));
+  expect(result.current).toMatchObject({ copy: true, saysInCase: true });
+});

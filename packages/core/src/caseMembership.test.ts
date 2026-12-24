@@ -151,6 +151,14 @@ describe('the copy kept of a paper', () => {
     expect([caseOfCopy(two, [first, one, two]), saysInCase(two, [first, one, two])]).toEqual(['d1', true])
     expect(caseOfCopy(two, [paperOf('d1'), child('d2'), one, two])).toBe('d1')
   })
+  it('known only by its title is told from its case in the same way', () => {
+    const old = paperOf('c2', matterOf(), { title: 'Invented paper d1 (conflict copy)' })
+    const all = [paperOf('d1'), child('d2', 'd1', IN), old]
+    expect([caseOfCopy(old, all), saysInCase(old, all)]).toEqual(['d1', true])
+    const joined = paperOf('c3', matterOf({ caseLink: { root: 'x', sourceDraftId: 'x' }, ...IN }), { title: 'Invented paper d1 (conflict copy)' })
+    const mixed = [paperOf('d1'), paperOf('x', matterOf(IN)), joined]
+    expect(ids(papersOfCase('x', withOriginals([mixed[1]!, joined], mixed)))).toEqual(ids(papersOfCase('x', mixed)))
+  })
   it('in a case tells it for the draft that says nothing', () => {
     const [first, copy] = [paperOf('d1'), copyOf('c1', 'd1', IN)]
     expect(saysInCase(first, [first, copy])).toBe(true)
