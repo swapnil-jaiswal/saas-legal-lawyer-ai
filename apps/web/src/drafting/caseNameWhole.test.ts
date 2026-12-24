@@ -98,6 +98,15 @@ describe('Leave', () => {
     const again = run(text, [KAMAL], [], null, { leaves: left.leaves, hidden: [['p1', 'Kamal']] });
     expect(goes(again, text)).not.toContain('Kamal');
   });
+  it('no longer answers for a longer word once the word is set to Hide, and a new Leave does', () => {
+    const text = 'Kamal signed. Kamalpur is a village.';
+    const left = run(text, [KAMAL], [], 'leave');
+    expect(goes(left, text)).toBe(text);
+    const hidden: [string, string][] = [['p1', 'Kamal']];
+    const asked = run(text, [KAMAL], [], null, { leaves: left.leaves, hidden });
+    expect(asked.rows.map((row) => row.joined)).toEqual([['Kamalpur']]);
+    expect(goes(run(text, [KAMAL], [], 'leave', { leaves: left.leaves, hidden }), text)).toMatch(/^\[\[PARTY_\d+\]\] signed\. Kamalpur is a village\.$/u);
+  });
   it('covers every mention of a long sentence, and a new mention asks again', () => {
     const middle = 'and the garden of the old house was full of many such flowers in the season '.repeat(5);
     const text = `Kamal is a flower ${middle}and Kamal is seen on the pond.`;
