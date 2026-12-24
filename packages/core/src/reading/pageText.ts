@@ -174,7 +174,10 @@ export const orderPageText: OrderPageTextFn = (items) => {
 
 // ---- page status and old font Hindi ----
 
-const DEVANAGARI = /[\u0900-\u097F]/
+const DEVANAGARI = /[\u0900-\u097F]/g
+const LATIN = /[A-Za-z]/g
+
+const countOf = (text: string, re: RegExp): number => (text.match(re) ?? []).length
 
 /**
  * Old non Unicode Hindi fonts (Kruti Dev, Chanakya and the like) type Devanagari as Latin letters. The text then holds
@@ -183,7 +186,9 @@ const DEVANAGARI = /[\u0900-\u097F]/
  */
 export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   if (typeof text !== 'string' || text === '') return false
-  if (DEVANAGARI.test(text)) return false          // Unicode Hindi is always readable
+  // Unicode Hindi is readable. A little of it beside a page of Latin letters (a stamp, a page number) says nothing
+  // about the rest, so it counts only from one Devanagari sign to four Latin letters.
+  if (countOf(text, DEVANAGARI) * 4 >= Math.max(1, countOf(text, LATIN))) return false
   const tokens: string[] = []
   for (const raw of text.split(/\s+/)) {
     if (raw === '') continue
@@ -206,8 +211,6 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   }
   return score / tokens.length >= 0.8
 }
-
-const countOf = (text: string, re: RegExp): number => (text.match(re) ?? []).length
 
 export const pageStatus: PageStatusFn = (text) => {
   const str = typeof text === 'string' ? text : ''
