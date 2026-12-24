@@ -31,3 +31,33 @@ describe('a case request that stalls', () => {
     expect(outcome).toBe('failed');
   });
 });
+
+describe('a case request whose Drive token never arrives', () => {
+  it('fails after the limit, so a later case sync can start', async () => {
+    vi.useFakeTimers();
+    let outcome = 'waiting';
+    const drive = createCaseDriveApi({
+      getAccessToken: () => new Promise<string>(() => undefined),
+      expectedEmail: EMAIL,
+      fetchImpl: (async () => json({ files: [] })) as unknown as typeof fetch,
+    });
+    void drive.listCases().then(
+      () => (outcome = 'answered'),
+      () => (outcome = 'failed'),
+    );
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(outcome).toBe('failed');
+  });
+
+  it('stops waiting as soon as the session is stopped', async () => {
+    const session = new AbortController();
+    const drive = createCaseDriveApi({
+      getAccessToken: () => new Promise<string>(() => undefined),
+      expectedEmail: EMAIL,
+      signal: session.signal,
+    });
+    const listed = drive.listCases();
+    session.abort();
+    await expect(listed).rejects.toThrow();
+  });
+});

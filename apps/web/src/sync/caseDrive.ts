@@ -5,6 +5,7 @@ import { isNewCaseId, readCaseRecord } from '@arzi/core/caseState';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import { DriveAccountError } from '../contract';
 import type { CreateCaseDriveApi, RemoteCaseFile } from '../contractCaseRegister';
+import { cancelTokenRequest } from './driveToken';
 
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const ABOUT_URL = 'https://www.googleapis.com/drive/v3/about';
@@ -122,6 +123,28 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
     }
   };
 
+  // The token wait has the same limit and the same session signal as a request: a renewal that never answers would
+  // leave the case sync running for ever. The abandoned request is cancelled, so the next one asks again.
+  const tokenWithin = async (): Promise<string> => {
+    const pending = d.getAccessToken();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = (): void => undefined;
+    const abandoned = new Promise<never>((_, reject) => {
+      stop = (): void => {
+        cancelTokenRequest(pending);
+        reject(new Error('Drive token request was given up'));
+      };
+      timer = setTimeout(stop, REQUEST_TIMEOUT_MS);
+      signal?.addEventListener('abort', stop, { once: true });
+    });
+    try {
+      return await Promise.race([pending, abandoned]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+    }
+  };
+
   const readAccountEmail = async (token: string): Promise<string> => {
     const url = new URL(ABOUT_URL);
     url.searchParams.set('fields', 'user');
@@ -172,7 +195,7 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
     request: { method: string; body?: string; contentType?: string },
   ): Promise<Response> => {
     checkStopped();
-    const token = await d.getAccessToken();
+    const token = await tokenWithin();
     checkStopped();
     await ensureAccount(token);
     checkStopped();
