@@ -46,14 +46,14 @@ export const foldSearchText = (text: string): string => {
 const JOINED_NASAL = /(?:\u0919\u094D(?=[\u0915-\u0918])|\u091E\u094D(?=[\u091A-\u091D])|\u0923\u094D(?=[\u091F-\u0922])|\u0928\u094D(?=[\u0924-\u0927])|\u092E\u094D(?=[\u092A-\u092D])|\u0901)/g
 const withAnusvara = (folded: string): string => folded.replace(JOINED_NASAL, '\u0902')
 
+// "1234 of 2024" and "1234/2024" are one case number.
 const CASE_OF_YEAR = /(?<![\d/])(\d+) of (\d{4})(?!\d)/g
 const CASE_SLASH_YEAR = /^(\d+)\/(\d{4})$/
 
 /** The words a query is read as: folded, without a repeat, at most MAX_TERMS words of at most MAX_TERM_LENGTH letters. */
 export const searchTerms = (query: string): string[] => {
   const terms: string[] = []
-  // "1234 of 2024" and "1234/2024" are one case number.
-  for (const word of foldSearchText(query).replace(CASE_OF_YEAR, '$1/$2').split(' ')) {
+  for (const word of foldSearchText(query).split(' ')) {
     if (word === '') continue
     // A word is cut by letters, never by code units, so half a surrogate pair is never looked for.
     const term = [...word].slice(0, MAX_TERM_LENGTH).join('')
@@ -263,6 +263,8 @@ export const searchDraftIds = (
   // Between other words it asks for nothing of its own; typed alone it is looked for like any word.
   const names = typed.filter((term) => !VERSUS.test(term))
   const terms = names.length === 0 ? typed : names
+  // "1234 of 2024" also finds the paper that writes 1234/2024, where no word "of" stands.
+  const strokes = [...foldSearchText(query).matchAll(CASE_OF_YEAR)].map((match) => `${match[1]!}/${match[2]!}`)
   const wantedType = typeof filters.docType === 'string' && filters.docType !== '' ? filters.docType : null
   const ids: string[] = []
   for (const entry of entries) {
@@ -272,7 +274,8 @@ export const searchDraftIds = (
       continue
     }
     const text = typeof entry.searchText === 'string' ? entry.searchText : ''
-    if (!terms.every((term) => holds(text, term))) continue
+    const stroked = strokes.length > 0 && strokes.every((number) => holds(text, number))
+    if (!terms.every((term) => holds(text, term) || (stroked && term === 'of'))) continue
     ids.push(entry.id)
   }
   return ids

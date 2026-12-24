@@ -15,7 +15,14 @@ describe('a case number with the bench in brackets', () => {
   it.each(['1234 of 2024', '1234/2024', '1234 (MB) of 2024'])('is found by %s', (query) => {
     expect(find({ caseNumber: 'Writ Petition No. 1234 (MB) of 2024' }, query)).toEqual(['a'])
   })
-  it.each(['234 of 2024', '1234 of 2023'])('is not found by %s', (query) => {
+  it.each(['234/2024', '1234 of 2023'])('is not found by %s', (query) => {
     expect(find({ caseNumber: 'Writ Petition No. 1234 (MB) of 2024' }, query)).toEqual([])
+  })
+})
+
+describe('a case number of several matters, or with a prefix', () => {
+  it.each(['Appeals Nos. 1234 & 1235 of 2024', '1234-A of 2024', '1234 (S/B)(Lko) of 2024', 'WP(C)1234 of 2024',
+    'W.P.(C)/1234 of 2024', '1234 of the year 2024'])('%s is still found by 1234 of 2024', (caseNumber) => {
+    expect(find({ caseNumber }, '1234 of 2024')).toEqual(['a'])
   })
 })
