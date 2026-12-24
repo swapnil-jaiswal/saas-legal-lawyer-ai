@@ -433,6 +433,21 @@ describe('closing the draft', () => {
     expect(heading).toHaveAttribute('tabindex', '-1');
   });
 
+  // The button that made the draft stays in the page, inside the New draft form that is folded away by then.
+  it('puts the focus on the drafts heading after a draft that was just made', async () => {
+    renderApp();
+    await goTo('Drafts');
+    if (screen.queryByRole('textbox', { name: 'Case title' }) === null) {
+      await userEvent.click(await screen.findByRole('button', { name: '+ New draft' }));
+    }
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Case title' }), 'Invented new draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Create and open draft' }));
+    await screen.findByLabelText('Bare facts');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    const heading = await screen.findByRole('heading', { name: 'Drafts' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
   it('reads Back to drafts in Hindi too', async () => {
     localStorage.setItem('arzi.uiLang', 'hi');
     renderApp();

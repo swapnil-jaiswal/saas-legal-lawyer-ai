@@ -20,7 +20,7 @@ const mainOrder = (matter: MatterBodyV1): StepStatus =>
 
 const interviewStatus = (matter: MatterBodyV1): StepStatus => {
   if (matter.interview.length === 0) return NOT_STARTED;
-  const answered = matter.interview.filter((entry) => entry.notApplicable || entry.answer.trim() !== '').length;
+  const answered = matter.interview.filter((entry) => entry.notApplicable || filled(entry.answer)).length;
   if (answered === matter.interview.length) return DONE;
   return answered > 0 ? STARTED : NOT_STARTED;
 };
