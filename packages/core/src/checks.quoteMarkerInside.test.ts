@@ -38,4 +38,11 @@ describe('a citation marker inside a quotation', () => {
     expect(verdict.quotation).toBe('exact');
     expect(verdict.doubt).toBe(false);
   });
+
+  it('is removed in its spaced form as the quotation reader accepts it', () => {
+    const text = 'The Court held "Notice {{ cite : a1 # p1 }} was given before dismissal"';
+    const verdict = verdictAt(text, 'Notice was given before dismissal.', 0);
+    expect(verdict.quotation).toBe('exact');
+    expect(verdict.doubt).toBe(false);
+  });
 });
