@@ -137,6 +137,7 @@ export const SpellingsRow: FC<SpellingsRowProps> = ({ person, proposals, confirm
       {words.length === 0 ? null : (
         <div className="spellings-row__block">
           <h4 className="spellings-row__label">{t('case_names.single_words')}</h4>
+          <p className="spellings-row__not-found">{t('case_names.kept_hidden')}</p>
           <div className="spellings-row__words">
             {words.map((one, index) => {
               const name = `${baseId}-word-${index}`;

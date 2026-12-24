@@ -38,6 +38,14 @@ afterEach(() => {
 });
 
 describe('SpellingsRow', () => {
+  it('says beside the single words that a paper keeps hiding what it already hides', () => {
+    show();
+    expect(screen.getByText('A paper that already hides a word keeps hiding it, whatever you choose here.')).toBeVisible();
+    cleanup();
+    show({ words: [] });
+    expect(screen.queryByText(/keeps hiding it/)).toBeNull();
+  });
+
   it('asks for the check only where it can be kept, and waits for a spelling still in the box', () => {
     show();
     expect(screen.queryByRole('button', { name: /I have checked/ })).toBeNull();

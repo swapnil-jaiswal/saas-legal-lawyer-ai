@@ -91,6 +91,10 @@ export const caseNamesWords: UiCatalogue = {
   'case_names.single_words': { en: 'Single words', hi: 'अकेले शब्द' },
   'case_names.hide_wherever': { en: 'Hide wherever it stands alone', hi: 'जहाँ अकेला हो वहाँ छिपाएँ' },
   'case_names.ask_each': { en: 'Ask me in each paper', hi: 'हर मसौदे में मुझसे पूछें' },
+  'case_names.kept_hidden': {
+    en: 'A paper that already hides a word keeps hiding it, whatever you choose here.',
+    hi: 'जो मसौदा किसी शब्द को पहले से छिपा रहा है, वह उसे छिपाता रहेगा, चाहे आप यहाँ कुछ भी चुनें।',
+  },
   'case_names.not_looked_alone': { en: 'Not looked for alone', hi: 'अकेले नहीं खोजे जाते' },
   'case_names.people_spellings': { en: 'People and spellings', hi: 'लोग और वर्तनियाँ' },
   'case_names.check': { en: 'Check the spellings', hi: 'वर्तनी जाँचें' },
