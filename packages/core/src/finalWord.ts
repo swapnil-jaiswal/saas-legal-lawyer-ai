@@ -745,13 +745,14 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   if (draftNorms.length === 0) return false
   const editedSet = new Set(editedNorms)
   let stands = 0
-  const rest: string[] = []
-  for (const line of draftNorms) {
+  const rest: { line: string; at: number }[] = []
+  for (let at = 0; at < draftNorms.length; at += 1) {
+    const line = draftNorms[at] as string
     if (line !== '' && editedSet.has(line)) {
       stands += 1
       if (stands * 10 >= draftNorms.length * 3) return false
     } else {
-      rest.push(line)
+      rest.push({ line, at })
     }
   }
   if (rest.length === 0) return stands * 10 < draftNorms.length * 3
@@ -771,8 +772,8 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     if (skipCommon && list.length > COMMON_LINES) continue
     index.set(word, list)
   }
-  for (const line of rest) {
-    const own = words(line)
+  for (const entry of rest) {
+    const own = words(entry.line)
     if (own.length === 0) continue
     const hits = new Map<number, number>()
     for (const word of own) {
@@ -782,6 +783,19 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     }
     let best = 0
     for (const count of hits.values()) if (count > best) best = count
+    // When common words are not indexed, lines are also compared at the same place in each text.
+    if (skipCommon && best * 10 < own.length * 7) {
+      const span = Math.max(0, editedAt.length - 1)
+      const guess = draftNorms.length <= 1 ? 0 : Math.round(entry.at * span / (draftNorms.length - 1))
+      const spots = new Set([entry.at, guess, entry.at - 1, entry.at + 1, guess - 1, guess + 1])
+      for (const spot of spots) {
+        if (spot < 0 || spot >= editedAt.length) continue
+        const theirs = new Set(editedAt[spot])
+        let common = 0
+        for (const word of own) if (theirs.has(word)) common += 1
+        if (common > best) best = common
+      }
+    }
     if (best * 10 >= own.length * 7) stands += 1
   }
   return stands * 10 < draftNorms.length * 3
