@@ -52,7 +52,7 @@ const fakeRelay = (...stopAt: number[]) => {
   return { fetchImpl, sent }
 }
 
-const setup = (fetchImpl: typeof fetch, registerIsCurrent?: () => Promise<boolean>) => {
+const setup = (fetchImpl: typeof fetch, guard?: (retry?: () => void) => boolean) => {
   let next = 0
   return renderHook(({ names }: { names: string[] }) => {
     const [readings, setReadings] = useState<ReadingRecord[]>([])
@@ -60,7 +60,8 @@ const setup = (fetchImpl: typeof fetch, registerIsCurrent?: () => Promise<boolea
       relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl,
       maskMap: buildMaskMap([...names, 'Mohan Gupta']), readings, onReadings: setReadings, now: () => clock,
       newUuid: () => IDS[next++] ?? `${next}`,
-      ...(registerIsCurrent === undefined ? {} : { registerIsCurrent }),
+      ...(guard === undefined ? {} : { guardTexts: (_: readonly string[], retry?: () => void) =>
+        guard(retry) ? null : buildMaskMap([...names, 'Mohan Gupta']) }),
     })
     return { reading, readings, setReadings }
   }, { initialProps: { names: [NAME] } })
@@ -72,9 +73,9 @@ beforeEach(() => {
 })
 
 describe('Go on after a word was hidden', () => {
-  const stopped = async (...alsoStop: number[]) => {
+  const stopped = async (alsoStop: number[] = [], guard?: (retry?: () => void) => boolean) => {
     const relay = fakeRelay(2, ...alsoStop)
-    const h = setup(relay.fetchImpl)
+    const h = setup(relay.fetchImpl, guard)
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
     act(() => h.result.current.reading.costNotice!.onGoOn())
@@ -101,7 +102,7 @@ describe('Go on after a word was hidden', () => {
   })
 
   it('keeps the choice when the question after it was not answered', async () => {
-    const { relay, h, id } = await stopped(3)
+    const { relay, h, id } = await stopped([3])
     act(() => { h.result.current.reading.onAsk('What did gupta say?', id) })
     act(() => askFlow.choose('hide'))
     await waitFor(() => expect(relay.sent).toHaveLength(3))
@@ -144,5 +145,24 @@ describe('Go on after a word was hidden', () => {
     const later = JSON.stringify(relay.sent.slice(before))
     expect(later).not.toMatch(/prem|gupta|denied/i)
     expect(h.result.current.readings[0]!.docHidden).toEqual(['gupta', 'denied'])
+  })
+
+  it('works the request out again when a question about names held it', async () => {
+    let held = false
+    let answer: (() => void) | undefined
+    const { relay, h, id } = await stopped([], (retry) => { if (held) answer = retry; return held })
+    clock = new Date(UNTIL).toISOString()
+    held = true
+    act(() => h.result.current.reading.goOn(id))
+    expect(answer).toBeDefined()
+    const before = relay.sent.length
+    h.rerender({ names: ['Someone Else'] })
+    act(() => h.result.current.setReadings((all) => all.map((entry) => ({ ...entry, docHidden: ['denied'] }))))
+    held = false
+    act(() => answer!())
+    await waitFor(() => expect(h.result.current.readings[0]!.results[0]?.stopped).toBeUndefined())
+    expect(relay.sent.length).toBeGreaterThan(before)
+    expect(JSON.stringify(relay.sent.slice(before))).not.toMatch(/prem|denied/i)
+    expect(h.result.current.readings[0]!.docHidden).toEqual(['denied'])
   })
 })

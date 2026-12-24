@@ -390,6 +390,9 @@ interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean
   /** The words hidden when the parts now kept were read: with another list, every part is sent and paid again. */
   hidden: readonly string[] }
 
+/** A stopped reading that Go on goes on with: its record, and the names its parts were approved with. */
+interface GoingOn { id: string; map: MaskMap | null }
+
 /** True when `ask` goes on with the last run under its own id. A stopped reading is saved on the draft, so only the
  *  very same request goes on with it: another task, focus or second paper is a reading of its own. */
 const goesOnWith = (last: LastRun | null, ask: RunAsk): last is LastRun => last !== null && last.doc === ask.doc
@@ -605,7 +608,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The cost notice before a document of more than 50 pages is read, and the run it will send once accepted.
   const [costNotice, setCostNotice] = useState<Omit<CostNoticeProps, 'onGoOn' | 'onCancel'> | null>(null)
   const pendingCost = useRef<{ doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string; goingOn?: string } | null>(null)
+    refDoc?: ReadDocument; focus?: string; goingOn?: GoingOn } | null>(null)
   // An estimate in flight belongs to the open panel: a close cancels it (its answer is dropped, nothing is sent).
   const costSeq = useRef(0)
   const estimateInFlight = useRef(false)
@@ -1007,7 +1010,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [loadLimits, mapFor, newUuid, onRelayCall, showNotice])
 
   const sendRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }, preparedRun?: PreparedRun | null, baseMap?: MaskMap): void => {
+    refDoc?: ReadDocument; focus?: string }, preparedRun?: PreparedRun | null, baseMap?: MaskMap,
+    again?: () => void): void => {
     // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
     const reference = args.task === 'review' ? args.refDoc : undefined
     // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
@@ -1027,7 +1031,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
     // Both papers, the focus and nothing else: every text that leaves goes through the guard before the map is used.
     const map = mapFor(args.doc, focus === undefined ? [] : [focus], baseMap, reference,
-      () => { sendRun(args); })
+      again ?? (() => { sendRun(args); }))
     if (map === null) { showBlocked(); return }
     busyRef.current = true
     setBusy(true)
@@ -1160,19 +1164,22 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [getIdToken, language, loadLimits, newUuid, now, onReadings, transportWithSent, onRelayCall, prepareRun,
     refuseSignedOutRun, showNotice, stopNotice, caseBlocked, mapFor, showBlocked, tell])
 
-  // Sends a run. One that goes on with a stopped reading (`goingOn`: its record) may have waited for its estimate and
-  // the cost question, so what it hides is worked out here, at the moment it is sent, and never when Go on was pressed.
+  // Sends a run. One that goes on with a stopped reading (`goingOn`) may have waited for its estimate, the cost
+  // question or a question about names, so what it hides is worked out here, at the moment it is sent, and never when Go on was pressed.
   const sendNow = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, goingOn?: string): void => {
+    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, goingOn?: GoingOn): void => {
     if (goingOn === undefined) { sendRun(args, prepared); return }
     // A name changed or taken out of the register since the tick was hidden in what the advocate approved, so it stays
     // hidden in the parts still to be sent. Names added since are hidden too. More is hidden than approved, never less.
-    const approved = lastRun.current?.map ?? null
+    const approved = goingOn.map
     const current = new Set(maskMapRef.current.entries.map((entry) => entry.original))
     const baseMap = approved !== null && approved.entries.some((entry) => !current.has(entry.original))
       ? chainMaskMap(approved, maskMapRef.current) : undefined
-    sendRun({ ...args, docHidden: keptHidden(goingOn, args.docHidden) }, null, baseMap)
+    sendRun({ ...args, docHidden: keptHidden(goingOn.id, args.docHidden) }, null, baseMap,
+      () => { sendNowRef.current(args, null, goingOn) })
   }, [sendRun, keptHidden])
+  const sendNowRef = useRef(sendNow)
+  sendNowRef.current = sendNow
 
   const onCostGoOn = useCallback((): void => {
     const pending = pendingCost.current
@@ -1188,7 +1195,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, goingOn?: string): void => {
+    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, goingOn?: GoingOn): void => {
     if (caseBlocked !== null) { showBlocked(); return }
     if (busyRef.current) return
     // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
@@ -1537,7 +1544,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
     onRun({ doc: live.doc, docHidden: keptHidden(recordId, live.docHidden), task: last.task,
       ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
-      ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, recordId)
+      ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, { id: recordId, map: last.map })
   }, [canGoOn, onRun, keptHidden])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
