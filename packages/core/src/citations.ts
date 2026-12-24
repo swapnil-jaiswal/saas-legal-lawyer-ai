@@ -179,8 +179,9 @@ const PUNCT_REPORT = '((?:SCC|SCR|S\\.' + SPACE + '?C\\.' + SPACE + '?[CR]\\.?|'
 const PUNCT_PAGE_GAP = '((?:' + SPACE + '*,)?' + SPACE + '*(?:pp?\\.|p(?=' + SPACE + ')|page(?![a-z]))' + SPACE + '*|'
   + SPACE + '*,' + SPACE + '*(?!\\d+' + SPACE + '*(?:SCC|SCR|AIR|S\\.|Supp|[\\[(]' + SPACE + '*\\d))|' + SPACE + '+)'
 // A page may carry the thousands comma ("1,012"), with no space in it and no further comma group after it.
+// No volume has 3,000 pages: "12,145" is page 12 and the page the quotation stands on.
 // Never the day of a date, nor the first group of an amount in lakhs.
-const PUNCT_PAGE = '(?!\\d{1,2}[./-]\\d{1,2}[./-]\\d)(?!\\d+,\\d\\d,)(\\d{1,2},\\d{3}(?![\\dA-Za-z])(?!,\\d)|' + PART_NUMBER + '(?![\\dA-Za-z]))'
+const PUNCT_PAGE = '(?!\\d{1,2}[./-]\\d{1,2}[./-]\\d)(?!\\d+,\\d\\d,)([12],\\d{3}(?![\\dA-Za-z])(?!,\\d)|' + PART_NUMBER + '(?![\\dA-Za-z]))'
 // "SCC 12 of 2030" and "SCC 12/2030" number a Small Cause Court case, not a page.
 const NOT_A_CASE_NUMBER = '(?!' + SPACE + '*(?:/|of' + SPACE + '+)' + YEAR_TOKEN + ')'
 const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?)' + NOT_A_CASE_NUMBER

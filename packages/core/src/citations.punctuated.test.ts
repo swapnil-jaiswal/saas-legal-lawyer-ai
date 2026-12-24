@@ -60,6 +60,7 @@ describe('a page with a thousands comma', () => {
     const first = join('(2031) 4 ', 'SCC', ' 12')
     expect(found(join(first, ',145,150'))).toEqual([first])
     expect(found(join(first, ', 145'))).toEqual([first])
+    expect(found(join(first, ',145 and'))).toEqual([first])
   })
 })
 
