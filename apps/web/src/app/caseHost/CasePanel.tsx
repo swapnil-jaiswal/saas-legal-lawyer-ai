@@ -10,6 +10,7 @@ import { GiveView } from './GiveView';
 import { JoinView } from './JoinView';
 import { PaperView } from './PaperView';
 import { RegisterView } from './RegisterView';
+import type { NameChoicesPort } from '../../drafting/nameChoicesPort';
 
 const quiet = { minHeight: 44 } as const;
 
@@ -70,6 +71,12 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
     );
   }
   const joining = !writing && (free(host) || record === 'missing');
+  const nameChoices = (host as CaseHost & { nameChoices?: NameChoicesPort }).nameChoices;
+  // A free paper whose only failure is the Drive sync may still start a case on this device; the design keeps the
+  // register on the device, in Drive and in the backup, so Drive follows. Any other error still holds the form.
+  const syncError = (host.state as CaseHost['state'] & { syncError?: string | null }).syncError ?? null;
+  const onlySync = record === null && error !== null && syncError !== null && error === syncError;
+  const noForm = record === 'missing' || (record === null && error !== null && !onlySync);
   return (
     <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px', padding: 12 }}>
       <button type="button" className="btn-quiet" style={quiet} ref={back}
@@ -80,10 +87,11 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
         <>
           {notFreed > 0 ? <p role="alert">{t('case_register.not_freed', { count: notFreed })}</p> : null}
           {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
-          {error === null ? null : <p role="alert">{error}</p>}
+          {error === null || onlySync ? null : <p role="alert">{error}</p>}
+          {onlySync ? <p role="status">{t('case_register.start_without_drive')}</p> : null}
           {host.caseId === null || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
           {/* The paper already names a case whose record is not here: no start form may make an empty one in its place. */}
-          {record === 'missing' || (record === null && error !== null)
+          {noForm
             ? <button type="button" onClick={() => host.reload()}>{t('case_register.read_again')}</button>
             : (
               <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
@@ -100,7 +108,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
           <PaperView host={host} paper={paper} guard={guard}
             onOpenRegister={() => { register.current?.scrollIntoView?.({ block: 'start' }); register.current?.focus(); }} />
           <div ref={register} tabIndex={-1}>
-            <RegisterView key={paper.draftId} host={host} paper={paper} guard={guard}
+            <RegisterView key={paper.draftId} host={host} paper={paper} guard={guard} nameChoices={nameChoices}
               onDeleted={(count) => { if (count === 0) onClose(); else setLeft({ draftId: paper.draftId, count }); }} onForm={setWriting} />
           </div>
         </>

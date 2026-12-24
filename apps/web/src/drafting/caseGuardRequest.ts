@@ -3,9 +3,19 @@
 // guard's caller, and never written back to the draft unless a name was added.
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { CasePerson } from '@arzi/core/caseTypes';
+import type { CaseNameChoices } from '@arzi/core/nameChoices';
+import type { OpenNameWord, PaperLeaves } from '@arzi/core/caseNameDecisions';
+import type { MaskMap } from '@arzi/core/masking';
 import { paperStateOf, withPaperState } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { guardRequest } from './caseNameGuard';
+
+/** The map with the guard's left-out words on its skip list: masking leaves them as typed and the last check
+ *  does not report them. */
+export const withLeaveSkip = (map: MaskMap, leave: readonly string[]): MaskMap => {
+  const words = [...new Set([...(Array.isArray(map.skip) ? map.skip : []), ...leave.filter((word) => word !== '')])];
+  return words.length === 0 ? map : { ...map, skip: words };
+};
 
 const EMPTY_STATE = { version: 1 as const, state: 'in' as const, links: [] };
 
@@ -24,7 +34,8 @@ export const guardMatterOf = (matter: MatterBodyV1): MatterBodyV1 => {
  *  unchanged, so a preview keeps comparing equal to the draft and the default state never reaches it. */
 export const guardLinkedRequest = <R>(i: {
   matter: MatterBodyV1; people: readonly CasePerson[] | null; build(matter: MatterBodyV1): R; newId(): string;
-}): { matter: MatterBodyV1; request: R; added: string[] } => {
+  names?: { choices: CaseNameChoices | null; leaves: PaperLeaves; hideWords?: readonly string[] };
+}): { matter: MatterBodyV1; request: R; added: string[]; open: OpenNameWord[]; leave: string[] } => {
   const held = guardMatterOf(i.matter);
   if (held !== i.matter) {
     const guarded = guardRequest({ ...i, matter: held });
@@ -37,10 +48,12 @@ export const guardLinkedRequest = <R>(i: {
   // hidden people are still hidden while the stored links stay as stored.
   const working = withPaperState(i.matter as never, { ...EMPTY_STATE, links: [] }) as unknown as MatterBodyV1;
   const guarded = guardRequest({ ...i, matter: working });
-  if (guarded.added.length === 0) return { matter: i.matter, request: i.build(i.matter), added: [] };
+  if (guarded.added.length === 0) {
+    return { matter: i.matter, request: i.build(i.matter), added: [], open: guarded.open, leave: guarded.leave };
+  }
   const matter = {
     ...(i.matter as unknown as Record<string, unknown>),
     parties: (guarded.matter as unknown as Record<string, unknown>).parties,
   } as unknown as MatterBodyV1;
-  return { matter, request: i.build(matter), added: guarded.added };
+  return { matter, request: i.build(matter), added: guarded.added, open: guarded.open, leave: guarded.leave };
 };

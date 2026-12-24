@@ -14,6 +14,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { dictationBoxes } from './dictationBoxes'
 import type { FC, ReactNode, RefObject } from 'react'
 import type { DictationLanguage } from '@arzi/core/apiDictation'
+import type { MaskMap } from '@arzi/core/masking'
 import { useT, useUiLang } from '../../i18n/language'
 import { createDictationClient } from './dictationClient'
 import { DICTATION_NOTICE_KEY, stripFailedMarkers } from './dictationText'
@@ -146,6 +147,12 @@ export interface DictationBarProviderProps {
   onLateText?(text: string, accountKey?: string): void
   /** Called when a new recording starts (asking for the microphone or recording). */
   onListening?(): void
+  /** Guards the text sent beside the sound (the word list) with the case register names: the map to hide them with,
+   *  or null when nothing may be sent. The sound itself is never searched. Read at the moment of sending. Absent:
+   *  today's request. */
+  guardTexts?(texts: readonly string[]): MaskMap | null
+  /** Plain sentence shown while the linked case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null
   /** Filled with the guard's answer and stop for the outer provider's draft guard. */
   pendingRef: RefObject<(() => boolean) | null>
   stopRef: RefObject<(() => void) | null>
@@ -339,6 +346,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   onFailedKept,
   onLateText,
   onListening,
+  guardTexts,
+  caseBlockedMessage,
   pendingRef,
   stopRef,
   discardKeyRef,
@@ -350,9 +359,23 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   // ---- the one recorder -----------------------------------------------------------------------------------
   const startErrorRef = useRef<RecorderStartFailure | null>(null)
+  // The guard of the newest render, read at the moment of sending: the client holds one wrapper for its whole life
+  // and never an older copy of the guard or its skip list.
+  const guardTextsRef = useRef(guardTexts)
+  guardTextsRef.current = guardTexts
+  const hasGuardTexts = guardTexts !== undefined
+  const blockedSentence =
+    typeof caseBlockedMessage === 'string' && caseBlockedMessage !== '' ? caseBlockedMessage : null
   const client = useMemo(
-    () => createDictationClient({ baseUrl: relayBaseUrl, getIdToken, language, ...(fetchImpl === undefined ? {} : { fetchImpl }) }),
-    [relayBaseUrl, getIdToken, language, fetchImpl],
+    () => createDictationClient({
+      baseUrl: relayBaseUrl, getIdToken, language,
+      ...(fetchImpl === undefined ? {} : { fetchImpl }),
+      ...(hasGuardTexts
+        ? { guardTexts: (texts: readonly string[]): MaskMap | null => guardTextsRef.current?.(texts) ?? null }
+        : {}),
+      ...(blockedSentence === null ? {} : { caseBlockedMessage: blockedSentence }),
+    }),
+    [relayBaseUrl, getIdToken, language, fetchImpl, hasGuardTexts, blockedSentence],
   )
   const createRecorder = useCallback((options: RecorderOptions): DictationRecorder => {
     const inner = createBrowserRecorder({
@@ -1343,6 +1366,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (tooLongError !== null) errorText = tooLongError
     else if (insertUnavailable && phase === 'review') setErrorWord('dictation.bar.box_unavailable')
     else if (dict.state === 'paused' || dict.error === 'paused') setErrorWord('dictation.error.paused')
+    else if (dict.error === 'case_blocked') {
+      // The register's own sentence for this refusal, as the client gave it; the plain one when it gave none.
+      const fromPart = dict.parts.find(
+        (part) => part.state === 'failed' && typeof part.blockedMessage === 'string' && part.blockedMessage !== '',
+      )?.blockedMessage
+      errorText = fromPart ?? blockedSentence ?? t('case_names.answer_first')
+    }
     else if (dict.error === 'offline') setErrorWord('dictation.error.offline')
     else if (dict.error === 'signed_out') setErrorWord('dictation.error.signed_out')
     else if (dict.error === 'not_allowed') setErrorWord('dictation.error.not_allowed')

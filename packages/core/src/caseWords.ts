@@ -1672,6 +1672,51 @@ export const devanagariRunsForHidden = (runs: readonly string[], people: readonl
   return out
 }
 
+/** The Latin runs of a hidden person whose name is written in Devanagari: the reverse of devanagariRunsForHidden.
+ *  A run belongs to a hidden person when every Latin word reads as one of that person's Devanagari name words, and
+ *  never to a visible party's own name. */
+export const latinRunsForHidden = (runs: readonly string[], people: readonly CasePerson[],
+  parties: readonly Party[]): string[] => {
+  const devWords = (raw: string): string[] => {
+    if (typeof raw !== 'string') return []
+    const out: string[] = []
+    for (const match of raw.matchAll(WORD_IN_NAME)) {
+      if (DEVANAGARI.test(match[0]) && !out.includes(match[0])) out.push(match[0])
+    }
+    return out
+  }
+  const hiddenWords: string[] = []
+  const addHidden = (raw: string): void => {
+    for (const word of devWords(raw)) if (!hiddenWords.includes(word)) hiddenWords.push(word)
+  }
+  for (const person of hiddenPeople(people)) {
+    addHidden(person.name)
+    for (const alias of aliasesOf(person)) addHidden(alias)
+  }
+  const visibleWords: string[] = []
+  const addVisible = (raw: string): void => {
+    for (const word of devWords(raw)) if (!visibleWords.includes(word)) visibleWords.push(word)
+  }
+  for (const party of Array.isArray(parties) ? parties : []) {
+    if (party === null || typeof party !== 'object' || party.hidden === true) continue
+    addVisible(party.name)
+    for (const alias of Array.isArray(party.aliases) ? party.aliases : []) addVisible(alias)
+  }
+  const out: string[] = []
+  for (const raw of Array.isArray(runs) ? runs : []) {
+    if (typeof raw !== 'string') continue
+    const phrase = fold(raw)
+    if (phrase === '') continue
+    const words = phrase.split(/\s+/u).filter((word) => LATIN_WORD.test(word))
+    if (words.length === 0 || words.length !== phrase.split(/\s+/u).length) continue
+    const matches = (word: string, list: readonly string[]): boolean =>
+      list.some((dev) => devanagariMatches(dev, word))
+    if (words.every((word) => matches(word, visibleWords))) continue
+    if (words.every((word) => matches(word, hiddenWords))) out.push(phrase)
+  }
+  return out
+}
+
 /** The guard before a request: the case's names that stand in the outgoing texts and are not on the paper's list are
  *  added as hidden words. The same matter object back, and added empty, when the paper holds no caseRegister.
  *  A word written together with a Hindi postposition is hidden only when it stands in the texts given to this call,
@@ -1698,7 +1743,8 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
     for (const key of personWordsKeys(person)) addedWordKeys.add(key)
     if (allCovered && fresh.length === 0) return
     parties.push({ id: newId(), role: 'other_person', order: nextOrder, name: person.name,
-      aliases: allCovered ? fresh : aliases, description: HIDDEN_WORD_DESCRIPTION, hidden: true })
+      aliases: allCovered ? fresh : aliases, description: HIDDEN_WORD_DESCRIPTION, hidden: true,
+      guard: true } as Party & { guard: true })
     nextOrder += 1
     added.push(person.name)
     for (const key of own) covered.add(key)
@@ -1724,7 +1770,7 @@ export const withCaseNames = (matter: CaseMatter, texts: readonly string[], peop
     if (key === '' || covered.has(key)) continue
     covered.add(key)
     parties.push({ id: newId(), role: 'other_person', order: nextOrder, name: phrase, aliases: [],
-      description: HIDDEN_WORD_DESCRIPTION, hidden: true })
+      description: HIDDEN_WORD_DESCRIPTION, hidden: true, guard: true } as Party & { guard: true })
     nextOrder += 1
     added.push(phrase)
   }
