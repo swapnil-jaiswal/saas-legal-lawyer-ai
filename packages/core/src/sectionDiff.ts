@@ -35,6 +35,8 @@ export interface ParagraphDiff {
   after: string | null
   change: 'same' | 'changed' | 'added' | 'removed'
   words: DiffRun[]
+  /** Set when a paragraph both sides hold stands in another order among the others. */
+  moved?: true
 }
 
 export interface SectionDiff {
@@ -320,13 +322,32 @@ export const diffWords = (before: string, after: string): WordDiff => {
     unchanged: ops.every((op) => op.change === 'same') }
 }
 
+/** The ids of the paragraphs that left their order: those outside the longest run both sides hold in one order. */
+const movedIds = (before: readonly ParagraphText[], after: readonly ParagraphText[]): ReadonlySet<string> => {
+  const places = new Map(before.map((paragraph, index) => [paragraph.id, index]))
+  const held = after.filter((paragraph) => places.has(paragraph.id))
+  // The longest increasing run of old places, read in the new order.
+  const runs: { id: string; place: number }[][] = []
+  for (const paragraph of held) {
+    const place = places.get(paragraph.id) as number
+    let best: { id: string; place: number }[] = []
+    for (const run of runs) if ((run[run.length - 1]?.place ?? -1) < place && run.length > best.length) best = run
+    runs.push([...best, { id: paragraph.id, place }])
+  }
+  let longest: { id: string; place: number }[] = []
+  for (const run of runs) if (run.length > longest.length) longest = run
+  const stayed = new Set(longest.map((one) => one.id))
+  return new Set(held.filter((paragraph) => !stayed.has(paragraph.id)).map((paragraph) => paragraph.id))
+}
+
 /**
  * One section against another, paragraph by paragraph.
  *
  * A paragraph both sides hold, by its own id, is compared word by word. Among the paragraphs left over, each side's
  * are paired in reading order, so a revised paragraph whose id the model renewed still shows its words instead of
  * vanishing whole; when one side holds more than the other, the extra paragraphs are shown as added or removed. The
- * new text's order comes first, then the paragraphs only the old text holds.
+ * new text's order comes first, then the paragraphs only the old text holds. A paragraph that changed its place is
+ * marked as moved, so a change of order alone is never reported as no change.
  */
 export const compareSections = (before: readonly ParagraphText[], after: readonly ParagraphText[]): SectionDiff => {
   const beforeById = new Map(before.map((paragraph) => [paragraph.id, paragraph]))
@@ -369,7 +390,11 @@ export const compareSections = (before: readonly ParagraphText[], after: readonl
       change: diff.unchanged ? 'same' : 'changed', words: diff.runs })
   }
 
-  return { paragraphs, addedWords, removedWords, unchanged: paragraphs.every((paragraph) => paragraph.change === 'same') }
+  const moved = movedIds(before, after)
+  for (const paragraph of paragraphs) if (moved.has(paragraph.id)) paragraph.moved = true
+
+  return { paragraphs, addedWords, removedWords,
+    unchanged: moved.size === 0 && paragraphs.every((paragraph) => paragraph.change === 'same') }
 }
 
 /** The plain texts of a revision's paragraphs, as compareSections reads them. */

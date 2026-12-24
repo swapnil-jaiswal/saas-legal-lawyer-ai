@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { buildCaseDocument } from './buildDocument'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { emptyMatter } from './matterOps'
+import { buildPart } from './parts'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { MatterBodyV1 } from './matter'
+
+const underLines = (typed: string): string[] => {
+  const m = { ...emptyMatter(), docTypeId: 'misc_application', docAnswers: { filed_under: typed } } as unknown as MatterBodyV1
+  let n = 0
+  const doc = buildCaseDocument({
+    matter: m, document: 'misc_application', template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1,
+    usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented', labels: new Map(),
+    values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    now: '2031-04-05T09:00:00.000Z', newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  return doc.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === 'paragraph'
+    ? [b.runs.map((r) => r.text).join('')] : [])).filter((line) => /^under\b/i.test(line))
+}
+
+describe('the UNDER line', () => {
+  it('does not say UNDER twice when the answer already begins with it', () => {
+    expect(underLines('Under Section 5 of the Made-up Act')).toEqual(['UNDER Section 5 of the Made-up Act'])
+    expect(underLines('under: Order XLI Rule 5')).toEqual(['UNDER Order XLI Rule 5'])
+  })
+
+  it('keeps an answer that only starts with the same letters', () => {
+    expect(underLines('Under-trial Prisoners (Made-up) Act')).toEqual(['UNDER Under-trial Prisoners (Made-up) Act'])
+    expect(underLines('Under Trial Prisoners (Made-up) Act, s. 3')).toEqual(['UNDER Under Trial Prisoners (Made-up) Act, s. 3'])
+    expect(underLines('Underground Waters Act, section 2')).toEqual(['UNDER Underground Waters Act, section 2'])
+  })
+})

@@ -355,7 +355,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
-    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
+    // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
+    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम)(?![\p{L}\p{M}]))/iu, '')}` : undefined;
 
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);
