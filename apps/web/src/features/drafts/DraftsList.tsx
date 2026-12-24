@@ -248,7 +248,9 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   const fromLang = useT();
   const t = boundT ?? fromLang;
   const lang = useUiLang();
-  const visible = drafts.filter((draft) => !draft.deleted);
+  // Newest edited first, as the Drafts view reads; drafts edited at the same time keep the order they came in.
+  const visible = drafts.filter((draft) => !draft.deleted)
+    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
 
   if (visible.length === 0) {
     return (
