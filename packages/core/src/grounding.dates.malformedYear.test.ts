@@ -27,3 +27,37 @@ describe('a date with a year that is cut short or runs on', () => {
     })
   }
 })
+
+describe('a figure that only looks like a cut-short year', () => {
+  for (const text of ['On 15 March 200 bags of wheat were seized from the godown.', 'In March 200 workers struck work.',
+    'मार्च 200 बोरी गेहूँ जब्त हुआ', 'The plot 12/3/200 is recorded in his name.', 'He lives at 6-3-190 Quillnagar.',
+    'The plot 12.5.201 was sold.']) {
+    it(`keeps "${text}" when its fact says the same`, () => {
+      expect(run(text, [text]).dropped).toEqual([])
+    })
+  }
+  it('reads the day and the month of such a fact', () => {
+    const fact = 'On 15 March 200 bags of wheat were seized.'
+    expect(run('The wheat was seized on 15 March.', [fact]).dropped).toEqual([])
+    expect(run('The wheat was seized on 16 March.', [fact]).dropped).toHaveLength(1)
+    expect(run('The wheat was seized on 15 March 202.', [fact]).dropped).toHaveLength(1)
+    const hindi = '15 मार्च 200 बोरी गेहूँ जब्त हुआ'
+    expect(run('गेहूँ 15 मार्च को जब्त हुआ', [hindi]).dropped).toEqual([])
+    expect(run('गेहूँ 15 मार्च 202 को जब्त हुआ', [hindi]).dropped).toHaveLength(1)
+  })
+})
+
+describe('a full date with a comma and a figure close behind it', () => {
+  const FACT = 'Orders dated 15 March 2031,16 April 2031 were made.'
+  it('keeps the year of both dates', () => {
+    expect(run('The order was made on 15 March 2031.', [FACT]).dropped).toEqual([])
+    expect(run('The order was made on 16 April 2031.', [FACT]).dropped).toEqual([])
+    expect(run('The order was made on 15 March 2032.', [FACT]).dropped).toHaveLength(1)
+    expect(run('Orders were made on 15 March 2032,16 April 2031.', [FACT]).dropped).toHaveLength(1)
+  })
+  it('keeps the year of a month with no day, and reads no year in a grouped figure', () => {
+    expect(run('In June 2023,14 bags came.', ['In June 2023 the bags came.']).dropped).toEqual([])
+    expect(run('In June 2024,14 bags came.', ['In June 2023 the bags came.']).dropped).toHaveLength(1)
+    expect(run('On 12 March 25,000 bags came.', ['On 12 March the bags came.']).dropped).toEqual([])
+  })
+})

@@ -243,7 +243,7 @@ const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
 // '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year. A two-digit year
 // that opens a longer grouped figure ('12 March 25,000') is not a year.
-const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2})(?!\\d|,\\d))?`
+const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}(?!\\d)|\\d{2}(?!\\d|,\\d)))?`
 const ENGLISH_GAP = `(\\s*,\\s*|\\s+of\\s+|\\s+)`
 
 // True when the digits written after a date are a year cut short (three digits) or run on into more digits, not a
@@ -315,7 +315,7 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
   // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose.
-  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{4}|\\d{2})(?!\\d|,\\d)`, 'gi'),
+  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{4}(?!\\d)|\\d{2}(?!\\d|,\\d))`, 'gi'),
     read: (m) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
@@ -325,7 +325,8 @@ const DATE_SOURCES: readonly DateSource[] = [
       return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(year))
     } },
   // March 202: a year cut short to three digits is no date at all. A case number or a count is not a year.
-  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{3})(?!\\d)`, 'gi'),
+  // With a day in front, the day and the month are read by their own reader, which looks at the digits behind them.
+  { pattern: new RegExp(`(?<!\\d(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?)\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{3})(?!\\d)`, 'gi'),
     read: (m, text) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
@@ -344,7 +345,7 @@ const DATE_SOURCES: readonly DateSource[] = [
   { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
     read: (m) => CALENDAR(null, hindiMonth(m[1]), Number(m[2])) },
   // मार्च २०२: a Hindi month followed by a year cut short to three digits is no date at all.
-  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}(\\d{3})${HINDI_EDGE_AFTER}`, 'gu'),
+  { pattern: new RegExp(`(?<!\\d\\s+)${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}(\\d{3})${HINDI_EDGE_AFTER}`, 'gu'),
     read: (m, text) => malformedYearDigits(m[2] ?? '', '', text.slice(m.index + m[0].length)) ? null : undefined },
 ]
 
@@ -360,7 +361,9 @@ const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
 
 // A stated date with the words it is written in, so a check can quote the fact back to the advocate as it reads
 // (factDetails.ts). `datesIn` is this reading with the writing dropped, kept for grounding and consistency.ts.
-export interface StatedDate { date: ParsedDate | null; written: string }
+// `half` is the day and the month of a date whose year could not be read: the figure behind it may be a count ("15 March
+// 200 bags"), so a fact written that way still holds its day and month.
+export interface StatedDate { date: ParsedDate | null; written: string; half?: ParsedDate }
 
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
 // a written date no calendar holds. The text is folded once, so one reading serves every keyboard and both scripts.
@@ -388,8 +391,11 @@ export const statedDates = (raw: string): StatedDate[] => {
     const digitsAfter = /^([\s,]*)(\d+)/.exec(tail)
     const malformedYear = date !== null && date.year === null && digitsAfter !== null
       && malformedYearDigits(digitsAfter[2]!, digitsAfter[1]!, tail.slice(digitsAfter[0].length))
-    stated.push({ date: date !== null && (HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) || malformedYear)
-      ? null : date, written })
+    if (malformedYear) {
+      stated.push({ date: null, written: collapse(text.slice(span.start, span.end + digitsAfter[0].length)), half: date })
+      continue
+    }
+    stated.push({ date: date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date, written })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
@@ -414,7 +420,14 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
   })
 
 const factDates = (texts: readonly string[]): ParsedDate[] =>
-  texts.flatMap((text) => datesIn(text)).filter((date): date is ParsedDate => date !== null)
+  texts.flatMap((text) => statedDates(text)).map((stated) => stated.date ?? stated.half ?? null)
+    .filter((date): date is ParsedDate => date !== null)
+
+// The figures a text writes like a date that no calendar holds, as they stand there: "15 March 200" before "bags" and
+// "12/3/200" of a plot number. A paragraph that repeats its fact's own writing says nothing the fact does not say.
+const unreadableIn = (texts: readonly string[]): Set<string> =>
+  new Set(texts.flatMap((text) => statedDates(text)).filter((stated) => stated.date === null)
+    .map((stated) => stated.written.toLowerCase()))
 
 // ---- amounts -------------------------------------------------------------------------------------------------------
 // Only a sum written in DIGITS with a money mark at it can be class A, and only class A drops a paragraph. A sum
@@ -1034,8 +1047,11 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
     if (reason === null && !badToken) {
       // Every date the paragraph states must be held by a fact it cites, whether or not the section needs facts.
       // A written date no calendar holds, or one no fact holds, is unsupported.
+      // The writing of a fact that only looks like a broken date is held when the paragraph repeats it.
       const held = factDates(factTexts)
-      if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
+      const unreadable = unreadableIn(factTexts)
+      if (statedDates(para.text).some(({ date, written }) =>
+        (date === null ? !unreadable.has(written.toLowerCase()) : !holdsDate(held, date)))) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
     // A class A figure that no text holds drops the paragraph, the way an unsupported date does. A class B figure never
