@@ -4,7 +4,7 @@ Version 1 of the app made two kinds of document. It now offers nineteen and the 
 
 ## Where the type is chosen
 
-The new-draft form asks for "Title", then a "Document type" as three radio choices: "Writ petition", "Stay application only" and "Other document types"; then a "Draft language" and "Paper size".
+The new-draft form asks for "Title", then a "Document type" as three radio choices: "Writ petition", "Stay application only" and "Other document types". "Paper size" and "Draft language" sit under "More choices".
 
 Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
@@ -13,6 +13,8 @@ For a writ petition the form also offers the court. It starts on "Lucknow Bench 
 The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
 ## The nineteen types
+
+Some more papers are switched off for now and are not counted here: see [the new papers](35-new-papers.md).
 
 Two are the version 1 documents and both are confirmed.
 

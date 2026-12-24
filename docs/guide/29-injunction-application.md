@@ -6,7 +6,7 @@ This page follows the application for a temporary injunction in a pending civil 
 
 1. Open "Drafts", press "+ New draft" and fill in "Title". With no drafts yet, the form is already open.
 2. Under "Document type", choose "Other document types" and then "Application for temporary injunction".
-3. Choose "Draft language" and "Paper size". Press "Create and open draft".
+3. Open "More choices" to check "Paper size" and "Draft language". Press "Create and open draft".
 
 The layout is a placeholder until an advocate confirms it. The badge "Not yet confirmed" stays on the draft. The type cannot be changed after the draft is made.
 

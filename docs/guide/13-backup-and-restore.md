@@ -4,7 +4,7 @@ A backup is one file that holds every draft of the account, locked with a passwo
 
 ## Making a backup
 
-Open "Backup" in the top list. The first panel is headed "Export a backup", with the line "Save every draft to one encrypted file, so a cleared browser cannot lose your work.".
+Open "Backup" from the list of views. The first panel is headed "Export a backup", with the line "Save every draft to one encrypted file, so a cleared browser cannot lose your work.".
 
 1. Type a password in "Password".
 2. Type it again in "Confirm password".
