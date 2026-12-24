@@ -17,6 +17,12 @@ describe('evaluateQuotations: the marks of a quotation inside a quotation', () =
       .toBe('exact')
   })
 
+  it('reads the closing mark behind a figure, but keeps inches apart from feet', () => {
+    expect(verdict('convicted under ‘Section 302’ of the Code', 'convicted under "Section 302" of the Code')).toBe('exact')
+    expect(verdict("pay 'Rs. 500' and leave", 'he said pay “Rs. 500” and leave')).toBe('exact')
+    expect(verdict("a wall of 6' in height", 'a wall of 6" in height')).toBe('differs')
+  })
+
   it('still reports a changed word', () => {
     expect(verdict('The word ‘may’ in this section is mandatory', passage)).toBe('differs')
   })

@@ -175,6 +175,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const [damaged, setDamaged] = useState<UnreadableDraft[] | null>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<UnsavedChange | null>(null);
+  /** The draft whose words `unsaved` holds, so a change to another draft does not take them away. */
+  const unsavedOf = useRef<string | null>(null);
   const [sync, setSync] = useState<DraftsSyncSnapshot>(NOT_CONNECTED);
   const [openId, setOpenId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -482,12 +484,14 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
   const writeMeta = useCallback(
     async (current: Account, id: string, patch: MetaPatch): Promise<boolean> => {
-      // Words kept for copying go only when their own field is written again, never because another one is.
+      // Words kept for copying go only when their own field of the same draft is written again.
       const { label } = describePatch(patch);
-      const settle = (): void => setUnsaved((kept) => (kept?.label === label ? null : kept));
+      const settle = (): void => setUnsaved((kept) => (kept?.label === label && unsavedOf.current === id ? null : kept));
       // The note is typed words: when it cannot be stored, the box goes back to the old one, so it is kept here.
       const keepNote = (): void => {
-        if (patch.orderNote) setUnsaved(describePatch(patch));
+        if (!patch.orderNote) return;
+        unsavedOf.current = id;
+        setUnsaved(describePatch(patch));
       };
       settle();
       if (badDate(patch.dueDate) || badDate(patch.nextDate)) {
@@ -510,6 +514,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           if (loaded === null || loaded.meta.deleted) {
             await reload();
             if (accountRef.current?.generation !== current.generation) return false;
+            unsavedOf.current = id;
             setUnsaved(describePatch(patch));
             setNotice(DRAFT_DELETED_ELSEWHERE);
             return false;

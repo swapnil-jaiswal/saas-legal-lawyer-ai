@@ -17,12 +17,32 @@ describe('brackets in a quotation: every place of its words is tried', () => {
     ['the act was [un]lawful', 'the act was unlawful'],
     ['the act [...] was void', 'the act, though not registered, was void'],
     ['he was [found] guilty', 'he was guilty'],
+    ['No person shall be deprived of [...] liberty', 'No person shall be deprived of his life or personal liberty'],
+    ['the tenant [Ram] did not', 'the tenant did not'],
+    ['[he] did nothing', 'Ram did nothing'],
+    ['वादी [राम] उपस्थित नहीं', 'वादी उपस्थित नहीं था'],
+    ['बिना [किसी] सूचना के', 'उसने बिना सूचना के घर छोड़ा'],
+    ['न्यायालय [का विचार] है', 'न्यायालय का मत है'],
+    ['the court [. . .] held that', 'the court, which had not heard the parties, held that'],
+    ['the court [* * *] held that', 'the court, which had not heard the parties, held that'],
+    ['the appellant [who ...] is liable', 'the appellant who did not appear is liable'],
+    ['the witness [name not disclosed] stated that', 'the witness Ram stated that'],
+    ['Section 5 [not reproduced] applies', 'Section 5 applies'],
+    ['The rule [no citation given] applies', 'The rule applies'],
+    ['the offence is [non-]bailable', 'the offence is non-bailable'],
+    ['he is no[t]', 'he is not guilty'],
+    ['No[thing] done', 'Nothing done'],
+    ['is not[sic] guilty', 'is not guilty'],
+    ['the end [b] now', 'the end, one two three four five six seven eight nine ten eleven twelve now'],
   ])('takes "%s"', (quote, source) => { expect(exact(quote, source)).toBe(true) })
 
   it.each([
     ['the accused is [found] guilty', 'the accused is not guilty'],
     ['shall [not ...] be liable', 'shall be liable'],
-    ['the accused is [clearly...] guilty', 'the accused is not guilty'],
+    ['was [not; emphasis added] guilty', 'was guilty'],
+    ['the offence is [non-]bailable', 'the offence is bailable'],
+    ['[अ]वैध आदेश', 'वैध आदेश'],
+    ['the end [b] now', 'the end one two three four five six seven eight nine ten eleven twelve thirteen now'],
     ['the act was [un]lawful', 'the act was lawful'],
     ['[un]lawful act', 'a lawful act'],
     ['he can[not] go', 'he can go'],
@@ -39,6 +59,8 @@ describe('brackets in a quotation: every place of its words is tried', () => {
     expect(exact('the [...] theft [...] court [x] held', `${'the thing there '.repeat(20000)}theft court did not held`)).toBe(false)
     expect(exact('the [...] alpha [x] beta [may] gamma',
       `${'the court '.repeat(8000)}${'that an appeal against a law '.repeat(10000)}the alpha beta shall not gamma end`)).toBe(false)
+    expect(exact('a[x]a[y]a', `not ${'a'.repeat(30000)}`)).toBe(true)
+    expect(exact(`was [${'and '.repeat(60)}x] zebra`, 'was the zebra')).toBe(true)
     expect(Date.now() - began).toBeLessThan(2000)
   })
 })

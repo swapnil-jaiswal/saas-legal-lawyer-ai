@@ -575,62 +575,71 @@ const matchForm = (words: string, from: number, normalisedSource: string, bounda
 
 /** Words that turn a statement round, in English and Hindi. The "No." or "no 5" of a number is none of them. */
 const NEGATION_WORDS = 'not|no(?!s?\\.|s?\\s*\\p{N})|never|nor|neither|none|nothing|nobody|nowhere|hardly|scarcely|without'
-  + '|cannot|नहीं|नही|न|ना|मत|बिना'
+  + '|cannot|नहीं|नही|न|ना|बिना'
 const NEGATION = new RegExp(`(?<![\\p{L}\\p{M}])(?:${NEGATION_WORDS})(?![\\p{L}\\p{M}])|n['\\u2019]t(?![\\p{L}])`, 'iu')
 
 /** Letters that turn round the word they are joined to: "[un]lawful" is not "lawful". */
-const NEGATIVE_PREFIX = /^(?:un|in|im|il|ir|non-?|dis|mis)$/iu
+const NEGATIVE_PREFIX = /^(?:un|in|im|il|ir|non-?|dis|mis|ab?|अ|गैर)$/iu
 
 /** The most words of the judgment one editorial bracket may replace. */
 const MAX_BRACKETED_WORDS = 12
 
-/** An editorial note speaks of the quotation and stands for no words of the judgment, though it may hold "not". */
-const EDITORIAL_NOTE = new RegExp('\\[\\s*(?:(?:internal|original|paragraph|line|page|some|other|the|my|our|and|or|'
-  + 'emphasis|citations?|footnotes?|quotation marks|underlining|italics|bold|translation|headings?|numbers?|punctuation|'
-  + 'is|are|was|were|has|have|been|not|in|by|me|us|mine|ours|official|reproduced|supplied|added|omitted|found|present|'
-  + 'corrected|quoted|given|shown|and)[\\s,;.]*)+\\]', 'giu')
-const NOTE_SUBJECT = /emphasis|citation|footnote|quotation mark|underlining|italics|bold|translation|heading|number|punctuation/iu
-const withoutNotes = (text: string): string => text.replace(EDITORIAL_NOTE, (note) => (NOTE_SUBJECT.test(note) ? '' : note))
+/**
+ * An editorial note speaks of the quotation and stands for no words of the judgment, though it may hold "not": its
+ * "not" is no negation. A bracket is read part by part, so "[not, emphasis supplied]" still holds one.
+ */
+const EDITORIAL_NOTE = new RegExp('^\\s*(?:not\\s+(?:reproduced|legible|readable|disclosed|quoted|printed)'
+  + '|(?=.*\\b(?:emphasis|citations?|footnotes?|marks|underlining|italics|bold|translation|headings?|numbers?|names?|'
+  + 'identity|punctuation|text)\\b).*\\b(?:original|official|mine|ours|reproduced|supplied|added|omitted|disclosed|'
+  + 'given|legible|readable|quoted|printed))\\s*$', 'iu')
+const withoutNotes = (text: string): string => text.replace(/\[([^\]]*)\]/gu, (_, inside: string) =>
+  `[${inside.split(/[,;]/u).filter((part) => !EDITORIAL_NOTE.test(part)).join(' ')}]`)
+
+/** Dots or stars that mark words left out. */
+const LEFT_OUT = /\.(?:\s*\.){2,}|\u2026|\*(?:\s*\*)+/gu
 
 /** What the brackets between two pieces of a quotation allow. */
 interface BracketRule {
-  /** Dots mark words left out, of any length; without them a bracket replaces a few words at most. */
+  /** Dots mark words left out in the open, of any length; without them a bracket replaces a few words at most. */
   dotted: boolean
-  /** Nothing but dots: words left out in the open, whatever they were. */
-  silent: boolean
   negated: boolean
 }
 
+const NO_BRACKET: BracketRule = { dotted: false, negated: false }
+
 const bracketRule = (between: string, before: string, after: string): BracketRule => {
-  const inside = withoutNotes(between).replace(/[[\]]/g, '')
-  const words = inside.replace(/\.\.\.|\u2026/gu, '')
+  if (between.trim() === '') return NO_BRACKET
   // A bracket joined to letters is read with them: "[n]o" is "no" and "can[not]" is "cannot".
-  const left = /^\s/u.test(inside) || inside === '' ? '' : /[\p{L}\p{M}'\u2019]*$/u.exec(before)?.[0] ?? ''
-  const right = /\s$/u.test(inside) || inside === '' ? '' : /^[\p{L}\p{M}'\u2019]*/u.exec(after)?.[0] ?? ''
-  const joinedLeft = inside === '' && !/^\s/u.test(between) && !/\s$/u.test(between)
-  const read = joinedLeft ? `${/[\p{L}\p{M}'\u2019]*$/u.exec(before)?.[0] ?? ''}${/^[\p{L}\p{M}'\u2019]*/u.exec(after)?.[0] ?? ''}`
-    : `${left}${words}${right}`
-  return { dotted: words !== inside, silent: words !== inside && words.trim() === '', negated: NEGATION.test(read) }
+  const left = /^\s/u.test(between) ? '' : /[\p{L}\p{M}'\u2019]*$/u.exec(before)?.[0] ?? ''
+  const right = /\s$/u.test(between) ? '' : /^[\p{L}\p{M}'\u2019]*/u.exec(after)?.[0] ?? ''
+  const inside = withoutNotes(between).replace(/[[\]]/gu, '')
+  const words = inside.replace(LEFT_OUT, ' ')
+  return { dotted: words !== inside, negated: NEGATION.test(inside.trim() === '' && (left === '' || right === '') ? ''
+    : `${left}${words}${right}`) }
 }
 
 /** Where the last `count` words before `at` begin. The normalised source holds single spaces. */
 const wordsBackFrom = (source: string, at: number, count: number): number => {
   let i = at
   for (let n = 0; n <= count && i > 0; n += 1) i = source.lastIndexOf(' ', i - 1)
+  // A comma behind the word before belongs to that word.
+  while (i > 0 && !LETTER.test(source.charAt(i - 1)) && !/\p{N}/u.test(source.charAt(i - 1))) i -= 1
   return Math.max(i, 0)
 }
 
+/** Longer than any word: a run of letters without a space is not read on beyond it. */
+const LONGEST_WORD = 60
 const LETTER = /[\p{L}\p{M}'\u2019]/u
 const wordStart = (source: string, at: number): number => {
   if (!LETTER.test(source.charAt(at))) return at
   let i = at
-  while (i > 0 && LETTER.test(source.charAt(i - 1))) i -= 1
+  while (i > 0 && at - i < LONGEST_WORD && LETTER.test(source.charAt(i - 1))) i -= 1
   return i
 }
 const wordEnd = (source: string, at: number): number => {
   if (at === 0 || !LETTER.test(source.charAt(at - 1))) return at
   let i = at
-  while (i < source.length && LETTER.test(source.charAt(i))) i += 1
+  while (i < source.length && i - at < LONGEST_WORD && LETTER.test(source.charAt(i))) i += 1
   return i
 }
 
@@ -706,7 +715,8 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
         at = pieceAt(source, piece.text, at + 1, piece.boundedStart, piece.boundedEnd, boundaryAt)
         if (at < 0) break
         occurs = true
-        if (turned && source.slice(wordStart(source, at), at).toLowerCase() !== prefix.toLowerCase()) continue
+        if (turned && (source.slice(Math.max(0, at - prefix.length), at).toLowerCase() !== prefix.toLowerCase()
+          || LETTER.test(source.charAt(at - prefix.length - 1)))) continue
         const end = at + piece.text.length
         const negationEnd = lastNegationEnd(wordEnd(source, at))
         if (before === undefined) {
@@ -715,11 +725,11 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
         } else {
           // The places of the piece before that lie near enough, and those with or without a negation in between.
           const near = firstReaching(places, wordsBackFrom(source, at, MAX_BRACKETED_WORDS))
+          // Dots show that words were left out, so they may hide a negation but not bring one in.
           let chosen: Placed | undefined
           for (let j = rule.dotted ? 0 : near; j < places.length && places[j]!.end <= at; j += 1) {
-            const one = places[j]!
-            const turns = negationEnd > wordStart(source, one.end)
-            if (turns === rule.negated || rule.silent || (j < near && turns)) { chosen = one; break }
+            const turns = negationEnd > wordStart(source, places[j]!.end)
+            if (turns === rule.negated || (rule.dotted && !rule.negated)) { chosen = places[j]; break }
             // The later places lie closer still: a negation that is missing here is missing there too.
             if (!turns) break
           }
@@ -729,7 +739,8 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
       }
       if (i === pieces.length - 1 && tailRule.negated) {
         places = next.filter((one) => {
-          const words = source.slice(one.end, one.end + 60 * tailWords).split(' ').slice(0, tailWords + 1).join(' ')
+          const from_ = wordStart(source, one.end)
+          const words = source.slice(from_, from_ + 60 * tailWords).split(' ').slice(0, tailWords + 1).join(' ')
           return NEGATION.test(words)
         })
       } else {
