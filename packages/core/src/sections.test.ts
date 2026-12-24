@@ -67,6 +67,14 @@ describe('SECTION_CATALOGUE', () => {
 })
 
 describe('toPromptMatter', () => {
+  it('sends no words left in the box of a topic marked "Not applicable"', async () => {
+    const pm = (await load()).toPromptMatter(matter({ interview: [
+      { key: 'delay', answer: 'Filed three weeks late.', notApplicable: true, answeredAt: NOW },
+      { key: 'urgency', answer: 'The post is being filled.', notApplicable: false, answeredAt: NOW },
+    ] }))
+    expect(pm.interview).toEqual([{ key: 'delay', answer: '' }, { key: 'urgency', answer: 'The post is being filled.' }])
+  })
+
   it('holds confirmed facts and chronology only', async () => {
     const pm = (await load()).toPromptMatter(matter())
     expect(pm.facts).toEqual([{ id: 'f1', text: 'Confirmed fact' }])
