@@ -509,17 +509,23 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 }
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
-const isQuotedEllipsis = (line: string, at: number, end: number): boolean => {
+const quoteCount = (text: string): number =>
+  (text.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+
+const leavesQuoteOpen = (line: string, open: boolean): boolean =>
+  ((open ? 1 : 0) + quoteCount(line)) % 2 === 1
+
+const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = false): boolean => {
   const hit = line.slice(at, end)
-  if (!/^(?:\.\.\.|…)$/u.test(hit)) return false
+  if (!/^(?:\.(?:\s*\.){2,}|…)$/u.test(hit)) return false
   const before = line.slice(0, at)
-  const quotes = (before.match(/["“”]/g) ?? []).length
-  if (quotes % 2 === 1 && /["“”]/.test(line.slice(end))) return true
+  const quotes = (openAtStart ? 1 : 0) + quoteCount(before)
+  if (quotes % 2 === 1) return true
   const window = line.slice(Math.max(0, at - 40), at)
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
-const blanksIn = (line: string): FinalWordFinding[] => {
+const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
   if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
@@ -550,7 +556,7 @@ const blanksIn = (line: string): FinalWordFinding[] => {
     .map((hit, at) => ({ hit, labelled: labelledHit[at] ?? false }))
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
-    .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
+    .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length, quoteOpen))
     .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
 }
 
@@ -877,7 +883,11 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const draftNorms = draftLines.map((line) => line.norm)
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
-  for (const line of editedLines) findings.push(...blanksIn(line.display))
+  let quoteOpen = false
+  for (const line of editedLines) {
+    findings.push(...blanksIn(line.display, quoteOpen))
+    quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
+  }
   // References are checked only when the edited paragraphs carry typed numbers.
   const carried = new Set<number>()
   let numbered = 0
