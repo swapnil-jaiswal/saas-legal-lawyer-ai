@@ -16,11 +16,17 @@ const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
 const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
   'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
-  'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित'])
+  'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित',
+  'प्रतिवादी', 'आवेदक', 'प्रार्थी', 'शपथकर्ता', 'संख्या'])
 const isSigningChunk = (text: string): boolean => {
   const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
   if (tokens.length === 0) return false
-  return tokens.every((token) => /^[0-9]+$/u.test(token) || SIGNING_WORDS.has(token.replace(/[.:,]+$/u, '')))
+  return tokens.every((token) => {
+    const bare = token.replace(/[.:,]+$/u, '')
+    if (/^[0-9\u0966-\u096F]+$/u.test(bare) || SIGNING_WORDS.has(bare)) return true
+    const parts = bare.split('/').filter((part) => part !== '')
+    return parts.length > 1 && parts.every((part) => SIGNING_WORDS.has(part))
+  })
 }
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
