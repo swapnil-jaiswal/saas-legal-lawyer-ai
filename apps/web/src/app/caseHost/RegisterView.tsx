@@ -11,7 +11,7 @@ import { papersOfCase, paperStateOf, withPaperState } from '@arzi/core/caseMembe
 import { namesToOffer } from '@arzi/core/casePeople';
 import { foldName } from '@arzi/core/caseNameForms';
 import { compareForm } from '@arzi/core/masking';
-import { emptyNameChoices, withConfirmedAlias, withWordChoice } from '@arzi/core/nameChoices';
+import { emptyNameChoices, withConfirmedAlias, withSpellingsChecked, withWordChoice } from '@arzi/core/nameChoices';
 import type { WordChoice } from '@arzi/core/nameChoices';
 import { entryState } from '@arzi/core/caseState';
 import type { CaseMatter, CasePaperState, CaseRecord, CaseVersion, VersionReason } from '@arzi/core/caseTypes';
@@ -239,6 +239,19 @@ export const RegisterView: FC<RegisterViewProps & {
     }
   };
 
+  // The check stands for the name the advocate saw, so a rename that arrives meanwhile leaves the person unchecked.
+  const writeChecked = async (personId: string, name: string): Promise<boolean> => {
+    if (caseRecord === null || nameChoices === undefined) return false;
+    const caseId = caseRecord.id;
+    try {
+      await nameChoices.save((item) =>
+        withSpellingsChecked(item ?? emptyNameChoices(caseId), { id: personId, name }, host.now(), caseId));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const remove = (): Promise<boolean> => {
     if (caseRecord === null) return Promise.resolve(false);
     // The id is taken before the first await, so the papers are freed from the case that was on screen.
@@ -311,6 +324,7 @@ export const RegisterView: FC<RegisterViewProps & {
           onConfirm={writeSpelling}
           onAdd={writeSpelling}
           onChoice={writeWordChoice}
+          onChecked={writeChecked}
         />
       )}
       {refused ? <p role="alert">{host.t('case_register.error.not_saved')}</p> : null}

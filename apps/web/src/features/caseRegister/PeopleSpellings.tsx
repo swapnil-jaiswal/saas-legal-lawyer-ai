@@ -7,7 +7,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import { hiddenPeople } from '@arzi/core/casePeople';
 import { foldName, wordsOfForms } from '@arzi/core/caseNameForms';
 import { soundKeysOf, strictSoundKeysOf } from '@arzi/core/caseSoundKeys';
-import { readNameChoices, type CaseNameChoices, type WordChoice } from '@arzi/core/nameChoices';
+import { readNameChoices, spellingsChecked, type CaseNameChoices, type WordChoice } from '@arzi/core/nameChoices';
 import type { T } from '../../contractNext';
 import { SpellingsRow } from '../caseNames/SpellingsRow';
 import type { SpellingsRowWord } from '../caseNames/SpellingsRow';
@@ -22,6 +22,8 @@ export interface PeopleSpellingsProps {
   onConfirm(personId: string, spelling: string): Promise<boolean>;
   onAdd(personId: string, spelling: string): Promise<boolean>;
   onChoice(personId: string, word: string, choice: WordChoice): Promise<boolean>;
+  /** The advocate has checked this person's spellings. */
+  onChecked?(personId: string, name: string): Promise<boolean>;
 }
 
 const WORD = /[\p{L}\p{M}\p{N}']+/gu;
@@ -140,7 +142,7 @@ const displayForms = (forms: readonly string[]): Map<string, string> => {
 };
 
 export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, choices, ready, onConfirm, onAdd,
-  onChoice }) => {
+  onChoice, onChecked }) => {
   const headingId = useId();
   const [refused, setRefused] = useState(false);
   const hidden = useMemo(() => hiddenPeople(people), [people]);
@@ -156,7 +158,7 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
 
   return (
     <section className="case-page__people" aria-labelledby={headingId}>
-      <h2 id={headingId} className="section-title">{t('case_names.people_spellings')}</h2>
+      <h2 id={headingId} tabIndex={-1} className="section-title">{t('case_names.people_spellings')}</h2>
       {refused ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
       {hidden.map((person) => {
         const confirmedAliases = readNameChoices(choices)?.people[person.id]?.confirmedAliases ?? [];
@@ -182,6 +184,8 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
             onConfirm={(spelling) => { void press(() => onConfirm(person.id, spelling)); }}
             onAdd={(spelling) => press(() => onAdd(person.id, spelling))}
             onChoice={(word, choice) => { void press(() => onChoice(person.id, word, choice)); }}
+            checked={spellingsChecked(choices, person)}
+            {...(onChecked === undefined ? {} : { onChecked: () => { void press(() => onChecked(person.id, person.name)); } })}
           />
         );
       })}

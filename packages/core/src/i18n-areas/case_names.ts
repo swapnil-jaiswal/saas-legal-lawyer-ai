@@ -56,6 +56,18 @@ export const caseNamesWords: UiCatalogue = {
     en: 'These words cannot be hidden as they stand here. Change them in the text and try again: {piece}',
     hi: 'ये शब्द यहाँ जैसे लिखे हैं, वैसे छिपाए नहीं जा सकते। मूल पाठ में इन्हें बदलकर फिर कोशिश करें: {piece}',
   },
+  'case_names.place_stuck_judgment': {
+    en: 'These words stand in a judgment and cannot be hidden there: {piece}. Take that judgment out of the draft, or check the other citations without it.',
+    hi: 'ये शब्द एक निर्णय में हैं और वहाँ छिपाए नहीं जा सकते: {piece}। उस निर्णय को मसौदे से हटाएँ या उसके बिना बाकी उद्धरण जाँचें।',
+  },
+  'case_names.place_stuck_document': {
+    en: 'These words stand in the document and cannot be hidden there: {piece}. That page cannot be read with this name in it.',
+    hi: 'ये शब्द दस्तावेज़ में हैं और वहाँ छिपाए नहीं जा सकते: {piece}। इस नाम के साथ वह पृष्ठ पढ़ा नहीं जा सकता।',
+  },
+  'case_names.change_later': {
+    en: 'You can change your answers later in the case register, under "People and spellings".',
+    hi: 'आप अपने जवाब बाद में मुकदमा रजिस्टर में "लोग और वर्तनियाँ" के नीचे बदल सकते हैं।',
+  },
   'case_names.show_all': { en: 'Show all {count} sentences', hi: 'सभी {count} वाक्य दिखाएँ' },
   'case_names.read_all_first': {
     en: 'This word stands in {count} sentences. Read all of them before you choose Leave.',
@@ -79,6 +91,25 @@ export const caseNamesWords: UiCatalogue = {
   'case_names.ask_each': { en: 'Ask me in each paper', hi: 'हर मसौदे में मुझसे पूछें' },
   'case_names.not_looked_alone': { en: 'Not looked for alone', hi: 'अकेले नहीं खोजे जाते' },
   'case_names.people_spellings': { en: 'People and spellings', hi: 'लोग और वर्तनियाँ' },
+  'case_names.check': { en: 'Check the spellings', hi: 'वर्तनी जाँचें' },
+  'case_names.notice_one': {
+    en: 'One name of this case is not checked yet. Check its spellings, so that the app can find it.',
+    hi: 'इस मुकदमे का एक नाम अभी जाँचा नहीं गया है। उसकी वर्तनी जाँचें, ताकि ऐप उसे ढूँढ सके।',
+  },
+  'case_names.notice_many': {
+    en: '{count} names of this case are not checked yet. Check their spellings, so that the app can find them.',
+    hi: 'इस मुकदमे के {count} नाम अभी जाँचे नहीं गए हैं। उनकी वर्तनी जाँचें, ताकि ऐप उन्हें ढूँढ सके।',
+  },
+  'case_names.mark_checked': { en: 'I have checked these spellings', hi: 'मैंने ये वर्तनियाँ जाँच ली हैं' },
+  'case_names.mark_checked_of': {
+    en: 'I have checked these spellings: {name}',
+    hi: 'मैंने ये वर्तनियाँ जाँच ली हैं: {name}',
+  },
+  'case_names.checked': { en: 'Spellings checked', hi: 'वर्तनियाँ जाँची गईं' },
+  'case_names.add_first': {
+    en: 'Add the spelling you typed, or clear the box, before you finish the check.',
+    hi: 'जाँच पूरी करने से पहले लिखी हुई वर्तनी जोड़ें या बॉक्स खाली करें।',
+  },
   'case_names.not_found_line': {
     en: "A spelling that isn't listed here is not found.",
     hi: 'जो वर्तनी यहाँ नहीं दी है, वह नहीं खोजी जाती।',

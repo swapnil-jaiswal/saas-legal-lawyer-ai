@@ -18,6 +18,10 @@ export interface NameQuestionsCardProps {
   onCancel(): void;
 }
 
+/** What to do about words that cannot be hidden: only the draft's own text is the advocate's to change. */
+const stuckWords = (one: OpenNameWord): string => (one.where === 'judgment' ? 'case_names.place_stuck_judgment'
+  : one.where === 'document' ? 'case_names.place_stuck_document' : 'case_names.place_stuck');
+
 const rowKey = (one: OpenNameWord): string => JSON.stringify([one.word, one.sentences]);
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]';
 const THREE_SENTENCES = 3;
@@ -209,7 +213,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
               ) : null}
               {one.place !== undefined ? (
                 <p className="name-questions__note name-questions__note--refused">
-                  {t(one.stuck === true ? 'case_names.place_stuck' : 'case_names.refused_place', { piece: one.place })}
+                  {t(one.stuck === true ? stuckWords(one) : 'case_names.refused_place', { piece: one.place })}
                 </p>
               ) : null}
               {one.joined.length > 0 && one.place === undefined ? (
@@ -252,6 +256,9 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
       </ol>
 
       <p className="name-questions__line">{t('case_names.nothing_sent')}</p>
+      {open.every((one) => one.place !== undefined) ? null : (
+        <p className="name-questions__note">{t('case_names.change_later')}</p>
+      )}
       {storageRefused ? (
         <p className="name-questions__note name-questions__note--refused" role="status">
           {t('case_names.not_saved_device')}

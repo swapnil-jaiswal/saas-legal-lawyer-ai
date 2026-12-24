@@ -232,6 +232,15 @@ const confirmExtract = async (page: Page, send = 'Confirm and send', check = 'Ch
   await sheet.getByRole('button', { name: send, exact: true }).click();
 };
 
+/** Once the last word is answered the preview comes back by itself, and the text goes out on the advocate's own press. */
+const sendFromPreview = async (page: Page, send = 'Confirm and send'): Promise<void> => {
+  const sheet = page.getByRole('dialog').filter({ hasText: 'This is what will be sent' });
+  await expect(sheet).toBeVisible({ timeout: 10_000 });
+  const tick = sheet.getByRole('checkbox', { name: 'I have checked this' });
+  if (await tick.isVisible().catch(() => false)) await tick.check();
+  await sheet.getByRole('button', { name: send, exact: true }).click();
+};
+
 /** The question card on screen. */
 const card = (page: Page) => page.getByRole('dialog').filter({ hasText: CARD_TITLE });
 
@@ -284,6 +293,8 @@ test.describe('the people of a case and the questions of a paper', () => {
 
     await card(page).getByRole('button', { name: `Hide in this case: ${SHARED}`, exact: true }).click();
     await expect(card(page)).toBeHidden({ timeout: 10_000 });
+    expect(modelBodies(world), 'the preview waits for the press').toHaveLength(0);
+    await sendFromPreview(page);
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
     const sent = modelBodies(world)[0] as string;
     for (const name of ALL_NAMES) expect(sent, `the sent body carries no "${name}"`).not.toContain(name);
@@ -313,6 +324,7 @@ test.describe('the people of a case and the questions of a paper', () => {
 
     await card(page).getByRole('button', { name: `Leave ${SHARED}`, exact: true }).click();
     await expect(card(page)).toBeHidden({ timeout: 10_000 });
+    await sendFromPreview(page);
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
     expect(modelBodies(world)[0], 'Leave keeps the word in the body').toContain(SHARED);
   });
@@ -324,6 +336,7 @@ test.describe('the people of a case and the questions of a paper', () => {
     await confirmExtract(page);
     await expect(card(page)).toBeVisible({ timeout: 10_000 });
     await card(page).getByRole('button', { name: `Hide in this case: ${SHARED}`, exact: true }).click();
+    await sendFromPreview(page);
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
 
     await page.reload();
@@ -373,6 +386,36 @@ test.describe('the people of a case and the questions of a paper', () => {
     await expect(again).toContainText('Janaki V.', { timeout: 10_000 });
     await expect(again.getByRole('group', { name: SHARED }).getByRole('radio', { name: 'Hide wherever it stands alone' }))
       .toBeChecked();
+  });
+
+  test('the notice opens the people, and a finished check is kept after a reload', async ({ page }) => {
+    test.setTimeout(240_000);
+    await setUp(page);
+    const open = page.getByRole('button', { name: 'Check the spellings', exact: true });
+    await expect(page.getByText('3 names of this case are not checked yet.')).toBeVisible({ timeout: 10_000 });
+    if (process.env.CASE_PEOPLE_SHOTS) {
+      await mkdir(SHOTS, { recursive: true });
+      await open.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(SHOTS, 'notice-1366.png') });
+      await page.setViewportSize({ width: 360, height: 780 });
+      await open.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(SHOTS, 'notice-360.png') });
+      await page.setViewportSize({ width: 1366, height: 768 });
+    }
+    await open.click();
+    await expect(page.getByRole('heading', { name: 'People and spellings' })).toBeFocused({ timeout: 10_000 });
+    for (const name of [PERSON_ONE, PERSON_TWO]) {
+      await page.getByRole('button', { name: `I have checked these spellings: ${name}`, exact: true }).click();
+    }
+    await expect(page.getByText('Spellings checked', { exact: true })).toHaveCount(2, { timeout: 10_000 });
+    if (process.env.CASE_PEOPLE_SHOTS) await page.screenshot({ path: join(SHOTS, 'checked-1366.png') });
+    await page.getByRole('button', { name: 'Back to this paper', exact: true }).click();
+    await expect(page.getByText('One name of this case is not checked yet.')).toBeVisible();
+
+    await page.reload();
+    await signIn(page);
+    await reopenDraft(page, LINKED);
+    await expect(page.getByText('One name of this case is not checked yet.')).toBeVisible({ timeout: 10_000 });
   });
 
   test('a document request waits too: Hide sends no shared word to the reading path', async ({ page }) => {
@@ -451,6 +494,9 @@ test.describe('the people of a case and the questions of a paper', () => {
     await tabTo(page, /Hide in this case: Janaki/);
     await page.keyboard.press('Enter');
     await expect(open).toBeHidden({ timeout: 10_000 });
+    await tabTo(page, /^Confirm and send$/);
+    expect(modelBodies(world), 'the preview waits for the press').toHaveLength(0);
+    await page.keyboard.press('Enter');
     await expect.poll(() => modelBodies(world).length, { timeout: 15_000 }).toBe(1);
     for (const name of ALL_NAMES) expect(modelBodies(world)[0], `the sent body carries no "${name}"`).not.toContain(name);
   });

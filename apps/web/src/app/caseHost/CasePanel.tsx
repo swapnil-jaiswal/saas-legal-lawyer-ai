@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { flagsOf } from '@arzi/core/caseFlags';
 import { offersFromPaper } from '@arzi/core/caseEntries';
+import { hiddenPeople } from '@arzi/core/casePeople';
+import { spellingsChecked } from '@arzi/core/nameChoices';
+import { CheckNamesNotice } from '../../features/caseNames/CheckNamesNotice';
 import { Icon } from '../../ui/Icon';
 import type { CaseHost, HostPaper } from './contract';
 import { GiveView } from './GiveView';
@@ -40,12 +43,20 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const register = useRef<HTMLDivElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // Set by the notice about unchecked spellings: the panel then opens at the people, not at its first control.
+  const toPeople = useRef(false);
   // Opening the panel moves the focus into it, on its first control, so a keyboard user is not left on the button behind.
   // Closing it gives the focus back to the button that opened it.
   useEffect(() => {
     if (open) {
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
-      back.current?.focus();
+      const people = toPeople.current ? panel.current?.querySelector<HTMLElement>('.case-page__people h2') : null;
+      toPeople.current = false;
+      if (people) {
+        people.scrollIntoView?.({ block: 'start' });
+        people.focus({ preventScroll: true });
+      } else back.current?.focus();
     } else if (opener.current !== null) {
       // The menu closes as it opens the panel, so its entry is gone: the focus then goes to the menu's own button.
       const kept = opener.current !== document.body && opener.current.isConnected;
@@ -57,28 +68,37 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const { record, error } = host.state;
   const live = record !== null && record !== 'missing' && !record.deleted ? record : null;
 
+  const nameChoices = (host as CaseHost & { nameChoices?: NameChoicesPort }).nameChoices;
+
   if (!open) {
     // A change in the register is told on the draft itself, or it would be found only at the download.
     const waiting = live !== null && !paper.filed
       && flagsOf(paper.matter, live, false).some((flag) => flag.reason !== 'own_words' && !flag.decided);
-    if (!waiting) return null;
+    // Nothing is said until this device has read the saved checks, or every opening would begin with a false notice.
+    const unchecked = live === null || paper.filed || nameChoices?.ready !== true ? 0
+      : hiddenPeople(live.people).filter((person) => !spellingsChecked(nameChoices.item, person)).length;
+    if (!waiting && unchecked === 0) return null;
     return (
-      <p role="status" style={{ margin: '0 0 12px' }}>
-        <button type="button" className="btn-quiet" style={quiet} onClick={onOpen}>
-          <Icon name="triangle-alert" size={16} /> {t('case_register.flags_heading')}
-        </button>
-      </p>
+      <>
+        {waiting ? (
+          <p role="status" style={{ margin: '0 0 12px' }}>
+            <button type="button" className="btn-quiet" style={quiet} onClick={onOpen}>
+              <Icon name="triangle-alert" size={16} /> {t('case_register.flags_heading')}
+            </button>
+          </p>
+        ) : null}
+        <CheckNamesNotice t={t} count={unchecked} onOpen={() => { toPeople.current = true; onOpen(); }} />
+      </>
     );
   }
   const joining = !writing && (free(host) || record === 'missing');
-  const nameChoices = (host as CaseHost & { nameChoices?: NameChoicesPort }).nameChoices;
   // A free paper whose only failure is the Drive sync may still start a case on this device; the design keeps the
   // register on the device, in Drive and in the backup, so Drive follows. Any other error still holds the form.
   const syncError = (host.state as CaseHost['state'] & { syncError?: string | null }).syncError ?? null;
   const onlySync = record === null && error !== null && syncError !== null && error === syncError;
   const noForm = record === 'missing' || (record === null && error !== null && !onlySync);
   return (
-    <section className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px', padding: 12 }}>
+    <section ref={panel} className="card" aria-label={t('case_register.open')} style={{ margin: '0 0 16px', padding: 12 }}>
       <button type="button" className="btn-quiet" style={quiet} ref={back}
         onClick={() => guard(() => { setGiving(false); onClose(); })}>
         {t('case_register.back_to_paper')}

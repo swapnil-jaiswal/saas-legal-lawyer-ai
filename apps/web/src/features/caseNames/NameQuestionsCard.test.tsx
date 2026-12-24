@@ -182,6 +182,27 @@ describe('NameQuestionsCard', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
   });
 
+  it('says what helps by the text the words stand in: only the draft can be changed', () => {
+    show([{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true, where: 'judgment' }]);
+    expect(screen.getByText(/Take that judgment out of the draft, or check the other citations without it\./)).toBeVisible();
+    expect(screen.queryByText(/Change them in the text/)).toBeNull();
+    cleanup();
+    show([{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true, where: 'document' }]);
+    expect(screen.getByText(/That page cannot be read with this name in it\./)).toBeVisible();
+    expect(screen.queryByText(/Change them in the text/)).toBeNull();
+    cleanup();
+    show([{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true, where: 'draft' }]);
+    expect(screen.getByText(/Change them in the text and try again: Sa\/gar/)).toBeVisible();
+  });
+
+  it('says where an answer can be changed later, and not on a card with places only', () => {
+    show([SAGAR]);
+    expect(screen.getByText(/You can change your answers later in the case register/)).toBeVisible();
+    cleanup();
+    show([{ ...SAGAR, joined: [], place: 'Sa/gar', stuck: true }]);
+    expect(screen.queryByText(/You can change your answers later/)).toBeNull();
+  });
+
   it('lets Leave wait until every sentence has been on screen, and says why; Hide never waits', () => {
     const { onLeave } = show([SAGAR, जान()]);
     const leave = screen.getByRole('button', { name: 'Leave SAGAR' });

@@ -153,3 +153,7 @@
     flex-basis: 100%;
   }
 }
+
+.spellings-row__check button {
+  min-height: 44px;
+}
