@@ -209,7 +209,7 @@ const MONTH = `(${MONTH_PATTERN})`
 // number and one date), Devanagari digits as Arabic digits. Only the reading uses this copy; the text that came in
 // is never rewritten, and no place in it is ever quoted back.
 export const plainForReading = (text: string): string => text.normalize('NFD')
-  .replace(/\p{Cf}/gu, '').replace(/\u093C/g, '')
+  .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
 // The Hindi months in their usual spellings, each folded the same way, with the number it stands for. सितंबर and
@@ -249,10 +249,18 @@ const ENGLISH_GAP = `(\\s*,\\s*|\\s+of\\s+|\\s+)`
 // True when the digits written after a date are a year cut short (three digits) or run on into more digits, not a
 // plain number, sum, case number or count. `separator` is what stood between the date and the digits, `after` what
 // follows the digits.
+const CUT_SHORT_YEAR = /^(?:1[89]\d|20\d|21\d)$/
+// A word right after a three-digit number that shows the number is a count, a section or a provision, not a year.
+const NOT_A_YEAR_NEXT = new Set(['persons', 'people', 'rupees', 'ipc', 'crpc', 'bnss', 'act', 'code', 'of', 'under',
+  'section', 'sections', 'no', 'nos', 'number'])
+
 const malformedYearDigits = (digits: string, separator: string, after: string): boolean => {
   if (digits.length === 3) {
-    // Three digits are a year cut short wherever they stand after a date; only '302/2019' is a case number.
-    return !after.startsWith('/')
+    if (after.startsWith('/')) return false
+    // Only digits that can begin a year are a year cut short; '150 persons' or '302 IPC' are a count or a section.
+    if (!CUT_SHORT_YEAR.test(digits)) return false
+    const word = /^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1]?.toLowerCase() ?? ''
+    return !NOT_A_YEAR_NEXT.has(word)
   }
   if (digits.length >= 5) {
     if (after.startsWith('/')) return false

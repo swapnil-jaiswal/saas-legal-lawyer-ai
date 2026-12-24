@@ -32,3 +32,19 @@ describe('text pasted with soft hyphens and zero-width spaces', () => {
     expect(gaps).toEqual([]);
   });
 });
+
+describe('other characters that print nothing', () => {
+  it('reads a sum and a date across a combining grapheme joiner and a variation selector', () => {
+    expect(statedSums('Rs 1,20,\u034f000')).toEqual([{ value: 12000000, written: 'Rs 1,20,000' }]);
+    expect(statedDates('15 Marc\u034fh 2031').map((d) => d.date)).toEqual([{ day: 15, month: 3, year: 2031 }]);
+    expect(statedDates('15 March 203\uFE0f1').map((d) => d.date)).toEqual([{ day: 15, month: 3, year: 2031 }]);
+  });
+
+  it('holds a fact whose amount carries a variation selector', () => {
+    const gaps = detailGaps({
+      facts: [{ id: 'f1', text: 'The cheque of Rs 1,20,\uFE0f000 was paid.', status: 'confirmed' }],
+      draft: 'The cheque of Rs 1,20,000 was paid.',
+    });
+    expect(gaps).toEqual([]);
+  });
+});
