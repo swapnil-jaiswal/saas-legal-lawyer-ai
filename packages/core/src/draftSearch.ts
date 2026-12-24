@@ -46,10 +46,14 @@ export const foldSearchText = (text: string): string => {
 const JOINED_NASAL = /(?:\u0919\u094D(?=[\u0915-\u0918])|\u091E\u094D(?=[\u091A-\u091D])|\u0923\u094D(?=[\u091F-\u0922])|\u0928\u094D(?=[\u0924-\u0927])|\u092E\u094D(?=[\u092A-\u092D])|\u0901)/g
 const withAnusvara = (folded: string): string => folded.replace(JOINED_NASAL, '\u0902')
 
+const CASE_OF_YEAR = /(?<![\d/])(\d+) of (\d{4})(?!\d)/g
+const CASE_SLASH_YEAR = /^(\d+)\/(\d{4})$/
+
 /** The words a query is read as: folded, without a repeat, at most MAX_TERMS words of at most MAX_TERM_LENGTH letters. */
 export const searchTerms = (query: string): string[] => {
   const terms: string[] = []
-  for (const word of foldSearchText(query).split(' ')) {
+  // "1234 of 2024" and "1234/2024" are one case number.
+  for (const word of foldSearchText(query).replace(CASE_OF_YEAR, '$1/$2').split(' ')) {
     if (word === '') continue
     // A word is cut by letters, never by code units, so half a surrogate pair is never looked for.
     const term = [...word].slice(0, MAX_TERM_LENGTH).join('')
@@ -225,6 +229,22 @@ const matchesNextDate = (nextDate: unknown, today: IsoDate, filter: NextDateFilt
 
 const isFinished = (status: DraftStatus | undefined): boolean => status === 'filed' || status === 'archived'
 
+// The comma, quotation mark, bracket or full stop (the danda too) that comes with a word copied out of a paper.
+const OUTER_MARKS = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu
+
+// The word between two parties, written many ways: a title with "v." is the one asked for as "vs" or "बनाम".
+const VERSUS = /^(?:v|v\.|v\/s|vs|vs\.|versus|बनाम)$/
+
+// Whether one typed word is in the folded text of a draft: as typed, else without the marks around it. A mark that
+// stands alone is no word and narrows nothing.
+const holds = (text: string, term: string): boolean => {
+  const bare = term.replace(OUTER_MARKS, '')
+  if ([term, bare].some((word) => text.includes(word) || text.includes(withAnusvara(word)))) return true
+  // A case number: the same number and year, whether the paper joins them by a stroke or by "of".
+  const [, number, year] = CASE_SLASH_YEAR.exec(bare) ?? []
+  return number !== undefined && new RegExp(`(?<![\\d/])${number} ?(?:/|of) ?${year}(?!\\d)`).test(text)
+}
+
 /**
  * The ids of the drafts that answer the query and every filter, in the order they were given.
  *
@@ -238,7 +258,10 @@ export const searchDraftIds = (
   filters: SearchFilters,
   today: IsoDate,
 ): string[] => {
-  const terms = searchTerms(query)
+  const typed = searchTerms(query)
+  // Between other words it asks for nothing of its own; typed alone it is looked for like any word.
+  const names = typed.filter((term) => !VERSUS.test(term))
+  const terms = names.length === 0 ? typed : names
   const wantedType = typeof filters.docType === 'string' && filters.docType !== '' ? filters.docType : null
   const ids: string[] = []
   for (const entry of entries) {
@@ -248,7 +271,7 @@ export const searchDraftIds = (
       continue
     }
     const text = typeof entry.searchText === 'string' ? entry.searchText : ''
-    if (!terms.every((term) => text.includes(term) || text.includes(withAnusvara(term)))) continue
+    if (!terms.every((term) => holds(text, term))) continue
     ids.push(entry.id)
   }
   return ids
