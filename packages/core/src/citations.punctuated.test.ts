@@ -70,6 +70,11 @@ describe('a date, an amount or another number after the report is no page', () =
     join('(2031) 4 ', 'SCC', ', 2032 (1) and'),
     join('(2031) 4 ', 'SCC', ', 45 ', 'ALR', ' 12.'), join('(2031) 4 ', 'SCC', ', 15 March 2030'), join('(2031) 4 ', 'SCC', ', 25,000 rupees'), 'AIR: 2031 All 5 stations.', 'AIR, 1987: SC 12',
   ])('leaves %s', (text) => expect(found(text)).toEqual([]))
+  it('keeps court letters out, so a listed citation is not removed', () => {
+    const cited = [join('(2031) 4 ', 'SCC', ' p. 912'), join('(2031), 4 ', 'SCC', ' 912'), join('AIR', ' 1987, ', 'SC', ' 123')]
+    for (const one of cited) expect(found(join(one, ' (FB) and'))).toEqual([one])
+    expect(found(join('AIR', ' (1987) ', 'SC', ', 123'))).toEqual([])
+  })
   it('keeps a paragraph letter out of the citation', () => {
     const cited = join('(2031) 4 ', 'SCC', ' p. 912')
     expect(found(join(cited, ' (a) the rule'))).toEqual([cited])
