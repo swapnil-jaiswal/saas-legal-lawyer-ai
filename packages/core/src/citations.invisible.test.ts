@@ -45,4 +45,24 @@ describe('a citation that holds an invisible sign', () => {
     expect(found?.text).toBe(PLAIN)
     expect(text.slice(found?.start, found?.end)).toBe(PLAIN)
   })
+
+  // The sign may be all that stands between the citation and the next word.
+  it.each([
+    ['As held in\u200B', PLAIN, ', the order fails.'],
+    ['', join('AIR', '1987', 'SC', '123'), '\u200BThe order fails.'],
+    ['', PLAIN, '\uFEFFheld'],
+    ['', PLAIN, '\u200B13 more'],
+    ['', join('MANU/SC', '0123', '2031').replace(/ /g, '/'), '\u200Band the rest'],
+    ['देखें\u200B', join('ए.आई.आर.', '1987', 'एस.सी.', '123'), ''],
+  ])('is found alone when a sign stands in place of a space: %j', (before, citation, after) => {
+    expect(findCitations(before + citation + after)).toEqual([{ text: citation, start: before.length, end: before.length + citation.length }])
+    expect(stripUnlisted(before + citation + after, [], []).text).toBe(`${before}[citation removed]${after}`)
+  })
+
+  it('finds two citations with only a sign between them, and one more that holds a sign', () => {
+    const first = join('AIR', '1987', 'SC', '123')
+    const second = join('AIR', '1988', 'SC', '44')
+    const third = join('AIR', '19\u00AD89', 'SC', '5')
+    expect(findCitations(`${first}\u200B${second} and ${third}.`).map((found) => found.text)).toEqual([first, second, third])
+  })
 })

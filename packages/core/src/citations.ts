@@ -438,21 +438,45 @@ const withParallels = (text: string, found: readonly RawSpan[], skip: readonly R
 // Signs nobody sees, which pasting from a web page, a PDF or Word leaves inside words: the soft hyphen, the zero width
 // space and joiners, the direction marks and the word joiner. A citation holding one still reads and prints as a citation,
 // so it is read without them.
-const UNSEEN = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g
+const UNSEEN = /[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g
+const isUnseen = (sign: string): boolean => sign !== '' && sign.replace(UNSEEN, '') === ''
+
+// Whether a citation read without the signs stands in place of the shorter one read with them. A sign straight before or
+// after the shorter one may be all that parts it from the next word, so only a page number that goes on is joined to it,
+// and never over a zero width space, which is where a web page breaks a line.
+const standsFor = (source: string, whole: RawSpan, part: RawSpan): boolean => {
+  if (whole.start > part.start || whole.end < part.end) return false
+  if (whole.start < part.start && source.charAt(part.start - 1) === '\u200B') return false
+  if (whole.end === part.end || !isUnseen(source.charAt(part.end))) return true
+  let next = part.end
+  let breaks = false
+  for (; isUnseen(source.charAt(next)); next += 1) breaks ||= source.charAt(next) === '\u200B'
+  return !breaks && /[0-9]/.test(plainDigits(source.charAt(next)))
+}
 
 export const findCitations = (source: string): CitationMatch[] => {
   if (typeof source !== 'string' || source.length === 0) return []
   const seen = source.replace(UNSEEN, '')
-  if (seen.length === source.length) return findInSeen(source)
+  const asWritten = findInSeen(source)
+  if (seen.length === source.length) return asWritten
   // places[i] is where the i-th seen character stands in the source.
   const places: number[] = []
-  const unseen = new RegExp(UNSEEN.source)
-  for (let at = 0; at < source.length; at += 1) if (!unseen.test(source.charAt(at))) places.push(at)
-  return findInSeen(seen).map((found) => {
+  for (let at = 0; at < source.length; at += 1) if (!isUnseen(source.charAt(at))) places.push(at)
+  // Both readings count: a sign inside a citation hides it from the first and a sign in place of a space from the second.
+  const replaced = new Set<CitationMatch>()
+  const added: CitationMatch[] = []
+  let from = 0
+  for (const found of findInSeen(seen)) {
     const start = places[found.start]!
     const end = places[found.end - 1]! + 1
-    return { text: source.slice(start, end), start, end }
-  })
+    while (from < asWritten.length && asWritten[from]!.end <= start) from += 1
+    const touched: CitationMatch[] = []
+    for (let i = from; i < asWritten.length && asWritten[i]!.start < end; i += 1) touched.push(asWritten[i]!)
+    if (touched.length > 1 || touched.some((part) => !standsFor(source, { start, end }, part))) continue
+    for (const part of touched) replaced.add(part)
+    added.push({ text: source.slice(start, end), start, end })
+  }
+  return [...asWritten.filter((match) => !replaced.has(match)), ...added].sort((a, b) => a.start - b.start)
 }
 
 const findInSeen = (source: string): CitationMatch[] => {
@@ -684,7 +708,7 @@ const reportOfKey = (key: string): CitationReport | null => {
 // True when the text names a neutral citation the report knows: the scanner's own shape on the text as written, or
 // one of the older colon-separated or spaced INSC spellings, whatever its case.
 const namesNeutral = (citation: string, key: string): boolean => {
-  const plain = plainDigits(citation)
+  const plain = plainDigits(citation.replace(UNSEEN, ''))
   return REPORT_NEUTRAL_SHAPE.test(plain) || REPORT_NEUTRAL_COLON_ANY_CASE.test(plain)
     || REPORT_NEUTRAL_SPACED.test(key)
 }
