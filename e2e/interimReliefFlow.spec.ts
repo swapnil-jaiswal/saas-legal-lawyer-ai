@@ -57,10 +57,10 @@ const fillCaseDetails = async (page: Page): Promise<void> => {
 const answerQuestions = async (page: Page): Promise<void> => {
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  // The urgency reuses the interview topic, asked one topic at a time on a wide screen.
+  // The urgency reuses the interview topic, under this paper's own question, asked one topic at a time on a wide screen.
   const topics = page.getByRole('navigation', { name: 'Topics' });
   await topics.getByRole('button', { name: 'Urgency' }).click();
-  const urgency = page.getByLabel("Is there any urgency that needs the court's early attention?");
+  const urgency = page.getByLabel('Why is the interim relief urgent?');
   await urgency.fill(URGENCY_ANSWER);
   await expect(urgency).toHaveValue(URGENCY_ANSWER);
   // The panel asks the pending case and the relief sought; Filed under stays empty until the blocked check below.
