@@ -23,7 +23,15 @@ describe('the deponent line of an affidavit', () => {
     }
   })
 
-  it('keeps an age in months', () => {
+  it('does not say "resident of" twice when the address was typed with it', () => {
+    for (const address of ['R/o 12 Invented Lane', 'r/o. 12 Invented Lane', 'Resident of 12 Invented Lane',
+      'निवासी 12 Invented Lane', '12 Invented Lane']) {
+      expect(opening('45', address)).toContain('resident of 12 Invented Lane, the deponent')
+    }
+  })
+
+  it('keeps an age in months and an address that only starts with the same letters', () => {
     expect(opening('45 years 6 months', 'Rohan Colony')).toContain('aged about 45 years 6 months')
+    expect(opening('45', 'Rohan Colony')).toContain('resident of Rohan Colony, the deponent')
   })
 })
