@@ -49,6 +49,15 @@ const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
 
 const isWordChar = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char)
 
+// A figure is not quoted by a part of it: "15" is not the "15,000" or the "15.5" of the judgment, and "section 13" is
+// neither its "section 13(1)" nor its "section 13-A".
+const DIGIT = /\p{Nd}/u
+const FIGURE_GOES_ON = /^(?:[.,]\p{Nd}|\([\p{L}\p{N}]{1,3}\)|-\p{Lu}(?![\p{L}\p{M}]))/u
+const startsInFigure = (source: string, at: number): boolean =>
+  DIGIT.test(source.charAt(at)) && /[.,]/u.test(source.charAt(at - 1)) && DIGIT.test(source.charAt(at - 2))
+const endsInFigure = (source: string, end: number): boolean =>
+  DIGIT.test(source.charAt(end - 1)) && FIGURE_GOES_ON.test(source.slice(end, end + 6))
+
 /** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
 type BoundaryAt = (index: number) => boolean
 
@@ -61,7 +70,7 @@ function boundedAt(haystack: string, needle: string, at: number, boundaryAt?: Bo
   const endsWithWordChar = isWordChar(needle.charAt(needle.length - 1))
   if (startsWithWordChar && isWordChar(at === 0 ? undefined : haystack.charAt(at - 1))) return false
   if (endsWithWordChar && isWordChar(haystack.charAt(at + needle.length))) return false
-  return true
+  return !startsInFigure(haystack, at) && !endsInFigure(haystack, at + needle.length)
 }
 
 /** The first occurrence of `needle` at or after `from` that sits on word boundaries, or -1. */
@@ -495,10 +504,10 @@ const pieceAt = (source: string, needle: string, from: number, checkStart: boole
   let at = source.indexOf(needle, Math.max(from, 0))
   while (at !== -1) {
     const onCluster = boundaryAt === undefined || (boundaryAt(at) && boundaryAt(at + needle.length))
-    const startOk = !checkStart || !isWordChar(needle.charAt(0))
-      || at === 0 || !isWordChar(source.charAt(at - 1))
-    const endOk = !checkEnd || !isWordChar(needle.charAt(needle.length - 1))
-      || !isWordChar(source.charAt(at + needle.length))
+    const startOk = !checkStart || (!startsInFigure(source, at) && (!isWordChar(needle.charAt(0))
+      || at === 0 || !isWordChar(source.charAt(at - 1))))
+    const endOk = !checkEnd || (!endsInFigure(source, at + needle.length)
+      && (!isWordChar(needle.charAt(needle.length - 1)) || !isWordChar(source.charAt(at + needle.length))))
     if (onCluster && startOk && endOk) return at
     at = source.indexOf(needle, at + 1)
   }
