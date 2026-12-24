@@ -197,12 +197,13 @@ const isWhitespaceCodePoint = (cp: number): boolean =>
   (cp >= 0x2000 && cp <= 0x200a) || cp === 0x2028 || cp === 0x2029 || cp === 0x202f ||
   cp === 0x205f || cp === 0x3000 || cp === 0xfeff
 
-/** The straight forms the current normalisation folds: curly quotes, guillemets and en and em dashes. */
+/** The straight forms the current normalisation folds: curly quotes, guillemets, en and em dashes, and the hyphen and
+ *  non-breaking hyphen that a printed judgment may hold. */
 const foldCodePoint = (cp: number): number => {
   switch (cp) {
     case 0x2018: case 0x2019: case 0x201a: case 0x201b: return 0x27
     case 0x201c: case 0x201d: case 0x201e: case 0x201f: case 0x00ab: case 0x00bb: return 0x22
-    case 0x2013: case 0x2014: return 0x2d
+    case 0x2010: case 0x2011: case 0x2013: case 0x2014: return 0x2d
     default: return cp
   }
 }
