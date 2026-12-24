@@ -257,6 +257,8 @@ const NOT_A_YEAR_NEXT = new Set(['persons', 'people', 'rupees', 'ipc', 'crpc', '
 const malformedYearDigits = (digits: string, separator: string, after: string): boolean => {
   if (digits.length === 3) {
     if (after.startsWith('/')) return false
+    // Only a part of a longer figure or of a word: "202,000 bags", "202.5 kg", "a 202-page reply".
+    if (/^(?:[.,]\d|-[\p{L}\p{N}])/u.test(after)) return false
     // Only digits that can begin a year are a year cut short; '150 persons' or '302 IPC' are a count or a section.
     if (!CUT_SHORT_YEAR.test(digits)) return false
     const word = /^\s*([\p{L}\p{M}]+)/u.exec(after)?.[1]?.toLowerCase() ?? ''

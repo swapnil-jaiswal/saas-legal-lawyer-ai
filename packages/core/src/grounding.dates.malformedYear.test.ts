@@ -79,6 +79,10 @@ describe('a count behind a date', () => {
     ['मार्च 200 बोरी भेजी गई।', 'मार्च 2023 में 200 बोरी भेजी गई।'],
     ['In 2023 March 200 bags were sent.', '200 bags were sent in March 2023.'],
     ['On 15 March, 200 bags were sent.', 'On 15 March 2023, two hundred bags were sent.'],
+    ['On 15 March, 202,000 bags were sent.', 'On 15 March 2024 the firm sent 202,000 bags.'],
+    ['15 मार्च, 202,000 बोरी भेजी गई।', '15 मार्च 2024 को 202,000 बोरी भेजी गई।'],
+    ['On 15 March, 202.5 kg came.', 'On 15 March 2024, 202.5 kg came.'],
+    ['On 15 March, 202-page reply came.', 'On 15 March 2024 a 202-page reply came.'],
     ['On 15 March, 200.50 kg came.', 'On 15 March 2023, 200.50 kg came.'],
     ['The plot 12/3/200 was sold.', 'The plot numbered 12/3/200 was sold on 5 May 2023.']])('keeps "%s" for a fact of "%s"', (text, fact) => {
     expect(run(text, [fact]).dropped).toEqual([])
