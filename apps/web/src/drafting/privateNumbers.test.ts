@@ -448,6 +448,9 @@ const buildInput = (random: () => number, index: number): { names: string[]; tex
 const registerOf = (names: string[]): MaskMap => buildMaskMapFromParties(names.map((name, index) =>
   ({ id: `p${String(index + 1)}`, role: 'petitioner' as const, order: index + 1, name, aliases: [], description: '' })));
 
+const NUMBER_AS_TYPED = /[0-9०-९](?:[ -]?[0-9०-९])*/gu;
+const wordsOf = (text: string): string[] => text.split(NUMBER_AS_TYPED);
+
 describe('long private numbers: 200 generated inputs', () => {
   it('hides every character the base map hides on generated text and restores the same text', () => {
     const random = rng(20261222);
@@ -460,7 +463,10 @@ describe('long private numbers: 200 generated inputs', () => {
       const newOut = maskDeep(request, newMap) as { maskedText: string };
       if (findUnmasked(JSON.stringify(mainOut), mainMap).length > 0) continue;
       expect(findUnmasked(JSON.stringify(newOut), newMap)).toEqual([]);
-      expect(unmaskDeep(newOut, newMap)).toEqual(unmaskDeep(mainOut, mainMap));
+      // The words come back as they do with the base map, and every number as the text has it.
+      const back = (unmaskDeep(newOut, newMap) as { maskedText: string }).maskedText;
+      expect(wordsOf(back)).toEqual(wordsOf((unmaskDeep(mainOut, mainMap) as { maskedText: string }).maskedText));
+      expect(back.match(NUMBER_AS_TYPED)).toEqual(text.match(NUMBER_AS_TYPED));
       const mainSpans = hiddenSpans(text, mainOut.maskedText, mainMap);
       const newSpans = hiddenSpans(text, newOut.maskedText, newMap);
       expect(mainSpans).not.toBeNull();

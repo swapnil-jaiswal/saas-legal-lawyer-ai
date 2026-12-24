@@ -41,8 +41,9 @@ export const extractText = (matter: M.MatterBodyV1): string =>
  */
 export const extractMaskMap = (matter: M.MatterBodyV1, registerMap: MaskMap,
   maskDeep: <T>(value: T, map: MaskMap) => T): MaskMap => {
-  const maskedText = maskDeep(extractText(matter), registerMap);
-  return withRequestHidden(registerMap, null, matter, { task: 'extract', maskedText });
+  const pasted = extractText(matter);
+  const maskedText = maskDeep(pasted, registerMap);
+  return withRequestHidden(registerMap, null, matter, { task: 'extract', maskedText }, { task: 'extract', maskedText: pasted });
 };
 
 // ---- A quotation is the advocate's own words --------------------------------------------------------
