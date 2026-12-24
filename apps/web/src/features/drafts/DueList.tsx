@@ -231,7 +231,14 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
     if (active !== null && active !== document.body && active.isConnected) return;
     const title = Array.from(document.querySelectorAll<HTMLElement>('[data-due-title]'))
       .find((element) => element.getAttribute('data-due-title') === focusTitleOf);
-    title?.focus();
+    if (title !== undefined) {
+      title.focus();
+      return;
+    }
+    // The draft was marked as filed and left the list: reading goes on at the heading of the page.
+    const heading = document.getElementById('due-heading');
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus();
   }, [focusTitleOf]);
   const sheetItem = datesFor === null ? null : (liveOf(items).find((item) => item.id === datesFor) ?? null);
   const canEditDates = onUpdateMeta !== undefined && statuses !== undefined;
@@ -306,7 +313,13 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
 
   // While a Dates sheet is open its row is placed by the dates it had when the sheet opened (see heldPlace).
   const placeOf = (item: DraftMeta): DraftMeta => (heldPlace !== null && item.id === heldPlace.id ? heldPlace : item);
-  const rows = liveOf(items).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));
+  // A filed or archived draft is finished business and waits on nothing (as in Week and the Tracker). It keeps its row
+  // while its own sheet is open, and while a change to it is not saved, so Try again stays in reach.
+  const waits = (item: DraftMeta): boolean => {
+    const { status } = placeOf(item);
+    return (status !== 'filed' && status !== 'archived') || item.id === datesFor || store.failedOf(item.id);
+  };
+  const rows = liveOf(items).filter(waits).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));
 
   if (rows.length === 0) {
     return (

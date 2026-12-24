@@ -299,6 +299,8 @@ const placesOf = (m: MatterBodyV1, document: DocumentId, template: CourtTemplate
   const out: Place[] = []
   const at = new Map<string, Place>()
   for (const printed of printedTexts(m, document, template)) {
+    // A heading is a title of the paper, not a sentence of it: "Subject of the notice" refers to nothing.
+    if (printed.section === 'Headings') continue
     const id = `${printed.sectionId}\u001f${printed.itemId}`
     const held = at.get(id)
     if (held !== undefined) {
