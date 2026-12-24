@@ -154,6 +154,10 @@
   }
 }
 
+.spellings-row__check {
+  margin-top: 12px;
+}
+
 .spellings-row__check button {
   min-height: 44px;
 }

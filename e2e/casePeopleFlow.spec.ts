@@ -391,6 +391,8 @@ test.describe('the people of a case and the questions of a paper', () => {
   test('the notice opens the people, and a finished check is kept after a reload', async ({ page }) => {
     test.setTimeout(240_000);
     await setUp(page);
+    // The case page is still open from joining the case; the notice stands on the paper itself.
+    await page.getByRole('button', { name: 'Back to this paper', exact: true }).click();
     const open = page.getByRole('button', { name: 'Check the spellings', exact: true });
     await expect(page.getByText('3 names of this case are not checked yet.')).toBeVisible({ timeout: 10_000 });
     if (process.env.CASE_PEOPLE_SHOTS) {

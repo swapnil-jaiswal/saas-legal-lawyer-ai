@@ -257,7 +257,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
 
       <p className="name-questions__line">{t('case_names.nothing_sent')}</p>
       {open.every((one) => one.place !== undefined) ? null : (
-        <p className="name-questions__note">{t('case_names.change_later')}</p>
+        <p className="name-questions__line">{t('case_names.change_later')}</p>
       )}
       {storageRefused ? (
         <p className="name-questions__note name-questions__note--refused" role="status">

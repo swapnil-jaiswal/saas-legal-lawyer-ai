@@ -7,8 +7,10 @@ export const CheckNamesNotice: FC<{ t: T; count: number; onOpen(): void }> = ({ 
   if (count <= 0) return null;
   return (
     <div className="callout callout--warn" style={{ margin: '0 0 12px' }}>
-      <Icon name="triangle-alert" size={18} />
-      <p>{count === 1 ? t('case_names.notice_one') : t('case_names.notice_many', { count })}</p>
+      <p style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <Icon name="triangle-alert" size={18} />
+        <span>{count === 1 ? t('case_names.notice_one') : t('case_names.notice_many', { count })}</span>
+      </p>
       <button type="button" onClick={onOpen}>{t('case_names.check')}</button>
     </div>
   );
