@@ -14,8 +14,12 @@ import { expect, test } from '@playwright/test';
 import { addParty, expectNoNameSent, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
 
 const CASE_NUMBER = 'W.P. 12 of 2026';
-const HEARING = '2026-12-24';
-const NEXT = '2027-01-20';
+// Dates still to come in India, whatever day the test runs on: the panel ticks only those by itself.
+const dayFromNow = (days: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })
+  .format(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
+const HEARING = dayFromNow(7);
+const DAY_AFTER_HEARING = dayFromNow(8);
+const NEXT = dayFromNow(34);
 
 /** The logical lines of a calendar file, its folded continuations joined back, so a rule can be read whole. */
 const lines = (text: string): string[] => {
@@ -83,7 +87,7 @@ test('a diary entry saves as a calendar file, without the party names until they
   expect(quietLines).toContain(`DTSTART;VALUE=DATE:${HEARING.replace(/-/g, '')}`);
   expect(quietLines).toContain(`DTSTART;VALUE=DATE:${NEXT.replace(/-/g, '')}`);
   // An all day event ends the day after, because RFC 5545 makes the end exclusive.
-  expect(quietLines).toContain('DTEND;VALUE=DATE:20261225');
+  expect(quietLines).toContain(`DTEND;VALUE=DATE:${DAY_AFTER_HEARING.replace(/-/g, '')}`);
   expect(quiet).not.toContain(NAME_A);
   expect(quiet).not.toContain(NAME_B);
   for (const line of quiet.split('\r\n')) expect(octets(line)).toBeLessThanOrEqual(75);
