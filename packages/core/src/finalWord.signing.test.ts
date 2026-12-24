@@ -17,4 +17,9 @@ describe('signing lines that leave a blank', () => {
     const line = 'Sum claimed: ______'
     expect(checkFinalWord(base, `${base}\n${line}`).findings).toContainEqual({ kind: 'blank', words: '______', line })
   })
+  it.each(['4. The respondent signed on ____ at ____.', '4. The petitioner verified this on ____.',
+    '4. प्रतिवादी ____ के हस्ताक्षर', 'No. ____ of 2030', 'Petitioner No. ____', 'Applicant: ____ S/o ____',
+    'the petitioner ____ the respondent', 'प्रतिवादी संख्या ____ के हस्ताक्षर'])('reports the blank of %s', (line) => {
+    expect(checkFinalWord(base, `${base}\n${line}`).findings.some((row) => row.kind === 'blank')).toBe(true)
+  })
 })

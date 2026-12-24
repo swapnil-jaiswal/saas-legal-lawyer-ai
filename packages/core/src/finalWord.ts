@@ -18,9 +18,12 @@ const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'de
   'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
   'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित',
   'प्रतिवादी', 'आवेदक', 'प्रार्थी', 'शपथकर्ता', 'संख्या'])
+// A number or a parent's name that is still missing ("Petitioner No. ____", "S/o ____"), and a sentence that begins with
+// "the", are no signing label: their blank is reported.
+const MISSING_DETAIL = /(?:^|\s)(?:no|number|s\/o|संख्या)[.:]*$/iu
 const isSigningChunk = (text: string): boolean => {
   const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
-  if (tokens.length === 0) return false
+  if (tokens.length === 0 || tokens[0] === 'the' || MISSING_DETAIL.test(text)) return false
   return tokens.every((token) => {
     const bare = token.replace(/[.:,]+$/u, '')
     if (/^[0-9\u0966-\u096F]+$/u.test(bare) || SIGNING_WORDS.has(bare)) return true
@@ -269,8 +272,12 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
   return { at: hit.index, end: hit.index + hit[0].length }
 }
 
+// A numbered paragraph of the body is never a signing line, whatever words stand around its blank.
+const isNumberedParagraph = (line: string): boolean => TYPED.test(line) || SUB_TYPED.test(line)
+
 // A line that is only signing labels and blanks: a number in its label ("Respondent No. 1") is not a value.
 const isSigningLineText = (line: string): boolean => {
+  if (isNumberedParagraph(line)) return false
   const hits = [...line.matchAll(BLANK)]
   if (hits.length === 0) return false
   let prev = 0
@@ -546,7 +553,7 @@ const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
     prev = at + hit[0].length
   }
   if (labelled && !labelOk(line.slice(prev))) labelled = false
-  if (labelled && labelledLabels > 0) return []
+  if (labelled && labelledLabels > 0 && !isNumberedParagraph(line)) return []
   return hits
     .map((hit, at) => ({ hit, labelled: labelledHit[at] ?? false }))
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
