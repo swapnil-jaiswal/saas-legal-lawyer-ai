@@ -170,6 +170,13 @@ describe('a refused place', () => {
     expect(places.length).toBeGreaterThan(0);
     expect(places.map((row) => row.where)).toEqual(places.map(() => where));
   });
+  it('names the judgment when the same words stand in the draft and in a longer text of the judgment', () => {
+    const hidden = { ...party('h1', 'Mirel Tandakar'), hidden: true } as Party;
+    const out = guardLinkedRequest({ matter: paper([party('v1', 'Tandakar Rao'), hidden]), people: [person('p1', 'Mirel Tandakar')],
+      build: () => ({ proposition: 'Mirel Tandakar Rao came.', passage: 'Then Mirel Tandakar Rao left.' }), newId: () => 'n1',
+      names: { choices: null, leaves: {} } });
+    expect(out.open.filter((row) => row.place !== undefined).map((row) => row.where)).toEqual(['judgment']);
+  });
   it('closes when a digit stands against the name', () => {
     const text = 'Vexa Agro Pvt Ltd1 filed. Another Pvt Ltd replied.';
     expect(goes(run(text, [KAMAL], [party('v1', 'Vexa Agro Pvt Ltd')], 'hide'), text)).toContain('Another Pvt Ltd replied.');

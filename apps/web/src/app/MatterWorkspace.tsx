@@ -1143,11 +1143,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const holdsNoCase = readCaseLink(caseBody.caseLink) === null && paperStateOf(caseBody) === null;
   // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
   const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
-  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === (caseHost.rootId ?? draftId) && caseRecord !== 'missing'
+  // A record that isn't here yet frees only a paper that nobody put in a case. One that says it is in a case waits.
+  const saysInCase = caseHost?.saysInCase === true;
+  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === (caseHost.rootId ?? draftId)
+    && (caseRecord !== 'missing' || saysInCase)
     && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
   // A second copy of a paper of a case holds words of that case, also when it says nothing of it: nothing goes from it.
   const copiedRecord = caseHost?.copiedCase?.record;
-  const hostCopy = holdsNoCase && copiedRecord !== undefined && copiedRecord !== 'missing' && !(copiedRecord?.deleted ?? false);
+  const hostCopy = holdsNoCase && copiedRecord !== undefined
+    && (copiedRecord === 'missing' ? saysInCase : copiedRecord === null || !copiedRecord.deleted);
   // The marks of the name guard count only while the paper stands in a case and the switch is on.
   const matter = useMemo(() => {
     if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
@@ -1233,7 +1237,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Handed to the download checks only for a paper in a case, so every other draft keeps the list it has. The record's
   // own state is passed as it is, so an unread or missing record holds the download back with the reason.
   // Papers made from one another with no record are in no case yet, so nothing holds their download.
-  const noCaseYet = holdsNoCase && !hostUnread && caseRecord === 'missing';
+  const noCaseYet = holdsNoCase && !hostUnread && caseRecord === 'missing' && !saysInCase;
   const registerBlocks = useMemo(() => (caseRecord === undefined || noCaseYet ? undefined
     : registerBlocksOf(matter, caseRecord, caseFiled)), [matter, caseRecord, caseFiled, noCaseYet]);
 
