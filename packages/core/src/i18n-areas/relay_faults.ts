@@ -183,12 +183,12 @@ export const relayFaultWords: UiCatalogue = {
     hi: 'दस्तावेज़ का छोटा हिस्सा पढ़ें, या किसी एक हिस्से के बारे में सवाल पूछें।',
   },
   'relay_fault.reading.bad_answer.happened': {
-    en: 'The answer that came back could not be used, so no summary was kept.',
-    hi: 'जो जवाब आया वह इस्तेमाल नहीं हो सका, इसलिए कोई सारांश नहीं रखा गया।',
+    en: 'The answer that came back could not be used, so nothing was kept.',
+    hi: 'जो जवाब आया वह इस्तेमाल नहीं हो सका, इसलिए कुछ नहीं रखा गया।',
   },
   'relay_fault.reading.bad_answer.now': {
-    en: 'Press Try again, or read a shorter part of the document.',
-    hi: '"फिर कोशिश करें" दबाएँ, या दस्तावेज़ का छोटा हिस्सा पढ़ें।',
+    en: 'Press Try again, or use a shorter part of the document.',
+    hi: '"फिर कोशिश करें" दबाएँ, या दस्तावेज़ का छोटा हिस्सा लें।',
   },
   'relay_fault.reading.cut_off.happened': {
     en: 'The answer was too long and was cut off, so this result is not complete.',

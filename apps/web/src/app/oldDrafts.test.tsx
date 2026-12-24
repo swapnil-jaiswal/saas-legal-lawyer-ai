@@ -284,7 +284,7 @@ describe('older variants the code knows', () => {
     expect(messageFor('appeal_particulars')).toBe(
       'The court fee on the memo of appeal is not stated. Enter it before the export.');
     expect(messageFor('impugned_order_missing')).toBe(
-      'Tick which annexure is the impugned order or decree in the annexure list, then export again.');
+      'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.');
 
     const notice = gateOf(byId('old-notice'), 'notice_tpa_106');
     expect(gateItem(notice, 'filed_under_missing')).toMatchObject({ status: 'block', detail: ['Filed under'] });

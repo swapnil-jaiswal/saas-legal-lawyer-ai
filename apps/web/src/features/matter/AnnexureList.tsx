@@ -3,7 +3,7 @@
 // file and the workspace and this list never number an annexure differently.
 import { isIsoDate } from '@arzi/core/drafts';
 import { LAST_DATE } from '../shared/lastDate';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import { formatNumber } from '@arzi/core/numbering';
@@ -102,7 +102,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
   const descriptionLabel = t('annexures.list.description');
 
   return (
-    <li style={cardStyle}>
+    <li data-annexure-row tabIndex={-1} style={cardStyle}>
       <span id={`${fieldId}-label`} style={annexureLabelStyle}>{annexure.label}</span>
 
       <div style={fieldStyle}>
@@ -303,7 +303,24 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     emitStructure(next);
   };
 
-  const remove = (id: string) => emitStructure(annexures.filter((annexure) => annexure.id !== id));
+  // The pressed button goes away with Remove and with the second press of Number again. The keyboard then goes to the
+  // row that took the place, else to the last row, else to the list as a whole, never to the top of the page. It goes
+  // to no button: an Enter held too long would remove the next annexure too.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const focusNext = useRef<number | 'list' | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (next === null) return;
+    focusNext.current = null;
+    const rows = rootRef.current?.querySelectorAll<HTMLElement>('[data-annexure-row]') ?? [];
+    const row = next === 'list' ? undefined : rows[Math.min(next, rows.length - 1)];
+    (row ?? rootRef.current)?.focus();
+  }, [annexures]);
+
+  const remove = (id: string) => {
+    focusNext.current = annexures.findIndex((annexure) => annexure.id === id);
+    emitStructure(annexures.filter((annexure) => annexure.id !== id));
+  };
 
   const add = () => emitStructure([
     ...annexures,
@@ -319,11 +336,12 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     setToCheck(references.filter((reference) =>
       renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
     setAskedOnce(false);
+    focusNext.current = 'list';
     onChange(renumbered.annexures, true);
   };
 
   return (
-    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+    <div ref={rootRef} tabIndex={-1} className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : (

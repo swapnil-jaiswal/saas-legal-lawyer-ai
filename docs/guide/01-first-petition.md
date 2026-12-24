@@ -30,9 +30,9 @@ Open the step "Questions about the case". The app asks its questions; on a lapto
 
 ## Minutes 8 to 10: read the masked text
 
-On the step "The order and the facts" press "Review masked text". A sheet headed "Preview" opens and shows "Masked text", which is the exact text that leaves your browser.
+On the step "The order and the facts" press "Review masked text". A sheet headed "This is what will be sent" opens. Under "Masked text", the part "Exact text that will be sent" is what leaves your browser.
 
-Read it. Check that no name is still in plain view. If a heading says "Names not masked", add those names to the register, then press "Refresh preview".
+Read it. Check that no name is still in plain view. If a heading says "Names not masked", add those names to the register. The app then makes the preview again by itself.
 
 When the text looks right, press "Confirm and send" on the sheet.
 

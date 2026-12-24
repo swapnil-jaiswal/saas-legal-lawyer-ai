@@ -6,7 +6,7 @@
 // Below 640 px (phone rules) only Overview and the first step still to be done open at first; every other fold
 // starts closed and keeps its text. Each open step ends with "Next: <step>", and the last step a draft cannot be
 // written without ends with "Next: Draft", not the optional Hearing diary.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
@@ -44,6 +44,8 @@ export interface EntryStepsProps {
    * (a repair to an empty answer). When absent the reveal focuses the heading or the step's first control as before.
    */
   revealField?: string | null;
+  /** Changes each time the draft is opened again from a list: the step in use before is then forgotten. */
+  openNonce?: number | undefined;
 }
 
 // The facts step reads as the task it is: "Check facts and dates" (final polish, rail).
@@ -147,7 +149,7 @@ function firstVisibleControl(body: HTMLElement | null): HTMLElement | null {
 }
 
 export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, revealNonce = 0,
-  revealFocus = 'target', revealField = null }: EntryStepsProps) {
+  revealFocus = 'target', revealField = null, openNonce }: EntryStepsProps) {
   const t = useT();
   // The phone rules apply below 640 px only: a tablet or a laptop keeps every fold open and its own foot bar.
   const phoneWidth = usePhone();
@@ -174,6 +176,24 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     setNextPress((count) => count + 1);
     onStep(id);
   };
+  // The stacked folds show every step at once, so `step` says nothing about the one in use there. The step last
+  // touched is kept, and turning a tablet to the wide layout shows that step, with the focus and any open sheet as
+  // they were, instead of the step chosen long before.
+  const used = useRef<EntryStep | null>(null);
+  const quiet = useRef<EntryStep | null>(null);
+  useLayoutEffect(() => { used.current = null; }, [step, openNonce]);
+  useLayoutEffect(() => {
+    if (!wide || used.current === null || used.current === step) return;
+    // On another stage nothing of the Brief is on the screen, so its step stays as it was.
+    if (document.getElementById(`step-${used.current}`)?.closest('[role="tabpanel"][hidden]')) {
+      used.current = null;
+      return;
+    }
+    quiet.current = used.current;
+    onStep(used.current);
+    // Only the turn itself asks this; a later step is the advocate's own choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number; press: number } | null>(null);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
@@ -186,6 +206,12 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     const byNext = headNext.current === step;
     if (byNext) headNext.current = null;
     if (previous.step === step && previous.nonce === revealNonce && previous.press === nextPress) return;
+    // The step in use, shown by a turn of the tablet: the focus stays where it is, in the step, in an open sheet or
+    // anywhere else. Without one (the fold head just pressed is gone in the wide layout) the heading takes it.
+    const turned = quiet.current === step;
+    quiet.current = null;
+    const active = document.activeElement;
+    if (turned && active !== null && active !== document.body && active.closest('[hidden]') === null) return;
     // Only a nonce asked for with focus: 'head' (Overview's Continue), or a phone's Next button, puts the focus on
     // the fold head button and leaves the keyboard down; any other reveal puts it on the step's own target.
     const byNonce = previous.nonce !== revealNonce;
@@ -301,11 +327,16 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
           const buttonId = `step-${pane.id}-fold-button`;
           return (
             <section key={pane.id} className="card fold"
+              onFocusCapture={() => { used.current = pane.id; }} onClickCapture={() => { used.current = pane.id; }}
               style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 0, marginBottom: 12 }}>
               <h2 className="section-title" style={{ margin: 0, fontSize: 'inherit' }}>
                 <button type="button" id={buttonId} className="fold__button" aria-expanded={expanded}
                   aria-controls={`step-${pane.id}`}
-                  onClick={() => setOpen((currentOpen) => ({ ...currentOpen, [pane.id]: !expanded }))}
+                  onClick={() => {
+                    // A step just closed is not the one in use.
+                    if (expanded) used.current = null;
+                    setOpen((currentOpen) => ({ ...currentOpen, [pane.id]: !expanded }));
+                  }}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-target, 44px)', padding: '12px 16px',
                     textAlign: 'start', overflowWrap: 'anywhere' }}>
                   <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={18} />
