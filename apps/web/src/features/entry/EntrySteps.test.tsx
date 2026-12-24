@@ -126,13 +126,18 @@ describe('turning a tablet from the stacked folds to the wide layout', () => {
 
   it('changes no step while the Brief is not on the screen', () => {
     const onStep = vi.fn();
-    const at = (wide: boolean) => (
-      <div role="tabpanel" hidden>
+    const at = (wide: boolean, hidden = true) => (
+      <div role="tabpanel" hidden={hidden}>
         <EntrySteps steps={STEPS} step="overview" onStep={onStep} wide={wide} onFinish={vi.fn()} finishLabel="Next: Draft" />
       </div>);
     const { rerender } = render(at(false));
     fireEvent.click(pane('facts'));
     rerender(at(true));
+    expect(onStep).not.toHaveBeenCalled();
+    // Back on the Brief, the step touched before is not asked for by a later turn either.
+    rerender(at(true, false));
+    rerender(at(false, false));
+    rerender(at(true, false));
     expect(onStep).not.toHaveBeenCalled();
   });
 
