@@ -599,7 +599,8 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   }
   const sections = noteSections(language, result)
   if (sections.length === 0) {
-    if (!isIncomplete(result) && stopped === undefined) {
+    // Points that all failed the quote check were found by the answer: their own list below says so.
+    if (!isIncomplete(result) && stopped === undefined && result.notFound.length === 0) {
       // "In the document" only when the whole of it was read and looked at.
       const part = result.unread.length > 0 || (result.lookedAt !== null && result.lookedAt.length > 0)
       lines.push('', translate(language, part ? 'reading_result.no_points' : 'reading_result.nothing_found'))
