@@ -328,3 +328,38 @@ test('item 10 on a laptop: the party register keeps its inner card and shows the
   expect(info.editHeight).toBeGreaterThanOrEqual(44);
   expect(info.noSideScroll).toBe(true);
 });
+
+/** Doubles every element's computed text size (text-only zoom, not page zoom), measured before any change. */
+const doubleText = async (page: Page): Promise<void> => {
+  await page.evaluate(`(() => {
+    const all = Array.from(document.querySelectorAll('html, body, body *'));
+    const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+    all.forEach((el, i) => { el.style.setProperty('font-size', String(sizes[i] * 2) + 'px', 'important'); });
+  })()`);
+};
+
+const widthOf = (page: Page, selector: string): Promise<number> =>
+  page.evaluate<number>(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width`);
+
+test('at 200% text on a 360px phone a party name keeps a readable width, not a column of letters', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPhone(page, 'Invented large text parties writ');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await addParty(page, 'विद्योत्तमाकुमारी त्रिपाठीद्विवेदीचतुर्वेदी', 'Petitioner');
+  await openStep(page, 'Parties');
+  await doubleText(page);
+  expect(await widthOf(page, '.party-row__name')).toBeGreaterThanOrEqual(110);
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(360);
+});
+
+test('at 200% text on a 360px phone the sound key sheet keeps its title readable', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPhone(page, 'Invented large text sound key writ');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole('button', { name: 'How it works' }).click();
+  await page.getByRole('button', { name: 'Sound key' }).click();
+  await expect(page.getByRole('dialog', { name: 'Sound key' })).toBeVisible();
+  await doubleText(page);
+  // Both words of the title stand whole on their lines.
+  expect(await widthOf(page, '.side-sheet__title')).toBeGreaterThanOrEqual(110);
+});
