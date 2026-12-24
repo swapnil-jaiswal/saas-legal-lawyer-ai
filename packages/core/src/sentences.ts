@@ -26,6 +26,8 @@ export const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set([
   'a.i.r', 's.c.c', 's.c.r', 'sup', 'l.j', 'l.r', 'h.c', 'mohd', 'md', 'pt', 'sch', 'reg', 'regn', 'edn', 'ker',
   'guj', 'kant', 'pat', 'ori', 'punj', 'respt', 'petr', 'appln', 'opp', 'bhd', 'jj', 'cj', 's/o', 'll.b', 'ph.d',
   'u/sec', 'u/ss', 'v/s', 'cr.pc', 'corpn', 'mt', 'slp', 'w.e.f',
+  // "the order dtd. 4 May", "Sl. No. 4", "O. XXXIX Rr. 1 and 2": the number or date belongs to the words before it.
+  'dtd', 'sl', 'rr',
   // Lower-case "no." and "nos." are always held, as main did: "the no. of days", "suit no. CS/12/2020",
   // "respondent nos. A and B".
   'no', 'nos',
@@ -299,6 +301,8 @@ export const sentenceEndsAt = (text: string, at: number): boolean => {
       // initial before a name.
       // रु. holds before its sum only: "500 रु. वह नहीं आया" ends there.
       if (segment === 'रु') return /\p{N}/u.test(nextCharAtOrAfter(text, at + 1))
+      // दि. (दिनांक) is the Hindi "dt.": held before its date.
+      if (segment === 'दि') return /\p{N}/u.test(nextCharAtOrAfter(text, at + 1))
       // धा. (धारा) is the Hindi "s.": held before its number ("धा. 138 के अधीन"), and the ordinary word ends its
       // sentence as before.
       if (segment === 'धा') return /\p{N}/u.test(nextCharAtOrAfter(text, at + 1))

@@ -114,3 +114,21 @@ describe('SectionParagraphEditor: the section is required for the app\'s own scr
     expect(hasPendingParagraphEdit('facts', 'p1')).toBe(true);
   });
 });
+
+describe('a stored paragraph that ends in white space', () => {
+  it('is no edit when the box is opened and saved with nothing typed', async () => {
+    const saved: string[] = [];
+    render(
+      <UnsavedEditsContext.Provider value={edits}>
+        <ParagraphEditor paragraph={para(`${OLD}\n`)} label="1" sectionId="grounds" render={renderText} disabled={false}
+          onSave={(_id, text) => { saved.push(text); return null; }} />
+      </UnsavedEditsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await settle();
+    expect([...entries.keys()]).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saved).toEqual([]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+});

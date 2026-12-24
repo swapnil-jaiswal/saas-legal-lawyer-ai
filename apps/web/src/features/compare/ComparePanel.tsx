@@ -375,7 +375,9 @@ const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: Paragra
       return (
         <li key={`${paragraph.id}-${index}`} style={paragraphStyle}>
           <Runs runs={paragraph.words} />
-          {noChange ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
+          {paragraph.moved ? (
+            <p className="muted" style={noteStyle}>{word(t, noChange ? 'compare.moved_only' : 'compare.moved')}</p>
+          ) : noChange ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
           {onTake === null || fromCopy === undefined ? null : alreadyInDraft ? (
             <p className="muted" style={noteStyle}>{word(t, 'compare.in_draft')}</p>
           ) : (

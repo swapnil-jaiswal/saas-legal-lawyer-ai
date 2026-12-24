@@ -63,6 +63,34 @@ const beforeCaretWord = (text: string, caret: number): string => {
   return text.slice(0, at)
 }
 
+/** The word still being typed in one field: where it starts, the base it is left out of, and the field as last read. */
+interface Held {
+  start: number
+  base: string
+  value: string
+}
+
+/** True when `after` comes from `before` by one replacement that ends at the caret and puts in no space. */
+const isOneEdit = (before: string, after: string, caret: number): boolean => {
+  const rest = after.length - caret
+  if (before.endsWith(after.slice(caret)) === false) return false
+  const most = Math.min(before.length - rest, caret)
+  let same = 0
+  while (same < most && before.charAt(same) === after.charAt(same)) same += 1
+  return /\s/.test(after.slice(same, caret)) === false
+}
+
+/**
+ * True when the field differs from the base only by the held word, the caret is inside it, not at its end, and one edit
+ * without a space, ending at the caret, leads from the field as last read to this text: a text that the app itself wrote
+ * into the field is not taken for the held word.
+ */
+const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
+  const tail = held.base.slice(held.start)
+  const end = text.length - tail.length
+  return caret >= held.start && caret < end && isOneEdit(held.value, text, caret) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
+}
+
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
   if (typeof setter === 'function') setter.call(field, text)
@@ -92,6 +120,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
   const baseOf = useRef(new WeakMap<HTMLTextAreaElement, string>())
   const undoOf = useRef(new WeakMap<HTMLTextAreaElement, Undoable>())
   const lastField = useRef<HTMLTextAreaElement | null>(null)
+  const heldOf = useRef(new WeakMap<HTMLTextAreaElement, Held>())
 
   const setOn = useCallback(
     (next: boolean) => {
@@ -144,7 +173,18 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           baseOf.current.set(field, text)
           return
         }
-        const caret = caretOf(field)
+        let caret = caretOf(field)
+        // A correction inside the word being typed: it is still the same unfinished word, so it stays out of the base.
+        const held = heldOf.current.get(field)
+        if (final === false && held !== undefined && held.base === base && isInsideHeld(text, held, caret)) {
+          heldOf.current.set(field, { ...held, value: text })
+          return
+        }
+        // Leaving the box with the caret moved away: the held word is finished all the same, and the caret stays.
+        const caretNow = caret
+        const heldEnd = held === undefined ? 0 : text.length - (held.base.length - held.start)
+        const movedAway = final === true && held !== undefined && held.base === base && held.value === text && caret !== heldEnd
+        if (movedAway) caret = heldEnd
         const run = shushaTypedRun(text, base, caret, final, insert)
         if (run.ok === false) {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
@@ -163,11 +203,15 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             baseOf.current.set(field, text)
           } else {
             // Keep the unfinished typed run out of the base so the next key extends the same run.
-            baseOf.current.set(field, text.slice(0, run.start) + text.slice(run.end))
+            const without = text.slice(0, run.start) + text.slice(run.end)
+            baseOf.current.set(field, without)
+            heldOf.current.set(field, { start: run.start, base: without, value: text })
           }
           return
         }
-        const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
+        let place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
+        if (movedAway && caretNow <= run.start) place = caretNow
+        else if (movedAway && caretNow >= heldEnd) place += caretNow - heldEnd
         let newBase = step.text
         if (final === false) {
           const convertedRun = step.text.slice(run.start, place)
@@ -181,6 +225,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             }
             const pendingStart = lastBreak + 1
             newBase = step.text.slice(0, run.start + pendingStart) + step.text.slice(place)
+            heldOf.current.set(field, { start: run.start + pendingStart, base: newBase, value: step.text })
           }
         }
         baseOf.current.set(field, newBase)
@@ -205,8 +250,9 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         const afterCaret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
         const baseBefore = baseOf.current.get(field) ?? beforeCaretWord(before, caretBefore)
         baseOf.current.set(field, edit.text)
-        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
         writeField(field, edit.text, afterCaret, true)
+        // Set after the write: the field takes the focus back from the button there, which ends older offers.
+        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
       } catch {
         // A hostile field keeps its text.
       }

@@ -59,8 +59,18 @@ const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
 
 const KEYWORD = /(?:paragraphs?|paras?\.?|पैराग्रा(?:फ[\u093C]?|\u095E)|पैरा(?:-?वार)?|अनुच्छेद(?:ों)?)(?![a-z])/gi;
 const NUMBER_AT = /^(\d{1,9})(?!\d)/;
-const RANGE_SEP = /^\s*(?:to|से|–|—|-)\s*/i;
-const LIST_SEP = /^\s*(?:,\s*(?:(?:and|&|और)\s+)?|;|and|&|और)\s*/i;
+const RANGE_SEP = /^\s*(?:to|through|up\s*to|till|से|लगायत|लगाय|–|—|-)\s*/i;
+const LIST_SEP = /^\s*(?:,\s*(?:(?:and|&|और|एवं|तथा|व)\s+)?|;|and|&|और|एवं|तथा|व(?![\u0900-\u097F]))\s*/i;
+// After "and", "to" and the like a number may begin something else: a year, a date, a count of days or persons.
+const NO_PARAGRAPH_AFTER = new RegExp(String.raw`^(?:[./-]\d{1,2}[./-]\d|\s*(?:years?|months?|weeks?|days?|hours?|witness(?:es)?|persons?|people|acres?)\b`
+  + String.raw`|\s*(?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+\d{4}`
+  + String.raw`|\s*(?:वर्ष(?:ों)?|माह|महीन(?:ा|े|ों)|सप्ताह(?:ों)?|दिन(?:ों)?|बजे|गवाह(?:ों)?|साक्षी|साक्षियों|व्यक्ति(?:यों)?|लोग(?:ों)?|रुपय(?:े|ों)|रुपए`
+  + String.raw`|जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\p{L}\p{M}]))`, 'iu');
+const laterNumber = (text: string): RegExpExecArray | null => {
+  const found = NUMBER_AT.exec(text);
+  if (found === null || /^(?:19|20)\d{2}$/.test(found[1] ?? '')) return null;
+  return NO_PARAGRAPH_AFTER.test(text.slice(found[0].length)) ? null : found;
+};
 const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
 // A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
 const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)(?![a-z])/i;
@@ -128,7 +138,7 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
     let span: Span = { lo: first, hi: first };
     const range = RANGE_SEP.exec(rest.slice(cursor));
     if (range !== null) {
-      const second = NUMBER_AT.exec(rest.slice(cursor + range[0].length));
+      const second = laterNumber(rest.slice(cursor + range[0].length));
       if (second !== null) {
         const other = Number(second[1]);
         if (Number.isSafeInteger(other) && other >= 1) {
@@ -140,7 +150,7 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
     spans.push(span);
     const sep = LIST_SEP.exec(rest.slice(cursor));
     if (sep === null) break;
-    const next = NUMBER_AT.exec(rest.slice(cursor + sep[0].length));
+    const next = laterNumber(rest.slice(cursor + sep[0].length));
     if (next === null) break;
     cursor += sep[0].length;
   }
