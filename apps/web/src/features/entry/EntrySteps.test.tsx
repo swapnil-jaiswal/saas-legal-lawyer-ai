@@ -72,6 +72,32 @@ afterEach(() => {
   restorePhoneMedia = null;
 });
 
+describe('turning a tablet from the stacked folds to the wide layout', () => {
+  it('shows the step last touched, with the box, its words and the focus as they were', async () => {
+    const { rerender } = render(<Harness wide={false} initial="facts" onFinish={vi.fn()} />);
+    const box = screen.getByLabelText('Note for order');
+    const fold = document.getElementById('step-order-fold-button')!;
+    if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold);
+    await userEvent.type(box, 'made-up words');
+    scrollIntoView.mockClear();
+    rerender(<Harness wide initial="facts" onFinish={vi.fn()} />);
+    expect(pane('order')).toBeVisible();
+    expect(pane('facts')).not.toBeVisible();
+    expect(box).toHaveValue('made-up words');
+    expect(box).toHaveFocus();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    // The next step chosen on the rail is shown and focused as always.
+    await userEvent.click(within(screen.getByRole('navigation')).getAllByRole('button')[0]!);
+    expect(document.getElementById('step-overview-heading')).toHaveFocus();
+  });
+
+  it('keeps the chosen step when nothing was touched', () => {
+    const { rerender } = render(<Harness wide={false} initial="facts" onFinish={vi.fn()} />);
+    rerender(<Harness wide initial="facts" onFinish={vi.fn()} />);
+    expect(pane('facts')).toBeVisible();
+  });
+});
+
 describe('EntrySteps on a wide screen', () => {
   it('shows one pane and keeps every other pane mounted but hidden', () => {
     render(<Harness wide onFinish={vi.fn()} />);

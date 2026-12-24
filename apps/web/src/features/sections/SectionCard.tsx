@@ -410,6 +410,7 @@ export const SectionCard = ({
             <Icon name="file-text" size={18} />
             {t('stagesix_paper.draft_section')}
           </button>
+          {busy ? <span className="muted" style={emptyStyle}>{t('sections.drafting_now')}</span> : null}
           {needsFact ? (
             <>
               <span className="muted" style={emptyStyle}>{t('workspace.msg.confirm_fact_first')}</span>

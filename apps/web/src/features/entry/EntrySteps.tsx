@@ -6,7 +6,7 @@
 // Below 640 px (phone rules) only Overview and the first step still to be done open at first; every other fold
 // starts closed and keeps its text. Each open step ends with "Next: <step>", and the last step a draft cannot be
 // written without ends with "Next: Draft", not the optional Hearing diary.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
@@ -174,6 +174,19 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     setNextPress((count) => count + 1);
     onStep(id);
   };
+  // The stacked folds show every step at once, so `step` says nothing about the one in use there. The step last
+  // touched is kept, and turning a tablet to the wide layout shows that step, with the focus and any open sheet as
+  // they were, instead of the step chosen long before.
+  const used = useRef<EntryStep | null>(null);
+  const quiet = useRef<EntryStep | null>(null);
+  useLayoutEffect(() => { used.current = null; }, [step]);
+  useLayoutEffect(() => {
+    if (!wide || used.current === null || used.current === step) return;
+    quiet.current = used.current;
+    onStep(used.current);
+    // Only the turn itself asks this; a later step is the advocate's own choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number; press: number } | null>(null);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
@@ -183,6 +196,10 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     const previous = shown.current;
     shown.current = { step, nonce: revealNonce, press: nextPress };
     if (previous === null) return;
+    if (quiet.current === step) {
+      quiet.current = null;
+      return;
+    }
     const byNext = headNext.current === step;
     if (byNext) headNext.current = null;
     if (previous.step === step && previous.nonce === revealNonce && previous.press === nextPress) return;
@@ -301,6 +318,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
           const buttonId = `step-${pane.id}-fold-button`;
           return (
             <section key={pane.id} className="card fold"
+              onFocusCapture={() => { used.current = pane.id; }} onPointerDownCapture={() => { used.current = pane.id; }}
               style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 0, marginBottom: 12 }}>
               <h2 className="section-title" style={{ margin: 0, fontSize: 'inherit' }}>
                 <button type="button" id={buttonId} className="fold__button" aria-expanded={expanded}

@@ -109,6 +109,9 @@ export const sectionsWords: UiCatalogue = {
   },
 
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
+  // translator: check
+  'sections.drafting_now': { en: 'Drafting now. Keep this draft open until the answer arrives.', hi: 'मसौदा लिखा जा रहा है। जवाब आने तक यह मसौदा खुला रखें।' },
+  'sections.drafting_named': { en: 'Drafting {section}. Keep this draft open until the answer arrives.', hi: '{section}: मसौदा लिखा जा रहा है। जवाब आने तक यह मसौदा खुला रखें।' },
   'sections.no_draft': { en: 'No draft yet', hi: 'अभी कोई मसौदा नहीं' },
   // A section the model never writes (the cause title, the list of dates): the app fills it in from what was entered on
   // the Brief, so the card says where it comes from instead of saying there is no draft.
