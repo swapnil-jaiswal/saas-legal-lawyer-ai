@@ -36,6 +36,11 @@ export const compareWords: UiCatalogue = {
   // The counts over the compared text, and the line under a paragraph that did not change.
   'compare.counts': { en: '{added} words added, {removed} words removed', hi: '{added} शब्द जोड़े गए, {removed} शब्द हटाए गए' },
   'compare.no_change': { en: 'No word changed here.', hi: 'यहाँ कोई शब्द नहीं बदला।' },
+  'compare.moved': { en: 'This paragraph moved to another place.', hi: 'यह अनुच्छेद दूसरी जगह चला गया है।' },
+  'compare.moved_only': {
+    en: 'This paragraph moved to another place. No word changed here.',
+    hi: 'यह अनुच्छेद दूसरी जगह चला गया है। यहाँ कोई शब्द नहीं बदला।',
+  },
   'compare.no_paragraphs': { en: 'This section has no paragraphs on one side yet.', hi: 'इस खंड में अभी एक ओर कोई अनुच्छेद नहीं है।' },
 
   // Taking one paragraph of a copy into the draft. The copy is read, never written, and every revision stays.

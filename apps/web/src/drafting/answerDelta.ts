@@ -83,7 +83,13 @@ export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDe
  */
 export const sectionDelta = (sent: MatterBodyV1, answer: MatterBodyV1, sectionId: ModelSectionId): AnswerDelta | null => {
   const drafted = answer.sections[sectionId];
-  if (drafted === undefined || drafted.revisions.length === 0) return null;
+  if (drafted === undefined) return null;
+  const last = drafted.revisions[drafted.revisions.length - 1];
+  if (last === undefined) return null;
+  // An answer with nothing to draft still carries the draft it was asked from. Its last revision is one already held,
+  // and adding it again would put an old text over the revision the advocate chose.
+  const held = (sent.sections[sectionId]?.revisions ?? []).some((revision) => JSON.stringify(revision) === JSON.stringify(last));
+  if (held) return null;
   return {
     kind: 'section',
     sectionId,

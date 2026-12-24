@@ -68,6 +68,13 @@ describe('the import box reads a PDF with readDocumentFile', () => {
       annexure: { description: 'PDF attachment', scanned: true }, messageKey: 'pdf_attached_not_read' })
   })
 
+  it('a PDF with more pages than are read is annexed and not read, and is not called a scan', async () => {
+    const pages = Array.from({ length: 151 }, () => [line(LINE, 700)])
+    const out = await readImportText(input(pdfBytes, 'long.pdf', 'application/pdf'), deps(pages))
+    expect(out).toEqual({ kind: 'pdf', text: '', paragraphCount: 0,
+      annexure: { description: 'PDF attachment', scanned: false }, messageKey: 'pdf_attached_not_read' })
+  })
+
   it('a PDF that cannot be opened is annexed and not read, never an error and never a throw', async () => {
     for (const fail of ['PasswordException', 'InvalidPDFException', 'SomethingElse']) {
       const out = await readImportText(input(pdfBytes, 'order.pdf', 'application/pdf'), deps([], fail))
