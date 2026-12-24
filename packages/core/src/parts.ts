@@ -50,7 +50,7 @@ export const BLANK_DETAIL = '__________';
 // A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
 // when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
 const SAID_BY_LINE: Readonly<Record<string, { before?: RegExp; after?: RegExp; drop: RegExp }>> = {
-  deponent_age: { after: /^\s*years\b/i, drop: /\s*(?:years?(?:\s+old)?|yrs?|वर्ष|साल)[\s.,]*$/iu },
+  deponent_age: { after: /^\s*years\b/i, drop: /[\s-]*(?:years?(?:\s+old)?|yrs?|वर्ष|साल)[\s.,]*$/iu },
   deponent_address: { before: /resident of\s*$/i, drop: /^\s*(?:resident\s+of\b|r\s*\/\s*o\b\.?|निवासी(?=[\s,:-]))[\s,:-]*/iu },
 };
 const unrepeated = (name: string, value: string, before: string, after: string): string => {

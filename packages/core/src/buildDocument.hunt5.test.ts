@@ -29,6 +29,7 @@ describe('the UNDER line', () => {
 
   it('keeps an answer that only starts with the same letters', () => {
     expect(underLines('Under-trial Prisoners (Made-up) Act')).toEqual(['UNDER Under-trial Prisoners (Made-up) Act'])
+    expect(underLines('Under Trial Prisoners (Made-up) Act, s. 3')).toEqual(['UNDER Under Trial Prisoners (Made-up) Act, s. 3'])
     expect(underLines('Underground Waters Act, section 2')).toEqual(['UNDER Underground Waters Act, section 2'])
   })
 })

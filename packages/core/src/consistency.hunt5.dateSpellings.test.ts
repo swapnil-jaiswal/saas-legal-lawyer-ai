@@ -46,6 +46,10 @@ describe('findContradictions: other spellings of a date', () => {
       'The order dated 12-Apr-2021 was passed.',
       'The order of 12th Day of April, 2021 was passed.',
       'Verified on this 15th Day of April, 2021.',
+      'File No. 15-Mar-2021 was opened.',
+      'Receipt No. 7-Jan-2021 was given.',
+      'Invoice 2-Aug-2021/77 was sent.',
+      'The case WP-12-MAY-2021 is pending.',
       'Clause 15-A of 2021 applies.',
     ]) expect({ text, kinds: kinds(text) }).toEqual({ text, kinds: [] })
   })

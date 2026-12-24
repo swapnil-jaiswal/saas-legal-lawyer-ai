@@ -85,6 +85,13 @@ const monthFirstAllowed = (match: RegExpExecArray, text: string): boolean => {
   return !NUMBER_WORD_BEFORE.test(before) && !before.endsWith('/') && !after.startsWith('/')
 }
 
+// "File No. 13-Mar-2021", "Invoice 2-Aug-2021/77" and "WP-12-May-2021" are numbers written like a date.
+const FILE_WORD_BEFORE = /\b(?:receipt|invoice|bill|file)\b[\s.:-]*$/i
+const hyphenDateAllowed = (match: RegExpExecArray, text: string): boolean => {
+  const before = text.slice(0, match.index)
+  return monthFirstAllowed(match, text) && !before.endsWith('-') && !FILE_WORD_BEFORE.test(before)
+}
+
 // The words before the day of signing: "on this the", or the signing verb with only a place (never a named person
 // who swore, nor another verb) between it and "on the": "Solemnly affirmed on the 12th day of June, 2026".
 const SIGNING_PLACE_WORD = String.raw`(?!by\b)[\p{L}\p{M}][\p{L}\p{M}.'-]*`
@@ -102,6 +109,7 @@ const DATE_READERS: readonly DateReader[] = [
     read: (match, text) => {
       // "Verified on this 12th day of June, 2026" is the day of signing, not a date of the facts.
       if (/\bday\b/i.test(match[0]) && DAY_OF_SIGNING.test(text.slice(0, match.index))) return null
+      if (match[0].includes('-') && !hyphenDateAllowed(match, text)) return null
       const month = monthNumber(match[2] ?? '')
       return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
     } },
@@ -269,8 +277,11 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 // The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
 const ROLE_EDGE = '[\\p{L}\\p{N}_]'
+// "respondent no. 2", "respondent no-2", "Respondent 2", "विपक्षी संख्या 2", "याची नं0 1": all name the party by its number.
+const ROLE_NUMBER_LEAD = '(?:\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*|\\s*-\\s*|\\s+)'
+const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९]|\\s*(?:years?|months?|days?|वर्ष|माह|दिन))'
 const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:\\s+(?:no\\.?|number|संख्या|क्रमांक|सं[.०])\\s*([0-9०-९]{1,3}))?`
+  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
 
 interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
 
@@ -298,25 +309,49 @@ interface Occluder { start: number; end: number }
 
 // A role word describes a name only when the two stand together. "The petitioner filed a complaint against X" names
 // two actors: that X is near the word "petitioner" says nothing about X.
-// Before the name: the word, then at most punctuation, "is" or an honorific ("The petitioner, Shri X").
-const ROLE_THEN_NAME = /^[\s,([\-–—:"'“‘]*(?:(?:is|was|namely|herein|shri|sri|smt|mr|mrs|ms|dr|m\/s|श्री|श्रीमती|सुश्री)[\s,:]+)*$/iu
-// After the name: directly, or through "is", "as", "who is" and the like ("X is the petitioner").
-const NAME_THEN_ROLE =
-  /^[\s\-–—:"'”’\]]*(?:(?:who|is|was|as|being|herein|hereinafter|arrayed|impleaded|the|a|an|जो|कि)\s+)*$/iu
+// Before the name: the word, then only marks, a title or a joining word ("The petitioner, Shri X", "The petitioner in
+// this case is X", "याची का नाम X").
+const ROLE_THEN_NAME = new RegExp(String.raw`^[\s,()[\]\-–—:"'“”‘’]*(?:(?:is|was|namely|named|one|herein|above[\s-]?named`
+  + String.raw`|(?:in|of)\s+(?:this|the)\s+(?:(?:present|instant|writ)\s+)*(?:case|petition|matter|appeal|suit|application)`
+  + String.raw`|shri|sri|smt|mr|mrs|ms|dr|m\/s|श्री|श्रीमती|सुश्री|का\s+नाम)[\s,()[\]:"'“”‘’]+)*$`, 'iu')
+// After the name: directly or after a comma, or through "is", "as", "who is", "hereinafter called" and the like.
+const NAME_THEN_ROLE = new RegExp(String.raw`^[\s,()[\]\-–—:"'“”‘’]*(?:(?:who|is|was|as|being`
+  + String.raw`|(?:herein|hereinafter)(?:\s+(?:also\s+)?(?:referred\s+to|called|described|known)(?:\s+as)?)?|arrayed|impleaded\s+as`
+  + String.raw`|the|a|an|sole|only|present|said|original|main|जो|कि|ही)[\s,()[\]:"'“”‘’]+)*$`, 'iu')
 // A description may stand in between ("X, son of Y, the petitioner,"), or "is the", "as the" after other words.
-const NAME_PREDICATE = /\b(?:is|was|as|being)\s+(?:(?:the|a|an)\s+)?$/iu
+const NAME_PREDICATE = /\b(?:is|was|as|being)\s+(?:(?:the|a|an)\s+)?(?:(?:sole|only|present|said)\s+)?$/iu
 const NAME_APPOSITION = /[,(]\s*(?:(?:the|herein|hereinafter)\s+)?$/iu
 // What may follow a role word set off by a comma. A verb there starts a new clause: "..., the petitioner replied".
-const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|abovenamed)\b|(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}]))/iu
+const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|above[\s-]?named)\b|(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}]))/iu
 const HINDI_PREDICATE_AFTER = /^\s*(?:है|हैं|था|थे|थी)(?![\p{L}\p{M}])/u
+// "By order of X, the petitioner was removed", "After X refused": the name ends its own clause, and the role word
+// after the comma begins the next one.
+const NAME_ENDS_CLAUSE =
+  /(?:\b(?:of|by|to|before|from|with|against|for)\s+(?:(?:the|shri|sri|smt|mr|mrs|ms|dr)\.?\s+)*|\b(?:after|when|while|since|because|if|upon)\b[^,;.]*)$/iu
+// "the petitioner's landlord", "याची का भाई": somebody else, named through the role.
+const OF_THE_ROLE = /^['’]s\b/iu
+const OF_THE_ROLE_HI = /^\s+(?:का|की|के|से|को|पर)(?![\p{L}\p{M}])/u
+// "did not pay, as the petitioner had objected": "as" gives a reason here.
+const AS_REASON = /,\s*as\s+(?:the\s+)?$/iu
+const VERB_NEXT = /^\s+(?:had|has|have|was|is|did|does|could|would|will)\b/iu
 
 const describesName = (text: string, hit: Occluder, mention: RoleMention): boolean => {
-  if (mention.end <= hit.start) return ROLE_THEN_NAME.test(text.slice(mention.end, hit.start))
+  if (mention.end <= hit.start) {
+    const between = text.slice(mention.end, hit.start)
+    if (/\b(?:is|was)\b/i.test(between) && OF_THE_ROLE.test(text.slice(hit.end))) return false
+    return ROLE_THEN_NAME.test(between)
+  }
   const between = text.slice(hit.end, mention.start)
   const rest = text.slice(mention.end)
-  return NAME_THEN_ROLE.test(between) || NAME_PREDICATE.test(between)
+  if (OF_THE_ROLE.test(rest)) return false
+  if (AS_REASON.test(between) && VERB_NEXT.test(rest)) return false
+  if (NAME_THEN_ROLE.test(between)) {
+    if (!between.includes(',')) return !OF_THE_ROLE_HI.test(rest)
+    return APPOSITION_CLOSES.test(rest) || !NAME_ENDS_CLAUSE.test(text.slice(0, hit.start))
+  }
+  return NAME_PREDICATE.test(between)
     || (NAME_APPOSITION.test(between) && APPOSITION_CLOSES.test(rest))
-    || (/में\s+$/u.test(between) && HINDI_PREDICATE_AFTER.test(rest))
+    || (/(?:में|का|ही)\s+$/u.test(between) && HINDI_PREDICATE_AFTER.test(rest))
 }
 
 // The matcher of one name or alias, made once for the whole check rather than once for every paragraph.

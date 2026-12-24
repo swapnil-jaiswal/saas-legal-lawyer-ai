@@ -356,7 +356,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   }
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
-    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=\S)/i, '')}` : undefined;
+    ? `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम)(?![\p{L}\p{M}]))/iu, '')}` : undefined;
 
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);

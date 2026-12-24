@@ -18,7 +18,7 @@ const opening = (age: string, address: string): string => {
 
 describe('the deponent line of an affidavit', () => {
   it('does not say years twice when the age was typed with its unit', () => {
-    for (const age of ['45 years', '45 Years.', '45 yrs', '45 years old', '45 वर्ष', '45']) {
+    for (const age of ['45 years', '45 Years.', '45 yrs', '45 years old', '45-years', '45 वर्ष', '45']) {
       expect(opening(age, '12 Invented Lane')).toContain('aged about 45 years, daughter of')
     }
   })

@@ -58,6 +58,14 @@ describe('counter affidavit verification: other ways of writing a range or a lis
       'यह कि पैरा 1 एवं 2 तथा 4 सत्य हैं।',
       'Paragraphs 1 through 4 are true to my knowledge.',
       'Paragraphs 1 upto 4 are true to my knowledge.',
+      'Paragraph 2 till 2019 remained true.',
+      'Paragraph 2 upto 31.03.2020 is true.',
+      'Paragraph 3 through 12 witnesses is proved.',
+      'पैरा 2 व 2019 के आदेश सत्य हैं।',
+      'पैरा 1 व 2 तथा 10 वर्ष के अभिलेख सत्य हैं।',
+      'पैरा 1 से 2 तथा 2020 तक सत्य हैं।',
+      'पैरा 1 व 12 सितंबर 2021 का आदेश सत्य हैं।',
+      'पैरा 1 तथा 15 गवाहों के बयान सत्य हैं।',
       'Paragraph 4 तथा annexures are true.',
     ]) expect({ text, lines: count(text) }).toEqual({ text, lines: 0 })
   })
