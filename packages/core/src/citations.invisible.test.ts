@@ -53,6 +53,7 @@ describe('a citation that holds an invisible sign', () => {
     ['', PLAIN, '\uFEFFheld'],
     ['', PLAIN, '\u200B13 more'],
     ['', join('MANU/SC', '0123', '2031').replace(/ /g, '/'), '\u200Band the rest'],
+    ['', join('MANU/SC', '0123', '20\u200D31').replace(/ /g, '/'), '\u200Eheld'],
     ['देखें\u200B', join('ए.आई.आर.', '1987', 'एस.सी.', '123'), ''],
   ])('is found alone when a sign stands in place of a space: %j', (before, citation, after) => {
     expect(findCitations(before + citation + after)).toEqual([{ text: citation, start: before.length, end: before.length + citation.length }])

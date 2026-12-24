@@ -184,6 +184,8 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
   useLayoutEffect(() => { used.current = null; }, [step, openNonce]);
   useLayoutEffect(() => {
     if (!wide || used.current === null || used.current === step) return;
+    // On another stage nothing of the Brief is on the screen, so its step stays as it was.
+    if (document.getElementById(`step-${used.current}`)?.closest('[role="tabpanel"][hidden]')) return;
     quiet.current = used.current;
     onStep(used.current);
     // Only the turn itself asks this; a later step is the advocate's own choice.
@@ -201,11 +203,12 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     const byNext = headNext.current === step;
     if (byNext) headNext.current = null;
     if (previous.step === step && previous.nonce === revealNonce && previous.press === nextPress) return;
-    // The step in use, shown by a turn of the tablet: a focus inside it stays where it is. Without one (the fold head
-    // just pressed is gone in the wide layout) the heading takes it like any other step.
+    // The step in use, shown by a turn of the tablet: the focus stays where it is, in the step, in an open sheet or
+    // anywhere else. Without one (the fold head just pressed is gone in the wide layout) the heading takes it.
     const turned = quiet.current === step;
     quiet.current = null;
-    if (turned && document.getElementById(`step-${step}`)?.contains(document.activeElement) === true) return;
+    const active = document.activeElement;
+    if (turned && active !== null && active !== document.body && active.closest('[hidden]') === null) return;
     // Only a nonce asked for with focus: 'head' (Overview's Continue), or a phone's Next button, puts the focus on
     // the fold head button and leaves the keyboard down; any other reveal puts it on the step's own target.
     const byNonce = previous.nonce !== revealNonce;

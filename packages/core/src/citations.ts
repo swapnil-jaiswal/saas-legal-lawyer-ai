@@ -468,7 +468,10 @@ export const findCitations = (source: string): CitationMatch[] => {
   let from = 0
   for (const found of findInSeen(seen)) {
     const start = places[found.start]!
-    const end = places[found.end - 1]! + 1
+    let end = places[found.end - 1]! + 1
+    // Letters after a number that only a sign parts from it are the next word, not the end of the citation.
+    const nextWord = new RegExp(`(?<=[0-9])(?:${UNSEEN.source})+[A-Za-z]+$`).exec(plainDigits(source.slice(start, end)))
+    if (nextWord !== null) end = start + nextWord.index
     while (from < asWritten.length && asWritten[from]!.end <= start) from += 1
     const touched: CitationMatch[] = []
     for (let i = from; i < asWritten.length && asWritten[i]!.start < end; i += 1) touched.push(asWritten[i]!)

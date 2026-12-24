@@ -113,6 +113,29 @@ describe('turning a tablet from the stacked folds to the wide layout', () => {
     expect(document.getElementById('step-annexures-heading')).toHaveFocus();
   });
 
+  it('leaves the focus in an open sheet or anywhere else outside the steps', () => {
+    const at = (wide: boolean) => (<><Harness wide={wide} onFinish={vi.fn()} /><input aria-label="In the sheet" /></>);
+    const { rerender } = render(at(false));
+    fireEvent.click(pane('order'));
+    const box = screen.getByLabelText('In the sheet');
+    act(() => { box.focus(); });
+    rerender(at(true));
+    expect(pane('order')).toBeVisible();
+    expect(box).toHaveFocus();
+  });
+
+  it('changes no step while the Brief is not on the screen', () => {
+    const onStep = vi.fn();
+    const at = (wide: boolean) => (
+      <div role="tabpanel" hidden>
+        <EntrySteps steps={STEPS} step="overview" onStep={onStep} wide={wide} onFinish={vi.fn()} finishLabel="Next: Draft" />
+      </div>);
+    const { rerender } = render(at(false));
+    fireEvent.click(pane('facts'));
+    rerender(at(true));
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
   it('forgets the step in use when the draft is opened again from the list', () => {
     const at = (wide: boolean, openNonce: number) => (
       <EntrySteps steps={STEPS} step="overview" onStep={onStep} wide={wide} onFinish={vi.fn()} finishLabel="Next: Draft"
