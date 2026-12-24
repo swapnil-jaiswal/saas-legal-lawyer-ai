@@ -82,6 +82,7 @@ import { defectChecksWords } from './defect_checks'
 import { allowanceWords } from './allowance'
 import { newPaperWords } from './new_paper'
 import { caseRegisterWords } from './case_register'
+import { caseNamesWords } from './case_names'
 import { clientQuestionsWords } from './client_questions'
 import { finalWordWords } from './final_word'
 import { scansWords } from './scans'
@@ -166,6 +167,7 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   allowance: allowanceWords,
   new_paper: newPaperWords,
   case_register: caseRegisterWords,
+  case_names: caseNamesWords,
   client_questions: clientQuestionsWords,
   hearing_sheet: hearingSheetWords,
   final_word: finalWordWords,

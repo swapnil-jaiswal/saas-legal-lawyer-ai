@@ -164,23 +164,28 @@ const sentStyle: CSSProperties = {
 
 /** The exact masked body a support check would send, worked out only when the advocate asks to see it or presses
  *  the check: it may save a name the case register guard adds to the paper, never part of rendering a screen. */
-const SupportSent = ({ load, rowKey, contentKey, ask }: {
-  load: (key: string) => SupportPreview; rowKey: string; contentKey: string; ask: number
+const SupportSent = ({ load, rowKey, contentKey, ask, tick = 0 }: {
+  load: (key: string) => SupportPreview; rowKey: string; contentKey: string; ask: number;
+  /** Moves when the names on the paper were answered: a preview on screen is worked out again. */
+  tick?: number
 }) => {
   const t = useT();
   const [shown, setShown] = useState<{ of: string; load: unknown; preview: SupportPreview } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const open = useRef(false);
   const asked = useRef(ask);
+  const ticked = useRef(tick);
   const loadNow = useRef(load);
   loadNow.current = load;
   useEffect(() => {
     const pressed = ask !== asked.current;
     if (pressed) asked.current = ask;
+    const answered = tick !== ticked.current;
+    if (answered) ticked.current = tick;
     const same = shown !== null && shown.of === contentKey && shown.load === load;
-    if (!pressed && (!open.current || same)) return;
+    if (!pressed && !(answered && shown !== null) && (!open.current || same)) return;
     setShown({ of: contentKey, load, preview: loadNow.current(rowKey) });
-  }, [ask, contentKey, load, rowKey, shown]);
+  }, [ask, contentKey, load, rowKey, shown, tick]);
   const preview = shown !== null && shown.of === contentKey && shown.load === load ? shown.preview : null;
   return (
     <details open={isOpen} style={noteStyle}>
@@ -257,6 +262,7 @@ export const CitationCheckPanel = ({
   onCheckSupport,
   onCheckAll,
   supportPreview,
+  supportPreviewReload,
   supportHold,
   supportSkipped,
   supportBusy,
@@ -552,7 +558,8 @@ export const CitationCheckPanel = ({
 
                 {supportPreview === undefined ? null : (
                   <SupportSent load={supportPreview} rowKey={key}
-                    contentKey={`${check.occurrence.start}\u0000${check.proposition}\u0000${passage ?? ''}`} ask={previewAsked[key] ?? 0} />
+                    contentKey={`${check.occurrence.start}\u0000${check.proposition}\u0000${passage ?? ''}`} ask={previewAsked[key] ?? 0}
+                    tick={supportPreviewReload} />
                 )}
               </li>
             );

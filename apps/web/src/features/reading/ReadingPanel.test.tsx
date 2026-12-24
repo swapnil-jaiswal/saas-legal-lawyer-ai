@@ -48,7 +48,7 @@ describe('ReadingPanel', () => {
     await userEvent.type(await screen.findByLabelText('reading.hide_word'), 'Qutubpur')
     await userEvent.click(screen.getByRole('button', { name: 'reading.hide_it' }))
     await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }))
-    expect(p.preview).toHaveBeenLastCalledWith(doc, ['Qutubpur'])
+    expect(p.preview).toHaveBeenLastCalledWith(doc, ['Qutubpur'], undefined, undefined, expect.any(Function))
     await userEvent.click(screen.getByRole('button', { name: 'reading.confirm' }))
     expect(p.onRun).toHaveBeenCalledWith({ doc, docHidden: ['Qutubpur'], task: 'summary' })
   })

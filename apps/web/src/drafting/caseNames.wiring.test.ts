@@ -64,13 +64,27 @@ describe('runSection: the case register guard', () => {
   it.each([
     'The order names Mirel Tandakar in the shop.',
     'The order names MIREL TANDAKAR in the shop.',
-    'The order names मिरेल टंडाकर in the shop.',
   ])('hides a hidden case name in a section request: %s', async (text) => {
     const sent: string[] = [];
     const result = await run(matterWith(text), people, sent);
     expect(result.ok).toBe(true);
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toMatch(NAMES);
+  });
+
+  it('never sends an unconfirmed Devanagari spelling without a question', async () => {
+    const sent: string[] = [];
+    const asked: unknown[][] = [];
+    const result = await run(matterWith('The order names मिरेल टंडाकर in the shop.'), people, sent, {
+      nameGate: {
+        names: () => ({ choices: null, leaves: {} }),
+        ask: (open) => { asked.push(open); return true },
+      },
+    });
+    expect(result.ok).toBe(false);
+    expect(sent).toEqual([]);
+    expect(asked).toHaveLength(1);
+    expect(JSON.stringify(asked[0])).toContain('मिरेल');
   });
 
   it('with null people sends the identical body as before', async () => {

@@ -576,14 +576,16 @@ describe('hidden person beside a close visible spelling', () => {
     }
   })
 
-  it('leaves a joined postposition word that is not among the call texts to findUnmasked', () => {
+  it('hides a joined postposition word as the name with its ending, and refuses nothing', () => {
     const guarded = withCaseNames(registerMatter(visible('Anil Rao')), ['मिरेल टंडाकर का नाम दर्ज है।'],
       [personOf('p1', 'Mirel Tandakar')], stampOf().newId)
     expect(guarded.added).toEqual(['Mirel Tandakar'])
     const map = buildMaskMapFromParties(guarded.matter.parties)
     const passage = 'टंडाकरने कहा।'
     const masked = mask(passage, map)
-    expect(findUnmasked(masked, map)).not.toEqual([])
+    expect(masked).not.toContain('टंडाकर')
+    expect(masked).toMatch(/ने/u)
+    expect(findUnmasked(masked, map)).toEqual([])
   })
 })
 

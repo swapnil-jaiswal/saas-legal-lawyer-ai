@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest'
 import type { Party } from './matter'
 import { addGuardEntries, addHiddenWord } from './hiddenWords'
 import { buildMaskMapFromParties, findUnknownTokens, findUnmasked, mask, previewMask, unmask } from './masking'
+import type { MaskMap } from './masking'
+import { buildMaskMapFromParties as oldBuildMaskMapFromParties, findUnmasked as oldFindUnmasked,
+  mask as oldMask, unmask as oldUnmask } from '../test-support/masking.before'
 
 const party = (id: string, order: number, name: string, aliases: string[] = []): Party =>
   ({ id, role: 'petitioner', order, name, aliases, description: '' })
@@ -14,7 +17,7 @@ const tokenOf = (map: ReturnType<typeof buildMaskMapFromParties>, original: stri
   map.entries.find((entry) => entry.original === original)?.token
 
 describe('an ending joined to a hidden word stays outside the token', () => {
-  const map = mapOf([party('p1', 1, 'ज़ोरवन कुमार'), hidden('h1', 2, 'सागर')])
+  const map = mapOf([party('p1', 1, 'ज़ोरवन कुमार'), hidden('h1', 2, 'सागर', { guard: true })])
   const endings = ['ने', 'को', 'का', 'के', 'की', 'से', 'में', 'पर', 'तक', 'जी']
 
   it.each(endings)('keeps %s outside the token and restores the text exactly', (ending) => {
@@ -28,7 +31,7 @@ describe('an ending joined to a hidden word stays outside the token', () => {
   })
 
   it('takes ji written against an English hidden word', () => {
-    const english = mapOf([party('p1', 1, 'Mirel Tandakar'), hidden('h1', 2, 'Sarkar')])
+    const english = mapOf([party('p1', 1, 'Mirel Tandakar'), hidden('h1', 2, 'Sarkar', { guard: true })])
     const text = 'Sarkarji said so.'
     expect(mask(text, english)).toBe('[[PARTY_2]]ji said so.')
     expect(unmask(mask(text, english), english)).toBe(text)
@@ -36,11 +39,34 @@ describe('an ending joined to a hidden word stays outside the token', () => {
   })
 
   it('takes one ending of the closed list only, and only before a word edge', () => {
-    for (const text of ['सागरनेक कहा', 'सागरनेको कहा', 'सागरद्वारा कहा', 'सागरमेंक कहा', 'सागरजीने कहा']) {
+    for (const text of ['सागरनेक कहा', 'सागरनेको कहा', 'सागरमेंक कहा', 'सागरद्वाराने कहा', 'सागरजीनेको कहा']) {
       expect(mask(text, map), text).toBe(text)
     }
     expect(mask('सागरने, कहा', map)).toBe('[[PARTY_2]]ने, कहा')
     expect(mask('सागरने', map)).toBe('[[PARTY_2]]ने')
+  })
+
+  it('takes the added endings द्वारा, भी and ही, and जी followed by one more ending', () => {
+    const endings = ['द्वारा', 'भी', 'ही', 'जीने', 'जीको', 'जीका', 'जीके', 'जीकी', 'जीसे', 'जीमें', 'जीपर', 'जीतक',
+      'जीद्वारा', 'जीभी', 'जीही']
+    for (const ending of endings) {
+      const text = `सागर${ending} लिखा।`
+      expect(mask(text, map), ending).toBe(`[[PARTY_2]]${ending} लिखा।`)
+      expect(unmask(mask(text, map), map), ending).toBe(text)
+      expect(findUnmasked(mask(text, map), map), ending).toEqual([])
+    }
+    expect(mask('सागरजीने लिखा', map)).toBe('[[PARTY_2]]जीने लिखा')
+    expect(mask('सागरद्वारा लिखा', map)).toBe('[[PARTY_2]]द्वारा लिखा')
+  })
+
+  it('keeps ji joined in English too', () => {
+    const english = mapOf([party('p1', 1, 'Mirel Tandakar'), hidden('h1', 2, 'Sarkar', { guard: true })])
+    for (const text of ['Sarkarji said so.', 'Sarkarji। said so.']) {
+      const masked = mask(text, english)
+      expect(masked, text).toBe(text.replace('Sarkarji', '[[PARTY_2]]ji'))
+      expect(unmask(masked, english), text).toBe(text)
+      expect(findUnmasked(masked, english), text).toEqual([])
+    }
   })
 
   it('leaves a hidden word not followed by an ending alone', () => {
@@ -106,9 +132,23 @@ describe('hidden spellings that differ only in form all stay', () => {
     }
   })
 
+  it('keeps a danda spelling beside the space spelling, each with its own token', () => {
+    const pieces = ['कमल सरकार', 'कमल। सरकार']
+    const map = buildMaskMapFromParties(addGuardEntries({ parties: [] }, pieces).parties)
+    expect(map.entries).toHaveLength(2)
+    expect(new Set(map.entries.map((entry) => entry.token)).size).toBe(2)
+    for (const piece of pieces) {
+      const text = `नोटिस ${piece} को दिया।`
+      const masked = mask(text, map)
+      expect(masked, piece).toBe(`नोटिस ${tokenOf(map, piece) as string} को दिया।`)
+      expect(unmask(masked, map), piece).toBe(text)
+    }
+  })
+
   it('keeps every spelling of a hidden entry built straight from parties too', () => {
     const map = mapOf([party('p1', 1, 'Zorvan Quillfeather'),
-      hidden('h1', 2, 'KAMAL SARKAR'), hidden('h2', 3, 'Kamal Sarkar'), hidden('h3', 4, 'Kamal  Sarkar')])
+      hidden('h1', 2, 'KAMAL SARKAR', { guard: true }), hidden('h2', 3, 'Kamal Sarkar', { guard: true }),
+      hidden('h3', 4, 'Kamal  Sarkar', { guard: true })])
     expect(tokenOf(map, 'KAMAL SARKAR')).toBe('[[PARTY_2]]')
     expect(tokenOf(map, 'Kamal Sarkar')).toBe('[[PARTY_3]]')
     expect(tokenOf(map, 'Kamal  Sarkar')).toBe('[[PARTY_4]]')
@@ -183,6 +223,81 @@ describe('a guard entry equal in key to a visible party name or alias', () => {
   })
 })
 
+describe('words the guard keeps as left out are skipped', () => {
+  const baseMap = (): MaskMap =>
+    mapOf([party('p1', 1, 'Mirel Tandakar'), hidden('h1', 2, 'Sarkar', { guard: true }),
+      hidden('h2', 3, 'जान', { guard: true })])
+
+  it('leaves a Hindi joined word as typed and still hides the hidden word alone', () => {
+    const map: MaskMap = { ...baseMap(), skip: ['जानकी देवी'] }
+    const text = 'जानकी देवी ने कहा और जान सामने आया।'
+    expect(mask(text, map)).toBe('जानकी देवी ने कहा और [[PARTY_3]] सामने आया।')
+    expect(unmask(mask(text, map), map)).toBe(text)
+    expect(mask(text, baseMap())).toBe('[[PARTY_3]]की देवी ने कहा और [[PARTY_3]] सामने आया।')
+  })
+
+  it('leaves an English joined word as typed and still hides the hidden word alone', () => {
+    const map: MaskMap = { ...baseMap(), skip: ['Sarkarji'] }
+    const text = 'Sarkarji said and Sarkar ran.'
+    expect(mask(text, map)).toBe('Sarkarji said and [[PARTY_2]] ran.')
+    expect(unmask(mask(text, map), map)).toBe(text)
+  })
+
+  it('findUnmasked does not report a skipped word', () => {
+    const map: MaskMap = { ...baseMap(), skip: ['Sarkarji'] }
+    expect(findUnmasked('Sarkarji said.', baseMap())).toContain('Sarkar')
+    expect(findUnmasked('Sarkarji said.', map)).toEqual([])
+    const guardMap = buildMaskMapFromParties(addGuardEntries({ parties: [] }, ['कमल सरकार']).parties)
+    const skipped: MaskMap = { ...guardMap, skip: ['कमल सरकार'] }
+    expect(findUnmasked('कमल सरकार आया।', guardMap)).toEqual(['कमल सरकार'])
+    expect(findUnmasked('कमल सरकार आया।', skipped)).toEqual([])
+  })
+
+  it('changes nothing when the list is absent or empty, and the party map never makes one', () => {
+    const base = baseMap()
+    expect(base.skip).toBeUndefined()
+    for (const text of ['Sarkarji said.', 'जानकी देवी आई।', 'Mirel Tandakar met Sarkar.']) {
+      expect(mask(text, base), text).toBe(mask(text, { ...base, skip: [] }))
+      expect(findUnmasked(text, base), text).toEqual(findUnmasked(text, { ...base, skip: [] }))
+    }
+  })
+})
+
+describe('a guard entry is compared without nukta, across a danda and a cut word', () => {
+  const NUKTA = '\u095b\u094b\u0930\u0935\u0928 \u0938\u093e\u0917\u0930'   // ज़ोरवन सागर, precomposed nukta
+  const PLAIN = '\u091c\u094b\u0930\u0935\u0928 \u0938\u093e\u0917\u0930'   // जोरवन सागर, no nukta
+  const guardMap = (): MaskMap => buildMaskMapFromParties(addGuardEntries({ parties: [] }, [NUKTA]).parties)
+
+  it.each([
+    ['without nukta', `${PLAIN} आया।`],
+    ['across a danda', `${NUKTA.slice(0, NUKTA.indexOf(' '))}। ${NUKTA.slice(NUKTA.indexOf(' ') + 1)} आया।`],
+    ['across a danda without nukta', `${PLAIN.slice(0, PLAIN.indexOf(' '))}।${PLAIN.slice(PLAIN.indexOf(' ') + 1)} आया।`],
+    ['across a line-end hyphen, nukta kept', `${NUKTA.slice(0, 3)}-\n${NUKTA.slice(3)} आया।`],
+    ['across a line-end hyphen, without nukta', `${PLAIN.slice(0, 3)}-\n${PLAIN.slice(3)} आया।`],
+  ])('finds a Hindi guard entry %s', (_label, text) => {
+    expect(findUnmasked(text, guardMap())).toContain(NUKTA)
+  })
+
+  it('finds a guard entry without nukta when the text carries one', () => {
+    const map = buildMaskMapFromParties(addGuardEntries({ parties: [] }, [PLAIN]).parties)
+    expect(findUnmasked(`${NUKTA} आया।`, map)).toContain(PLAIN)
+    expect(findUnmasked(`${NUKTA.slice(0, NUKTA.indexOf(' '))}। ${NUKTA.slice(NUKTA.indexOf(' ') + 1)}`, map))
+      .toContain(PLAIN)
+  })
+
+  it('finds an English guard entry across a line-end hyphen', () => {
+    const map = buildMaskMapFromParties(addGuardEntries({ parties: [] }, ['Keshar Veyra']).parties)
+    expect(findUnmasked('Keshar Vey-\nra met the court.', map)).toContain('Keshar Veyra')
+  })
+
+  it('leaves entries that are not guard entries as they were', () => {
+    const visible = mapOf([party('p1', 1, NUKTA)])
+    expect(findUnmasked(`${PLAIN} आया।`, visible)).toEqual([])
+    const stored = mapOf([hidden('h1', 2, NUKTA)])
+    expect(findUnmasked(`${PLAIN} आया।`, stored)).toEqual([])
+  })
+})
+
 describe('5,000 random texts come back exactly', () => {
   it('masks and unmasks every generated text as it was typed', () => {
     const base: Party[] = [party('p1', 1, 'Mirel Tandakar'), party('p2', 2, 'ज़ोरवन कुमार वर्मा'),
@@ -211,4 +326,33 @@ describe('5,000 random texts come back exactly', () => {
       expect(unmask(masked, map), text).toBe(text)
     }
   }, 30_000)
+})
+
+describe('without a guard entry a paper keeps the masking of masking.before.ts', () => {
+  it('keeps the old masking and tokens for a joined ending on a plain hidden word', () => {
+    const parties = [party('p1', 1, 'ज़ोरवन कुमार'), hidden('h1', 2, 'सागर')]
+    const map = mapOf(parties)
+    const old = oldBuildMaskMapFromParties(parties)
+    expect(map.entries).toEqual(old.entries)
+    for (const text of ['सागरने कहा गया।', 'सागरकी बात।', 'सागर जी आए।', 'सागरनेक कहा']) {
+      const masked = mask(text, map)
+      expect(masked, text).toBe(oldMask(text, old))
+      expect(unmask(masked, map), text).toBe(oldUnmask(oldMask(text, old), old))
+      expect(findUnmasked(masked, map), text).toEqual(oldFindUnmasked(oldMask(text, old), old))
+    }
+  })
+
+  it('keeps the old folding for separate spellings of a hidden entry without a guard entry', () => {
+    const parties = [party('p1', 1, 'Zorvan Quillfeather'),
+      hidden('h1', 2, 'KAMAL SARKAR'), hidden('h2', 3, 'Kamal Sarkar')]
+    const map = mapOf(parties)
+    const old = oldBuildMaskMapFromParties(parties)
+    expect(map.entries).toEqual(old.entries)
+    for (const text of ['KAMAL SARKAR met Kamal Sarkar.', 'Kamal Sarkar and Kamal  Sarkar.']) {
+      const masked = mask(text, map)
+      expect(masked, text).toBe(oldMask(text, old))
+      expect(unmask(masked, map), text).toBe(oldUnmask(oldMask(text, old), old))
+      expect(findUnmasked(masked, map), text).toEqual(oldFindUnmasked(oldMask(text, old), old))
+    }
+  })
 })

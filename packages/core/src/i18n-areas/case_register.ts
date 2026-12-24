@@ -149,6 +149,11 @@ export const caseRegisterWords: UiCatalogue = {
     en: 'The register could not be synced. Try again.',
     hi: 'रजिस्टर सिंक नहीं हो सका। फिर कोशिश करें।',
   },
+  // The register starts on this device alone; Drive sync follows when its answer comes.
+  'case_register.start_without_drive': {
+    en: 'Drive is not connected yet. The register starts on this device. Drive will follow.',
+    hi: 'ड्राइव अभी जुड़ा नहीं है। रजिस्टर इसी डिवाइस पर शुरू होता है और ड्राइव बाद में जुड़ जाएगा।',
+  },
   'case_register.error.entry_limit': {
     en: 'A case holds at most {max} entries. This one has {count}.',
     hi: 'एक मुकदमे में अधिकतम {max} प्रविष्टियाँ हो सकती हैं। इसमें {count} हैं।',

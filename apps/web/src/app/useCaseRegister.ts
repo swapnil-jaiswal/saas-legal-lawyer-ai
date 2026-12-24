@@ -194,6 +194,10 @@ export const useCaseRegister = (input: {
 }): CaseRegisterState & {
   /** Reads the record of the case again, after a write that did not go through change. */
   reload(): void;
+  /** Counts the sync runs that have finished, so other stores of the case can retry a write then. */
+  syncRuns: number;
+  /** The Drive sync failure alone, or null: a free paper may still start a case on the device while it stands. */
+  syncError: string | null;
 } => {
   const { deps, accountKey, email, caseId, drafts, now } = input;
   const lang = useUiLang();
@@ -219,6 +223,7 @@ export const useCaseRegister = (input: {
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [openSeq, setOpenSeq] = useState(0);
   const [refreshSeq, setRefreshSeq] = useState(0);
+  const [syncRuns, setSyncRuns] = useState(0);
   // The session whose store could not be opened, and a count that opens it again when the advocate presses Try again.
   const openFailed = useRef<Session | null>(null);
   const [reopenSeq, setReopenSeq] = useState(0);
@@ -489,6 +494,7 @@ export const useCaseRegister = (input: {
       } finally {
         release();
         end();
+        if (mountedRef.current) setSyncRuns((count) => count + 1);
         if (manager.token === token) {
           manager.running = false;
           manager.controller = null;
@@ -644,5 +650,7 @@ export const useCaseRegister = (input: {
     error: off ? null : error,
     change,
     reload,
+    syncRuns,
+    syncError: off || accountView === null ? null : accountView.syncError,
   };
 };

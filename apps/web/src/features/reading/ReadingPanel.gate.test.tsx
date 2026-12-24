@@ -74,3 +74,41 @@ describe('ReadingPanel, a preview that no longer matches its input', () => {
     expect((screen.getByRole('button', { name: 'reading.confirm' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+describe('ReadingPanel, a preview held by the name questions card', () => {
+  it('shows nothing empty while held and comes back with the masked text when the answer reruns it', async () => {
+    let retry: (() => void) | null = null;
+    let held = true;
+    const preview = vi.fn((_doc: unknown, _hidden: unknown, _base?: unknown, _extra?: unknown, again?: () => void) => {
+      retry = again ?? null;
+      return held ? { pages: [], unmaskedHits: [], held: true } : masked();
+    });
+    render(<ReadingPanel {...props({ preview: preview as unknown as ReadingPanelProps['preview'] })} />);
+    await userEvent.upload(screen.getByLabelText('reading.file'), new File(['x'], 'notice.pdf', { type: 'application/pdf' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'reading.preview' }));
+    // Held for the card: no preview and never the empty-document sentence for a page with words.
+    expect(screen.queryByRole('region', { name: 'reading.what_is_sent' })).toBeNull();
+    expect(screen.queryByText('reading.preview_empty')).toBeNull();
+    expect(screen.getByText('reading.not_previewed')).toBeTruthy();
+    expect(typeof retry).toBe('function');
+    // The answer (Hide or Leave) reruns the same press: the masked text is there at once.
+    held = false;
+    retry!();
+    expect(await screen.findByRole('region', { name: 'reading.what_is_sent' })).toBeTruthy();
+    expect(screen.queryByText('reading.preview_empty')).toBeNull();
+    expect(screen.getByText('Notice to [[PARTY_1]] was served.')).toBeTruthy();
+  })
+
+  it('leaves a shown preview as it was while the next one is held (Cancel changes nothing)', async () => {
+    let held = false;
+    const preview = vi.fn(() => (held ? { pages: [], unmaskedHits: [], held: true } : masked()));
+    render(<ReadingPanel {...props({ preview: preview as unknown as ReadingPanelProps['preview'] })} />);
+    await userEvent.upload(screen.getByLabelText('reading.file'), new File(['x'], 'notice.pdf', { type: 'application/pdf' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'reading.preview' }));
+    expect(screen.getByRole('region', { name: 'reading.what_is_sent' }).textContent).toContain('Notice to [[PARTY_1]] was served.');
+    held = true;
+    await userEvent.click(screen.getByRole('button', { name: 'reading.preview' }));
+    expect(screen.getByRole('region', { name: 'reading.what_is_sent' }).textContent).toContain('Notice to [[PARTY_1]] was served.');
+    expect(screen.queryByText('reading.preview_empty')).toBeNull();
+  })
+})
