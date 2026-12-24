@@ -1548,14 +1548,15 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     if (support && people !== null && nameGateRef.current !== undefined) {
       const keys = only === undefined || only.length === 0 ? occurrences.map((one) => one.key) : only;
       const texts: string[] = [];
+      const passages: string[] = [];
       for (const key of keys) {
         const proposition = propositionOfKey(key);
         if (proposition !== null && proposition.trim() !== '') texts.push(proposition);
         const passage = passageText(key);
-        if (passage !== null && passage.trim() !== '') texts.push(passage);
+        if (passage !== null && passage.trim() !== '') passages.push(passage);
       }
-      if (texts.length > 0) {
-        const pre = guardLinkedRequest({ matter, people, build: () => ({ texts }), newId,
+      if (texts.length > 0 || passages.length > 0) {
+        const pre = guardLinkedRequest({ matter, people, build: () => ({ texts, passages }), newId,
           names: nameGateRef.current.names() });
         if (pre.open.length > 0) {
           nameGateRef.current.ask(pre.open, () => { void runRef.current(only, support, tickets); });

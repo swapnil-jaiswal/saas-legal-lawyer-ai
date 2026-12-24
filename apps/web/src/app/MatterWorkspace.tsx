@@ -1650,12 +1650,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // the draft as it is now.
   const readingMatterRef = useRef(matter);
   readingMatterRef.current = matter;
-  /** Guards texts about to leave for reading, checks or dictation with the case's names. Null: nothing may go.
+  /** Guards texts about to leave for reading (the caller that gives a retry), checks or dictation with the case's names. Null: nothing may go.
    *  An open word opens the card; retry runs the same action once the card is answered. */
   const guardReadingTexts = useCallback((texts: readonly string[], retry?: () => void): MaskMap | null => {
     if (caseBlockedMessage !== null || casePeople === null) return null;
     const current = readingMatterRef.current;
-    const guarded = guardLinkedRequest({ matter: current, people: casePeople, build: () => texts, newId,
+    const guarded = guardLinkedRequest({ matter: current, people: casePeople,
+      build: () => (retry === undefined ? texts : { pages: texts }), newId,
       names: nameQuestions.gate.names() });
     if (guarded.open.length > 0 && nameQuestions.gate.ask(guarded.open, retry ?? (() => undefined))) return null;
     if (guarded.open.length > 0) return null;

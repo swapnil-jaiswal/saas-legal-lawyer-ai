@@ -27,7 +27,12 @@ export interface OpenNameWord {
   place?: string
   /** The place was answered Hide and the last check still refuses it: only changing the text helps. */
   stuck?: true
+  /** For a place: the text it stands in. Only the draft's words are the advocate's own to change; a judgment's passage
+   *  and a page of a document that is read stay as they are. */
+  where?: PlaceSource
 }
+
+export type PlaceSource = 'draft' | 'judgment' | 'document'
 
 /** The words left readable in this paper: folded word to the keys of the sentences they were left in. */
 export type PaperLeaves = Record<string, string[]>
