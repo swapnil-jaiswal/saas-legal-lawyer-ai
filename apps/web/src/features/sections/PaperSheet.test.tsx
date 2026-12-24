@@ -113,6 +113,12 @@ describe('PaperSheet', () => {
     expect(props.onOpenSection).toHaveBeenCalledWith('grounds');
   });
 
+  it('says on the row of the section being drafted that its answer is on its way', () => {
+    setup({ sections: { synopsis }, busy: 'grounds' });
+    expect(within(screen.getByRole('region', { name: 'Grounds' }))
+      .getByText('Drafting Grounds. Keep this draft open until the answer arrives.')).toBeInTheDocument();
+  });
+
   it('treats a draft with no text as not drafted', () => {
     setup({ sections: { grounds: { ...grounds, revisions: [rev(['   '])] }, synopsis } });
     const section = screen.getByRole('region', { name: 'Grounds' });
