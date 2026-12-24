@@ -607,6 +607,14 @@ const withoutNotes = (text: string): string => text.replace(/\[([^\]]*)\]/gu, (_
 /** Dots or stars that mark words left out. */
 const LEFT_OUT = /\.(?:\s*\.){2,}|\u2026|\*(?:\s*\*)+/gu
 
+// A figure in a bracket never stands for another figure of the judgment: "[41]" is not its "14".
+const figuresOf = (text: string): string => (text.match(/\p{Nd}+/gu) ?? []).join(' ')
+const LONE_FIGURE = /^\s*\[\s*\p{Nd}[\p{Nd}.,/-]*\s*\]\s*$/u
+const otherFigure = (judgment: string, bracket: string): boolean => {
+  const theirs = figuresOf(judgment)
+  return theirs !== '' && theirs !== figuresOf(bracket)
+}
+
 /** What the brackets between two pieces of a quotation allow. */
 interface BracketRule {
   /** Dots mark words left out in the open, of any length; without them a bracket replaces a few words at most. */
@@ -724,6 +732,9 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
       const prefix = /\[([^\][]*)\]$/u.exec(between)?.[1] ?? ''
       const inWord = /[\p{L}\p{M}]\[[^\][]*\]$/u.test(`${before?.text.slice(-1) ?? ''}${between}`)
       const turned = !inWord && NEGATIVE_PREFIX.test(prefix) && LETTER.test(piece.text.charAt(0))
+      // Dots show that words, and so figures, were left out.
+      const figured = !rule.dotted && figuresOf(withoutNotes(between)) !== ''
+      const lone = figured && LONE_FIGURE.test(between)
       const next: Placed[] = []
       let occurs = false
       const least = before === undefined ? cursor : places[0]!.end
@@ -737,6 +748,11 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
         const end = at + piece.text.length
         const negationEnd = lastNegationEnd(wordEnd(source, at))
         if (before === undefined) {
+          // A figure that opens the quotation stands for the word just before, unless a sentence ended there.
+          if (lone) {
+            const word = source.slice(source.lastIndexOf(' ', at - 2) + 1, at).trim()
+            if (!/[.;:?!\u0964]$/u.test(word) && otherFigure(word, between)) continue
+          }
           if (rule.negated && negationEnd <= Math.max(cursor, wordsBackFrom(source, at, headWords))) continue
           next.push({ start: at, end })
         } else {
@@ -745,6 +761,7 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
           // Dots show that words were left out, so they may hide a negation but not bring one in.
           let chosen: Placed | undefined
           for (let j = rule.dotted ? 0 : near; j < places.length && places[j]!.end <= at; j += 1) {
+            if (figured && otherFigure(source.slice(places[j]!.end, at), between)) continue
             const turns = negationEnd > wordStart(source, places[j]!.end)
             if (turns === rule.negated || rule.either || (rule.dotted && !rule.negated)) { chosen = places[j]; break }
             // The later places lie closer still: a negation that is missing here is missing there too.
@@ -754,14 +771,17 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
           next.push({ start: chosen.start, end })
         }
       }
+      const loneTail = i === pieces.length - 1 && !tailRule.dotted && LONE_FIGURE.test(tail)
+      const kept = !loneTail ? next : next.filter((one) =>
+        !otherFigure(source.slice(one.end, one.end + LONGEST_WORD).trimStart().split(' ')[0]!, tail))
       if (i === pieces.length - 1 && tailRule.negated) {
-        places = next.filter((one) => {
+        places = kept.filter((one) => {
           const from_ = wordStart(source, one.end)
           const words = source.slice(from_, from_ + 60 * tailWords).split(' ').slice(0, tailWords + 1).join(' ')
           return NEGATION.test(words)
         })
       } else {
-        places = next
+        places = kept
       }
       if (places.length === 0) {
         if (occurs || i > 0 && next.length > 0) return failed(plainFailure)
