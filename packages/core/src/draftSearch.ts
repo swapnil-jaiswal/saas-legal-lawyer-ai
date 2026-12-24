@@ -232,6 +232,9 @@ const isFinished = (status: DraftStatus | undefined): boolean => status === 'fil
 // The comma, quotation mark, bracket or full stop (the danda too) that comes with a word copied out of a paper.
 const OUTER_MARKS = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu
 
+// The word between two parties, written many ways: a title with "v." is the one asked for as "vs" or "बनाम".
+const VERSUS = /^(?:v|v\.|v\/s|vs|vs\.|versus|बनाम)$/
+
 // Whether one typed word is in the folded text of a draft: as typed, else without the marks around it. A mark that
 // stands alone is no word and narrows nothing.
 const holds = (text: string, term: string): boolean => {
@@ -255,7 +258,10 @@ export const searchDraftIds = (
   filters: SearchFilters,
   today: IsoDate,
 ): string[] => {
-  const terms = searchTerms(query)
+  const typed = searchTerms(query)
+  // Between other words it asks for nothing of its own; typed alone it is looked for like any word.
+  const names = typed.filter((term) => !VERSUS.test(term))
+  const terms = names.length === 0 ? typed : names
   const wantedType = typeof filters.docType === 'string' && filters.docType !== '' ? filters.docType : null
   const ids: string[] = []
   for (const entry of entries) {

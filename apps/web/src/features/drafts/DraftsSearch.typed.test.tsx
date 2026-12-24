@@ -43,3 +43,8 @@ describe('a case number typed the other way', () => {
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)
   })
 })
+
+describe('"versus" between two names', () => {
+  it.each(['Zorvan vs State', 'Zorvan vs. State', 'Zorvan versus State', 'Zorvan v/s State', 'Zorvan बनाम State'])(
+    'finds a title written with v. for %s', found)
+})
