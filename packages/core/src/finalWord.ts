@@ -9,11 +9,18 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])/u
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
 // fill; a longer rule is a separator of signs.
-const BLANK = /_{3,}|\.{4,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]{0,3}\]|\[[●•]\]|(?<![\p{L}\p{N}-])-{6,9}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])X{4,}(?![\p{L}\p{N}])|\{\{/gu
+const BLANK = /_{2,}|\.{3,}|(?:\.\s+){4,}\.|…{2,}|\[[ \u00A0]*(?:date|insert[ \u00A0]+date|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{4,}(?![\p{L}\p{N}])|\{\{/giu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
-const SHORT_DASH = /^-{6,9}$/u
-// A label of a signing line: only its blank is not reported. Any other labelled blank ("Sum claimed: ____") is.
-const SIGNING_LABEL = /^(?:place|date|signature|signed|advocate(?:\s+for\s+(?:the\s+)?[\p{L}]+)?|हस्ताक्षर|स्थान|दिनांक|याचिकाकर्ता\s+के\s+अधिवक्ता)$/iu
+const SHORT_DASH = /^-{4,9}$/u
+// Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
+const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
+  'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
+  'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित'])
+const isSigningChunk = (text: string): boolean => {
+  const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
+  if (tokens.length === 0) return false
+  return tokens.every((token) => /^[0-9]+$/u.test(token) || SIGNING_WORDS.has(token.replace(/[.:,]+$/u, '')))
+}
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
@@ -255,6 +262,29 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
   return { at: hit.index, end: hit.index + hit[0].length }
 }
 
+// A line that is only signing labels and blanks: a number in its label ("Respondent No. 1") is not a value.
+const isSigningLineText = (line: string): boolean => {
+  const hits = [...line.matchAll(BLANK)]
+  if (hits.length === 0) return false
+  let prev = 0
+  let labels = 0
+  for (const hit of hits) {
+    const at = hit.index ?? 0
+    const chunk = line.slice(prev, at).trim().replace(/[:.-]+$/u, '').trim()
+    if (chunk === '') {
+      if (prev === 0) return false
+    } else if (isSigningChunk(chunk)) {
+      labels += 1
+    } else {
+      return false
+    }
+    prev = at + hit[0].length
+  }
+  const tail = line.slice(prev).trim().replace(/[:.-]+$/u, '').trim()
+  if (tail !== '' && !isSigningChunk(tail)) return false
+  return labels > 0
+}
+
 const readValues = (lines: ReadLine[]): Occurrence[] => {
   const found: Occurrence[] = []
   const cache = new Map<string, { kind: FinalWordValueKind; key: string; words: string; pos: number }[]>()
@@ -325,7 +355,9 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
       items = itemsOf(base)
       cache.set(base, items)
     }
+    const signing = isSigningLineText(text)
     for (const item of items) {
+      if (signing && item.kind === 'number') continue
       found.push({ kind: item.kind, key: item.key, words: item.words, line: at, pos: item.pos, text, norm: key })
     }
   })
@@ -360,9 +392,11 @@ const skeletonOf = (occs: Occurrence[]): string | null => {
   let skeleton = occs[0]!.norm
   let from = 0
   for (const one of occs) {
-    const at = skeleton.indexOf(one.words, from)
+    const needle = one.words.replace(/\s+/g, ' ').trim()
+    if (needle === '') return null
+    const at = skeleton.indexOf(needle, from)
     if (at === -1) return null
-    skeleton = skeleton.slice(0, at) + '\u0001' + skeleton.slice(at + one.words.length)
+    skeleton = skeleton.slice(0, at) + '\u0001' + skeleton.slice(at + needle.length)
     from = at + 1
   }
   return skeleton
@@ -382,7 +416,7 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       }
       const out: { occs: Occurrence[]; skeleton: string; sig: string }[] = []
       for (const occs of byLine.values()) {
-        if (occs.length < 2) continue
+        if (occs.length === 0) continue
         occs.sort((a, b) => a.pos - b.pos)
         const skeleton = skeletonOf(occs)
         if (skeleton === null) continue
@@ -390,30 +424,53 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       }
       return out
     }
-    const keyOf = (line: { skeleton: string; sig: string }): string =>
-      `${line.skeleton}\u0002${line.sig.split('\u0000').sort().join('\u0000')}`
-    // Lines with the same words and the same values pair by the order of their values.
-    const pool = new Map<string, Map<string, Occurrence[][]>>()
-    for (const line of linesOf(draft)) {
-      const key = keyOf(line)
-      let bySig = pool.get(key)
-      if (!bySig) { bySig = new Map(); pool.set(key, bySig) }
-      const same = bySig.get(line.sig)
-      if (same) same.push(line.occs)
-      else bySig.set(line.sig, [line.occs])
-    }
-    for (const line of linesOf(edited)) {
-      const bySig = pool.get(keyOf(line))
-      if (!bySig) continue
-      let picked: Occurrence[] | undefined
-      for (const [sig, list] of bySig) {
-        if (sig === line.sig || list.length === 0) continue
-        picked = list.pop()
-        break
+    // Lines that hold the same words pair by their skeleton; a permutation of the same values is a swap.
+    const bySkeleton = (list: Occurrence[]): Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]> => {
+      const map = new Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]>()
+      for (const line of linesOf(list)) {
+        const group_ = map.get(line.skeleton)
+        if (group_) group_.push(line)
+        else map.set(line.skeleton, [line])
       }
-      if (!picked) continue
-      for (const one of picked) found.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: true })
-      for (const one of line.occs) found.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: true })
+      return map
+    }
+    const draftLines = bySkeleton(draft)
+    const editedLines = bySkeleton(edited)
+    const pairs: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }[] = []
+    for (const [skeleton, theirLines] of editedLines) {
+      const mineLines = draftLines.get(skeleton)
+      if (!mineLines) continue
+      const mineLeft = [...mineLines]
+      const theirLeft = [...theirLines]
+      // Lines whose values stand in the same order are unchanged; leave them paired off.
+      for (let i = mineLeft.length - 1; i >= 0; i -= 1) {
+        const at = theirLeft.findIndex((line) => line.sig === mineLeft[i]!.sig)
+        if (at === -1) continue
+        mineLeft.splice(i, 1)
+        theirLeft.splice(at, 1)
+      }
+      if (mineLeft.length === 0 || mineLeft.length !== theirLeft.length) continue
+      for (let at = 0; at < mineLeft.length; at += 1) {
+        pairs.push({ mine: mineLeft[at]!, theirs: theirLeft[at]! })
+      }
+    }
+    if (pairs.length === 0) continue
+    const keysOf = (pick: (pair: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }) => { occs: Occurrence[] }): string[] =>
+      pairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
+    const mineKeys = keysOf((pair) => pair.mine)
+    const theirKeys = keysOf((pair) => pair.theirs)
+    if (mineKeys.length !== theirKeys.length || mineKeys.some((key, at) => key !== theirKeys[at])) continue
+    for (const { mine, theirs } of pairs) {
+      for (let pos = 0; pos < Math.max(mine.occs.length, theirs.occs.length); pos += 1) {
+        const mineOcc = mine.occs[pos]
+        const theirOcc = theirs.occs[pos]
+        if (mineOcc && (!theirOcc || mineOcc.key !== theirOcc.key)) {
+          found.push({ kind, change: 'gone', words: mineOcc.words, line: mineOcc.text, elsewhere: true })
+        }
+        if (theirOcc && (!mineOcc || mineOcc.key !== theirOcc.key)) {
+          found.push({ kind, change: 'added', words: theirOcc.words, line: theirOcc.text, elsewhere: true })
+        }
+      }
     }
   }
   return found
@@ -435,31 +492,49 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   return findings
 }
 
+// An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
+const isQuotedEllipsis = (line: string, at: number, end: number): boolean => {
+  const hit = line.slice(at, end)
+  if (!/^(?:\.\.\.|…)$/u.test(hit)) return false
+  const before = line.slice(0, at)
+  const quotes = (before.match(/["“”]/g) ?? []).length
+  if (quotes % 2 === 1 && /["“”]/.test(line.slice(end))) return true
+  const window = line.slice(Math.max(0, at - 40), at)
+  return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b[^.;]{0,20}$/iu.test(window)
+}
+
 const blanksIn = (line: string): FinalWordFinding[] => {
   if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
-  // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported.
+  // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported, and so is a leading blank
+  // with no label before it.
   let prev = 0
   let labelled = hits.length > 0
   let labelledLabels = 0
-  const labelOk = (chunk: string): boolean => {
+  const labelOk = (chunk: string, leading = false): boolean => {
     const text = chunk.trim().replace(/[:.-]+$/u, '').trim()
-    if (text === '') return true
-    if (SIGNING_LABEL.test(text)) { labelledLabels += 1; return true }
+    if (text === '') return !leading
+    if (isSigningChunk(text)) { labelledLabels += 1; return true }
     return false
   }
+  const labelledHit: boolean[] = []
   for (const hit of hits) {
     const at = hit.index ?? 0
-    if (!labelOk(line.slice(prev, at))) labelled = false
+    const ok = labelOk(line.slice(prev, at), prev === 0)
+    labelledHit.push(ok)
+    if (!ok) labelled = false
     prev = at + hit[0].length
   }
   if (labelled && !labelOk(line.slice(prev))) labelled = false
   if (labelled && labelledLabels > 0) return []
   return hits
+    .map((hit, at) => ({ hit, labelled: labelledHit[at] ?? false }))
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
-    .filter((hit) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
-    .map((hit) => ({ kind: 'blank', words: hit[0], line }))
+    .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
+    .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length))
+    .filter(({ labelled: isLabelled }) => !isLabelled)
+    .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
 }
 
 // Sentence bounds of one line, found once per line so a long line with many references is read in one pass.
@@ -585,11 +660,19 @@ interface OtherReferencePool {
   seen: Set<string>
 }
 
-const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, draftOwn?: Set<string>): FinalWordFinding[] => {
+interface ReferenceContext {
+  draftLines: Map<string, number[][]>
+  renumber: Map<number, number>
+}
+
+const refSkeleton = (norm: string): string => norm.replace(REFERENCE, '#')
+
+const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, context?: ReferenceContext): FinalWordFinding[] => {
   const found: FinalWordFinding[] = []
   const hits = [...safe.matchAll(REFERENCE)]
   if (hits.length === 0) return found
   const scan = scanLine(safe)
+  const own: { hit: RegExpExecArray; numbers: number[] }[] = []
   for (const hit of hits) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
@@ -605,9 +688,26 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
       }
       continue
     }
-    const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
-    const moved = draftOwn !== undefined && !draftOwn.has(numbers.join(','))
-    if (moved || numbers.some((number) => !carried.has(number))) found.push({ kind: 'reference', words: hit[0], line: display })
+    own.push({ hit, numbers: (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits))) })
+  }
+  if (own.length === 0) return found
+  const lineNorm = norm(safe)
+  const key = refSkeleton(lineNorm)
+  const draftNums = context?.draftLines.get(key)
+  const allNums = own.flatMap((one) => one.numbers)
+  const explained = (n: number, draft: number[]): boolean =>
+    draft.includes(n) || draft.some((old) => context?.renumber.get(old) === n)
+  if (draftNums && draftNums.some((draft) => {
+    if (allNums.some((n) => !explained(n, draft))) return false
+    return true
+  })) return found
+  for (const one of own) {
+    if (one.numbers.some((number) => !carried.has(number))) {
+      found.push({ kind: 'reference', words: one.hit[0], line: display })
+    } else if (draftNums) {
+      const draft = draftNums[0] ?? []
+      if (one.numbers.some((number) => !explained(number, draft))) found.push({ kind: 'reference', words: one.hit[0], line: display })
+    }
   }
   return found
 }
@@ -632,24 +732,34 @@ const COMMON_LINES = 50
 const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   if (draftNorms.length === 0) return false
   const editedSet = new Set(editedNorms)
-  const index = new Map<string, number[]>()
-  editedNorms.forEach((line, at) => {
-    for (const word of words(line)) {
-      const list = index.get(word)
-      if (list) list.push(at)
-      else index.set(word, [at])
-    }
-  })
-  // A word that stands on too many lines cannot pair two lines; it is dropped from the index.
-  for (const [word, list] of index) {
-    if (list.length > COMMON_LINES) index.delete(word)
-  }
   let stands = 0
+  const rest: string[] = []
   for (const line of draftNorms) {
     if (line !== '' && editedSet.has(line)) {
-      stands++
-      continue
+      stands += 1
+      if (stands * 10 >= draftNorms.length * 3) return false
+    } else {
+      rest.push(line)
     }
+  }
+  if (rest.length === 0) return stands * 10 < draftNorms.length * 3
+  const editedAt = editedNorms.map((line) => words(line))
+  const allWords = new Map<string, number[]>()
+  editedAt.forEach((list, at) => {
+    for (const word of list) {
+      const found = allWords.get(word)
+      if (found) found.push(at)
+      else allWords.set(word, [at])
+    }
+  })
+  // A word that stands on too many lines cannot pair two lines; it is dropped only when pairing large files.
+  const skipCommon = editedNorms.length > 1000
+  const index = new Map<string, number[]>()
+  for (const [word, list] of allWords) {
+    if (skipCommon && list.length > COMMON_LINES) continue
+    index.set(word, list)
+  }
+  for (const line of rest) {
     const own = words(line)
     if (own.length === 0) continue
     const hits = new Map<number, number>()
@@ -660,7 +770,7 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
     }
     let best = 0
     for (const count of hits.values()) if (count > best) best = count
-    if (best * 10 >= own.length * 7) stands++
+    if (best * 10 >= own.length * 7) stands += 1
   }
   return stands * 10 < draftNorms.length * 3
 }
@@ -669,7 +779,7 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const draftLines = cleanLines(draft).map(readLine)
   const editedLines = cleanLines(edited).map(readLine)
   // A file far too long to compare in the panel's time is refused at once, rather than a freeze; nothing is checked.
-  if (draftLines.length + editedLines.length > 100000) {
+  if (draftLines.length + editedLines.length > 40000) {
     return { findings: [], unlike: false, referencesChecked: false, tooLong: true }
   }
   const draftNorms = draftLines.map((line) => line.norm)
@@ -689,28 +799,50 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   if (referencesChecked) {
     const draftKind = draftKindOf(draftLines)
     const changedOther: OtherReferencePool = { papers: new Set(), seen: new Set() }
-    const draftOwn = new Set<string>()
+    const draftLinesByKey = new Map<string, number[][]>()
     for (const line of draftLines) {
       if (!/para|पैरा|प्रस्तर/iu.test(line.safe)) continue
       const hits = [...line.safe.matchAll(REFERENCE)]
       if (hits.length === 0) continue
       const scan = scanLine(line.safe)
+      const ownNumbers: number[] = []
       for (const hit of hits) {
         const at = hit.index ?? 0
         const end = at + hit[0].length
-        const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
+        const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
         if (standingOf(scan, at, end, draftKind) === 'other') {
           const paper = otherPaperKey(scan, at, end, draftKind)
           if (paper) {
             changedOther.papers.add(paper)
-            changedOther.seen.add(`${paper}\u0000${numbers}`)
+            changedOther.seen.add(`${paper}\u0000${numbers.join(',')}`)
           }
           continue
         }
-        draftOwn.add(numbers)
+        ownNumbers.push(...numbers)
       }
+      if (ownNumbers.length === 0) continue
+      const key = refSkeleton(line.norm)
+      const list = draftLinesByKey.get(key)
+      if (list) list.push(ownNumbers)
+      else draftLinesByKey.set(key, [ownNumbers])
     }
-    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, draftOwn))
+    const renumber = new Map<number, number>()
+    const draftNumbers = new Map<string, number>()
+    const editedNumbers = new Map<string, number>()
+    for (const line of draftLines) {
+      const typed = TYPED.exec(line.safe)
+      if (typed) draftNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
+    }
+    for (const line of editedLines) {
+      const typed = TYPED.exec(line.safe)
+      if (typed) editedNumbers.set(line.norm, Number(Number(asAscii(typed[1] ?? ''))))
+    }
+    for (const [lineNorm, oldNumber] of draftNumbers) {
+      const newNumber = editedNumbers.get(lineNorm)
+      if (newNumber !== undefined && newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
+    }
+    const context: ReferenceContext = { draftLines: draftLinesByKey, renumber }
+    for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }

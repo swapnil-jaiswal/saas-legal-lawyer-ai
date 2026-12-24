@@ -168,6 +168,15 @@ export const readEditedFile = async (file: File): Promise<EditedRead> => {
   return text === null ? { refusal: 'not_read' } : { text };
 };
 
+/** A hidden name left in the draft, whole or damaged, in brackets; ordinary double brackets are not this. */
+const HIDDEN_FORM = /\[\[\s*PARTY(?:_[^[\]]*)?\s*\]\]/i;
+const holdsHiddenForm = (value: unknown): boolean => {
+  if (typeof value === 'string') return HIDDEN_FORM.test(value);
+  if (Array.isArray(value)) return value.some(holdsHiddenForm);
+  if (value !== null && typeof value === 'object') return Object.values(value as Record<string, unknown>).some(holdsHiddenForm);
+  return false;
+};
+
 /**
  * The words the draft's own Word file would hold now. The file is written in memory only: the download checks do not
  * stop it, because nothing leaves the draft here, and no download is offered.
@@ -176,6 +185,7 @@ export const readDraftAsFile = async (
   input: ExportInput,
   steps: Parameters<RunExport>[1] = createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined }),
 ): Promise<string | null> => {
+  if (holdsHiddenForm(input.build.matter)) throw new HiddenNameInDraft();
   const made: { bytes: Uint8Array | null } = { bytes: null };
   const outcome = await runExport(input, {
     ...steps,

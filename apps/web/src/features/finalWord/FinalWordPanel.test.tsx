@@ -62,14 +62,14 @@ describe('FinalWordPanel', () => {
   it('keeps the sentence about proof beside an empty result', async () => {
     show({ file: DRAFT });
     choose(docx());
-    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found.')).toBeInTheDocument();
+    expect(await screen.findByText('No changed citation, date, amount or other number and no blank was found. A value that moved to another paragraph and is not paired, a reference that still exists after renumbering and a number written in words are not found. Headers and footers are not read.')).toBeInTheDocument();
     expect(screen.getByText(/Finding nothing is no proof/)).toBeInTheDocument();
   });
   it('says a file too long to compare was not checked, never that nothing was found', async () => {
     show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file is too long to compare here, so nothing was checked.');
-    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No changed citation, date, amount or other number and no blank was found. A value that moved to another paragraph and is not paired, a reference that still exists after renumbering and a number written in words are not found. Headers and footers are not read.')).not.toBeInTheDocument();
     expect(screen.queryByText(/does not look like this draft/)).not.toBeInTheDocument();
   });
   it('warns when the file does not look like the draft, and when references were not checked', async () => {
@@ -77,6 +77,14 @@ describe('FinalWordPanel', () => {
     choose(docx());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file does not look like this draft.');
     expect(screen.getByText(/References to paragraph numbers were not checked/)).toBeInTheDocument();
+  });
+  it('words a paragraph reference finding as a reference to check, not as a missing paragraph', async () => {
+    const draft = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
+    const file = draft.replace('3. The seal stands.', '3. The rule in para 99 applies.');
+    show({ draft, file });
+    choose(docx());
+    expect(await screen.findByText('Check this paragraph reference: para 99')).toBeInTheDocument();
+    expect(screen.queryByText(/No paragraph with this number/)).toBeNull();
   });
   it('refuses a file of another kind without reading it', async () => {
     const { readFile } = show();
@@ -178,6 +186,23 @@ describe('FinalWordPanel', () => {
   it('says in its limits that headers and footers are not read', () => {
     show();
     expect(screen.getByText(/Headers and footers are not read/)).toBeInTheDocument();
+  });
+  it('says in its limits what is still not found', () => {
+    show();
+    const limits = screen.getByText(/Finding nothing is no proof/);
+    expect(limits).toHaveTextContent('A value that moved to another paragraph and is not paired');
+    expect(limits).toHaveTextContent('A reference that still exists after renumbering');
+    expect(limits).toHaveTextContent('Numbers written in words');
+    expect(limits).toHaveTextContent('Headers and footers are not read');
+  });
+  it('says beside an empty result what is still not found', async () => {
+    show({ file: DRAFT });
+    choose(docx());
+    const none = await screen.findByText(/No changed citation/);
+    expect(none).toHaveTextContent('A value that moved to another paragraph and is not paired');
+    expect(none).toHaveTextContent('a reference that still exists after renumbering');
+    expect(none).toHaveTextContent('a number written in words');
+    expect(none).toHaveTextContent('Headers and footers are not read');
   });
   it('announces the result and its count in a live region after reading', async () => {
     show();
