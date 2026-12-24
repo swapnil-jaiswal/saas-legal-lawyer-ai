@@ -17,7 +17,7 @@ Nothing you typed is lost by a failed step. The draft was saved before the step 
 - "Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.": tell the office, with the words on the screen.
 - "You are signed out. Sign in again to carry on.": sign in again. Nothing is lost.
 - "Sync failed. Your drafts are safe on this device, try again.": Drive did not take the copy.
-- "Drafts will sync when the connection returns.": you are offline and the app is waiting.
+- "Offline. Drafts will sync when the connection returns.": you are offline and the app is waiting.
 
 ## When a change is not saved
 
