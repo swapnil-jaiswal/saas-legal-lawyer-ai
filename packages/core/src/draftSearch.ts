@@ -225,6 +225,16 @@ const matchesNextDate = (nextDate: unknown, today: IsoDate, filter: NextDateFilt
 
 const isFinished = (status: DraftStatus | undefined): boolean => status === 'filed' || status === 'archived'
 
+// The comma, quotation mark, bracket or full stop (the danda too) that comes with a word copied out of a paper.
+const OUTER_MARKS = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu
+
+// Whether one typed word is in the folded text of a draft: as typed, else without the marks around it. A mark that
+// stands alone is no word and narrows nothing.
+const holds = (text: string, term: string): boolean => {
+  const bare = term.replace(OUTER_MARKS, '')
+  return [term, bare].some((word) => text.includes(word) || text.includes(withAnusvara(word)))
+}
+
 /**
  * The ids of the drafts that answer the query and every filter, in the order they were given.
  *
@@ -248,7 +258,7 @@ export const searchDraftIds = (
       continue
     }
     const text = typeof entry.searchText === 'string' ? entry.searchText : ''
-    if (!terms.every((term) => text.includes(term) || text.includes(withAnusvara(term)))) continue
+    if (!terms.every((term) => holds(text, term))) continue
     ids.push(entry.id)
   }
   return ids
