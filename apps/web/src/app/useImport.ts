@@ -64,7 +64,9 @@ export const useImport = (o: ImportOptions): ImportState => {
   const injected = o.read;
   const read = useMemo(() => injected ?? { file: readPickedFile, text: readImportText }, [injected]);
 
-  const [busy, setBusy] = useState(() => persist && runningByDraft.has(draftKey));
+  // Taken with the first state, so a read that ends before the effect below runs is still followed.
+  const [found] = useState(() => (persist ? runningByDraft.get(draftKey) : undefined));
+  const [busy, setBusy] = useState(found !== undefined);
   const [error, setError] = useState<ImportFault | null>(null);
   // A panel opened again on a draft with text still waiting finds that same result, so its notice (a partly read
   // PDF names its pages with no text) is shown while the text waits.
@@ -101,9 +103,8 @@ export const useImport = (o: ImportOptions): ImportState => {
   }, []);
 
   useEffect(() => {
-    const job = persist ? runningByDraft.get(draftKey) : undefined;
-    if (job !== undefined) follow(job);
-  }, [draftKey, persist, follow]);
+    if (found !== undefined) follow(found);
+  }, [found, follow]);
 
   const run = useCallback((work: () => Promise<ReadEnd>): void => {
     if (busyRef.current) return;

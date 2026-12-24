@@ -60,4 +60,19 @@ describe('useImport: a read that is still running when the advocate comes back',
     expect(second.result.current.busy).toBe(false)
     expect(second.result.current.error).not.toBeNull()
   })
+
+  it('does not stay busy when the read ends while the panel is just being opened', async () => {
+    const slow = slowReader()
+    const first = renderHook(() => useImport({ onKeep, read: slow.reader, draftId: 'd-slow' }))
+    await act(async () => { first.result.current.onPaste('First text.') })
+    first.unmount()
+    // The first state is taken, then the draft's entry is gone before the panel's effect runs.
+    const second = renderHook(() => {
+      const state = useImport({ onKeep, read: slow.reader, draftId: 'd-slow' })
+      forgetWaitingImport('d-slow')
+      return state
+    })
+    await act(async () => { slow.finish(read('First text.')) })
+    expect(second.result.current.busy).toBe(false)
+  })
 })
