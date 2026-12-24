@@ -30,7 +30,8 @@ import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { withRequestHidden } from '../drafting/docAnswerNames';
-import { guardLinkedRequest } from '../drafting/caseGuardRequest';
+import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
+import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -260,6 +261,8 @@ export interface DraftingOptions {
   caseBlockedMessage?: string | null;
   /** Saves a guarded matter's added hidden parties through the paper's autosave. False: nothing could be added. */
   applyGuardedMatter?(guarded: MatterBodyV1, base: MatterBodyV1): boolean;
+  /** The paper's name questions: saved choices, leaves, and the card that holds a request while a word is open. */
+  nameGate?: NameGate;
 }
 
 type Instructions = Readonly<Partial<Record<ModelSectionId, string>>>;
@@ -454,7 +457,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const t = useT();
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
     currentLine, editLine, refreshMe, signal, docType: chosenDocType, unsaved = null, keptStore = null,
-    people = null, caseBlockedMessage = null, applyGuardedMatter } = o;
+    people = null, caseBlockedMessage = null, applyGuardedMatter, nameGate } = o;
+  const nameGateRef = useRef(nameGate);
+  nameGateRef.current = nameGate;
+  const showPreviewRef = useRef<(sectionId: ModelSectionId, instruction: string | null) => void>(() => undefined);
+  const confirmSendRef = useRef<() => Promise<void>>(async () => undefined);
+  const extractRef = useRef<() => Promise<void>>(async () => undefined);
+  const nameOf = (): { names?: { choices: ReturnType<NameGate['names']>['choices']; leaves: ReturnType<NameGate['names']>['leaves'] }; nameGate?: NameGate } => {
+    const gate = nameGateRef.current;
+    if (gate === undefined) return { names: { choices: null, leaves: {} } };
+    return { names: gate.names(), nameGate: gate };
+  };
   // Read through a ref: a store made anew by a caller on every render never restarts an effect.
   const keptStoreRef = useRef(keptStore);
   keptStoreRef.current = keptStore;
@@ -607,13 +620,20 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     let guarded: ReturnType<typeof guardLinkedRequest<ReturnType<typeof requestOf>>>;
     try {
       guarded = guardLinkedRequest({ matter: basedOn, people,
-        build: (m) => requestOf(m, sectionId, instruction, requestId), newId: deps.newId });
+        build: (m) => requestOf(m, sectionId, instruction, requestId), newId: deps.newId,
+        names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
     } catch (cause) {
       // A sworn section with no basis says what to do about it. A section this document type does not hold is named
       // as it is. Nothing is sent in either case.
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
+      return;
+    }
+    if (guarded.open.length > 0) {
+      nameGateRef.current?.ask(guarded.open, () => showPreviewRef.current(sectionId, instruction));
+      setPreview(null);
+      setError(t('case_names.answer_first'));
       return;
     }
     const guardedMatter = guarded.matter;
@@ -625,13 +645,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       setStatus(t('case_register.name_added', { names: guarded.added.join(', ') }));
     }
-    const map = core.buildMaskMapFromParties(guardedMatter.parties);
+    const map = withLeaveSkip(core.buildMaskMapFromParties(guardedMatter.parties), guarded.leave);
     if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
       return;
     }
     const request = guarded.request;
-    const personalMap = withRequestHidden(map, definition, guardedMatter, request);
+    const personalMap = withLeaveSkip(withRequestHidden(map, definition, guardedMatter, request), guarded.leave);
     const built = deps.build('model', request, personalMap);
     if (!built.ok) {
       setError(built.message === '' ? t(SECTION_FAILED) : built.message);
@@ -642,6 +662,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       omitted: omittedReasons(basedOn, passageText, passageState) });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType,
     caseBlockedMessage, people, applyGuardedMatter]);
+  showPreviewRef.current = showPreview;
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
 
@@ -700,10 +721,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     try {
       guarded = guardLinkedRequest({ matter: currentMatter, people,
         build: (m) => requestOf(m, sending.sectionId, sending.instruction,
-          (sending.request as { requestId?: string } | undefined)?.requestId ?? deps.newId()), newId: deps.newId });
+          (sending.request as { requestId?: string } | undefined)?.requestId ?? deps.newId()), newId: deps.newId,
+        names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
     } catch {
       setPreviewStale(true);
       setError(t(PREVIEW_OUT_OF_DATE));
+      return;
+    }
+    if (guarded.open.length > 0) {
+      nameGateRef.current?.ask(guarded.open, () => { void confirmSendRef.current(); });
+      setError(t('case_names.answer_first'));
       return;
     }
     const sendMatter = guarded.matter;
@@ -717,12 +744,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       setStatus(t('case_register.name_added', { names: addedNames.join(', ') }));
     }
-    const map = core.buildMaskMapFromParties(sendMatter.parties);
+    const map = withLeaveSkip(core.buildMaskMapFromParties(sendMatter.parties), guarded.leave);
     if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
       return;
     }
-    const personalMap = withRequestHidden(map, definitionFor(sendType ?? 'petition'), sendMatter, request);
+    const personalMap = withLeaveSkip(withRequestHidden(map, definitionFor(sendType ?? 'petition'), sendMatter, request),
+      guarded.leave);
     const rebuilt = deps.build('model', request, personalMap);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
@@ -756,6 +784,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         people,
         body: sending.body,
         request,
+        ...nameOf(),
+        retry: () => { void confirmSendRef.current(); },
       }, depsOf(sent));
     } catch {
       if (!stopped()) {
@@ -867,6 +897,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
     applyGuardedMatter]);
+  confirmSendRef.current = confirmSend;
 
   const extract = useCallback(async (): Promise<void> => {
     clearStatus();
@@ -890,7 +921,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const sentState = { sent: false };
     let result;
     try {
-      result = await runExtractFn({ matterId, matter: sent, people }, depsOf(sentState));
+      result = await runExtractFn({ matterId, matter: sent, people, ...nameOf(),
+        retry: () => { void extractRef.current(); } }, depsOf(sentState));
     } catch {
       if (!stopped()) {
         if (sentState.sent) {
@@ -936,6 +968,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus, people, caseBlockedMessage]);
+  extractRef.current = extract;
 
   // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
   // paid call waits for the advocate's own press of Confirm and send. An extraction is never sent from here either:

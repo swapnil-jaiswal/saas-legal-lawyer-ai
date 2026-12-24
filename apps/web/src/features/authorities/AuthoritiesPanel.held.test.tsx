@@ -11,7 +11,7 @@ import { heldTicket } from '../../app/useAuthorities';
 
 type HeldProps = AuthoritiesPanelProps & {
   searchHold?: (query: string) => HeldText | null;
-  onSearch(q: string, page: number, checked?: string): Promise<CallResult<IkSearchResponse>>;
+  onSearch(q: string, page: number, checked?: string, retry?: () => void): Promise<CallResult<IkSearchResponse>>;
 };
 const modPath = './AuthoritiesPanel';
 const { AuthoritiesPanel } = (await import(/* @vite-ignore */ modPath)) as { AuthoritiesPanel: ComponentType<HeldProps> };
@@ -43,7 +43,7 @@ describe('AuthoritiesPanel: a held search waits for the tick of that exact text'
     expect(search).not.toBeDisabled();
     await userEvent.click(search);
     expect(p.onSearch).toHaveBeenCalledWith('Qoshelle possession dispute', 0,
-      heldTicket(HELD, ['Qoshelle possession dispute']));
+      heldTicket(HELD, ['Qoshelle possession dispute']), expect.any(Function));
   });
 
   it('takes the tick away when a new warning appears for the same query', async () => {

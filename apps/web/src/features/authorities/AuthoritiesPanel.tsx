@@ -171,7 +171,7 @@ const linkErrorLine = (answer: { message: string; code?: string }): Line | Relay
   answer.code !== undefined && isKnownFaultCode(answer.code) ? relayFault('ik', answer.code) : { text: answer.message };
 
 type AuthoritiesHeldProps = Omit<AuthoritiesPanelProps, 'onSearch'> & {
-  onSearch(q: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>>;
+  onSearch(q: string, page: number, confirmed?: string, retry?: () => void): Promise<CallResult<IkSearchResponse>>;
   /** Parts of a name or numbers still visible in the query; the search waits for the tick of this exact text. */
   searchHold?(query: string): HeldText | null;
   /**
@@ -242,15 +242,17 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
+    const again = (): void => { void runSearch(text, wantedPage, confirmed); };
     try {
-      const answer = confirmed === undefined ? await onSearch(text, wantedPage)
-        : await onSearch(text, wantedPage, confirmed);
+      const answer = confirmed === undefined ? await onSearch(text, wantedPage, undefined, again)
+        : await onSearch(text, wantedPage, confirmed, again);
       if (seq !== searchSeq.current) return;
       if (answer.ok) {
         setResults(answer.data);
         setPage(wantedPage);
         if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
-      } else {
+      } else if (!(answer.code === 'unmasked_name' && answer.message === '' && answer.retryable)) {
+        // A held query is answered once the name card is done: nothing is shown as a refusal here.
         setSearchError(searchErrorLine(answer, [t('case_register.missing'), t('case_register.send_unread')]));
       }
     } catch {

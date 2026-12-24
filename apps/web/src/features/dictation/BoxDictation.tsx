@@ -19,6 +19,7 @@ import type { FC, ReactNode, RefObject } from 'react'
 import { DICTATION_LANGUAGES } from '@arzi/core/apiDictation'
 import type { DictationLanguage, DictationStatus } from '@arzi/core/apiDictation'
 import type { UiLang } from '@arzi/core/signaturesNext'
+import type { MaskMap } from '@arzi/core/masking'
 import { safeStorage } from '../../auth/safeStorage'
 import { useT, useUiLang } from '../../i18n/language'
 import {
@@ -143,6 +144,11 @@ export interface BoxDictationProviderProps {
   subscribeSwitchSaving?: (listener: () => void) => () => void
   /** Called by the bar's Show before it scrolls to and focuses the target box. */
   onShowTarget?(tab: string | undefined, boxKey: string): void
+  /** Guards the text sent beside the sound (the word list) with the case register names: the map to hide them with,
+   *  or null when nothing may be sent. The sound itself is never searched. Absent: today's request. */
+  guardTexts?(texts: readonly string[]): MaskMap | null
+  /** Plain sentence shown while the linked case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null
   children?: ReactNode
 }
 
@@ -184,6 +190,8 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   switchSaving,
   subscribeSwitchSaving,
   onShowTarget,
+  guardTexts,
+  caseBlockedMessage,
   children,
 }) => {
   const block = status ?? dictation
@@ -478,6 +486,8 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         inFront={inFront}
         switchSavingNow={switchSavingNow}
         onShowTarget={onShowTarget}
+        {...(guardTexts === undefined ? {} : { guardTexts })}
+        {...(caseBlockedMessage === undefined ? {} : { caseBlockedMessage })}
         recoveredParts={recovered[barKey]}
         pendingText={kept[barKey]?.text ?? ''}
         onPendingTextTaken={handleBarPendingTaken}

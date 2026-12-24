@@ -164,15 +164,17 @@ const sentStyle: CSSProperties = {
 
 /** The exact masked body a support check would send, worked out only when the advocate asks to see it or presses
  *  the check: it may save a name the case register guard adds to the paper, never part of rendering a screen. */
-const SupportSent = ({ load, rowKey, ask }: { load: (key: string) => SupportPreview; rowKey: string; ask: number }) => {
+const SupportSent = ({ load, rowKey, ask, tick }: { load: (key: string) => SupportPreview; rowKey: string; ask: number;
+  tick?: number }) => {
   const t = useT();
   const [preview, setPreview] = useState<SupportPreview | null>(null);
-  const asked = useRef(ask);
+  const asked = useRef(`${ask}:${tick ?? 0}`);
   useEffect(() => {
-    if (ask === asked.current) return;
-    asked.current = ask;
+    const key = `${ask}:${tick ?? 0}`;
+    if (key === asked.current) return;
+    asked.current = key;
     setPreview(load(rowKey));
-  }, [ask, load, rowKey]);
+  }, [ask, tick, load, rowKey]);
   return (
     <details style={noteStyle}>
       <summary style={{ cursor: 'pointer' }} onClick={() => setPreview(load(rowKey))}>{t('citations.see_sent')}</summary>
@@ -243,6 +245,7 @@ export const CitationCheckPanel = ({
   onCheckSupport,
   onCheckAll,
   supportPreview,
+  supportPreviewReload,
   supportHold,
   supportSkipped,
   supportBusy,
@@ -537,7 +540,8 @@ export const CitationCheckPanel = ({
                 </div>
 
                 {supportPreview === undefined ? null : (
-                  <SupportSent load={supportPreview} rowKey={key} ask={previewAsked[key] ?? 0} />
+                  <SupportSent load={supportPreview} rowKey={key} ask={previewAsked[key] ?? 0}
+                    tick={supportPreviewReload} />
                 )}
               </li>
             );

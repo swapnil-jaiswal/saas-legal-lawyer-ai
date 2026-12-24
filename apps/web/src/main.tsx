@@ -16,9 +16,12 @@ import { safeStorage } from './auth/safeStorage';
 import { createRelayClient } from './lib/relayClient';
 import { openDraftStore } from './storage/draftStore';
 import { openCaseStore } from './storage/caseStore';
+import { openNameChoicesStore } from './storage/nameChoicesStore';
 import { createCaseDriveApi } from './sync/caseDrive';
+import { createNameChoicesDriveApi } from './sync/nameChoicesDrive';
 import { readCaseRegisterSetting } from './app/caseRegisterSetting';
 import type { CaseRegisterDeps } from './contractCaseRegister';
+import type { NameChoicesDeps } from './app/useNameChoices';
 import { requestPersistentStorage } from './storage/persist';
 import { createSyncSession } from './app/syncSession';
 import { createDriveApi } from './sync/drive';
@@ -174,7 +177,7 @@ if (!configResult.ok) {
     getDeviceId(local, accountKey, newId, storeIsEmpty);
 
   // The case register opens only when its build switch is on. Off: nothing of it is built, opened, synced or read.
-  const caseRegister: CaseRegisterDeps | undefined = readCaseRegisterSetting().enabled
+  const caseRegister: (CaseRegisterDeps & { nameChoices?: NameChoicesDeps }) | undefined = readCaseRegisterSetting().enabled
     ? {
         openStore: openCaseStore,
         openDrive: (loginHint) => {
@@ -199,6 +202,32 @@ if (!configResult.ok) {
               tokens.revoke();
             },
           };
+        },
+        nameChoices: {
+          openStore: openNameChoicesStore,
+          openDrive: (loginHint) => {
+            const tokens: DriveTokenSource = auth.mode() === 'redirect'
+              ? auth.driveTokens()
+              : createDriveTokenSource({
+                  clientId: config.googleClientId,
+                  loginHint,
+                  getGoogle: () => (globalThis as { google?: unknown }).google,
+                  nowMs: () => Date.now(),
+                });
+            const session = new AbortController();
+            const drive = createNameChoicesDriveApi({
+              getAccessToken: () => tokens.getAccessToken(),
+              expectedEmail: loginHint,
+              signal: session.signal,
+            });
+            return {
+              drive,
+              revoke: () => {
+                session.abort();
+                tokens.revoke();
+              },
+            };
+          },
         },
       }
     : undefined;

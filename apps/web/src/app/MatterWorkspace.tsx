@@ -80,7 +80,10 @@ import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
 import { extractMaskMap, extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
-import { guardLinkedRequest } from '../drafting/caseGuardRequest';
+import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
+import type { NameChoicesPort } from '../drafting/nameChoicesPort';
+import { NameQuestionsCard } from '../features/caseNames/NameQuestionsCard';
+import { useNameQuestions } from './useNameQuestions';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
 import { runChecks } from '../authorities/runChecks';
@@ -354,6 +357,8 @@ export interface MatterWorkspaceProps {
   caseRegisterOn?: boolean;
   /** Told the open paper as the register sees it, again after each change, while the app asks for it. */
   onCasePaper?: (paper: HostPaper | null) => void;
+  /** The case's saved name choices. Absent: this paper behaves as one that has none. */
+  nameChoices?: NameChoicesPort;
 }
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
@@ -1127,10 +1132,30 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
   const casePeople = caseSwitchOn && caseLink !== null && caseRecordReady ? caseRecord.people : null;
-  // Linked to a case whose host or record is loading, missing or unreadable: nothing is sent.
+  // The case's saved name choices for this paper. Without the port, or with the switch off or no case link, the
+  // paper is guarded exactly as before.
+  const namePort = p.nameChoices;
+  const namesOn = caseSwitchOn && caseLink !== null && namePort !== undefined;
+  const namesWaiting = namesOn && namePort !== undefined && !namePort.ready;
+  const nameCaseId = caseRecordReady ? caseRecord.id : (caseLink?.root ?? '');
+  const nameQuestions = useNameQuestions({
+    ...(namePort === undefined ? {} : { port: namePort }),
+    active: namesOn,
+    caseId: nameCaseId,
+    paperId: draftId,
+    people: casePeople,
+    now,
+    saveFailedText: () => translate(uiLang, 'case_register.error.not_saved'),
+  });
+  // Linked to a case whose host or record is loading, missing or unreadable, or whose saved name choices are still
+  // being read: nothing is sent.
   const caseBlockedMessage = caseSwitchOn && caseLink !== null && !caseRecordReady
     ? translate(uiLang, caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
+    : namesWaiting ? translate(uiLang, 'case_register.send_unread')
     : null;
+  // The name guard is handed on only for a linked paper whose record is ready or whose refusal must be shown:
+  // any other paper sends exactly what it sent before the guard existed.
+  const guardOn = casePeople !== null || caseBlockedMessage !== null;
   const applyGuardedMatter = useCallback((guarded: MatterBodyV1, base: MatterBodyV1): boolean =>
     editCasePaper((current) => {
       if (current === base) return guarded;
@@ -1559,6 +1584,25 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.
   const passageLookup = useRef<Authorities | null>(null);
+  // The reading register for the guard's own reading of the newest matter: a callback handed out earlier still sees
+  // the draft as it is now.
+  const readingMatterRef = useRef(matter);
+  readingMatterRef.current = matter;
+  /** Guards texts about to leave for reading, checks or dictation with the case's names. Null: nothing may go.
+   *  An open word opens the card; retry runs the same action once the card is answered. */
+  const guardReadingTexts = useCallback((texts: readonly string[], retry?: () => void): MaskMap | null => {
+    if (caseBlockedMessage !== null || casePeople === null) return null;
+    const current = readingMatterRef.current;
+    const guarded = guardLinkedRequest({ matter: current, people: casePeople, build: () => texts, newId,
+      names: nameQuestions.gate.names() });
+    if (guarded.open.length > 0 && nameQuestions.gate.ask(guarded.open, retry ?? (() => undefined))) return null;
+    if (guarded.open.length > 0) return null;
+    if (guarded.added.length > 0 && !applyGuardedMatter(guarded.matter, current)) return null;
+    return withLeaveSkip(buildMaskMapFromParties(guarded.matter.parties), guarded.leave);
+    // The party register is a dependency: a change of parties renews the preview, while the newest matter is read
+    // from the ref at call time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caseBlockedMessage, casePeople, matter.parties, newId, applyGuardedMatter, nameQuestions.gate]);
 
   // Save changes on a revision instruction keeps it with this draft, in this account's part of this browser only.
   const keptInstructionStore = useMemo(() => createKeptInstructionStore(accountKey, safeStorage('local')), [accountKey]);
@@ -1585,6 +1629,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     people: casePeople,
     caseBlockedMessage,
     applyGuardedMatter,
+    nameGate: nameQuestions.gate,
   });
 
   const authorities = useAuthorities({
@@ -1606,7 +1651,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     signal,
     people: casePeople,
     caseBlockedMessage,
+    ...(guardOn ? { guardTexts: guardReadingTexts } : {}),
     applyGuardedMatter,
+    nameGate: nameQuestions.gate,
   });
   // A marked passage is resolved by authority and passage id: a first draft has no citation to look it up by.
   passageLookup.current = authorities;
@@ -1641,24 +1688,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // so nothing about a draft's screen changes for anyone who never reads a document. A stored readings list is read
   // through sanitizeReadings, so a damaged entry is dropped and never stops the draft opening.
   const storedReadings = useMemo(() => readingsOf(matter), [matter]);
-  const readingMatterRef = useRef(matter);
-  readingMatterRef.current = matter;
-  const guardReadingTexts = useCallback((texts: readonly string[]): MaskMap | null => {
-    if (caseBlockedMessage !== null || casePeople === null) return null;
-    const current = readingMatterRef.current;
-    const guarded = guardLinkedRequest({ matter: current, people: casePeople, build: () => texts, newId });
-    if (guarded.added.length > 0 && !applyGuardedMatter(guarded.matter, current)) return null;
-    return buildMaskMapFromParties(guarded.matter.parties);
-    // The party register is a dependency: a change of parties renews the preview, while the newest matter is read
-    // from the ref at call time.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [caseBlockedMessage, casePeople, matter.parties, newId, applyGuardedMatter]);
   const reading = useReading({
     relayBaseUrl,
     getIdToken: () => binding.token(),
     fetchImpl: guardedFetch,
     maskMap,
-    ...(casePeople === null ? {} : { guardTexts: guardReadingTexts }),
+    ...(guardOn ? { guardTexts: guardReadingTexts } : {}),
     caseBlockedMessage,
     registerIsCurrent: (names) => registerIsCurrent.current(names),
     readings: storedReadings,
@@ -1749,8 +1784,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // too, and a name the guard adds is saved through the paper's own autosave, so later drafting agrees with it.
   const guardedMaskMatter = useMemo(() => {
     if (!previewOpen || casePeople === null) return null;
-    return guardLinkedRequest({ matter, people: casePeople, build: () => ({ maskedText: maskSource }), newId });
-  }, [previewOpen, casePeople, matter, maskSource, newId]);
+    return guardLinkedRequest({ matter, people: casePeople, build: () => ({ maskedText: maskSource }), newId,
+      names: nameQuestions.gate.names() });
+  }, [previewOpen, casePeople, matter, maskSource, newId, nameQuestions.gate]);
   useEffect(() => {
     if (!previewOpen) {
       setCasePreviewNote(null);
@@ -1777,8 +1813,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // While the sheet is open it masks with the extraction's own map, unregistered names and numbers included; closed,
   // the text is not scanned on every key typed.
   const previewRegisterMatter = guardedMaskMatter?.matter ?? matter;
-  const previewRegisterMap = useMemo(() => buildMaskMapFromParties(previewRegisterMatter.parties),
-    [previewRegisterMatter]);
+  const previewRegisterMap = useMemo(() => withLeaveSkip(buildMaskMapFromParties(previewRegisterMatter.parties),
+    guardedMaskMatter?.leave ?? []),
+    [previewRegisterMatter, guardedMaskMatter]);
   const preview = useMemo(() => previewMask(maskSource,
     previewOpen ? extractMaskMap(previewRegisterMatter, previewRegisterMap, maskDeep) : maskMap),
     [maskSource, previewRegisterMatter, previewRegisterMap, previewOpen, maskMap]);
@@ -3219,6 +3256,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       switchSaving={switchSaving}
       {...(subscribeSwitchSaving === undefined ? {} : { subscribeSwitchSaving })}
       onShowTarget={showDictationTarget}
+      {...(guardOn ? { guardTexts: guardReadingTexts } : {})}
+      caseBlockedMessage={caseBlockedMessage}
     >
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
@@ -3243,6 +3282,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       </DraftHeader>
 
       {choice}
+
+      {nameQuestions.open.length === 0 ? null : (
+        <>
+          <NameQuestionsCard open={nameQuestions.open} storageRefused={nameQuestions.storageRefused}
+            onHide={nameQuestions.onHide} onLeave={nameQuestions.onLeave}
+            onHideAll={nameQuestions.onHideAll} onCancel={nameQuestions.onCancel} />
+          {nameQuestions.error === null ? null : (
+            <p role="alert" style={noticeStyle}>{nameQuestions.error}</p>
+          )}
+        </>
+      )}
 
       {caseHost === undefined || casePaper === null ? null : (
         <CasePanel host={caseHost} paper={casePaper} open={caseOpen} guard={(action) => { guard(action); }}
@@ -3544,7 +3594,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             entries={authorities.entries}
             attribution={authorities.attribution}
             registerHasParty={registerHasParty}
-            onSearch={(query, page, confirmed) => authorities.search(query, page, confirmed)}
+            onSearch={(query, page, confirmed, retry) => authorities.search(query, page, confirmed, retry)}
             searchHold={authorities.searchHold}
             onAddHit={authorities.addHit}
             onAddLink={authorities.addLink}
@@ -3585,6 +3635,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               : (key, confirmed) => { void authorities.checkSupport(key, confirmed); }}
             onCheckAll={authorities.ikNotConnected ? undefined : () => { void authorities.checkAll(); }}
             supportPreview={authorities.supportPreview}
+            supportPreviewReload={authorities.supportPreviewReload}
             supportHold={authorities.supportHold}
             supportSkipped={authorities.supportSkipped}
             supportBusy={authorities.supportBusy}

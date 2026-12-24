@@ -6,7 +6,9 @@ import type { DraftMeta, DraftRecord, IsoDate, IsoDateTime } from '@arzi/core/ty
 import type { DraftStore } from '../../contract';
 import type { CaseRegisterDeps, CaseStore } from '../../contractCaseRegister';
 import type { T } from '../../contractNext';
+import type { NameChoicesPort } from '../../drafting/nameChoicesPort';
 import { useCaseRegister } from '../useCaseRegister';
+import { useNameChoices, type NameChoicesDeps } from '../useNameChoices';
 import { writeDraftBody } from './caseFiles';
 import type { CaseHost } from './contract';
 
@@ -15,7 +17,9 @@ import type { CaseHost } from './contract';
 const UNREAD_CASE = 'unread';
 
 /** The host of the open draft, with the state the tracker gives it. */
-export type OpenCaseHost = CaseHost & { filed: boolean };
+export type OpenCaseHost = CaseHost & { filed: boolean; nameChoices?: NameChoicesPort };
+
+type CaseRegisterWiring = CaseRegisterDeps & { nameChoices?: NameChoicesDeps };
 
 export const useCaseHost = (i: {
   deps: CaseRegisterDeps | undefined;
@@ -63,6 +67,14 @@ export const useCaseHost = (i: {
     : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
   const register = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId, drafts, now });
+  const nameChoices = useNameChoices({
+    deps: (deps as CaseRegisterWiring | undefined)?.nameChoices,
+    accountKey: store === null ? null : accountKey,
+    email: i.email,
+    caseId,
+    caseDeleted: register.record !== null && register.record !== 'missing' && register.record.deleted,
+    syncRuns: register.syncRuns,
+  });
   const { reload: readRecord } = register;
   const latest = useRef(i);
   latest.current = i;
@@ -88,5 +100,5 @@ export const useCaseHost = (i: {
 
   if (deps === undefined || store === null || (open === undefined && unreadHere === null)) return undefined;
   return { t: i.t, today: i.today, deviceId, now, newId, caseId, state: register, reload, withStore, readDrafts, writeDraft,
-    openPaper, filed: rows.find((one) => one.id === openId)?.status === 'filed' };
+    openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed' };
 };

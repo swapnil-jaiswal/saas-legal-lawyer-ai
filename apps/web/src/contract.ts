@@ -19,6 +19,9 @@ import type { CasePerson } from '@arzi/core/caseTypes';
 import type { ManualConfirmationEntry } from '@arzi/core/manualCitation';
 import type { LimitStop } from '@arzi/core/limits';
 import type { DocTypeChoice, T } from './contractNext';
+import type { CaseNameChoices } from '@arzi/core/nameChoices';
+import type { PaperLeaves } from '@arzi/core/caseNameDecisions';
+import type { NameGate } from './app/useNameQuestions';
 
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
 export interface RelayClient { health(): Promise<RelayResult<HealthResponse>>; me(): Promise<RelayResult<MeResponse>> }
@@ -272,10 +275,19 @@ export type RunSection = (i: { matterId: string; matter: M.MatterBodyV1; section
   // paragraph, so the grounding check sees them; absent falls back on the matter's own type.
   docType?: DocTypeId; body?: OutgoingBody<'model'>; request?: ModelRequest;
   // People of the open case register. Null or absent: the request is byte for byte as before.
-  people?: readonly CasePerson[] | null }, d: DraftingDeps) => Promise<DraftingResult>;
+  people?: readonly CasePerson[] | null;
+  // The case's saved name choices and this paper's leaves. Absent or empty: every word is asked about.
+  names?: { choices: CaseNameChoices | null; leaves: PaperLeaves };
+  // Holds the request while a word is open and opens the card; absent: no card is opened here.
+  nameGate?: NameGate;
+  // Runs the action again, afresh from the present draft, once the card is answered.
+  retry?: () => void }, d: DraftingDeps) => Promise<DraftingResult>;
 export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1;
   // People of the open case register. Null or absent: the request is byte for byte as before.
-  people?: readonly CasePerson[] | null }, d: DraftingDeps) => Promise<DraftingResult>;
+  people?: readonly CasePerson[] | null;
+  names?: { choices: CaseNameChoices | null; leaves: PaperLeaves };
+  nameGate?: NameGate;
+  retry?: () => void }, d: DraftingDeps) => Promise<DraftingResult>;
 // Why a marked passage is not in a request, and how many passages answer to it. Reasons and counts, never words: the
 // send preview puts them into the language the advocate is reading, from the catalogue, when it shows them.
 export type OmissionKind = 'changed' | 'unreadable' | 'unread' | 'not_permitted';
@@ -291,6 +303,9 @@ export interface ChecksCore { citeOccurrences: CiteOccurrencesFn; propositionFor
 // own: it is checked after every wait and before every follow-on request, and no result is written once it is aborted.
 export type RunChecks = (i: { matterId: string; matter: M.MatterBodyV1; only?: readonly string[]; support?: boolean;
   people?: readonly CasePerson[] | null;
+  names?: { choices: CaseNameChoices | null; leaves: PaperLeaves };
+  nameGate?: NameGate;
+  retry?: () => void;
   /** Saves hidden parties the guard added to the paper; false: they were not saved and the check is not sent. */
   applyGuardedMatter?(guarded: M.MatterBodyV1, base: M.MatterBodyV1): boolean;
   /** Told the names the guard added, so the lawyer is told like on the other roads. */

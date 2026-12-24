@@ -111,9 +111,9 @@ describe('AuthoritiesPanel in Hindi', () => {
   it('the search calls back with the same values as in English', async () => {
     const p = setup();
     await search('transfer');
-    expect(p.onSearch).toHaveBeenCalledWith('transfer', 0);
+    expect(p.onSearch).toHaveBeenCalledWith('transfer', 0, undefined, expect.any(Function));
     await userEvent.click(await screen.findByRole('button', { name: 'अगला पेज' }));
-    expect(p.onSearch).toHaveBeenLastCalledWith('transfer', 1);
+    expect(p.onSearch).toHaveBeenLastCalledWith('transfer', 1, undefined, expect.any(Function));
     await userEvent.click(within(screen.getByRole('list', { name: 'खोज के परिणाम' })).getByRole('button', { name: 'जोड़ें' }));
     expect(p.onAddHit).toHaveBeenCalledWith(hit);
   });
