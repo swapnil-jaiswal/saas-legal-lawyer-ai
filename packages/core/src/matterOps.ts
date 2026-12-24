@@ -194,7 +194,7 @@ const readRoleChosen = (value: unknown, field: string, errors: string[]): false 
   return undefined
 }
 
-const parseParties = (value: unknown, errors: string[]): Party[] => {
+const parseParties = (value: unknown, errors: string[], inCase = false): Party[] => {
   const list = readList(value, 'parties', errors)
   if (list === null) return []
   const parties: Party[] = []
@@ -224,6 +224,8 @@ const parseParties = (value: unknown, errors: string[]): Party[] => {
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
       ...(hidden === true ? { hidden: true as const } : {}),
+      // The case register's mark on a hidden word (hiddenWords.ts), kept only while the paper belongs to a case.
+      ...(inCase && hidden === true && raw.guard === true ? { guard: true as const } : {}),
       ...(roleChosen === false ? { roleChosen: false as const } : {}),
     })
   })
@@ -557,7 +559,7 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
       sought: readBoolean(stayRecord.sought, 'stay.sought', errors, false),
       interimRelief: readText(stayRecord.interimRelief, 'stay.interimRelief', errors),
     },
-    parties: parseParties(body.parties, errors),
+    parties: parseParties(body.parties, errors, isRecord(body.caseLink) || isRecord(body.caseRegister)),
     facts: parseFacts(body.facts, errors),
     chronology: parseChronology(body.chronology, errors),
     annexures: parseAnnexures(body.annexures, errors),

@@ -122,7 +122,13 @@ const GUARD_MARK = 'guard' as const
 export const addGuardEntries = <T extends { parties: readonly Party[] }>(matter: T,
   pieces: readonly (string | null | undefined)[], newId?: () => string): T => {
   const used = new Set(matter.parties.map((party) => party.id))
-  const held = new Set(matter.parties.filter(isHiddenWord).map((party) => party.name))
+  // A hidden word that lost its mark (an older app saves the paper without it) gets it back, in its own row.
+  const marked = new Set(matter.parties.filter((party) => isHiddenWord(party) && (party as GuardParty).guard === true)
+    .map((party) => party.name))
+  const unmarked = new Set(matter.parties.filter((party) => isHiddenWord(party) && !marked.has(party.name))
+    .map((party) => party.name))
+  const held = new Set(marked)
+  const remarked = new Set<string>()
   const added: GuardParty[] = []
   let order = matter.parties.reduce((highest, party) => Math.max(highest, party.order), 0)
   let serial = 0
@@ -132,6 +138,11 @@ export const addGuardEntries = <T extends { parties: readonly Party[] }>(matter:
     const number = isLongNumber(name)
     if (!number && lettersIn(name) < LEAST_LETTERS) continue
     if (looksLikeCode(name)) continue
+    if (unmarked.has(name)) {
+      remarked.add(name)
+      held.add(name)
+      continue
+    }
     let id: string
     if (newId !== undefined) id = newId()
     else {
@@ -147,8 +158,17 @@ export const addGuardEntries = <T extends { parties: readonly Party[] }>(matter:
       [GUARD_MARK]: true } as GuardParty
     added.push(word)
   }
-  return { ...matter, parties: [...matter.parties, ...added] }
+  const parties = remarked.size === 0 ? matter.parties : matter.parties.map((party) =>
+    (isHiddenWord(party) && remarked.has(party.name) ? { ...party, [GUARD_MARK]: true } as GuardParty : party))
+  return { ...matter, parties: [...parties, ...added] }
 }
+
+/** The parties without the guard's mark, for a paper that belongs to no case. */
+export const withoutGuardMarks = (parties: readonly Party[]): Party[] => parties.map((party) => {
+  if ((party as GuardParty).guard === undefined) return party
+  const { guard: _mark, ...rest } = party as GuardParty
+  return rest
+})
 
 // ---- suggestions ---------------------------------------------------------------------------------------------
 // Words that make a phrase a place or an office. They are read in either case, so "Zentapur school" and "Zentapur

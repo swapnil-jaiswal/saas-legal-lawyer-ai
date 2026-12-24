@@ -2,6 +2,7 @@
 // Once F1 is joined, the piece takes the root through caseOf from './newPaperCase' and never repeats its rule.
 import type { CaseItemLink, CaseMatter, CasePaperState, EntryContent, PaperRecord } from './caseTypes'
 import { CONFLICT_COPY_SUFFIX, isConflictCopyOf } from './conflictCopies'
+import { withoutGuardMarks } from './hiddenWords'
 import { caseOf, readCaseLink } from './newPaperCase'
 
 const ENTRY_KINDS: readonly string[] = ['fact', 'date', 'order']
@@ -125,5 +126,6 @@ export const undoTakeOut = (matter: CaseMatter): CaseMatter => {
 /** "Delete this case": the body without caseRegister and without caseLink. */
 export const withoutCase = (matter: CaseMatter): CaseMatter => {
   const { caseRegister: _state, caseLink: _link, ...rest } = matter as CaseMatter & Record<string, unknown>
-  return rest as CaseMatter
+  const parties = (rest as { parties?: unknown }).parties
+  return (Array.isArray(parties) ? { ...rest, parties: withoutGuardMarks(parties) } : rest) as CaseMatter
 }

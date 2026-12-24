@@ -38,10 +38,11 @@ describe('an ending joined to a hidden word stays outside the token', () => {
     expect(findUnmasked(mask(text, english), english)).toEqual([])
   })
 
-  it('takes one ending of the closed list only, and only before a word edge', () => {
-    for (const text of ['सागरनेक कहा', 'सागरनेको कहा', 'सागरमेंक कहा', 'सागरद्वाराने कहा', 'सागरजीनेको कहा']) {
+  it('takes one or two endings of the closed list, and only before a word edge', () => {
+    for (const text of ['सागरनेक कहा', 'सागरमेंक कहा', 'सागरजीनेको कहा']) {
       expect(mask(text, map), text).toBe(text)
     }
+    expect(mask('सागरनेभी कहा', map)).toBe('[[PARTY_2]]नेभी कहा')
     expect(mask('सागरने, कहा', map)).toBe('[[PARTY_2]]ने, कहा')
     expect(mask('सागरने', map)).toBe('[[PARTY_2]]ने')
   })

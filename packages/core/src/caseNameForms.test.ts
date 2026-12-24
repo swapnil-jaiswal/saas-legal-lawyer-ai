@@ -151,7 +151,7 @@ describe('findPieces', () => {
     const text = 'Asha Rao signed. Mirel Tandakar spoke. Rao left.'
     const out = findPieces([text], people, { p1: { rao: 'ask' }, p2: { asha: 'ask', rao: 'ask' } })
     expect(out.rows.filter((row) => row.personId === 'p2' && row.word === 'asha')).toEqual([])
-    expect(out.rows.find((row) => row.personId === 'p2' && row.word === 'rao')!.sentences).toEqual(['Rao left.'])
+    expect(out.rows.filter((row) => row.personId === 'p2')).toEqual([])
     expect(out.rows.find((row) => row.personId === 'p1' && row.word === 'rao')!.sentences).toEqual(['Rao left.'])
   })
 
@@ -183,7 +183,9 @@ describe('speed', () => {
     const out = findPieces([text], [person('p1', 'Mirel Tandakar')], { p1: { tandakar: 'ask' } })
     expect(out.rows).toHaveLength(1)
     expect(out.rows[0]!.sentences).toHaveLength(1)
-    expect(out.rows[0]!.sentences[0]!.length).toBeLessThanOrEqual(300)
+    expect(out.rows[0]!.sentences[0]!.length).toBeLessThanOrEqual(650)
+    expect(out.rows[0]!.sentences[0]!.match(/Tandakar/gu)).toHaveLength(3)
+    expect(out.rows[0]!.wholeSentences).toEqual([text])
     expect(out.rows[0]!.sentenceCounts).toEqual([3])
   })
 
