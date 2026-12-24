@@ -204,10 +204,12 @@ const MONTH = `(${MONTH_PATTERN})`
 // and number classes instead. And फ़ may arrive as one code point or as फ with a nukta, so the nukta, the zero-width
 // joiners and the Devanagari digits are all made plain before anything is matched.
 
-// The text as one spelling: letters decomposed, nukta and joiners dropped, Devanagari digits as Arabic digits. Only
-// the reading uses this copy; the text that came in is never rewritten, and no place in it is ever quoted back.
+// The text as one spelling: letters decomposed, nukta, joiners and every other format character dropped (a soft
+// hyphen or zero-width space pasted from Word or a PDF prints nothing, and a number or a date broken by one is one
+// number and one date), Devanagari digits as Arabic digits. Only the reading uses this copy; the text that came in
+// is never rewritten, and no place in it is ever quoted back.
 export const plainForReading = (text: string): string => text.normalize('NFD')
-  .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
+  .replace(/\p{Cf}/gu, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
 // The Hindi months in their usual spellings, each folded the same way, with the number it stands for. सितंबर and
