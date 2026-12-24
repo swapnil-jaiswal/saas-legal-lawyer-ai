@@ -139,6 +139,10 @@ export const NewDraftForm = ({
 }: NewDraftFormOwnProps) => {
   const fieldId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  // The form of a new paper from a case opens over the draft: reading starts at its heading, so no phone keyboard
+  // opens. The New draft panel of the list is given its focus by the shell.
+  const carryHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => { carryHeadingRef.current?.focus(); }, []);
   // The new paper starts on the source case's title; without carry the title starts empty as before.
   const [title, setTitle] = useState(() => carry?.sourceTitle ?? '');
   const modal = onClose !== undefined;
@@ -380,7 +384,7 @@ export const NewDraftForm = ({
     <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
       {carry === undefined ? null : (
         <div style={{ ...fieldStyle, marginBottom: 16 }}>
-          <h2 style={{ margin: '0 0 6px', fontSize: 20, lineHeight: '28px' }}>{t('new_paper.heading')}</h2>
+          <h2 ref={carryHeadingRef} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: 20, lineHeight: '28px' }}>{t('new_paper.heading')}</h2>
           <p className="muted" style={{ margin: 0, fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
             {t('new_paper.intro')}
           </p>

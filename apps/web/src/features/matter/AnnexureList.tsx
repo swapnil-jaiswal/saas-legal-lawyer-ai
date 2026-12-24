@@ -3,7 +3,7 @@
 // file and the workspace and this list never number an annexure differently.
 import { isIsoDate } from '@arzi/core/drafts';
 import { LAST_DATE } from '../shared/lastDate';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import { formatNumber } from '@arzi/core/numbering';
@@ -214,7 +214,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
           <Icon name="arrow-down" size={16} />
           {t('annexures.list.move_down')}
         </button>
-        <button type="button" style={buttonStyle} onClick={onRemove}>
+        <button type="button" style={buttonStyle} data-annexure-remove onClick={onRemove}>
           <Icon name="trash-2" size={16} />
           {t('annexures.list.remove')}
         </button>
@@ -303,7 +303,24 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     emitStructure(next);
   };
 
-  const remove = (id: string) => emitStructure(annexures.filter((annexure) => annexure.id !== id));
+  // The pressed button goes away with a delete and with the second press of Number again. The keyboard then goes to
+  // Delete of the row that took the place, else of the last row, else to Add annexure, never to the top of the page.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const addRef = useRef<HTMLButtonElement | null>(null);
+  const focusNext = useRef<number | 'add' | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (next === null) return;
+    focusNext.current = null;
+    const removes = rootRef.current?.querySelectorAll<HTMLElement>('[data-annexure-remove]') ?? [];
+    const row = next === 'add' ? undefined : removes[Math.min(next, removes.length - 1)];
+    (row ?? addRef.current)?.focus();
+  }, [annexures]);
+
+  const remove = (id: string) => {
+    focusNext.current = annexures.findIndex((annexure) => annexure.id === id);
+    emitStructure(annexures.filter((annexure) => annexure.id !== id));
+  };
 
   const add = () => emitStructure([
     ...annexures,
@@ -319,11 +336,12 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     setToCheck(references.filter((reference) =>
       renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
     setAskedOnce(false);
+    focusNext.current = 'add';
     onChange(renumbered.annexures, true);
   };
 
   return (
-    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+    <div ref={rootRef} className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : (
@@ -346,7 +364,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
           ))}
         </ul>
       )}
-      <button type="button" style={buttonStyle} onClick={add}>
+      <button ref={addRef} type="button" style={buttonStyle} onClick={add}>
         <Icon name="plus" size={16} />
         {t('annexures.list.add')}
       </button>

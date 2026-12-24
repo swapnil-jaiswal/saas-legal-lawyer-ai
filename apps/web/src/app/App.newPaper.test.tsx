@@ -509,4 +509,18 @@ describe('New paper from this case: wiring', () => {
     expect(rows.get('new-1')).toBeDefined();
     expect(store.put).toHaveBeenCalledTimes(1);
   });
+
+  it('starts reading at the heading of the form, and Cancel or Escape gives the keyboard back to its button', async () => {
+    renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    const opener = await screen.findByRole('button', { name: 'New paper from this case' });
+    opener.focus();
+    fireEvent.click(opener);
+    const form = await screen.findByRole('dialog', { name: 'New draft' });
+    expect(within(form).getByRole('heading', { name: 'New paper from this case' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
 });
