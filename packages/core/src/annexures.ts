@@ -221,7 +221,9 @@ const annexureWord = (labelOf: (n: number) => string): RegExp => {
 }
 const buildAnnexureWord = (labelOf: (n: number) => string): RegExp => {
   const own = (labelWords(labelOf(1))[0] ?? '').replace(/[^\p{L}\p{M}]+/gu, '')
-  const words = ['ann?e?x(?:t?ure?s?|es|s)?', 'ann\\.?(?=\\s*(?:no|\\d))', 'अनुलग्नक', ...(own.length > 1 ? [`${own}s?`] : [])]
+  const words = ['ann?e?x(?:t?ure?s?|es|s)?', 'ann\\.?(?=\\s*(?:no|\\d))', 'अनुलग्नक(?:ों)?',
+    // The annexure step and the hearing sheet call it this in Hindi, so the advocate writes it in sentences too.
+    'संलग्नक(?:ों)?', ...(own.length > 1 ? [`${own}s?`] : [])]
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{M}])`, 'u')
 }
 

@@ -748,11 +748,11 @@ describe('no text, and no spelling in it, ever lets a move change a number', () 
     expect(moved(text)).toEqual(['b=Annexure B', 'a=Annexure A'])
     expect(annexureReferences(withText(text), labelOf)).toEqual([])
   })
-  it.each(['as Annexture No. 2', 'as Anexure 2', 'as Ann. No. 2', 'as Ann. 2', 'as Annexur 2', 'अनुलग्नक 2 देखें'])('shows the place of a misspelling: %s', (text) => {
+  it.each(['as Annexture No. 2', 'as Anexure 2', 'as Ann. No. 2', 'as Ann. 2', 'as Annexur 2', 'अनुलग्नक 2 देखें', 'संलग्नक 2 देखें', 'संलग्नकों में से दूसरा', 'अनुलग्नकों 1 और 2'])('shows the place of a misspelling: %s', (text) => {
     expect(moved(text)).toEqual(['b=Annexure B', 'a=Annexure A'])
     expect(annexureReferences(withText(text), labelOf).map((r) => r.label)).toEqual([''])
   })
-  it.each(['The annexation of the land.', 'The order is annexed.', 'Ann was present.'])('shows no place for another word: %s', (text) => {
+  it.each(['The annexation of the land.', 'The order is annexed.', 'Ann was present.', 'प्रति संलग्न है।'])('shows no place for another word: %s', (text) => {
     expect(annexureReferences(withText(text), labelOf)).toEqual([])
   })
   it('a possessive is no letter', () => {
