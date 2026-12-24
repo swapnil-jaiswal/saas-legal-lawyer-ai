@@ -1,8 +1,9 @@
 // Choosing an earlier version of a section in the whole workspace. The version the advocate is working on is never
-// the one the twenty-version cap drops.
+// the one the twenty-version cap drops, and choosing a version of an out-of-date section keeps it out of date.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { MatterBodyV1, Party, SectionDraft } from '@arzi/core/matter';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { MAX_REVISIONS } from '@arzi/core/sections';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
@@ -95,5 +96,16 @@ describe('the oldest version, chosen again and edited by hand', () => {
     expect(texts).toContain(ANSWER);
     expect(texts).toContain(MINE);
     expect(stored().revisions).toHaveLength(MAX_REVISIONS);
+  });
+});
+
+describe('a version chosen in a section that is out of date', () => {
+  it('leaves it out of date, so a change in the case record still holds the download', async () => {
+    const stored = await open(grounds(2, { status: 'stale', staleBecause: CASE_STALE_REASON }));
+    await choose(1);
+    await wait(1200);
+    expect(stored().currentRev).toBe(1);
+    expect(stored().status).toBe('stale');
+    expect(stored().staleBecause).toBe(CASE_STALE_REASON);
   });
 });

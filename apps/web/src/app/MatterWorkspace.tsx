@@ -2363,7 +2363,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       autosave.editWith((current) => {
         const draft = current.sections[sectionId];
         if (draft === undefined) return current;
-        return { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status: 'drafted' } } };
+        // Choosing a version redrafts nothing, so an out-of-date section stays out of date with its reason: the
+        // reason is what holds the download after a change in the case register.
+        const status = draft.status === 'stale' ? 'stale' : 'drafted';
+        return { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
       });
     }, undefined, sectionEdits(sectionId));
   }, [guard, autosave]);
