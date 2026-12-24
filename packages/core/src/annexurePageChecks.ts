@@ -1,13 +1,15 @@
 // S3A-3-PAGES. Contract: annexureRuleFormat.ts. pages_missing, pages_overlap and pages_index_step: the page numbers the
 // advocate recorded against the index order of the list. A warning, never a stop. Pure: no I/O, no clock.
 //
-// The rows are `m.annexures` order, which is what the index prints. A range counts only when it is whole pages from 1 up
+// The rows are the order the index prints (listedAnnexures: `m.annexures` order, but an appeal's ticked impugned
+// order or decree stands first). A range counts only when it is whole pages from 1 up
 // to 9999 and from is not after to; anything else reads as "no pages recorded" for that row, exactly as a missing range.
 // The step rule compares a row's start page with the greatest start page seen before it (not with the greatest end page:
 // the pinned case 1..3 then 2..8 says pages_overlap alone, and 1..3 then 3..5 is a shared page, not a step). `before`
 // is that greatest start page, so the line stays true as written.
 import type { AnnexureRecord, AnnexurePageWarningsFn, AnnexureWarning } from './annexureRuleFormat'
 import type * as M from './matter'
+import { listedAnnexures } from './pdfJoinPlan'
 
 interface PagesRange {
   readonly from: number
@@ -31,14 +33,14 @@ const rangeOf = (record: AnnexureRecord | undefined): PagesRange | null => {
 
 /** One row of the list as these checks read it: an entry that is not an object or holds no text id is a damaged row and
  *  is dropped on its own (annexureRuleFormat.ts, decisions 2 and 7), never a throw. */
-const readRows = (m: M.MatterBodyV1): { readonly id: string; readonly label: string }[] => {
+const readRows = (m: M.MatterBodyV1): { readonly id: string; readonly label: string; readonly impugned: boolean }[] => {
   if (!Array.isArray(m.annexures)) return []
-  const rows: { readonly id: string; readonly label: string }[] = []
+  const rows: { readonly id: string; readonly label: string; readonly impugned: boolean }[] = []
   for (const entry of m.annexures as readonly unknown[]) {
     if (entry === null || typeof entry !== 'object') continue
-    const row = entry as { id?: unknown; label?: unknown }
+    const row = entry as { id?: unknown; label?: unknown; impugned?: unknown }
     if (typeof row.id !== 'string') continue
-    rows.push({ id: row.id, label: typeof row.label === 'string' ? row.label : '' })
+    rows.push({ id: row.id, label: typeof row.label === 'string' ? row.label : '', impugned: row.impugned === true })
   }
   return rows
 }
@@ -53,7 +55,8 @@ export const annexurePageWarnings: AnnexurePageWarningsFn = (m, records) => {
   const warnings: AnnexureWarning[] = []
   // A body handed in without a list of annexures (a caller that skips parseMatterBody) is a draft with no rows, never
   // a throw: the number checks guard the same way.
-  const rows = readRows(m).map((row) => ({ row, range: rangeOf(recordFor(records, row.id)) }))
+  const rows = listedAnnexures(m.docTypeId ?? 'petition', readRows(m))
+    .map((row) => ({ row, range: rangeOf(recordFor(records, row.id)) }))
   if (rows.length === 0) return warnings
 
   // pages_missing: one line for the draft while no row records a range, otherwise one line per row that records none.
