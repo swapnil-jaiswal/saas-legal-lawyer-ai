@@ -370,6 +370,12 @@ describe('the check of a person\'s spellings', () => {
     const tie = withSpellingsChecked(emptyNameChoices('c1'), { id: 'p1', name: 'Mirel Tandekar' }, EARLIER);
     expect(mergeNameChoices(old, tie)).toEqual(mergeNameChoices(tie, old));
   });
+  it('asks for a new check when a spelling turns up that was not on screen', () => {
+    const item = roundTrip(withSpellingsChecked(null, mirel, AT, 'c1', ['Mirell Tandakar', ''])) as CaseNameChoices;
+    expect(spellingsChecked(item, mirel, ['mirell  tandakar'])).toBe(true);
+    expect(spellingsChecked(item, mirel, ['Mirell Tandakar', 'Mirel Tandaker'])).toBe(false);
+    expect(spellingsChecked(withSpellingsChecked(null, mirel, AT, 'c1'), mirel, ['Mirell'])).toBe(false);
+  });
   it('a damaged check reads as none and loses nothing else', () => {
     const item = choice('p1', 'Mirel', 'hide', AT);
     for (const checked of [null, 'yes', {}, { at: 'never', name: 'x' }, { at: AT, name: '' }]) {

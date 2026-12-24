@@ -1,7 +1,8 @@
 // C1: which papers make a case.
+import { openCaseId } from './caseHostOps'
 import { describe, expect, it } from 'vitest'
 import { linkOf, matterOf, paperOf, versionOf } from './caseFixtures'
-import { caseIdOfPaper, caseOfCopy, joinRefusal, linkPaper, paperStateOf, papersOfCase, rootOfPaper, saysInCase, takeOutPaper, undoTakeOut, withoutCase, withOriginals, withPaperState } from './caseMembership'
+import { caseIdOfPaper, caseOfCopy, joinRefusal, linkPaper, paperStateOf, papersOfCase, rootOfPaper, saysInCase, standsInCase, takeOutPaper, undoTakeOut, withoutCase, withOriginals, withPaperState } from './caseMembership'
 
 const child = (id: string, root = 'd1', extra: Record<string, unknown> = {}) =>
   paperOf(id, matterOf({ caseLink: { root, sourceDraftId: root }, ...extra }))
@@ -144,5 +145,66 @@ describe('the copy kept of a paper', () => {
     expect(saysInCase(copy, [gone(paperOf('d1', matterOf(IN))), copy])).toBe(true)
     expect(saysInCase(copy, [paperOf('d1'), child('d2'), copy])).toBe(false)
     expect(saysInCase(copy, [paperOf('d1'), copy])).toBe(false)
+  })
+  it('of a copy holds the words of the first draft too', () => {
+    const [first, one, two] = [paperOf('d1', matterOf(IN)), copyOf('c1', 'd1'), copyOf('c2', 'c1')]
+    expect([caseOfCopy(two, [first, one, two]), saysInCase(two, [first, one, two])]).toEqual(['d1', true])
+    expect(caseOfCopy(two, [paperOf('d1'), child('d2'), one, two])).toBe('d1')
+  })
+  it('in a case tells it for the draft that says nothing', () => {
+    const [first, copy] = [paperOf('d1'), copyOf('c1', 'd1', IN)]
+    expect(saysInCase(first, [first, copy])).toBe(true)
+  })
+})
+
+describe('any store', () => {
+  const next = (seed: number) => () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+    return seed / 0x7fffffff
+  }
+  const make = (random: () => number, copies: boolean) => {
+    const out: ReturnType<typeof paperOf>[] = []
+    const count = 2 + Math.floor(random() * 5)
+    for (let index = 0; index < count; index += 1) {
+      const before = index === 0 ? null : out[Math.floor(random() * index)]!.meta.id
+      const body: Record<string, unknown> = {}
+      if (before !== null && random() < 0.3) body.caseLink = { root: before, sourceDraftId: before }
+      const state = random()
+      if (state < 0.4) body.caseRegister = { version: 1, state: state < 0.3 ? 'in' : 'taken_out', links: [] }
+      const one = paperOf(`d${index}`, matterOf(body), { deleted: random() < 0.3 })
+      out.push(copies && before !== null && random() < 0.5 ? { ...one, meta: { ...one.meta, conflictOf: before } } : one)
+    }
+    return out
+  }
+  it('keeps every wordless paper and copy of a case that somebody started with that case', () => {
+    const random = next(7)
+    let looked = 0
+    for (let run = 0; run < 4000; run += 1) {
+      const all = make(random, true)
+      for (const one of all) {
+        if (one.meta.deleted === true || standsInCase(one.body) || paperStateOf(one.body) !== null) continue
+        // With every other paper of the case deleted or taken out, a paper that never joined it stands alone again.
+        const root = rootOfPaper(one, all)
+        if (!saysInCase(one, all) || !all.some((other) => other !== one && caseIdOfPaper(other, all) === root && standsInCase(other.body))) continue
+        looked += 1
+        expect(openCaseId(one, all) ?? caseOfCopy(one, all), `${one.meta.id} in ${JSON.stringify(all.map((x) => [x.meta, x.body.caseLink, x.body.caseRegister]))}`).not.toBeNull()
+      }
+      for (const id of new Set(all.map((one) => rootOfPaper(one, all)))) {
+        const part = withOriginals(all.filter((one) => rootOfPaper(one, all) === id), all)
+        expect(ids(papersOfCase(id, part)), JSON.stringify(all)).toEqual(ids(papersOfCase(id, all)))
+      }
+    }
+    expect(looked).toBeGreaterThan(500)
+  })
+  it('without copies goes by the link alone', () => {
+    const random = next(11)
+    for (let run = 0; run < 2000; run += 1) {
+      const all = make(random, false)
+      for (const one of all) {
+        const link = (one.body as { caseLink?: { root: string } }).caseLink
+        const free = one.meta.deleted === true || paperStateOf(one.body)?.state === 'taken_out'
+        expect(caseIdOfPaper(one, all)).toBe(free ? null : link?.root ?? one.meta.id)
+      }
+    }
   })
 })

@@ -37,6 +37,10 @@ export const startPaper: StartPaper = async (form, choice, deps) => {
   try {
     startBody = buildPaperFromCase({ source: parsed.matter, sourceId: record.meta.id, picks: choice.picks,
       roles: choice.roles, sourceTitle: record.meta.title });
+    // A copy that took the place of a deleted paper goes by that paper's case, and the new paper with it.
+    if (deps.rootId !== undefined && startBody.caseLink?.root === record.meta.id) {
+      startBody = { ...startBody, caseLink: { ...startBody.caseLink, root: deps.rootId } };
+    }
   } catch {
     return { ok: false, reason: 'not_created' };
   }

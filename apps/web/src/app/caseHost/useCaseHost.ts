@@ -79,8 +79,9 @@ export const useCaseHost = (i: {
     : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
   const copiedId = useMemo(() => (open !== undefined && caseId === null ? caseOfCopy(open, drafts) : null), [open, drafts, caseId]);
-  const rootId = useMemo(() => (open === undefined || readCaseLink((open.body as Record<string, unknown>).caseLink) !== null
-    ? openId : rootOfPaper(open, drafts)), [open, drafts, openId]);
+  const caseRoot = useMemo(() => (open === undefined ? null : rootOfPaper(open, drafts)), [open, drafts]);
+  const linked = open !== undefined && readCaseLink((open.body as Record<string, unknown>).caseLink) !== null;
+  const says = useMemo(() => open !== undefined && saysInCase(open, drafts), [open, drafts]);
 
   const heldCase = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId: caseId ?? copiedId, drafts, now });
   // The views of a copy are those of a paper in no case; only the check before sending needs the record.
@@ -120,7 +121,7 @@ export const useCaseHost = (i: {
   return { t: i.t, today: i.today, deviceId, now, newId, caseId, state: register, reload, withStore, readDrafts, writeDraft,
     openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed',
     copy: open !== undefined && joinRefusal(open, drafts) === 'conflict_copy',
-    saysInCase: open !== undefined && saysInCase(open, drafts),
+    saysInCase: says,
     ...(copiedId === null ? {} : { copiedCase: { record: heldCase.record } }),
-    ...(rootId === null || rootId === openId || caseId === UNREAD_CASE ? {} : { rootId }) };
+    ...(caseRoot === null || caseId === UNREAD_CASE ? {} : { caseRoot, ...(linked || caseRoot === openId ? {} : { rootId: caseRoot }) }) };
 };

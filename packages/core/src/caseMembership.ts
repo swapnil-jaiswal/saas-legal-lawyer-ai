@@ -112,10 +112,11 @@ const liveOriginal = (record: PaperRecord, all: readonly PaperRecord[]): PaperRe
 }
 
 /** A conflict copy, new or old (conflictCopies.ts), is no paper of a case while the draft it came from is there. Once
- *  that draft is deleted, the copy takes its place. A copy that joined a case its draft is not in is a paper too. */
+ *  that draft is deleted, the copy takes its place. A copy that joined a case its draft is not in is a paper too, when it stores that draft's id. */
 const isCopy = (record: PaperRecord, all: readonly PaperRecord[]): boolean => {
   const original = liveOriginal(record, all)
   if (original === null) return false
+  if (!isNonEmptyString((record.meta as { conflictOf?: unknown }).conflictOf)) return true
   return original === 'unknown' || standing(record, all) !== 'in' || standing(original, all) === 'in'
 }
 
@@ -148,14 +149,18 @@ export const caseIdOfPaper = (record: PaperRecord, all: readonly PaperRecord[]):
   return rootOfPaper(record, all)
 }
 
-/** The papers with the drafts their copies came from, in the order of all: without them nobody can say what a copy is. */
+/** The papers with the drafts their copies came from and the drafts their links name, in the order of all: without them
+ *  nobody can say what a copy is, or which case the papers made from it are in. */
 export const withOriginals = (papers: readonly PaperRecord[], all: readonly PaperRecord[]): PaperRecord[] => {
   const ids = new Set(papers.map((one) => one.meta.id))
-  for (const one of papers) {
-    let at = storedOriginal(one, all)
-    while (at !== undefined && !ids.has(at.meta.id)) {
-      ids.add(at.meta.id)
-      at = storedOriginal(at, all)
+  const wait = [...papers]
+  for (let one = wait.pop(); one !== undefined; one = wait.pop()) {
+    const link = linkOf(one)
+    const named = link === null ? undefined : all.find((other) => other.meta.id === link.root)
+    for (const next of [storedOriginal(one, all), named]) {
+      if (next === undefined || ids.has(next.meta.id)) continue
+      ids.add(next.meta.id)
+      wait.push(next)
     }
   }
   return all.filter((one) => ids.has(one.meta.id))
@@ -181,8 +186,8 @@ export const joinRefusal = (record: PaperRecord, all: readonly PaperRecord[]): J
 
 /** The case of the draft a conflict copy came from, while that draft is there: the copy itself is in no case, but it
  *  holds words of one. Null for a paper that is no copy, and for the copy of a paper that stands alone. */
-export const caseOfCopy = (record: PaperRecord, all: readonly PaperRecord[]): string | null => {
-  if (!isCopy(record, all)) return null
+export const caseOfCopy = (record: PaperRecord, all: readonly PaperRecord[], steps = MAX_STEPS): string | null => {
+  if (steps === 0 || !isCopy(record, all)) return null
   const original = liveOriginal(record, all)
   if (original === null) return null
   if (original === 'unknown') {
@@ -190,17 +195,26 @@ export const caseOfCopy = (record: PaperRecord, all: readonly PaperRecord[]): st
     const root = caseIdOf(record.meta.id, all)
     return all.some((one) => standing(one, all) === 'in' && caseIdOfPaper(one, all) === root) ? root : null
   }
+  // The copy of a copy holds the words of the first draft just the same.
+  if (isCopy(original, all)) return caseOfCopy(original, all, steps - 1)
   const refusal = joinRefusal(original, all)
   return refusal === 'in_a_case' || refusal === 'has_papers' ? caseIdOfPaper(original, all) : null
 }
 
-/** True when the paper, or the draft it is a copy of, says itself that it stands in a case. False when only the papers
- *  made from it tell so: they name it as their root also when nobody has started a case. */
+/** True when somebody has put this paper's case together: the paper, a draft it is a copy of, or another paper of the
+ *  same case holds the state 'in'. False when papers were only made from it: those name it as their root also when
+ *  nobody has started a case. */
 export const saysInCase = (record: PaperRecord, all: readonly PaperRecord[]): boolean => {
-  const own = standing(record, all)
-  if (own !== null) return own === 'in'
-  const original = liveOriginal(record, all)
-  return original !== null && original !== 'unknown' && standing(original, all) === 'in'
+  let at: PaperRecord = record
+  for (let step = 0; step < MAX_STEPS; step += 1) {
+    const own = standing(at, all)
+    if (own !== null) return own === 'in'
+    const original = liveOriginal(at, all)
+    if (original === null || original === 'unknown') break
+    at = original
+  }
+  const root = rootOfPaper(record, all)
+  return all.some((one) => paperStateOf(one.body as Record<string, unknown>)?.state === 'in' && rootOfPaper(one, all) === root)
 }
 
 /** Links a paper. caseId equal to draftId: the first paper, no caseLink written. Otherwise caseLink is
