@@ -67,8 +67,7 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     chronology: m.chronology.filter((c) => c.status === 'confirmed')
       .map((c) => ({ id: c.id, dateText: c.dateText, event: c.event, annexure: c.annexureId })),
     annexures: m.annexures.map((a) => ({ id: a.id, label: a.label, description: a.description })),
-    // Words left in the box of a topic marked "Not applicable" are not printed, so they are not sent either.
-    interview: m.interview.map((i) => ({ key: i.key, answer: i.notApplicable ? '' : i.answer })),
+    interview: m.interview.map((i) => ({ key: i.key, answer: i.answer })),
     // The stored date is ISO and carries no court date style; an empty string means the date is unknown.
     impugnedOrder: m.impugnedOrder
       ? { dateText: m.impugnedOrder.date ?? '', authority: m.impugnedOrder.authority, text: m.impugnedOrder.text }
