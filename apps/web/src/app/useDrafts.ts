@@ -482,7 +482,14 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
   const writeMeta = useCallback(
     async (current: Account, id: string, patch: MetaPatch): Promise<boolean> => {
-      setUnsaved(null);
+      // Words kept for copying go only when their own field is written again, never because another one is.
+      const { label } = describePatch(patch);
+      const settle = (): void => setUnsaved((kept) => (kept?.label === label ? null : kept));
+      // The note is typed words: when it cannot be stored, the box goes back to the old one, so it is kept here.
+      const keepNote = (): void => {
+        if (patch.orderNote) setUnsaved(describePatch(patch));
+      };
+      settle();
       if (badDate(patch.dueDate) || badDate(patch.nextDate)) {
         // The old value stays stored; the screen says what a real date looks like.
         setNotice(INVALID_DATE);
@@ -519,18 +526,22 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           if (accountRef.current?.generation !== current.generation) return false;
           if (written) {
             setNotice(null);
-            setUnsaved(null);
+            settle();
             await reload();
             return true;
           }
           // Someone else saved first: read the fresh record and apply the same change to it.
         } catch {
-          if (accountRef.current?.generation === current.generation) setNotice(CHANGE_NOT_SAVED);
+          if (accountRef.current?.generation === current.generation) {
+            setNotice(CHANGE_NOT_SAVED);
+            keepNote();
+          }
           return false;
         }
       }
 
       setNotice(CHANGE_NOT_SAVED);
+      keepNote();
       return false;
     },
     [now, reload],
