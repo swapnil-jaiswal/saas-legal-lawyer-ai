@@ -300,4 +300,27 @@ describe('useNameChoices', () => {
     expect(result.current?.item).toBeNull();
     expect(openStore).toHaveBeenLastCalledWith('acct-2');
   });
+
+  it('clears the Drive file of a deleted case later when Drive did not answer before the case was closed', async () => {
+    vi.stubEnv('VITE_CASE_REGISTER', 'on');
+    const { store } = makeStore([]);
+    const drive = makeDrive([], [{ fileId: 'f-old', caseId: 'c1', item: choice('c1', 'p1', 'mirel', 'hide') }]);
+    const list = drive.api.listNameChoices.bind(drive.api);
+    let offline = true;
+    drive.api.listNameChoices = async () => {
+      if (offline) throw new Error('offline');
+      return list();
+    };
+    const { deps } = depsFor(store, drive.api);
+    const view = renderHook((props: { caseId: string | null; caseDeleted: boolean; syncRuns: number }) =>
+      useNameChoices({ deps, accountKey: 'acc', email: EMAIL, ...props }),
+    { initialProps: { caseId: 'c1' as string | null, caseDeleted: true, syncRuns: 0 } });
+    await waitFor(() => { expect(view.result.current?.ready).toBe(true); });
+    view.rerender({ caseId: null, caseDeleted: false, syncRuns: 0 });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect(drive.files).toHaveLength(1);
+    offline = false;
+    view.rerender({ caseId: null, caseDeleted: false, syncRuns: 1 });
+    await waitFor(() => { expect(drive.files).toHaveLength(0); });
+  });
 });

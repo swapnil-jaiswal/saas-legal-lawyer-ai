@@ -68,6 +68,9 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
     titleRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
+        // Only for the card itself: a sheet or menu that stands over it closes by its own Escape.
+        const at = document.activeElement;
+        if (at !== null && at !== document.body && rootRef.current?.contains(at) !== true) return;
         event.preventDefault();
         event.stopPropagation();
         cancelRef.current();
@@ -178,7 +181,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
               ) : null}
               {one.place !== undefined ? (
                 <p className="name-questions__note name-questions__note--refused">
-                  {t('case_names.refused_place', { piece: one.place })}
+                  {t(one.stuck === true ? 'case_names.place_stuck' : 'case_names.refused_place', { piece: one.place })}
                 </p>
               ) : null}
               {one.joined.length > 0 && one.place === undefined ? (
@@ -188,7 +191,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
               ) : null}
 
               <div className="name-questions__answers">
-                <button
+                {one.stuck === true ? null : <button
                   type="button"
                   className="btn-primary"
                   aria-label={one.place !== undefined
@@ -197,7 +200,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
                   onClick={() => onHide(one.word)}
                 >
                   {t(one.place !== undefined ? 'case_names.hide_these_words' : 'case_names.hide')}
-                </button>
+                </button>}
                 {one.place === undefined ? (
                   <button
                     type="button"
@@ -220,7 +223,9 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
         </p>
       ) : null}
       <div className="name-questions__foot">
-        <button type="button" onClick={onHideAll}>{t('case_names.hide_all')}</button>
+        {open.every((one) => one.stuck === true) ? null : (
+          <button type="button" onClick={onHideAll}>{t('case_names.hide_all')}</button>
+        )}
         <button type="button" onClick={onCancel}>{t('case_names.cancel')}</button>
       </div>
     </div>

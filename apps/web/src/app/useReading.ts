@@ -216,6 +216,8 @@ export interface ReadingController {
   preview(doc: ReadDocument, docHidden: string[], baseMap?: MaskMap, extraTexts?: readonly string[],
     retry?: () => void): {
     pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[]; maskMap: MaskMap; held?: boolean }
+  /** Says why a preview was held: the case record is not ready, or the name questions wait for an answer. */
+  onHeld(): void
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; refDoc?: ReadDocument;
     focus?: string }): void
   /** False when the question was refused and not taken, so the box keeps the typed words. */
@@ -1518,6 +1520,6 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     open, onToggle, busy, noticeKey, noticeParams, fault,
     costNotice: costNotice === null ? null : { ...costNotice, onGoOn: onCostGoOn, onCancel: onCostCancel },
     retryNotice, canGoOn, goOn, maxPages, warnAt,
-    readFile, preview, onRun, onAsk, onCopy, onDownload,
+    readFile, preview, onHeld: showBlocked, onRun, onAsk, onCopy, onDownload,
   }
 }

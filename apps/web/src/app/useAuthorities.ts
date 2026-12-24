@@ -80,7 +80,7 @@ import { NO_PERMISSIONS, envelope, permissionsOf, readEnvelope } from '../author
 import type { DocPermissions } from '../authorities/docPermissions';
 import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
-import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
+import { HELD_SUPPORT_REASON, NAMES_FIRST_REASON } from '../authorities/runChecks';
 import { IK_QUERY_TOO_LONG } from '../drafting/outgoing';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
@@ -1563,6 +1563,16 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       }
     }
     for (const slot of slots) inFlight.current.add(slot);
+    // A word that opens the card in the middle of the run holds that check and the ones after it. Once the card is
+    // answered only those go, and never before this run has let go of its keys.
+    let held: string[] = [];
+    const waiting: { keys: string[] | null; answered: boolean } = { keys: null, answered: false };
+    const sendWaiting = (): void => {
+      if (waiting.keys === null || !waiting.answered || waiting.keys.length === 0 || stopped()) return;
+      const keys = waiting.keys;
+      waiting.keys = [];
+      void runRef.current(keys, support, tickets);
+    };
     // The run that took the slots owns the busy flags: it sets them here and clears them in its own finally, so a
     // press refused above leaves the flags of the run that is still going alone.
     setChecksError(null);
@@ -1615,7 +1625,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets, people,
         applyGuardedMatter,
         ...(nameGateRef.current === undefined ? {} : { names: nameGateRef.current.names(), nameGate: nameGateRef.current }),
-        retry: () => { void runRef.current(only, support, tickets); },
+        retry: () => { waiting.answered = true; sendWaiting(); },
         onGuardedNames: (names) => { setChecksError(t('case_register.name_added', { names: names.join(', ') })); },
         onGuardFailed: () => { setChecksError(t('case_register.name_not_saved')); },
       } as Parameters<RunChecks>[0],
@@ -1625,6 +1635,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
             guardTexts: (texts: readonly string[]) => guardTextsRef.current?.(texts) ?? null }),
           ...(caseBlockedMessage === null ? {} : { caseBlockedMessage }) } as Parameters<RunChecks>[1]);
       if (stopped()) return;
+      held = rows.filter((row) => row.supportReason === NAMES_FIRST_REASON).map((row) => row.occurrence.key);
+      if (held.length > 0) setChecksError(t('case_names.answer_first'));
       // A check held only when its passage arrived during this run is named with the others Check all skipped.
       const heldLate = rows.filter((row) => row.supportOutcome === 'not_run' && row.supportReason === HELD_SUPPORT_REASON)
         .map((row) => row.occurrence.key);
@@ -1695,6 +1707,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         setChecksBusy(false);
         if (support) setSupportBusy(false);
       }
+      waiting.keys = held;
+      sendWaiting();
     }
   }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText,
     noteTerms, noteLookupMeta, stopped, people, caseBlockedMessage, guardTextsOption, newId, applyGuardedMatter, t,

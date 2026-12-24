@@ -125,9 +125,8 @@ const readPerson = (value: unknown): PersonNameChoices | null => {
         confirmedAliases.push(alias)
       }
     }
-  } else if (rawAliases !== undefined) {
-    return null
   }
+  // A damaged list of spellings reads as an empty one, so the person's word choices are still kept.
   return { ...value, words: dictOf(words), confirmedAliases } as unknown as PersonNameChoices
 }
 

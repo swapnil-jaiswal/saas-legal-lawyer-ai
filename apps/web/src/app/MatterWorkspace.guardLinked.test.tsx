@@ -11,6 +11,8 @@ import { caseRecordOf, personOf } from '@arzi/core/caseFixtures';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
+import type { CaseNameChoices } from '@arzi/core/nameChoices';
+import type { NameChoicesPort } from '../drafting/nameChoicesPort';
 import type { OpenCaseHost } from './caseHost/useCaseHost';
 import { emitPiece, flush, resetSpeech } from '../features/dictation/barTestKit';
 
@@ -80,13 +82,20 @@ const tokenFor = (sub: string): string => {
   return `made-up.${payload}.signature`;
 };
 
-type Config = 'noCase' | 'switchOff' | 'switchOn';
+type Config = 'noCase' | 'switchOff' | 'switchOn' | 'firstPaper';
+
+const memoryPort = (): NameChoicesPort => {
+  let held: CaseNameChoices | null = null;
+  return { ready: true, storageRefused: false, get item() { return held; }, async save(change) { held = change(held); } };
+};
 
 const mount = (config: Config, matter: MatterBodyV1, calls: Call[]) => {
-  const linked = config === 'noCase' ? {} : { caseLink: { root: 'c1', sourceDraftId: 'c1' }, caseRegister: { version: 1, state: 'in', links: [] } };
+  const on = config === 'switchOn' || config === 'firstPaper';
+  // The paper a case began with holds its state in the case and no link.
+  const linked = config === 'noCase' ? {} : config === 'firstPaper' ? { caseRegister: { version: 1, state: 'in', links: [] } } : { caseLink: { root: 'c1', sourceDraftId: 'c1' }, caseRegister: { version: 1, state: 'in', links: [] } };
   const body = { ...matter, ...linked } as unknown as Record<string, unknown>;
   const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)]);
-  const host: OpenCaseHost | undefined = config === 'switchOn' ? {
+  const host: OpenCaseHost | undefined = on ? {
     t: (key) => key,
     today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: 'c1',
     state: { record: caseRecordOf({ id: 'c1', people: [personOf('person-1', HIDDEN)] }), papers: [], lastSyncedAt: null,
@@ -111,7 +120,8 @@ const mount = (config: Config, matter: MatterBodyV1, calls: Call[]) => {
       onRelayCall={() => undefined}
       onClose={() => undefined}
       {...(host === undefined ? {} : { caseHost: host })}
-      caseRegisterOn={config === 'switchOn'}
+      {...(config === 'firstPaper' ? { nameChoices: memoryPort() } : {})}
+      caseRegisterOn={on}
     />,
   );
 };
@@ -231,4 +241,49 @@ describe('a paper with no case, or with the switch off, sends what 1c58e15f sent
       expect(sent[0]!.body).not.toContain('Zorvan');
     }, 30000);
   }
+});
+
+const extractsOf = (calls: Call[]) => calls.filter((call) => call.url.endsWith('/v1/model')
+  && JSON.parse(call.body).task === 'extract');
+
+describe('the paper a case began with', () => {
+  it('hides the people of the case as every other paper of it does', async () => {
+    const calls: Call[] = [];
+    const matter = { ...(await authMatter()), parties: [parties[0]!],
+      bareFacts: `Notice to ${VISIBLE} was served by ${HIDDEN}.` } as MatterBodyV1;
+    mount('firstPaper', matter, calls);
+    await waitFor(() => expect(screen.getByLabelText('Bare facts')).toBeTruthy(), { timeout: 5000 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(extractsOf(calls)).toHaveLength(1);
+    expect(extractsOf(calls)[0]!.body).not.toMatch(/Mirel|Tandakar/);
+  }, 30000);
+
+  it('asks about a single word first, then opens the preview again and sends only on the press', async () => {
+    const calls: Call[] = [];
+    const matter = { ...(await authMatter()), parties: [parties[0]!],
+      bareFacts: `Notice to ${VISIBLE} was served. Tandakar signed it.` } as MatterBodyV1;
+    mount('firstPaper', matter, calls);
+    await waitFor(() => expect(screen.getByLabelText('Bare facts')).toBeTruthy(), { timeout: 5000 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(extractsOf(calls)).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(extractsOf(calls)).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(extractsOf(calls)).toHaveLength(1);
+    expect(extractsOf(calls)[0]!.body).not.toContain('Tandakar');
+  }, 30000);
 });

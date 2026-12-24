@@ -168,3 +168,28 @@ describe('openNameChoicesStore', () => {
     second!.close();
   });
 });
+
+describe('an item this version cannot read', () => {
+  it('is never written over', async () => {
+    vi.stubEnv('VITE_CASE_REGISTER', 'on');
+    const account = key();
+    const store = await openNameChoicesStore(account);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(NAME_CHOICES_DB_PREFIX + account);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const name = db.objectStoreNames[0]!;
+    const run = <T,>(make: (rows: IDBObjectStore) => IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
+      const request = make(db.transaction(name, 'readwrite').objectStore(name));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const damaged = { caseId: 7, people: 'later' };
+    await run((rows) => rows.put(damaged, 'c1'));
+    await expect(store!.put(withWordChoice(emptyNameChoices('c1'), 'p1', 'Mirel', 'hide', AT))).rejects.toThrow();
+    expect(await run((rows) => rows.get('c1'))).toEqual(damaged);
+    db.close();
+    store!.close();
+  });
+});

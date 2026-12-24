@@ -54,6 +54,7 @@ import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
+import { paperStateOf } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
@@ -1155,19 +1156,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   useEffect(() => () => { onCasePaper?.(null); }, [onCasePaper]);
   const caseRecord = caseHost === undefined || caseHost.caseId === null ? undefined : caseHost.state.record;
   // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
+  // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
+  const inCase = caseLink !== null || paperStateOf(matter as unknown as Record<string, unknown>)?.state === 'in';
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || caseHost !== undefined || readCaseRegisterSetting().enabled;
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
-  const casePeople = caseSwitchOn && caseLink !== null && caseRecordReady ? caseRecord.people : null;
+  const casePeople = caseSwitchOn && inCase && caseRecordReady ? caseRecord.people : null;
   // The case's saved name choices for this paper. Without the port, or with the switch off or no case link, the
   // paper is guarded exactly as before.
   const namePort = p.nameChoices;
-  const namesOn = caseSwitchOn && caseLink !== null && namePort !== undefined;
+  const namesOn = caseSwitchOn && inCase && namePort !== undefined;
   const namesWaiting = namesOn && namePort !== undefined && !namePort.ready;
-  const nameCaseId = caseRecordReady ? caseRecord.id : (caseLink?.root ?? '');
+  const nameCaseId = caseRecordReady ? caseRecord.id : (caseLink?.root ?? draftId);
   const nameQuestions = useNameQuestions({
     ...(namePort === undefined ? {} : { port: namePort }),
     active: namesOn,
@@ -1179,7 +1182,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   });
   // Linked to a case whose host or record is loading, missing or unreadable, or whose saved name choices are still
   // being read: nothing is sent.
-  const caseBlockedMessage = caseSwitchOn && caseLink !== null && !caseRecordReady
+  const caseBlockedMessage = caseSwitchOn && inCase && !caseRecordReady
     ? translate(uiLang, caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
     : namesWaiting ? translate(uiLang, 'case_register.send_unread')
     : null;
@@ -1190,13 +1193,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     editCasePaper((current) => {
       if (current === base) return guarded;
       const known = new Set(current.parties.map((party) => party.id));
-      // A hidden word the paper already holds under that name is never added twice: two roads may guard the same
-      // press before the first save has drawn again.
+      // A hidden word the paper already holds under that very name is never added twice: two roads may guard the same
+      // press before the first save has drawn again. Another spelling is its own word, so each comes back as typed.
       const hiddenNames = new Set(current.parties.filter((party) => party.hidden === true)
         .flatMap((party) => [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])])
-        .map((name) => compareForm(typeof name === 'string' ? name : '')));
+        .map((name) => (typeof name === 'string' ? name.trim() : '')));
       const added = guarded.parties.filter((party) => party.hidden === true && !known.has(party.id)
-        && !hiddenNames.has(compareForm(party.name)));
+        && !hiddenNames.has(party.name.trim()));
       if (added.length === 0) return current;
       return { ...current, parties: [...current.parties, ...added] };
     }), [editCasePaper]);
@@ -1660,6 +1663,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     caseBlockedMessage,
     applyGuardedMatter,
     nameGate: nameQuestions.gate,
+    openExtractPreview: () => { setPreviewOpen(true); },
   });
 
   const authorities = useAuthorities({
@@ -3006,6 +3010,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             maxPages={reading.maxPages}
             readFile={reading.readFile}
             preview={reading.preview}
+            onHeld={reading.onHeld}
             onRun={reading.onRun}
             busy={reading.busy}
             hideToggle

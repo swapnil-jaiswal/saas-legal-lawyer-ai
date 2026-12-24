@@ -275,10 +275,11 @@ export function ReadingPanel({
   maxPages,
   readFile,
   preview,
+  onHeld,
   onRun,
   busy,
   hideToggle = false,
-}: ReadingPanelProps & { hideToggle?: boolean }): ReactElement {
+}: ReadingPanelProps & { hideToggle?: boolean; onHeld?: () => void }): ReactElement {
   const ids = {
     heading: useId(),
     file: useId(),
@@ -322,22 +323,28 @@ export function ReadingPanel({
 
   const waiting = busy || reading || refReading
 
+  // True while a preview press is waiting on the name questions card and its answer has rerun it. A guard that adds
+  // hidden words to the paper changes the preview prop once; the preview is made again then, so it stays on screen.
+  const pendingAnswer = useRef(false)
   const dropShown = (): void => {
+    pendingAnswer.current = false
     setShown(null)
     setRefShown(null)
     setShownRev((was) => was + 1)
   }
 
   const showPreviewRef = useRef<() => void>(() => undefined)
-  // True while a preview press is waiting on the name questions card and its answer has rerun it. A guard that adds
-  // hidden words to the paper changes the preview prop once; the preview is made again then, so it stays on screen.
-  const pendingAnswer = useRef(false)
   const retryAfterAnswer = (): void => {
-    pendingAnswer.current = true
     showPreviewRef.current()
+    pendingAnswer.current = true
   }
+  const onHeldRef = useRef(onHeld)
+  onHeldRef.current = onHeld
   const applyPair = (pair: { shown: Shown; refShown: Shown | null; held: boolean }): void => {
-    if (pair.held) return
+    if (pair.held) {
+      onHeldRef.current?.()
+      return
+    }
     setShown(pair.shown)
     setRefShown(pair.refShown)
   }

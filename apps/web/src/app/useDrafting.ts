@@ -31,6 +31,7 @@ import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
+import { NAMES_FIRST } from '../drafting/runExtract';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
@@ -263,6 +264,9 @@ export interface DraftingOptions {
   applyGuardedMatter?(guarded: MatterBodyV1, base: MatterBodyV1): boolean;
   /** The paper's name questions: saved choices, leaves, and the card that holds a request while a word is open. */
   nameGate?: NameGate;
+  /** Opens the Preview the facts are read from. Used once the name card is answered, so the paid call still waits for
+   *  the advocate's own press on the text as it now stands. Absent: the reading runs again by itself. */
+  openExtractPreview?(): void;
 }
 
 type Instructions = Readonly<Partial<Record<ModelSectionId, string>>>;
@@ -460,6 +464,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     people = null, caseBlockedMessage = null, applyGuardedMatter, nameGate } = o;
   const nameGateRef = useRef(nameGate);
   nameGateRef.current = nameGate;
+  const openExtractPreviewRef = useRef(o.openExtractPreview);
+  openExtractPreviewRef.current = o.openExtractPreview;
   const showPreviewRef = useRef<(sectionId: ModelSectionId, instruction: string | null) => void>(() => undefined);
   const confirmSendRef = useRef<() => Promise<void>>(async () => undefined);
   const extractRef = useRef<() => Promise<void>>(async () => undefined);
@@ -925,7 +931,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     let result;
     try {
       result = await runExtractFn({ matterId, matter: sent, people, ...nameOf(),
-        retry: () => { void extractRef.current(); } }, depsOf(sentState));
+        retry: () => {
+          const openPreview = openExtractPreviewRef.current;
+          if (openPreview === undefined) void extractRef.current();
+          else openPreview();
+        } }, depsOf(sentState));
     } catch {
       if (!stopped()) {
         if (sentState.sent) {
@@ -963,6 +973,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         setStatus(extractStatus(sent, answer, t));
         setStatusTab('entry');
       }
+    } else if (result.code === 'unmasked_name' && result.message === NAMES_FIRST) {
+      // Held for the name card: nothing went and nothing failed, so no fault is shown.
+      setError(t('case_names.answer_first'));
     } else {
       // N5: a refused extraction is told from its code, in the advocate's words. A cut-off answer is told in the
       // facts cut-off words, not as a general bad answer.

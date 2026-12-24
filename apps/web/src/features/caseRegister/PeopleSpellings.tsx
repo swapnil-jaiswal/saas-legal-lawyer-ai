@@ -146,11 +146,12 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
   const hidden = useMemo(() => hiddenPeople(people), [people]);
   if (!ready || hidden.length === 0) return null;
 
-  const press = (run: () => Promise<boolean>): void => {
+  const press = (run: () => Promise<boolean>): Promise<boolean> => {
     setRefused(false);
-    void run().then((stored) => {
+    return run().catch(() => false).then((stored) => {
       if (!stored) setRefused(true);
-    }, () => setRefused(true));
+      return stored;
+    });
   };
 
   return (
@@ -178,9 +179,9 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
             confirmed={confirmed}
             words={rows}
             notLookedForAlone={alone}
-            onConfirm={(spelling) => { press(() => onConfirm(person.id, spelling)); }}
-            onAdd={(spelling) => { press(() => onAdd(person.id, spelling)); }}
-            onChoice={(word, choice) => { press(() => onChoice(person.id, word, choice)); }}
+            onConfirm={(spelling) => { void press(() => onConfirm(person.id, spelling)); }}
+            onAdd={(spelling) => press(() => onAdd(person.id, spelling))}
+            onChoice={(word, choice) => { void press(() => onChoice(person.id, word, choice)); }}
           />
         );
       })}

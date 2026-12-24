@@ -246,6 +246,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   /** The tick that goes with a repeated text: the one on screen when the box still holds it, else the one it went with. */
   const tickFor = (sent: { text: string; confirmed?: string }): string | undefined =>
     (sent.text !== query ? sent.confirmed : ticket !== null && checked.checked ? ticket : undefined);
+  const runSearchRef = useRef<(text: string, wantedPage: number, confirmed?: string) => Promise<void>>(
+    () => Promise.resolve());
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     const seq = searchSeq.current + 1;
     searchSeq.current = seq;
@@ -254,7 +256,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
-    const again = (): void => { void runSearch(text, wantedPage, confirmed); };
+    // The search of the newest render: the names answered on the card are read by it, not by the one that was held.
+    const again = (): void => { void runSearchRef.current(text, wantedPage, confirmed); };
     try {
       const answer = confirmed === undefined ? await onSearch(text, wantedPage, undefined, again)
         : await onSearch(text, wantedPage, confirmed, again);
@@ -274,6 +277,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       if (seq === searchSeq.current) setSearching(false);
     }
   };
+
+  runSearchRef.current = runSearch;
 
   // Item 14: after a search that found judgments on a phone, the keyboard goes down (the field that had the focus
   // lets it go) and the "Search results" heading comes to the top, so the first authority is on the screen. On a

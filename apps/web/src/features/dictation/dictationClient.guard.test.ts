@@ -2,12 +2,16 @@
 // the sound bytes and the request without a guard are today's. Invented names only.
 import { describe, expect, it, vi } from 'vitest';
 import { buildMaskMap } from '@arzi/core/masking';
+import { isDictationWords } from '@arzi/core/apiDictation';
 import type { MaskMap } from '@arzi/core/masking';
 import { createDictationClient, encodeBase64 } from './dictationClient';
 import type { AudioPiece } from './recorder';
 
 const CASE_NAME = 'Mirel Tandakar';
 const WORDS = `shop ${CASE_NAME} ledger`;
+
+const hiddenMap = (): MaskMap => ({
+  entries: buildMaskMap([CASE_NAME]).entries.map((entry) => ({ ...entry, hidden: true as const })) });
 
 const piece = (bytes: number[], durationMs = 1000, mime = 'audio/webm;codecs=opus'): AudioPiece => ({
   bytes: new Uint8Array(bytes), mime, durationMs,
@@ -24,7 +28,7 @@ describe('dictation client: the case guard on the word list', () => {
     const seen: string[][] = [];
     const guardTexts = (texts: readonly string[]): MaskMap | null => {
       seen.push([...texts]);
-      return buildMaskMap([CASE_NAME]);
+      return hiddenMap();
     };
     const client = createDictationClient({
       baseUrl: 'https://relay.example/', getIdToken: () => 'token-test', language: 'mix',
@@ -35,9 +39,9 @@ describe('dictation client: the case guard on the word list', () => {
     expect(seen.some((texts) => texts.some((text) => text.includes(CASE_NAME)))).toBe(true);
     const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     const body = JSON.parse(init.body as string) as { words?: string; audio: string };
-    expect(body.words).toBeDefined();
-    expect(body.words).not.toContain(CASE_NAME);
-    expect(body.words).toContain('[[PARTY_');
+    // The hint is a plain word list, so the hidden name is left out and no token stands in it.
+    expect(body.words).toBe('shop ledger');
+    expect(isDictationWords(body.words)).toBe(true);
     // The sound itself is never searched or changed.
     expect(body.audio).toBe(encodeBase64(new Uint8Array([1, 2, 3, 4])));
   });
