@@ -33,6 +33,18 @@ describe('brackets in a quotation: every place of its words is tried', () => {
     ['he is no[t]', 'he is not guilty'],
     ['No[thing] done', 'Nothing done'],
     ['is not[sic] guilty', 'is not guilty'],
+    ['whether he had signed the deed or not[.]', 'whether he had signed the deed or not, the suit fails'],
+    ['he is not[...] guilty', 'he is not in any way guilty'],
+    ['he is [...]not guilty', 'he is clearly not guilty'],
+    ['he is not[1] guilty', 'he is not guilty'],
+    ['[t]he court did not[, however,] hold', 'the court did not hold'],
+    ['ऐसा नहीं[।]', 'ऐसा नहीं, और'],
+    ['the names were [not disclosed] to him', 'the names were not disclosed to him'],
+    ['the text was [text not supplied] to him', 'the text was not supplied to him'],
+    ['the word [not in the original] stood', 'the word stood'],
+    ['the [sic: not plaintif] plaintiff', 'the plaintiff'],
+    ['here[in]after referred to as', 'hereinafter referred to as'],
+    ['the offence is [non-]bailable', 'the offence is non bailable'],
     ['the end [b] now', 'the end, one two three four five six seven eight nine ten eleven twelve now'],
   ])('takes "%s"', (quote, source) => { expect(exact(quote, source)).toBe(true) })
 

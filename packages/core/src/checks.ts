@@ -1016,16 +1016,21 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
 }
 
 // A quotation inside a quotation is written with single marks where the judgment has double ones: the two sides are
-// read with one kind of mark. An apostrophe inside a word is unchanged by this. A straight double mark behind a figure
-// that closes nothing stands for inches and is left as it is.
-const oneKindOfMark = (value: string): string => {
+// read with one kind of mark. An apostrophe inside a word is unchanged by this.
+const ANY_MARK = /["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu
+const oneKindOfMark = (value: string): string => value.replace(ANY_MARK, "'")
+/** Whether a mark behind a figure may stand for feet or inches: it closes nothing, or a word of measure follows it. */
+const holdsMeasure = (value: string): boolean => {
+  const marks = oneKindOfMark(value)
+  if (/\p{N}'\s*(?:in|long|wide|high|deep|tall|thick|broad|by|x|×|\p{N})(?![\p{L}\p{M}])/iu.test(marks)) return true
   let open = false
-  return value.replace(/["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu, (mark, at: number) => {
-    if (mark !== '"') return "'"
-    if (!open && /\p{N}/u.test(value.charAt(at - 1))) return mark
+  for (const hit of marks.matchAll(/'/gu)) {
+    const inWord = isWordish(marks.charAt(hit.index - 1)) && isWordish(marks.charAt(hit.index + 1))
+    if (inWord) continue
+    if (!open && /\p{N}/u.test(marks.charAt(hit.index - 1))) return true
     open = !open
-    return "'"
-  })
+  }
+  return false
 }
 
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
@@ -1034,8 +1039,10 @@ const compareQuotedWords = (compare: (quote: string, source: string) => Quotatio
   const words = withoutTrailingStop(inner.replace(CITE_MARKER, ''))
   const direct = compare(words, passageText)
   if (direct.exact) return direct
-  const nested = compare(oneKindOfMark(words), oneKindOfMark(passageText))
-  if (nested.exact) return nested
+  if (!holdsMeasure(words)) {
+    const nested = compare(oneKindOfMark(words), oneKindOfMark(passageText))
+    if (nested.exact) return nested
+  }
   const bare = withoutSingleQuoteDelimiters(words)
   if (bare !== words) {
     const relaxed = compare(bare, passageText)
