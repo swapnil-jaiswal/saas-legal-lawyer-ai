@@ -126,15 +126,19 @@ export const notePlace = (t: T, note: DownloadNote): string => {
   return note.place
 }
 
+/** The id of the box the order under challenge is typed in, given to it by the workspace. */
+export const IMPUGNED_ORDER_BOX = 'impugned-order-text'
+
 /**
  * The element id of the place a note names, written here once and read by the workspace: the paragraph of a drafted
- * section, the section itself where the note is about the whole part, the register of the parties, the list of dates
- * or the order under challenge. An id no screen draws simply leaves the reader on the tab that holds the place.
+ * section, the section itself where the note is about the whole part, the Edit button of the party, the first box of
+ * the date row (Add a date where the whole list is missing) or the box of the order under challenge. An id no screen
+ * draws simply leaves the reader on the step or the tab that holds the place.
  */
 export const noteAnchor = (note: DownloadNote): string => {
-  if (note.sectionId === 'party_register') return 'party-register'
-  if (note.sectionId === 'impugned_order') return 'panel-entry'
-  if (note.sectionId === 'list_of_dates') return 'chronology-list'
+  if (note.sectionId === 'party_register') return note.itemId === null ? 'party-register-add' : `party-edit-${note.itemId}`
+  if (note.sectionId === 'impugned_order') return IMPUGNED_ORDER_BOX
+  if (note.sectionId === 'list_of_dates') return note.itemId === null ? 'chronology-add' : `chronology-written-${note.itemId}`
   if (note.itemId !== null) return `paragraph-${note.itemId}`
   return `section-${note.sectionId}`
 }

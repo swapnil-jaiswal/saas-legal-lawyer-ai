@@ -2272,9 +2272,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (draftInFront || !returnFocusToOpener.current) return;
     returnFocusToOpener.current = false;
     const opener = openerRef.current;
-    if (opener !== null && opener.isConnected) {
+    if (opener !== null && opener.isConnected && opener.closest('[hidden]') === null) {
       opener.focus();
-      return;
+      // The button of the New draft form is still there but folded away after the draft is made, and takes no focus.
+      if (document.activeElement === opener) return;
     }
     const heading = document.getElementById(viewRef.current === 'due' ? 'due-heading' : 'drafts-heading');
     if (heading !== null) {

@@ -125,7 +125,7 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
             {t('design_p.masked')}
           </span>
         </div>
-        <button type="button" ref={editRef} style={editStyle} onClick={onEdit}>
+        <button id={`party-edit-${party.id}`} type="button" ref={editRef} style={editStyle} onClick={onEdit}>
           <Icon name="pencil" size={16} />
           {t('stagesix_parties.edit')}
         </button>

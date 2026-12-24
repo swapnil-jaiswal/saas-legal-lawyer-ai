@@ -37,7 +37,7 @@ export const holdsStandIn = (text: string): boolean => {
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
 
 const questionKey = (text: string): string =>
-  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.]$/u, '').trim()
+  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.।]$/u, '').trim()
 
 /** The open questions, each wording once, in the order asked. */
 export const clientQuestions = (questions: readonly Question[]): ClientQuestion[] => {

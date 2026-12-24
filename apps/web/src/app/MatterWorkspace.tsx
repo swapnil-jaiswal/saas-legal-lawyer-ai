@@ -122,7 +122,7 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
@@ -2204,18 +2204,31 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // a paragraph brings the paragraph into sight and puts the keyboard at it.
   const [placeToOpen, setPlaceToOpen] = useState<string | null>(null);
   const openNote = useCallback((note: DownloadNote): void => {
-    const entry = note.sectionId === PARTY_REGISTER_PLACE || note.sectionId === IMPUGNED_ORDER_PLACE
-      || note.sectionId === 'list_of_dates';
+    const entry: EntryStep | null = note.sectionId === PARTY_REGISTER_PLACE ? 'parties'
+      : note.sectionId === IMPUGNED_ORDER_PLACE ? 'order'
+        : note.sectionId === 'list_of_dates' ? 'facts' : null;
     // A question already open refuses this press before it changes the document, the view or the place (review 20).
     if (isAsking()) {
-      guard(() => { setStage(entry ? 'brief' : 'draft'); });
+      guard(() => { setStage(entry === null ? 'draft' : 'brief'); });
       return;
     }
-    if (!entry && note.document !== document) setDocument(note.document);
-    guard(() => { setStage(entry ? 'brief' : 'draft'); });
-    if (!entry) setDraftView('cards');
+    // A place in the Brief stands on one of its steps: the step is opened and the reveal puts the keyboard on the place.
+    if (entry !== null) {
+      guard(() => {
+        setStage('brief');
+        setStep(entry);
+        // The list is missing from the paper while its rows still wait for Confirm: the first of them is the place.
+        const waiting = note.sectionId === 'list_of_dates' && note.itemId === null
+          ? matter.chronology.find((row) => row.status === 'proposed') : undefined;
+        requestReveal('target', noteAnchor(waiting === undefined ? note : { ...note, itemId: waiting.id }));
+      });
+      return;
+    }
+    if (note.document !== document) setDocument(note.document);
+    guard(() => { setStage('draft'); });
+    setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, isAsking, setDocument, setStage]);
+  }, [document, guard, isAsking, matter.chronology, requestReveal, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.
@@ -2850,6 +2863,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const focusFactId = firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
+
+  // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
+  // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
+  const askingPaper = stayDocument ? definitionFor('stay') : definition;
+  const ownAsks = askingPaper === null || askingPaper.id === 'petition' ? null : Object.fromEntries(
+    askingPaper.questions.flatMap((question) => {
+      const key = `doctype.question.${askingPaper.id}.${question.key}`;
+      const asked = t(key);
+      return question.interviewKey === null || asked === key ? [] : [[question.interviewKey, asked]];
+    }));
   const stepPanes = [
     {
       id: 'overview' as const,
@@ -2876,6 +2899,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <div>
           <PasteEntry
+            orderBoxId={IMPUGNED_ORDER_BOX}
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
@@ -3003,6 +3027,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             })}
             stay={matter.stay}
             onStayChange={(stay) => edit({ ...matter, stay })}
+            {...(ownAsks === null ? {} : { asks: ownAsks })}
           />
           {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
             <DocQuestionsPanel

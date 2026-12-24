@@ -83,8 +83,10 @@ const wideControlStyle: CSSProperties = { ...controlStyle, marginBottom: 8 };
 
 const now = (): string => new Date().toISOString();
 
-const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
+const TopicField = ({ title, ask, boxId, checkId, boxKey, stored, onAnswer }: {
   title: string;
+  /** What stands above the box: the paper's own question, else the topic again. */
+  ask: string;
   boxId: string;
   checkId: string;
   boxKey: string;
@@ -97,7 +99,7 @@ const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
     <fieldset style={cardStyle}>
       <legend style={legendStyle}>{title}</legend>
       <label style={labelStyle} htmlFor={boxId}>
-        {title}
+        {ask}
       </label>
       <textarea
         id={boxId}
@@ -168,7 +170,7 @@ const WideTopicAsk = ({ title, question, boxId, boxKey, stored, last, onAnswer, 
 
 // The seven-topic interview with a full-form switch. Answers and stay choices are controlled by
 // the workspace: the component only reports what the advocate typed or ticked, with the topic key.
-export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange }: InterviewProps) => {
+export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange, asks }: InterviewProps) => {
   const t = useT();
   const fieldId = useId();
   const reliefRef = useRef<HTMLTextAreaElement | null>(null);
@@ -239,6 +241,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
       <TopicField
         key={topic.topic}
         title={title}
+        ask={asks?.[topic.topic] ?? title}
         boxId={boxId}
         checkId={checkId}
         boxKey={`interview:${topic.topic}:answer`}
@@ -255,7 +258,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   // Item 12, on a wide screen: one topic per screen as a real question.
   const renderWideTopic = (topic: Topic) => {
     const title = t(topic.titleKey);
-    const question = t(topic.questionKey);
+    const question = asks?.[topic.topic] ?? t(topic.questionKey);
     const stored = answerFor(topic.topic);
     const boxId = `${fieldId}-${topic.topic}`;
     return (

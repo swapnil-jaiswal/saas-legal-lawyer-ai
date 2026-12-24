@@ -12,7 +12,7 @@ import type { T } from '../../contractNext';
 
 /** The words of a question that decide whether it is the same question. */
 export const questionKey = (text: string): string =>
-  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.]$/u, '').trim();
+  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.।]$/u, '').trim();
 
 export interface QuestionGroup {
   key: string;

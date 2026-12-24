@@ -54,8 +54,9 @@ const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 // party to name and the preview in hand still matches the text.
 // A slot handed in under the order field (the Brief's one-line Hindi typing switch) stands between the order box and
 // the bare facts, before every button of the card (review 24, Sol 3 and DeepSeek m1).
+// orderBoxId: the id a note before the download brings the keyboard to.
 type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode;
-  underOrder?: ReactNode };
+  underOrder?: ReactNode; orderBoxId?: string };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
 // named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
@@ -63,7 +64,8 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
-  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder }: PasteEntryOwnProps) => {
+  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder,
+  orderBoxId }: PasteEntryOwnProps) => {
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -75,7 +77,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   // stays mounted either way, so nothing typed is lost. On a phone the press asks for the file chooser itself.
   const [uploadOpen, setUploadOpen] = useState(false);
   const [pickRequest, setPickRequest] = useState(0);
-  const orderId = `${fieldId}-order`;
+  const orderId = orderBoxId ?? `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
   const hintId = `${fieldId}-hint`;
   const staleId = `${fieldId}-stale`;
