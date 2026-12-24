@@ -143,8 +143,9 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
-// A single full stop right after the dots closes the words left out, so it belongs to the elision.
-const ELLIPSIS_AT = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/y
+// A single full stop right after the dots closes the words left out, so it belongs to the elision. Indian drafting
+// also writes the dots spaced (". . .") and marks words or paragraphs left out with stars ("* * *").
+const ELLIPSIS_AT = /(?:\.(?: ?\.){2}|\u2026|\*(?: ?\*){2})(?: ?\.(?! ?\.))?/y
 
 /** Straight forms of the curly characters main 1.8.0 folded together: no guillemets. */
 const LEGACY_FOLDED: Readonly<Record<string, string>> = {
@@ -452,7 +453,7 @@ function splitSegments(quote: string): QuoteSegment[] {
       const close = quote.indexOf(']', i + 1)
       if (close >= 0) { i = close; continue }
     }
-    if (char !== '.' && char !== '\u2026') continue
+    if (char !== '.' && char !== '\u2026' && char !== '*') continue
     ELLIPSIS_AT.lastIndex = i
     const match = ELLIPSIS_AT.exec(quote)
     if (match === null) continue
