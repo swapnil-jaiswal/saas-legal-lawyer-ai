@@ -183,6 +183,13 @@ const PUNCT_TAIL = '((?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE +
 const PUNCT_YEAR_FIRST_SOURCE = EDGE + ROUND_OR_BARE_YEAR + '(?:(' + PUNCT + '|' + SPACE + '*)(\\(' + SPACE + '*\\d{1,3}' + SPACE
   + '*\\)|\\d{1,3}(?!\\d)))?(' + PUNCT + '|' + SPACE + '+)' + PUNCT_REPORT + PUNCT_PAGE_GAP + PUNCT_PAGE + PUNCT_TAIL
 
+// AIR with its year and a court. Without the court, "AIR, 1987" is a radio station or an airline.
+const PUNCT_AIR = '((?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?|' + hindiReporterName('AIR') + '\\.?)(?![A-Za-z\\u0900-\\u097F]))'
+const PUNCT_COURT = '((?:SC|S\\.' + SPACE + '?C\\.?|All|Bom|Cal|Mad|Del|' + hindiReporterName('SC') + '\\.?)(?![A-Za-z\\u0900-\\u097F]))'
+// Groups: AIR, gap, year, gap, court, gap, page, tail.
+const PUNCT_AIR_SOURCE = EDGE + PUNCT_AIR + '(' + PUNCT + '|' + SPACE + '+)' + ROUND_OR_BARE_YEAR + '(' + PUNCT + '|' + SPACE + '+)'
+  + PUNCT_COURT + PUNCT_PAGE_GAP + PUNCT_PAGE + PUNCT_TAIL
+
 const SIGN = /[,:p]/
 // With a bare year the shape is weaker: it needs its volume wherever a sign stands.
 const acceptsYearFirst = (match: RegExpExecArray): boolean => {
@@ -191,7 +198,7 @@ const acceptsYearFirst = (match: RegExpExecArray): boolean => {
 }
 
 // The plain spelling of every punctuated citation in the text.
-const unpunctuated = (text: string): string => [PUNCT_YEAR_FIRST_SOURCE].reduce((out, source) =>
+const unpunctuated = (text: string): string => [PUNCT_YEAR_FIRST_SOURCE, PUNCT_AIR_SOURCE].reduce((out, source) =>
   out.replace(new RegExp(source, 'g'), (...args: unknown[]) => {
     const match = args.slice(0, -2) as string[]
     // Parts stand at odd places and gaps at even ones.
@@ -209,6 +216,7 @@ const citationSources = (): CitationSource[] => [
   { source: MANU_SOURCE, needsKnownReporter: false },
   { source: NEUTRAL_SOURCE, needsKnownReporter: false },
   { source: PUNCT_YEAR_FIRST_SOURCE, needsKnownReporter: false, punctuated: acceptsYearFirst },
+  { source: PUNCT_AIR_SOURCE, needsKnownReporter: false, punctuated: () => true },
 ]
 
 // The reporters and court codes a citation may carry, in three classes.

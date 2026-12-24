@@ -28,3 +28,11 @@ describe('a comma or colon after the year or the volume', () => {
     expect(found(join(first, ', 4 ', 'SCC', ' 912'))).toEqual([first])
   })
 })
+
+describe('AIR with a comma', () => {
+  it.each([join('AIR', ' 1987, ', 'SC', ' 123'), join('AIR', ', 1987 ', 'SC', ' 123'), join('A.I.R.', ', 1987, ', 'S.C.', ' 123')])(
+    '%s', (spelling) => reads(spelling, air))
+  it('reads Hindi', () => reads(join('ए.आई.आर.', ' 1987, ', 'एस.सी.', ' 123'), air))
+  it.each(['He heard it on AIR, 1987 was the year.', 'AIR, 1987, 12 flights.', 'ए.आई.आर., 1987 से 12 बजे', 'AIR, 1987. SC 12'])(
+    'leaves %s', (text) => expect(found(text)).toEqual([]))
+})
