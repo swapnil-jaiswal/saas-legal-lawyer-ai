@@ -176,7 +176,11 @@ PageValuesFormProps) => {
               before }));
             if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
             const next = numberOf(nextText);
-            if (next === null) return;
+            // Nor must a text that turns out to be no number ("13" of "13cm"); "13." may still become one.
+            if (next === null) {
+              if (!/^\d*[.,]?$/.test(nextText.trim()) && values[field.field] !== before) send({ [field.field]: before });
+              return;
+            }
             // A refused number must not leave its first digits in force ("13" of "130"): the earlier value goes back.
             if (problemOf(field.field, withValue(values, field.field, next)) !== null) {
               if (values[field.field] !== before) send({ [field.field]: before });

@@ -152,6 +152,24 @@ describe('FinalWordPanel', () => {
     rerender(<FinalWordPanel {...props} comparedWith="Affidavit" />);
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (3)' })).toBeNull(); });
   });
+  it('sets the file beside the words now on the screen when the draft changed while it was read', async () => {
+    let finish = (_: DraftRead): void => undefined;
+    const slow = vi.fn(() => new Promise<DraftRead>((resolve) => { finish = resolve; }));
+    const readFile = vi.fn(async (): Promise<EditedRead> => ({ text: DRAFT }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={slow} onClose={vi.fn()} />);
+    choose(docx());
+    await waitFor(() => { expect(slow).toHaveBeenCalled(); });
+    rerender(<FinalWordPanel readFile={readFile} onClose={vi.fn()}
+      readDraft={vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }))} />);
+    finish({ text: DRAFT });
+    expect(await screen.findByRole('heading', { name: /Look at these places/ })).toBeInTheDocument();
+  });
+  it('names a paragraph that is not there in words, not by a code', async () => {
+    show({ file: `${DRAFT}\n4. The facts of paragraph 99 above are repeated.` });
+    choose(docx());
+    expect(await screen.findByText('No paragraph with this number: paragraph 99')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/final_word\./);
+  });
   it('keeps a file being read when the screen redraws and the draft words stay the same', async () => {
     let finish = (_: EditedRead): void => undefined;
     const readFile = vi.fn(() => new Promise<EditedRead>((resolve) => { finish = resolve; }));

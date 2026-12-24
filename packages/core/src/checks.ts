@@ -1016,8 +1016,9 @@ const withoutSingleQuoteDelimiters = (value: string): string => {
 }
 
 // A quotation inside a quotation is written with single marks where the judgment has double ones: the two sides are
-// read with one kind of mark. An apostrophe inside a word is unchanged by this.
-const oneKindOfMark = (value: string): string => value.replace(/["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu, "'")
+// read with one kind of mark. An apostrophe inside a word is unchanged by this, and a
+// mark behind a figure is left as it is: it may stand for feet or inches.
+const oneKindOfMark = (value: string): string => value.replace(/(?<!\p{N})["\u201c-\u201f\u00ab\u00bb\u2018-\u201b]/gu, "'")
 
 const compareQuotedWords = (compare: (quote: string, source: string) => QuotationComparison, inner: string,
   passageText: string): QuotationComparison => {

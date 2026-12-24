@@ -552,7 +552,8 @@ export const insertDictatedText = (
   const prevChar = before.length > 0 ? before[before.length - 1] : undefined
   const nextChar = after.length > 0 ? after[0] : undefined
   // A straight quotation mark looks the same at both ends of a phrase, so its other neighbour says which end it is.
-  const prevCloses = /[^\s([{/“‘-]["']$/.test(before)
+  // An even number of double marks before the words means that the last one closes.
+  const prevCloses = /[^\s([{/“‘:=–—"'-]["']$/.test(before) && (prevChar !== '"' || (before.split('"').length - 1) % 2 === 0)
   const nextOpens = nextChar === '"' && isWordChar(after[1])
   if (prevChar !== undefined && !isSpace(prevChar) && (!OPENS.test(prevChar) || prevCloses) && isWordChar(insert[0])) {
     insert = ` ${insert}`

@@ -95,6 +95,7 @@ describe('insertDictatedText', () => {
     expect(insertDictatedText("the tenants'", 12, 12, 'goods').value).toBe("the tenants' goods")
     // Inside an open quotation, and before an apostrophe, no space is added.
     expect(insertDictatedText('said "', 6, 6, 'no').value).toBe('said "no')
+    expect(insertDictatedText('said:"', 6, 6, 'no').value).toBe('said:"no')
     expect(insertDictatedText('"no"', 3, 3, 'never').value).toBe('"no never"')
     expect(insertDictatedText("'s shop", 0, 0, 'Ram').value).toBe("Ram's shop")
   })
