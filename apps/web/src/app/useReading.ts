@@ -382,7 +382,9 @@ const indiaDateText = (untilMs: number, lang: 'en' | 'hi'): string => indiaDateO
 /** What the advocate asks for in one run. */
 interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadDocument; focus?: string }
 /** `stopped`: a limit stopped this reading, so a part of it is already saved on the draft under this id. */
-interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean }
+interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean
+  /** The names this run was approved with: Go on hides each of them again, also one that has left the register. */
+  map: MaskMap | null }
 
 /** True when `ask` goes on with the last run under its own id. A stopped reading is saved on the draft, so only the
  *  very same request goes on with it: another task, focus or second paper is a reading of its own. */
@@ -968,6 +970,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const goingOn = goesOnWith(last, args)
     const docId = goingOn ? last.id : newUuid()
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: true, stopped: goingOn && last.stopped,
+      map: goingOn ? last.map : null,
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     readingShared.update({ failed: true, retryDoc: args.doc })
@@ -977,7 +980,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [loadLimits, mapFor, newUuid, onRelayCall, showNotice])
 
   const sendRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }, preparedRun?: PreparedRun | null): void => {
+    refDoc?: ReadDocument; focus?: string }, preparedRun?: PreparedRun | null, baseMap?: MaskMap): void => {
     // Decision 10: the second paper goes with a review and nothing else; summary and follow-up never see it.
     const reference = args.task === 'review' ? args.refDoc : undefined
     // The optional focus goes with a summary and nothing else; blank means none, so the request is today's.
@@ -996,7 +999,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     // Both papers, the focus and nothing else: every text that leaves goes through the guard before the map is used.
-    const map = mapFor(args.doc, focus === undefined ? [] : [focus], undefined, reference,
+    const map = mapFor(args.doc, focus === undefined ? [] : [focus], baseMap, reference,
       () => { sendRun(args); })
     if (map === null) { showBlocked(); return }
     busyRef.current = true
@@ -1034,6 +1037,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
     // A stopped reading stays stopped until it is read in full, also when a try to go on fails in between.
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
+      map,
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     const sentFlag = { sent: false }
@@ -1068,7 +1072,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
           setFault(null)
           showNotice(RUN_REGISTER_MOVED)
           setOpen(true)
-          readingShared.update({ repreview: readingShared.get().repreview + 1 })
+          // An earlier part may already be counted: the next Confirm of this document keeps its one id, also on
+          // the month's last unit.
+          if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
+          readingShared.update({ retryDoc: args.doc, repreview: readingShared.get().repreview + 1 })
           return
         }
         if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
@@ -1203,20 +1210,23 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
   // of a name, is the advocate's choice: nothing is sent, the question is shown as it would go out, and the same
   // question is sent once they choose. Whatever text left the browser is the text the screen shows.
+  // False when nothing was started, so the question stays in its box.
   const askNow = useCallback((live: LiveReading, record: ReadingRecord, asked: string,
-    docHidden: string[]): void => {
-    if (caseBlocked !== null) { showBlocked(); return }
+    docHidden: string[]): boolean => {
+    if (caseBlocked !== null) { showBlocked(); return false }
     const map = mapFor(live.doc, [asked], undefined, undefined,
       () => { askNow(live, record, asked, docHidden); })
-    if (map === null) { showBlocked(); return }
+    if (map === null) { showBlocked(); return false }
     const snap = snapshotFor(live, asked, docHidden,
       () => { askNow(live, record, asked, docHidden); })
-    if (snap === null) { showBlocked(); return }
+    if (snap === null) { showBlocked(); return false }
     const checked = snap.signature
     // The pages just approved at this send or tick stay approved for the next unchanged question.
     const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
     setBusy(true)
+    const asking = { recordId: record.id, question: asked }
+    askFlow.asking(asking)
     showNotice(null)
     setFault(null)
     readingShared.update({ failed: false })
@@ -1283,9 +1293,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       }
     }).finally(() => {
       busyRef.current = false
+      // Only this call's own mark: a call of a draft closed meanwhile never clears the one on its way now.
+      if (askFlow.get().asking === asking) askFlow.asking(null)
       setBusy(false)
       loadLimits()
     })
+    return true
   }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportWithSent, onRelayCall, showNotice, stopNotice,
     caseBlocked, mapFor, showBlocked])
 
@@ -1358,8 +1371,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return true
     }
     askFlow.sent(record.id, null)
-    askNow(live, record, asked, docHidden)
-    return true
+    return askNow(live, record, asked, docHidden)
   }, [snapshotFor, openAskPreview, askNow, showNotice, caseBlocked, showBlocked])
 
   const onCopy = useCallback((text: string): void => {
@@ -1477,11 +1489,16 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const last = lastRun.current
     const live = currentDoc.current
     if (last === null || live === null || last.id !== recordId || live.id !== recordId) return
+    // A name changed or taken out of the register since the tick was hidden in what the advocate approved, so it stays
+    // hidden in the parts still to be sent. Names added since are hidden too. More is hidden than approved, never less.
+    const current = new Set(maskMapRef.current.entries.map((entry) => entry.original))
+    const baseMap = last.map !== null && last.map.entries.some((entry) => !current.has(entry.original))
+      ? chainMaskMap(last.map, maskMapRef.current) : undefined
     // The very same run: the document object and task, second paper and focus of the stopped run, so sendRun keeps
     // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
     sendRun({ doc: live.doc, docHidden: [...live.docHidden], task: last.task,
       ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
-      ...(last.focus === undefined ? {} : { focus: last.focus }) })
+      ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, baseMap)
   }, [canGoOn, sendRun])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {

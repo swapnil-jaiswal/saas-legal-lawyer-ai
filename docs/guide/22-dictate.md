@@ -12,7 +12,7 @@ Press "Dictate". The first time, a notice opens: "Before you start". It says tha
 
 Then speak. While Arzi records, a bar says "Listening" and has a "Stop" button. After you press "Stop", it says "Writing what you said…" and then "Ready to review".
 
-Arzi records in short pieces. It cuts a piece at a pause after about fifteen seconds, or after about thirty seconds without a pause. It stops by itself when the page is hidden or the day's time is used up.
+Arzi records in short pieces. It cuts a piece at a pause after about six seconds, or after about twelve seconds without a pause. It stops by itself when the page is hidden or the day's time is used up.
 
 The text arrives in the bar's box, "Dictated text to check". Read it there and correct it if you need to. Press "Insert" to put it into the box you are writing in, or "Discard" to throw it away. Nothing goes into the draft until you press "Insert". Right after inserting, "Undo insert" takes it out again.
 

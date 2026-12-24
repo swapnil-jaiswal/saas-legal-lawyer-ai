@@ -6,6 +6,7 @@
 // The answer carries the estimate and the smallest room left (leftMicroUsd), or null when the rule is off or no
 // dollar limit applies (rule off answers null whatever is stored, period or none).
 import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
+import { readTextLimited } from '../http'
 import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
 import { READING_MAX_PARTS, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
@@ -113,15 +114,10 @@ function partsOf(pages: number, planned: PlannedParts | null): ReadingPart[] {
 export const handleReadingEstimate: HandleReadingEstimate = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return fail(deps, 'bad_request', MESSAGES.badRequest)
-  }
-  if (utf8Bytes(text) > MAX_MODEL_BODY_BYTES) {
-    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
-  }
+  const read = await readTextLimited(req, MAX_MODEL_BODY_BYTES)
+  if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const text = read.text
   let raw: unknown
   try {
     raw = JSON.parse(text) as unknown

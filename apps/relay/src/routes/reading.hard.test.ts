@@ -155,6 +155,37 @@ describe('reading route hard cases', () => {
     expect((at.json.error as { code: string }).code).toBe('payload_too_large')
   })
 
+  it('stops a chunked body past the limit and does not wait for a cancel that never ends', async () => {
+    const s = setup()
+    let pulled = 0
+    const chunk = new Uint8Array(64_000).fill(0x41)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const request = new Request('https://relay.example/v1/reading', {
+      method: 'POST',
+      headers: { authorization: 'Bearer t', 'content-type': 'application/json', origin: 'https://app.example' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit)
+    const answer = await Promise.race([
+      handleReading(request, env, s.deps),
+      new Promise<'held'>((resolve) => {
+        setTimeout(() => resolve('held'), 100)
+      }),
+    ])
+    expect(answer).not.toBe('held')
+    expect(answer instanceof Response && answer.status).toBe(413)
+    expect(pulled).toBeLessThan(2_000_000)
+    expect(s.docLedger.claimDoc).not.toHaveBeenCalled()
+  })
+
   it('adds the Hindi language record last, and a missing one is 503 with nothing claimed', async () => {
     const s = setup()
     const r = await run(s, body({ language: 'hi' }))

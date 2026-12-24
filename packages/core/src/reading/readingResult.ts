@@ -29,6 +29,9 @@ const MAX_TEXT_CHARS = 2000
 const MAX_POINTS = 200
 /** Results kept per document: the summary or review plus its follow-ups, with room to spare. */
 const MAX_RESULTS = 200
+/** Places named for one result. A long Word file has thousands of paragraphs, and every one looked at or not read is
+ *  named: this cap only stops a damaged list. */
+const MAX_REFS = 20_000
 
 const SUMMARY_HEADINGS: readonly PointHeading[] = ['ratio', 'facts', 'issues', 'findings', 'order']
 const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
@@ -73,6 +76,14 @@ const cut = (text: string, limit: number): string => {
   const last = text.charCodeAt(end - 1)
   if (last >= 0xd800 && last <= 0xdbff) end -= 1
   return text.slice(0, end)
+}
+
+/** A point's text within its limit. One that is over ends at a whole word with a mark, so it never reads as all of it. */
+const pointText = (text: string): string => {
+  if (text.length <= MAX_TEXT_CHARS) return text
+  const head = cut(text, MAX_TEXT_CHARS - 1)
+  const words = head.replace(/\s+\S*$/, '')
+  return words === head ? `${head}\u2026` : `${words} \u2026`
 }
 
 const isWholeNumber = (value: unknown): value is number =>
@@ -187,7 +198,7 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
   if (typeof quote !== 'string' || quote.trim() === '') return null
   const ref = readPlace(raw)
   if (ref === null) return null
-  const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
+  const base: ReadingPoint = { heading: heading as PointHeading, text: pointText(text), ref,
     quote: readWireQuote(quote) }
   if (base.quote !== quote) wholeQuotes.set(base, quote)
   if (task !== 'review') return base
@@ -320,7 +331,7 @@ const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap):
     if (text === null || quote === null || !HEADINGS[task].includes(heading)) return null
     const ref = readRef(point.ref)
     if (ref === null) return null
-    const base: ReadingPoint = { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote: storedQuote(quote) }
+    const base: ReadingPoint = { heading, text: pointText(text), ref, quote: storedQuote(quote) }
     const whole = quote
     if (task !== 'review') return { point: base, whole, refFailed: false }
     if (damagedRefs.has(point)) return { point: base, whole, refFailed: true }
@@ -363,7 +374,7 @@ const isOnSecondPaper = (refDoc: ReadDocument | undefined, point: ReadingPoint):
 /** Keeps only the refs that name a place: a stored or sent value never becomes a place it was not. */
 const readRefs = (value: unknown): PlaceRef[] | null => {
   if (value === null || value === undefined) return null
-  const list = readList(value, MAX_POINTS)
+  const list = readList(value, MAX_REFS)
   if (list === null) return null
   const refs: PlaceRef[] = []
   for (let i = 0; i < list.count; i += 1) {
@@ -408,7 +419,7 @@ const readStoredPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null =
   if (typeof quote !== 'string' || quote.trim() === '') return null
   const ref = readRef(field(raw, 'ref'))
   if (ref === null) return null
-  const base: ReadingPoint = { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref,
+  const base: ReadingPoint = { heading: heading as PointHeading, text: pointText(text), ref,
     quote: storedQuote(quote) }
   if (task !== 'review') return base
   const refAt = readRef(field(raw, 'refAt'))
@@ -570,13 +581,16 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   // result cut off without a stop carries the cut-off warning. A stopped result takes precedence over the cut-off
   // flag, as on the screen.
   const stopped = result.stopped
+  // A count of one part reads in the singular, in English and in Hindi.
+  const partsKey = stopped?.of === 1
   if (result.task === 'review' && stopped !== undefined) {
-    lines.push(translate(language, 'reading_result.stopped_review',
+    lines.push(translate(language, partsKey ? 'reading_result.stopped_review_one' : 'reading_result.stopped_review',
       { done: stopped.partsDone, of: stopped.of }))
   } else if (stopped !== undefined) {
     // A summary or a follow-up stopped by a limit says in one line that it stopped at a limit and how many parts
     // were read, so the note never reads as complete.
-    lines.push(translate(language, 'reading_result.stopped_parts', { done: stopped.partsDone, of: stopped.of }))
+    lines.push(translate(language, partsKey ? 'reading_result.stopped_parts_one' : 'reading_result.stopped_parts',
+      { done: stopped.partsDone, of: stopped.of }))
   } else if (isIncomplete(result)) {
     lines.push(translate(language, 'reading_result.incomplete'))
   }

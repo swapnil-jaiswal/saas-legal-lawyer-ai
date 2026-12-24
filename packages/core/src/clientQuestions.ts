@@ -18,18 +18,26 @@ export const EXTRACT_NOTICES = {
 } as const
 const APP_NOTICES: readonly string[] = Object.values(EXTRACT_NOTICES)
 // A stand-in for a hidden name means nothing to the client. Any PARTY in capitals, with optional spaces and an
-// underscore and any suffix (PARTY_1, PARTY_ 1, PARTY _1, PARTY_A, PARTY1, PARTY 3, PARTY_3A, PARTY_X, PARTY_,
-// PARTY_ONE), or a numbered form in any spelling (party_3, Party-3, Party3, party3), with or without brackets
-// ([PARTY 3], [[PARTY]], [[PARTY_1A]], [[PARTY_12AB]], [[Party_3]]), not inside a longer word such as THIRDPARTY_2
-// or third-party-2. PARTY_WISE, party wise, partywise, "party 3 days before", "third party 3", "opposite party 2"
-// and "Party 1 or party 2" in ordinary words are not stand-ins.
-const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]?)?|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?)\]{0,2}|(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]?)|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?))(?![A-Za-z0-9])/u;
-/** True when the words still hold a stand-in for a hidden name, which the client cannot read. */
-export const holdsStandIn = (text: string): boolean => STAND_IN.test(text)
+// underscore and a stand-in suffix (PARTY_1, PARTY_ 1, PARTY _1, PARTY_A, PARTY1, PARTY 3, PARTY_3A, PARTY_X, PARTY_,
+// PARTY_ONE, PARTY A, PARTY ONE), or any PARTY form in brackets ([[PARTY]], [PARTY 3], [[Party 3]], [[Party_3]],
+// [Party 5]), or a numbered form in any spelling (party_3, Party-3, Party3, party3), not inside a longer word
+// such as THIRDPARTY_2 or third-party-2. Capital words after PARTY that are ordinary words (WHICH PARTY PAID THE
+// FEE?, THIRD PARTY INSURANCE, PARTY WISE, PARTY NAME, PARTY LIST), lowercase PARTY_WISE and party wise, partywise,
+// "party 3 days before", "third party 3", "opposite party 2", "Party 1 or party 2" and a sentence that opens
+// with a capital word, a number and small words ("PARTY 3 days before the hearing") are not stand-ins.
+const SENTENCE_START_NUMBERED = /(^|[.!?][ \t\u00A0]+)(PARTY[ \t\u00A0]*\d+)(?=[ \t\u00A0]+\p{Ll})/gu;
+const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]+[A-Z0-9_]+|\d+[A-Z]*)?|[Pp][Aa][Rr][Tt][Yy](?:[ \t\u00A0]*_[ \t\u00A0]*[A-Za-z0-9]*|[ \t\u00A0]*\d+[A-Za-z]?))\]{0,2}|(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WISE(?![A-Za-z0-9]))(?:PARTY(?:[ \t\u00A0]*_[ \t\u00A0]*[A-Z0-9_]*|[ \t\u00A0]*\d+[A-Z]*|[ \t\u00A0]+[A-Z](?![A-Z0-9])|[ \t\u00A0]+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)(?![A-Z0-9]))|[Pp][Aa][Rr][Tt][Yy](?:_|[\u2010-\u2015-])?\d+[A-Za-z]?))(?![A-Za-z0-9])/u;
+/** True when the words still hold a stand-in for a hidden name, which the client cannot read. Invisible format
+ * characters (U+200B, U+200D, U+2060, U+FEFF and the rest of Cf) are left out before the test. */
+const FORMAT_CHARS = /\p{Cf}/gu
+export const holdsStandIn = (text: string): boolean => {
+  const plain = text.replace(FORMAT_CHARS, '').replace(SENTENCE_START_NUMBERED, '$1PARTY')
+  return STAND_IN.test(plain)
+}
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
 
 const questionKey = (text: string): string =>
-  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.]$/u, '').trim()
+  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.।]$/u, '').trim()
 
 /** The open questions, each wording once, in the order asked. */
 export const clientQuestions = (questions: readonly Question[]): ClientQuestion[] => {
@@ -39,7 +47,7 @@ export const clientQuestions = (questions: readonly Question[]): ClientQuestion[
     try {
       if (typeof question !== 'object' || question === null) continue
       if (typeof question.id !== 'string' || question.status !== 'open') continue
-      const text = typeof question.text === 'string' ? question.text.replace(/\s+/gu, ' ').trim() : ''
+      const text = typeof question.text === 'string' ? question.text.replace(/[^\S\p{Cf}]+/gu, ' ').trim() : ''
       if (!hasVisibleText(text)) continue
       // A question the model or the extraction asked about a fact is suggested, unless the draft left it out.
       // The app's own notes and a question that still holds a stand-in for a name are not.
@@ -48,7 +56,7 @@ export const clientQuestions = (questions: readonly Question[]): ClientQuestion[
       const one = found.get(key)
       if (one === undefined) {
         found.set(key, { id: question.id, text, suggested: fact })
-      } else if (fact) {
+      } else if (fact && !forAdvocate(one.text)) {
         one.suggested = true
       }
     } catch {

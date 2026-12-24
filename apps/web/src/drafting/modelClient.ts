@@ -95,8 +95,8 @@ export const createModelClient: CreateModelClient = ({ baseUrl, getIdToken, fetc
       try {
         parsed = await readJson(response);
       } catch {
-        // The answer body broke off while it was read; the call still answers with a refusal.
-        return refused(response.status, 'internal', 'The relay sent an answer the client could not read');
+        // The connection dropped while the answer was read: the answer never arrived, as with the lookups (ikClient).
+        return refused(response.status, 'network', 'Could not read the relay answer', true);
       }
       if (response.ok) {
         if (!isModelResponse(parsed)) {

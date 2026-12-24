@@ -791,7 +791,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (!stopped()) {
         if (sent.sent) {
           // The request reached the client before something on the app side threw: the answer was lost, so the app
-          // cannot tell whether the call counted against the allowance.
+          // cannot tell whether the call counted against the allowance. Try again repeats this section, not an older
+          // fault.
+          faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
           setFault(relayFault('model', 'internal'));
           refreshMe?.();
         } else {
@@ -819,8 +821,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           calls.push({ added: false, questions: 0, stale: false });
           return current;
         }
-        const before = current.sections[sending.sectionId]?.revisions.length ?? 0;
-        const after = next.sections[sending.sectionId]?.revisions.length ?? 0;
+        // The number of the revision in force, not how many are kept: a section keeps only its last twenty.
+        const before = current.sections[sending.sectionId]?.currentRev ?? 0;
+        const after = next.sections[sending.sectionId]?.currentRev ?? 0;
         calls.push({ added: after > before, questions: Math.max(0, next.questions.length - current.questions.length),
           stale: next.sections[sending.sectionId]?.status === 'stale' });
         return next;
@@ -927,7 +930,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (!stopped()) {
         if (sentState.sent) {
           // The request reached the client before something on the app side threw: the answer was lost, so the app
-          // cannot tell whether the call counted against the allowance.
+          // cannot tell whether the call counted against the allowance. Try again asks for this extraction's Preview.
+          faultCause.current = { kind: 'extract' };
           setFault(relayFault('model', 'internal'));
           refreshMe?.();
         } else {

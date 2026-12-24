@@ -852,6 +852,22 @@ describe('oneSignIn: begin', () => {
     expect(JSON.stringify(request)).not.toContain('advocate@example.com');
   });
 
+  it('keeps the refusal when a choose start fails, so a plain press still offers the account list', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(true);
+    h.redirect.start.mockRejectedValueOnce(new Error('storage_blocked'));
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false, choose: true });
+    await h.flush();
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: false, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+  });
+
   it('uses choose without a hint for another account', async () => {
     const h = makeHarness({ initialStorage: { 'arzi.signin': JSON.stringify({ sub: 'sub-0001', drive: true }) } });
     h.setFinish({ kind: 'quiet' });
@@ -902,6 +918,18 @@ describe('oneSignIn: begin', () => {
     h.redirect.start.mockClear();
     h.one.begin({ drive: true });
     expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'consent', accountHint: 'sub-0001' });
+  });
+
+  it('uses choose without a hint after a renewal was not allowed, so another account can be picked', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(true);
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: false, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
   });
 
   it('reports storage_blocked, tells state listeners and leaves the page usable when start rejects', async () => {
@@ -1562,6 +1590,15 @@ describe('oneSignIn: disconnectDrive', () => {
     expect(h.one.mode()).toBe('redirect');
   });
 
+  it('after a code return answered changed, begin reloads instead of going to Google again', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    h.one.begin({ drive: true });
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start).not.toHaveBeenCalled();
+  });
+
   it('a confirmed Disconnect ends Drive whatever a renewal answers afterwards', async () => {
     const h = makeHarness({ finish: codeReturn() });
     h.client.code.mockResolvedValue(
@@ -1871,5 +1908,57 @@ describe('oneSignIn: the sign-out mark and a failed code exchange', () => {
     await h.one.init('client-1');
     expect(h.client.oneSignIn).toHaveBeenCalledTimes(1);
     expect(h.client.code).toHaveBeenCalledTimes(1);
+  });
+
+  it('after changed, a later init that /config answers true clears the reload and the next press goes to Google', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    expect(h.one.mode()).toBe('redirect');
+    h.setFinish({ kind: 'none' });
+    await h.one.init('client-1');
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(2);
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true });
+    expect(h.reload).not.toHaveBeenCalled();
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'normal' });
+  });
+
+  it('after not_allowed, a failed start keeps the refusal so the next press still chooses without a hint', async () => {
+    const h = await signedInHarness();
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'not_allowed' });
+    h.advance(3300_000);
+    await h.flush();
+    expect(h.one.notice()).toBe('not_allowed');
+    h.redirect.start.mockRejectedValueOnce(new Error('storage_blocked'));
+    h.one.begin({ drive: false });
+    await h.flush();
+    expect(h.one.notice()).toBe('storage_blocked');
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: false });
+    expect(h.redirect.start).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+    expect(h.redirect.start.mock.calls[0]?.[0]?.kind).toBe('choose');
+  });
+
+  it('a code return answered not_allowed keeps the refusal across a failed start and a choose start', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValueOnce({ ok: false, reason: 'not_allowed' });
+    await h.one.init('client-1');
+    expect(h.one.notice()).toBe('not_allowed');
+    h.redirect.start.mockRejectedValueOnce(new Error('storage_blocked'));
+    h.one.begin({ drive: true });
+    await h.flush();
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true });
+    expect(h.redirect.start.mock.calls[0]?.[0]).toEqual({ drive: true, kind: 'choose' });
+    expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
+
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true, choose: true });
+    expect(h.redirect.start.mock.calls[0]?.[0]?.kind).toBe('choose');
+    h.redirect.start.mockClear();
+    h.one.begin({ drive: true });
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'choose' });
   });
 });

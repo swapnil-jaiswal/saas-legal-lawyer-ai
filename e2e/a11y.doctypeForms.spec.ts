@@ -143,7 +143,7 @@ test('counter affidavit and interim relief forms in Hindi (1280px)', async ({ pa
     const titleBox = page.getByRole('textbox', { name: 'मुकदमे का शीर्षक' });
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ नया मसौदा' }).click();
     await titleBox.fill(title);
-    await page.getByRole('radio', { name: 'अन्य दस्तावेज़' }).check();
+    await page.getByRole('radio', { name: 'अन्य प्रकार के दस्तावेज़' }).check();
     const picker = page.getByRole('combobox', { name: 'दस्तावेज़ का प्रकार', exact: true });
     await picker.selectOption(docType);
     await expectNamedControls(page, `New draft form Hindi ${docType}`);

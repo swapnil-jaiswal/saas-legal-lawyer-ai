@@ -60,7 +60,7 @@ const answerQuestions = async (page: Page): Promise<void> => {
   // The deponent's authority reuses the interview topic, asked one topic at a time on a wide screen.
   const topics = page.getByRole('navigation', { name: 'Topics' });
   await topics.getByRole('button', { name: "Deponent's authority" }).click();
-  const authority = page.getByLabel('How does the deponent know the facts stated in the affidavit?');
+  const authority = page.getByLabel('Whether the deponent is the respondent or an officer authorised by the respondent');
   await authority.fill(DEPONENT_AUTHORITY_ANSWER);
   await expect(authority).toHaveValue(DEPONENT_AUTHORITY_ANSWER);
   // The panel asks which writ petition the counter affidavit answers.

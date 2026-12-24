@@ -391,7 +391,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
 
       {live.length === 0 ? null : (
         <p className="badge" style={countStyle} role={shown.length === 0 ? undefined : 'status'}>
-          {t('draft_search.count', { shown: shown.length, total: live.length })}
+          {t(live.length === 1 ? 'draft_search.count_one' : 'draft_search.count', { shown: shown.length, total: live.length })}
         </p>
       )}
       {body}

@@ -102,11 +102,11 @@ export const citationsWords: UiCatalogue = {
   },
   'citations.support.skipped_one': {
     en: 'Check all did not send 1 held check because part of a name or a number is still visible in its claim: {citations}. Tick it and press Check support.',
-    hi: 'सभी जाँचें ने 1 रुकी हुई जाँच नहीं भेजी क्योंकि उसके दावे में किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है: {citations}। उस पर निशान लगाकर समर्थन जाँचें दबाएँ।',
+    hi: 'सभी जाँचों ने 1 रुकी हुई जाँच नहीं भेजी क्योंकि उसके दावे में किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है: {citations}। उस पर निशान लगाकर समर्थन जाँचें दबाएँ।',
   },
   'citations.support.skipped_many': {
     en: 'Check all did not send {count} held checks because part of a name or a number is still visible in their claims: {citations}. Tick each and press Check support.',
-    hi: 'सभी जाँचें ने {count} रुकी हुई जाँचें नहीं भेजीं क्योंकि उनके दावों में किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है: {citations}। हर एक पर निशान लगाकर समर्थन जाँचें दबाएँ।',
+    hi: 'सभी जाँचों ने {count} रुकी हुई जाँचें नहीं भेजीं क्योंकि उनके दावों में किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है: {citations}। हर एक पर निशान लगाकर समर्थन जाँचें दबाएँ।',
   },
 
   // The gate on the download.

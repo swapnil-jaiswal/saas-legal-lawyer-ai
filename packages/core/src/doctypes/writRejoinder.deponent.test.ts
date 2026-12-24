@@ -1,5 +1,5 @@
-// The writ rejoinder's affidavit opening names the deponent from the register, as an application's does; the counter
-// affidavit keeps printing exactly as before. Invented words only.
+// The writ rejoinder's and the counter affidavit's affidavit openings name the deponent from the register, as an
+// application's does. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { buildCaseDocument } from '../buildDocument'
@@ -120,16 +120,19 @@ describe('the rejoinder oath stands above the first section that prints', () => 
   }
 })
 
-describe('the counter affidavit stays as it prints', () => {
-  it('prints the same document byte for byte as 16ef8504 built', () => {
+describe('the counter affidavit opening', () => {
+  it('prints the opening above the first reply section, byte for byte', () => {
     const hash = createHash('sha256').update(JSON.stringify(build(counterAffidavit(), 'counter_affidavit'))).digest('hex')
-    expect(hash).toBe('591773059f30adfe217702504cd9511dd8689d31776a852caeadac3b4010cd0a')
+    expect(hash).toBe('eb2a56807bc4ff73fdc8a49316522e1489a72ac310d481488badf4f7fdae5023')
   })
 
-  it('prints the same text as 16ef8504 built', () => {
+  it('prints the opening line above the preliminary submissions', () => {
     expect(textsOf(build(counterAffidavit(), 'counter_affidavit'))).toEqual([
       '__________', '__________', '__________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
-      '1. Mirel Tandakar', '…Respondent(s)', 'Preliminary submissions', 'Invented preliminary submission.',
+      '1. Mirel Tandakar', '…Respondent(s)',
+      'I, Mirel Tandakar, aged about __________ years, __________, resident of __________, the deponent, do hereby '
+      + 'solemnly affirm and state as under:',
+      'Preliminary submissions', 'Invented preliminary submission.',
       'Para-wise reply to the writ petition', 'Invented para-wise reply.', 'VERIFICATION', 'Invented verification.',
       'Place: Invented Town', 'Date: 2031-04-05', 'DEPONENT', '__________', '__________', '__________',
       'Place: Invented Town', 'Date: 2031-04-05',

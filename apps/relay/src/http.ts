@@ -46,3 +46,52 @@ export function allowedOrigin(req: Request, allowedOrigins: string): string | nu
   if (origin === '') return null
   return corsHeaders(origin, allowedOrigins)['Access-Control-Allow-Origin'] === undefined ? null : origin
 }
+
+/** The outcome of reading a request body with a byte cap: the text, a body past the cap, or a stream that failed. */
+export type LimitedText =
+  | { kind: 'ok'; text: string }
+  | { kind: 'too_large' }
+  | { kind: 'unreadable' }
+
+/**
+ * Reads a request body with a byte cap, chunk by chunk, and stops at the first chunk that passes the cap: a large
+ * body is refused, never held whole. A body of exactly maxBytes passes. The cancel on a refused body is started
+ * but never awaited: a cancel that does not end must not hold the answer back.
+ */
+export async function readTextLimited(req: Request, maxBytes: number): Promise<LimitedText> {
+  const body = req.body
+  if (body === null) return { kind: 'ok', text: '' }
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    let step: { done: boolean; value?: Uint8Array }
+    try {
+      step = await reader.read()
+    } catch {
+      return { kind: 'unreadable' }
+    }
+    if (step.done) break
+    const value = step.value
+    if (value !== undefined) {
+      total += value.byteLength
+      if (total > maxBytes) {
+        try {
+          const cancelled = reader.cancel()
+          if (cancelled !== undefined && typeof cancelled.catch === 'function') cancelled.catch(() => undefined)
+        } catch {
+          // The too-large answer goes out either way.
+        }
+        return { kind: 'too_large' }
+      }
+      chunks.push(value)
+    }
+  }
+  const all = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    all.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { kind: 'ok', text: new TextDecoder().decode(all) }
+}

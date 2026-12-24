@@ -24,6 +24,8 @@ export const draftSearchWords: UiCatalogue = {
   'draft_search.state.finished': { en: 'Finished', hi: 'पूरा हुआ' },
   'draft_search.clear': { en: 'Clear search and filters', hi: 'खोज और छन्नी हटाएँ' },
   'draft_search.count': { en: '{shown} of {total} drafts', hi: '{total} में से {shown} ड्राफ्ट' },
+  // One draft in all: the English noun is singular, the Hindi word does not change.
+  'draft_search.count_one': { en: '{shown} of {total} draft', hi: '{total} में से {shown} ड्राफ्ट' },
   'draft_search.none': {
     en: 'No draft matches the search and the filters.',
     hi: 'इस खोज और इन छन्नियों से कोई ड्राफ्ट नहीं मिला।',

@@ -38,7 +38,7 @@ If a draft in the backup has no paper size, the draft already on this device kee
 
 The messages you may see are these.
 
-- "Wrong password. Check the password and try again.".
+- "Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.".
 - "That file is not an Arzi backup. Choose a backup file and try again.".
 - "The backup could not be imported. Check the file and the password.".
 - "Choose a backup file first." and "Enter the backup password.".

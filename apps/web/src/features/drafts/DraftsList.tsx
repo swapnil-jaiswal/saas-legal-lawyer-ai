@@ -162,7 +162,7 @@ const DraftRow = ({
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}> {t('status.archived')}</span>
           ) : null}
-          {isOverdue(draft.dueDate, today) ? (
+          {draft.status !== 'filed' && draft.status !== 'archived' && isOverdue(draft.dueDate, today) ? (
             <span className="badge badge--danger" style={dueBadgeStyle}>
               <Icon name="triangle-alert" size={18} />
               {t('tracker.overdue')}
@@ -248,7 +248,13 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   const fromLang = useT();
   const t = boundT ?? fromLang;
   const lang = useUiLang();
-  const visible = drafts.filter((draft) => !draft.deleted);
+  // Newest edited first, as the Drafts view reads, by the instant its stamp names; equal instants keep input order.
+  const instant = (draft: DraftMeta): number => {
+    const at = Date.parse(draft.updatedAt ?? '');
+    return Number.isNaN(at) ? 0 : at;
+  };
+  const visible = drafts.filter((draft) => !draft.deleted)
+    .sort((a, b) => instant(b) - instant(a));
 
   if (visible.length === 0) {
     return (

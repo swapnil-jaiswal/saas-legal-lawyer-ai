@@ -80,3 +80,14 @@ describe('TrackerFilters, the dates in words', () => {
     expect(empty).toHaveStyle({ minHeight: '20px' });
   });
 });
+
+describe('TrackerFilters, a due range typed backwards', () => {
+  it('says that no draft can match, and says nothing for a range in order', () => {
+    const { unmount } = render(<TrackerFilters t={t} value={{ dueFrom: '2026-12-25', dueTo: '2026-12-01' }}
+      options={options} statuses={statuses} onChange={vi.fn()} />);
+    expect(screen.getByText('[tracker.filter.due_backwards]')).toBeInTheDocument();
+    unmount();
+    setup({ dueFrom: '2026-12-01', dueTo: '2026-12-25' });
+    expect(screen.queryByText('[tracker.filter.due_backwards]')).toBeNull();
+  });
+});

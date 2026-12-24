@@ -119,6 +119,10 @@ export const bodySearchFields = (body: unknown): BodySearchFields => {
 
   const details = body['caseDetails']
   if (isRecord(details)) found.caseNumber = asText(details['caseNumber'])
+  // A paper filed in a suit asks its number as a question of its own (causeTitleQuestions), not as the case number.
+  const answers = body['docAnswers']
+  const suit = isRecord(answers) ? asText(answers['suit_number']).trim() : ''
+  if (suit !== '' && suit !== found.caseNumber.trim()) found.caseNumber = `${found.caseNumber} ${suit}`.trim()
 
   try {
     for (const entry of openEntries(readDiary(body['diary']))) {

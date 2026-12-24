@@ -40,7 +40,7 @@ import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Pa
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
-import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
+import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -57,6 +57,7 @@ import { translate } from '@arzi/core/i18n';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
@@ -124,7 +125,7 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, NotesFramingContext, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
@@ -189,7 +190,7 @@ import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
-import { EntrySteps } from '../features/entry/EntrySteps';
+import { EntrySteps, OPTIONAL } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
 import { DraftOverview } from '../features/entry/DraftOverview';
 import type { ContinueTarget } from '../features/entry/DraftOverview';
@@ -738,6 +739,35 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
 // The Indian day of this instant, as the tracker reads it: just after midnight in India the UTC day is still the day
 // before, and a date typed for today must not read as a later one. The machine's own time zone never moves it.
 export const localDay = (at: IsoDateTime): IsoDate => indiaDay(new Date(at));
+
+// The number a printed paragraph label stands for: arabic digits, a bijective alphabetic label or a lower-case
+// roman numeral. A label of another style gives null and the caller falls back to the place in the section.
+const numberOfLabel = (label: string, style: string | undefined): number | null => {
+  if (/^\d+$/.test(label)) return Number.parseInt(label, 10)
+  if (style === 'lower_roman') {
+    if (!/^[ivxlcdm]+$/.test(label)) return null
+    const values: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
+    let total = 0
+    for (let at = 0; at < label.length; at += 1) {
+      const value = values[label.charAt(at)] ?? 0
+      const next = values[label.charAt(at + 1)] ?? 0
+      total += value < next ? -value : value
+    }
+    return total > 0 ? total : null
+  }
+  if (style === 'upper_alpha' || style === 'lower_alpha') {
+    if (!/^[A-Za-z]+$/.test(label)) return null
+    let total = 0
+    for (let at = 0; at < label.length; at += 1) {
+      const code = label.charCodeAt(at)
+      const digit = style === 'upper_alpha' ? code - 65 : code - 97
+      if (digit < 0 || digit > 25) return null
+      total = total * 26 + digit + 1
+    }
+    return total
+  }
+  return null
+}
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
@@ -2211,18 +2241,31 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // a paragraph brings the paragraph into sight and puts the keyboard at it.
   const [placeToOpen, setPlaceToOpen] = useState<string | null>(null);
   const openNote = useCallback((note: DownloadNote): void => {
-    const entry = note.sectionId === PARTY_REGISTER_PLACE || note.sectionId === IMPUGNED_ORDER_PLACE
-      || note.sectionId === 'list_of_dates';
+    const entry: EntryStep | null = note.sectionId === PARTY_REGISTER_PLACE ? 'parties'
+      : note.sectionId === IMPUGNED_ORDER_PLACE ? 'order'
+        : note.sectionId === 'list_of_dates' ? 'facts' : null;
     // A question already open refuses this press before it changes the document, the view or the place (review 20).
     if (isAsking()) {
-      guard(() => { setStage(entry ? 'brief' : 'draft'); });
+      guard(() => { setStage(entry === null ? 'draft' : 'brief'); });
       return;
     }
-    if (!entry && note.document !== document) setDocument(note.document);
-    guard(() => { setStage(entry ? 'brief' : 'draft'); });
-    if (!entry) setDraftView('cards');
+    // A place in the Brief stands on one of its steps: the step is opened and the reveal puts the keyboard on the place.
+    if (entry !== null) {
+      guard(() => {
+        setStage('brief');
+        setStep(entry);
+        // The list is missing from the paper while its rows still wait for Confirm: the first of them is the place.
+        const waiting = note.sectionId === 'list_of_dates' && note.itemId === null
+          ? matter.chronology.find((row) => row.status === 'proposed') : undefined;
+        requestReveal('target', noteAnchor(waiting === undefined ? note : { ...note, itemId: waiting.id }));
+      });
+      return;
+    }
+    if (note.document !== document) setDocument(note.document);
+    guard(() => { setStage('draft'); });
+    setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, isAsking, setDocument, setStage]);
+  }, [document, guard, isAsking, matter.chronology, requestReveal, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.
@@ -2241,6 +2284,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const renderText = useCallback((text: string): string =>
     citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
     [labels, matter.authorities, t]);
+  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
+  const sheetRenderText = useCallback((text: string): string =>
+    resolveExportRefs(text, labels, matter.authorities).text,
+    [labels, matter.authorities]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
@@ -2321,13 +2368,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
-    edit(undoEdit(matter, sectionId, paragraphId, before));
+    autosave.editWith((current) => undoEdit(current, sectionId, paragraphId, before));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [edit, matter]);
+  }, [autosave]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));
@@ -2535,23 +2582,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
-    const draft = matter.sections[sectionId];
-    if (draft === undefined) return;
-    edit({
-      ...matter,
-      sections: {
-        ...matter.sections,
-        [sectionId]: {
-          ...draft,
-          revisions: draft.revisions.map((revision) => revision.rev !== draft.currentRev ? revision : {
-            ...revision,
-            paragraphs: revision.paragraphs.map((paragraph) =>
-              (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId) ? { ...paragraph, basis } : paragraph),
-          }),
-        },
-      },
-    });
-  }, [edit, matter]);
+    autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
+  }, [autosave]);
 
   // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
   // is pure and runs on the device: nothing here goes to the relay or to a model, nothing here changes a word of the
@@ -2699,7 +2731,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
   // A citation on the paper opens its authority on the Authorities stage (Fable 14, Astra 10); the link above the
   // judgment then reads "Back to <section> ¶<n>" and returns to the Draft stage. Cleared when another way opens it.
-  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number;
+  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number | string;
     passageId: string | null; cite: string } | null>(null);
   // Back from the judgment: the citation the advocate pressed takes the focus again on the paper.
   const [citationReturn, setCitationReturn] = useState<string | null>(null);
@@ -2708,7 +2740,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const isListedAuthority = useCallback((authorityId: string): boolean => listedAuthorities.has(authorityId),
     [listedAuthorities]);
   const onOpenCitedAuthority = useCallback((authorityId: string, paragraphId: string, quoteStart: number): void => {
-    let back: { section: string; paragraph: number; passageId: string | null } | null = null;
+    let back: { section: string; paragraph: number | string; passageId: string | null } | null = null;
     for (const [sectionId, draft] of Object.entries(matter.sections)) {
       const paragraphs = revisionInForce(draft)?.paragraphs ?? [];
       const index = paragraphs.findIndex((entry) => entry.id === paragraphId);
@@ -2716,9 +2748,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // The marker at quoteStart names the passage this citation cites.
       const cited = citedAt(paragraphs[index]?.text ?? '', quoteStart);
       const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
-      const number = Number.parseInt((labels.get(paragraphId) ?? '').replace(/[^0-9]/g, ''), 10);
+      const label = labels.get(paragraphId) ?? '';
+      const number = numberOfLabel(label, template.numbering[sectionId as SectionId]?.style);
       back = { section: spec === undefined ? sectionId : titleInLang(t, spec.title),
-        paragraph: Number.isNaN(number) ? index + 1 : number,
+        paragraph: number ?? (label === '' ? index + 1 : label),
         passageId: cited !== null && cited.authorityId === authorityId ? cited.passageId : null };
       break;
     }
@@ -2727,7 +2760,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       authorities.open(authorityId);
       setCitationBack(back === null ? null : { authorityId, ...back, cite: `${paragraphId}:${String(quoteStart)}` });
     });
-  }, [matter.sections, labels, t, guard, setStage, authorities]);
+  }, [matter.sections, labels, t, guard, setStage, authorities, template.numbering]);
   // Opened from a citation: once the judgment's text is in, its marked passage is brought into view when it has one.
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const viewerReady = authorities.viewer.status === 'ready';
@@ -2844,7 +2877,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
   const continueTo = useMemo<ContinueTarget>(() => {
-    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview'
+    // The optional steps (annexures, diary) never hold up the next action: the rail marks them Optional.
+    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview' && !OPTIONAL.includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
@@ -2866,6 +2900,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const focusFactId = firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
+
+  // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
+  // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
+  const askingPaper = stayDocument ? definitionFor('stay') : definition;
+  const ownAsks = askingPaper === null || askingPaper.id === 'petition' ? null : Object.fromEntries(
+    askingPaper.questions.flatMap((question) => {
+      const key = `doctype.question.${askingPaper.id}.${question.key}`;
+      const asked = t(key);
+      return question.interviewKey === null || asked === key ? [] : [[question.interviewKey, asked]];
+    }));
   const stepPanes = [
     {
       id: 'overview' as const,
@@ -2880,6 +2924,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           sectionsDrafted={sectionsDrafted}
           sectionsTotal={docSections.length}
           empty={emptyDraft}
+          factsExist={matter.facts.length > 0}
           continueTo={continueTo}
           onContinue={onContinueOverview}
         />
@@ -2891,6 +2936,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <div>
           <PasteEntry
+            orderBoxId={IMPUGNED_ORDER_BOX}
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
@@ -3018,6 +3064,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             })}
             stay={matter.stay}
             onStayChange={(stay) => edit({ ...matter, stay })}
+            {...(ownAsks === null ? {} : { asks: ownAsks })}
           />
           {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
             <DocQuestionsPanel
@@ -3302,7 +3349,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
         <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
-          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document}
+          orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document} renderText={sheetRenderText}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
@@ -3644,6 +3691,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           />
           {selfCheckKey === null ? null : (
             <SelfCheckForm
+              key={selfCheckKey}
               citation={authorities.selfCheckCitation(selfCheckKey)}
               place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
               today={liveDay}

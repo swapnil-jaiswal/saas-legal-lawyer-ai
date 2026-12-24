@@ -9,6 +9,7 @@ export const CASE_DIARY_WORDS_HI: Readonly<Record<DiaryKey, string>> = {
     + 'इनमें बोलकर लिखा गया पाठ Arzi के सर्वर से होकर Cloudflare की वाणी सेवा को पाठ में बदलने के लिए भेजा जाता है।',
   'diary.list': 'केस डायरी की प्रविष्टियाँ',
   'diary.empty': 'अभी कोई डायरी प्रविष्टि नहीं है।',
+  'diary.full': 'यह डायरी भरी हुई है। इसमें हटाई गई प्रविष्टियों सहित 200 प्रविष्टियाँ रहती हैं।',
   'diary.entry': 'प्रविष्टि',
   'diary.legacy': 'मसौदे के साथ सुरक्षित अगली तिथि और नोट',
   'diary.field.hearing_date': 'सुनवाई की तिथि',

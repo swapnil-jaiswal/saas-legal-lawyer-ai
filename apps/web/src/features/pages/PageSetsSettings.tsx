@@ -3,7 +3,7 @@
 // new library through onChange; a change the library refuses shows its problem in one role="alert" line. Every word
 // comes through `t` (catalogue area pages_sets), so the screen reads in English or Hindi, and the set names, document
 // titles and numbers stay data in both.
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { PageSet, SetNameProblem } from '@arzi/core/pageFormat';
 import { MAX_PAGE_SETS, MAX_SET_NAME } from '@arzi/core/pageFormat';
@@ -59,6 +59,40 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
   const [renameName, setRenameName] = useState('');
   /** The set whose removal is waiting for the advocate's answer. */
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const newNameRef = useRef<HTMLInputElement | null>(null);
+  const renameInputs = useRef(new Map<string, HTMLInputElement>());
+  const renameButtons = useRef(new Map<string, HTMLButtonElement>());
+  const removeButtons = useRef(new Map<string, HTMLButtonElement>());
+  const removeConfirms = useRef(new Map<string, HTMLButtonElement>());
+  const lastRenamingId = useRef<string | null>(null);
+  const lastRemovingId = useRef<string | null>(null);
+
+  // Opening a rename or remove question moves the keyboard into it; closing it returns the keyboard to the
+  // control it came from, so focus never drops to the page body.
+  useEffect(() => {
+    if (renamingId !== null) {
+      lastRenamingId.current = renamingId;
+      renameInputs.current.get(renamingId)?.focus();
+      return;
+    }
+    const last = lastRenamingId.current;
+    if (last !== null) {
+      lastRenamingId.current = null;
+      renameButtons.current.get(last)?.focus();
+    }
+  }, [renamingId]);
+  useEffect(() => {
+    if (removingId !== null) {
+      lastRemovingId.current = removingId;
+      removeConfirms.current.get(removingId)?.focus();
+      return;
+    }
+    const last = lastRemovingId.current;
+    if (last !== null) {
+      lastRemovingId.current = null;
+      removeButtons.current.get(last)?.focus();
+    }
+  }, [removingId]);
 
   /** A whole library leaves on success; a refusal stays on this screen in its own words. */
   const apply = (result: LibraryResult): boolean => {
@@ -76,7 +110,13 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
   };
 
   const copySet = (set: PageSet): void => {
-    apply(copyPageSet(library, set.id, newId(), t('pages_sets.copy_name', { name: set.name }), now()));
+    // "Bench (copy)", then "Bench (copy) 2" and so on, so a second press makes a second copy.
+    const first = t('pages_sets.copy_name', { name: set.name });
+    let result = copyPageSet(library, set.id, newId(), first, now());
+    for (let count = 2; !result.ok && result.problem === 'name_taken' && count <= library.sets.length + 1; count += 1) {
+      result = copyPageSet(library, set.id, newId(), `${first} ${count}`, now());
+    }
+    apply(result);
   };
 
   const renameSet = (set: PageSet): void => {
@@ -84,7 +124,12 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
   };
 
   const confirmRemove = (set: PageSet): void => {
-    if (apply(removePageSet(library, set.id))) setRemovingId(null);
+    if (apply(removePageSet(library, set.id))) {
+      lastRemovingId.current = null;
+      setRemovingId(null);
+      // The card and its controls are gone after this change; the new-name field stays on the screen.
+      newNameRef.current?.focus();
+    }
   };
 
   return (
@@ -99,6 +144,7 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
           {t('pages_sets.new_name')}
         </label>
         <input
+          ref={newNameRef}
           id={nameId}
           type="text"
           value={newName}
@@ -134,6 +180,10 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
               <button
                 type="button"
                 style={styles.button}
+                ref={(node) => {
+                  if (node === null) renameButtons.current.delete(set.id);
+                  else renameButtons.current.set(set.id, node);
+                }}
                 onClick={() => {
                   setRenamingId(set.id);
                   setRenameName(set.name);
@@ -144,7 +194,15 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
               <button type="button" style={styles.button} onClick={() => copySet(set)}>
                 {t('pages_sets.copy')}
               </button>
-              <button type="button" style={styles.button} onClick={() => setRemovingId(set.id)}>
+              <button
+                type="button"
+                style={styles.button}
+                ref={(node) => {
+                  if (node === null) removeButtons.current.delete(set.id);
+                  else removeButtons.current.set(set.id, node);
+                }}
+                onClick={() => setRemovingId(set.id)}
+              >
                 {t('pages_sets.remove')}
               </button>
             </div>
@@ -155,6 +213,10 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
                   {t('pages_sets.rename_label', { name: set.name })}
                 </label>
                 <input
+                  ref={(node) => {
+                    if (node === null) renameInputs.current.delete(set.id);
+                    else renameInputs.current.set(set.id, node);
+                  }}
                   id={renameId}
                   type="text"
                   value={renameName}
@@ -174,7 +236,15 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
               <div>
                 <p className="muted" style={styles.note}>{t('pages_sets.remove_note')}</p>
                 <div style={styles.actions}>
-                  <button type="button" style={styles.button} onClick={() => confirmRemove(set)}>
+                  <button
+                    type="button"
+                    style={styles.button}
+                    ref={(node) => {
+                      if (node === null) removeConfirms.current.delete(set.id);
+                      else removeConfirms.current.set(set.id, node);
+                    }}
+                    onClick={() => confirmRemove(set)}
+                  >
                     {t('pages_sets.remove_confirm')}
                   </button>
                   <button type="button" style={styles.button} onClick={() => setRemovingId(null)}>

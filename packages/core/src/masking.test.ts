@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Party } from './matter'
 import type { MaskMap } from './masking'
 import {
-  buildMaskMap, buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, findUnmasked, mask, maskDeep, previewMask,
+  buildMaskMap, buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, findUnmasked, mask, maskDeep, maskWithContext, previewMask,
   suggestNames, unmask, unmaskDeep, visibleNameParts,
 } from './masking'
 
@@ -250,6 +250,14 @@ describe('masking probes', () => {
   it('does not match inside an ordinary Latin word', () => {
     expect(mask('Mirelton Quillfeathers Tandakars', map())).toBe('Mirelton Quillfeathers Tandakars')
     expect(findUnmasked('Mirelton Quillfeathers Tandakars', map())).toEqual([])
+  })
+})
+
+describe('maskWithContext', () => {
+  it('reads the word beside an alias from the page before it', () => {
+    const m = buildMaskMapFromParties([{ id: 'a', name: 'Tavrin Qoshelle', aliases: ['Qoshelle'], order: 1 }])
+    expect(maskWithContext('Qoshelle filed', m, 'S/o Balmir', '')).toBe('[[PARTY_2]] filed')
+    expect(maskWithContext('Qoshelle filed', m, '', '')).toBe('[[PARTY_1]] filed')
   })
 })
 

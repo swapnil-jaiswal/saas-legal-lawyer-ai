@@ -1,7 +1,7 @@
 // The "Order of law reports" setting: the reports in the order the advocate wants a judgment's citations shown and
 // printed, with a Move up and Move down control on each row. The order stays on this device with the other settings and
 // travels in a backup file.
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { CitationReport } from '@arzi/core/citations';
 import type { T } from '../../contractNext';
@@ -25,6 +25,17 @@ const labelOf = (report: CitationReport, t: T): string =>
 export const ReportOrderSettings: FC<ReportOrderSettingsProps> = ({ t }) => {
   const headingId = useId();
   const [order, setOrder] = useReportOrder();
+  const moveButtons = useRef(new Map<string, HTMLButtonElement>());
+  const focusAfterMove = useRef<string | null>(null);
+
+  // After a move the keyboard stays on the row that moved: when the pressed button can go that way no further and is
+  // drawn disabled, the other Move button of the same row takes the focus, so the keyboard never drops to the page.
+  useEffect(() => {
+    const key = focusAfterMove.current;
+    if (key === null) return;
+    focusAfterMove.current = null;
+    moveButtons.current.get(key)?.focus();
+  }, [order]);
 
   const move = (index: number, step: -1 | 1): void => {
     const target = index + step;
@@ -33,6 +44,9 @@ export const ReportOrderSettings: FC<ReportOrderSettingsProps> = ({ t }) => {
     const held = next[index] as CitationReport;
     next[index] = next[target] as CitationReport;
     next[target] = held;
+    const stopped = step === -1 ? target === 0 : target === order.length - 1;
+    const button = stopped ? (step === -1 ? 'down' : 'up') : (step === -1 ? 'up' : 'down');
+    focusAfterMove.current = `${String(held)}:${button}`;
     setOrder(next);
   };
 
@@ -51,6 +65,11 @@ export const ReportOrderSettings: FC<ReportOrderSettingsProps> = ({ t }) => {
                 style={styles.button}
                 disabled={index === 0}
                 aria-label={t('settings.report_order.move_up', { report: label })}
+                ref={(node) => {
+                  const key = `${String(report)}:up`;
+                  if (node === null) moveButtons.current.delete(key);
+                  else moveButtons.current.set(key, node);
+                }}
                 onClick={() => { move(index, -1); }}
               >
                 ↑
@@ -60,6 +79,11 @@ export const ReportOrderSettings: FC<ReportOrderSettingsProps> = ({ t }) => {
                 style={styles.button}
                 disabled={index === order.length - 1}
                 aria-label={t('settings.report_order.move_down', { report: label })}
+                ref={(node) => {
+                  const key = `${String(report)}:down`;
+                  if (node === null) moveButtons.current.delete(key);
+                  else moveButtons.current.set(key, node);
+                }}
                 onClick={() => { move(index, 1); }}
               >
                 ↓

@@ -133,7 +133,10 @@ describe('a word typed letter by letter', () => {
 
   it('ends a word at a sign of punctuation and at Enter as well as at a space', () => {
     expect(typeIt('kal,')).toBe('कल,')
-    expect(typeIt('kal.')).toBe('कल.')
+    // A dot may stand inside an address, so the word waits for the space after it (or for leaving the field).
+    expect(typeIt('kal.')).toBe('kal.')
+    expect(typeIt('kal. ')).toBe('कल. ')
+    expect(hindiSoundCommit('kal.', '', 4, { final: true }).text).toBe('कल.')
     expect(typeIt('kal\n')).toBe('कल\n')
     expect(typeIt('kal, ghar ')).toBe('कल, घर ')
     // A bar is the danda, and it ends the word in front of it.
@@ -184,7 +187,7 @@ describe('only what was typed since the last conversion', () => {
 
   it('converts a word typed after a conversion, and not the Devanagari before it', () => {
     const base = 'न्यायालय '
-    const step = hindiSoundCommit('न्यायालय kal ', base, 12, {})
+    const step = hindiSoundCommit('न्यायालय kal ', base, 13, {})
     expect(step.text).toBe('न्यायालय कल ')
   })
 })

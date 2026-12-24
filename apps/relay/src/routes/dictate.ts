@@ -12,6 +12,7 @@ import type { DictationAnswer, DictationLanguage, DictationRequest } from '@arzi
 import type { DictationRouteDeps, HandleDictate, SpeechOutcome, SpeechRequest } from '../signatures'
 import type { DictationClaimResult, DictationLedgerWithSettle } from '../ledgerDictation'
 import { decodeBase64Audio, measureSoundMs } from '../dictationSound'
+import { readTextLimited } from '../http'
 
 /** Fixed texts only: no audio, text or provider answer ever reaches an answer. */
 const MESSAGES = {
@@ -52,44 +53,6 @@ const base64Bytes = (value: string): number => {
   if (value.length >= 1 && value.charCodeAt(value.length - 1) === 61) padding += 1
   if (value.length >= 2 && value.charCodeAt(value.length - 2) === 61) padding += 1
   return Math.max(0, Math.floor((value.length * 3) / 4) - padding)
-}
-
-type BodyRead = { ok: true; text: string } | { ok: false; tooLarge: boolean }
-
-/** Reads the body chunk by chunk and stops as soon as it passes the limit. */
-const readBody = async (req: Request, maxBytes: number): Promise<BodyRead> => {
-  const body = req.body
-  if (body === null) return { ok: true, text: '' }
-  const reader = body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value !== undefined) {
-        total += value.byteLength
-        if (total > maxBytes) {
-          try {
-            await reader.cancel()
-          } catch {
-            // The too-large answer goes out either way.
-          }
-          return { ok: false, tooLarge: true }
-        }
-        chunks.push(value)
-      }
-    }
-  } catch {
-    return { ok: false, tooLarge: false }
-  }
-  const all = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    all.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return { ok: true, text: new TextDecoder().decode(all) }
 }
 
 const pad2 = (value: number): string => String(value).padStart(2, '0')
@@ -190,18 +153,13 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     if (Number(trimmed) > maxBodyBytes) return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
   }
 
-  let text: string
-  try {
-    const read = await readBody(req, maxBodyBytes)
-    if (!read.ok) {
-      return read.tooLarge
-        ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
-        : fail(deps, 'bad_request', MESSAGES.badRequest)
-    }
-    text = read.text
-  } catch {
-    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const read = await readTextLimited(req, maxBodyBytes)
+  if (read.kind !== 'ok') {
+    return read.kind === 'too_large'
+      ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+      : fail(deps, 'bad_request', MESSAGES.badRequest)
   }
+  const text = read.text
 
   let raw: unknown
   try {

@@ -5,7 +5,7 @@
 //
 // The copy is read here, never written. "Take this paragraph into the draft" hands the paragraph to the workspace,
 // which adds it as a new revision: the copy stays as it is and every earlier revision is kept.
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { MatterBodyV1, Paragraph, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter'
 import { revisionInForce, SECTION_CATALOGUE } from '@arzi/core/sections'
@@ -44,6 +44,8 @@ const controlStyle: CSSProperties = {
 }
 const legendRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, margin: '0 0 12px', padding: 0, border: 0 }
 const radioRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12 }
+// The whole label is what a finger lands on, so it is as tall as the other controls.
+const choiceStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44 }
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' }
 const paragraphStyle: CSSProperties = { margin: '0 0 12px', padding: '8px 0', borderTop: '1px solid var(--line)', minWidth: 0 }
 const textStyle: CSSProperties = { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5 }
@@ -61,18 +63,31 @@ const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-tex
 const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: 15, marginTop: 8 }
 const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: 'var(--ink)' }
 
+// A run keeps the spaces of its own side, so the last word of one side carries none: a word struck after it would read
+// as one word with it. Two words are always apart in the text, so a space is drawn where two runs would join them.
+const ENDS_IN_WORD = /[\p{L}\p{M}\p{N}]$/u
+const STARTS_WITH_WORD = /^[\p{L}\p{M}\p{N}]/u
+const joined = (before: DiffRun | undefined, next: DiffRun): boolean =>
+  before !== undefined && ENDS_IN_WORD.test(before.text) && STARTS_WITH_WORD.test(next.text)
+
 /** The runs of one paragraph, with each mark readable by its shape and its sign, not by its colour alone. */
 const Runs = ({ runs }: { runs: readonly DiffRun[] }) => (
   <span className="sheet-text" style={textStyle}>
     {runs.map((run, index) => {
-      if (run.change === 'same') return <span key={index}>{run.text}</span>
+      const gap = joined(runs[index - 1], run) ? ' ' : null
+      if (run.change === 'same') return <Fragment key={index}>{gap}<span>{run.text}</span></Fragment>
       const inside = [
         <span key="sign" style={signStyle} aria-hidden="true">{run.change === 'removed' ? '−' : '+'}</span>,
         run.text,
       ]
-      return run.change === 'removed'
-        ? <del key={index} style={removedStyle}>{inside}</del>
-        : <ins key={index} style={addedStyle}>{inside}</ins>
+      return (
+        <Fragment key={index}>
+          {gap}
+          {run.change === 'removed'
+            ? <del style={removedStyle}>{inside}</del>
+            : <ins style={addedStyle}>{inside}</ins>}
+        </Fragment>
+      )
     })}
   </span>
 )
@@ -239,7 +254,7 @@ export const ComparePanel = ({
           <fieldset style={legendRowStyle}>
             <legend style={labelStyle}>{word(t, 'compare.against')}</legend>
             <div style={radioRowStyle}>
-              <label>
+              <label style={choiceStyle}>
                 <input
                   type="radio"
                   name={`${fieldId}-against`}
@@ -249,7 +264,7 @@ export const ComparePanel = ({
                 {word(t, 'compare.against_revision')}
               </label>
               {(copies ?? []).length === 0 ? null : (
-                <label>
+                <label style={choiceStyle}>
                   <input
                     type="radio"
                     name={`${fieldId}-against`}
@@ -262,7 +277,10 @@ export const ComparePanel = ({
             </div>
           </fieldset>
 
-          {taken ? <p role="status" className="muted" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
+          {/* The status stays on the screen so a screen reader hears the words put into it. */}
+          <div role="status">
+            {taken ? <p className="muted" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
+          </div>
           {copyError ? <p className="callout callout--danger" style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
           {!copyError && copies !== null && copies.length === 0
             ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_copies')}</p>
@@ -361,7 +379,12 @@ const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: Paragra
           {onTake === null || fromCopy === undefined ? null : alreadyInDraft ? (
             <p className="muted" style={noteStyle}>{word(t, 'compare.in_draft')}</p>
           ) : (
-            <button type="button" style={buttonStyle} onClick={() => onTake(fromCopy)}>
+            <button type="button" style={buttonStyle} onClick={(event) => {
+              // The button gives way to "already in the draft", so its paragraph takes the focus first.
+              const row = event.currentTarget.closest('li')
+              if (row !== null) { row.tabIndex = -1; row.focus({ preventScroll: true }) }
+              onTake(fromCopy)
+            }}>
               {word(t, 'compare.take')}
             </button>
           )}

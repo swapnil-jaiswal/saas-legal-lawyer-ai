@@ -206,6 +206,33 @@ describe('openDraftStore when the connection is lost', () => {
     expect((await store.list()).map((m) => m.id)).toEqual(['d1']);
   });
 
+  it('forgets a connection that fails a running request with InvalidStateError too', async () => {
+    const key = freshKey();
+    const name = `arzi-${key}`;
+    const spy = vi.spyOn(indexedDB, 'open');
+    const store = await openDraftStore(key);
+    await store.put(record('d1', 'Kept', { devA: 1 }));
+    const first = openedAt(spy, name, 0);
+    const realTransaction = first.transaction.bind(first);
+    let injected = true;
+    first.transaction = ((storeNames: string | string[], mode?: IDBTransactionMode) => {
+      if (injected && mode === 'readwrite') {
+        injected = false;
+        const error = new Error('The connection is closing');
+        error.name = 'InvalidStateError';
+        return {
+          store: { get: () => Promise.reject(error) },
+          done: Promise.resolve(),
+        } as unknown as IDBTransaction;
+      }
+      return realTransaction(storeNames, mode);
+    }) as IDBDatabase['transaction'];
+
+    await expect(store.put(record('d2', 'After error'))).rejects.toMatchObject({ name: 'InvalidStateError' });
+    expect(await store.get('d1')).toEqual(record('d1', 'Kept', { devA: 1 }));
+    expect(connectionsOf(spy, name)).toHaveLength(2);
+  });
+
   it('forgets the connection when the second transaction() throws too, and the next call opens again', async () => {
     const key = freshKey();
     const name = `arzi-${key}`;

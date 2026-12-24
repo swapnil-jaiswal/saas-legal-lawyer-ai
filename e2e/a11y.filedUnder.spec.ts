@@ -151,9 +151,8 @@ const answerInterview = async (page: Page): Promise<void> => {
     // The phone interview asks one topic at a time; the full form shows every topic's own box.
     await page.getByRole('button', { name: 'Show full form' }).click();
   }
-  const urgency = (await topics.isVisible())
-    ? page.getByLabel("Is there any urgency that needs the court's early attention?")
-    : page.getByLabel('Urgency', { exact: true });
+  // Both layouts put this paper's own question above the box.
+  const urgency = page.getByLabel('Why is the interim relief urgent?');
   await urgency.fill(URGENCY_ANSWER);
   const panel = page.getByRole('region', { name: 'Questions this document type asks' });
   await panel.getByLabel('In which pending case is this application filed?').fill(MAIN_CASE);
@@ -170,7 +169,7 @@ const reachBlockedExport = async (page: Page, world: World): Promise<void> => {
   await enterFacts(page, world);
   await openCards(page);
   await setBasis(await draftSection(page, world, 'Application'), 'Personal knowledge');
-  await setBasis(await draftSection(page, world, 'Prayer'), 'Personal knowledge');
+  await draftSection(page, world, 'Prayer');
   await draftSection(page, world, 'Affidavit in support');
   await openCards(page);
   await setBasis(page.getByRole('region', { name: 'Affidavit in support', exact: true }), 'Personal knowledge');
@@ -216,7 +215,7 @@ for (const width of WIDTHS) {
     await enterFacts(page, world);
     await openCards(page);
     await setBasis(await draftSection(page, world, 'Application'), 'Personal knowledge');
-    await setBasis(await draftSection(page, world, 'Prayer'), 'Personal knowledge');
+    await draftSection(page, world, 'Prayer');
     await draftSection(page, world, 'Affidavit in support');
     await openCards(page);
     await setBasis(page.getByRole('region', { name: 'Affidavit in support', exact: true }), 'Personal knowledge');

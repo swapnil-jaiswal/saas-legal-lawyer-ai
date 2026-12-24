@@ -1,5 +1,6 @@
 // Piece N-6-date-fields. Shows the dates a document type asks for and what is wrong with each one. No period, last
 // day or count of days is computed here: the panel repeats the status the view gives it.
+import { LAST_DATE } from '../shared/lastDate';
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { DateFieldRow } from '@arzi/core/signaturesNext';
@@ -55,6 +56,7 @@ export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => 
                 <input
                   id={inputId}
                   type="date"
+                  max={LAST_DATE}
                   style={controlStyle}
                   value={row.value}
                   required={row.required}

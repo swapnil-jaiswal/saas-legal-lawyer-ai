@@ -129,7 +129,7 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
   }, []);
 
   return (
-    <section className="card" style={styles.panel} aria-label={t('settings.draft_language')}>
+    <section className="card" style={styles.panel}>
       <LanguageGroup t={t} legend={t('settings.ui_language')} value={uiLang} onChange={onUiLang} icon="languages" />
       <LanguageGroup t={t} legend={t('settings.draft_language')} value={draftLanguage} onChange={onDraftLanguage} />
       {/* Both choices below are defaults for the next new draft: the note says so, beside the controls it is about. */}

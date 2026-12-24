@@ -12,7 +12,7 @@ import type { Env } from '../env'
 import type { AccountId, AuthorizeResult } from '../signatures'
 import type { AuthRouteDeps, GoogleOAuth, GoogleTokens, Grant, GrantCipher, GrantStore, HandleAuth } from '../signaturesAuth'
 import type { GoogleTokenResult, RenewableSession, RevokeResult, SealedGrant } from '../signaturesAuth'
-import { corsHeaders } from '../http'
+import { corsHeaders, readTextLimited } from '../http'
 
 /** Fixed texts only: no secret or upstream detail ever reaches an answer. */
 const MESSAGES = {
@@ -53,16 +53,7 @@ const fail = (deps: AuthRouteDeps, code: ErrorCode, message: string): Response =
 type BodyRead = { kind: 'ok'; text: string } | { kind: 'too_large' } | { kind: 'unreadable' }
 
 /** Bytes and not characters, never more than the cap: an oversized body is refused, not parsed. */
-const readBody = async (req: Request): Promise<BodyRead> => {
-  let text: string
-  try {
-    text = await req.text()
-  } catch {
-    return { kind: 'unreadable' }
-  }
-  if (new TextEncoder().encode(text).length > MAX_AUTH_BODY_BYTES) return { kind: 'too_large' }
-  return { kind: 'ok', text }
-}
+const readBody = (req: Request): Promise<BodyRead> => readTextLimited(req, MAX_AUTH_BODY_BYTES)
 
 const parseJson = (text: string): Json | null => {
   let value: unknown

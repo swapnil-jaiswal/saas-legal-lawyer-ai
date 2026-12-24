@@ -168,10 +168,27 @@ export const SectionCard = ({
 }: SectionCardProps) => {
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
+  const generateRef = useRef<HTMLButtonElement | null>(null);
+  const reviseRef = useRef<HTMLButtonElement | null>(null);
+  const keepWordsRef = useRef<HTMLButtonElement | null>(null);
+  const askedFrom = useRef<'generate' | 'revise' | null>(null);
   const t = useT();
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
   const [askReplace, setAskReplace] = useState<'generate' | 'revise' | null>(null);
+  // The question takes the keyboard to its safe answer, loses nothing, and on Escape or Keep gives the focus back
+  // to the button that asked.
+  useEffect(() => {
+    if (askReplace === null) return;
+    askedFrom.current = askReplace;
+    keepWordsRef.current?.focus();
+  }, [askReplace]);
+  const stayInCard = (): void => {
+    const asked = askedFrom.current;
+    askedFrom.current = null;
+    setAskReplace(null);
+    (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
+  };
   // Final polish: the revision picker waits behind an "Earlier versions" link.
   const [showVersions, setShowVersions] = useState(false);
   // Piece Q2: raised when the Dictate bar's revealer opens a paragraph's editor; a new number opens it again.
@@ -387,7 +404,7 @@ export const SectionCard = ({
 
       {canGenerate ? (
         <div style={buttonRowStyle}>
-          <button type="button" className={primary === 'generate' ? 'btn-primary' : undefined}
+          <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
             style={iconButtonStyle}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
@@ -461,6 +478,7 @@ export const SectionCard = ({
             />
             <button
               type="button"
+              ref={reviseRef}
               onClick={() => (mine ? setAskReplace('revise') : onRevise(instruction.trim()))}
               disabled={instructionIsBlank || busy || needsFact}
             >
@@ -505,19 +523,29 @@ export const SectionCard = ({
           raised it, and it takes no action of its own until one of its two buttons is pressed. */}
       {canGenerate && mine && askReplace !== null ? (
         <div role="group" aria-label={t('paragraph_edit.ask_heading')} className="callout callout--warn"
-          style={{ ...fieldStyle, marginTop: 12 }}>
+          style={{ ...fieldStyle, marginTop: 12 }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              stayInCard();
+            }
+          }}>
           <p style={{ ...labelStyle, fontWeight: 600 }}>{t('paragraph_edit.ask_heading')}</p>
           <p className="muted" style={emptyStyle}>{t('paragraph_edit.ask_body')}</p>
           <div style={buttonRowStyle}>
-            <button type="button" disabled={busy} onClick={() => {
+            {/* A redraft needs its instruction still: one cleared while the question stood is not sent blank. */}
+            <button type="button" disabled={busy || (askReplace === 'revise' && instructionIsBlank)} onClick={() => {
               const asked = askReplace;
+              askedFrom.current = null;
               setAskReplace(null);
               if (asked === 'generate') onGenerate();
               else onRevise(instruction.trim());
             }}>
               {t('paragraph_edit.ask_go')}
             </button>
-            <button type="button" onClick={() => setAskReplace(null)}>{t('paragraph_edit.ask_stay')}</button>
+            <button type="button" ref={keepWordsRef} onClick={stayInCard}>{t('paragraph_edit.ask_stay')}</button>
           </div>
         </div>
       ) : null}

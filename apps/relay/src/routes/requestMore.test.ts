@@ -100,6 +100,37 @@ describe('handleRequestMore', () => {
     expect(ops.requestMore).not.toHaveBeenCalled()
   })
 
+  it('stops a chunked body as soon as it passes 8000 bytes and does not wait for a cancel that never ends', async () => {
+    const { deps } = setup()
+    let pulled = 0
+    const chunk = new Uint8Array(1024).fill(0x41)
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        return new Promise<void>(() => undefined)
+      },
+    })
+    const request = new Request(BASE + '/v1/me/request-more', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    const answer = await Promise.race([
+      handleRequestMore(request, env, deps),
+      new Promise<'held'>((resolve) => {
+        setTimeout(() => resolve('held'), 100)
+      }),
+    ])
+    expect(answer).not.toBe('held')
+    expect(answer instanceof Response && answer.status).toBe(413)
+    expect(pulled).toBeLessThan(30_000)
+    expect(ops.requestMore).not.toHaveBeenCalled()
+  })
+
   it('cleans the note, stores the request and calls onMoreRequest once with the row', async () => {
     ops.requestMore.mockResolvedValue({ ok: true, state: 'open', askedMs: NOW } satisfies RequestMoreResult)
     const rows: MoreRequestRow[] = []

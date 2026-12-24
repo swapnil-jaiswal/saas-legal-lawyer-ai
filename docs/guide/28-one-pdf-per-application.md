@@ -11,7 +11,7 @@ The panel "One PDF for e-filing" joins your papers into PDF files in the browser
 
 ## Choosing the switch
 
-Under "Settings for this filing" are two checkboxes:
+Under "Settings for this filing" the first two checkboxes are:
 
 - "One file for the whole filing"
 - "One PDF per application"

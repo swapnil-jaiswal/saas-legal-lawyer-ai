@@ -125,7 +125,7 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
             {t('design_p.masked')}
           </span>
         </div>
-        <button type="button" ref={editRef} style={editStyle} onClick={onEdit}>
+        <button id={`party-edit-${party.id}`} type="button" ref={editRef} style={editStyle} onClick={onEdit}>
           <Icon name="pencil" size={16} />
           {t('stagesix_parties.edit')}
         </button>
@@ -194,16 +194,18 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
     setEditingId(id);
   };
 
+  // A party that Add just made and that holds nothing typed yet.
+  const blankNew = (party: Party): boolean => party.id === addingId && party.roleChosen === false
+    && [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', ...party.aliases]
+      .every((text) => text.trim() === '');
+
   const closeEdit = () => {
     // Cancel on a new party leaves no row only while every field is still blank: closing the sheet of the party Add
     // just made drops that row when nothing was typed in it, so no empty row is stored. A row that holds a name, an
     // alias, an address or any other typed word stays for the advocate to finish. A party already in the register of
     // an earlier draft stays even when its name was cleared, and can be edited or removed from the register.
     const edited = editingId === null ? null : ordered.find((party) => party.id === editingId) ?? null;
-    const blank = (party: Party): boolean =>
-      [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', ...party.aliases]
-        .every((text) => text.trim() === '') && party.roleChosen === false;
-    if (editingId !== null && editingId === addingId && (edited === null || blank(edited))) {
+    if (editingId !== null && editingId === addingId && (edited === null || blankNew(edited))) {
       if (edited !== null) emit(ordered.filter((party) => party.id !== editingId));
       returnFocusId.current = null;
       focusAdd.current = true;
@@ -217,13 +219,15 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   };
 
   const add = () => {
+    // Add pressed again on a laptop, where the sheet leaves the page free: the blank row it made before is replaced.
+    const kept = ordered.filter((party) => !blankNew(party));
     const id = newPartyId();
     // A core Party needs a role value, so the stored role starts on the old default (Other person) as a placeholder;
     // roleChosen: false is stored with it, so the sheet asks for a role, the row does not count as one of that role
     // and the mark survives a reload until the advocate chooses.
-    const added: Party = { id, role: 'other_person', order: ordered.length + 1, name: '', aliases: [], description: '',
+    const added: Party = { id, role: 'other_person', order: kept.length + 1, name: '', aliases: [], description: '',
       roleChosen: false };
-    emit([...ordered, added]);
+    emit([...kept, added]);
     returnFocusId.current = null;
     setAddingId(id);
     setEditingId(id);

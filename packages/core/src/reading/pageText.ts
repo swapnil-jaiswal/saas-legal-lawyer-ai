@@ -212,7 +212,10 @@ const countOf = (text: string, re: RegExp): number => (text.match(re) ?? []).len
 export const pageStatus: PageStatusFn = (text) => {
   const str = typeof text === 'string' ? text : ''
   if (looksLikeLegacyHindi(str)) return 'unreadable'
-  const letters = countOf(str, /\p{L}/gu)
+  // A Hindi vowel sign or halant is a mark of its own and counts too: a short Hindi page is as readable as an English one.
+  // Never more marks than letters: a text layer that lost its consonants is only signs, and that page was not read.
+  const base = countOf(str, /\p{L}/gu)
+  const letters = base + Math.min(base, countOf(str, /\p{M}/gu))
   const digits = countOf(str, /\p{N}/gu)
   const total = letters + digits
   if (total < SCANNED_MIN_CHARS) return 'scanned'

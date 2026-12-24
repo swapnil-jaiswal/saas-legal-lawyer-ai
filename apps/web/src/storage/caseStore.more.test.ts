@@ -24,6 +24,23 @@ describe('openCaseStore, further rules', () => {
     store.close();
   });
 
+  it('refuses reads and writes after close, and lets a write already running end', async () => {
+    const account = key();
+    const store = await openCaseStore(account);
+    const record = caseRecordOf({ id: 'd1' });
+    const written = await store.update('d1', () => {
+      store.close();
+      return record;
+    });
+    expect(written).toEqual(record);
+    await expect(store.get('d1')).rejects.toThrow();
+    await expect(store.all()).rejects.toThrow();
+    await expect(store.update('d1', () => record)).rejects.toThrow();
+    const again = await openCaseStore(account);
+    expect(await again.get('d1')).toEqual(record);
+    again.close();
+  });
+
   it('keeps records, deleted ones included, across close and reopen', async () => {
     const account = key();
     const first = await openCaseStore(account);
@@ -36,5 +53,21 @@ describe('openCaseStore, further rules', () => {
     expect(await second.get('d1')).toEqual(live);
     expect((await second.all()).map((one) => one.id).sort()).toEqual(['d1', 'd2']);
     second.close();
+  });
+
+  it('refuses a new write under a blank id even when the record names another id', async () => {
+    const store = await openCaseStore(key());
+    await expect(store.update('   ', () => caseRecordOf({ id: 'd1' }))).rejects.toThrow(TypeError);
+    expect(await store.all()).toEqual([]);
+    store.close();
+  });
+
+  it('stores the record under the id asked for, not the id named inside it', async () => {
+    const store = await openCaseStore(key());
+    const record = caseRecordOf({ id: 'other' });
+    expect(await store.update('d1', () => record)).toEqual(record);
+    expect(await store.get('d1')).toEqual(record);
+    expect(await store.get('other')).toBeNull();
+    store.close();
   });
 });

@@ -354,8 +354,11 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               accept=".json,application/json"
               disabled={importing}
               onChange={(event) => {
-                // The question names one file, so another choice takes the question away.
+                // The question names one file, so another choice takes the question away. An earlier
+                // result or error belonged to the earlier file and would read as this one's.
                 setAsking(false);
+                setImportError(null);
+                setImportNotice(null);
                 setFile(event.target.files?.[0] ?? null);
               }}
             />
@@ -369,6 +372,8 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               value={importPassword}
               onChange={(event) => {
                 setAsking(false);
+                setImportError(null);
+                setImportNotice(null);
                 setImportPassword(event.target.value);
               }}
             />

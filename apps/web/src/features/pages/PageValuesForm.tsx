@@ -6,8 +6,9 @@ import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import type { PageNumberPlace } from '@arzi/core/courtFormat';
-import { SAFE_FONTS } from '@arzi/core/pageFormat';
+import { PAGE_LIMITS, SAFE_FONTS } from '@arzi/core/pageFormat';
 import type { BodyAlignment, PageProblem, PageValueKey, PageValues } from '@arzi/core/pageFormat';
+import { parseMarginText } from '@arzi/core/margins';
 import { checkPageValues, standardPageValues } from '@arzi/core/pageSettings';
 import type { PageValuesFormProps } from '../../contractPages';
 
@@ -47,10 +48,9 @@ const ALIGNMENTS: readonly { value: BodyAlignment; label: string }[] = [
   { value: 'left', label: 'pages_form.align_left' },
 ];
 
-// A plain decimal, or an empty text: anything else is "not a number" and is said so beside the field.
-const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
-
-const numberOf = (raw: string): number | null => (DECIMAL.test(raw.trim()) ? Number(raw.trim()) : null);
+// A plain decimal, with a point or a comma as in the margin fields; anything else is "not a number" and is said so
+// beside the field.
+const numberOf = parseMarginText;
 
 const withValue = (base: PageValues, key: PageValueKey, value: PageValues[PageValueKey] | undefined): PageValues => {
   const next: Record<string, unknown> = { ...base };
@@ -62,6 +62,9 @@ const withValue = (base: PageValues, key: PageValueKey, value: PageValues[PageVa
 const notANumber = (key: PageValueKey): PageProblem =>
   ({ key, code: 'not_a_number', messageKey: 'pages_check.not_a_number', params: {} });
 
+const outOfLimit = (limit: { min: number; max: number; unit: 'mm' | 'pt' | 'times' }, code: 'too_small' | 'too_large'): PageProblem =>
+  ({ key: 'paper', code, messageKey: `pages_check.${code}`, params: { min: limit.min, max: limit.max, unit: limit.unit } });
+
 // Two chosen values are the same when every field of the one is the field of the other. A paper choice is an object.
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
@@ -72,12 +75,18 @@ const sameValue = (a: unknown, b: unknown): boolean => {
 };
 
 // The text on the way in: kept here so a half-typed number never leaves the form, and dropped whenever the values
-// themselves arrive from outside (a reset, or the screen applying what this form sent).
+// themselves arrive from outside (a reset, or the screen applying what this form sent), save for the box being typed in.
 interface LocalText {
   snapshot: string;
   numbers: Partial<Record<NumberFieldName, string>>;
   otherFont: string | null;
   paper: { width: string; height: string } | null;
+  /** The box the advocate is typing in. Its text is never replaced until the box is left. */
+  editing: NumberFieldName | 'font' | 'paper' | null;
+  /** What the number box being typed in held before the typing began. */
+  before?: number | undefined;
+  /** The paper that stood before the typing in the custom size boxes began. */
+  beforePaper?: PageValues['paper'] | undefined;
 }
 
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
@@ -97,8 +106,27 @@ PageValuesFormProps) => {
   const id = useId();
   const standardValues = standardPageValues(standard, paperSize);
   const snapshot = JSON.stringify(values);
-  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null }));
-  if (local.snapshot !== snapshot) setLocal({ snapshot, numbers: {}, otherFont: null, paper: null });
+  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null }));
+  if (local.snapshot !== snapshot) {
+    const { editing } = local;
+    setLocal({
+      snapshot,
+      numbers: editing === null || editing === 'font' || editing === 'paper' ? {} : { [editing]: local.numbers[editing] },
+      otherFont: editing === 'font' ? local.otherFont : null,
+      paper: editing === 'paper' ? local.paper : null,
+      editing,
+      before: local.before,
+      beforePaper: local.beforePaper,
+    });
+  }
+  // Leaving a box: a text that was sent, or an empty number, gives way to the stored value; a text with a problem stays.
+  const leave = (settled: boolean): void => setLocal((prev) => {
+    if (prev.editing === null) return prev;
+    if (!settled) return { ...prev, editing: null };
+    if (prev.editing === 'font') return { ...prev, otherFont: null, editing: null };
+    if (prev.editing === 'paper') return { ...prev, paper: null, editing: null };
+    return { ...prev, numbers: { ...prev.numbers, [prev.editing]: undefined }, editing: null };
+  });
 
   const send = (patch: Partial<Record<PageValueKey, PageValues[PageValueKey] | undefined>>): void => {
     const next: Record<string, unknown> = { ...values };
@@ -146,13 +174,24 @@ PageValuesFormProps) => {
           aria-describedby={problem === null ? undefined : problemId}
           onChange={(event) => {
             const nextText = event.target.value;
-            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText } }));
+            const before = local.editing === field.field ? local.before : values[field.field];
+            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText }, editing: field.field,
+              before }));
             if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
             const next = numberOf(nextText);
-            if (next === null) return;
-            if (problemOf(field.field, withValue(values, field.field, next)) !== null) return;
+            // Nor must a text that turns out to be no number ("13" of "13cm"); "13." may still become one.
+            if (next === null) {
+              if (!/^\d*[.,]?$/.test(nextText.trim()) && values[field.field] !== before) send({ [field.field]: before });
+              return;
+            }
+            // A refused number must not leave its first digits in force ("13" of "130"): the earlier value goes back.
+            if (problemOf(field.field, withValue(values, field.field, next)) !== null) {
+              if (values[field.field] !== before) send({ [field.field]: before });
+              return;
+            }
             send({ [field.field]: next });
           }}
+          onBlur={() => leave(problem === null)}
         />
         {problem === null ? null : (
           <p id={problemId} role="alert" style={problemStyle}>{t(problem.messageKey, problem.params)}</p>
@@ -173,7 +212,18 @@ PageValuesFormProps) => {
   const customPaper = widthNumber !== null && heightNumber !== null
     ? { size: 'custom' as const, widthMm: widthNumber, heightMm: heightNumber }
     : null;
-  const paperProblem = customPaper === null ? null : problemOf('paper', withValue(values, 'paper', customPaper));
+  // Each side is checked as it is typed, so a bad width is named before the height is filled in.
+  const partProblem = (raw: string, limit: { min: number; max: number; unit: 'mm' | 'pt' | 'times' }): PageProblem | null => {
+    if (raw.trim() === '') return null;
+    const value = numberOf(raw);
+    if (value === null) return notANumber('paper');
+    if (value < limit.min) return outOfLimit(limit, 'too_small');
+    if (value > limit.max) return outOfLimit(limit, 'too_large');
+    return null;
+  };
+  const paperProblem = partProblem(custom.width, PAGE_LIMITS.paperWidthMm)
+    ?? partProblem(custom.height, PAGE_LIMITS.paperHeightMm)
+    ?? (customPaper === null ? null : problemOf('paper', withValue(values, 'paper', customPaper)));
   const namedPaper = values.paper === undefined || values.paper.size === 'custom' ? paperSize : values.paper.size;
   const paperWidthId = `${id}-paperWidth`;
   const paperHeightId = `${id}-paperHeight`;
@@ -181,12 +231,17 @@ PageValuesFormProps) => {
 
   const changeCustomNumber = (which: 'width' | 'height', raw: string): void => {
     const next = { ...custom, [which]: raw };
-    setLocal((prev) => ({ ...prev, paper: next }));
+    const beforePaper = local.editing === 'paper' ? local.beforePaper : values.paper;
+    setLocal((prev) => ({ ...prev, paper: next, editing: 'paper', beforePaper }));
     const width = numberOf(next.width);
     const height = numberOf(next.height);
     if (width === null || height === null) return;
     const paper = { size: 'custom' as const, widthMm: width, heightMm: height };
-    if (problemOf('paper', withValue(values, 'paper', paper)) !== null) return;
+    if (problemOf('paper', withValue(values, 'paper', paper)) !== null) {
+      // As with the other numbers: a refused size must not leave its first digits in force.
+      if (values.paper !== beforePaper) send({ paper: beforePaper });
+      return;
+    }
     send({ paper });
   };
 
@@ -230,8 +285,11 @@ PageValuesFormProps) => {
             checked={customOpen}
             onChange={(event) => {
               if (!event.target.checked) {
+                // A custom size typed here and not yet applied by the parent is sent as unticked too.
+                const typedCustom = local.paper !== null
+                  && (local.paper.width.trim() !== '' || local.paper.height.trim() !== '');
                 setLocal((prev) => ({ ...prev, paper: null }));
-                if (values.paper?.size === 'custom') send({ paper: undefined });
+                if (values.paper?.size === 'custom' || typedCustom) send({ paper: undefined });
                 return;
               }
               setLocal((prev) => ({ ...prev, paper: { width: '', height: '' } }));
@@ -255,6 +313,7 @@ PageValuesFormProps) => {
                 aria-invalid={paperProblem !== null}
                 aria-describedby={paperProblemId}
                 onChange={(event) => changeCustomNumber('width', event.target.value)}
+                onBlur={() => leave(customPaper !== null && paperProblem === null)}
               />
             </div>
             <div style={pairFieldStyle}>
@@ -269,6 +328,7 @@ PageValuesFormProps) => {
                 aria-invalid={paperProblem !== null}
                 aria-describedby={paperProblemId}
                 onChange={(event) => changeCustomNumber('height', event.target.value)}
+                onBlur={() => leave(customPaper !== null && paperProblem === null)}
               />
             </div>
             {paperProblem === null ? null : (
@@ -315,12 +375,13 @@ PageValuesFormProps) => {
               aria-describedby={fontOtherProblem === null ? undefined : `${fontOtherId}-problem`}
               onChange={(event) => {
                 const next = event.target.value;
-                setLocal((prev) => ({ ...prev, otherFont: next }));
+                setLocal((prev) => ({ ...prev, otherFont: next, editing: 'font' }));
                 const trimmed = next.trim();
                 if (trimmed === '') { send({ fontFamily: undefined }); return; }
                 if (problemOf('fontFamily', withValue(values, 'fontFamily', trimmed)) !== null) return;
                 send({ fontFamily: trimmed });
               }}
+              onBlur={() => leave(otherFont.trim() !== '' && fontOtherProblem === null)}
             />
             {fontOtherProblem === null ? null : (
               <p id={`${fontOtherId}-problem`} role="alert" style={problemStyle}>
@@ -380,7 +441,7 @@ PageValuesFormProps) => {
       <button
         type="button"
         onClick={() => {
-          setLocal({ snapshot, numbers: {}, otherFont: null, paper: null });
+          setLocal({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null });
           onReset();
         }}
         style={{ boxSizing: 'border-box', width: '100%', padding: '10px 12px', fontSize: 16, cursor: 'pointer' }}
