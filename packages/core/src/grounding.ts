@@ -407,7 +407,6 @@ export const statedDates = (raw: string): StatedDate[] => {
   return stated
 }
 
-const datesIn = (raw: string): (ParsedDate | null)[] => statedDates(raw).map((stated) => stated.date)
 
 // A fact holds a stated date when every part the paragraph states agrees with it. A year-less date needs the day
 // and the month; a day-less one needs the month and the year.
