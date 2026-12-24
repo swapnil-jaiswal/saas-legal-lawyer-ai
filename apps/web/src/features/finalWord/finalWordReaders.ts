@@ -169,7 +169,7 @@ export const readEditedFile = async (file: File): Promise<EditedRead> => {
 };
 
 /** A hidden name left in the draft, whole or damaged, in brackets; ordinary double brackets are not this. */
-const HIDDEN_FORM = /\[\[\s*PARTY(?:_[^[\]]*)?\s*\]\]/i;
+const HIDDEN_FORM = /\[\[?\s*(?:PARTY(?=\s*\]\]?|\s|_)|[Pp][Aa][Rr][Tt][Yy]\s*[_\s])[^[\]]*\]\]?/;
 const holdsHiddenForm = (value: unknown): boolean => {
   if (typeof value === 'string') return HIDDEN_FORM.test(value);
   if (Array.isArray(value)) return value.some(holdsHiddenForm);
