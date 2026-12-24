@@ -239,13 +239,14 @@ export const RegisterView: FC<RegisterViewProps & {
     }
   };
 
-  // The check stands for the name the advocate saw, so a rename that arrives meanwhile leaves the person unchecked.
-  const writeChecked = async (personId: string, name: string): Promise<boolean> => {
+  // The check stands for the name and the proposed spellings the advocate saw, so a rename or another spelling that
+  // arrives meanwhile leaves the person unchecked.
+  const writeChecked = async (personId: string, name: string, seen: readonly string[]): Promise<boolean> => {
     if (caseRecord === null || nameChoices === undefined) return false;
     const caseId = caseRecord.id;
     try {
       await nameChoices.save((item) =>
-        withSpellingsChecked(item ?? emptyNameChoices(caseId), { id: personId, name }, host.now(), caseId));
+        withSpellingsChecked(item ?? emptyNameChoices(caseId), { id: personId, name }, host.now(), caseId, seen));
       return true;
     } catch {
       return false;

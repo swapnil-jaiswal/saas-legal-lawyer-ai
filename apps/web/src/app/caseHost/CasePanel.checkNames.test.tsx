@@ -14,10 +14,12 @@ afterEach(cleanup);
 const AT = '2031-03-01T10:00:00.000Z';
 const checked = withSpellingsChecked(emptyNameChoices('d1'), { id: 'p1', name: 'Kamal Sagar' }, AT);
 
-const show = (item: CaseNameChoices | null, over: { ready?: boolean; driveAsked?: boolean; paper?: Partial<HostPaper>; port?: boolean } = {}) => {
+const show = (item: CaseNameChoices | null, over: { ready?: boolean; driveAsked?: boolean; paper?: Partial<HostPaper>; port?: boolean; names?: string[] } = {}) => {
   const w = world({
     records: [caseRecordOf({ people: [personOf('p1', 'Kamal Sagar', []), personOf('p2', 'Meera Joshi', [])] as never })],
-    drafts: [paperOf('d1', linkPaper(matterOf(), 'd1', 'd1'))],
+    drafts: [paperOf('d1', { ...linkPaper(matterOf(), 'd1', 'd1'),
+      parties: (over.names ?? []).map((name, index) => ({ id: `x${index + 1}`, role: 'other_person' as const,
+        order: index + 1, name, aliases: [], description: '' })) })],
     matter: linkPaper(matterOf(), 'd1', 'd1'),
   });
   const nameChoices: NameChoicesPort = { ready: over.ready ?? true, driveAsked: over.driveAsked ?? true, item, save: async () => undefined };
@@ -56,6 +58,19 @@ it('says nothing while the saved checks are being read, on a filed paper and wit
   expect(button()).toBeNull();
   cleanup();
   show(null, { port: false });
+  expect(button()).toBeNull();
+});
+
+it('counts a checked person again once a paper proposes a spelling that was not on screen at the check', () => {
+  const both = withSpellingsChecked(checked, { id: 'p2', name: 'Meera Joshi' }, AT);
+  show(both, { names: ['Kamal Sagar'] });
+  expect(button()).toBeNull();
+  cleanup();
+  show(both, { names: ['Kamaal Sagar'] });
+  expect(screen.getByText(/^One name of this case is not checked yet/)).toBeVisible();
+  cleanup();
+  show(withSpellingsChecked(both, { id: 'p1', name: 'Kamal Sagar' }, '2031-03-02T10:00:00.000Z', 'd1', ['Kamaal Sagar']),
+    { names: ['Kamaal Sagar'] });
   expect(button()).toBeNull();
 });
 

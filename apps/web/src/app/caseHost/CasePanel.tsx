@@ -5,8 +5,8 @@ import type { FC } from 'react';
 import { flagsOf } from '@arzi/core/caseFlags';
 import { offersFromPaper } from '@arzi/core/caseEntries';
 import { hiddenPeople } from '@arzi/core/casePeople';
-import { spellingsChecked } from '@arzi/core/nameChoices';
 import { CheckNamesNotice } from '../../features/caseNames/CheckNamesNotice';
+import { isSpellingChecked } from '../../features/caseRegister/PeopleSpellings';
 import { Icon } from '../../ui/Icon';
 import type { CaseHost, HostPaper } from './contract';
 import { GiveView } from './GiveView';
@@ -76,7 +76,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
       && flagsOf(paper.matter, live, false).some((flag) => flag.reason !== 'own_words' && !flag.decided);
     // Nothing is said until the saved checks are read here and Drive has been asked for those of another device.
     const unchecked = live === null || paper.filed || nameChoices?.ready !== true || nameChoices.driveAsked === false ? 0
-      : hiddenPeople(live.people).filter((person) => !spellingsChecked(nameChoices.item, person)).length;
+      : hiddenPeople(live.people).filter((person) => !isSpellingChecked(person, host.state.papers, nameChoices.item)).length;
     if (!waiting && unchecked === 0) return null;
     return (
       <>

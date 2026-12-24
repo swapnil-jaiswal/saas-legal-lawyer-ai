@@ -24,8 +24,8 @@ export interface PeopleSpellingsProps {
   onChoice(personId: string, word: string, choice: WordChoice): Promise<boolean>;
   /** True when this device keeps the answers for this session only. */
   storageRefused?: boolean;
-  /** The advocate has checked this person's spellings. */
-  onChecked?(personId: string, name: string): Promise<boolean>;
+  /** The advocate has checked this person's spellings, with these proposed ones on screen. */
+  onChecked?(personId: string, name: string, seen: readonly string[]): Promise<boolean>;
 }
 
 const WORD = /[\p{L}\p{M}\p{N}']+/gu;
@@ -115,6 +115,14 @@ export const proposalsFor = (
   return out;
 };
 
+/** Every spelling Arzi looks for, the person's name first. */
+const formsOf = (person: CasePerson, choices: CaseNameChoices | null): string[] => uniqueSpellings([person.name,
+  ...(person.aliases ?? []), ...(readNameChoices(choices)?.people[person.id]?.confirmedAliases ?? [])]);
+
+/** True while the advocate's check still covers this person: the same name, and no proposed spelling they have not seen. */
+export const isSpellingChecked = (person: CasePerson, papers: readonly DraftRecord[], choices: CaseNameChoices | null): boolean =>
+  spellingsChecked(choices, person, proposalsFor(person, papers, formsOf(person, choices)));
+
 const choiceOf = (choices: CaseNameChoices | null, personId: string, foldedWord: string): WordChoice => {
   const read = readNameChoices(choices);
   const words = read?.people[personId]?.words ?? {};
@@ -165,8 +173,7 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
       {storageRefused ? <p role="status">{t('case_names.not_saved_device')}</p> : null}
       {hidden.map((person) => {
         const confirmedAliases = readNameChoices(choices)?.people[person.id]?.confirmedAliases ?? [];
-        const forms = uniqueSpellings([person.name, ...(person.aliases ?? []), ...confirmedAliases]);
-        const confirmed = forms;
+        const confirmed = formsOf(person, choices);
         const proposals = proposalsFor(person, papers, confirmed);
         const sourceAliases = [person.name, ...(person.aliases ?? []), ...confirmedAliases];
         const { words, notLookedForAlone } = wordsOfForms({ id: person.id, name: person.name, aliases: sourceAliases });
@@ -187,8 +194,8 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
             onConfirm={(spelling) => { void press(() => onConfirm(person.id, spelling)); }}
             onAdd={(spelling) => press(() => onAdd(person.id, spelling))}
             onChoice={(word, choice) => { void press(() => onChoice(person.id, word, choice)); }}
-            checked={spellingsChecked(choices, person)}
-            {...(onChecked === undefined ? {} : { onChecked: () => press(() => onChecked(person.id, person.name)) })}
+            checked={spellingsChecked(choices, person, proposals)}
+            {...(onChecked === undefined ? {} : { onChecked: () => press(() => onChecked(person.id, person.name, proposals)) })}
           />
         );
       })}

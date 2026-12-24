@@ -103,4 +103,6 @@ it('keeps the check of the spellings under the name the advocate saw', async () 
   await waitFor(() => expect(screen.getByText('Spellings checked')).toBeVisible());
   expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar' })).toBe(true);
   expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar Rao' })).toBe(false);
+  expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar' }, ['Kamaal Sagar', 'कमल सागर'])).toBe(true);
+  expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar' }, ['Kamal Saagar'])).toBe(false);
 });
