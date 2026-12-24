@@ -55,8 +55,17 @@ const DIGIT = /\p{Nd}/u
 const FIGURE_GOES_ON = /^(?:[.,]\p{Nd}|\([\p{L}\p{N}]{1,3}\)|-\p{Lu}(?![\p{L}\p{M}]))/u
 const startsInFigure = (source: string, at: number): boolean =>
   DIGIT.test(source.charAt(at)) && /[.,]/u.test(source.charAt(at - 1)) && DIGIT.test(source.charAt(at - 2))
-const endsInFigure = (source: string, end: number): boolean =>
-  DIGIT.test(source.charAt(end - 1)) && FIGURE_GOES_ON.test(source.slice(end, end + 6))
+// A copied judgment glues a footnote's number to the full stop: "under Article 21.5 The State" ends the sentence at 21.
+// A sum of money and a count with its unit ("7.5 Lakhs") go on.
+const FOOTNOTE_NUMBER = /^\.\p{Nd}{1,3}(?: (?!(?:lakh|lac|crore|thousand|million|billion|per|percent)s?\b)["'(]?(?=\p{Lu})|$)/iu
+const CAPITAL_AFTER = /^\.\p{Nd}{1,3}(?: ["'(]?\p{Lu}|$)/u
+const MONEY_BEFORE = /(?:\brs\.?|\binr|\u20b9) ?[\p{Nd},]+$/iu
+const endsInFigure = (source: string, end: number): boolean => {
+  if (!DIGIT.test(source.charAt(end - 1))) return false
+  const after = source.slice(end, end + 16)
+  if (!FIGURE_GOES_ON.test(after)) return false
+  return !(CAPITAL_AFTER.test(after) && FOOTNOTE_NUMBER.test(after) && !MONEY_BEFORE.test(source.slice(Math.max(0, end - 24), end)))
+}
 
 /** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
 type BoundaryAt = (index: number) => boolean

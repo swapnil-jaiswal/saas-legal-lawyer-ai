@@ -34,7 +34,7 @@ Each advocate has their own setting for it. In the safety limits form the tick i
 
 A form headed "Safety limits" sets the safety limits for one advocate. The fields are "Dollars for one document", "Dollars in one hour", "Dollars in one day (India time)" and "Drafts in one day (India time)". The day and its drafts are counted in India time. The hour is the last 60 minutes.
 
-A value of 0 means no limit of that kind. The form shows 0 with "No limit" beside it. A bad value shows its error beside the field. Press "Save" to send the changed values. A box lists each change and asks to save these changes for the advocate, by email. The form is always for one advocate, so it never asks "Save these changes for all advocates?" on this page. Press "Yes, save these changes" to go ahead, or "Cancel" to stop.
+A value of 0 means no limit of that kind. The form shows 0 with "No limit" beside it. A bad value shows its error beside the field. Press "Save" to send the changed values. A box lists each change and asks to save these changes for the advocate, by email. It asks "Save these changes for all advocates?" only for values that are for everyone, and this form is always for one advocate. Press "Yes, save these changes" to go ahead, or "Cancel" to stop.
 
 The form shows where each value comes from. For a default value it says "This is the default.". For a value set for this advocate it says "Set for this advocate." and gives the default. A value changed and not yet saved says "Not saved yet.". Press "Back to the default" to remove the advocate's own value and show the default.
 

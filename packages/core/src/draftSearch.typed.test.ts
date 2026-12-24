@@ -10,3 +10,12 @@ describe('a case number stored with a stroke', () => {
     expect(find({ caseNumber: 'W.P. 1234/2024' }, query)).toEqual(['a'])
   })
 })
+
+describe('a case number with the bench in brackets', () => {
+  it.each(['1234 of 2024', '1234/2024', '1234 (MB) of 2024'])('is found by %s', (query) => {
+    expect(find({ caseNumber: 'Writ Petition No. 1234 (MB) of 2024' }, query)).toEqual(['a'])
+  })
+  it.each(['234 of 2024', '1234 of 2023'])('is not found by %s', (query) => {
+    expect(find({ caseNumber: 'Writ Petition No. 1234 (MB) of 2024' }, query)).toEqual([])
+  })
+})

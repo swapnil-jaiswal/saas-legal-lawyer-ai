@@ -240,9 +240,10 @@ const VERSUS = /^(?:v|v\.|v\/s|vs|vs\.|versus|बनाम)$/
 const holds = (text: string, term: string): boolean => {
   const bare = term.replace(OUTER_MARKS, '')
   if ([term, bare].some((word) => text.includes(word) || text.includes(withAnusvara(word)))) return true
-  // A case number: the same number and year, whether the paper joins them by a stroke or by "of".
+  // A case number: the same number and year, whether the paper joins them by a stroke or by "of", and with the
+  // bench or side in brackets between them: "1234 (MB) of 2024".
   const [, number, year] = CASE_SLASH_YEAR.exec(bare) ?? []
-  return number !== undefined && new RegExp(`(?<![\\d/])${number} ?(?:/|of) ?${year}(?!\\d)`).test(text)
+  return number !== undefined && new RegExp(`(?<![\\d/])${number} ?(?:\\([^()]{1,12}\\) ?)?(?:/|of) ?${year}(?!\\d)`).test(text)
 }
 
 /**
