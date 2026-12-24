@@ -17,6 +17,7 @@ import { filingChecklistFor } from './filingChecklist'
 import { isOwnDefectTickId } from './defectSettings'
 import { ALL_DEFINITIONS } from './doctypes'
 import { realParties } from './hiddenWords'
+import { standsInCase } from './caseMembership'
 import { readDiary } from './caseDiary'
 import { sanitizeSelfChecks } from './selfCheck'
 
@@ -559,7 +560,7 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
       sought: readBoolean(stayRecord.sought, 'stay.sought', errors, false),
       interimRelief: readText(stayRecord.interimRelief, 'stay.interimRelief', errors),
     },
-    parties: parseParties(body.parties, errors, isRecord(body.caseLink) || isRecord(body.caseRegister)),
+    parties: parseParties(body.parties, errors, standsInCase(body)),
     facts: parseFacts(body.facts, errors),
     chronology: parseChronology(body.chronology, errors),
     annexures: parseAnnexures(body.annexures, errors),

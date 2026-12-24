@@ -227,7 +227,8 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
     }
     const { leave } = decision;
     const open = [...decision.open];
-    const have = new Set(open.map((row) => row.word));
+    // The longer words shown on a row are answered there, never a second time as a place of their own.
+    const have = new Set(open.flatMap((row) => [row.word, ...row.joined.map(foldName)]));
     open.push(...otherScriptRows({ texts, people: i.people, parties: partiesOf(matter), leaves: names.leaves, have }));
     const tried = new Set(hideWords);
     for (const piece of uncovered(texts, decision.places, mapWith([], leave))) {

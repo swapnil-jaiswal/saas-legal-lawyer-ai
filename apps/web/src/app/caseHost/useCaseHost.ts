@@ -2,6 +2,7 @@
 // need. Without deps (the switch is off) nothing is read or opened and the answer is undefined.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openCaseId } from '@arzi/core/caseHostOps';
+import { joinRefusal } from '@arzi/core/caseMembership';
 import type { DraftMeta, DraftRecord, IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { DraftStore } from '../../contract';
 import type { CaseRegisterDeps, CaseStore } from '../../contractCaseRegister';
@@ -17,7 +18,7 @@ import type { CaseHost } from './contract';
 const UNREAD_CASE = 'unread';
 
 /** The host of the open draft, with the state the tracker gives it. */
-export type OpenCaseHost = CaseHost & { filed: boolean; nameChoices?: NameChoicesPort };
+export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort };
 
 type CaseRegisterWiring = CaseRegisterDeps & { nameChoices?: NameChoicesDeps };
 
@@ -100,5 +101,6 @@ export const useCaseHost = (i: {
 
   if (deps === undefined || store === null || (open === undefined && unreadHere === null)) return undefined;
   return { t: i.t, today: i.today, deviceId, now, newId, caseId, state: register, reload, withStore, readDrafts, writeDraft,
-    openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed' };
+    openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed',
+    copy: open !== undefined && joinRefusal(open, drafts) === 'conflict_copy' };
 };

@@ -518,7 +518,8 @@ const chainMaskMap = (base: MaskMap, added: MaskMap): MaskMap => {
     entries.push({ ...entry, token: `[[PARTY_${String(next)}]]` })
     next += 1
   }
-  const skip = [...new Set([...skipListOf(base), ...skipListOf(added)])]
+  // Only the guard's own list counts: a word left readable in an older map may be hidden by now.
+  const skip = [...new Set(skipListOf(added))]
   return skip.length === 0 ? { entries } : { entries, skip }
 }
 

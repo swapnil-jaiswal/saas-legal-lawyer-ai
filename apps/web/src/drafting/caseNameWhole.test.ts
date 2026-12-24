@@ -4,10 +4,11 @@ import { describe, expect, it } from 'vitest';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { emptyMatter, parseMatterBody } from '@arzi/core/matterOps';
-import { withoutCase } from '@arzi/core/caseMembership';
+import { standsInCase, takeOutPaper, withoutCase } from '@arzi/core/caseMembership';
 import { withLeave, type OpenNameWord, type PaperLeaves } from '@arzi/core/caseNameDecisions';
 import { emptyNameChoices, withWordChoice, type CaseNameChoices } from '@arzi/core/nameChoices';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, unmaskDeep } from '@arzi/core/masking';
+import { questionMap } from '@arzi/core/reading/docMask';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 
 const AT = '2026-12-24T07:00:00.000Z' as never;
@@ -194,4 +195,40 @@ it('200 people in 200,000 characters are read quickly', () => {
   const from = performance.now();
   goes(run(text, people, [], null), text);
   appendFileSync('/tmp/time.txt', `whole step: ${String(Math.round(performance.now() - from))} ms\n`);
+});
+
+describe('answers and papers that change', () => {
+  it('lets a longer word cut at a line end be left as it stands', () => {
+    for (const text of ['Kamal-\nnagar is far.', 'Kamal\u00ad\nnagar is far.']) {
+      const out = run(text, [KAMAL], [party('v1', 'Ram Vantrepp')], 'leave', { hidden: [['p1', 'kamal']] });
+      expect(goes(out, text)).toBe(text);
+    }
+  });
+
+  it('asks once about a longer word that ends in a digit', () => {
+    const out = run('Kamal2 met him.', [KAMAL], [party('v1', 'Ram Vantrepp')], null, { hidden: [['p1', 'kamal']] });
+    expect(out.rows).toHaveLength(1);
+  });
+
+  it("keeps a party's own token for a short name that is also a person of the case", () => {
+    const out = run('Ram Kumar signed.', [person('p1', 'Ram Kumar')], [party('v1', 'Ram Kumar Verma', ['Ram Kumar'])], 'hide');
+    expect(out.sent).toBe('[[PARTY_1]] signed.');
+    expect(out.matter.parties).toHaveLength(1);
+  });
+
+  it('keeps no mark on a paper taken out of its case', () => {
+    const guarded = run('Kamal Sarkar signed.', [KAMAL], [party('v1', 'Ram Vantrepp')], null).matter;
+    expect(guarded.parties.some((one) => (one as { guard?: unknown }).guard === true)).toBe(true);
+    const out = takeOutPaper(guarded as never) as unknown as MatterBodyV1;
+    expect(standsInCase(out as never)).toBe(false);
+    expect(out.parties.some((one) => 'guard' in one)).toBe(false);
+    const read = parseMatterBody({ ...out, parties: guarded.parties });
+    expect(read.ok && read.matter.parties.some((one) => 'guard' in one)).toBe(false);
+  });
+
+  it('leaves a word readable in a document too, unless it is hidden for that document', () => {
+    const map = { ...buildMaskMapFromParties([party('v1', 'Ram Vantrepp')]), skip: ['Kamalnagar'] };
+    expect(questionMap(map, []).skip).toEqual(['Kamalnagar']);
+    expect(questionMap(map, ['Kamalnagar']).skip).toBeUndefined();
+  });
 });

@@ -1344,7 +1344,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
-  const skipWords = skipWordsOf(map);
+  // A left word is looked for as each reading shows it, so one cut at a line end is known in the reading that joins it.
+  const skipWords = [...new Set(skipWordsOf(map).flatMap((word) => [word, ...readingsOf(word)]))].filter((word) => word !== '');
   interface Item { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
     margin: number; patterns: RegExp[] | null; wholeText: boolean; fastDigits: string | null; guard: boolean; hidden: boolean }
   const items: Item[] = [];

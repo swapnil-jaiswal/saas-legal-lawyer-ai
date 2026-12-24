@@ -51,7 +51,10 @@ const documentMap = (map: MaskMap, docHidden: readonly string[]): MaskMap => {
     entries.push({ original: entry.original, token: `[[PARTY_${String(next)}]]`, hidden: true })
     next += 1
   }
-  return { entries }
+  // The words the advocate left readable stay so, except those hidden for this very document.
+  const skip = (Array.isArray(map.skip) ? map.skip : []).filter((word) => typeof word === 'string'
+    && !typed.some((one) => compareForm(one) !== '' && compareForm(word).includes(compareForm(one))))
+  return skip.length === 0 ? { entries } : { entries, skip }
 }
 
 // ---- A name split over the end of a page ------------------------------------------------------------------
@@ -726,7 +729,7 @@ const withSpellings = (map: MaskMap, texts: readonly string[]): MaskMap => {
       next += 1
     }
   }
-  return entries.length === map.entries.length ? map : { entries }
+  return entries.length === map.entries.length ? map : { ...map, entries }
 }
 
 // ---- A hidden short name beside the rest of a longer registered name -----------------------------------------

@@ -54,7 +54,7 @@ import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
-import { paperStateOf } from '@arzi/core/caseMembership';
+import { standsInCase } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
@@ -69,7 +69,7 @@ import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber,
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
-import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
+import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withoutGuardMarks, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
 import { enforceGrounding, groundExtraction, parseExtractOutput, parseSectionOutput, parseSupportOutput } from '@arzi/core/grounding';
@@ -1126,7 +1126,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     patchMeta(written);
   }, [patchMeta, initialId]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
-  const matter = autosave.matter;
+  // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
+  // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
+  const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
+  const stored = autosave.matter;
+  // The marks of the name guard count only while the paper stands in a case and the switch is on.
+  const matter = useMemo(() => {
+    if (caseSwitchOn && standsInCase(stored as unknown as Record<string, unknown>)) return stored;
+    return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
+      ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
+  }, [stored, caseSwitchOn]);
 
   // The case register: absent while its switch is off, and then nothing below is drawn, read or handed on.
   const { caseHost, onCasePaper } = p;
@@ -1158,10 +1167,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
   // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
-  const inCase = caseLink !== null || paperStateOf(matter as unknown as Record<string, unknown>)?.state === 'in';
-  // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
-  // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
-  const caseSwitchOn = p.caseRegisterOn === true || caseHost !== undefined || readCaseRegisterSetting().enabled;
+  const inCase = standsInCase(matter as unknown as Record<string, unknown>);
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
   const casePeople = caseSwitchOn && inCase && caseRecordReady ? caseRecord.people : null;
@@ -1183,7 +1189,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Linked to a case whose host or record is loading, missing or unreadable, or whose saved name choices are still
   // being read: nothing is sent.
   const caseBlockedMessage = caseSwitchOn && inCase && !caseRecordReady
-    ? translate(uiLang, caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
+    ? translate(uiLang, caseHost?.copy === true ? 'case_names.copy_not_in_case'
+      : caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
     : namesWaiting ? translate(uiLang, 'case_register.send_unread')
     : null;
   // The name guard is handed on only for a linked paper whose record is ready or whose refusal must be shown:

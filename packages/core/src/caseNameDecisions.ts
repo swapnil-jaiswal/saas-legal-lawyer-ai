@@ -236,16 +236,14 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   const formsPeople: FormsPerson[] = []
   // A person of the case who is a visible party of this very paper keeps the party's own token: the names the party
   // holds are left to the register, and the words of those names are no question. Other spellings stay hidden.
-  const partyNames = new Set<string>()
   const partyForms = new Set<string>()
   for (const party of parties) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    if (typeof party.name === 'string' && party.name.trim() !== '') partyNames.add(foldName(party.name))
     for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
       if (typeof raw === 'string' && raw.trim() !== '') partyForms.add(foldName(raw))
     }
   }
-  const onPaper = new Set(hidden.filter((person) => partyNames.has(foldName(person.name))).map((person) => person.id))
+  const onPaper = new Set(hidden.filter((person) => partyForms.has(foldName(person.name))).map((person) => person.id))
   const watch: string[] = []
   const watchSeen = new Set<string>()
   const addWatch = (raw: string): void => {
