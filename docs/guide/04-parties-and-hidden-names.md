@@ -22,7 +22,7 @@ Every name and every alias in the register is replaced by a token before the tex
 
 A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Other spellings of this name". Read the masked text before you send it: that is the check that counts.
 
-You can see the exact result on the "Preview" sheet, opened by "Review masked text". The heading is "Masked text" and the line under it reads: "This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.".
+You can see the exact result on the sheet headed "This is what will be sent", opened by "Review masked text". Under "Masked text" it has two parts. "Readable view" names each hidden name by its role. "Exact text that will be sent" shows the tokens as they leave the browser.
 
 ## What is not hidden
 
@@ -43,7 +43,7 @@ An address, an amount or a case number is also sent as you typed it, unless you 
 There are three ways and all of them end in the same place: the party's "Other spellings of this name".
 
 1. Type it under "Other spellings of this name" yourself, with "Add another spelling". A surname on its own, a spelling from the order, a name in capitals all belong here.
-2. Use the list under "Possible names, please check" on the "Preview" sheet. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
+2. Use the list under "Possible names, please check" on the same sheet. The app offers the names it noticed and did not find in the register. Each one has a button of its own, for example "Add Rovan Selk to register". One press adds it as a party.
 3. Press "Hide" where a part of a name is still visible. This is the quickest way.
 
 ## Possible names in the preview of what is sent
@@ -67,7 +67,7 @@ Hiding a word adds it to that party's aliases and an alias is hidden everywhere 
 
 ## Hiding any other word
 
-A school, an office or a village can point to your client too, though it is not a party. On the "Preview" sheet, type the word under "Hide another word" and press "Hide it". You can also select it in the masked text first, which fills the box for you.
+A school, an office or a village can point to your client too, though it is not a party. On that sheet, type the word under "Hide another word" and press "Hide it". You can also select it in the masked text first, which fills the box for you.
 
 Under "Places and offices found in the text" the app offers the places it noticed, each with a button that hides it. It offers none for Hindi text, so type those yourself.
 
