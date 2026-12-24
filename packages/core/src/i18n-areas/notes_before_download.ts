@@ -46,6 +46,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'This row of the list of dates is earlier than the row above it.',
     hi: 'तारीखों की सूची की यह पंक्ति अपने ऊपर की पंक्ति से पहले की है।',
   },
+  'notes_before_download.why.row_two_days': {
+    en: 'The date as written and the date chosen in the calendar are different days. The file prints the date as written.',
+    hi: 'लिखी हुई तारीख और कैलेंडर में चुनी हुई तारीख अलग-अलग दिन हैं। फ़ाइल में लिखी हुई तारीख छपती है।',
+  },
   'notes_before_download.why.list_after_filing': {
     en: 'This date is after the filing date.',
     hi: 'यह तारीख दायर करने की तारीख के बाद की है।',

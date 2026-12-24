@@ -400,9 +400,16 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   const rows = printsListOfDates(definitionFor(document), template) ? printedChronology(m) : []
   let latest: string | null = null
   rows.forEach((entry, at) => {
+    const place = `List of dates, row ${String(at + 1)}`
+    // The file prints the written words, so a row whose words name another day than the calendar date prints a day the
+    // advocate may have corrected in the calendar only. The date is part of the text the note was found in.
+    const written = typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+    if (written !== null && typeof entry.date === 'string' && isIsoDate(entry.date) && written !== entry.date) {
+      out.push(noteOf(document, 'date_order', place, 'list_of_dates', entry.id, 'row_two_days',
+        `${entry.date}\u001f${chronologyText(entry)}`))
+    }
     const date = rowDate(entry)
     if (date === null) return
-    const place = `List of dates, row ${String(at + 1)}`
     const after = filing !== null && date > filing
     const disorder = latest !== null && date < latest
     if (disorder || after) {

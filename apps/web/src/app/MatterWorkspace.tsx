@@ -2815,6 +2815,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const focusFactId = firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
+
+  // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
+  // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
+  const askingPaper = stayDocument ? definitionFor('stay') : definition;
+  const ownAsks = askingPaper === null || askingPaper.id === 'petition' ? null : Object.fromEntries(
+    askingPaper.questions.flatMap((question) => {
+      const key = `doctype.question.${askingPaper.id}.${question.key}`;
+      const asked = t(key);
+      return question.interviewKey === null || asked === key ? [] : [[question.interviewKey, asked]];
+    }));
   const stepPanes = [
     {
       id: 'overview' as const,
@@ -2968,6 +2978,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             })}
             stay={matter.stay}
             onStayChange={(stay) => edit({ ...matter, stay })}
+            {...(ownAsks === null ? {} : { asks: ownAsks })}
           />
           {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
             <DocQuestionsPanel

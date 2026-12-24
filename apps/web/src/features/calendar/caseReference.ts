@@ -158,7 +158,7 @@ export const caseNumberOf = (raw: string | null | undefined, partyNames?: readon
 
     const before = text.slice(0, numStart)
     const trimmedEnd = before.replace(/[\s([{]+$/u, '')
-    const label = /(^|[\s,;:—–([.])((?:no\.?|nos\.?|number|संख्या|क्रमांक|नंबर|सं\.?|नं\.?))\s*$/iu.exec(trimmedEnd)
+    const label = /(^|[\s,;:—–([.])((?:no\.?|nos\.?|number|संख्या|क्रमांक|नंबर|सं\.?|नं\.?))[\s:]*$/iu.exec(trimmedEnd)
     const kindPart = label !== null
       ? trimmedEnd.slice(0, label.index + (label[1]?.length ?? 0)).replace(/[\s,;:—–([]+$/u, '')
       : trimmedEnd.replace(/[\s,;:—–]+$/u, '')
