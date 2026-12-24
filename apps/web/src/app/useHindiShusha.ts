@@ -63,10 +63,11 @@ const beforeCaretWord = (text: string, caret: number): string => {
   return text.slice(0, at)
 }
 
-/** The word still being typed in one field: where it starts, and the base it is left out of. */
+/** The word still being typed in one field: where it starts, the base it is left out of, and the field as last read. */
 interface Held {
   start: number
   base: string
+  value: string
 }
 
 /** True when the field differs from the base only by the held word, and the caret is inside it, not at its end. */
@@ -158,10 +159,18 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           baseOf.current.set(field, text)
           return
         }
-        const caret = caretOf(field)
+        let caret = caretOf(field)
         // A correction inside the word being typed: it is still the same unfinished word, so it stays out of the base.
         const held = heldOf.current.get(field)
-        if (final === false && held !== undefined && held.base === base && isInsideHeld(text, held, caret)) return
+        if (final === false && held !== undefined && held.base === base && isInsideHeld(text, held, caret)) {
+          heldOf.current.set(field, { ...held, value: text })
+          return
+        }
+        // Leaving the box with the caret moved away: the held word is finished all the same, and the caret stays.
+        const caretNow = caret
+        const heldEnd = held === undefined ? 0 : text.length - (held.base.length - held.start)
+        const movedAway = final === true && held !== undefined && held.base === base && held.value === text && caret !== heldEnd
+        if (movedAway) caret = heldEnd
         const run = shushaTypedRun(text, base, caret, final, insert)
         if (run.ok === false) {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
@@ -182,11 +191,13 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             // Keep the unfinished typed run out of the base so the next key extends the same run.
             const without = text.slice(0, run.start) + text.slice(run.end)
             baseOf.current.set(field, without)
-            heldOf.current.set(field, { start: run.start, base: without })
+            heldOf.current.set(field, { start: run.start, base: without, value: text })
           }
           return
         }
-        const place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
+        let place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
+        if (movedAway && caretNow <= run.start) place = caretNow
+        else if (movedAway && caretNow >= heldEnd) place += caretNow - heldEnd
         let newBase = step.text
         if (final === false) {
           const convertedRun = step.text.slice(run.start, place)
@@ -200,7 +211,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             }
             const pendingStart = lastBreak + 1
             newBase = step.text.slice(0, run.start + pendingStart) + step.text.slice(place)
-            heldOf.current.set(field, { start: run.start + pendingStart, base: newBase })
+            heldOf.current.set(field, { start: run.start + pendingStart, base: newBase, value: step.text })
           }
         }
         baseOf.current.set(field, newBase)

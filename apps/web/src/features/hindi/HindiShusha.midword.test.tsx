@@ -97,3 +97,38 @@ describe('a Shusha word corrected inside itself', () => {
     expect(el.value).toBe('Alpha घर ')
   })
 })
+
+const leave = (el: HTMLTextAreaElement): void => {
+  act(() => {
+    el.blur()
+  })
+}
+
+describe('a Shusha word left with the caret somewhere else', () => {
+  it('is converted when the box is left, as it is by sound', () => {
+    const el = setup()
+    type(el, 'Gar Gar')
+    caret(el, 1)
+    leave(el)
+    expect(el.value).toBe('घर घर')
+    expect(el.selectionStart).toBe(1)
+  })
+
+  it('is converted when typed in the middle of older text', () => {
+    const el = setup('Alpha Beta')
+    caret(el, 6)
+    type(el, 'Gar')
+    caret(el, 0)
+    leave(el)
+    expect(el.value).toBe('Alpha घरBeta')
+  })
+
+  it('leaves text the app wrote since alone', () => {
+    const el = setup()
+    type(el, 'Gar')
+    el.value = 'Gar Beta'
+    caret(el, 0)
+    leave(el)
+    expect(el.value).toBe('Gar Beta')
+  })
+})
