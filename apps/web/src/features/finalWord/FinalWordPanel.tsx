@@ -107,6 +107,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   const checkedDraft = useRef<string | null>(null);
   /** Without a key the reader itself is watched, so every new reader counts as a possible change. */
   const watchedDraft = draftKey === undefined ? readDraft : draftKey;
+  /** The watched draft as it stands now, so a comparison still running can tell it changed. */
+  const watchedDraftNow = useRef(watchedDraft);
+  watchedDraftNow.current = watchedDraft;
 
   useEffect(() => {
     alive.current = true;
@@ -155,6 +158,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
 
   const compare = async (file: File, turn: number): Promise<void> => {
     const fresh = (): boolean => alive.current && chosen.current === turn;
+    const watchedAtStart = watchedDraftNow.current;
     const fail = (key: string): void => {
       setReading(false);
       setFailure(key);
@@ -191,6 +195,16 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       return fail('final_word.not_read');
     }
     if (!fresh()) return;
+    // The draft changed while the file was being read, so this report belongs to an earlier draft.
+    if (watchedDraftNow.current !== watchedAtStart) {
+      checkedDraft.current = null;
+      setReading(false);
+      setReport(null);
+      setFailure(null);
+      setStale(true);
+      shown.current = false;
+      return;
+    }
     if (next.tooLong === true) return fail('final_word.too_long');
     setReading(false);
     setReport(next);

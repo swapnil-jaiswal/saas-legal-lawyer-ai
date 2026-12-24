@@ -173,6 +173,19 @@ describe('FinalWordPanel', () => {
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
   });
+  it('asks to check again when the draft changes while a comparison is still running', async () => {
+    let finish: (read: EditedRead) => void = () => undefined;
+    const readFile = vi.fn(() => new Promise<EditedRead>((resolve) => { finish = resolve; }));
+    const onClose = vi.fn();
+    const readDraftA = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT }));
+    const readDraftB = vi.fn(async (): Promise<DraftRead> => ({ text: DRAFT.replace('12.03.2030', '14.03.2030') }));
+    const { rerender } = render(<FinalWordPanel readFile={readFile} readDraft={readDraftA} onClose={onClose} />);
+    choose(docx());
+    rerender(<FinalWordPanel readFile={readFile} readDraft={readDraftB} onClose={onClose} />);
+    finish({ text: EDITED });
+    expect(await screen.findByText('The draft changed. Check the file again.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Look at these places/ })).toBeNull();
+  });
   it('reads one line once for a thousand references on it', async () => {
     const line = `4. ${'para 99 '.repeat(1000)}`;
     show({ file: `${DRAFT}\n${line}` });
