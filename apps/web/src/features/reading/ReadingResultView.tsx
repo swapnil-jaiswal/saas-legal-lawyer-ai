@@ -185,15 +185,18 @@ const ReferenceQuote: FC<{ t: ReadingResultViewProps['t']; point: ReadingPoint }
 }
 
 const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly ReadingPoint[]; review?: boolean;
-  notAssessed?: readonly PointHeading[] }> = ({ t, points, review = false, notAssessed = [] }) => (
+  notAssessed?: readonly PointHeading[]; notFound?: readonly ReadingPoint[] }> = (
+  { t, points, review = false, notAssessed = [], notFound = [] }) => (
   <>
     {ALL_HEADINGS.map((heading) => {
       const ofHeading = points.filter((point) => headingKey(point.heading) === `reading_result.heading.${heading}`)
       const emptyReview = review && REVIEW_HEADINGS.includes(heading as PointHeading)
       if (ofHeading.length === 0 && !emptyReview) return null
       // A heading a cut-off answer never reached says so: it was not checked, which is not the same as empty.
-      const lineKey = notAssessed.includes(heading as PointHeading)
-        ? 'reading_result.heading_not_assessed' : 'reading_result.heading_empty'
+      // One whose only points failed the quote check says where they are.
+      const lineKey = notAssessed.includes(heading as PointHeading) ? 'reading_result.heading_not_assessed'
+        : notFound.some((point) => point.heading === heading) ? 'reading_result.heading_failed'
+          : 'reading_result.heading_empty'
       return (
         <div key={heading}>
           <h4 className="section-title" style={subHeadingStyle}>{t(`reading_result.heading.${heading}`)}</h4>
@@ -483,7 +486,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
             {result.points.length === 0 && result.task !== 'review'
               ? <EmptyState icon="list" text={t('reading_result.no_points')} />
               : <ResultPoints t={t} points={result.points} review={result.task === 'review'}
-                notAssessed={notAssessedHeadings(result)} />}
+                notFound={result.notFound} notAssessed={notAssessedHeadings(result)} />}
           </section>
 
           {result.notFound.length > 0 ? (

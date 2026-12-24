@@ -71,6 +71,11 @@ export const readingResultWords: UiCatalogue = {
   'reading_result.heading.other': { en: 'Other points', hi: 'दूसरे बिंदु' },
   // Under a review heading with no point: the heading still stands and says so in one muted line.
   'reading_result.heading_empty': { en: 'Nothing was found under this heading.', hi: 'इस शीर्षक के अंतर्गत कुछ नहीं मिला।' },
+  // Under a review heading whose only points failed the quote check: the answer did say something there.
+  'reading_result.heading_failed': {
+    en: 'A point under this heading is listed under “Not found in the document”. Check it there.',
+    hi: 'इस शीर्षक का एक बिंदु “दस्तावेज़ में नहीं मिले” के अंतर्गत दिया है। उसे वहाँ जाँचें।',
+  },
   // Under a review heading a cut-off answer never reached: the heading was not checked, which is not the same as
   // checked and found empty.
   'reading_result.heading_not_assessed': {

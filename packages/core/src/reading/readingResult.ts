@@ -553,7 +553,10 @@ const noteSections = (language: UiLang, result: ReadingResult): string[] => {
       // like one that was left out (RV M1). A heading a cut-off answer never reached says it was not assessed, so it
       // can never read as checked and empty either. Summaries and follow-ups keep only the headings that hold a point.
       if (result.task === 'review') {
-        const key = notAssessed.has(heading) ? 'reading_result.heading_not_assessed' : 'reading_result.heading_empty'
+        // A point that failed the quote check is still a point under this heading, never a heading found empty.
+        const key = notAssessed.has(heading) ? 'reading_result.heading_not_assessed'
+          : result.notFound.some((point) => point.heading === heading) ? 'reading_result.heading_failed'
+            : 'reading_result.heading_empty'
         lines.push('', headingWord(language, heading), `  ${translate(language, key)}`)
       }
       continue
@@ -596,7 +599,8 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   }
   const sections = noteSections(language, result)
   if (sections.length === 0) {
-    if (!isIncomplete(result) && stopped === undefined) {
+    // Points that all failed the quote check were found by the answer: their own list below says so.
+    if (!isIncomplete(result) && stopped === undefined && result.notFound.length === 0) {
       // "In the document" only when the whole of it was read and looked at.
       const part = result.unread.length > 0 || (result.lookedAt !== null && result.lookedAt.length > 0)
       lines.push('', translate(language, part ? 'reading_result.no_points' : 'reading_result.nothing_found'))
