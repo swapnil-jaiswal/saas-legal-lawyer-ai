@@ -248,7 +248,8 @@ interface SideWords {
   hindiSingular: RegExp
   hindiPlural: RegExp
 }
-const REGEX_EDGE = '[\\p{L}\\p{N}]'
+// A vowel sign goes on with the word: 'आवेदक' is no word of its own inside 'आवेदकों'.
+const REGEX_EDGE = '[\\p{L}\\p{M}\\p{N}]'
 const escapeWord = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const pluralLabel = (label: string): string => {
   const match = /^(.*?)([A-Za-z]+)$/.exec(label)

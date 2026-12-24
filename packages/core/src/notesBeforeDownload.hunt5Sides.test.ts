@@ -37,3 +37,17 @@ describe('notesBeforeDownload: the proforma side is not the respondent side', ()
     expect(found).toEqual([])
   })
 })
+
+describe('notesBeforeDownload: the Hindi plural of an applicant', () => {
+  it('is not read as one applicant', () => {
+    const base = matter('hi', '')
+    const m = { ...base, docTypeId: 'misc_application', parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('p-2', 'petitioner', 2, 'Mirel Tandakar'), party('p-3', 'respondent', 3, 'Qorvin Lampleaf')],
+    sections: { application: sec('application', 'यह कि आवेदकों ने आवेदन प्रस्तुत किया।') } } as MatterBodyV1
+    expect(notesBeforeDownload({ matter: m, document: 'misc_application', template: null, left: [] })
+      .filter((note) => note.kind === 'party_count')).toEqual([])
+    const one = { ...m, sections: { application: sec('application', 'यह कि आवेदक ने आवेदन प्रस्तुत किया।') } } as MatterBodyV1
+    expect(notesBeforeDownload({ matter: one, document: 'misc_application', template: null, left: [] })
+      .filter((note) => note.kind === 'party_count')).toHaveLength(1)
+  })
+})
