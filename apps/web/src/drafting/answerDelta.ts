@@ -182,7 +182,8 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   }
 
   const existing = current.sections[sectionId];
-  if (existing !== undefined && existing.revisions.some((revision) => sameParagraphs(revision, incoming))) {
+  const newest = existing?.revisions[existing.revisions.length - 1];
+  if (newest !== undefined && sameParagraphs(newest, incoming)) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
     const fresh = freshQuestions(current.questions, adding.questions);

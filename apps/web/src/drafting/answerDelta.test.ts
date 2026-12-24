@@ -96,6 +96,20 @@ describe('withSectionAnswer', () => {
     expect(next?.sections.facts?.revisions).toHaveLength(1);
   });
 
+  it('adds a fresh answer whose words match an older revision while a newer one is in force', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'the older wording')] } } };
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+      revisions: [revision(1, 'p1', 'the older wording'), revision(2, 'p1', 'the newer wording')] } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2, 3]);
+    expect(next?.sections.facts?.currentRev).toBe(3);
+    expect(next?.sections.facts?.revisions[2]?.paragraphs[0]?.text).toBe('the older wording');
+  });
+
   it('an answer with no section is not applied', () => {
     const sent = base();
     expect(withSectionAnswer(sent, sent, sent, 'facts', 'changed')).toBeNull();
