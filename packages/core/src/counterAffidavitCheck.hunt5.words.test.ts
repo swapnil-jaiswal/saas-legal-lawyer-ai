@@ -50,6 +50,7 @@ describe('counter affidavit verification: other ways of writing a range or a lis
       'Paragraphs 1 and 3-40 are true.',
       'पैरा 1 से 40 नवीन तथ्य हैं।',
       'पैरा 1 से 40 दिनाँक 1.1.2020 सत्य हैं।',
+      'यह कि पैरा 1 से 40 व्यक्तिगत जानकारी में सत्य हैं।',
       'Paragraphs 1 till 40 are true to my knowledge.',
     ]) expect({ text, lines: count(text) }).toEqual({ text, lines: 2 })
   })

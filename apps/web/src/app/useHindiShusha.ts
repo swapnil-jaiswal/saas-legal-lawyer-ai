@@ -70,14 +70,25 @@ interface Held {
   value: string
 }
 
+/** True when `after` comes from `before` by one replacement that ends at the caret and puts in no space. */
+const isOneEdit = (before: string, after: string, caret: number): boolean => {
+  const rest = after.length - caret
+  if (before.endsWith(after.slice(caret)) === false) return false
+  const most = Math.min(before.length - rest, caret)
+  let same = 0
+  while (same < most && before.charAt(same) === after.charAt(same)) same += 1
+  return /\s/.test(after.slice(same, caret)) === false
+}
+
 /**
- * True when the field differs from the base only by the held word, the caret is inside it, not at its end, and what
- * stands after the caret was there before: text the app itself wrote into the field is never taken for the held word.
+ * True when the field differs from the base only by the held word, the caret is inside it, not at its end, and one edit
+ * without a space, ending at the caret, leads from the field as last read to this text: a text that the app itself wrote
+ * into the field is not taken for the held word.
  */
 const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
   const tail = held.base.slice(held.start)
   const end = text.length - tail.length
-  return caret >= held.start && caret < end && held.value.endsWith(text.slice(caret)) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
+  return caret >= held.start && caret < end && isOneEdit(held.value, text, caret) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
 }
 
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {

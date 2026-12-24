@@ -67,6 +67,16 @@ describe('a Shusha word corrected inside itself', () => {
     expect(el.value).toBe('Gr The petitioner filed this petition.')
   })
 
+  it('leaves the app text also when it ends as the held word does', () => {
+    const el = setup()
+    type(el, 'Gr')
+    el.value = 'Gr The petitioner filed for'
+    caret(el, el.value.length - 1)
+    type(el, 'u')
+    act(() => { fireEvent.blur(el) })
+    expect(el.value).toBe('Gr The petitioner filed four')
+  })
+
   it('converts after a letter is added inside it', () => {
     const el = setup()
     type(el, 'Gr')
