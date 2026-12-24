@@ -735,6 +735,35 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
 // before, and a date typed for today must not read as a later one. The machine's own time zone never moves it.
 export const localDay = (at: IsoDateTime): IsoDate => indiaDay(new Date(at));
 
+// The number a printed paragraph label stands for: arabic digits, a bijective alphabetic label or a lower-case
+// roman numeral. A label of another style gives null and the caller falls back to the place in the section.
+const numberOfLabel = (label: string, style: string | undefined): number | null => {
+  if (/^\d+$/.test(label)) return Number.parseInt(label, 10)
+  if (style === 'lower_roman') {
+    if (!/^[ivxlcdm]+$/.test(label)) return null
+    const values: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
+    let total = 0
+    for (let at = 0; at < label.length; at += 1) {
+      const value = values[label.charAt(at)] ?? 0
+      const next = values[label.charAt(at + 1)] ?? 0
+      total += value < next ? -value : value
+    }
+    return total > 0 ? total : null
+  }
+  if (style === 'upper_alpha' || style === 'lower_alpha') {
+    if (!/^[A-Za-z]+$/.test(label)) return null
+    let total = 0
+    for (let at = 0; at < label.length; at += 1) {
+      const code = label.charCodeAt(at)
+      const digit = style === 'upper_alpha' ? code - 65 : code - 97
+      if (digit < 0 || digit > 25) return null
+      total = total * 26 + digit + 1
+    }
+    return total
+  }
+  return null
+}
+
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
   // language this browser kept is only the fallback for a workspace opened on its own.
@@ -2667,7 +2696,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
   // A citation on the paper opens its authority on the Authorities stage (Fable 14, Astra 10); the link above the
   // judgment then reads "Back to <section> ¶<n>" and returns to the Draft stage. Cleared when another way opens it.
-  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number;
+  const [citationBack, setCitationBack] = useState<{ authorityId: string; section: string; paragraph: number | string;
     passageId: string | null; cite: string } | null>(null);
   // Back from the judgment: the citation the advocate pressed takes the focus again on the paper.
   const [citationReturn, setCitationReturn] = useState<string | null>(null);
@@ -2676,7 +2705,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const isListedAuthority = useCallback((authorityId: string): boolean => listedAuthorities.has(authorityId),
     [listedAuthorities]);
   const onOpenCitedAuthority = useCallback((authorityId: string, paragraphId: string, quoteStart: number): void => {
-    let back: { section: string; paragraph: number; passageId: string | null } | null = null;
+    let back: { section: string; paragraph: number | string; passageId: string | null } | null = null;
     for (const [sectionId, draft] of Object.entries(matter.sections)) {
       const paragraphs = revisionInForce(draft)?.paragraphs ?? [];
       const index = paragraphs.findIndex((entry) => entry.id === paragraphId);
@@ -2684,9 +2713,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // The marker at quoteStart names the passage this citation cites.
       const cited = citedAt(paragraphs[index]?.text ?? '', quoteStart);
       const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
-      const number = Number.parseInt((labels.get(paragraphId) ?? '').replace(/[^0-9]/g, ''), 10);
+      const label = labels.get(paragraphId) ?? '';
+      const number = numberOfLabel(label, template.numbering[sectionId as SectionId]?.style);
       back = { section: spec === undefined ? sectionId : titleInLang(t, spec.title),
-        paragraph: Number.isNaN(number) ? index + 1 : number,
+        paragraph: number ?? (label === '' ? index + 1 : label),
         passageId: cited !== null && cited.authorityId === authorityId ? cited.passageId : null };
       break;
     }
@@ -2695,7 +2725,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       authorities.open(authorityId);
       setCitationBack(back === null ? null : { authorityId, ...back, cite: `${paragraphId}:${String(quoteStart)}` });
     });
-  }, [matter.sections, labels, t, guard, setStage, authorities]);
+  }, [matter.sections, labels, t, guard, setStage, authorities, template.numbering]);
   // Opened from a citation: once the judgment's text is in, its marked passage is brought into view when it has one.
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const viewerReady = authorities.viewer.status === 'ready';
