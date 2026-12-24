@@ -449,16 +449,11 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
       if (!mineLines) continue
       const mineLeft = [...mineLines]
       const theirLeft = [...theirLines]
-      // Lines whose values stand in the same order are unchanged; leave them paired off.
-      for (let i = mineLeft.length - 1; i >= 0; i -= 1) {
-        const at = theirLeft.findIndex((line) => line.sig === mineLeft[i]!.sig)
-        if (at === -1) continue
-        mineLeft.splice(i, 1)
-        theirLeft.splice(at, 1)
-      }
-      if (mineLeft.length === 0 || mineLeft.length !== theirLeft.length) continue
+      if (mineLeft.length !== theirLeft.length) continue
       for (let at = 0; at < mineLeft.length; at += 1) {
-        pairs.push({ mine: mineLeft[at]!, theirs: theirLeft[at]! })
+        const mine = mineLeft[at]!
+        const theirs = theirLeft[at]!
+        if (mine.sig !== theirs.sig) pairs.push({ mine, theirs })
       }
     }
     if (pairs.length === 0) continue
