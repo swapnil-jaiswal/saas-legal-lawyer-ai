@@ -386,7 +386,9 @@ interface RunAsk { doc: ReadDocument; task: 'summary' | 'review'; refDoc?: ReadD
 /** `stopped`: a limit stopped this reading, so a part of it is already saved on the draft under this id. */
 interface LastRun extends RunAsk { id: string; failed: boolean; stopped: boolean
   /** The names this run was approved with: Go on hides each of them again, also one that has left the register. */
-  map: MaskMap | null }
+  map: MaskMap | null
+  /** The words hidden when the parts now kept were read: with another list, every part is sent and paid again. */
+  hidden: readonly string[] }
 
 /** True when `ask` goes on with the last run under its own id. A stopped reading is saved on the draft, so only the
  *  very same request goes on with it: another task, focus or second paper is a reading of its own. */
@@ -600,7 +602,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // The cost notice before a document of more than 50 pages is read, and the run it will send once accepted.
   const [costNotice, setCostNotice] = useState<Omit<CostNoticeProps, 'onGoOn' | 'onCancel'> | null>(null)
   const pendingCost = useRef<{ doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string } | null>(null)
+    refDoc?: ReadDocument; focus?: string; baseMap?: MaskMap } | null>(null)
   // An estimate in flight belongs to the open panel: a close cancels it (its answer is dropped, nothing is sent).
   const costSeq = useRef(0)
   const estimateInFlight = useRef(false)
@@ -992,7 +994,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const goingOn = goesOnWith(last, args)
     const docId = goingOn ? last.id : newUuid()
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: true, stopped: goingOn && last.stopped,
-      map: goingOn ? last.map : null,
+      map: goingOn ? last.map : null, hidden: goingOn ? last.hidden : [...args.docHidden],
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     readingShared.update({ failed: true, retryDoc: args.doc })
@@ -1059,7 +1061,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     }
     // A stopped reading stays stopped until it is read in full, also when a try to go on fails in between.
     lastRun.current = { doc: args.doc, task: args.task, id: docId, failed: false, stopped: goingOn && last.stopped,
-      map,
+      map, hidden: docHidden,
       ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
       ...(args.focus === undefined ? {} : { focus: args.focus }) }
     const sentFlag = { sent: false }
@@ -1160,7 +1162,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     if (pending === null || busyRef.current) return
     pendingCost.current = null
     setCostNotice(null)
-    sendRun(pending)
+    sendRun(pending, null, pending.baseMap)
   }, [sendRun])
 
   const onCostCancel = useCallback((): void => {
@@ -1169,7 +1171,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review';
-    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null): void => {
+    refDoc?: ReadDocument; focus?: string }, prepared?: PreparedRun | null, baseMap?: MaskMap): void => {
     if (caseBlocked !== null) { showBlocked(); return }
     if (busyRef.current) return
     // A new request replaces any unanswered cost question: the old notice can never be answered for this document.
@@ -1191,11 +1193,12 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     // Going on with a stopped reading was agreed to when it began, and only what is missing is sent: no second question.
-    const agreed = again && lastRun.current?.stopped === true
+    // Words hidden since then make every part go again, so the cost of a long document is shown first.
+    const agreed = again && lastRun.current?.stopped === true && sameHidden(lastRun.current.hidden, args.docHidden)
     // Every page the document holds counts, also one that could not be read.
     const pages = documentPages(args.doc)
     if (agreed || !needsCostNotice(pages)) {
-      sendRun(args, prepared)
+      sendRun(args, prepared, baseMap)
       return
     }
     const seq = costSeq.current
@@ -1210,14 +1213,15 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       if (estimate === null) {
         busyRef.current = false
         setBusy(false)
-        sendRun(args, prepared)
+        sendRun(args, prepared, baseMap)
         return
       }
       busyRef.current = false
       setBusy(false)
       pendingCost.current = { doc: args.doc, docHidden: [...args.docHidden], task: args.task,
         ...(args.refDoc === undefined ? {} : { refDoc: args.refDoc }),
-        ...(args.focus === undefined ? {} : { focus: args.focus }) }
+        ...(args.focus === undefined ? {} : { focus: args.focus }),
+        ...(baseMap === undefined ? {} : { baseMap }) }
       setCostNotice({ pages, estimateMicroUsd: estimate.aboutMicroUsd, leftMicroUsd: estimate.leftMicroUsd,
         fileName: args.doc.name })
     }).catch(() => {
@@ -1225,7 +1229,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       estimateInFlight.current = false
       busyRef.current = false
       setBusy(false)
-      sendRun(args, prepared)
+      sendRun(args, prepared, baseMap)
     })
   }, [requestEstimate, estimatePlanOf, sendRun, showNotice, currentToken, refuseSignedOutRun, caseBlocked, showBlocked])
 
@@ -1519,10 +1523,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       ? chainMaskMap(last.map, maskMapRef.current) : undefined
     // The very same run: the document object and task, second paper and focus of the stopped run, so sendRun keeps
     // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
-    sendRun({ doc: live.doc, docHidden: [...live.docHidden], task: last.task,
+    onRun({ doc: live.doc, docHidden: [...live.docHidden], task: last.task,
       ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
       ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, baseMap)
-  }, [canGoOn, sendRun])
+  }, [canGoOn, onRun])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
     void buildReadingDocx(record.name, result, uiLang).then((blob) => {
