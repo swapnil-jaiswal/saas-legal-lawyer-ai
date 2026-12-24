@@ -2,7 +2,7 @@
 // equal cells (Due, Drafts, [Dictate], Backup, Settings) and the layout reserves the centre slot; outside a draft,
 // with the keyboard open or where the mic floats, it keeps four cells. The slot is not hidden from assistive tech;
 // the mic portals into it. A focused field keeps 16 px clear while the raised foot mic is drawn.
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout } from './AppLayout';
 
@@ -85,32 +85,20 @@ describe('AppLayout: the Dictate cell in the phone foot bar', () => {
     document.body.dataset.dictationMic = 'on';
     render(drawLayout());
     expect(cells()).toHaveLength(4);
-    await act(async () => {
-      document.body.dataset.dictateCell = 'on';
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(cells()).toHaveLength(5);
-    await act(async () => {
-      delete document.body.dataset.dictateCell;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(cells()).toHaveLength(4);
+    await act(async () => { document.body.dataset.dictateCell = 'on'; });
+    await waitFor(() => expect(cells()).toHaveLength(5));
+    await act(async () => { delete document.body.dataset.dictateCell; });
+    await waitFor(() => expect(cells()).toHaveLength(4));
   });
 
   it('adds the cell when the mic marks the body and takes it away when the mark goes', async () => {
     setPhone(true);
     render(drawLayout());
     expect(cells()).toHaveLength(4);
-    await act(async () => {
-      document.body.dataset.dictateCell = 'on';
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(cells()).toHaveLength(5);
-    await act(async () => {
-      delete document.body.dataset.dictateCell;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(cells()).toHaveLength(4);
+    await act(async () => { document.body.dataset.dictateCell = 'on'; });
+    await waitFor(() => expect(cells()).toHaveLength(5));
+    await act(async () => { delete document.body.dataset.dictateCell; });
+    await waitFor(() => expect(cells()).toHaveLength(4));
   });
 
   it('keeps four cells on a laptop even while the mic marks the body', () => {

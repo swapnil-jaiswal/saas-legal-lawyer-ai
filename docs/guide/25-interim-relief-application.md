@@ -4,7 +4,7 @@ An "Interim relief application" asks for relief in a pending case. It carries an
 
 ## Making the draft
 
-1. Press "Create and open draft".
+1. Press "+ New draft". With no drafts yet, the form is already open.
 2. Choose "Other document types".
 3. Choose "Interim relief application" in the "Document type" list.
 4. Give the draft a "Title" and press "Create and open draft".
@@ -27,11 +27,11 @@ The cause title comes first. The "Application" follows it, then the "Prayer" in 
 
 In the "Brief" stage, open the step "Questions about the case". The panel headed "Questions this document type asks" holds three boxes:
 
-1. "In which pending case is this application filed?"
-2. "What interim relief is sought?"
-3. "Filed under (section, order or rule, and the Act)"
+1. "Filed under (section, order or rule, and the Act)"
+2. "In which pending case is this application filed?"
+3. "What interim relief is sought?"
 
-Type your answer in each box. The provision in the third box is yours to decide. The app never supplies one and it holds the download back while that box is empty.
+Type your answer in each box. The provision in the first box is yours to decide. The app never supplies one and it holds the download back while that box is empty.
 
 The same step also asks the interview question on "Urgency". Its answer is kept with the draft and used for this application.
 

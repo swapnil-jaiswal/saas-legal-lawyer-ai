@@ -134,6 +134,20 @@ describe('hearingSheet repairs', () => {
     const tied = [party('b', 'petitioner', 'Tie B', { order: 2 }), party('a', 'petitioner', 'Tie A', { order: 2 })]
     expect(hearingSheet(input({ parties: tied })).sides.first).toEqual(['Tie A', 'Tie B'])
   })
+  it('does not print as the next date a hearing the diary records as already held and adjourned', () => {
+    // The draft still holds the day typed before that hearing; the diary then recorded it with the new date.
+    const held = [entry('1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-20' })]
+    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-04-20')
+    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-02-01' })).nextDate).toBe('2030-04-20')
+    // The new date stands even when the adjournment was recorded without an order note.
+    const bare = [entry('0', '2030-02-01', 'Notice issued.'), entry('1', '2030-03-10', '', { nextDate: '2030-04-20' })]
+    expect(hearingSheet(input({ diary: bare }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-04-20')
+    // A date after the last recorded hearing is the advocate's own and stays.
+    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-04-02' })).nextDate).toBe('2030-04-02')
+    // A removed entry records nothing.
+    const removed = [entry('1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-20', removedAt: '2030-03-11T00:00:00.000Z' })]
+    expect(hearingSheet(input({ diary: removed }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-03-10')
+  })
   it('chooses the last order and next date across several diary rows', () => {
     const diary = [
       entry('1', '2030-03-01', 'Old order.'),

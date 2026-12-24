@@ -138,12 +138,20 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   const checked = useChecked((visibleParts?.length ?? 0) + numbers.length + suggestedNotInRegister.length === 0 ? null
     : JSON.stringify([json, visibleParts ?? [], numbers, suggestedNotInRegister]));
 
-  // Focus goes into the panel when it opens and back to the button that opened it when it goes away.
+  // Focus goes into the panel when it opens and back to the button that opened it when it goes away. After "Confirm and
+  // send" that button is disabled or gone, so the part of the screen it stood in takes the focus instead.
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const home = opener?.closest<HTMLElement>('section, [role="region"], main') ?? null;
     boxRef.current?.focus();
     return () => {
-      if (opener !== null && document.contains(opener)) opener.focus();
+      if (opener !== null && document.contains(opener)) {
+        opener.focus();
+        if (document.activeElement === opener) return;
+      }
+      if (home === null || !document.contains(home)) return;
+      if (!home.hasAttribute('tabindex')) home.tabIndex = -1;
+      home.focus({ preventScroll: true });
     };
   }, []);
 
@@ -232,7 +240,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
           <ul style={{ margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' }}>
             {suggestedNotInRegister.map((name) => (
               <li key={name} style={{ marginBottom: 6 }}>
-                <button type="button" className="btn-quiet" style={{ minHeight: 40, padding: '6px 12px', fontSize: 15,
+                <button type="button" className="btn-quiet" style={{ minHeight: 44, padding: '6px 12px', fontSize: 15,
                   display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   disabled={onAddName === undefined} onClick={() => onAddName?.(name)}>
                   <Icon name="plus" size={16} />

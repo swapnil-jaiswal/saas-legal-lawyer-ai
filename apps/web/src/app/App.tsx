@@ -2786,9 +2786,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     const nextStage: Stage = stageOfTab(next.tab ?? '') ?? 'brief';
-    if (drafts.drafts === null && drafts.notice === null) {
-      // The list has not loaded yet: the place waits for it, kept as the address named it (an old tab id is mapped
-      // only when the draft opens), and is opened once the list is in and the draft exists.
+    if (drafts.drafts === null) {
+      // The list has not loaded yet, or its read failed for the moment: the place waits for it, kept as the address
+      // named it (an old tab id is mapped only when the draft opens), and is opened once the list is in and the
+      // draft exists.
       setView('drafts');
       setPendingPlace({ view: 'drafts', draft: next.draft, tab: next.tab ?? nextStage });
       return;
@@ -2893,7 +2894,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     };
     if (nextStage !== stageNowRef.current) askUnsaved(sameDraft, () => undefined, 'place');
     else sameDraft();
-  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
+  }, [rows, drafts.drafts, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft, askUnsaved,
     endHold, notifySwitchSaving]);
   // Whether the unsaved-words question holds the place shown: Forward onto a closed sheet's entry is then the app's to
   // refuse, as any other second move is (review 27).
@@ -2906,7 +2907,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Drafts view, and its ghost entry is replaced by #/drafts.
   useEffect(() => {
     if (pendingPlace === null || pendingPlace.draft === null) return;
-    if (drafts.drafts === null && drafts.notice === null) return;
+    // A list that could not be read for the moment is not a draft that is gone: the place waits for a list that is in.
+    if (drafts.drafts === null) return;
     const id = pendingPlace.draft;
     const nextStage: Stage = stageOfTab(pendingPlace.tab ?? '') ?? 'brief';
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
@@ -3110,7 +3112,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
-      Loading drafts…
+      {t('drafts.loading')}
     </p>
   );
   // Drafts on this device that can't be read. The app opens on Due, so they are named there too; the drafts list shows
@@ -3440,7 +3442,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
               onCreate={(input) => {
                 setNewDraftOpen(false);
                 setCreatedId(null);
-                return drafts.createDraft(draftInputFor(input)).then((id) => { setCreatedId(id); });
+                return drafts.createDraft(draftInputFor(input)).then((id) => {
+                  setCreatedId(id);
+                  // Not stored: the form comes back with the words still in it. The notice says so, and over the list the form does.
+                  if (id === null) setNewDraftOpen(true);
+                  return id !== null;
+                });
               }}
               // The paper control starts on the paper of the type's default set, and moves with the type until the
               // advocate picks one; a set that prints on its own size is named in the form, with that size.

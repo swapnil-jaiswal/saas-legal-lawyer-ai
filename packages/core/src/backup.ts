@@ -280,7 +280,8 @@ export const encryptBackup: EncryptBackupFn = async (payload, password, opts) =>
 
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(SALT_BYTES))
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES))
-  const key = await deriveKey(password, salt, iterations)
+  // The same Hindi password can reach the app in two Unicode forms, so a new file is made with one of them.
+  const key = await deriveKey(password.normalize('NFC'), salt, iterations)
   // A file that holds cases is version 2 (decision 5). Without cases it stays version 1 and equal to before, byte for
   // byte: an empty cases list is not written, so the plaintext is the same as a payload that never had the key.
   const holdsCases = Array.isArray(payload.cases) && payload.cases.length > 0
@@ -303,23 +304,34 @@ export const encryptBackup: EncryptBackupFn = async (payload, password, opts) =>
   return file
 }
 
+// U+0958 to U+095F: the Devanagari letters with a nukta as one code point. Some keyboards type them so, and no Unicode
+// form ever gives them back.
+const NUKTA_LETTERS = Array.from({ length: 8 }, (_, index) => String.fromCharCode(0x0958 + index))
+
+// The ways one typed password can be written. A new file is made with the first; an older file was made with the
+// password exactly as its keyboard gave it, so the others are tried after it. Most passwords have one form only.
+const passwordForms = (password: string): string[] => {
+  const composed = password.normalize('NFC')
+  const nukta = NUKTA_LETTERS.reduce((text, letter) => text.split(letter.normalize('NFD')).join(letter), composed)
+  return [...new Set([composed, password, nukta, password.normalize('NFD')])]
+}
+
 export const decryptBackup: DecryptBackupFn = async (file, password) => {
   const parsed = readFile(file)
   if (typeof password !== 'string' || password.length === 0) fail('wrong_password', 'password does not open this backup')
 
-  const key = await deriveKey(password, parsed.salt, parsed.iterations)
-
-  let plaintext: ArrayBuffer
-  try {
-    // AES-GCM authenticates the ciphertext: a bad password fails here, not later.
-    plaintext = await globalThis.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: parsed.iv },
-      key,
-      parsed.data,
-    )
-  } catch {
-    fail('wrong_password', 'password does not open this backup')
+  let plaintext: ArrayBuffer | null = null
+  for (const form of passwordForms(password)) {
+    const key = await deriveKey(form, parsed.salt, parsed.iterations)
+    try {
+      // AES-GCM authenticates the ciphertext: a bad password fails here, not later.
+      plaintext = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: parsed.iv }, key, parsed.data)
+      break
+    } catch {
+      plaintext = null
+    }
   }
+  if (plaintext === null) fail('wrong_password', 'password does not open this backup')
 
   let payload: unknown
   try {

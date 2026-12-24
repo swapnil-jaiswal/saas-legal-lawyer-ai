@@ -13,7 +13,7 @@ import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
+import { definitionFor, printedSwornTexts, printsCauseTitle, printsDeponentName, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
   verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
@@ -21,7 +21,7 @@ import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
-import { neededCaseDetailsFor } from './neededCaseDetails';
+import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from './neededCaseDetails';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
@@ -559,7 +559,11 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const typed = m.caseDetails ?? {};
   const real = realParties(m.parties).filter((party) => party.roleChosen !== false);
   const detail: string[] = [];
+  const definition = definitionFor(document);
+  const titled = definition === null || printsCauseTitle(definition);
+  const deponent = definition === null || printsDeponentName(definition);
   for (const { field, label } of neededCaseDetailsFor(document)) {
+    if ((!titled && CAUSE_TITLE_DETAIL_FIELDS.includes(field)) || (!deponent && field === 'deponent')) continue;
     const value = typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);
@@ -577,8 +581,8 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     const raw = role === 'petitioner' ? sides.petitioner : sides.respondent;
     return raw.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
   };
-  if (!named('petitioner')) detail.push(sideWord('petitioner'));
-  if (!named('respondent')) detail.push(sideWord('respondent'));
+  if (titled && !named('petitioner')) detail.push(sideWord('petitioner'));
+  if (titled && !named('respondent')) detail.push(sideWord('respondent'));
   const printedRoles = printedRolesFor(document);
   const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);

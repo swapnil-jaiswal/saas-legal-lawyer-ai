@@ -53,7 +53,7 @@ export const labelKeyOf = (id: EntryStep): string =>
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
 const NEEDED: readonly EntryStep[] = ['order', 'parties', 'facts'];
 /** Steps a draft does without; until done the rail says "Optional". */
-const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
+export const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
 
 /**
  * The first step a phone opens beside Overview: the first of the steps a draft cannot be written without whose

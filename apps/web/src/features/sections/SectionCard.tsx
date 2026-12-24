@@ -535,7 +535,8 @@ export const SectionCard = ({
           <p style={{ ...labelStyle, fontWeight: 600 }}>{t('paragraph_edit.ask_heading')}</p>
           <p className="muted" style={emptyStyle}>{t('paragraph_edit.ask_body')}</p>
           <div style={buttonRowStyle}>
-            <button type="button" disabled={busy} onClick={() => {
+            {/* A redraft needs its instruction still: one cleared while the question stood is not sent blank. */}
+            <button type="button" disabled={busy || (askReplace === 'revise' && instructionIsBlank)} onClick={() => {
               const asked = askReplace;
               askedFrom.current = null;
               setAskReplace(null);

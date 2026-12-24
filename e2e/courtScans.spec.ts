@@ -62,8 +62,8 @@ const photo = async (page: Page): Promise<Buffer> => {
   return Buffer.concat([jpeg.subarray(0, 2), mark, jpeg.subarray(2)]);
 };
 
-interface Bits { width: number; height: number; isBlack(x: number, y: number): boolean; share(x0: number, y0: number, x1: number, y1: number): number }
-/** The one-bit picture of each page of a finished PDF, in order. */
+interface Bits { width: number; height: number; grey: boolean; isBlack(x: number, y: number): boolean; share(x0: number, y0: number, x1: number, y1: number): number }
+/** The picture of each page of a finished PDF, in order. The dots of a page kept in grey, which is a JPEG, are not read. */
 const pagesOf = async (bytes: Uint8Array): Promise<Bits[]> => {
   const doc = await PDFDocument.load(bytes);
   return doc.getPages().map((page) => {
@@ -71,6 +71,11 @@ const pagesOf = async (bytes: Uint8Array): Promise<Bits[]> => {
     const image = doc.context.lookup(objects.values()[0] as PDFRef) as PDFRawStream;
     const width = (image.dict.lookup(PDFName.of('Width')) as PDFNumber).asNumber();
     const height = (image.dict.lookup(PDFName.of('Height')) as PDFNumber).asNumber();
+    const grey = image.dict.lookup(PDFName.of('Filter')) === PDFName.of('DCTDecode');
+    if (grey) {
+      const unread = (): never => { throw new Error('the dots of a grey page are not read'); };
+      return { width, height, grey, isBlack: unread, share: unread };
+    }
     const bits = inflateSync(image.contents);
     const row = Math.ceil(width / 8);
     const isBlack = (x: number, y: number): boolean => ((bits[y * row + (x >> 3)]! >> (7 - (x & 7))) & 1) === 0;
@@ -80,7 +85,7 @@ const pagesOf = async (bytes: Uint8Array): Promise<Bits[]> => {
       for (let y = Math.floor(y0 * height); y < y1 * height; y += 1) for (let x = Math.floor(x0 * width); x < x1 * width; x += 1) { all += 1; if (isBlack(x, y)) black += 1; }
       return black / all;
     };
-    return { width, height, isBlack, share };
+    return { width, height, grey, isBlack, share };
   });
 };
 const expectBars = (one: Bits, what: string): void => {
@@ -227,12 +232,10 @@ test.describe('prepare scans for filing', () => {
     const made = await pagesOf(await download(page));
     expect(made).toHaveLength(5);
     expect([made[0]!.width, made[0]!.height]).toEqual([2550, 4200]);
-    expectBars(made[0]!, 'the photo');
-    // The shadow on the right of the photo stays white, and the lines written on it stay readable as thin black strokes.
-    expect(made[0]!.share(0.92, 0.25, 1, 0.8)).toBeLessThan(0.01);
-    const lines = made[0]!.share(0.1, 0.26, 0.8, 0.77);
-    expect(lines).toBeGreaterThan(0.03);
-    expect(lines).toBeLessThan(0.25);
+    // The photo has a shadow, so it stays grey and the report names it. The clean scans are black and white.
+    expect(made.map((one) => one.grey)).toEqual([true, false, false, false, false]);
+    await expect(page.getByText(en('scans.report.photo_page', { pages: '1' }))).toBeVisible();
+    await expect(page.getByText(en('scans.report.colour_mixed'))).toBeVisible();
     // A small scan is not blown up.
     for (const [at, what] of [[1, 'JPEG 2000'], [2, 'fax G4'], [3, 'JBIG2']] as const) {
       expect([made[at]!.width, made[at]!.height], what).toEqual([425, 700]);

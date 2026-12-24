@@ -777,16 +777,25 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     const writeNow = (): void => {
       void flush();
     };
+    // The write is started here, but the page can go before it ends. So while words are not stored yet the browser asks
+    // first: staying stores them, and only leaving all the same gives them up. With nothing unsaved it says nothing.
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      const unsaved = !droppedRef.current && (pendingRef.current || busyRef.current);
+      writeNow();
+      if (!unsaved) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
     const onVisibility = (): void => {
       if (document.visibilityState === 'hidden') writeNow();
     };
     // Capture, because a field's blur does not bubble: leaving any edited field flushes.
     window.addEventListener('blur', writeNow, true);
-    window.addEventListener('beforeunload', writeNow);
+    window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('blur', writeNow, true);
-      window.removeEventListener('beforeunload', writeNow);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('visibilitychange', onVisibility);
       void flush();
     };

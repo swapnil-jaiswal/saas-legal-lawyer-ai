@@ -573,27 +573,199 @@ const matchForm = (words: string, from: number, normalisedSource: string, bounda
   return { comparison: { exact: true, firstDifferenceAt: null }, start: first, end: last }
 }
 
-/** Read a quotation that holds [brackets] with each bracket standing for anything, after the plain comparison failed. */
+/** Words that turn a statement round, in English and Hindi. The "No." or "no 5" of a number is none of them. */
+const NEGATION_WORDS = 'not|no(?!s?\\.|s?\\s*\\p{N})|never|nor|neither|none|nothing|nobody|nowhere|hardly|scarcely|without'
+  + '|cannot|नहीं|नही|न|ना|बिना'
+const NEGATION = new RegExp(`(?<![\\p{L}\\p{M}])(?:${NEGATION_WORDS})(?![\\p{L}\\p{M}])|n['\\u2019]t(?![\\p{L}])`, 'iu')
+
+/** Letters that turn round the word they are joined to: "[un]lawful" is not "lawful". */
+const NEGATIVE_PREFIX = /^(?:un|in|im|il|ir|non-?|dis|mis|ab?|अ|गैर)$/iu
+
+/** The most words of the judgment one editorial bracket may replace. */
+const MAX_BRACKETED_WORDS = 12
+
+/**
+ * An editorial note speaks of the quotation and stands for no words of the judgment, though it may hold "not": its
+ * "not" is no negation. A bracket is read part by part, so "[not, emphasis supplied]" still holds one.
+ */
+const EDITORIAL_NOTE = new RegExp('^\\s*(?:sic\\b.*|not\\s+(?:in\\s+(?:the\\s+)?original|reproduced|legible|readable|disclosed|quoted|printed)'
+  + '|(?=.*\\b(?:emphasis|citations?|footnotes?|marks|underlining|italics|bold|translation|headings?|numbers?|names?|'
+  + 'identity|punctuation|text)\\b).*\\b(?:original|official|mine|ours|reproduced|supplied|added|omitted|disclosed|'
+  + 'given|legible|readable|quoted|printed))\\s*$', 'iu')
+const withoutNotes = (text: string): string => text.replace(/\[([^\]]*)\]/gu, (_, inside: string) =>
+  `[${inside.split(/[,;]/u).filter((part) => !EDITORIAL_NOTE.test(part)).join(' ')}]`)
+
+/** Dots or stars that mark words left out. */
+const LEFT_OUT = /\.(?:\s*\.){2,}|\u2026|\*(?:\s*\*)+/gu
+
+/** What the brackets between two pieces of a quotation allow. */
+interface BracketRule {
+  /** Dots mark words left out in the open, of any length; without them a bracket replaces a few words at most. */
+  dotted: boolean
+  negated: boolean
+  /** A note that holds a negation may still be the judgment's own words, so the judgment may hold one or not. */
+  either: boolean
+}
+
+const NO_BRACKET: BracketRule = { dotted: false, negated: false, either: false }
+
+const bracketRule = (between: string, before: string, after: string): BracketRule => {
+  if (between.trim() === '') return NO_BRACKET
+  const whole = between.replace(/[[\]]/gu, '')
+  const inside = withoutNotes(between).replace(/[[\]]/gu, '')
+  const words = inside.replace(LEFT_OUT, ' ')
+  // A bracket whose letters are joined to a word is read with it: "[n]o" is "no" and "can[not]" is "cannot".
+  const nothing = inside === ''
+  const wordBefore = /[\p{L}\p{M}'\u2019]*$/u.exec(before)?.[0] ?? ''
+  const wordAfter = /^[\p{L}\p{M}'\u2019]*/u.exec(after)?.[0] ?? ''
+  const joined = nothing && (wordBefore === '' || wordAfter === '')
+  const left = nothing || /^[\p{L}\p{M}'\u2019]/u.test(inside) ? wordBefore : ''
+  const right = nothing || /[\p{L}\p{M}'\u2019]$/u.test(inside) ? wordAfter : ''
+  const negated = !joined && (nothing || /\p{L}/u.test(words)) && NEGATION.test(`${left}${words}${right}`)
+  return { dotted: words !== inside, negated, either: !negated && NEGATION.test(whole) && !NEGATION.test(words) }
+}
+
+/** Where the last `count` words before `at` begin. The normalised source holds single spaces. */
+const wordsBackFrom = (source: string, at: number, count: number): number => {
+  let i = at
+  for (let n = 0; n <= count && i > 0; n += 1) i = source.lastIndexOf(' ', i - 1)
+  // A comma behind the word before belongs to that word.
+  while (i > 0 && !LETTER.test(source.charAt(i - 1)) && !/\p{N}/u.test(source.charAt(i - 1))) i -= 1
+  return Math.max(i, 0)
+}
+
+/** Longer than any word: a run of letters without a space is not read on beyond it. */
+const LONGEST_WORD = 60
+const LETTER = /[\p{L}\p{M}'\u2019]/u
+const wordStart = (source: string, at: number): number => {
+  if (!LETTER.test(source.charAt(at))) return at
+  let i = at
+  while (i > 0 && at - i < LONGEST_WORD && LETTER.test(source.charAt(i - 1))) i -= 1
+  return i
+}
+const wordEnd = (source: string, at: number): number => {
+  if (at === 0 || !LETTER.test(source.charAt(at - 1))) return at
+  let i = at
+  while (i < source.length && i - at < LONGEST_WORD && LETTER.test(source.charAt(i))) i += 1
+  return i
+}
+
+/** One possible place of a piece: where it ends, and where the first piece of its chain began. */
+interface Placed {
+  start: number
+  end: number
+}
+
+/** The first index in a sorted list whose value reaches `least`. */
+const firstReaching = (list: readonly Placed[], least: number): number => {
+  let low = 0
+  let high = list.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (list[middle]!.end < least) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/**
+ * Read a quotation that holds [brackets], after the plain comparison failed. A bracket stands for a few words of the
+ * judgment, or for any number of them when it holds dots, and it neither drops a negation of the judgment nor adds
+ * one. Every possible place of each piece is kept, piece by piece, so one early place never hides a right one and a
+ * long judgment is read once for each piece.
+ */
 function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource: string, boundaryAt: BoundaryAt,
   plainFailure: QuotationComparison): FormMatch {
+  const source = normalisedSource
+  const failed = (comparison: QuotationComparison): FormMatch => ({ comparison, start: -1, end: -1 })
+  const negations = [...source.matchAll(new RegExp(NEGATION, 'giu'))].map((hit) => ({ at: hit.index, end: hit.index + hit[0].length }))
+  /** The end of the last negation that begins before `at`, or -1. */
+  const lastNegationEnd = (at: number): number => {
+    let low = 0
+    let high = negations.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (negations[middle]!.at < at) low = middle + 1
+      else high = middle
+    }
+    return low === 0 ? -1 : negations[low - 1]!.end
+  }
   let cursor = 0
   let first = -1
   let last = -1
   for (const segment of segments) {
-    const pieces = bracketPieces(segment.text)
-    if (pieces.length === 0) return { comparison: plainFailure, start: -1, end: -1 }
-    for (const piece of pieces) {
-      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd, boundaryAt)
-      if (at < 0) {
-        const inSlice = (i: number): boolean => boundaryAt(cursor + i)
-        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor), inSlice)
-        return { comparison: { exact: false,
-          firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }, start: -1, end: -1 }
+    const text = segment.text
+    const pieces = bracketPieces(text)
+    if (pieces.length === 0) return failed(plainFailure)
+    const lastPiece = pieces.at(-1)!
+    const head = withoutNotes(text.slice(0, pieces[0]!.offset))
+    const tail = withoutNotes(text.slice(lastPiece.offset + lastPiece.text.length))
+    // A negation in an opening or closing bracket must stand in the judgment at that place.
+    const headRule = bracketRule(head, '', pieces[0]!.text)
+    const tailRule = bracketRule(tail, lastPiece.text, '')
+    const headWords = wordCount(head) + 1
+    const tailWords = wordCount(tail) + 1
+    let places: Placed[] = []
+    for (let i = 0; i < pieces.length; i += 1) {
+      const piece = pieces[i]!
+      const before = pieces[i - 1]
+      const between = before === undefined ? text.slice(0, piece.offset)
+        : text.slice(before.offset + before.text.length, piece.offset)
+      const rule = before === undefined ? headRule : bracketRule(between, before.text, piece.text)
+      const prefix = /\[([^\][]*)\]$/u.exec(between)?.[1] ?? ''
+      const inWord = /[\p{L}\p{M}]\[[^\][]*\]$/u.test(`${before?.text.slice(-1) ?? ''}${between}`)
+      const turned = !inWord && NEGATIVE_PREFIX.test(prefix) && LETTER.test(piece.text.charAt(0))
+      const next: Placed[] = []
+      let occurs = false
+      const least = before === undefined ? cursor : places[0]!.end
+      let at = least - 1
+      for (;;) {
+        at = pieceAt(source, piece.text, at + 1, piece.boundedStart, piece.boundedEnd, boundaryAt)
+        if (at < 0) break
+        occurs = true
+        if (turned && (source.slice(Math.max(0, at - prefix.length), at).toLowerCase().replace('-', ' ') !== prefix.toLowerCase().replace('-', ' ')
+          || LETTER.test(source.charAt(at - prefix.length - 1)))) continue
+        const end = at + piece.text.length
+        const negationEnd = lastNegationEnd(wordEnd(source, at))
+        if (before === undefined) {
+          if (rule.negated && negationEnd <= Math.max(cursor, wordsBackFrom(source, at, headWords))) continue
+          next.push({ start: at, end })
+        } else {
+          // The places of the piece before that lie near enough, and those with or without a negation in between.
+          const near = firstReaching(places, wordsBackFrom(source, at, MAX_BRACKETED_WORDS))
+          // Dots show that words were left out, so they may hide a negation but not bring one in.
+          let chosen: Placed | undefined
+          for (let j = rule.dotted ? 0 : near; j < places.length && places[j]!.end <= at; j += 1) {
+            const turns = negationEnd > wordStart(source, places[j]!.end)
+            if (turns === rule.negated || rule.either || (rule.dotted && !rule.negated)) { chosen = places[j]; break }
+            // The later places lie closer still: a negation that is missing here is missing there too.
+            if (!turns) break
+          }
+          if (chosen === undefined) continue
+          next.push({ start: chosen.start, end })
+        }
       }
-      if (first < 0) first = at
-      last = at + piece.text.length
-      cursor = last
+      if (i === pieces.length - 1 && tailRule.negated) {
+        places = next.filter((one) => {
+          const from_ = wordStart(source, one.end)
+          const words = source.slice(from_, from_ + 60 * tailWords).split(' ').slice(0, tailWords + 1).join(' ')
+          return NEGATION.test(words)
+        })
+      } else {
+        places = next
+      }
+      if (places.length === 0) {
+        if (occurs || i > 0 && next.length > 0) return failed(plainFailure)
+        const inSlice = (k: number): boolean => boundaryAt(least + k)
+        const matched = longestOccurringPrefix(piece.text, source.slice(least), inSlice)
+        return failed({ exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched })
+      }
     }
+    // The earliest end leaves the most room for the words that follow.
+    const found = places[0]!
+    if (first < 0) first = found.start
+    last = found.end
+    cursor = found.end
   }
   return { comparison: { exact: true, firstDifferenceAt: null }, start: first, end: last }
 }

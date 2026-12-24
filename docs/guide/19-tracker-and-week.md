@@ -24,7 +24,7 @@ An empty table says "No drafts yet.".
 
 Each day is its own block with its own heading, such as a day name and the date. A day with nothing due says "Nothing is due on this day.".
 
-Drafts whose due date fell before Monday are listed ahead of the week, under "Overdue drafts". A day that has passed inside this week is not moved up there.
+Drafts whose nearer date, of the two, fell before Monday are listed ahead of the week, under "Overdue drafts". A day that has passed inside this week is not moved up there.
 
 ## What the views leave out
 

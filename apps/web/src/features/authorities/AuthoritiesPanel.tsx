@@ -8,6 +8,7 @@ import type { T } from '../../contractNext';
 import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
+import { useTouchScreen } from '../dictation/dictationScreen';
 import { useWide } from '../../ui/useWide';
 import { IkCreditMark } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
@@ -201,8 +202,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const ids = { query: useId(), link: useId(), results: useId(), list: useId(), hint: useId() };
   // True on a laptop; false on a phone, where item 14's keyboard and scroll apply.
   const wide = useWide('(min-width: 640px)');
+  const touch = useTouchScreen();
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const queryRef = useRef<HTMLInputElement>(null);
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
   // Each search that found judgments raises this count, so the same scroll and blur run after every one of them.
   const [landAtResults, setLandAtResults] = useState(0);
   const landedAt = useRef(0);
@@ -236,9 +239,18 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   // Each search takes a ticket; only the latest one's answer is shown, so an older answer that arrives later never
   // overwrites a newer query's results.
   const searchSeq = useRef(0);
+  // The search last sent and the search whose results stand on screen. Try again repeats the first and Next page goes
+  // on with the second, whatever has been typed in the box since.
+  const asked = useRef<{ text: string; page: number; confirmed?: string }>({ text: '', page: 0 });
+  const shown = useRef<{ text: string; confirmed?: string }>({ text: '' });
+  /** The tick that goes with a repeated text: the one on screen when the box still holds it, else the one it went with. */
+  const tickFor = (sent: { text: string; confirmed?: string }): string | undefined =>
+    (sent.text !== query ? sent.confirmed : ticket !== null && checked.checked ? ticket : undefined);
   const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     const seq = searchSeq.current + 1;
     searchSeq.current = seq;
+    const sent = { text, page: wantedPage, ...(confirmed === undefined ? {} : { confirmed }) };
+    asked.current = sent;
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
@@ -247,6 +259,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         : await onSearch(text, wantedPage, confirmed);
       if (seq !== searchSeq.current) return;
       if (answer.ok) {
+        shown.current = sent;
         setResults(answer.data);
         setPage(wantedPage);
         if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
@@ -348,7 +361,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       const answer = await onAddLink(url);
       if (answer.ok) {
         const already = (answer as { alreadyListed?: boolean }).alreadyListed === true;
-        if (!already) setLink('');
+        // Only the address that was looked up is cleared: another typed while it ran stays in the box.
+        if (!already) setLink((typed) => (typed.trim() === url ? '' : typed));
         setLinkNotice({ key: already ? 'authorities.link.duplicate' : 'authorities.link.added' });
       } else {
         setLinkError(linkErrorLine(answer));
@@ -393,6 +407,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           onSubmit={(event) => {
             event.preventDefault();
             if (held !== null && !checked.checked) return;
+            // Search is disabled while it runs, and a disabled button drops the focus. A phone is left alone: the box
+            // would bring the keyboard up.
+            // On a touch screen that would open the keyboard over the results.
+            if (wide && !touch) queryRef.current?.focus();
             void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
@@ -433,7 +451,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : null}
         {searchError ? ('keys' in searchError ? (
           <RelayFaultNotice fault={searchError} onTryAgain={() =>
-            void runSearch(query, page, ticket !== null && checked.checked ? ticket : undefined)} />
+            void runSearch(asked.current.text, asked.current.page, tickFor(asked.current))} />
         ) : (
           <p role="alert" style={alertStyle}>
             {lineText(searchError, t)}
@@ -499,8 +517,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             <p className="muted" style={emptyStyle}>{t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results')}</p>
           ) : null}
           {results.hits.length === 0 ? null : (
-            <button type="button" disabled={searching || (held !== null && !checked.checked)}
-              onClick={() => void runSearch(query, page + 1, ticket !== null && checked.checked ? ticket : undefined)}>
+            <button type="button"
+              disabled={searching || (shown.current.text === query && held !== null && !checked.checked)}
+              onClick={() => void runSearch(shown.current.text, page + 1, tickFor(shown.current))}>
               {t('authorities.search.next_page')}
             </button>
           )}
@@ -578,7 +597,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       )}
 
       <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.list}-heading`}>
-        <h2 id={`${ids.list}-heading`} className="section-title" style={sectionHeadingStyle}>
+        <h2 id={`${ids.list}-heading`} ref={listHeadingRef} tabIndex={-1} className="section-title" style={sectionHeadingStyle}>
           <Icon name="book-open" size={18} />
           {t('authorities.title')}
         </h2>
@@ -629,7 +648,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                       {t('authorities.open')}
                     </button>
                   ) : null}
-                  <button type="button" onClick={() => onRemove(entry.authority.id)}>
+                  <button type="button" onClick={() => { listHeadingRef.current?.focus({ preventScroll: true }); onRemove(entry.authority.id); }}>
                     {t('authorities.remove')}
                   </button>
                 </div>

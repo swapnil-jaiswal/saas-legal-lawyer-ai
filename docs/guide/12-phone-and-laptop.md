@@ -4,7 +4,7 @@ The app runs in a browser, so the same drafts open on a phone and on a laptop. O
 
 ## Turning Drive on
 
-Sign in, then press "Connect Google Drive" under the line "Google Drive is not connected. Drafts stay on this device until you connect.".
+Sign in, open "Settings", then press "Connect Google Drive" under the line "Google Drive is not connected. Drafts stay on this device until you connect.".
 
 Google asks for permission to use a folder of its own in your Drive. Say yes to that folder only. The app asks for no other file. The drafts go into a folder Drive keeps out of your normal list, so nothing of yours is moved or shared.
 
@@ -14,7 +14,7 @@ Do this once on each device, with the same Google account.
 
 Every draft is copied to your Drive as it changes and the copies from your other devices come back the same way.
 
-The line under the top bar says where the work has got to.
+The Drive lines under "Settings" say where the work has got to. At the foot of "Due" and "Drafts" one short line says it too, such as "Saved to Drive" or "Saved on this device only".
 
 - "Not synced yet" until the first copy is up.
 - "Syncing…" while it runs. The button reads the same word and cannot be pressed.

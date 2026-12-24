@@ -4,12 +4,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type * as E from '@arzi/core/export';
 import type { ReadImportFileFn } from '../contract45';
-import { messageFor } from '@arzi/core/messages';
+import { useMessage, useT } from '../i18n/language';
 import { ACCEPTED_IMPORT_TYPES, readImportText, readPickedFile } from './exportDeps';
 
-const TOO_LARGE = 'That file is too large to read in the browser. Choose a smaller file, or paste the text instead.';
-
-const DECIDE_FIRST = 'Keep or discard the text you have already read, then read the next one.';
+// Why a read did not go through. The words are taken from the catalogue when they are shown, so they are in the
+// language of the screen.
+type ImportFault = 'too_large' | 'decide_first' | 'unreadable';
 
 // Read text that waits for Keep or Discard, kept in the browser by draft id: switching to another draft and coming back
 // (or a workspace that unmounts as another replaces it) finds the same waiting import, so a decision is never lost.
@@ -47,6 +47,8 @@ export interface ImportState {
 
 export const useImport = (o: ImportOptions): ImportState => {
   const { onKeep } = o;
+  const t = useT();
+  const message = useMessage();
   // Only a panel that named its draft keeps its waiting text across mounts; without a draft id the state lives in the
   // component as before.
   const persist = o.draftId !== undefined;
@@ -55,7 +57,7 @@ export const useImport = (o: ImportOptions): ImportState => {
   const read = useMemo(() => injected ?? { file: readPickedFile, text: readImportText }, [injected]);
 
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ImportFault | null>(null);
   // A panel opened again on a draft with text still waiting finds that same result, so its notice (a partly read
   // PDF names its pages with no text) is shown while the text waits.
   const [lastResult, setLastResult] = useState<E.ImportResult | null>(() =>
@@ -76,7 +78,7 @@ export const useImport = (o: ImportOptions): ImportState => {
   const run = useCallback((work: () => Promise<E.ImportResult | null>): void => {
     if (busyRef.current) return;
     if (waitingRef.current) {
-      setError(DECIDE_FIRST);
+      setError('decide_first');
       return;
     }
     busyRef.current = true;
@@ -88,7 +90,7 @@ export const useImport = (o: ImportOptions): ImportState => {
       // Text that was read, or a file that is attached and not read, waits for the advocate's decision.
       hold(result.text !== '' || result.annexure !== null ? result : null);
     }).catch(() => {
-      setError(messageFor('unreadable'));
+      setError('unreadable');
       setLastResult(null);
     }).finally(() => {
       busyRef.current = false;
@@ -105,7 +107,7 @@ export const useImport = (o: ImportOptions): ImportState => {
     run(async () => {
       const input = await read.file(file);
       if ('tooLarge' in input) {
-        setError(TOO_LARGE);
+        setError('too_large');
         return null;
       }
       return read.text(input);
@@ -122,9 +124,9 @@ export const useImport = (o: ImportOptions): ImportState => {
   return {
     accept: ACCEPTED_IMPORT_TYPES,
     busy,
-    error,
+    error: error === null ? null : error === 'unreadable' ? message('unreadable') : t(`annexures.import.${error}`),
     lastResult,
-    resultText: messageFor,
+    resultText: message,
     onPick,
     onPaste,
     pending: waiting !== null,

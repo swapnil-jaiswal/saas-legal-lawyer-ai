@@ -1,5 +1,6 @@
 // Piece N-8-tracker-web: the tracker filters. Every change sends the whole next filter, so the parent keeps one value.
 // Text arrives through `t`; the only core reading here is the title of a document type.
+import { LAST_DATE } from '../shared/lastDate';
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { TrackerFilter } from '@arzi/core/signaturesNext';
@@ -153,6 +154,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
           id={fromId}
           style={controlStyle}
           type="date"
+          max={LAST_DATE}
           value={value.dueFrom ?? ''}
           aria-describedby={dateBoxDescribedBy(fromId, value.dueFrom ?? '')}
           onChange={(event) => send({ dueFrom: event.target.value || undefined })}
@@ -170,6 +172,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
           id={toId}
           style={controlStyle}
           type="date"
+          max={LAST_DATE}
           value={value.dueTo ?? ''}
           aria-describedby={dateBoxDescribedBy(toId, value.dueTo ?? '')}
           onChange={(event) => send({ dueTo: event.target.value || undefined })}
@@ -178,6 +181,12 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
           <DateWords id={toId} value={value.dueTo ?? ''} />
         </div>
       </div>
+
+      {value.dueFrom !== undefined && value.dueTo !== undefined && value.dueFrom > value.dueTo ? (
+        <p role="status" style={{ flex: '1 1 100%', margin: '0 0 8px', color: 'var(--warn)' }}>
+          {t('tracker.filter.due_backwards')}
+        </p>
+      ) : null}
 
       <div style={checkStyle}>
         <input

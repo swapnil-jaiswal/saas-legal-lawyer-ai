@@ -35,10 +35,10 @@ A margin you change is kept with the draft. To go back to the court format, pres
 
 ## "Download"
 
-The stage opens with a verdict line, then the list of checks under "Before the file is written" and a receipt after the file is written. The "Download" panel carries two buttons and one line.
+The stage opens with a verdict line, then the list of checks under "Before the file is written" and a receipt after the file is written. For a petition or a stay application, "Download Word file" has the file name under it, then a line about where the draft is saved with a "Back up" button. For the other document types the line "File name:" stands above two buttons, "Back up first" and "Download Word file".
 
-- "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
-- "Download Word file" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
+- "Back up" or "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
+- "Download Word file" writes the file. While it is off, the line under it says why.
 
 The name is your title with dashes, then the date, then .docx. Refused characters become dashes and a long title is cut short, so the name is safe on any computer.
 
@@ -57,6 +57,12 @@ The stay application has a title of its own, with its number and the number of t
 Under the download is a button for "One PDF for e-filing". Press it to open a panel that joins the papers into a PDF. Choose the finished Word file saved as PDF and the file for each annexure. The panel names every paper and keeps them in order.
 
 The panel has a setting for one file for the whole filing and a setting for one PDF per application. With one PDF per application, every paper is filed with the main petition or with an application. Choose that in the application list beside the paper, here or in the annexure list. The app then makes one PDF for the petition and one for each application, in the order their first paper appears. Each PDF is numbered from the first number you chose.
+
+The page numbers of the joined PDF are set in the same panel. "Print a page number on every page" is on by default. The number is printed in plain digits on every page of the joined file, in the place chosen under "Place of the page number". The choices are "Bottom centre", "Bottom right", "Bottom left", "Top centre" and "Top right". "Number printed on the first page" sets the first number, which starts at 1. The Word file itself is not changed by this.
+
+The app does not look for a number that is already on a page. The footer of the Word file has its own page number. A page of the joined file can then show two numbers, and they can print over each other. Choose another place if they do.
+
+A label or a page number can be left off a page, and the panel says so after the files are made. The line reads "On pages {pages} the label or the page number was left off. Either it did not fit in the visible part of the page, or the label has letters or signs that the font cannot show." A label in Hindi letters is left off for the second reason. In place of {pages} the line counts pages from the start of the file. The first page is 1, even when the printed numbers start higher. With one PDF per application, the file name comes before that line. Look at those pages before you file.
 
 Press "Make the PDF". After the files are made the panel says how many were made. Beside the button it reminds you to sign each PDF with your own digital signature before e-filing. Arzi does not sign files. The panel also says "Look through the finished PDF page by page before you file it. Check every page, every label and every signature yourself. The app cannot check them for you."
 

@@ -791,8 +791,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           calls.push({ added: false, questions: 0, stale: false });
           return current;
         }
-        const before = current.sections[sending.sectionId]?.revisions.length ?? 0;
-        const after = next.sections[sending.sectionId]?.revisions.length ?? 0;
+        // The number of the revision in force, not how many are kept: a section keeps only its last twenty.
+        const before = current.sections[sending.sectionId]?.currentRev ?? 0;
+        const after = next.sections[sending.sectionId]?.currentRev ?? 0;
         calls.push({ added: after > before, questions: Math.max(0, next.questions.length - current.questions.length),
           stale: next.sections[sending.sectionId]?.status === 'stale' });
         return next;

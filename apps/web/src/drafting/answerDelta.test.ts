@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChronologyEntry, MatterBodyV1, Question } from '@arzi/core/matter';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from './answerDelta';
+import { revisionInForce } from '@arzi/core/sections';
 
 const AT = '2026-12-13T10:00:00.000Z';
 const q = (id: string, text: string): Question =>
@@ -82,6 +83,36 @@ describe('withSectionAnswer', () => {
     expect(staleByFact?.sections.facts?.status).toBe('stale');
     expect(staleByFact?.sections.facts?.staleBecause).toBe('the facts changed');
     expect(staleByParty?.sections.facts?.status).toBe('stale');
+  });
+
+  it('adds a revision whose same words stand on a different confirmed fact', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+        revisions: [revision(1, 'a1', 'once'), { ...revision(2, 'a1', 'once'), paragraphs: [{ id: 'a1', text: 'once', factIds: ['f9'], basis: null }] }] } } };
+    const alreadyThere = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'a1', 'once')] } } });
+
+    const next = withSectionAnswer(alreadyThere, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(2);
+    expect(revisionInForce(next?.sections.facts)?.paragraphs[0]?.factIds).toEqual(['f9']);
+  });
+
+  it('keeps the advocate basis when an answer repeats the same words and links', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+        revisions: [revision(1, 'a1', 'once'), { ...revision(2, 'a1', 'once'), paragraphs: [{ id: 'a1', text: 'once', factIds: ['f1'], basis: null }] }] } } };
+    const alreadyThere = base({ sections: { facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [{ ...revision(1, 'a1', 'once'), paragraphs: [{ id: 'a1', text: 'once', factIds: ['f1'], basis: 'records' }] }] } } });
+
+    const next = withSectionAnswer(alreadyThere, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(1);
+    const inForce = revisionInForce(next?.sections.facts);
+    expect(inForce?.paragraphs[0]?.basis).toBe('records');
+    expect(next?.sections.facts?.status).toBe('approved');
   });
 
   it('does not add the same revision twice', () => {

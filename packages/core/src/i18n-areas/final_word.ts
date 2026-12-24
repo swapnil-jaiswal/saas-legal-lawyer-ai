@@ -9,7 +9,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.compares_with': { en: 'This file is set beside the draft document “{name}”.', hi: 'यह फ़ाइल मसौदे के दस्तावेज़ “{name}” से मिलाई जाती है।' },
   // translator: check
-  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed. Headers and footers are not read.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते। हैडर और फ़ुटर नहीं पढ़े जाते।' },
+  'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed. A value moved between table cells may not be found, because the Word reader puts each cell on its own line. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Signing lines and lines with only signs are not reported. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be read. Headers and footers are not read.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते। टेबल के खानों के बीच जाकर रह गया मान शायद न मिले, क्योंकि Word पढ़ने वाला हर खाने को अपनी अलग पंक्ति में रखता है। जो पैरा मौजूद है, उसका बदला हुआ संदर्भ तभी मिलता है जब उसकी पंक्ति का बाकी हिस्सा वही रहे। पैरा संख्या बदलने के बाद भी बना संदर्भ नहीं मिलता। हस्ताक्षर वाली पंक्तियाँ और केवल चिह्नों वाली पंक्तियाँ नहीं बताई जाती हैं। शब्दों में लिखी राशियाँ, जैसे “पाँच हजार रुपये”, मिलाई जाती हैं; अन्य शब्दों में लिखी संख्याएँ शायद न पढ़ी जाएँ। शीर्षक और फ़ुटर नहीं पढ़े जाते।' },
   // translator: check
   'final_word.file': { en: 'Word file (.docx)', hi: 'Word फ़ाइल (.docx)' },
   // translator: check
@@ -42,7 +42,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.found': { en: 'Look at these places ({count})', hi: 'इन जगहों को देखें ({count})' },
   // translator: check
-  'final_word.none': { en: 'No changed citation, date, amount or other number and no blank was found.', hi: 'कोई बदला हुआ उद्धरण, तारीख, राशि या अन्य संख्या और कोई खाली जगह नहीं मिली।' },
+  'final_word.none': { en: 'No changed citation, date, amount or other number and no blank was found. A value moved between table cells may not be found. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be found. Signing lines and lines with only signs are not reported. Headers and footers are not read.', hi: 'कोई बदला हुआ उद्धरण, तारीख, राशि या अन्य संख्या और कोई खाली जगह नहीं मिली। टेबल के खानों के बीच जाकर रह गया मान शायद न मिले। जो पैरा मौजूद है, उसका बदला हुआ संदर्भ तभी मिलता है जब उसकी पंक्ति का बाकी हिस्सा वही रहे। पैरा संख्या बदलने के बाद भी बना संदर्भ नहीं मिलता। शब्दों में लिखी राशियाँ, जैसे “पाँच हजार रुपये”, मिलाई जाती हैं; अन्य शब्दों में लिखी संख्याएँ शायद न मिलें। हस्ताक्षर वाली पंक्तियाँ और केवल चिह्नों वाली पंक्तियाँ नहीं बताई जाती हैं। शीर्षक और फ़ुटर नहीं पढ़े जाते।' },
   // translator: check
   'final_word.references_unchecked': { en: 'References to paragraph numbers were not checked, because the paragraphs of this file have no typed numbers.', hi: 'पैरा संख्याओं के संदर्भ नहीं जाँचे गए, क्योंकि इस फ़ाइल के पैरा में टाइप की हुई संख्याएँ नहीं हैं।' },
   // translator: check
@@ -68,7 +68,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.blank': { en: 'Blank left to fill: {words}', hi: 'भरने के लिए छूटी जगह: {words}' },
   // translator: check
-  'final_word.reference': { en: 'No paragraph with this number: {words}', hi: 'इस संख्या का कोई पैरा नहीं है: {words}' },
+  'final_word.reference_check': { en: 'Check this paragraph reference: {words}', hi: 'इस पैरा संदर्भ को देखें: {words}' },
   // translator: check
   'final_word.reference_question': { en: 'Is this paragraph in this paper? {words}', hi: 'क्या यह पैरा इसी दस्तावेज़ का है? {words}' },
   // translator: check

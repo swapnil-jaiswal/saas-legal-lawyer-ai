@@ -8,7 +8,7 @@
 //
 // Taking a paragraph adds it to the draft as a new revision, beside every revision the draft already had. The copy
 // and its own text stay as they are, so nothing the advocate wrote is lost by taking.
-import type { MatterBodyV1, Paragraph, SectionId } from './matter'
+import type { MatterBodyV1, Paragraph, SectionId, SectionDraft } from './matter'
 import { appendRevision, revisionInForce } from './sections'
 import type { IsoDateTime, DraftRecord } from './types'
 
@@ -85,7 +85,18 @@ export const takeParagraphIntoSection = (
   if (paragraph.editedAt !== undefined) taken.editedAt = paragraph.editedAt
   const appended = appendRevision(m, sectionId, [...paragraphs, taken],
     { instruction: null, model: null, promptVersion: null, at: meta.at })
-  return withEditedMarks(appended, sectionId, [...paragraphs, taken])
+  return withStaleKept(withEditedMarks(appended, sectionId, [...paragraphs, taken]), sectionId, m.sections[sectionId])
+}
+
+// Taking a paragraph redrafts none of the ones already there, so a stale section stays stale with its reason: the
+// reason is what holds the download after a change in the case register.
+const withStaleKept = (m: MatterBodyV1, sectionId: SectionId, before: SectionDraft | undefined): MatterBodyV1 => {
+  const draft = m.sections[sectionId]
+  if (draft === undefined || before?.status !== 'stale') return m
+  return {
+    ...m,
+    sections: { ...m.sections, [sectionId]: { ...draft, status: 'stale', staleBecause: before.staleBecause } },
+  }
 }
 
 // appendRevision builds the new revision from the four fields it always writes, so the edited mark an advocate's

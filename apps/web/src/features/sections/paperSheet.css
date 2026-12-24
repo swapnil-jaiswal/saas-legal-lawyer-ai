@@ -526,6 +526,10 @@
   .paper-sheet-layout .fold,
   .paper-sheet__edit,
   .paper-sheet__para-row--editing button,
+  .paper-sheet__top,
+  .paper-sheet__basis,
+  .paper-sheet__empty-row,
+  .paper-sheet__section-end,
   .draft-view-switch {
     display: none;
   }
@@ -545,6 +549,21 @@
     padding: 0;
     border: 0;
     box-shadow: none;
+  }
+
+  /* A heading stays with the text below it; a paragraph and a dates row print whole on one page, and the long dates
+     table repeats its header on each page. */
+  .paper-sheet__heading {
+    break-after: avoid;
+  }
+
+  .paper-sheet__para-row,
+  .paper-sheet__dates tr {
+    break-inside: avoid;
+  }
+
+  .paper-sheet__dates thead {
+    display: table-header-group;
   }
 
   /* 1.16.0 set the citation's underline offset inline (paperCitation.ts), so print always had 2 px; the screen

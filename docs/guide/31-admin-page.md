@@ -122,7 +122,7 @@ If the advocate has not signed in yet, the line "Unavailable: this advocate has 
 
 A change asks to confirm first. Turning on asks "Turn on reference papers for" the advocate's email, with a question mark. Press "Yes, turn on" to go ahead, or "Cancel" to stop. Turning off asks the same question with "Turn off", then adds "Papers already stored stay as they are." Press "Yes, turn off" to go ahead, or "Cancel" to stop. Escape also closes the box.
 
-On lets this advocate use reference papers where the build has them. Off keeps them out of the advocate's drafting, and drafting works as it did before the feature existed.
+On lets this advocate use reference papers. The reference papers screens are not switched on in the app today, so turning this on does not show them yet. Off keeps them out of the advocate's drafting, and drafting works as it did before the feature existed.
 
 Turning off touches no draft. The papers already stored stay as they are, and every draft opens, is edited and is downloaded as before.
 

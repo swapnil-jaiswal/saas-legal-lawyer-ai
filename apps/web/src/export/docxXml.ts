@@ -831,8 +831,12 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     // The index pages print the template's own lines and no number. A part the body prints no number in either is
     // referenced as it stands; a part that would print the number is written again beside it, with the lines and no
     // field. Where the template has no lines there is nothing to reference: the index section prints no header or
-    // footer at all, which is what the flag asks for.
-    if (printsLines(t.header)) {
+    // footer at all, which is what the flag asks for. A section after another section inherits its header and footer
+    // when it names none of its own, so an index that does not stand first still gets an empty part to stop it
+    // inheriting the previous section's number.
+    const needsHeader = printsLines(t.header) || (indexStart > 0 && headerRel !== null);
+    const needsFooter = printsLines(t.footer) || (indexStart > 0 && footerRel !== null);
+    if (needsHeader) {
       if (headerRel !== null && !numberInHeader) {
         indexReferences.push(`<w:headerReference w:type="default" r:id="${headerRel}"/>`);
       } else {
@@ -841,7 +845,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
         indexReferences.push(`<w:headerReference w:type="default" r:id="${id}"/>`);
       }
     }
-    if (printsLines(t.footer)) {
+    if (needsFooter) {
       if (footerRel !== null && numberInHeader) {
         indexReferences.push(`<w:footerReference w:type="default" r:id="${footerRel}"/>`);
       } else {

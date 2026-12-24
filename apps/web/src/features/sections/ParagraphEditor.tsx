@@ -272,6 +272,14 @@ export const ParagraphEditor = ({
   const onFocusedRef = useRef(onFocused);
   onFocusedRef.current = onFocused;
   const boxOpen = open !== false && held !== null;
+  // The box that closes takes the focused control with it (Escape, Cancel, Save), so Edit takes the focus back.
+  const editRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(boxOpen);
+  useEffect(() => {
+    const closed = wasOpen.current && !boxOpen;
+    wasOpen.current = boxOpen;
+    if (closed && document.activeElement === document.body) editRef.current?.focus({ preventScroll: true });
+  }, [boxOpen]);
   useEffect(() => {
     if (!boxOpen || (!wantFocus.current && !focusOnOpen)) return;
     wantFocus.current = false;
@@ -498,7 +506,7 @@ export const ParagraphEditor = ({
         {shown}
         {onSave === undefined ? null : (
           <div style={rowStyle}>
-            <button type="button" disabled={disabled} onClick={() => {
+            <button type="button" ref={editRef} disabled={disabled} onClick={() => {
               setProblem(false);
               setAsking(false);
               wantFocus.current = true;

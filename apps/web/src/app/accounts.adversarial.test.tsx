@@ -754,9 +754,7 @@ describe("the workspace keeps each account's work to that account", () => {
     mountWorkspace({ store: full, idToken: () => null, accountKey: sub, fetchImpl: wire.fetchImpl });
     const typed = `${NAME_A} paid the fee late.`;
     fireEvent.change(await screen.findByLabelText('Bare facts'), { target: { value: typed } });
-    await pastTheAutosave();
-
-    expect(await screen.findByText('Your change was not saved. Your draft is as it was before. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Your change was not saved. Your draft is as it was before. Try again.', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByLabelText('Bare facts')).toHaveValue(typed);
     expect(JSON.stringify(await real.get('d1'))).not.toContain(typed);
   });

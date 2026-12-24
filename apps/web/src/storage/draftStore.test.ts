@@ -104,6 +104,13 @@ describe('openDraftStore', () => {
     expect(await store.unreadable?.()).toEqual([]);
   });
 
+  it('put rejects a record with no id, and the store opens only with a non-blank account key', async () => {
+    const store = await openDraftStore(freshKey());
+    await expect(store.put(record(''))).rejects.toThrow(TypeError);
+    await expect(openDraftStore('')).rejects.toThrow(TypeError);
+    await expect(openDraftStore('   ')).rejects.toThrow(TypeError);
+  });
+
   it('returns null for a missing id', async () => {
     const store = await openDraftStore(freshKey());
     expect(await store.get('nope')).toBeNull();

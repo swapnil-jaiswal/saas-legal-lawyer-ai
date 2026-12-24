@@ -162,7 +162,7 @@ const DraftRow = ({
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}> {t('status.archived')}</span>
           ) : null}
-          {isOverdue(draft.dueDate, today) ? (
+          {draft.status !== 'filed' && draft.status !== 'archived' && isOverdue(draft.dueDate, today) ? (
             <span className="badge badge--danger" style={dueBadgeStyle}>
               <Icon name="triangle-alert" size={18} />
               {t('tracker.overdue')}

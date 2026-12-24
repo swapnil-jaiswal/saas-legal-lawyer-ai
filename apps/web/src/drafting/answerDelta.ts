@@ -78,7 +78,7 @@ export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDe
  * The section answer's new draft and questions.
  *
  * appendRevision puts the new revision last and leaves every earlier one as it was, so the last revision of the
- * answer's section is the new one. A revision the newest body already holds (same paragraph texts) is not added
+ * answer's section is the new one. An answer equal to the revision in force (same words and fact links) is not added
  * twice: a double click on Confirm must not make two identical revisions.
  */
 export const sectionDelta = (sent: MatterBodyV1, answer: MatterBodyV1, sectionId: ModelSectionId): AnswerDelta | null => {
@@ -98,7 +98,13 @@ const highestRev = (draft: SectionDraft | undefined): number =>
 
 const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['revisions'][number]): boolean =>
   a.paragraphs.length === b.paragraphs.length
-  && a.paragraphs.every((p, i) => p.id === b.paragraphs[i]?.id && p.text === b.paragraphs[i]?.text);
+  && a.paragraphs.every((p, i) => {
+    const other = b.paragraphs[i];
+    if (other === undefined || p.id !== other.id || p.text !== other.text) return false;
+    const factIds = new Set(p.factIds);
+    const otherIds = new Set(other.factIds);
+    return factIds.size === otherIds.size && [...otherIds].every((factId) => factIds.has(factId));
+  });
 
 /** Facts that differ, by id or text, between the snapshot the call used and the newest body. */
 const changedFactIds = (sent: MatterBodyV1, current: MatterBodyV1): string[] => {
@@ -182,9 +188,10 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   }
 
   const existing = current.sections[sectionId];
-  // The revision in force is the one that counts, also when an older record lists it before a later-numbered one.
-  const newest = revisionInForce(existing);
-  if (newest !== null && sameParagraphs(newest, incoming)) {
+  // Only the revision in force is compared: words the model brings back that match an older, replaced revision are a
+  // new draft of the section, while the same words as the text on screen are the same revision asked twice.
+  const inForce = revisionInForce(existing);
+  if (inForce !== null && sameParagraphs(inForce, incoming)) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
     const fresh = freshQuestions(current.questions, adding.questions);

@@ -14,6 +14,8 @@ const WRITE_FIELDS = 'id,name,appProperties';
 const PAGE_SIZE = 1000;
 // A listing that keeps handing back the same page must not loop forever.
 const MAX_PAGES = 50;
+// The same limit as a draft request: a run that never ends would hold back every later case sync.
+const REQUEST_TIMEOUT_MS = 120_000;
 
 interface DriveFileResource {
   id?: string;
@@ -95,13 +97,37 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
     throw error;
   };
 
+  // One request and its whole body under the limit; the answer is handed back already read.
+  const fetchWithin = async (url: string, init: RequestInit): Promise<Response> => {
+    const controller = new AbortController();
+    const stop = (): void => controller.abort();
+    signal?.addEventListener('abort', stop, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('Drive request timed out'));
+        controller.abort();
+      }, REQUEST_TIMEOUT_MS);
+    });
+    const work = async (): Promise<Response> => {
+      const response = await doFetch(url, { ...init, signal: controller.signal });
+      const body = await response.text();
+      return new Response(body === '' ? null : body, { status: response.status });
+    };
+    try {
+      return await Promise.race([work(), expired]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+    }
+  };
+
   const readAccountEmail = async (token: string): Promise<string> => {
     const url = new URL(ABOUT_URL);
     url.searchParams.set('fields', 'user');
-    const response = await doFetch(url.toString(), {
+    const response = await fetchWithin(url.toString(), {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
-      signal,
     });
     if (!response.ok) throw await failure('accountEmail', response);
     const body = (await response.json()) as { user?: { emailAddress?: unknown } } | null;
@@ -152,10 +178,9 @@ export const createCaseDriveApi: CreateCaseDriveApi = (d) => {
     checkStopped();
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (request.contentType !== undefined) headers['Content-Type'] = request.contentType;
-    return doFetch(url, {
+    return fetchWithin(url, {
       method: request.method,
       headers,
-      signal,
       ...(request.body === undefined ? {} : { body: request.body }),
     });
   };

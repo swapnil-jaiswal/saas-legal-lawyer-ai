@@ -56,4 +56,18 @@ describe('UnsavedChoice', () => {
     expect(within(choice).getByRole('button', { name: 'बदलाव छोड़ें' })).toBeInTheDocument();
     expect(englishLeft(document.body)).toEqual([]);
   });
+
+  it('leaves the focus in a field on the page when the count changes', () => {
+    const at = (count: number) => (
+      <>
+        <input aria-label="Page field" />
+        <UnsavedChoice onSave={vi.fn()} onKeep={vi.fn()} onDiscard={vi.fn()} count={count} onSaveAll={vi.fn()} onDiscardAll={vi.fn()} />
+      </>
+    )
+    const { rerender } = render(at(2))
+    const field = screen.getByRole('textbox', { name: 'Page field' })
+    field.focus()
+    rerender(at(3))
+    expect(document.activeElement).toBe(field)
+  })
 });

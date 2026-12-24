@@ -43,7 +43,7 @@ One page, nineteen lines. Read it with the file open in front of you, before you
 
 Stop. Nothing in the app is a filing and a file that is not filed can be fixed.
 
-- If a download is blocked, press "Try again" on the stage that shows the reason, or read the list in the "Check and download" stage.
+- If a download is blocked, read the list in the "Check and download" stage and clear each line marked "Blocked". "Try again" is for a step that did not finish, not for a blocked line.
 - If the words are wrong, revise the section and approve it again.
 - If a party is missing, add the party and read the draft once more.
 

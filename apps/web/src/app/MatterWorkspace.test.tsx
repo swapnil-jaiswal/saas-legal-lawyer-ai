@@ -324,10 +324,8 @@ describe('MatterWorkspace: sending to the model', () => {
     }
     expect(JSON.parse(sent()[0]!.body).matterId).toBe('d1');
     expect(onRelayCall).toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.blur(screen.getAllByRole('tab')[0]!);
-      await new Promise((r) => setTimeout(r, 1300));
-    });
+    fireEvent.blur(screen.getAllByRole('tab')[0]!);
+    await waitFor(() => expect((bodyOf(rows)?.facts ?? []).some((x) => x.text.includes(NAME_A))).toBe(true), { timeout: 5000 });
     const facts = bodyOf(rows)?.facts ?? [];
     expect(facts.some((x) => x.text.includes(NAME_A))).toBe(true); // real names only after unmasking
   });
@@ -391,11 +389,8 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.body).not.toContain('Tandakar');
     expect(sent[0]!.body).toContain('[[PARTY_2]]');
-    await act(async () => {
-      fireEvent.blur(screen.getAllByRole('tab')[0]!);
-      await new Promise((r) => setTimeout(r, 1300));
-    });
-    expect(bodyOf(rows)?.parties.find((party) => party.id === 'p2')?.aliases).toContain('Tandakar');
+    fireEvent.blur(screen.getAllByRole('tab')[0]!);
+    await waitFor(() => expect(bodyOf(rows)?.parties.find((party) => party.id === 'p2')?.aliases).toContain('Tandakar'), { timeout: 5000 });
   });
 
   it('an empty party register never reaches fetch', async () => {
@@ -623,10 +618,8 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     mount({ store, fetchImpl: f.impl });
     await openAuthorities();
     expect(gateText()).toContain('Download blocked');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-      await new Promise((r) => setTimeout(r, 1500));
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(bodyOf(rows)?.confirmations ?? []).toHaveLength(1), { timeout: 5000 });
     await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
     const c = bodyOf(rows)?.confirmations ?? [];
     expect(c).toHaveLength(1);
@@ -1565,12 +1558,13 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
       release(new Response(JSON.stringify({ task: 'extract', requestId, truncated: false, usage, drafts,
         output: { facts: [{ text: '[[PARTY_1]] was dismissed.', quote: '[[PARTY_1]] was dismissed.' }], chronology: [], questions: [] } }),
       { status: 200, headers: { 'content-type': 'application/json' } }));
-      await new Promise((r) => setTimeout(r, 1400));
     });
 
+    await waitFor(() => {
+      expect(bodyOf(rows)?.bareFacts).toBe(typed);
+      expect(bodyOf(rows)?.facts.map((row) => row.text)).toEqual(['Zorvan Quillfeather was dismissed.']);
+    }, { timeout: 5000 });
     expect((screen.getByLabelText('Bare facts') as HTMLTextAreaElement).value).toBe(typed);
-    expect(bodyOf(rows)?.bareFacts).toBe(typed);
-    expect(bodyOf(rows)?.facts.map((row) => row.text)).toEqual(['Zorvan Quillfeather was dismissed.']);
   });
 });
 

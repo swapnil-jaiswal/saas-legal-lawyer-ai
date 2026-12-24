@@ -34,6 +34,10 @@ describe('identityFromMeta', () => {
     expect(r.identity).toBe('details_differ')
     expect([...r.differingFields].sort()).toEqual(['court', 'date'])
   })
+  it('flags a differing judgment title even when the citation matches', () => {
+    const r = identityFromMeta({ ...claimed, title: 'Wrong Name v. State' }, { kind: 'found', meta }, NOW)
+    expect(r).toEqual({ identity: 'details_differ', differingFields: ['title'] })
+  })
   it('flags a citation not among the document citations', () => {
     const r = identityFromMeta({ ...claimed, citation: '2031 ZZ 999' }, { kind: 'found', meta }, NOW)
     expect(r).toEqual({ identity: 'details_differ', differingFields: ['citation'] })
@@ -246,6 +250,25 @@ describe('downloadGate', () => {
 
 // ---- Second round: a passage that cannot be found is not_found, never found. ----
 
+describe('a row still waiting for the judgment check keeps a defect of its passage', () => {
+  it('reports a gone passage as not_found before the identity has been checked', () => {
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'not_found', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('not_found')
+  })
+  it('reports a changed passage and a differing quotation before the identity has been checked', () => {
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'changed', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('found_details_differ')
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'available', quotation: 'differs', firstDifferenceAt: 2, support: 'not_checked' })))
+      .toBe('found_details_differ')
+  })
+  it('still waits for the judgment check when the passage itself is sound', () => {
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'available', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('not_checked')
+    expect(overallStatus(check({ identity: 'not_checked', passageStatus: 'available', quotation: 'exact', support: 'not_checked' })))
+      .toBe('not_checked')
+  })
+})
+
 describe('a passage that cannot be found', () => {
   it('is not_found overall, above unsupported and differing details', () => {
     expect(overallStatus(check({ passageStatus: 'not_found', support: 'unsupported', supportOutcome: 'does_not_support' })))
@@ -345,5 +368,18 @@ describe('propositionFor bug 28 third-round review cases', () => {
   it('ignores an inch mark and an unclosed quote', () => {
     const a = `The pipe was 5" wide. Notice was not given. The claim stands ${M}. Costs follow.`
     expect(propositionFor(a, a.indexOf(M))).toBe('The claim stands.')
+  })
+})
+
+describe('definite findings and em-dash quotations', () => {
+  it('treats a changed passage as a definite finding', async () => {
+    const { definiteFinding } = await import(/* @vite-ignore */ './checks') as typeof import('./checks')
+    expect(definiteFinding(check({ passageStatus: 'changed' }))).toBe(true)
+  })
+  it('counts the words on both sides of an em dash in a quotation', async () => {
+    const { indexDraftQuotations } = await import(/* @vite-ignore */ './checks') as typeof import('./checks')
+    const index = indexDraftQuotations('He said \u201Cnotice\u2014given\u201D today.')
+    expect(index.spans).toHaveLength(1)
+    expect(index.spans[0]?.words).toBe(2)
   })
 })
