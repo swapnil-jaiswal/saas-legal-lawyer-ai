@@ -38,7 +38,7 @@ export const JoinView: FC<JoinViewProps> = ({ host, paper, guard, onJoined, onCl
   // Writes the paper's link to the case. Answers false when the paper can't be changed or flushed.
   const link = async (caseId: string): Promise<boolean> => {
     const edited = paper.edit((m) => {
-      const before = readCaseLink((m as Record<string, unknown>).caseLink)?.root ?? host.rootId ?? paper.draftId;
+      const before = host.caseRoot ?? readCaseLink((m as Record<string, unknown>).caseLink)?.root ?? paper.draftId;
       // Items linked to another case are dropped, so they are not carried over.
       const base = before === caseId ? m : withoutCase(m);
       return linkPaper(base as CaseMatter, paper.draftId, caseId);
