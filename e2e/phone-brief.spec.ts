@@ -351,3 +351,15 @@ test('at 200% text on a 360px phone a party name keeps a readable width, not a c
   expect(await widthOf(page, '.party-row__name')).toBeGreaterThanOrEqual(110);
   expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(360);
 });
+
+test('at 200% text on a 360px phone the sound key sheet keeps its title readable', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPhone(page, 'Invented large text sound key writ');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole('button', { name: 'How it works' }).click();
+  await page.getByRole('button', { name: 'Sound key' }).click();
+  await expect(page.getByRole('dialog', { name: 'Sound key' })).toBeVisible();
+  await doubleText(page);
+  // Both words of the title stand whole on their lines.
+  expect(await widthOf(page, '.side-sheet__title')).toBeGreaterThanOrEqual(110);
+});
