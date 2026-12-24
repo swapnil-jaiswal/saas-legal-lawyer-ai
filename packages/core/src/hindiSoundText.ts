@@ -101,6 +101,8 @@ const digitRun = (text: string, index: number): number => {
 // A shorthand of the law: groups of one or two letters joined by a slash or a full stop, as "u/s", "r/w" and "w.e.f.".
 // The advocate writes these as they are written in a court, so they are copied as typed and never read by sound.
 const SHORTHAND = /^[A-Za-z]{1,2}(?:[./][A-Za-z]{1,2})+\.?/
+// What stands before the slash of a shorthand that is still being typed.
+const SHORTHAND_START = /^(?:[A-Za-z]{1,2}\.)*[A-Za-z]{1,2}$/
 
 const shorthandRun = (text: string, index: number): number => {
   if (!/[A-Za-z]/.test(text.charAt(index))) return 0
@@ -349,6 +351,9 @@ export const hindiSoundCommit = (
       for (let at = word.length - 1; at >= 0; at -= 1) {
         const char = word.charAt(at)
         if (char === '.' || char === '-') continue
+        // "u/" may yet be "u/s": a slash after one or two letters waits for the rest, or the letter before it is read
+        // as a word and the shorthand of the law is gone before it is typed.
+        if (char === '/' && SHORTHAND_START.test(word.slice(0, at))) continue
         if (isWordEnd(char)) {
           cut = at
           break
