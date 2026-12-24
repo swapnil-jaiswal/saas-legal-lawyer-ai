@@ -281,7 +281,7 @@ describe('the paper a case began with', () => {
     });
     expect(extractsOf(calls)).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(extractsOf(calls)).toHaveLength(0);
@@ -373,7 +373,7 @@ describe('the paper a case began with', () => {
     await pressExtract();
     expect(extractsOf(calls)).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
       await new Promise((r) => setTimeout(r, 50));
     });
     await act(async () => {
