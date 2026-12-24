@@ -9,6 +9,7 @@ import type { FindContradictionsFn } from './signatures'
 import { revisionInForce } from './sections'
 import { realParties } from './hiddenWords'
 import { annexureLabelNumbers, numberOfLabel } from './annexureRuleFormat'
+import { printedChronology } from './printedTexts'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -135,10 +136,11 @@ const datesIn = (source: string): FoundDate[] => {
   return found
 }
 
-// A section date is supported when the chronology holds it, in either its machine date or its written form.
+// A section date is supported when the chronology the list prints holds it, in either its machine date or its written
+// form. A row that never reaches the page is no date of the list.
 const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
   const known = new Set<string>()
-  for (const entry of m.chronology) {
+  for (const entry of printedChronology(m)) {
     const written = datesIn(entry.dateText)
     for (const date of written) known.add(date.iso)
     if (entry.date !== null) {
