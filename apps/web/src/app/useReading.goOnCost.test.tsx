@@ -32,7 +32,7 @@ const me: MeResponse = {
 }
 
 type Body = { task: string; docId: string; part?: { index: number } }
-const fakeRelay = (stopAt: number | null) => {
+const fakeRelay = (...stopAt: number[]) => {
   const sent: Body[] = []
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input).endsWith('/v1/me')) return new Response(JSON.stringify(me), { status: 200 })
@@ -41,7 +41,7 @@ const fakeRelay = (stopAt: number | null) => {
       return new Response(JSON.stringify({ aboutMicroUsd: 2_500_000, leftMicroUsd: 9_000_000 }), { status: 200 })
     }
     sent.push(body)
-    if (sent.length === stopAt) {
+    if (stopAt.includes(sent.length)) {
       return new Response(JSON.stringify({ error: { code: 'limit_reached', message: 'A limit stopped this call.' },
         limit: 'day_drafts', untilMs: UNTIL }), { status: 429 })
     }
@@ -72,8 +72,8 @@ beforeEach(() => {
 })
 
 describe('Go on after a word was hidden', () => {
-  const stopped = async () => {
-    const relay = fakeRelay(2)
+  const stopped = async (...alsoStop: number[]) => {
+    const relay = fakeRelay(2, ...alsoStop)
     const h = setup(relay.fetchImpl)
     act(() => h.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
@@ -98,6 +98,22 @@ describe('Go on after a word was hidden', () => {
     await waitFor(() => expect(h.result.current.readings[0]!.results[0]?.stopped).toBeUndefined())
     expect(new Set(relay.sent.map((body) => body.docId))).toEqual(new Set([IDS[0]]))
     expect(h.result.current.readings[0]!.results).toHaveLength(2)
+  })
+
+  it('keeps the choice when the question after it was not answered', async () => {
+    const { relay, h, id } = await stopped(3)
+    act(() => { h.result.current.reading.onAsk('What did gupta say?', id) })
+    act(() => askFlow.choose('hide'))
+    await waitFor(() => expect(relay.sent).toHaveLength(3))
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    expect(h.result.current.readings[0]!.docHidden).toEqual(['gupta'])
+    clock = new Date(UNTIL).toISOString()
+    act(() => h.result.current.reading.goOn(id))
+    await waitFor(() => expect(h.result.current.reading.costNotice).not.toBeNull())
+    act(() => h.result.current.reading.costNotice!.onGoOn())
+    await waitFor(() => expect(h.result.current.readings[0]!.results[0]?.stopped).toBeUndefined())
+    expect(h.result.current.readings[0]!.docHidden).toEqual(['gupta'])
+    expect(JSON.stringify(relay.sent.slice(3))).not.toMatch(/gupta/i)
   })
 
   it('goes on at once when nothing new was hidden', async () => {

@@ -1523,7 +1523,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       ? chainMaskMap(last.map, maskMapRef.current) : undefined
     // The very same run: the document object and task, second paper and focus of the stopped run, so sendRun keeps
     // its docId and the client sends only the missing parts. Nothing here is rebuilt from the screen.
-    onRun({ doc: live.doc, docHidden: [...live.docHidden], task: last.task,
+    // The record keeps each choice at once, the live document only after its question was answered: both lists count.
+    const kept = readingsRef.current.find((entry) => entry.id === recordId)?.docHidden ?? []
+    onRun({ doc: live.doc, docHidden: [...new Set([...kept, ...live.docHidden])], task: last.task,
       ...(last.refDoc === undefined ? {} : { refDoc: last.refDoc }),
       ...(last.focus === undefined ? {} : { focus: last.focus }) }, null, baseMap)
   }, [canGoOn, onRun])
