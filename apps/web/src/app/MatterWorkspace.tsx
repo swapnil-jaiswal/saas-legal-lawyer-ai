@@ -2187,7 +2187,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       guard(() => {
         setStage('brief');
         setStep(entry);
-        requestReveal('target', noteAnchor(note));
+        // The list is missing from the paper while its rows still wait for Confirm: the first of them is the place.
+        const waiting = note.sectionId === 'list_of_dates' && note.itemId === null
+          ? matter.chronology.find((row) => row.status === 'proposed') : undefined;
+        requestReveal('target', noteAnchor(waiting === undefined ? note : { ...note, itemId: waiting.id }));
       });
       return;
     }
@@ -2195,7 +2198,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     guard(() => { setStage('draft'); });
     setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, isAsking, requestReveal, setDocument, setStage]);
+  }, [document, guard, isAsking, matter.chronology, requestReveal, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.

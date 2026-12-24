@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
@@ -56,8 +57,8 @@ const body = () => ({ ...emptyMatter(), caseDetails: { date: '30 April 2026' },
   parties: [{ id: 'p-1', role: 'petitioner' as const, order: 1, name: 'Invented Person', aliases: [], description: '' }],
   chronology: [date('c-1', '2026-03-03', '3 March 2026'), date('c-2', '2026-05-09', '9 April 2026')] });
 
-const openNote = async (place: RegExp) => {
-  const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body())]);
+const openNote = async (place: RegExp, held: MatterBodyV1 = body()) => {
+  const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, held)]);
   mount(store);
   await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull(), { timeout: 10_000 });
   fireEvent.click(await screen.findByRole('tab', { name: 'Check and download' }, { timeout: 10_000 }));
@@ -74,5 +75,10 @@ describe('the button of a note before the download', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe(id));
     expect(document.getElementById(step)).not.toHaveAttribute('hidden');
     expect(document.activeElement?.closest('[hidden]')).toBeNull();
+  });
+  it('goes to the first row that waits for Confirm when the whole list is missing', async () => {
+    const { chronology, ...rest } = body();
+    await openNote(/^Edit List of dates/, { ...rest, chronology: chronology.map((one) => ({ ...one, status: 'proposed' as const, quote: 'A made-up quote.' })) });
+    await waitFor(() => expect(document.activeElement?.id).toBe('chronology-written-c-1'));
   });
 });

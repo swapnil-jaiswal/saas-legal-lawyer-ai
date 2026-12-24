@@ -61,11 +61,17 @@ const dateDiffers = (entry: ChronologyEntry): boolean => {
   const written = readWrittenDate(entry.dateText);
   return written !== null && written !== date;
 };
-// The Confirm button goes away with the press. The focus stays in the same row, on its text, so a keyboard goes on from
-// there and not from the top of the page. Only for a keyboard: a tap on a phone must not open its keyboard.
+// The Confirm button goes away with the press. The focus stays on the same row, so a keyboard goes on from there and
+// not from the top of the page. The row itself takes it, not its text box: an Enter held a little too long would type
+// line breaks into the words just confirmed. Only for a keyboard, so a tap or a click draws no frame round the row.
 const focusRowAfter = (button: HTMLButtonElement): void => {
-  if (!button.matches(':focus-visible')) return;
-  button.closest('li')?.querySelector('textarea')?.focus();
+  let keyboard = false;
+  try {
+    keyboard = button.matches(':focus-visible');
+  } catch {
+    // An older browser that does not know the selector: the focus is left alone.
+  }
+  if (keyboard) button.closest('li')?.focus();
 };
 const warning: CSSProperties = { margin: 0, overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--warn)' };
 
@@ -186,7 +192,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 if (element === null) factRowRefs.current.delete(fact.id);
                 else factRowRefs.current.set(fact.id, element);
               }} style={focused ? { ...row, ...focusRule } : row} className={focused ? 'fact-row--focus' : undefined}
-                tabIndex={focused ? -1 : undefined}>
+                tabIndex={-1}>
                 <label style={fieldLabel} htmlFor={textId}>{t('facts.fact_label')}</label>
                 <DictatedTextarea id={textId} rows={3} value={fact.text}
                   label={`${t('facts.fact_label')} ${index + 1}`}
@@ -209,7 +215,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                         <span className="muted">{t('new_paper.from_earlier')}</span>
                       ) : null}
                       {fact.status === 'proposed' ? (
-                        <button type="button" style={actionButton} onClick={(event) => { focusRowAfter(event.currentTarget); editFact(fact.id, { status: 'confirmed' }); }}>
+                        <button type="button" style={actionButton} onClick={(event) => { editFact(fact.id, { status: 'confirmed' }); focusRowAfter(event.currentTarget); }}>
                           <Icon name="check" size={16} />
                           {focused ? t('stagesix_brief.confirm_this_fact') : t('facts.confirm')}
                         </button>
@@ -250,7 +256,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
             const dateId = `${datesLabelId}-date-${index}`;
             const eventId = `${datesLabelId}-event-${index}`;
             return (
-              <li key={entry.id} style={row}>
+              <li key={entry.id} style={row} tabIndex={-1}>
                 <div style={fields}>
                   <div style={fieldBox}>
                     <label style={fieldLabel} htmlFor={writtenId}>{t('facts.date_as_written')}</label>
@@ -303,7 +309,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                         <span className="muted">{t('new_paper.from_earlier')}</span>
                       ) : null}
                       {entry.status === 'proposed' ? (
-                        <button type="button" style={actionButton} onClick={(event) => { focusRowAfter(event.currentTarget); editEntry(entry.id, { status: 'confirmed' }); }}>
+                        <button type="button" style={actionButton} onClick={(event) => { editEntry(entry.id, { status: 'confirmed' }); focusRowAfter(event.currentTarget); }}>
                           <Icon name="check" size={16} />
                           {t('facts.confirm')}
                         </button>
