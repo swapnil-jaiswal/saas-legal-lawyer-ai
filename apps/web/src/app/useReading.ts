@@ -1176,7 +1176,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const baseMap = approved !== null && approved.entries.some((entry) => !current.has(entry.original))
       ? chainMaskMap(approved, maskMapRef.current) : undefined
     sendRun({ ...args, docHidden: keptHidden(goingOn.id, args.docHidden) }, null, baseMap,
-      () => { sendNowRef.current(args, null, goingOn) })
+      () => {
+        // An answer that comes late or twice goes on with nothing: that reading is finished, replaced or gone.
+        const last = lastRun.current
+        if (!alive.current || busyRef.current || last === null || last.id !== goingOn.id || !last.stopped) return
+        if (!readingsRef.current.some((entry) => entry.id === goingOn.id)) return
+        sendNowRef.current(args, null, goingOn)
+      })
   }, [sendRun, keptHidden])
   const sendNowRef = useRef(sendNow)
   sendNowRef.current = sendNow

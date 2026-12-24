@@ -164,5 +164,11 @@ describe('Go on after a word was hidden', () => {
     expect(relay.sent.length).toBeGreaterThan(before)
     expect(JSON.stringify(relay.sent.slice(before))).not.toMatch(/prem|denied/i)
     expect(h.result.current.readings[0]!.docHidden).toEqual(['denied'])
+    // A second answer finds the reading finished and sends nothing.
+    await waitFor(() => expect(h.result.current.reading.busy).toBe(false))
+    const all = relay.sent.length
+    act(() => answer!())
+    expect(h.result.current.reading.busy).toBe(false)
+    expect(relay.sent).toHaveLength(all)
   })
 })
