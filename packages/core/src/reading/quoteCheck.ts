@@ -19,6 +19,9 @@ const SOFT_HYPHEN = /\u00ad/gu
 // pieces; a lower case letter and a Devanagari letter (which has no case, and whose vowel signs are marks) join.
 // A hyphen-like mark (U+2010) counts, an en or em dash does not: that is punctuation, not a broken word.
 const LINE_END_HYPHEN = /([\p{Ll}\p{Lo}\p{M}])[-\u2010][ \t]*\r?\n[ \t]*([\p{Ll}\p{Lo}\p{M}])/gu
+// Hindi is not broken with a hyphen at a line end, so one there is usually the word's own ('माता-' / 'पिता'): the text that
+// keeps it is a second reading of the page.
+const HINDI_HYPHEN_AT_LINE_END = /([\u0900-\u0963][-\u2010])[ \t]*\r?\n[ \t]*(?=[\u0900-\u0963])/gu
 // Curly quotes and prime marks become the straight ones. A single quote that is really an apostrophe is the same mark.
 const DOUBLE_QUOTES = /[\u201c\u201d\u201e\u201f\u2033]/g
 const SINGLE_QUOTES = /[\u2018\u2019\u201a\u201b\u2032]/g
@@ -169,6 +172,8 @@ export const passageIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   if (wanted.length < MIN_QUOTE_CHARS) return false
   if (!HAS_LETTER_OR_DIGIT.test(wanted)) return false
   if (normalisedPageText(found.page, found.text).includes(wanted)) return true
+  const kept = found.text.replace(HINDI_HYPHEN_AT_LINE_END, '$1')
+  if (kept !== found.text && normaliseForMatch(kept).includes(wanted)) return true
   // A name cut by the end of a page is hidden as its whole token on both pages, so a right quotation of it comes
   // back with the full name, which is not on either page alone. Such a passage runs over the end: it is found in the
   // body of this page and the body of the next one together, and it is never shown as a wrong quotation.

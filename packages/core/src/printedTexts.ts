@@ -325,7 +325,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   // A heading is printed as it stands by the builder: template placeholders are not filled in a heading, so every
   // heading the file prints is matter text the checks read, and a placeholder-like text in one is reported. A section
-  // the builder leaves out (no revision in force, or a printOnlyWithText section with nothing to print) contributes no
+  // the builder leaves out (no revision in force, or an optional or printOnlyWithText section with nothing to print) contributes no
   // heading, so a placeholder in that heading is not a printed text. The title is the one the builder chooses: a
   // variant answer first, then the template title (empty for no heading), then the definition title.
   const hindiDraft = printLanguageOf(m) === 'hi';
@@ -357,7 +357,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       const revision = revisionInForce(m.sections[sectionId]);
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
-        printed = revision !== null && (section.printOnlyWithText !== true
+        printed = revision !== null && ((section.required === true && section.printOnlyWithText !== true)
           || revision.paragraphs.some((p) => hasVisibleText(p.text)));
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;

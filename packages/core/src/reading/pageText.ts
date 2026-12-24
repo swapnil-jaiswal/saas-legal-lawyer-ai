@@ -25,9 +25,21 @@ const blank = (str: string): boolean => typeof str !== 'string' || str.trim() ==
 const placed = (item: PdfTextItem): boolean =>
   !!item && typeof item.str === 'string' && Number.isFinite(item.x) && Number.isFinite(item.y)
 
+/** A raised 'th' of '12th' sits too high to share its number's line by height: it is set down beside that number. */
+function lowerOrdinals(items: PdfTextItem[]): PdfTextItem[] {
+  return items.map((item) => {
+    if (!/^(?:st|nd|rd|th)$/.test(item.str.trim())) return item
+    const height = heightOf(item)
+    const number = items.find((other) => /\d$/.test(other.str) && height < 0.85 * heightOf(other)
+      && Math.abs(item.x - endOf(other)) <= 0.2 * heightOf(other)
+      && item.y > other.y && item.y - other.y < 0.6 * heightOf(other))
+    return number ? { ...item, y: number.y } : item
+  })
+}
+
 /** Groups items into lines: items whose y differ by less than half the item height share a line. y grows upwards. */
 function groupLines(items: readonly PdfTextItem[]): Line[] {
-  const kept = items.filter((item) => placed(item) && !blank(item.str))
+  const kept = lowerOrdinals(items.filter((item) => placed(item) && !blank(item.str)))
   // top of the page downwards; inside one y, left to right
   const sorted = [...kept].sort((a, b) => (b.y - a.y) || (a.x - b.x))
   const lines: Line[] = []
