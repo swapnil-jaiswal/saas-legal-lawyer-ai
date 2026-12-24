@@ -242,8 +242,8 @@ let closedByKeyboardOrClick = false
 // request (second paper, focus) as a fourth, so the second paper and the focus are masked from the same map the send
 // uses. The contract's prop names two arguments; the panel reads the extra ones here.
 type ChainedPreview = (doc: ReadDocument, docHidden: string[], baseMap?: MaskMap,
-  extraTexts?: readonly string[]) =>
-  { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[]; maskMap?: MaskMap }
+  extraTexts?: readonly string[], retry?: () => void) =>
+  { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[]; maskMap?: MaskMap; held?: boolean }
 
 const pageTexts = (doc: ReadDocument | null): string[] =>
   doc === null ? [] : doc.pages.map((page) => (typeof page.text === 'string' ? page.text : ''))
@@ -251,15 +251,21 @@ const pageTexts = (doc: ReadDocument | null): string[] =>
 /** The two previews as they would be sent: the second paper is chained from the first paper's masked map. Every text
  *  of the request (both papers, the focus) goes through the guard in the same preview. */
 const previewPair = (preview: ReadingPanelProps['preview'], doc: ReadDocument, docHidden: string[],
-  task: 'summary' | 'review', refDoc: ReadDocument | null, focus = ''): { shown: Shown; refShown: Shown | null } => {
+  task: 'summary' | 'review', refDoc: ReadDocument | null, focus = '', retry?: () => void):
+  { shown: Shown; refShown: Shown | null; held: boolean } => {
   const chained = preview as ChainedPreview
   const asked = task === 'summary' ? focus.trim() : ''
   const extra = [...(task === 'review' && refDoc !== null ? pageTexts(refDoc) : []),
     ...(asked === '' ? [] : [asked])]
-  const main = extra.length === 0 ? chained(doc, docHidden) : chained(doc, docHidden, undefined, extra)
-  if (task !== 'review' || refDoc === null) return { shown: main, refShown: null }
-  const ref = chained(refDoc, docHidden, main.maskMap, extra)
-  return { shown: main, refShown: ref }
+  const main = extra.length === 0
+    ? chained(doc, docHidden, undefined, undefined, retry)
+    : chained(doc, docHidden, undefined, extra, retry)
+  // Held for the name questions card: the panel keeps what it showed and waits for the answer to rerun it.
+  if (main.held === true) return { shown: main, refShown: null, held: true }
+  if (task !== 'review' || refDoc === null) return { shown: main, refShown: null, held: false }
+  const ref = chained(refDoc, docHidden, main.maskMap, extra, retry)
+  if (ref.held === true) return { shown: main, refShown: null, held: true }
+  return { shown: main, refShown: ref, held: false }
 }
 
 export function ReadingPanel({
@@ -269,10 +275,11 @@ export function ReadingPanel({
   maxPages,
   readFile,
   preview,
+  onHeld,
   onRun,
   busy,
   hideToggle = false,
-}: ReadingPanelProps & { hideToggle?: boolean }): ReactElement {
+}: ReadingPanelProps & { hideToggle?: boolean; onHeld?: () => void }): ReactElement {
   const ids = {
     heading: useId(),
     file: useId(),
@@ -316,10 +323,30 @@ export function ReadingPanel({
 
   const waiting = busy || reading || refReading
 
+  // True while a preview press is waiting on the name questions card and its answer has rerun it. A guard that adds
+  // hidden words to the paper changes the preview prop once; the preview is made again then, so it stays on screen.
+  const pendingAnswer = useRef(false)
   const dropShown = (): void => {
+    pendingAnswer.current = false
     setShown(null)
     setRefShown(null)
     setShownRev((was) => was + 1)
+  }
+
+  const showPreviewRef = useRef<() => void>(() => undefined)
+  const retryAfterAnswer = (): void => {
+    showPreviewRef.current()
+    pendingAnswer.current = true
+  }
+  const onHeldRef = useRef(onHeld)
+  onHeldRef.current = onHeld
+  const applyPair = (pair: { shown: Shown; refShown: Shown | null; held: boolean }): void => {
+    if (pair.held) {
+      onHeldRef.current?.()
+      return
+    }
+    setShown(pair.shown)
+    setRefShown(pair.refShown)
   }
 
   const refBlocked = task === 'review' && refFailure !== null && refDoc === null
@@ -337,10 +364,15 @@ export function ReadingPanel({
   }, [doc, docHidden, task, refDoc, focus, reading, refReading, refFailure])
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
+  // One just made again after a card answer is made again here, with the words the paper now holds.
   useEffect(() => {
     setShown(null)
     setRefShown(null)
     setShownRev((was) => was + 1)
+    if (pendingAnswer.current) {
+      pendingAnswer.current = false
+      showPreviewRef.current()
+    }
   }, [preview])
 
   // The hook asks for a new preview when Try again would send text that was not the one previewed and ticked.
@@ -349,9 +381,8 @@ export function ReadingPanel({
     seenRepreview.current = shared.repreview
     if (doc === null || !open) return
     setShownRev((was) => was + 1)
-    const pair = previewPair(preview, doc, docHidden, task, refDoc, focus)
-    setShown(pair.shown)
-    setRefShown(pair.refShown)
+    const pair = previewPair(preview, doc, docHidden, task, refDoc, focus, retryAfterAnswer)
+    applyPair(pair)
   }, [shared.repreview, doc, docHidden, open, preview, task, refDoc, focus])
 
   // Opening takes away the button that was pressed, so the panel's own Close takes the focus.
@@ -521,10 +552,11 @@ export function ReadingPanel({
 
   const showPreview = (): void => {
     if (doc === null || refBlocked) return
-    const pair = previewPair(preview, doc, docHidden, task, refDoc, focus)
-    setShown(pair.shown)
-    setRefShown(pair.refShown)
+    // The retry runs this same press once the name questions card is answered (Hide or Leave).
+    const pair = previewPair(preview, doc, docHidden, task, refDoc, focus, retryAfterAnswer)
+    applyPair(pair)
   }
+  showPreviewRef.current = showPreview
 
   // One press hides every surname the preview listed, in either paper. The masker takes them as the document's own
   // hidden words, so the pages are masked again and shown at once: the advocate sees exactly what would now be sent.
@@ -534,9 +566,8 @@ export function ReadingPanel({
     for (const one of surnames) if (!next.includes(one)) next.push(one)
     setDocHidden(next)
     setShownRev((was) => was + 1)
-    const pair = previewPair(preview, doc, next, task, refDoc, focus)
-    setShown(pair.shown)
-    setRefShown(pair.refShown)
+    const pair = previewPair(preview, doc, next, task, refDoc, focus, retryAfterAnswer)
+    applyPair(pair)
   }
 
   const confirm = (): void => {

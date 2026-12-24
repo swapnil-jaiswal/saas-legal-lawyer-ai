@@ -2,11 +2,18 @@ import type { Party } from './matter';
 import { replacePageLines } from './pageLines';
 import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
-export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
+// token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts); guard: a hidden word added
+// explicitly by addGuardEntries, kept beside a visible party's name or alias of the same key; typed: one more spelling
+// of a number that another entry of the map hides, exactly as it stands in a text. A typed entry is never searched
+// for: it only decides which token stands at a place that is hidden already, so the place comes back as typed.
+export interface MaskEntry { original: string; token: string; hidden?: true; guard?: true; typed?: true }
 export interface MaskMap {
   entries: MaskEntry[];
   // The app's own codes (citations, paragraph references). Masking never rewrites a span inside one of them.
   keepIds?: string[];
+  // Exact words the guard keeps as left out: masking leaves them as typed and findUnmasked does not report them.
+  // Only the guard writes this list.
+  skip?: string[];
 }
 
 const KEEP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +29,11 @@ const TOKEN_EXACT = /^\[\[PARTY_\d+\]\]$/;
 const TOKEN_REFERENCE = /\[\[PARTY_\d+\]\]/g;
 const TOKEN_NAME = /PARTY_(\d+)/gi;
 const POSSESSIVE_TAIL = /['’]s$/i;
+// One ending of the closed list may follow a hidden word written against it, and stays outside the token:
+// "सागरने कहा" becomes "[[PARTY_2]]ने कहा" and comes back exactly. Only a hidden word takes one.
+const HIDDEN_ENDINGS = 'ने|को|का|के|की|से|में|पर|तक|द्वारा|भी|ही';
+// One or two of them, as caseNameForms.ts reads them: what that file takes as an ending must be one here too.
+const HIDDEN_ENDING = `(?:['’]?(?:${HIDDEN_ENDINGS}|जी|ji|(?<=['’])s)){1,2}`;
 const WHITESPACE_RUN = /\s+/gu;
 const MARK = /^\p{M}$/u;
 // A vowel sign, a virama or a nukta belongs to the word it follows, so a word never ends or starts at one.
@@ -53,6 +65,9 @@ const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
 // sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
 // then refuses the text rather than letting the name through.
 const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
+// The same two for a guard entry, where a joiner may stand among the marks between two words ("Pvt<joiner> Ltd").
+const JOINERS_CLASS = '\\u200c\\u200d\\u2060\\u00ad';
+const withJoiners = (separator: string): string => separator.replace(ZERO_WIDTH_SPACE_CLASS, ZERO_WIDTH_SPACE_CLASS + JOINERS_CLASS);
 const SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu;
 // The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
 const LEAD_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+/u;
@@ -157,6 +172,9 @@ const matchForm = (text: string): string =>
 const keyOf = (text: string): string => matchForm(text).toLowerCase();
 /** The form in which two spellings of one name are compared: case, spacing, joiners and address separators folded. */
 export const compareForm = (text: string): string => keyOf(text);
+const NUKTA = /\u093c/gu;
+// The spelling read without its nukta: a whole form is compared with the text this way too.
+const withoutNukta = (text: string): string => text.normalize('NFD').replace(NUKTA, '').normalize('NFC');
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
@@ -287,25 +305,31 @@ const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMB
 // The guard is looser still: every invisible character may sit between the letters of a name's word, because on
 // screen the word reads whole and a name split that way is a name in the text.
 const GUARD_JOINER_OPTIONAL = '[\u200b-\u200d\u2060\ufeff\u00ad]*';
-const wordPattern = (word: string, loose = false): string =>
-  Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char))).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL);
+// A word of a guard entry may also be cut by a soft hyphen at a line end.
+const SOFT_CUT = /\u00ad[^\S\n]*\r?\n\s*/gu;
+const CUT_OPTIONAL = `(?:${JOINER_OPTIONAL}(?:(?<=\u00ad)[^\\S\\n]*\\r?\\n[^\\S\\n]*)?)`;
+const wordPattern = (word: string, loose = false, cut = false): string =>
+  Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char)))
+    .join(loose ? GUARD_JOINER_OPTIONAL : cut ? CUT_OPTIONAL : JOINER_OPTIONAL);
 
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
 // The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
 // "R." matches a stand-alone "R." and not the R of "Records". The punctuation at an alias's own ends is matched as
 // typed, so unmask puts back exactly the characters mask took out. The guard passes loose = true: it accepts any
 // non-letter run between the words and leaves an alias's end punctuation optional.
-const namePattern = (original: string, loose = false): string => {
-  const base = collapse(original);
+const namePattern = (original: string, loose = false, endings = false): string => {
+  const base = collapse(endings ? original.replace(SOFT_CUT, '') : original);
   const form = matchForm(base);
   const lead = loose ? '' : (base.match(LEAD_PUNCTUATION)?.[0] ?? '');
   const trail = loose ? '' : (base.match(TRAIL_PUNCTUATION)?.[0] ?? '');
   const middle = base.slice(lead.length, base.length - trail.length);
-  const between = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
-  const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose)).join(between);
+  const separator = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
+  const between = endings && !loose ? withJoiners(separator) : separator;
+  const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose, endings)).join(between);
   const head = lead === '' && WORD_START.test(form) ? (loose ? PLAIN_HEAD_EDGE : HEAD_EDGE) : '';
   const tail = trail === '' && WORD_END.test(form) ? (loose ? PLAIN_TAIL_EDGE : TAIL_EDGE) : '';
-  return head + escapeRegExp(lead) + pattern + escapeRegExp(trail) + tail;
+  const joined = endings && trail === '' && tail !== '' ? `(?=(?:${HIDDEN_ENDING})?${tail})` : tail;
+  return head + escapeRegExp(lead) + pattern + escapeRegExp(trail) + joined;
 };
 
 interface Shadow { text: string; from: number[]; to: number[] }
@@ -357,6 +381,9 @@ interface Matcher {
   hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
   exact: Map<string, string>;        // a spelling the map holds exactly (case included) keeps its own token
+  hiddenExact: Map<string, string>;  // a hidden entry as it stands, its spaces, line breaks, joiners and nukta kept
+  skip: string[];                    // exact words the guard keeps as left out
+  typed: Map<string, string>;        // a typed entry's spelling, every space and mark kept
 }
 
 // A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
@@ -501,6 +528,28 @@ const codePointEndingAt = (text: string, end: number): number => {
 };
 const codePointStartingAt = (text: string, at: number): number => (at >= text.length ? -1 : text.codePointAt(at) as number);
 const isEdge = (pattern: RegExp, code: number): boolean => code >= 0 && pattern.test(String.fromCodePoint(code));
+const skipWordsOf = (map: MaskMap): string[] =>
+  (Array.isArray(map.skip) ? map.skip : []).filter((word): word is string => typeof word === 'string' && word !== '')
+    .map((word) => word.normalize('NFC'));
+interface SkipRange { from: number; to: number }
+// The places an exact skipped word stands as a whole word of the text.
+const skipRangesIn = (text: string, words: readonly string[]): SkipRange[] => {
+  if (words.length === 0 || text === '') return [];
+  const ranges: SkipRange[] = [];
+  for (const word of words) {
+    let at = text.indexOf(word);
+    while (at !== -1) {
+      const end = at + word.length;
+      if (!isEdge(WORD_EDGE_RE, codePointEndingAt(text, at)) && !isEdge(WORD_EDGE_RE, codePointStartingAt(text, end))) {
+        ranges.push({ from: at, to: end });
+      }
+      at = text.indexOf(word, at + 1);
+    }
+  }
+  return ranges;
+};
+const insideRanges = (ranges: readonly SkipRange[], from: number, to: number): boolean =>
+  ranges.some((range) => range.from <= from && to <= range.to);
 /** The span of a pure-digit entry that starts at squeezed digit `at`, when one of its two spellings matches there. */
 const pureNumberSpanAt = (text: string, squeezed: { text: string; starts: number[]; ends: number[] },
   digits: string, at: number, guard: boolean): { from: number; to: number } | null => {
@@ -549,33 +598,99 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
   const exact = new Map<string, string>();
-  for (const entry of map.entries) {
+  const hiddenExact = new Map<string, string>();
+  const visibleKeys = new Set<string>();
+  const typed = new Map<string, string>();
+  // The newer rules for hidden entries (a joined ending outside the token, every spelling with its own token)
+  // belong to the case register: only a map holding a guard entry takes them. A paper without one keeps the
+  // behaviour it had at 1c58e15f.
+  const guarded = map.entries.some((entry) => entry.guard === true);
+  if (!guarded) {
+    for (const entry of map.entries) {
+      if (entry.typed === true) {
+        if (TOKEN_EXACT.test(entry.token) && !typed.has(entry.original)) typed.set(entry.original, entry.token);
+        continue;
+      }
+      const original = collapse(entry.original);
+      if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
+      const key = keyOf(original);
+      if (key === '') continue;
+      if (!exact.has(original)) exact.set(original, entry.token);
+      if (seen.has(key)) {
+        if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
+        continue;
+      }
+      seen.add(key);
+      const words = matchForm(original).split(' ').filter((word) => word !== '');
+      if (entry.hidden !== true) byKey.set(key, entry.token);
+      if (words.length === 0) continue;
+      const weight = words.length * 100_000 + key.length;
+      if (entry.hidden === true) {
+        const digits = numericDigitsOf(original);
+        const fastDigits = digits !== null && ASCII_DIGITS_ONLY.test(original) && phoneShapeOf(original, digits) === null
+          ? digits : null;
+        const source = fastDigits !== null ? '' : digits === null
+          ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
+        hiddenKeys.set(key, entry.token);
+        hidden.push({ key, source, token: entry.token, weight,
+          needles: digits === null ? needlesOf(original) : [{ mode: 'digit', text: digits.slice(-6) }],
+          margin: Math.max(600, original.length * 8 + 100), wholeText: fastDigits === null && needsWholeText(original),
+          digits: fastDigits });
+      } else patterns.push({ key, pattern: namePattern(original), weight });
+    }
+  } else for (const entry of map.entries) {
+    if (entry.typed === true) {
+      if (TOKEN_EXACT.test(entry.token) && !typed.has(entry.original)) typed.set(entry.original, entry.token);
+      continue;
+    }
+    if (entry.hidden === true) {
+      // A hidden entry keeps its spelling as it stands: case, dots, joiners, spaces, line breaks and nukta all stay,
+      // each with its own token. Its words may be written against one ending of the closed list, which stays out of
+      // the match and so outside the token.
+      const original = (entry.original ?? '').trim();
+      if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
+      const key = keyOf(original);
+      if (key === '') continue;
+      // A hidden word stored before the guard mark still gives way to a visible party of the same key, as it did.
+      // Its own spelling still keeps its token, so the place comes back as it was typed.
+      if (entry.guard !== true && visibleKeys.has(key)) {
+        const spelling = collapse(original);
+        if (!exact.has(spelling)) exact.set(spelling, entry.token);
+        continue;
+      }
+      if (!hiddenExact.has(original)) hiddenExact.set(original, entry.token);
+      if (!hiddenKeys.has(key)) hiddenKeys.set(key, entry.token);
+      const normalized = collapse(original.replace(SOFT_CUT, ''));
+      const words = matchForm(normalized).split(' ').filter((word) => word !== '');
+      if (words.length === 0) continue;
+      const weight = words.length * 100_000 + key.length;
+      const digits = numericDigitsOf(normalized);
+      const fastDigits = digits !== null && ASCII_DIGITS_ONLY.test(normalized) && phoneShapeOf(normalized, digits) === null
+        ? digits : null;
+      const source = fastDigits !== null ? '' : digits === null
+        ? namePattern(normalized, false, true) : `(?:${namePattern(normalized, false, true)})|(?:${numericPattern(digits, normalized)})`;
+      hidden.push({ key, source, token: entry.token, weight,
+        needles: digits === null ? needlesOf(normalized) : [{ mode: 'digit', text: digits.slice(-6) }],
+        margin: Math.max(600, normalized.length * 8 + 100), wholeText: fastDigits === null && needsWholeText(normalized),
+        digits: fastDigits });
+      continue;
+    }
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
     if (key === '') continue;
+    visibleKeys.add(key);
     if (!exact.has(original)) exact.set(original, entry.token);
     if (seen.has(key)) {
-      if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
+      if (byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
       continue;
     }
     seen.add(key);
     const words = matchForm(original).split(' ').filter((word) => word !== '');
-    if (entry.hidden !== true) byKey.set(key, entry.token);
+    if (!byKey.has(key)) byKey.set(key, entry.token);
     if (words.length === 0) continue;
     const weight = words.length * 100_000 + key.length;
-    if (entry.hidden === true) {
-      const digits = numericDigitsOf(original);
-      const fastDigits = digits !== null && ASCII_DIGITS_ONLY.test(original) && phoneShapeOf(original, digits) === null
-        ? digits : null;
-      const source = fastDigits !== null ? '' : digits === null
-        ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
-      hiddenKeys.set(key, entry.token);
-      hidden.push({ key, source, token: entry.token, weight,
-        needles: digits === null ? needlesOf(original) : [{ mode: 'digit', text: digits.slice(-6) }],
-        margin: Math.max(600, original.length * 8 + 100), wholeText: fastDigits === null && needsWholeText(original),
-        digits: fastDigits });
-    } else patterns.push({ key, pattern: namePattern(original), weight });
+    patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
   const wordsByToken = new Map<string, Set<string>>();
@@ -597,7 +712,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
   const keep = keepIdsOf(map);
-  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact };
+  return { keep, regex, byKey, hidden, hiddenKeys, alt, exact, hiddenExact, skip: skipWordsOf(map), typed };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -769,6 +884,9 @@ const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWor
   return after !== null && otherNameWord(after, ownWords, { afterAlias: true });
 };
 
+/** A place of a text that a map hides: where it starts and ends in the text as typed, and the token that stands there. */
+export interface HiddenPlace { start: number; end: number; token: string }
+
 // The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
 // Matches are found on the normalised shadow text; tokens are spliced into the text as typed, so every character
 // outside a name is the advocate's own and the spans index into the masked text.
@@ -777,8 +895,8 @@ const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWor
 // no name, or holds each name whole ("Mirel Tandakar House"). Where it would cut a name in two, the name keeps its own
 // token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
 const replaceNames = (text: string, matcher: Matcher,
-  around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[] } => {
-  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
+  around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[]; places: HiddenPlace[] } => {
+  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [], places: [] };
   const shadow = shadowOf(text);
   // A page seam is one line break to the alias rule: the word on the page before or after says who the alias stands
   // beside, while the matches themselves stay inside this text.
@@ -807,6 +925,8 @@ const replaceNames = (text: string, matcher: Matcher,
   }
   const insideKeep = (from: number, to: number): boolean =>
     keepRanges.some(([start, end]) => start < to && end > from);
+  const skipRanges = skipRangesIn(shadow.text, matcher.skip);
+  const insideSkip = (from: number, to: number): boolean => insideRanges(skipRanges, from, to);
   let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
@@ -896,10 +1016,14 @@ const replaceNames = (text: string, matcher: Matcher,
       for (const { from, to } of spans) {
         if (from < lastEnd) continue;
         lastEnd = to;
-        if (to === from || insideToken(from, to) || insideKeep(from, to) || meets(from, to)) continue;
+        if (to === from || insideToken(from, to) || insideKeep(from, to) || insideSkip(from, to) || meets(from, to)) continue;
         taken.fill(1, from, to);
         const raw = shadow.text.slice(from, to);
-        laid.push({ from, to, token: matcher.exact.get(collapse(raw)) ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
+        const typed = text.slice(shadow.from[from] as number, shadow.to[to - 1] as number);
+        const own = matcher.typed.get(typed) ?? (matcher.hiddenExact.size === 0
+          ? matcher.exact.get(collapse(raw))
+          : matcher.hiddenExact.get(typed) ?? matcher.hiddenExact.get(collapse(raw)));
+        laid.push({ from, to, token: own ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
       }
     }
     if (laid.length > 0) {
@@ -908,6 +1032,7 @@ const replaceNames = (text: string, matcher: Matcher,
     }
   }
   const spans: { start: number; end: number; token: string }[] = [];
+  const places: HiddenPlace[] = [];
   let masked = '';
   let last = 0;
   for (const { from, to, token } of matches) {
@@ -917,10 +1042,11 @@ const replaceNames = (text: string, matcher: Matcher,
     if (start < last || end < start) continue;
     masked += text.slice(last, start) + token;
     spans.push({ start: masked.length - token.length, end: masked.length, token });
+    places.push({ start, end, token });
     last = end;
   }
-  if (last === 0) return { masked: text, spans: [] };
-  return { masked: masked + text.slice(last), spans };
+  if (last === 0) return { masked: text, spans: [], places: [] };
+  return { masked: masked + text.slice(last), spans, places };
 };
 
 export function buildMaskMap(names: string[]): MaskMap;
@@ -942,6 +1068,12 @@ export function mask(text: string, map: MaskMap): string;
 export function mask(text: string, map: MaskMap): string {
   return replaceNames(text, buildMatcher(map)).masked;
 }
+
+/** The places mask() hides in each text, in the order of the text. */
+export const hiddenPlaces = (texts: readonly string[], map: MaskMap): HiddenPlace[][] => {
+  const matcher = buildMatcher(map);
+  return texts.map((text) => replaceNames(text, matcher).places);
+};
 
 /** mask() for a text that sits between two others, as a page between its neighbours: the words beside an alias on
  *  the page before or after decide which token the alias takes, while only this text is masked. */
@@ -990,6 +1122,196 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
   return findIn(withPartyTokens(readable, map), map);
 }
 
+// ---- where a refused word stands -------------------------------------------------------------------------------
+/** One place the last check refused: the name, the field it was read in and, where it can be found, the exact
+ *  piece of that field's own text. `path` is the field path as the parsers write one ("facts[0].text"). */
+export interface UnmaskedPlace { name: string; path: string; piece: string | null }
+
+interface Mapped { text: string; starts: number[]; ends: number[] }
+
+const identityMapped = (text: string): Mapped => {
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    starts.push(i);
+    ends.push(i + 1);
+  }
+  return { text, starts, ends };
+};
+
+const replaceMapped = (source: Mapped, pattern: RegExp, decode: (match: RegExpExecArray) => string): Mapped => {
+  const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  let out = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let at = 0;
+  for (const match of source.text.matchAll(global)) {
+    const from = match.index ?? 0;
+    const to = from + match[0].length;
+    for (let i = at; i < from; i += 1) {
+      out += source.text.charAt(i);
+      starts.push(source.starts[i] as number);
+      ends.push(source.ends[i] as number);
+    }
+    const replaced = decode(match);
+    for (let i = 0; i < replaced.length; i += 1) {
+      out += replaced.charAt(i);
+      starts.push(source.starts[from] as number);
+      ends.push(source.ends[to - 1] as number);
+    }
+    at = to;
+  }
+  for (let i = at; i < source.text.length; i += 1) {
+    out += source.text.charAt(i);
+    starts.push(source.starts[i] as number);
+    ends.push(source.ends[i] as number);
+  }
+  return { text: out, starts, ends };
+};
+
+const decodedMapped = (original: Mapped): Mapped => {
+  const json = replaceMapped(original, JSON_ESCAPE, (match) => match[1] !== undefined
+    ? String.fromCharCode(Number.parseInt(match[1], 16)) : (ESCAPED[match[2] ?? ''] ?? match[2] ?? ''));
+  const percent = replaceMapped(json, PERCENT_RUN, (match) => {
+    try {
+      return decodeURIComponent(match[0]);
+    } catch {
+      return match[0].replace(/%([0-9a-f]{2})/giu, (_all, hex: string) => codePoint(Number.parseInt(hex, 16)));
+    }
+  });
+  return replaceMapped(percent, ENTITY, (match) => match[1] !== undefined
+    ? codePoint(Number.parseInt(match[1], 10)) : match[2] !== undefined ? codePoint(Number.parseInt(match[2], 16)) : ' ');
+};
+
+const stripMapped = (source: Mapped, pattern: RegExp): Mapped => {
+  const test = new RegExp(pattern.source, pattern.flags.replace('g', ''));
+  let out = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let i = 0; i < source.text.length; i += 1) {
+    const char = source.text.charAt(i);
+    if (test.test(char)) continue;
+    out += char;
+    starts.push(source.starts[i] as number);
+    ends.push(source.ends[i] as number);
+  }
+  return { text: out, starts, ends };
+};
+
+const spaceMapped = (source: Mapped, pattern: RegExp): Mapped => {
+  const test = new RegExp(pattern.source, pattern.flags.replace('g', ''));
+  let out = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let i = 0; i < source.text.length; i += 1) {
+    const char = source.text.charAt(i);
+    out += test.test(char) ? ' ' : char;
+    starts.push(source.starts[i] as number);
+    ends.push(source.ends[i] as number);
+  }
+  return { text: out, starts, ends };
+};
+
+const normalizeMapped = (source: Mapped, form: 'NFC' | 'NFKC'): Mapped => {
+  let out = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let at = 0;
+  while (at < source.text.length) {
+    let end = at;
+    while (end < source.text.length) {
+      const next = source.text.codePointAt(end) as number;
+      const char = String.fromCodePoint(next);
+      if (end > at && !MARK.test(char)) break;
+      end += char.length;
+    }
+    const piece = source.text.slice(at, end).normalize(form);
+    for (let i = 0; i < piece.length; i += 1) {
+      out += piece.charAt(i);
+      starts.push(source.starts[at] as number);
+      ends.push(source.ends[end - 1] as number);
+    }
+    at = end;
+  }
+  return { text: out, starts, ends };
+};
+
+const piecePatternsOf = (name: string): RegExp[] => {
+  const bases = [...new Set([name, name.normalize('NFC'), name.normalize('NFKC'), name.replace(DRAWS_NOTHING, '')])]
+    .filter((spelling) => spelling.trim() !== '');
+  const sources = new Set<string>();
+  for (const base of bases) {
+    for (const source of [namePattern(base, true), gappedPattern(base), gluedPattern(base)]) {
+      if (source !== null) sources.add(source);
+    }
+  }
+  return [...sources].map((source) => new RegExp(source, 'iu'));
+};
+
+// The original piece of the field that holds the name, as typed there (a decoded entity, a line-end hyphen or a
+// tag between the words included), or null when no span of the field can be read as the name.
+const pieceOf = (original: string, name: string): string | null => {
+  if (original === '') return null;
+  const patterns = piecePatternsOf(name);
+  if (patterns.length === 0) return null;
+  const raw = identityMapped(original);
+  const decoded = decodedMapped(raw);
+  const closed = stripMapped(decoded, DRAWS_NOTHING_BUT_LINES);
+  const spaced = spaceMapped(decoded, DRAWS_NOTHING);
+  const tagged = replaceMapped(closed, MARKUP_TAG, () => ' ');
+  const bases = [raw, decoded, closed, spaced, tagged];
+  const variants: Mapped[] = [];
+  for (const base of bases) {
+    variants.push(normalizeMapped(base, 'NFC'), normalizeMapped(base, 'NFKC'));
+  }
+  for (const variant of variants) {
+    if (variant.text === '') continue;
+    for (const pattern of patterns) {
+      const match = pattern.exec(variant.text);
+      if (match === null || match[0] === '') continue;
+      const from = match.index;
+      const to = from + match[0].length;
+      const start = variant.starts[from];
+      const end = variant.ends[to - 1];
+      if (start !== undefined && end !== undefined && end > start) return original.slice(start, end);
+    }
+  }
+  return null;
+};
+
+const placesInField = (text: string, map: MaskMap): UnmaskedPlace[] => {
+  const hits: UnmaskedPlace[] = [];
+  for (const name of findUnmasked(text, map)) hits.push({ name, path: '', piece: pieceOf(text, name) });
+  return hits;
+};
+
+/**
+ * Every place the last check refuses in a JSON-like value (or in one text): one hit per name and field, in the order
+ * findUnmasked names them, with the field path and the exact original piece of the field where it can be found, else
+ * null. Never sent, stored or logged.
+ */
+export function findUnmaskedPlaces(value: unknown, map: MaskMap): UnmaskedPlace[];
+export function findUnmaskedPlaces(value: unknown, map: MaskMap): UnmaskedPlace[] {
+  const found: UnmaskedPlace[] = [];
+  const visit = (item: unknown, path: string): void => {
+    if (typeof item === 'string') {
+      for (const hit of placesInField(item, map)) found.push({ ...hit, path });
+      return;
+    }
+    if (Array.isArray(item)) {
+      item.forEach((entry, index) => visit(entry, `${path}[${String(index)}]`));
+      return;
+    }
+    if (item !== null && typeof item === 'object' && isPlainObject(item)) {
+      for (const [key, entry] of Object.entries(item)) {
+        visit(entry, path === '' ? key : `${path}.${key}`);
+      }
+    }
+  };
+  visit(value, '');
+  return found;
+}
+
 /** The text with an alias's own token put back to the token of its party. The guard reads the number of a token as it
  *  reads any number, so a second token must not stand where the first one would: "[[PARTY_3]], Zephrox" is no "3 Zephrox". */
 const withPartyTokens = (text: string, map: MaskMap): string => {
@@ -1010,27 +1332,38 @@ const findIn = (text: string, map: MaskMap): string[] => {
   for (const original of [...besideHidden(text, map), ...brokenHidden(text, map)]) {
     if (!hits.includes(original)) hits.push(original);
   }
-  return hits;
-}
+  const skip = new Set(skipWordsOf(map));
+  if (skip.size === 0) return hits;
+  // A word left readable is a hidden person's word: a party of the paper with that name is still refused.
+  const parties = new Set(map.entries.filter((entry) => entry.hidden !== true).map((entry) => entry.original));
+  return hits.filter((name) => parties.has(name) || (!skip.has(collapse(name)) && !skip.has(name)));
+};
 
 /** Every name of the map that can be read in the text, in any of its readings. */
 const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
+  // A left word is looked for as each reading shows it, so one cut at a line end is known in the reading that joins it.
+  const skipWords = [...new Set(skipWordsOf(map).flatMap((word) => [word, ...readingsOf(word)]))].filter((word) => word !== '');
   interface Item { original: string; raw: string; spellings: string[]; hiddenDigits: string | null; needles: Needle[];
-    margin: number; patterns: RegExp[] | null; wholeText: boolean; fastDigits: string | null }
+    margin: number; patterns: RegExp[] | null; wholeText: boolean; fastDigits: string | null; guard: boolean; hidden: boolean }
   const items: Item[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
+    if (entry.typed === true) continue;
     const original = collapse(entry.original);
     if (original === '') continue;
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
+    const guard = entry.guard === true;
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
-    const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
+    // A guard entry is also compared without nukta: the whole form is held both ways.
+    const base = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
+      .filter((name) => name.trim() !== '');
+    const spellings = [...new Set([...base, ...(guard ? base.map(withoutNukta) : [])])]
       .filter((name) => name.trim() !== '');
     // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
     // A hidden number is also looked for in any other spacing; what was looked for before stays looked for.
@@ -1051,20 +1384,38 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     items.push({ original, raw: entry.original, spellings, hiddenDigits, needles,
       margin: Math.max(600, original.length * 8 + 100), patterns: null, wholeText: needsWholeText(original),
       fastDigits: hiddenDigits !== null && ASCII_DIGITS_ONLY.test(original) && spellings.length === 1
-        && spellings[0] === original && phoneShapeOf(original, hiddenDigits) === null ? hiddenDigits : null });
+        && spellings[0] === original && phoneShapeOf(original, hiddenDigits) === null ? hiddenDigits : null,
+      guard, hidden: entry.hidden === true });
   }
   const patternsOf = (item: Item): RegExp[] => {
     if (item.patterns !== null) return item.patterns;
     const sources = [...(item.hiddenDigits === null ? [] : [numericPattern(item.hiddenDigits, item.original)]),
       ...item.spellings.flatMap((name) => (/^\p{N}/u.test(name)
-        ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
+        ? [namePattern(name, true, item.guard)]
+        : [namePattern(name, true, item.guard), gappedPattern(name), gluedPattern(name)]))];
     item.patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     return item.patterns;
   };
   const wanted: Record<FoldMode, Set<string>> = { letter: new Set(), digit: new Set() };
   for (const item of items) for (const needle of item.needles) prefers(wanted[needle.mode], [needle]);
   const found = new Set<Item>();
-  for (const reading of readings) {
+  const guardReadings = [...new Set(readings.map(withoutNukta))].filter((reading) => !readings.includes(reading));
+  const passes = [...readings.map((reading) => ({ reading, guardOnly: false })),
+    ...guardReadings.map((reading) => ({ reading, guardOnly: true }))];
+  for (const { reading, guardOnly } of passes) {
+    const skipRanges = skipRangesIn(reading, skipWords);
+    const outsideSkip = (from: number, to: number): boolean => !insideRanges(skipRanges, from, to);
+    // Only a hidden word can be left readable: a party's own name is looked for everywhere.
+    const foundBy = (pattern: RegExp, hidden: boolean): boolean => {
+      if (skipRanges.length === 0 || !hidden) return pattern.test(reading);
+      const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+      for (const match of reading.matchAll(global)) {
+        const from = match.index ?? 0;
+        const to = from + match[0].length;
+        if (to > from && outsideSkip(from, to)) return true;
+      }
+      return false;
+    };
     const squeezedBy: Record<FoldMode, { text: string; starts: number[]; ends: number[] } | null> =
       { letter: null, digit: null };
     const gramsBy: Record<FoldMode, Map<string, number[]> | null> = { letter: null, digit: null };
@@ -1075,6 +1426,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const readingWhole = needsWholeText(reading);
     for (const item of items) {
       if (found.has(item)) continue;
+      if (guardOnly && !item.guard) continue;
       if (item.fastDigits !== null) {
         // A pure ASCII hidden number: read off the digit fold, without building either of its patterns.
         const digits = item.fastDigits;
@@ -1082,7 +1434,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
         if (gramsBy.digit === null) gramsBy.digit = gramIndexFor(squeezed.text, wanted.digit);
         const last = digits.slice(-6);
         for (const at of occurrencesOf(squeezed.text, last, gramsBy.digit)) {
-          if (pureNumberSpanAt(reading, squeezed, digits, at + last.length - digits.length, true) !== null) {
+          const span = pureNumberSpanAt(reading, squeezed, digits, at + last.length - digits.length, true);
+          if (span !== null && outsideSkip(span.from, span.to)) {
             found.add(item);
             break;
           }
@@ -1091,13 +1444,13 @@ const namesIn = (text: string, map: MaskMap): string[] => {
       }
       const patterns = (): RegExp[] => patternsOf(item);
       if (item.needles.length === 0 || item.wholeText || readingWhole) {
-        if (patterns().some((pattern) => pattern.test(reading))) found.add(item);
+        if (patterns().some((pattern) => foundBy(pattern, item.hidden))) found.add(item);
         continue;
       }
       let hit = false;
       for (const needle of item.needles) {
         if (needle.text.length < GRAM) {
-          if (patterns().some((pattern) => pattern.test(reading))) hit = true;
+          if (patterns().some((pattern) => foundBy(pattern, item.hidden))) hit = true;
           if (hit) break;
           continue;
         }
@@ -1106,7 +1459,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
         for (const at of occurrencesOf(squeezed.text, needle.text, gramsBy[needle.mode])) {
           const start = squeezed.starts[at] as number;
           const end = squeezed.ends[at + needle.text.length - 1] as number;
-          if (patterns().some((pattern) => matchesAround(reading, pattern, start, end, item.margin).length > 0)) {
+          if (patterns().some((pattern) => matchesAround(reading, pattern, start, end, item.margin)
+            .some((span) => !item.hidden || outsideSkip(span.from, span.to)))) {
             hit = true;
             break;
           }
@@ -1195,7 +1549,17 @@ const besideHidden = (text: string, map: MaskMap): string[] => {
   const suspects = namesIn(restore(text), names);
   if (suspects.length === 0) return [];
   const hidden = new Set(phrases.keys());
+  // The guard hides a refused place as it stands ("Orsolin and Sons1"): that token holds the whole name, so the name
+  // counts only when it can be read without it.
+  const guards = map.entries.filter((entry) => entry.guard === true && present.has(entry.token));
+  const heldWhole = (name: string): boolean => {
+    const only: MaskMap = { entries: names.entries.filter((entry) => entry.original === name) };
+    const holders = new Set(guards.filter((entry) => namesIn(entry.original, only).length > 0).map((entry) => entry.token));
+    return holders.size > 0
+      && namesIn(restore(text.replace(TOKEN_REFERENCE, (token) => (holders.has(token) ? APART : token))), only).length === 0;
+  };
   return suspects.filter((name) => {
+    if (guards.length > 0 && heldWhole(name)) return false;
     if (partlyRead(name, text, hidden)) return true;
     // Where hidden words that stand together hold the whole name between them, they stay tokens. Found all the same,
     // the name runs out of them into what was typed, if only by one letter.
@@ -1225,7 +1589,7 @@ const brokenHidden = (text: string, map: MaskMap): string[] => {
     if (listed === undefined) byToken.set(entry.token, [original]);
     else listed.push(original);
     const key = keyOf(original);
-    if (entry.hidden !== true || !key.includes(' ') || phrases.has(key)) continue;
+    if (entry.hidden !== true || entry.typed === true || !key.includes(' ') || phrases.has(key)) continue;
     phrases.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
     for (const word of key.split(' ')) shared.add(word);
     reach = Math.max(reach, original.length * 2 + 40);
@@ -1448,8 +1812,8 @@ const addressesIn = (typed: string): string[] =>
   collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
     .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
 
-export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap;
-export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap {
+export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap;
+export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap {
   // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
   // then the hidden words, in the order they were hidden, whatever order number one is stored with, and last the
   // aliases that are a proper part of a party's main name. A hidden word therefore takes a number past every party and
@@ -1489,11 +1853,30 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   }
   // A hidden word is masked whole, word for word as the advocate hid it, and never split into the names it holds: its
   // number comes after every party and every relative, so hiding a word never moves the token of a person.
+  // A hidden entry keeps every spelling of its own, differing in case, dots, joiners, spaces, line breaks or nukta,
+  // each with its own token. A guard entry also stays beside a visible name or alias of the same key; a hidden word
+  // stored before the guard mark is still dropped there, as it was.
+  const guardHeld = parties.some((party) => party.hidden === true && party.guard === true);
+  const hiddenHeld = new Set<string>();
   for (const party of ordered) {
     if (party.hidden !== true) continue;
+    if (!guardHeld) {
+      // A paper without a guard entry keeps the map 1c58e15f built: each hidden word folded and taken once per key.
+      for (const raw of typedOf(party)) {
+        if (!add(raw, tokenFor(next))) continue;
+        (entries[entries.length - 1] as MaskEntry).hidden = true;
+        next += 1;
+      }
+      continue;
+    }
+    const guard = party.guard === true;
     for (const raw of typedOf(party)) {
-      if (!add(raw, tokenFor(next))) continue;
-      (entries[entries.length - 1] as MaskEntry).hidden = true;
+      const original = (raw ?? '').trim();
+      const key = original === '' ? '' : keyOf(original);
+      if (key === '' || hiddenHeld.has(original)) continue;
+      if (!guard && seen.has(key)) continue;
+      hiddenHeld.add(original);
+      entries.push({ original, token: tokenFor(next), hidden: true, ...(guard ? { guard: true as const } : {}) });
       next += 1;
     }
   }
@@ -1662,7 +2045,7 @@ const insideSpan = (spans: readonly { start: number; end: number }[], at: number
 const hiddenLandlineEnds = (map: MaskMap): string[] => {
   const ends = new Set<string>();
   for (const entry of map.entries) {
-    if (entry.hidden !== true) continue;
+    if (entry.hidden !== true || entry.typed === true) continue;
     const original = collapse(entry.original);
     const digits = numericDigitsOf(original);
     if (digits === null) continue;

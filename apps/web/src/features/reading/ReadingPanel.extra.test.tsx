@@ -88,7 +88,7 @@ describe('ReadingPanel, what may be sent', () => {
     // The pages on screen no longer match what would be sent.
     expect(confirmButton().disabled).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: tEn('reading.preview') }))
-    expect(p.preview).toHaveBeenLastCalledWith(twoUnread, ['Qutubpur'])
+    expect(p.preview).toHaveBeenLastCalledWith(twoUnread, ['Qutubpur'], undefined, undefined, expect.any(Function))
     expect(confirmButton().disabled).toBe(false)
     await userEvent.click(confirmButton())
     expect(p.onRun).toHaveBeenCalledWith({ doc: twoUnread, docHidden: ['Qutubpur'], task: 'summary' })
@@ -143,7 +143,7 @@ describe('ReadingPanel, the words hidden for this document', () => {
     await userEvent.type(field, '  Qutubpur  {Enter}')
     await userEvent.type(field, 'Qutubpur{Enter}')
     await userEvent.click(screen.getByRole('button', { name: tEn('reading.preview') }))
-    expect(p.preview).toHaveBeenLastCalledWith(twoUnread, ['Qutubpur'])
+    expect(p.preview).toHaveBeenLastCalledWith(twoUnread, ['Qutubpur'], undefined, undefined, expect.any(Function))
   })
 
   it('lets a hidden word be shown again, which asks for a new preview', async () => {
@@ -156,7 +156,7 @@ describe('ReadingPanel, the words hidden for this document', () => {
     await userEvent.click(screen.getByRole('button', { name: `${tEn('reading.hide_remove')} Qutubpur` }))
     expect(confirmButton().disabled).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: tEn('reading.preview') }))
-    expect(p.preview).toHaveBeenLastCalledWith(twoUnread, [])
+    expect(p.preview).toHaveBeenLastCalledWith(twoUnread, [], undefined, undefined, expect.any(Function))
   })
 })
 

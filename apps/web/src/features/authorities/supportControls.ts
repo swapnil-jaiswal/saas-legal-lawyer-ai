@@ -13,6 +13,8 @@ export interface SupportControls {
   onCheckAll?(): void;
   /** The exact body that a support check would send, already masked; shown by "See what is sent". */
   supportPreview?(key: string): SupportPreview;
+  /** Moves on each answered name question so a preview that was waiting asks again. */
+  supportPreviewReload?: number;
   /** Parts of a name or numbers still visible in this occurrence's proposition; the check waits for the tick. */
   supportHold?(key: string): HeldText | null;
   /** Occurrence keys "Check all" skipped because they are held for the tick. */

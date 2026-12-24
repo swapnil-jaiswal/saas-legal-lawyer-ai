@@ -278,10 +278,9 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     event.preventDefault()
     if (askDisabled) return
     // A question refused before it was taken stays in the box, so nothing typed is lost.
-    if (onAsk(asked, record.id) !== false) {
-      setQuestion('')
-      askedNow.current = { text: asked, results: results.length, going: false, back: false }
-    }
+    // It is remembered all the same: one held for the name questions goes once they are answered, and leaves the box then.
+    if (onAsk(asked, record.id) !== false) setQuestion('')
+    askedNow.current = { text: asked, results: results.length, going: false, back: false }
   }
 
   // A question that was taken stands in the box again while its preview waits, so it can be reworded, and when it

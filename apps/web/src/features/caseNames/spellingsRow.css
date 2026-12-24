@@ -1,0 +1,155 @@
+/* The spellings row of the person form: laptop first, and a 360 px phone stacks every control inside the screen. */
+.spellings-row {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.spellings-row__title {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+
+.spellings-row__block {
+  min-width: 0;
+  margin: 0 0 12px;
+}
+
+.spellings-row__label {
+  display: block;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.spellings-row__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.spellings-row__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.spellings-row__spelling {
+  min-width: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.spellings-row__confirm,
+.spellings-row__add button {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.spellings-row__add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.spellings-row__add-row input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.spellings-row__words {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.spellings-row__word {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.spellings-row__word-name {
+  padding: 0 4px;
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.spellings-row__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+  font-size: 1rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.spellings-row__choice input[type='radio'] {
+  flex: 0 0 auto;
+  margin: 4px 0 0;
+}
+
+.spellings-row__choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.spellings-row__alone-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.spellings-row__not-found {
+  margin: 8px 0 0;
+  font-size: var(--small-text, 14px);
+  color: var(--ink-soft);
+}
+
+@media (max-width: 360px) {
+  .spellings-row {
+    padding: 12px;
+  }
+
+  .spellings-row__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .spellings-row__confirm,
+  .spellings-row__add button {
+    width: 100%;
+  }
+
+  .spellings-row__add-row input {
+    flex-basis: 100%;
+  }
+}

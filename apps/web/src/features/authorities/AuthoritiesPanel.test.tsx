@@ -88,7 +88,7 @@ describe('AuthoritiesPanel', () => {
   it('searches page 0, shows hits with the attribution', async () => {
     const p = setup();
     await search();
-    expect(p.onSearch).toHaveBeenCalledWith('transfer', 0);
+    expect(p.onSearch).toHaveBeenCalledWith('transfer', 0, undefined, expect.any(Function));
     expect(await screen.findByRole('list', { name: 'Search results' })).toHaveTextContent('Quillfeather v. State');
     expect(screen.getByRole('link', { name: attribution.text })).toHaveAttribute('href', attribution.url);
   });
@@ -103,7 +103,7 @@ describe('AuthoritiesPanel', () => {
     const p = setup();
     await search();
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-    expect(p.onSearch).toHaveBeenLastCalledWith('transfer', 1);
+    expect(p.onSearch).toHaveBeenLastCalledWith('transfer', 1, undefined, expect.any(Function));
   });
 
   it('adds a hit', async () => {
@@ -150,7 +150,7 @@ describe('AuthoritiesPanel', () => {
     expect(screen.getByText('This did not use one of your research searches.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onSearch).toHaveBeenCalledTimes(2);
-    expect(onSearch).toHaveBeenLastCalledWith('dismissal', 0);
+    expect(onSearch).toHaveBeenLastCalledWith('dismissal', 0, undefined, expect.any(Function));
   });
 
   it('a refused link lookup with a code is told in the advocate\'s words, never the relay\'s', async () => {

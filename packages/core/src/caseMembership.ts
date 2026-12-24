@@ -2,6 +2,7 @@
 // Once F1 is joined, the piece takes the root through caseOf from './newPaperCase' and never repeats its rule.
 import type { CaseItemLink, CaseMatter, CasePaperState, EntryContent, PaperRecord } from './caseTypes'
 import { CONFLICT_COPY_SUFFIX, isConflictCopyOf } from './conflictCopies'
+import { withoutGuardMarks } from './hiddenWords'
 import { caseOf, readCaseLink } from './newPaperCase'
 
 const ENTRY_KINDS: readonly string[] = ['fact', 'date', 'order']
@@ -45,6 +46,12 @@ export const paperStateOf = (body: Record<string, unknown>): CasePaperState | nu
   } catch {
     return null
   }
+}
+
+/** True for a paper that stands in a case now: it holds a link or the state 'in', and was not taken out. */
+export const standsInCase = (body: Record<string, unknown>): boolean => {
+  const state = paperStateOf(body)?.state
+  return state === 'in' || (state !== 'taken_out' && isRecord(body) && isRecord(body.caseLink))
 }
 
 /** The body with this state under caseRegister; every other key is the same value. */
@@ -113,7 +120,9 @@ export const linkPaper = (matter: CaseMatter, draftId: string, caseId: string): 
 /** Sets state 'taken_out' and keeps caseLink and every item link. */
 export const takeOutPaper = (matter: CaseMatter): CaseMatter => {
   const state = paperStateOf(matter as Record<string, unknown>) ?? { version: 1, state: 'in', links: [] }
-  return withPaperState(matter, { ...state, state: 'taken_out' })
+  const parties = (matter as { parties?: unknown }).parties
+  const plain = (Array.isArray(parties) ? { ...matter, parties: withoutGuardMarks(parties) } : matter) as CaseMatter
+  return withPaperState(plain, { ...state, state: 'taken_out' })
 }
 
 export const undoTakeOut = (matter: CaseMatter): CaseMatter => {
@@ -125,5 +134,6 @@ export const undoTakeOut = (matter: CaseMatter): CaseMatter => {
 /** "Delete this case": the body without caseRegister and without caseLink. */
 export const withoutCase = (matter: CaseMatter): CaseMatter => {
   const { caseRegister: _state, caseLink: _link, ...rest } = matter as CaseMatter & Record<string, unknown>
-  return rest as CaseMatter
+  const parties = (rest as { parties?: unknown }).parties
+  return (Array.isArray(parties) ? { ...rest, parties: withoutGuardMarks(parties) } : rest) as CaseMatter
 }

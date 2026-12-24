@@ -4,6 +4,8 @@ import type { DictationAnswer, DictationLanguage, DictationRequest } from '@arzi
 import { DICTATE_PATH } from '@arzi/core/apiDictation';
 import type { AudioPiece } from './recorder';
 import { storedWordsForRequest } from './personalWords';
+import { findUnmasked, mask } from '@arzi/core/masking';
+import type { MaskMap } from '@arzi/core/masking';
 
 export type DictationErrorKind =
   | 'paused'
@@ -19,7 +21,8 @@ export type DictationErrorKind =
   | 'failed'
   | 'offline'
   | 'timed_out'
-  | 'still_recording';
+  | 'still_recording'
+  | 'case_blocked';
 
 /**
  * One client timeout for every piece, 75 s: above the relay's 60 s speech timeout, so a slow relay answer can
@@ -38,6 +41,8 @@ export interface DictationPieceResultFailure {
   error: DictationErrorKind;
   /** Seconds left from a refusal, when the relay states them. */
   secondsLeft?: number;
+  /** The case register's own sentence when the request was held back before sending. */
+  blockedMessage?: string;
 }
 
 export type DictationPieceResult = DictationPieceResultSuccess | DictationPieceResultFailure;
@@ -49,6 +54,11 @@ export interface DictationClientDeps {
   fetchImpl?: typeof fetch;
   /** Personal words kept on this device; defaults to the saved settings box. Never logged. */
   getWords?: () => string;
+  /** Guards the text sent beside the sound (the word list) with the case register names: the map to hide them with,
+   *  or null when nothing may be sent. The sound itself is never searched. Absent: today's request. */
+  guardTexts?: (texts: readonly string[]) => MaskMap | null;
+  /** Plain sentence shown while the linked case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null;
 }
 
 export interface DictationClient {
@@ -169,6 +179,18 @@ export const renewPieceId = (piece: AudioPiece): string => {
   return id;
 };
 
+/**
+ * The words hint without the hidden names of the case. The hint is a plain word list, so a hidden name is left out
+ * rather than replaced by a token the relay would refuse. When anything of a name is still found, no words go at all.
+ */
+const wordsWithoutHidden = (words: string, map: MaskMap): string => {
+  const hidden: MaskMap = { ...map, entries: map.entries.filter((entry) => entry.hidden === true) };
+  if (hidden.entries.length === 0) return words;
+  const kept = mask(words, hidden).replace(/\[\[[^\]]*\]\]/gu, ' ').split(/\s+/u)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word)).join(' ');
+  return findUnmasked(kept, hidden).length > 0 ? '' : kept;
+};
+
 export const createDictationClient = (deps: DictationClientDeps): DictationClient => {
   const root = deps.baseUrl.replace(/\/+$/, '');
   const url = `${root}${DICTATE_PATH}`;
@@ -202,13 +224,31 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
     }
 
     // The relay adds pieceId; the shared request type in this tree does not carry it yet.
+    // Only the words sent beside the sound are text; the sound itself is never searched. null: nothing is sent.
+    let sentWords = words;
+    if (deps.guardTexts !== undefined) {
+      let wordsMap: MaskMap | null;
+      try {
+        wordsMap = deps.guardTexts(words === '' ? [] : [words]);
+      } catch {
+        wordsMap = null;
+      }
+      if (wordsMap === null) {
+        return {
+          result: { ok: false, error: 'case_blocked',
+            ...(typeof deps.caseBlockedMessage === 'string' && deps.caseBlockedMessage !== ''
+              ? { blockedMessage: deps.caseBlockedMessage } : {}) },
+        };
+      }
+      if (words !== '') sentWords = wordsWithoutHidden(words, wordsMap);
+    }
     const body: DictationRequest & { pieceId: string } = {
       audio: encodeBase64(piece.bytes),
       mime: piece.mime,
       language: deps.language,
       durationMs: Math.max(0, Math.round(piece.durationMs)),
       pieceId: pieceIdOf(piece),
-      ...(words === '' ? {} : { words }),
+      ...(sentWords === '' ? {} : { words: sentWords }),
     };
 
     // A timed-out request may already have reached the relay and been counted, so it is its own kind,

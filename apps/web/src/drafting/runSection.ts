@@ -10,13 +10,14 @@ import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
-import { guardLinkedRequest } from './caseGuardRequest';
+import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
 const NO_CONFIRMED_FACT = translate('en', 'workspace.msg.confirm_fact_first');
 const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
 const INVALID_OUTPUT = 'The model answer is not a section this app can read';
+const NOTHING_SENT = translate('en', 'case_names.answer_first');
 
 /**
  * The advocate's own texts that a figure in a drafted paragraph may stand on: everything the section request carries
@@ -75,7 +76,11 @@ export const runSection: RunSection = async (input, deps) => {
     m, matterId, sectionId, instruction, requestId, passageText,
   });
   const guarded = guardLinkedRequest({ matter: givenMatter, people: input.people ?? null, build: buildRequest,
-    newId: deps.newId });
+    newId: deps.newId, names: input.names ?? input.nameGate?.names() ?? { choices: null, leaves: {} } });
+  if (guarded.open.length > 0) {
+    input.nameGate?.ask(guarded.open, input.retry ?? (() => { void runSection(input, deps); }));
+    return failed('unmasked_name', NOTHING_SENT, false);
+  }
   const matter = guarded.matter;
   const definition = definitionFor(draftType);
 
@@ -95,7 +100,7 @@ export const runSection: RunSection = async (input, deps) => {
   // A body without the request it was built from cannot be walked for the names it carries: refuse it rather than
   // guess a different map from the matter view.
   if (request === undefined) return failed('invalid_output', INVALID_OUTPUT, false);
-  const map = withRequestHidden(registerMap, definition, matter, request);
+  const map = withLeaveSkip(withRequestHidden(registerMap, definition, matter, request), guarded.leave);
   // A body prepared earlier than a hidden name the guard just added is not trusted: the body is built again from the
   // guarded request and map, so no register name goes out in it.
   if (outgoing !== undefined && guarded.added.length > 0) outgoing = undefined;

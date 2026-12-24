@@ -23,13 +23,15 @@ import {
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
+import { translate } from '@arzi/core/i18n';
 import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
 import { unmaskDeep } from '@arzi/core/masking';
+import type { MaskMap } from '@arzi/core/masking';
 import type { RunChecks } from '../contract';
 import { withRequestHidden } from '../drafting/docAnswerNames';
-import { guardLinkedRequest } from '../drafting/caseGuardRequest';
+import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { supportHeldTicket } from '../features/authorities/heldText';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
@@ -38,7 +40,12 @@ import { supportFailureKey } from './supportFailure';
 /** The run's input, with the advocate's ticks for held claims: the keys and the exact tickets they confirmed. */
 type RunChecksInput = Parameters<RunChecks>[0] & { tickets?: Readonly<Record<string, string>> };
 // The live body accessor is the hook's own: the register and the mask map at the moment of a send, not at the press.
-type RunChecksDeps = Parameters<RunChecks>[1] & { liveMatter?: () => M.MatterBodyV1 };
+type RunChecksDeps = Parameters<RunChecks>[1] & { liveMatter?: () => M.MatterBodyV1;
+  /** Guards the texts of a support request with the case register names: the map to mask and check with, or null
+   *  when nothing may be sent. Absent: the register map is built from the parties as before. */
+  guardTexts?: (texts: readonly string[]) => MaskMap | null;
+  /** Plain sentence shown as the row's reason while the linked case record cannot be read or is loading. */
+  caseBlockedMessage?: string | null };
 
 /** A claim or passage that still shows part of a name or a number is not sent until its exact tick covers it. */
 export const CHANGED_SUPPORT_REASON = 'The names of the matter changed while this check was waiting, so support was not checked. Check support again.';
@@ -61,10 +68,21 @@ const NEVER_CHECKED = 'not_checked' as const;
 const NO_MODEL_PERMISSION = 'The service permissions do not allow sending this passage to the model, so support was not checked.';
 const BODY_REFUSED = 'The claim could not be prepared to send, so support was not checked.';
 const NAME_NOT_SAVED = 'A name from the case register could not be added to the hidden words of this paper, so nothing was sent. Try again.';
+const CASE_BLOCKED = 'The register of this case could not be read, so support was not checked. Try again.';
 const CHANGED_PASSAGE = 'The passage has changed since it was marked, so support was not checked.';
 /** An answer that does not belong to this check, or that was cut off, leaves the row unchecked with a retry. */
 const CUT_OFF_ANSWER = 'The answer was cut off before it was complete, so support was not checked. Check support again.';
 const OTHER_ANSWER = 'The answer did not belong to this check, so support was not checked. Check support again.';
+/** A word of the case is still open: this check and every later one of the run wait for the card. */
+export const NAMES_FIRST_REASON = translate('en', 'case_names.answer_first');
+
+/** The parties without what the case guard itself adds while a run goes: hiding more never changes what was seen. */
+const partiesSeen = (parties: readonly M.Party[], before: readonly M.Party[]): string => {
+  const known = new Set(before.map((party) => party.id));
+  return JSON.stringify(parties
+    .filter((party) => (party as { guard?: unknown }).guard !== true || known.has(party.id))
+    .map((party) => ({ ...party, guard: undefined })));
+};
 
 /** The current revision of every section, in the order the matter holds its sections. */
 const currentParagraphs = (matter: M.MatterBodyV1): M.Paragraph[] => {
@@ -121,6 +139,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const locatedBy = new Map<string, Located>();
   const stamp = deps.now();
   const rows: CitationCheck[] = [];
+  let heldForNames = false;
 
   /** One meta and one document request per judgment in a run, and none for a cached one. */
   const fetchDocument = async (docId: string): Promise<Loaded> => {
@@ -271,6 +290,9 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       supportReason = CHANGED_PASSAGE;
     } else if (!located.permissions.allowModelTransfer) {
       supportReason = NO_MODEL_PERMISSION;
+    } else if (heldForNames) {
+      // The card is open for an earlier check of this run: nothing more goes until it is answered.
+      supportReason = deps.caseBlockedMessage ?? NAMES_FIRST_REASON;
     } else if (proposition.trim() === '') {
       // Nothing to state as the claim: the body would be refused, so nothing is built or sent.
       supportReason = BODY_REFUSED;
@@ -280,7 +302,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       // passage, against the register and the mask map as they stand NOW, not the snapshot taken at the press. A claim
       // or passage that still shows part of a name or a number goes only with a valid tick for these present words.
       const liveMatter = deps.liveMatter?.() ?? input.matter;
-      if (JSON.stringify(liveMatter.parties) !== JSON.stringify(input.matter.parties)) {
+      if (partiesSeen(liveMatter.parties, input.matter.parties) !== partiesSeen(input.matter.parties, input.matter.parties)) {
         // The register changed while this check waited, here or on another device. What would go out now is not what the
         // advocate saw at the press, so nothing is sent, not even masked the new way: they press once more.
         const liveBefore = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
@@ -291,7 +313,20 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
         const requestBase: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
           requestId: `check-${stamp}-${index}`, proposition, passage };
         const caseGuarded = guardLinkedRequest({ matter: liveMatter, people: input.people ?? null,
-          build: () => requestBase, newId: deps.newId ?? (() => crypto.randomUUID()) });
+          build: () => requestBase, newId: deps.newId ?? (() => crypto.randomUUID()),
+          names: input.nameGate?.names() ?? input.names ?? { choices: null, leaves: {} } });
+        // Every text this request carries: the drafted claim and the judgment passage. null: nothing is sent.
+        const guardedMap = caseGuarded.open.length > 0 ? undefined : deps.guardTexts?.([proposition, passage]);
+        if (guardedMap === null) {
+          supportOutcome = 'not_run';
+          supportReason = deps.caseBlockedMessage ?? CASE_BLOCKED;
+        } else if (caseGuarded.open.length > 0) {
+          // A word of the case is still open: nothing is sent and the card asks first.
+          input.nameGate?.ask(caseGuarded.open, input.retry ?? (() => { void runChecks(input, deps); }));
+          supportOutcome = 'not_run';
+          supportReason = deps.caseBlockedMessage ?? NAMES_FIRST_REASON;
+          heldForNames = true;
+        } else {
         const sendMatter = caseGuarded.matter;
         const saveAdded = input.applyGuardedMatter ?? deps.applyGuardedMatter;
         const reportAdded = input.onGuardedNames ?? deps.onGuardedNames;
@@ -307,8 +342,10 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
             reportAdded?.(caseGuarded.added);
           }
         }
-        const liveMap = deps.liveMatter === undefined && sendMatter === liveMatter
-          ? map : deps.core.buildMaskMapFromParties(sendMatter.parties);
+        const liveMapBase = guardedMap ?? (deps.liveMatter === undefined && sendMatter === liveMatter
+          ? map : deps.core.buildMaskMapFromParties(sendMatter.parties));
+        // The guard's left-out words ride on the map: masking keeps them and the last check ignores them.
+        const liveMap = withLeaveSkip(liveMapBase, caseGuarded.leave);
         const guarded = supportHeldTicket(proposition, passage, liveMap, sendMatter.parties);
         if (!saved) {
           // The added name could not be saved on the paper, so nothing is sent behind the lawyer's back.
@@ -319,7 +356,11 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
           const request = caseGuarded.request;
           // Walk the built request for unregistered names and numbers in the drafted claim; the judgment passage is
           // published text and stays out, as authorities do. The same map unmasks the reply.
-          const requestMap = withRequestHidden(liveMap, null, sendMatter, request);
+          const addedMap = withRequestHidden(liveMap, null, sendMatter, request);
+          // The guard's left-out words ride on the map: masking keeps them and the last check ignores them.
+          const kept = Array.isArray(liveMap.skip)
+            ? liveMap.skip.filter((word): word is string => typeof word === 'string' && word !== '') : [];
+          const requestMap = kept.length === 0 ? addedMap : { ...addedMap, skip: kept };
           const body = deps.build('model', request, requestMap);
           if (!body.ok) {
             supportReason = BODY_REFUSED;
@@ -352,6 +393,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
               }
             }
           }
+        }
         }
       }
     }

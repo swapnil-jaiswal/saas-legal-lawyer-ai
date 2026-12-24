@@ -1,0 +1,233 @@
+// The card that asks about each word of a paper that may be a person's name: one row for each word, with the
+// sentences it stands in and two answers, Hide or Leave. Nothing is stored here; an answer goes out through its prop.
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FC, ReactNode } from 'react';
+import type { OpenNameWord } from '@arzi/core/caseNameDecisions';
+import { useT } from '../../i18n/language';
+import './nameQuestionsCard.css';
+
+export interface NameQuestionsCardProps {
+  open: OpenNameWord[];
+  /** True when the answers cannot be saved on this device and are kept for this session only. */
+  storageRefused?: boolean;
+  onHide(word: string): void;
+  onLeave(word: string): void;
+  onHideAll(): void;
+  onCancel(): void;
+}
+
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]';
+const THREE_SENTENCES = 3;
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The sentence with every standing of the word marked, or the plain sentence when it is not found in it. */
+const markedSentence = (sentence: string, word: string, shown: string, rowKey: string): ReactNode => {
+  const folded = sentence.toLocaleLowerCase();
+  const needle = [shown, word].find((one) => one.trim() !== '' && folded.includes(one.toLocaleLowerCase()));
+  if (needle === undefined) return sentence;
+  const re = new RegExp(escapeRegExp(needle), 'giu');
+  const parts: ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let index = 0;
+  while ((match = re.exec(sentence)) !== null) {
+    if (match.index > last) parts.push(sentence.slice(last, match.index));
+    parts.push(<mark key={`${rowKey}-${index}`}>{match[0]}</mark>);
+    last = match.index + match[0].length;
+    index += 1;
+  }
+  if (last < sentence.length) parts.push(sentence.slice(last));
+  return <>{parts}</>;
+};
+
+const focusableIn = (card: HTMLElement): HTMLElement[] =>
+  [...card.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !(element as HTMLButtonElement).disabled &&
+      element.closest('[hidden]') === null,
+  );
+
+export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRefused = false, onHide, onLeave, onHideAll, onCancel }) => {
+  const t = useT();
+  const titleId = useId();
+  const baseId = useId();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  const [showedAll, setShowedAll] = useState<ReadonlySet<string>>(new Set());
+  const hasRows = open.length > 0;
+
+  // Focus moves to the title when the card opens and goes back where it was when it closes. Tab stays inside the
+  // card and Escape means Cancel.
+  useEffect(() => {
+    if (!hasRows) return undefined;
+    const opener = document.activeElement;
+    titleRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        // Only for the card itself: a sheet or menu that stands over it closes by its own Escape.
+        const at = document.activeElement;
+        if (at !== null && at !== document.body && rootRef.current?.contains(at) !== true) return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancelRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const card = rootRef.current;
+      if (card === null) return;
+      const items = focusableIn(card);
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement;
+      const inside = active !== null && card.contains(active);
+      if (event.shiftKey) {
+        if (!inside || active === first || active === titleRef.current) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!inside || active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
+    };
+  }, [hasRows]);
+
+  if (!hasRows) return null;
+
+  const toggleAll = (word: string): void => {
+    setShowedAll((before) => {
+      const next = new Set(before);
+      if (next.has(word)) next.delete(word);
+      else next.add(word);
+      return next;
+    });
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className="card name-questions"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
+      <h2 id={titleId} ref={titleRef} tabIndex={-1} className="section-title name-questions__title">
+        {t('case_names.title')}
+      </h2>
+
+      <ol className="name-questions__rows">
+        {open.map((one) => {
+          const expanded = showedAll.has(one.word);
+          const sentencesId = `${baseId}-sentences-${one.word}`;
+          const shown = expanded ? one.sentences : one.sentences.slice(0, THREE_SENTENCES);
+          const people = one.people.join(', ');
+          return (
+            <li className="name-questions__row" key={one.word}>
+              <h3 className="name-questions__word">{one.shown}</h3>
+
+              {one.sentences.length === 0 ? null : (
+                <>
+                  <ul id={sentencesId} className="name-questions__sentences">
+                    {shown.map((sentence, index) => {
+                      const count = one.sentenceCounts?.[index] ?? 1;
+                      return (
+                        <li key={index}>
+                          {markedSentence(sentence, one.word, one.shown, one.word)}
+                          {count > 1 ? (
+                            <span className="name-questions__count">
+                              {' '}{t('case_names.places_count', { count })}
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {one.sentences.length > THREE_SENTENCES ? (
+                    <button
+                      type="button"
+                      className="btn-quiet name-questions__more"
+                      aria-expanded={expanded}
+                      aria-controls={sentencesId}
+                      onClick={() => toggleAll(one.word)}
+                    >
+                      {t(expanded ? 'case_names.show_fewer' : 'case_names.show_all')}
+                    </button>
+                  ) : null}
+                </>
+              )}
+
+              {one.people.length > 0 ? (
+                <p className="name-questions__note">{t('case_names.may_be_people', { people })}</p>
+              ) : null}
+              {one.visibleParty !== null ? (
+                <p className="name-questions__note name-questions__note--party">
+                  {t('case_names.visible_party_note', { party: one.visibleParty })}
+                </p>
+              ) : null}
+              {one.people.length >= 2 ? (
+                <p className="name-questions__note name-questions__note--shared">
+                  {t('case_names.shared_note', { people })}
+                </p>
+              ) : null}
+              {one.place !== undefined ? (
+                <p className="name-questions__note name-questions__note--refused">
+                  {t(one.stuck === true ? 'case_names.place_stuck' : 'case_names.refused_place', { piece: one.place })}
+                </p>
+              ) : null}
+              {one.joined.length > 0 && one.place === undefined ? (
+                <p className="name-questions__note name-questions__note--joined">
+                  {t('case_names.joined', { words: one.joined.join(', ') })}
+                </p>
+              ) : null}
+
+              <div className="name-questions__answers">
+                {one.stuck === true ? null : <button
+                  type="button"
+                  className="btn-primary"
+                  aria-label={one.place !== undefined
+                    ? t('case_names.hide_these_words')
+                    : t('case_names.hide_word', { word: one.shown })}
+                  onClick={() => onHide(one.word)}
+                >
+                  {t(one.place !== undefined ? 'case_names.hide_these_words' : 'case_names.hide')}
+                </button>}
+                {one.place === undefined ? (
+                  <button
+                    type="button"
+                    aria-label={t('case_names.leave_word', { word: one.shown })}
+                    onClick={() => onLeave(one.word)}
+                  >
+                    {t('case_names.leave')}
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      <p className="name-questions__line">{t('case_names.nothing_sent')}</p>
+      {storageRefused ? (
+        <p className="name-questions__note name-questions__note--refused" role="status">
+          {t('case_names.not_saved_device')}
+        </p>
+      ) : null}
+      <div className="name-questions__foot">
+        {open.every((one) => one.stuck === true) ? null : (
+          <button type="button" onClick={onHideAll}>{t('case_names.hide_all')}</button>
+        )}
+        <button type="button" onClick={onCancel}>{t('case_names.cancel')}</button>
+      </div>
+    </div>
+  );
+};
