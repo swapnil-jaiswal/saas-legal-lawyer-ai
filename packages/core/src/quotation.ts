@@ -61,6 +61,11 @@ const endsInFigure = (source: string, end: number): boolean =>
 /** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
 type BoundaryAt = (index: number) => boolean
 
+// Half of a hyphenated negative is the opposite of the whole: "lawful" is not quoted from "un-lawful".
+const NEGATIVE_HYPHEN = /(?<![\p{L}\p{M}])(?:un|non|in|im|il|ir|dis|anti|गैर)-$/iu
+const behindNegativeHyphen = (source: string, at: number): boolean =>
+  source.charAt(at - 1) === '-' && LETTER.test(source.charAt(at)) && NEGATIVE_HYPHEN.test(source.slice(Math.max(0, at - 6), at))
+
 /** True when `needle` occurs at `at` in `haystack`, on cluster boundaries where known, and neither word end sits
  *  inside a longer word. An edge that falls inside a cluster would return a passage only part of which matched. */
 function boundedAt(haystack: string, needle: string, at: number, boundaryAt?: BoundaryAt): boolean {
@@ -70,7 +75,7 @@ function boundedAt(haystack: string, needle: string, at: number, boundaryAt?: Bo
   const endsWithWordChar = isWordChar(needle.charAt(needle.length - 1))
   if (startsWithWordChar && isWordChar(at === 0 ? undefined : haystack.charAt(at - 1))) return false
   if (endsWithWordChar && isWordChar(haystack.charAt(at + needle.length))) return false
-  return !startsInFigure(haystack, at) && !endsInFigure(haystack, at + needle.length)
+  return !behindNegativeHyphen(haystack, at) && !startsInFigure(haystack, at) && !endsInFigure(haystack, at + needle.length)
 }
 
 /** The first occurrence of `needle` at or after `from` that sits on word boundaries, or -1. */
@@ -504,7 +509,7 @@ const pieceAt = (source: string, needle: string, from: number, checkStart: boole
   let at = source.indexOf(needle, Math.max(from, 0))
   while (at !== -1) {
     const onCluster = boundaryAt === undefined || (boundaryAt(at) && boundaryAt(at + needle.length))
-    const startOk = !checkStart || (!startsInFigure(source, at) && (!isWordChar(needle.charAt(0))
+    const startOk = !checkStart || (!behindNegativeHyphen(source, at) && !startsInFigure(source, at) && (!isWordChar(needle.charAt(0))
       || at === 0 || !isWordChar(source.charAt(at - 1))))
     const endOk = !checkEnd || (!endsInFigure(source, at + needle.length)
       && (!isWordChar(needle.charAt(needle.length - 1)) || !isWordChar(source.charAt(at + needle.length))))
