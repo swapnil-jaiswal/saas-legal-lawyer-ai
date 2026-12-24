@@ -49,45 +49,46 @@ const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
 
 const isWordChar = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char)
 
-// A figure is not quoted by a part of it: "15" is not the "15,000" or the "15.5" of the judgment, and "section 13" is
-// neither its "section 13(1)" nor its "section 13-A".
+// A figure is not quoted by a part of it: "15" is not the "15,000" of the judgment, "7" not its "7.5 per cent" and
+// "section 13" not its "section 13-A of the Act". A judgment also writes lists without a space ("u/s 302,307 and 34"),
+// glues a footnote's number to a word ("dated 12.03.2019.5 The State") and opens a sentence after a dash ("Section 14—A
+// person"). So a part is refused only where the text can be nothing else: round thousands, a date, a count with its unit and
+// a lettered section "of the" Act.
 const DIGIT = /\p{Nd}/u
-const FIGURE_GOES_ON = /^(?:\.\p{Nd}|,\p{Nd}{2}|\([\p{L}\p{N}]{1,3}\)|-\p{Lu}(?![\p{L}\p{M}]))/u
-// A copied judgment glues a footnote's number to the full stop: "under Article 21.5 The State" ends the sentence at 21.
-// A sum of money and a count with its unit ("7.5 Lakhs") go on.
-const CAPITAL_AFTER = /^\.\p{Nd}{1,3}(?: ["'(]?\p{Lu}|$)/u
-const UNIT_AFTER = /^\.\p{Nd}{1,3} (?:lakh|lac|crore|thousand|million|billion|per|percent)s?\b/iu
-const MONEY_BEFORE = /(?:\brs\.?|\binr|\u20b9) ?[\p{Nd},]+$/iu
-// "Sections 302,307 and 34" is a list, not one figure.
-const LISTED_BEFORE = /(?:\b(?:sections?|ss?\.|articles?|arts?\.|rules?|paras?|paragraphs?|clauses?|nos?\.)|धारा|धाराओं|अनुच्छेद|अनुच्छेदों|नियम|पैरा) ?[\p{Nd},]+$/iu
-// "Section 14—A person aggrieved" opens a sentence after the dash; "section 14-A of the Act" is one section.
-const DASH_OPENS = /^-A (?!(?:of|and|or|to|is|was|are|has|had|shall|will|does|did|in|on|for|by|as|at|with|under|read|which|that|can|cannot|may|must|provides?|deals?|applies|requires?|says|reads)\b)\p{Ll}/u
+const FIGURE_RUN = /[\p{Nd}.,]+$/u
+const THOUSANDS = /^(?:\p{Nd}{1,3}(?:,\p{Nd}{3})*|\p{Nd}{1,2}(?:,\p{Nd}{2})+),[0\u0966]{3}(?![\p{Nd},])/u
+const WITH_UNIT = /^\p{Nd}+\.\p{Nd}+ ?(?:%|(?:per ?cent|percent|[lL]akhs?|[lL]acs?|[cC]rores?|acres?|hectares?|kg|kms?|metres?|प्रतिशत|लाख|करोड़|एकड़|हेक्टेयर)(?![\p{L}\p{M}]))/u
+const DATE = /^\p{Nd}{1,2}\.\p{Nd}{1,2}\.\p{Nd}{4}(?!\p{Nd})/u
+const LETTERED = /^-\p{Lu} (?:of (?:the|this|that)|read with)(?![\p{L}\p{M}])/u
+const LAW_BEFORE = /\b(?:sections?|ss?\.|secs?\.|u\/ss?\.?|articles?|arts?\.|rules?|orders?) ?\p{Nd}+$/iu
 
+/** True when `at` falls inside one figure of the source: digits before it, and more of the same figure after it. */
+const insideFigure = (source: string, at: number): boolean => {
+  const head = FIGURE_RUN.exec(source.slice(Math.max(0, at - 24), at))?.[0] ?? ''
+  if (!DIGIT.test(head)) return false
+  const whole = source.slice(at - head.length, at + 32)
+  const figure = (THOUSANDS.exec(whole) ?? WITH_UNIT.exec(whole) ?? DATE.exec(whole))?.[0]
+  return figure !== undefined && head.length < figure.length
+}
 const endsInFigure = (source: string, end: number): boolean => {
+  const after = source.charAt(end)
+  if (after === '-') return LETTERED.test(source.slice(end, end + 16)) && LAW_BEFORE.test(source.slice(Math.max(0, end - 24), end))
   const last = source.charAt(end - 1)
-  if (last === ',') return DIGIT.test(source.charAt(end)) && endsInFigure(source, end - 1)
-  if (!DIGIT.test(last)) return false
-  const after = source.slice(end, end + 24)
-  if (!FIGURE_GOES_ON.test(after)) return false
-  const before = source.slice(Math.max(0, end - 40), end)
-  if (after.startsWith(',')) return !LISTED_BEFORE.test(before)
-  if (after.startsWith('-')) return !DASH_OPENS.test(after)
-  return !(CAPITAL_AFTER.test(after) && !UNIT_AFTER.test(after) && !MONEY_BEFORE.test(before))
+  const joined = DIGIT.test(last) ? /[.,]/u.test(after) && DIGIT.test(source.charAt(end + 1))
+    : /[.,]/u.test(last) && DIGIT.test(source.charAt(end - 2)) && DIGIT.test(after)
+  return joined && insideFigure(source, end)
 }
-const startsInFigure = (source: string, at: number): boolean => {
-  if (!DIGIT.test(source.charAt(at)) || !DIGIT.test(source.charAt(at - 2))) return false
-  if (source.charAt(at - 1) === '.') return true
-  return source.charAt(at - 1) === ',' && DIGIT.test(source.charAt(at + 1))
-    && !LISTED_BEFORE.test(source.slice(Math.max(0, at - 40), at))
-}
+const startsInFigure = (source: string, at: number): boolean =>
+  DIGIT.test(source.charAt(at)) && /[.,]/u.test(source.charAt(at - 1)) && DIGIT.test(source.charAt(at - 2)) && insideFigure(source, at)
 
 /** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
 type BoundaryAt = (index: number) => boolean
 
-// Half of a hyphenated negative is the opposite of the whole: "lawful" is not quoted from "un-lawful".
+// Half of a hyphenated negative is the opposite of the whole: "lawful" is not quoted from "un-lawful". A
+// name with a capital ("Anti-Corruption Bureau") is often shortened.
 const NEGATIVE_HYPHEN = /(?<![\p{L}\p{M}])(?:un|non|dis|anti|गैर)-$/iu
 const behindNegativeHyphen = (source: string, at: number): boolean =>
-  source.charAt(at - 1) === '-' && LETTER.test(source.charAt(at)) && NEGATIVE_HYPHEN.test(source.slice(Math.max(0, at - 6), at))
+  source.charAt(at - 1) === '-' && /[\p{Ll}\p{Lo}]/u.test(source.charAt(at)) && NEGATIVE_HYPHEN.test(source.slice(Math.max(0, at - 6), at))
 
 /** True when `needle` occurs at `at` in `haystack`, on cluster boundaries where known, and neither word end sits
  *  inside a longer word. An edge that falls inside a cluster would return a passage only part of which matched. */
@@ -639,18 +640,17 @@ const withoutNotes = (text: string): string => text.replace(/\[([^\]]*)\]/gu, (_
 /** Dots or stars that mark words left out. */
 const LEFT_OUT = /\.(?:\s*\.){2,}|\u2026|\*(?:\s*\*)+/gu
 
-// A figure in a bracket never stands for another figure of the judgment: "[41]" is not its "14". Only a bare figure is
-// compared with a bare figure: "[15 March 2024]" may stand for "15.03.2024" and "[Section 302 IPC]" for the full name.
+// A figure in a bracket never stands for another figure of the judgment: "[41]" is not its "14". Only a bare number is
+// compared with a bare number of as many digits: dates, spans and names are written in many ways, and "[1]" is a note.
 const bareFigure = (text: string): string => {
-  const bare = text.trim().replace(/^\[\s*|\s*\]$/gu, '').replace(/[.,;:)\u0964]+$/u, '')
-  if (!/^\p{Nd}[\p{Nd}.,/-]*$/u.test(bare)) return ''
-  return bare.replace(/,/g, '').replace(/[\u0966-\u096f]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
-    .split(/[./-]/).map((part) => part.replace(/^0+(?=.)/, '')).join('/')
+  const bare = text.trim().replace(/^\[\s*|\s*\]$/gu, '').replace(/(?:\.0{1,2})?(?:\/-)?[.,;:)\u0964]*$/u, '').replace(/,/g, '')
+    .replace(/[\u0966-\u096f]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  return /^\d+$/.test(bare) ? bare.replace(/^0+(?=.)/, '') : ''
 }
 const otherFigure = (judgment: string, bracket: string): boolean => {
   const theirs = bareFigure(judgment)
   const ours = bareFigure(bracket)
-  return theirs !== '' && ours !== '' && theirs !== ours
+  return ours !== '' && theirs.length === ours.length && theirs !== ours
 }
 
 /** What the brackets between two pieces of a quotation allow. */
@@ -784,11 +784,6 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
         const end = at + piece.text.length
         const negationEnd = lastNegationEnd(wordEnd(source, at))
         if (before === undefined) {
-          // A figure that opens the quotation stands for the word just before, unless a sentence ended there.
-          if (lone) {
-            const word = source.slice(source.lastIndexOf(' ', at - 2) + 1, at).trim()
-            if (!/[.;:?!\u0964]$/u.test(word) && otherFigure(word, between)) continue
-          }
           if (rule.negated && negationEnd <= Math.max(cursor, wordsBackFrom(source, at, headWords))) continue
           next.push({ start: at, end })
         } else {
@@ -807,17 +802,14 @@ function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource
           next.push({ start: chosen.start, end })
         }
       }
-      const loneTail = i === pieces.length - 1 && !tailRule.dotted && bareFigure(tail) !== ''
-      const kept = !loneTail ? next : next.filter((one) =>
-        !otherFigure(source.slice(one.end, one.end + LONGEST_WORD).trimStart().split(' ')[0]!, tail))
       if (i === pieces.length - 1 && tailRule.negated) {
-        places = kept.filter((one) => {
+        places = next.filter((one) => {
           const from_ = wordStart(source, one.end)
           const words = source.slice(from_, from_ + 60 * tailWords).split(' ').slice(0, tailWords + 1).join(' ')
           return NEGATION.test(words)
         })
       } else {
-        places = kept
+        places = next
       }
       if (places.length === 0) {
         if (occurs || i > 0 && next.length > 0) return failed(plainFailure)
