@@ -271,6 +271,8 @@ const malformedYearDigits = (digits: string, separator: string, after: string): 
   return false
 }
 
+const DAY_BEFORE_MONTH = /(?<!\d)\d{1,2}(st|nd|rd|th)?\s+(?:day\s+of\s+|of\s+)?$/i
+
 const DATE_SOURCES: readonly DateSource[] = [
   // 2031-07-01, with or without a time and zone after it, and 2031-7-1: a month or a day written with one digit is the
   // same date, read by the same reader as consistency.ts so both checks see one date in one text.
@@ -326,12 +328,14 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // March 202: a year cut short to three digits is no date at all. A case number or a count is not a year.
   // With a day in front, the day and the month are read by their own reader, which looks at the digits behind them.
-  { pattern: new RegExp(`(?<!\\d(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?)\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{3})(?!\\d)`, 'gi'),
+  { pattern: new RegExp(`\\b${MONTH}\\.?${ENGLISH_GAP}(\\d{3})(?!\\d)`, 'gi'),
     read: (m, text) => {
       const name = m[1] ?? ''
       const separator = m[2] ?? ''
       const digits = m[3] ?? ''
       if (!monthWord(name, true, false)) return undefined
+      const day = DAY_BEFORE_MONTH.exec(text.slice(Math.max(0, m.index - 24), m.index))
+      if (day !== null && monthWord(name, false, day[1] !== undefined)) return undefined
       return malformedYearDigits(digits, separator, text.slice(m.index + m[0].length)) ? null : undefined
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
@@ -395,7 +399,10 @@ export const statedDates = (raw: string): StatedDate[] => {
       stated.push({ date: null, written: collapse(text.slice(span.start, span.end + digitsAfter[0].length)), half: date })
       continue
     }
-    stated.push({ date: date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date, written })
+    // The year it ran into belongs to the writing: "15 March-2023" is not "15 March-2024".
+    const halfRead = date === null ? null : HALF_READ_DATE.exec(text.slice(span.end, span.end + 7))
+    stated.push(halfRead === null ? { date, written }
+      : { date: null, written: collapse(text.slice(span.start, span.end + halfRead[0].length)) })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
@@ -421,6 +428,9 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
 const factDates = (texts: readonly string[]): ParsedDate[] =>
   texts.flatMap((text) => statedDates(text)).map((stated) => stated.date ?? stated.half ?? null)
     .filter((date): date is ParsedDate => date !== null)
+
+const holdsFigure = (texts: readonly string[], figure: string): boolean => figure !== ''
+  && texts.some((text) => new RegExp(`(?<![\\d,./-])${figure}(?![\\d/-]|[.,]\\d)`).test(plainForReading(text)))
 
 // The figures a text writes like a date that no calendar holds, as they stand there: "15 March 200" before "bags" and
 // "12/3/200" of a plot number. A paragraph that repeats its fact's own writing says nothing the fact does not say.
@@ -1049,8 +1059,11 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       // The writing of a fact that only looks like a broken date is held when the paragraph repeats it.
       const held = factDates(factTexts)
       const unreadable = unreadableIn(factTexts)
-      if (statedDates(para.text).some(({ date, written }) =>
-        (date === null ? !unreadable.has(written.toLowerCase()) : !holdsDate(held, date)))) reason = 'unsupported_date'
+      const heldAsWritten = ({ written, half }: StatedDate): boolean => unreadable.has(written.toLowerCase())
+        // A count behind a date: the facts hold the day and the month, and the count as a figure of its own.
+        || (half !== undefined && holdsDate(held, half) && holdsFigure(factTexts, /\d+$/.exec(written)?.[0] ?? ''))
+      if (statedDates(para.text).some((stated) =>
+        (stated.date === null ? !heldAsWritten(stated) : !holdsDate(held, stated.date)))) reason = 'unsupported_date'
     }
     // Every figure the paragraph states is read into one of three classes, in one pass over the paragraph's tokens.
     // A class A figure that no text holds drops the paragraph, the way an unsupported date does. A class B figure never

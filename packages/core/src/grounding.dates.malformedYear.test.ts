@@ -61,3 +61,24 @@ describe('a full date with a comma and a figure close behind it', () => {
     expect(run('On 12 March 25,000 bags came.', ['On 12 March the bags came.']).dropped).toEqual([])
   })
 })
+
+describe('a year that runs on behind a mark', () => {
+  it.each([['order of 15 Mar.2024', 'order of 15 Mar.2023'], ['The order dated 15 March-2024 is bad.', 'The order dated 15 March-2023 is bad.'],
+    ['15 March/2024', '15 March/2023'], ['15 मार्च-2024 को', '15 मार्च-2023 को']])('refuses "%s" for a fact of "%s"', (text, fact) => {
+    expect(run(text, [fact]).dropped).toHaveLength(1)
+    expect(run(fact, [fact]).dropped).toEqual([])
+  })
+})
+
+describe('a count behind a date', () => {
+  it.each([['On 15 March, 200 bags of cement were sent.', '200 bags of cement were sent on 15 March 2023.'],
+    ['On 15 March, 200 bags of cement were sent.', 'On 15 March 200 bags of cement were sent.'],
+    ['On 15 March, 200 workers struck work.', 'On 15 March 2023, 200 workers struck work.'],
+    ['15 मार्च, 200 बोरी भेजी', '15 मार्च 200 बोरी भेजी']])('keeps "%s" for a fact of "%s"', (text, fact) => {
+    expect(run(text, [fact]).dropped).toEqual([])
+  })
+  it('refuses a cut-short year, a small month name included', () => {
+    for (const text of ['The suit was 12 March 202 dismissed.', 'The suit was 12 march 202 dismissed.', 'It was dismissed on 12 march 202.'])
+      expect(run(text, ['The suit was dismissed on 12 March 2021.']).dropped).toHaveLength(1)
+  })
+})
