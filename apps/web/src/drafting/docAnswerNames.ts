@@ -5,8 +5,8 @@ import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, findUnmasked, hiddenPlaces, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames, unmaskDeep } from '@arzi/core/masking';
-import type { MaskEntry, MaskMap } from '@arzi/core/masking';
+import { compareForm, findUnmasked, hiddenPlaces, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import type { HiddenPlace, MaskEntry, MaskMap } from '@arzi/core/masking';
 import { colonNumberGroups, typedNumberEntries, withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
 import { HINDI_COMMON_WORDS, isOrdinaryHindiWord, isOrdinaryWordAndName, isMostlyName } from '@arzi/core/hindiOrdinaryWords';
@@ -736,9 +736,9 @@ export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | 
 const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unknown, asTyped: unknown = subject): MaskMap => {
   const kept = withAddedEntriesKept(base, withPrivateNumbersHidden(withHindiTitleHidden(base, texts), texts), texts, subject);
   // The last two steps only add to that map, and they look at every string the mask will touch that can hold a number.
-  const sent = [...new Set(everyString(asTyped))].filter(holdsNumber);
-  if (sent.length === 0) return kept;
-  return withNumbersAsTyped(withColonNumbers(kept, asTyped === subject ? texts : requestFreeTexts(asTyped), sent, asTyped), sent, asTyped);
+  const reader = bodyReader(asTyped);
+  if (reader.sent.length === 0) return kept;
+  return withNumbersAsTyped(withColonNumbers(kept, asTyped === subject ? texts : requestFreeTexts(asTyped), reader), reader);
 };
 
 const everyString = (value: unknown): string[] => {
@@ -749,11 +749,79 @@ const everyString = (value: unknown): string[] => {
 /** Six digits or more: a text with fewer holds no hidden number, not even the local part of a landline. */
 const holdsNumber = (text: string): boolean => (text.match(/[0-9०-९]/gu)?.length ?? 0) >= 6;
 
-const namesRefused = (subject: unknown, map: MaskMap): string[] =>
-  findUnmasked(JSON.stringify(maskDeep(subject, map)) ?? '', map);
+type Places = ReadonlyMap<string, readonly HiddenPlace[]>;
+/** One body read with several maps. The places a map hides in a text are found once, and the masked body is written
+ *  from them, so a long paper is not masked again for every question asked about it. */
+interface BodyReader {
+  /** The strings of the body that can hold a number, each once. */
+  sent: readonly string[];
+  /** What the map hides in every string. `from` is a map this one only adds numbers to: a string that cannot hold a
+   *  number is hidden as there. */
+  placesOf: (map: MaskMap, from?: MaskMap) => Places;
+  placesIn: (texts: readonly string[], map: MaskMap) => HiddenPlace[][];
+  /** The body as it is sent with these places hidden. */
+  bodyOf: (places: Places) => string;
+  /** What the final check refuses in the body with this map. */
+  refusedWith: (map: MaskMap) => ReadonlySet<string>;
+}
+const maskedWith = (text: string, places: readonly HiddenPlace[]): string => {
+  let out = '';
+  let last = 0;
+  for (const { start, end, token } of places) {
+    out += text.slice(last, start) + token;
+    last = end;
+  }
+  return out + text.slice(last);
+};
+const bodyReader = (subject: unknown): BodyReader => {
+  const strings = [...new Set(everyString(subject))];
+  const sent = strings.filter(holdsNumber);
+  const known = new WeakMap<MaskMap, Places>();
+  const refused = new WeakMap<MaskMap, ReadonlySet<string>>();
+  const placesOf = (map: MaskMap, from?: MaskMap): Places => {
+    const held = known.get(map);
+    if (held !== undefined) return held;
+    const places = new Map(from === undefined ? [] : placesOf(from));
+    const read = from === undefined ? strings : sent;
+    hiddenPlaces(read, map).forEach((found, index) => { places.set(read[index] as string, found); });
+    known.set(map, places);
+    return places;
+  };
+  const placesIn = (texts: readonly string[], map: MaskMap): HiddenPlace[][] => {
+    const places = placesOf(map);
+    return texts.map((text) => [...(places.get(text) ?? hiddenPlaces([text], map)[0] ?? [])]);
+  };
+  const bodyOf = (places: Places): string => {
+    const written = new Map([...places].map(([text, found]) => [text, maskedWith(text, found)]));
+    return JSON.stringify(subject, (_key, value: unknown) =>
+      (typeof value === 'string' ? written.get(value) ?? value : value)) ?? '';
+  };
+  const refusedWith = (map: MaskMap): ReadonlySet<string> => {
+    const held = refused.get(map);
+    if (held !== undefined) return held;
+    const names = new Set(findUnmasked(bodyOf(placesOf(map)), map));
+    refused.set(map, names);
+    return names;
+  };
+  return { sent, placesOf, placesIn, bodyOf, refusedWith };
+};
+const sameNames = (one: ReadonlySet<string>, other: ReadonlySet<string>): boolean =>
+  one.size === other.size && [...one].every((name) => other.has(name));
+/** The places with the typed spellings' own tokens, as the mask lays them with these entries on the map. */
+const retokened = (places: readonly HiddenPlace[], text: string, map: ReadonlySet<string>, typed: ReadonlyMap<string, string>): HiddenPlace[] =>
+  places.map((place) => {
+    const token = map.has(place.token) ? typed.get(text.slice(place.start, place.end)) : undefined;
+    return token === undefined ? place : { ...place, token };
+  });
+const hiddenTokens = (map: MaskMap): Set<string> =>
+  new Set(map.entries.filter((entry) => entry.hidden === true).map((entry) => entry.token));
+const tokenBySpelling = (typed: readonly MaskEntry[]): Map<string, string> =>
+  new Map(typed.map((entry) => [entry.original, entry.token]));
 
 const MOST_TRIALS = 24;
 const FEWEST_TRIALS = 4;
+/** The letters read in all while the spellings of single texts are tried. */
+const MOST_LETTERS = 1_000_000;
 /** How many sets of entries are tried before the rest is left out. Each trial reads the whole paper for every entry,
  *  so a very long paper with hundreds of numbers gets fewer trials and the screen is not held up for long. */
 const trialsFor = (sent: readonly string[], map: MaskMap): number => {
@@ -789,11 +857,12 @@ const digitsOfNumber = (text: string): string | null => /\p{L}/u.test(text) ? nu
  * without it is still hidden and the final check finds nothing new. A number the check found before may go only when
  * it is hidden whole now, never because a part of it was.
  */
-const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly string[], subject: unknown): MaskMap => {
-  const first = colonNumberGroups(map, texts);
+const withColonNumbers = (map: MaskMap, texts: readonly string[], reader: BodyReader): MaskMap => {
+  const { sent } = reader;
+  const first = colonNumberGroups(map, texts, false, reader.placesIn);
   if (first.length === 0) return map;
-  const before = hiddenPlaces(sent, map);
-  const refusedBefore = new Set(namesRefused(subject, map));
+  const before = reader.placesIn(sent, map);
+  const refusedBefore = reader.refusedWith(map);
 
   const known = new Set(map.entries);
   const most = trialsFor(sent, map);
@@ -804,10 +873,13 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
    */
   const hiddenInPart = (gone: readonly string[], trial: MaskMap): string[] => {
     if (gone.length === 0) return [];
-    const spelled = { ...trial, entries: [...trial.entries, ...typedNumberEntries(trial, sent)] };
-    const added = spelled.entries.filter((entry) => !known.has(entry))
+    const typed = typedNumberEntries(trial, sent, reader.placesIn);
+    const added = [...trial.entries, ...typed].filter((entry) => !known.has(entry))
       .map((entry) => ({ entry, digits: digitsOfNumber(entry.original) ?? '' }));
-    const masked = maskDeep(subject, spelled);
+    const numbers = hiddenTokens(trial);
+    const spellings = tokenBySpelling(typed);
+    const masked = [...reader.placesOf(trial, map)].map(([text, places]) =>
+      [text, retokened(places, text, numbers, spellings)] as const);
     const inPart: string[] = [];
     // Most numbers put back the same tokens, so the text is read once for each set of tokens.
     const asked = new Map<string, { others: MaskEntry[]; names: Set<string> }>();
@@ -826,7 +898,9 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
     for (const { others, names } of asked.values()) {
       // Only these numbers are asked for: every other entry says what its token stands for and is not looked for.
       const entries = map.entries.map((entry) => (names.has(entry.original) ? entry : { ...entry, typed: true as const }));
-      const found = findUnmasked(JSON.stringify(unmaskDeep(masked, { entries: others })) ?? '', { ...map, entries });
+      const back = new Set(others.map((entry) => entry.token));
+      const body = reader.bodyOf(new Map(masked.map(([text, places]) => [text, places.filter(({ token }) => !back.has(token))])));
+      const found = findUnmasked(body, { ...map, entries });
       inPart.push(...found.filter((name) => names.has(name)));
     }
     return inPart;
@@ -846,7 +920,8 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
   const faultsOf = (trial: MaskMap): { ok: boolean; tokens: Set<string>; names: Set<string> } => {
     const tokens = new Set<string>();
     let lost = false;
-    const after = hiddenPlaces(sent, trial);
+    reader.placesOf(trial, map);
+    const after = reader.placesIn(sent, trial);
     before.forEach((places, index) => {
       const now = after[index] ?? [];
       const text = sent[index] as string;
@@ -867,7 +942,7 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
       }
     });
     if (lost) return { ok: false, tokens, names: new Set<string>() };
-    const refused = new Set(namesRefused(subject, trial));
+    const refused = reader.refusedWith(trial);
     const names = new Set([...refused].filter((name) => !refusedBefore.has(name)));
     const gone = [...refusedBefore].filter((name) => !refused.has(name));
     const inPart = hiddenInPart(gone, trial);
@@ -892,21 +967,72 @@ const withColonNumbers = (map: MaskMap, texts: readonly string[], sent: readonly
   };
   const kept = added(map, first);
   // A number that is still not hidden whole has a shorter hidden number inside its groups: it is tried as typed.
-  return added(kept, colonNumberGroups(kept, texts, true));
+  return added(kept, colonNumberGroups(kept, texts, true, reader.placesIn));
 };
 
 /** The map with a token of its own for every typed spelling of a hidden number, except a spelling with which the
  *  final check would refuse something else, more or less, than it refuses without it. */
-const withNumbersAsTyped = (map: MaskMap, sent: readonly string[], subject: unknown): MaskMap => {
-  const typed = typedNumberEntries(map, sent);
+const withNumbersAsTyped = (map: MaskMap, reader: BodyReader): MaskMap => {
+  const { sent } = reader;
+  const typed = typedNumberEntries(map, sent, reader.placesIn);
   if (typed.length === 0) return map;
+  const places = reader.placesOf(map);
+  const numbers = hiddenTokens(map);
   const withTyped = (some: readonly MaskEntry[]): MaskMap => ({ ...map, entries: [...map.entries, ...some] });
-  const before = new Set(namesRefused(subject, map));
-  const refusesTheSame = (some: readonly MaskEntry[]): boolean => {
-    const now = new Set(namesRefused(subject, withTyped(some)));
-    return now.size === before.size && [...now].every((name) => before.has(name));
+  const before = reader.refusedWith(map);
+  const refusedNow = (some: readonly MaskEntry[]): ReadonlySet<string> => {
+    const spellings = tokenBySpelling(some);
+    return new Set(findUnmasked(
+      reader.bodyOf(new Map([...places].map(([text, found]) => [text, retokened(found, text, numbers, spellings)]))), withTyped(some)));
   };
-  return withTyped(takenInHalves(typed, refusesTheSame, MOST_TRIALS));
+
+  const byToken = new Map<string, MaskEntry[]>();
+  for (const entry of map.entries) byToken.set(entry.token, [...(byToken.get(entry.token) ?? []), entry]);
+  const order = new Map(map.entries.map((entry, at) => [entry, at]));
+  /**
+   * The spellings that change what is refused of these names. Each text is read alone, with the entries its tokens
+   * need and these names, so the paper is not read again for every spelling. This only chooses what is left out: the
+   * whole body is read again before a set of spellings is taken.
+   */
+  const atFault = (names: ReadonlySet<string>, some: readonly MaskEntry[]): Set<MaskEntry> => {
+    const bySpelling = new Map(some.map((entry) => [entry.original, entry]));
+    const asked = map.entries.filter((entry) => names.has(entry.original));
+    const faults = new Set<MaskEntry>();
+    let letters = 0;
+    for (const text of sent) {
+      const found = places.get(text) ?? [];
+      const own = [...new Set(found.map((place) => bySpelling.get(text.slice(place.start, place.end))))]
+        .filter((entry): entry is MaskEntry => entry !== undefined && !faults.has(entry));
+      if (own.length === 0) continue;
+      const entries = [...new Set([...asked, ...found.flatMap((place) => byToken.get(place.token) ?? [])])]
+        .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+        .map((entry) => (names.has(entry.original) ? entry : { ...entry, typed: true as const }));
+      const read = (part: readonly MaskEntry[]): ReadonlySet<string> => {
+        letters += text.length;
+        return new Set(findUnmasked(JSON.stringify(maskedWith(text, retokened(found, text, numbers, tokenBySpelling(part)))),
+          { ...map, entries: [...entries, ...part] }));
+      };
+      const alone = read([]);
+      if (sameNames(alone, read(own))) continue;
+      const kept = new Set(takenInHalves(own, (part) => letters < MOST_LETTERS && sameNames(alone, read(part)), MOST_TRIALS));
+      for (const entry of own) if (!kept.has(entry)) faults.add(entry);
+    }
+    return faults;
+  };
+
+  let some: readonly MaskEntry[] = typed;
+  for (let round = 0; round < FEWEST_TRIALS && some.length > 0; round += 1) {
+    const now = refusedNow(some);
+    if (sameNames(before, now)) return withTyped(some);
+    const changed = new Set([...[...now].filter((name) => !before.has(name)), ...[...before].filter((name) => !now.has(name))]);
+    const faults = atFault(changed, some);
+    // Nothing found in a text alone: the names are read across two texts, and the set is tried in halves.
+    if (faults.size === 0) {
+      return withTyped(takenInHalves(some, (part) => sameNames(before, refusedNow(part)), trialsFor(sent, map)));
+    }
+    some = some.filter((entry) => !faults.has(entry));
+  }
+  return map;
 };
 
 /** True when the final check of the outgoing body would find a name still readable with this map. */

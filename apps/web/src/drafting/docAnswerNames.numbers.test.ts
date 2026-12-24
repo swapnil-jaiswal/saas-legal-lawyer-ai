@@ -267,4 +267,24 @@ describe('generated papers', () => {
     expect(findUnmasked(JSON.stringify(masked), map)).toEqual([]);
     expect(unmaskDeep(masked, map).current.paragraphs.slice(1)).toEqual(request.current.paragraphs.slice(1));
   }, 120_000);
+
+  it('leaves out only the spellings that change the final check, in little time on 50 pages', () => {
+    // Two paragraphs hold a spelling that would change the final check, and 250 numbers stand in other spellings.
+    const hidden = ['12 3456 5679~8123', '98123~ Morvek', '13 3456 5679~8112', '98112~ Morvek'].map(whole);
+    const register = buildMaskMapFromParties([...PARTIES, ...hidden.map((name, at) =>
+      ({ id: `q${String(at)}`, role: 'petitioner' as const, order: 2 + at, name, aliases: [], description: '', hidden: true }))]);
+    const filler = 'The petitioner states that the respondent did not answer the notice in time. '.repeat(25);
+    const pages = Array.from({ length: 50 }, (_none, page) => Array.from({ length: 5 }, (_one, at) => {
+      const digits = `4${String(10_000_000_000 + (page * 5 + at) * 791_913_131).slice(1)}`;
+      return `Account:${digits} noted. Mobile +91 9${digits.slice(1, 5)} ${digits.slice(5, 10)} rang, not ${digits.slice(0, 5)} ${digits.slice(5)}.`;
+    }).join(' ') + filler);
+    const texts = [whole('Seen 12 3456 567 98123~ Morvek there.'), ...pages, whole('Seen 13 3456 567 98112~ Morvek there.')];
+    const request = requestOf(texts);
+    const started = performance.now();
+    const map = withRequestHidden(register, null, emptyMatter(), request);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    const masked = maskDeep(request, map);
+    expect(findUnmasked(JSON.stringify(masked), map)).toEqual([]);
+    expect(unmaskDeep(masked, map).current.paragraphs.slice(1, -1)).toEqual(request.current.paragraphs.slice(1, -1));
+  }, 120_000);
 });

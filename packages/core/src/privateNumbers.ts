@@ -1,5 +1,5 @@
 import { hiddenPlaces } from './masking';
-import type { MaskEntry, MaskMap } from './masking';
+import type { HiddenPlace, MaskEntry, MaskMap } from './masking';
 
 /**
  * Long private numbers as added entries on the request map. This pass only adds hidden entries for the long digit
@@ -462,6 +462,8 @@ export const withPrivateNumbersHidden = (map: MaskMap, texts: readonly string[])
 };
 
 const HAS_LETTER = /\p{L}/u;
+/** hiddenPlaces, or a caller's own reading of it that is kept for the next question. */
+type PlacesIn = (texts: readonly string[], map: MaskMap) => readonly (readonly HiddenPlace[])[];
 const TOKEN_NUMBERS = /\[\[PARTY_(\d+)\]\]/gu;
 
 /** The first token number that no entry of the map uses and no text already carries. */
@@ -491,7 +493,8 @@ const BESIDE_COLON = /(?:[:\uff1a]|\u0903)[ \t]*$/u;
  * entry for every longer run of digits that holds it ("91" typed against it), because the final check reads the
  * number inside that run too. The caller decides which groups the map can take, and takes a group whole or not at all.
  */
-export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asTyped = false): MaskEntry[][] => {
+export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asTyped = false,
+  placesIn: PlacesIn = hiddenPlaces): MaskEntry[][] => {
   const { entries, keepIds } = readMap(map);
   const found = new Map<string, Set<string>>();
   const readIn: { text: string; read: Occurrence[] }[] = [];
@@ -511,7 +514,7 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
     if (read.length > 0) readIn.push({ text, read });
   }
   if (readIn.length === 0) return [];
-  hiddenPlaces(readIn.map(({ text }) => text), map).forEach((places, index) => {
+  placesIn(readIn.map(({ text }) => text), map).forEach((places, index) => {
     for (const { start, end, key, original } of (readIn[index] as { read: Occurrence[] }).read) {
       if (places.some((place) => place.start <= start && place.end >= end)) continue;
       const own = found.get(key) ?? new Set<string>();
@@ -563,14 +566,14 @@ export const colonNumberGroups = (map: MaskMap, texts: readonly string[], asType
  * spacing, a bracket or a prefix. A typed entry only chooses the token of a place that is hidden already, so no other
  * place of any text changes.
  */
-export const typedNumberEntries = (map: MaskMap, texts: readonly string[]): MaskEntry[] => {
+export const typedNumberEntries = (map: MaskMap, texts: readonly string[], placesIn: PlacesIn = hiddenPlaces): MaskEntry[] => {
   const { entries } = readMap(map);
   if (!entries.some((entry) => entry.hidden === true && !HAS_LETTER.test(entry.original))) return [];
   const originals = new Map<string, MaskEntry>();
   for (const entry of entries) if (!originals.has(entry.token)) originals.set(entry.token, entry);
   const all = [...new Set(texts)];
   const spellings = new Set<string>();
-  hiddenPlaces(all, map).forEach((places, index) => {
+  placesIn(all, map).forEach((places, index) => {
     for (const { start, end, token } of places) {
       const entry = originals.get(token);
       if (entry === undefined || entry.hidden !== true || HAS_LETTER.test(entry.original)) continue;
