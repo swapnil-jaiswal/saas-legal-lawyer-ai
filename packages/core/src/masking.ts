@@ -65,6 +65,9 @@ const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
 // sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
 // then refuses the text rather than letting the name through.
 const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
+// The same two for a guard entry, where a joiner may stand among the marks between two words ("Pvt<joiner> Ltd").
+const JOINERS_CLASS = '\\u200c\\u200d\\u2060\\u00ad';
+const withJoiners = (separator: string): string => separator.replace(ZERO_WIDTH_SPACE_CLASS, ZERO_WIDTH_SPACE_CLASS + JOINERS_CLASS);
 const SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu;
 // The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
 const LEAD_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+/u;
@@ -320,7 +323,8 @@ const namePattern = (original: string, loose = false, endings = false): string =
   const lead = loose ? '' : (base.match(LEAD_PUNCTUATION)?.[0] ?? '');
   const trail = loose ? '' : (base.match(TRAIL_PUNCTUATION)?.[0] ?? '');
   const middle = base.slice(lead.length, base.length - trail.length);
-  const between = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
+  const separator = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
+  const between = endings && !loose ? withJoiners(separator) : separator;
   const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose, endings)).join(between);
   const head = lead === '' && WORD_START.test(form) ? (loose ? PLAIN_HEAD_EDGE : HEAD_EDGE) : '';
   const tail = trail === '' && WORD_END.test(form) ? (loose ? PLAIN_TAIL_EDGE : TAIL_EDGE) : '';

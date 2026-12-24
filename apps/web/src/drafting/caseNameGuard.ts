@@ -40,7 +40,7 @@ const requestTexts = (request: unknown): string[] => {
   return [...new Set(out.filter((text) => text.trim() !== ''))];
 };
 
-const MAX_PASSES = 3;
+const MAX_PASSES = 4;
 type Piece = NameDecision['places'][number];
 
 /** The words of the found pieces that the map would leave readable: a gap between what the finder and the masker read. */
@@ -56,7 +56,9 @@ const uncovered = (texts: readonly string[], pieces: readonly Piece[], map: Mask
       const start = piece.start + word.index;
       const end = start + word[0].length;
       if (places.some((place) => place.start <= start && end <= place.end)) continue;
-      const whole = wholeWordsAt(text, start, end);
+      // A lone initial can't be hidden by itself: the whole piece is offered instead.
+      const alone = Array.from(word[0].replace(/[^\p{L}]/gu, '')).length < 2;
+      const whole = alone ? wholeWordsAt(text, piece.start, piece.end) : wholeWordsAt(text, start, end);
       if (!left.includes(whole)) left.push(whole);
     }
   }
@@ -77,7 +79,7 @@ const wholeWordsAt = (text: string, start: number, end: number): string => {
 const lettersApart = (text: string, name: string): { start: number; end: number } | null => {
   const letters = Array.from(name.normalize('NFC')).filter((char) => /[\p{L}\p{M}\p{N}]/u.test(char));
   if (letters.length < 2) return null;
-  const match = new RegExp(letters.join('[^\\p{L}\\p{N}]{0,8}?'), 'iu').exec(text);
+  const match = new RegExp(letters.join('(?:%[0-9a-f]{2}|[^\\p{L}\\p{N}]){0,8}?'), 'iu').exec(text);
   return match === null ? null : { start: match.index, end: match.index + match[0].length };
 };
 
@@ -207,10 +209,15 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
     const seenByMask = (): string[] => {
       const map = mapWith(decision.watch, decision.leave);
       const own = new Set(partiesOf(matter).map((party) => party.name));
-      const extra = new Set(map.entries.filter((entry) => entry.guard === true && !own.has(entry.original))
-        .map((entry) => entry.token));
-      return hiddenPlaces(texts, map).flatMap((places, index) => places.filter((place) => extra.has(place.token))
-        .map((place) => (texts[index] as string).slice(place.start, place.end)));
+      const guards = new Map(map.entries.filter((entry) => entry.guard === true).map((entry) => [entry.token, entry.original]));
+      // A name not on the paper yet, or one that stands here in another spelling: each spelling gets an entry of its
+      // own, so it comes back exactly as typed.
+      return hiddenPlaces(texts, map).flatMap((places, index) => places.flatMap((place) => {
+        const original = guards.get(place.token);
+        if (original === undefined) return [];
+        const typed = (texts[index] as string).slice(place.start, place.end);
+        return typed !== original || !own.has(original) ? [typed] : [];
+      }));
     };
     for (let pass = 0; pass < MAX_PASSES; pass += 1) {
       const wanted = [...decision.hide, ...hideWords, ...seenByMask()];
