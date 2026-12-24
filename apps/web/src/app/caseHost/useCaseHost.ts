@@ -2,7 +2,8 @@
 // need. Without deps (the switch is off) nothing is read or opened and the answer is undefined.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openCaseId } from '@arzi/core/caseHostOps';
-import { joinRefusal } from '@arzi/core/caseMembership';
+import { caseOfCopy, joinRefusal, rootOfPaper, saysInCase } from '@arzi/core/caseMembership';
+import { readCaseLink } from '@arzi/core/newPaperCase';
 import type { DraftMeta, DraftRecord, IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { DraftStore } from '../../contract';
 import type { CaseRegisterDeps, CaseStore } from '../../contractCaseRegister';
@@ -19,11 +20,16 @@ import type { CaseHost } from './contract';
 export const UNREAD_CASE = 'unread';
 
 /** The host of the open draft, with the state the tracker gives it. */
-export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort };
+export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort;
+  /** The draft, or the one it is a copy of, says itself that it is in a case: a record that is missing here holds it. */
+  saysInCase?: boolean;
+  /** For a copy whose draft is still there and stands in a case: the record of that case. The copy is in none. */
+  copiedCase?: { record: CaseHost['state']['record'] } };
 
+const kept = (open: DraftRecord): DraftRecord => ({ ...open, meta: { ...open.meta, deleted: false } });
 /** The case of the open draft. One deleted on another device stays open and usable here, so its case still counts. */
 const caseOfOpen = (open: DraftRecord, drafts: readonly DraftRecord[]): string | null =>
-  openCaseId({ ...open, meta: { ...open.meta, deleted: false } }, drafts);
+  openCaseId(kept(open), drafts);
 
 type CaseRegisterWiring = CaseRegisterDeps & { nameChoices?: NameChoicesDeps };
 
@@ -58,7 +64,8 @@ export const useCaseHost = (i: {
     const failed = (): void => {
       const hold = (draft: DraftRecord | null): void => {
         if (!alive) return;
-        setUnread(draft === null ? { store, openId, draft: null, caseId: UNREAD_CASE }
+        // Whether the draft a copy came from is still there can't be known without the list, so neither can its case.
+        setUnread(draft === null || draft.meta.conflictOf !== undefined ? { store, openId, draft, caseId: UNREAD_CASE }
           : { store, openId, draft, caseId: caseOfOpen(draft, [draft]) ?? UNREAD_CASE });
       };
       store.get(openId).then(hold, () => { hold(null); });
@@ -72,7 +79,14 @@ export const useCaseHost = (i: {
   const caseId = useMemo(() => (open !== undefined ? caseOfOpen(open, drafts) ?? unreadHere?.caseId ?? null
     : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
-  const register = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId, drafts, now });
+  const copiedId = useMemo(() => (open !== undefined && caseId === null ? caseOfCopy(kept(open), drafts) : null), [open, drafts, caseId]);
+  const caseRoot = useMemo(() => (open === undefined ? null : rootOfPaper(open, drafts)), [open, drafts]);
+  const linked = open !== undefined && readCaseLink((open.body as Record<string, unknown>).caseLink) !== null;
+  const says = useMemo(() => open !== undefined && saysInCase(kept(open), drafts), [open, drafts]);
+
+  const heldCase = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId: caseId ?? copiedId, drafts, now });
+  // The views of a copy are those of a paper in no case; only the check before sending needs the record.
+  const register = useMemo(() => (copiedId === null ? heldCase : { ...heldCase, record: null, papers: [] }), [heldCase, copiedId]);
   const nameChoices = useNameChoices({
     deps: (deps as CaseRegisterWiring | undefined)?.nameChoices,
     accountKey: store === null ? null : accountKey,
@@ -107,5 +121,8 @@ export const useCaseHost = (i: {
   if (deps === undefined || store === null || (open === undefined && unreadHere === null)) return undefined;
   return { t: i.t, today: i.today, deviceId, now, newId, caseId, state: register, reload, withStore, readDrafts, writeDraft,
     openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed',
-    copy: open !== undefined && joinRefusal(open, drafts) === 'conflict_copy' };
+    copy: open !== undefined && joinRefusal(kept(open), drafts) === 'conflict_copy',
+    saysInCase: says,
+    ...(copiedId === null ? {} : { copiedCase: { record: heldCase.record } }),
+    ...(caseRoot === null || caseId === UNREAD_CASE ? {} : { caseRoot, ...(linked || caseRoot === openId ? {} : { rootId: caseRoot }) }) };
 };

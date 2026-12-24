@@ -17,9 +17,11 @@ export const caseNamesWords: UiCatalogue = {
     en: 'Nothing was sent. Answer the questions about the names in this paper first.',
     hi: 'कुछ भी नहीं भेजा गया। पहले इस दस्तावेज़ में नामों के बारे में सवालों के जवाब दें।',
   },
-  'case_names.hide': { en: 'Hide', hi: 'छिपाएँ' },
+  'case_names.hide': { en: 'Hide in this case', hi: 'इस मुकदमे में छिपाएँ' },
   'case_names.leave': { en: 'Leave', hi: 'छोड़ें' },
-  'case_names.hide_word': { en: 'Hide {word}', hi: '{word} छिपाएँ' },
+  'case_names.hide_word': { en: 'Hide in this case: {word}', hi: 'इस मुकदमे में छिपाएँ: {word}' },
+  'case_names.hide_paper': { en: 'Hide in this paper', hi: 'इस मसौदे में छिपाएँ' },
+  'case_names.hide_paper_word': { en: 'Hide in this paper: {word}', hi: 'इस मसौदे में छिपाएँ: {word}' },
   'case_names.leave_word': { en: 'Leave {word}', hi: '{word} छोड़ें' },
   'case_names.hide_all': { en: 'Hide all', hi: 'सभी छिपाएँ' },
   'case_names.cancel': { en: 'Cancel', hi: 'रद्द करें' },
@@ -36,8 +38,8 @@ export const caseNamesWords: UiCatalogue = {
     hi: 'यह शब्द आपके छिपाए दो या अधिक लोगों में समान है: {people}।',
   },
   'case_names.joined': {
-    en: 'It also begins these longer words: {words}.',
-    hi: 'यह इन लंबे शब्दों की शुरुआत भी है: {words}।',
+    en: 'It also begins these longer words: {words}. Hide covers them in this paper only.',
+    hi: 'यह इन लंबे शब्दों की शुरुआत भी है: {words}। छिपाने पर ये केवल इसी मसौदे में छिपेंगे।',
   },
   'case_names.hide_these_words': { en: 'Hide these words here', hi: 'ये शब्द यहाँ छिपाएँ' },
   'case_names.places_count': {
@@ -56,7 +58,27 @@ export const caseNamesWords: UiCatalogue = {
     en: 'These words cannot be hidden as they stand here. Change them in the text and try again: {piece}',
     hi: 'ये शब्द यहाँ जैसे लिखे हैं, वैसे छिपाए नहीं जा सकते। मूल पाठ में इन्हें बदलकर फिर कोशिश करें: {piece}',
   },
-  'case_names.show_all': { en: 'Show all', hi: 'सभी दिखाएँ' },
+  'case_names.place_stuck_judgment': {
+    en: 'These words stand in a judgment and cannot be hidden there: {piece}. Take that judgment out of the draft, or check the other citations without it.',
+    hi: 'ये शब्द एक निर्णय में हैं और वहाँ छिपाए नहीं जा सकते: {piece}। उस निर्णय को मसौदे से हटाएँ या उसके बिना बाकी उद्धरण जाँचें।',
+  },
+  'case_names.place_stuck_document': {
+    en: 'These words stand in the document and cannot be hidden there: {piece}. That page cannot be read with this name in it.',
+    hi: 'ये शब्द दस्तावेज़ में हैं और वहाँ छिपाए नहीं जा सकते: {piece}। इस नाम के साथ वह पृष्ठ पढ़ा नहीं जा सकता।',
+  },
+  'case_names.change_later': {
+    en: 'If you choose Leave, you can still hide the word later in the case register, under "People and spellings".',
+    hi: '"छोड़ें" चुनने पर भी आप यह शब्द बाद में मुकदमे के रजिस्टर में "लोग और वर्तनियाँ" के नीचे छिपा सकते हैं।',
+  },
+  'case_names.show_all': { en: 'Show all {count} sentences', hi: 'सभी {count} वाक्य दिखाएँ' },
+  'case_names.read_all_first': {
+    en: 'This word stands in {count} sentences. Read all of them before you choose Leave.',
+    hi: 'यह शब्द {count} वाक्यों में है। "छोड़ें" चुनने से पहले सभी वाक्य पढ़ें।',
+  },
+  'case_names.answered_before': {
+    en: 'You left this word before, but not in all of these sentences. Please answer again.',
+    hi: 'आप यह शब्द पहले छोड़ चुके हैं, लेकिन इन सभी वाक्यों में नहीं। कृपया फिर जवाब दें।',
+  },
   'case_names.show_fewer': { en: 'Show fewer', hi: 'कम दिखाएँ' },
   'case_names.spellings_for': { en: 'Spellings for {name}', hi: '{name} के नाम की वर्तनियाँ' },
   'case_names.proposed': { en: 'Proposed spellings', hi: 'सुझाई वर्तनियाँ' },
@@ -69,8 +91,31 @@ export const caseNamesWords: UiCatalogue = {
   'case_names.single_words': { en: 'Single words', hi: 'अकेले शब्द' },
   'case_names.hide_wherever': { en: 'Hide wherever it stands alone', hi: 'जहाँ अकेला हो वहाँ छिपाएँ' },
   'case_names.ask_each': { en: 'Ask me in each paper', hi: 'हर मसौदे में मुझसे पूछें' },
+  'case_names.kept_hidden': {
+    en: 'A paper that already hides a word keeps hiding it, whatever you choose here.',
+    hi: 'जो मसौदा किसी शब्द को पहले से छिपा रहा है, वह उसे छिपाता रहेगा, चाहे आप यहाँ कुछ भी चुनें।',
+  },
   'case_names.not_looked_alone': { en: 'Not looked for alone', hi: 'अकेले नहीं खोजे जाते' },
   'case_names.people_spellings': { en: 'People and spellings', hi: 'लोग और वर्तनियाँ' },
+  'case_names.check': { en: 'Check the spellings', hi: 'वर्तनी जाँचें' },
+  'case_names.notice_one': {
+    en: 'One name of this case is not checked yet. Check its spellings, so that the app can find it.',
+    hi: 'इस मुकदमे का एक नाम अभी जाँचा नहीं गया है। उसकी वर्तनी जाँचें, ताकि ऐप उसे ढूँढ सके।',
+  },
+  'case_names.notice_many': {
+    en: '{count} names of this case are not checked yet. Check their spellings, so that the app can find them.',
+    hi: 'इस मुकदमे के {count} नाम अभी जाँचे नहीं गए हैं। उनकी वर्तनी जाँचें, ताकि ऐप उन्हें ढूँढ सके।',
+  },
+  'case_names.mark_checked': { en: 'I have checked these spellings', hi: 'मैंने ये वर्तनियाँ जाँच ली हैं' },
+  'case_names.mark_checked_of': {
+    en: 'I have checked these spellings: {name}',
+    hi: 'मैंने ये वर्तनियाँ जाँच ली हैं: {name}',
+  },
+  'case_names.checked': { en: 'Spellings checked', hi: 'वर्तनियाँ जाँची गईं' },
+  'case_names.add_first': {
+    en: 'Add the spelling you typed, or clear the box, before you finish the check.',
+    hi: 'जाँच पूरी करने से पहले लिखी हुई वर्तनी जोड़ें या बॉक्स खाली करें।',
+  },
   'case_names.not_found_line': {
     en: "A spelling that isn't listed here is not found.",
     hi: 'जो वर्तनी यहाँ नहीं दी है, वह नहीं खोजी जाती।',

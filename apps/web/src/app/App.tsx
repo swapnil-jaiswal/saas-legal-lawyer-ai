@@ -2656,6 +2656,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         .sort().join('\u0001');
     let takesRefused = false;
     const deps = {
+      ...(caseHost?.rootId === undefined ? {} : { rootId: caseHost.rootId }),
       flush: (): Promise<boolean> => flushOpenDraft(),
       read: async (): Promise<DraftRecord | null> => {
         const record = await flow.store.get(flow.sourceId);

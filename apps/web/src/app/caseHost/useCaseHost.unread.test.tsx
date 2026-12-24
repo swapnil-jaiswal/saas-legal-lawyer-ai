@@ -66,3 +66,48 @@ it('never gives a draft the case of the one open before it', async () => {
   view.rerender({ openId: 'd9', rows: [] });
   expect(view.result.current?.caseId ?? null).toBeNull();
 });
+
+const copyOf = (id: string, of: string) => {
+  const one = paperOf(id, matterOf(), { title: `Invented paper ${of} (conflict copy)` });
+  return { ...one, meta: { ...one.meta, conflictOf: of } };
+};
+it('gives the copy that took the place of a deleted first paper that paper\'s case', async () => {
+  const child = paperOf('d3', matterOf({ caseLink: { root: 'd1', sourceDraftId: 'd1' } }));
+  const copy = copyOf('d2', 'd1');
+  const { result } = host(draftStore(async () => [paperOf('d1', matterOf(), { deleted: true }), child, copy], async () => copy));
+  await waitFor(() => expect(result.current).toBeDefined());
+  expect(result.current).toMatchObject({ caseId: 'd1', rootId: 'd1', copy: false });
+  expect(result.current?.copiedCase).toBeUndefined();
+});
+it('names the case of a copy whose first paper is there, and none for the copy of a paper that stands alone', async () => {
+  const child = paperOf('d3', matterOf({ caseLink: { root: 'd1', sourceDraftId: 'd1' } }));
+  const copy = copyOf('d2', 'd1');
+  const held = host(draftStore(async () => [paperOf('d1', matterOf()), child, copy], async () => copy));
+  await waitFor(() => expect(held.result.current?.copiedCase?.record).toBe('missing'));
+  expect(held.result.current).toMatchObject({ caseId: null, copy: true, state: { record: null } });
+  const alone = host(draftStore(async () => [paperOf('d1', matterOf()), copy], async () => copy));
+  await waitFor(() => expect(alone.result.current).toBeDefined());
+  expect(alone.result.current).toMatchObject({ caseId: null, copy: true });
+  expect(alone.result.current?.copiedCase).toBeUndefined();
+});
+it('does not guess the case of a copy while the drafts cannot be read', async () => {
+  const copy = copyOf('d2', 'd1');
+  const { result } = host(draftStore(async () => { throw new Error('The drafts could not be read'); }, async () => copy));
+  await waitFor(() => expect(result.current?.caseId).toBe('unread'));
+});
+
+it.each([[false], [true]])('says that a copy of a paper in a case is in one, also when the record is not here (deleted: %s)', async (deleted) => {
+  const first = paperOf('d1', matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }), { deleted });
+  const copy = copyOf('d2', 'd1');
+  const { result } = host(draftStore(async () => [first, copy], async () => copy));
+  await waitFor(() => expect(deleted ? result.current?.state.record : result.current?.copiedCase?.record).toBe('missing'));
+  expect(result.current?.saysInCase).toBe(true);
+});
+
+it('keeps the case of an older copy that is deleted on another device while it is open', async () => {
+  const first = paperOf('d1', matterOf({ caseRegister: { version: 1, state: 'in', links: [] } }));
+  const old = paperOf('d2', matterOf(), { title: 'Invented paper d1 (conflict copy)', deleted: true });
+  const { result } = host(draftStore(async () => [first, old], async () => old));
+  await waitFor(() => expect(result.current?.copiedCase?.record).toBe('missing'));
+  expect(result.current).toMatchObject({ copy: true, saysInCase: true });
+});

@@ -27,7 +27,12 @@ export interface OpenNameWord {
   place?: string
   /** The place was answered Hide and the last check still refuses it: only changing the text helps. */
   stuck?: true
+  /** For a place: the text it stands in. Only the draft's words are the advocate's own to change; a judgment's passage
+   *  and a page of a document that is read stay as they are. */
+  where?: PlaceSource
 }
+
+export type PlaceSource = 'draft' | 'judgment' | 'document'
 
 /** The words left readable in this paper: folded word to the keys of the sentences they were left in. */
 export type PaperLeaves = Record<string, string[]>
@@ -52,6 +57,9 @@ export interface NameDecisionInput {
   choices: CaseNameChoices | null
   leaves: PaperLeaves
 }
+
+/** Marks the sentence keys of a word set to Hide, whose row asks only about longer words that begin with it. */
+const HIDDEN_WORD_KEY = 'h:'
 
 /** The key of one sentence: spacing folded, never the sentence itself. */
 export const sentenceKeyOf = (sentence: string): string => {
@@ -356,7 +364,8 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
     const group = groups.get(word) as Group
     const leftKeys = new Set(leaves[word] ?? [])
     const whole = [...group.sentences.keys()]
-    const sentenceKeys = whole.map(sentenceKeyOf)
+    // A Leave given while the word was asked about doesn't answer for its longer words once the word is set to Hide.
+    const sentenceKeys = whole.map((sentence) => (group.hideJoined ? HIDDEN_WORD_KEY : '') + sentenceKeyOf(sentence))
     const closed = whole.length > 0 && sentenceKeys.every((key) => leftKeys.has(key))
     if (!closed) {
       const forms: string[] = []
