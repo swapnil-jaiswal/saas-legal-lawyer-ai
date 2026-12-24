@@ -51,7 +51,7 @@ export const paperStateOf = (body: Record<string, unknown>): CasePaperState | nu
 /** True for a paper that stands in a case now: it holds a link or the state 'in', and was not taken out. */
 export const standsInCase = (body: Record<string, unknown>): boolean => {
   const state = paperStateOf(body)?.state
-  return state === 'in' || (state !== 'taken_out' && isRecord(body) && readCaseLink(body.caseLink) !== null)
+  return state === 'in' || (state !== 'taken_out' && isRecord(body) && isRecord(body.caseLink))
 }
 
 /** The body with this state under caseRegister; every other key is the same value. */

@@ -90,7 +90,7 @@ const memoryPort = (): NameChoicesPort => {
 };
 
 type HeldRecord = OpenCaseHost['state']['record'];
-const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?: HeldRecord } = {}) => {
+const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?: HeldRecord; caseId?: string } = {}) => {
   const on = config === 'switchOn' || config === 'firstPaper' || config === 'rootPaper';
   // rootPaper: other papers of the case were made from it, and it holds nothing of the case itself.
   // The paper a case began with holds its state in the case and no link.
@@ -99,7 +99,7 @@ const mount = (config: Config, matter: MatterBodyV1, calls: Call[], o: { record?
   const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, body)]);
   const hostWith = (held: HeldRecord): OpenCaseHost | undefined => (on ? {
     t: (key) => key,
-    today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: config === 'rootPaper' ? 'd1' : 'c1',
+    today: '2031-03-02', deviceId: 'dev-a', now: () => NOW, newId: () => 'id-1', caseId: o.caseId ?? (config === 'rootPaper' ? 'd1' : 'c1'),
     state: { record: held, papers: [], lastSyncedAt: null,
       busy: false, error: null, change: async () => false },
     reload: vi.fn(), openPaper: vi.fn(),
@@ -333,5 +333,34 @@ describe('the paper a case began with', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.body).not.toMatch(/Mirel|Tandakar/);
     await waitFor(() => { expect(view.storedBody().caseRegister).toEqual({ version: 1, state: 'in', links: [] }); }, { timeout: 5000 });
+  }, 30000);
+
+  it.each([
+    ['a link that is no link', { caseLink: null }],
+    ['a damaged link', { caseLink: { root: 'd1' } }],
+    ['a state of a newer version', { caseRegister: { version: 2, state: 'in', links: [] } }],
+  ])('asks first when the paper of the case holds %s', async (_what, extra) => {
+    const calls: Call[] = [];
+    const matter = { ...(await authMatter()), parties: [parties[0]!], bareFacts: 'Tandakar signed it.', ...extra } as unknown as MatterBodyV1;
+    mount('rootPaper', matter, calls);
+    await screen.findByLabelText('Bare facts');
+    await pressExtract();
+    expect(extractsOf(calls)).toHaveLength(0);
+  }, 30000);
+
+  it('writes nothing into a paper that is only opened', async () => {
+    const view = mount('rootPaper', { ...(await authMatter()), parties: [parties[0]!] } as MatterBodyV1, []);
+    await screen.findByLabelText('Bare facts');
+    await act(async () => { await new Promise((r) => setTimeout(r, 1500)); });
+    expect(view.storedBody().caseRegister).toBeUndefined();
+  }, 30000);
+
+  it('sends nothing while it is not known whether the paper stands in a case', async () => {
+    const calls: Call[] = [];
+    mount('rootPaper', { ...(await authMatter()), parties: [parties[0]!], bareFacts: 'Tandakar signed it.' } as MatterBodyV1,
+      calls, { record: null, caseId: 'unread' });
+    await screen.findByLabelText('Bare facts');
+    await pressExtract();
+    expect(extractsOf(calls)).toHaveLength(0);
   }, 30000);
 });

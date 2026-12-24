@@ -54,8 +54,7 @@ import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
-import { linkPaper, standsInCase } from '@arzi/core/caseMembership';
-import type { CaseMatter } from '@arzi/core/caseTypes';
+import { paperStateOf, standsInCase } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
@@ -169,7 +168,7 @@ import { useMatterAutosave } from './useMatterAutosave';
 import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
 import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
-import type { OpenCaseHost } from './caseHost/useCaseHost';
+import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
@@ -1169,25 +1168,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
   // A paper that others of its case were made from can hold nothing of the case itself, while the case host knows it as
-  // a paper of the case. Its state is written once the case's record is read, and nothing is sent before that. With no
-  // record there is no case yet, only papers made from one another, and it stays as it is.
-  const hostRoot = caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
-    && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted)
-    && (matter as unknown as Record<string, unknown>).caseLink === undefined
-    && (matter as unknown as Record<string, unknown>).caseRegister === undefined;
-  const inCase = hostRoot || standsInCase(matter as unknown as Record<string, unknown>);
+  // a paper of the case. It is guarded like the others, and its state is written with the first name the guard adds:
+  // opening it writes nothing. With no record there is no case yet, only papers made from one another.
+  const caseBody = matter as unknown as Record<string, unknown>;
+  const holdsNoCase = caseLink === null && paperStateOf(caseBody) === null;
+  // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
+  const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
+  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
+    && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
+  const inCase = hostUnread || hostRoot || standsInCase(matter as unknown as Record<string, unknown>);
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
-  const writeRootState = hostRoot && caseRecordReady;
-  useEffect(() => {
-    if (!writeRootState) return;
-    editCasePaper((current) => {
-      const body = current as unknown as Record<string, unknown>;
-      return body.caseLink === undefined && body.caseRegister === undefined
-        ? linkPaper(current as unknown as CaseMatter, draftId, draftId) as unknown as MatterBodyV1 : current;
-    });
-  }, [writeRootState, editCasePaper, draftId]);
-  const casePeople = caseSwitchOn && inCase && !hostRoot && caseRecordReady ? caseRecord.people : null;
+  const casePeople = caseSwitchOn && inCase && caseRecordReady ? caseRecord.people : null;
   // The case's saved name choices for this paper. Without the port, or with the switch off or no case link, the
   // paper is guarded exactly as before.
   const namePort = p.nameChoices;
@@ -1205,7 +1197,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   });
   // Linked to a case whose host or record is loading, missing or unreadable, or whose saved name choices are still
   // being read: nothing is sent.
-  const caseBlockedMessage = caseSwitchOn && inCase && (hostRoot || !caseRecordReady)
+  const caseBlockedMessage = caseSwitchOn && inCase && !caseRecordReady
     ? translate(uiLang, caseHost?.copy === true ? 'case_names.copy_not_in_case'
       : caseRecord === 'missing' ? 'case_register.missing' : 'case_register.send_unread')
     : namesWaiting ? translate(uiLang, 'case_register.send_unread')

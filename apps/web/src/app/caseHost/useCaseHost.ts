@@ -15,7 +15,8 @@ import type { CaseHost } from './contract';
 
 // The case of the open draft when its drafts could not be read at all: no case of that id exists, so the register
 // reads as unread and the download is held back.
-const UNREAD_CASE = 'unread';
+/** The case id while the drafts can't be read and the open draft's own words name no case: nobody knows yet. */
+export const UNREAD_CASE = 'unread';
 
 /** The host of the open draft, with the state the tracker gives it. */
 export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort };
@@ -64,7 +65,7 @@ export const useCaseHost = (i: {
   const unreadHere = unread !== null && unread.store === store ? unread : null;
   const drafts = useMemo(() => (read !== null && read.store === store ? read.drafts : []), [read, store]);
   const open = drafts.find((one) => one.meta.id === openId) ?? (unreadHere?.draft ?? undefined);
-  const caseId = useMemo(() => (open !== undefined ? openCaseId(open, drafts)
+  const caseId = useMemo(() => (open !== undefined ? openCaseId(open, drafts) ?? unreadHere?.caseId ?? null
     : unreadHere !== null ? unreadHere.caseId : null), [open, drafts, unreadHere]);
 
   const register = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId, drafts, now });
