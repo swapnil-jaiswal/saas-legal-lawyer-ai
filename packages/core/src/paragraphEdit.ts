@@ -152,7 +152,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
     const edited: Paragraph = { ...paragraph, text, editedBy: 'advocate', editedAt: input.at };
     return {
       ok: true,
-      matter: withParagraphs(m, draft, revision.rev,
+      matter: withParagraphs(m, draft, revision,
         (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate)),
       before: snapshotOf(paragraph),
     };
@@ -168,7 +168,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   };
   return {
     ok: true,
-    matter: withParagraphs(m, draft, revision.rev,
+    matter: withParagraphs(m, draft, revision,
       (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate])),
     before,
   };
@@ -199,7 +199,7 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   // A split made new parts after this one. Undo removes them (while they still hold the words the split gave them)
   // and puts the one paragraph back as it was.
   const addedText = new Map((before.added ?? []).map((part) => [part.id, part.text]));
-  return withParagraphs(m, draft, revision.rev, (paragraphs) => paragraphs
+  return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
     .map((candidate) => candidate.id === paragraphId ? restored : candidate));
 };
@@ -218,7 +218,7 @@ export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): bo
   paragraphs.some((paragraph) => paragraph.editedBy === 'advocate');
 
 /** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
-const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, rev: number,
+const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDraft['revisions'][number],
   edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => ({
   ...m,
   sections: {
@@ -228,7 +228,9 @@ const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, rev: number,
       // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
       status: 'drafted',
       staleBecause: null,
-      revisions: draft.revisions.map((revision) => revision.rev !== rev ? revision : {
+      // Only the revision in force is changed. An older record may hold two revisions with the same number;
+      // the later one is the one in force, so the earlier one stays as it was instead of being edited with it.
+      revisions: draft.revisions.map((revision) => revision !== target ? revision : {
         ...revision,
         paragraphs: edit(revision.paragraphs),
       }),
