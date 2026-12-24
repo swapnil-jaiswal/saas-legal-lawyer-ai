@@ -313,13 +313,15 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
 
   // While a Dates sheet is open its row is placed by the dates it had when the sheet opened (see heldPlace).
   const placeOf = (item: DraftMeta): DraftMeta => (heldPlace !== null && item.id === heldPlace.id ? heldPlace : item);
-  // A filed or archived draft is finished business and waits on nothing (as in Week and the Tracker). It keeps its row
-  // while its own sheet is open, and while a change to it is not saved, so Try again stays in reach.
-  const waits = (item: DraftMeta): boolean => {
-    const { status } = placeOf(item);
-    return (status !== 'filed' && status !== 'archived') || item.id === datesFor || store.failedOf(item.id);
+  // A filed or archived draft is finished business: its work is no longer due (as in Week and the Tracker). A hearing
+  // still to come keeps it here, by that date alone, so no court date leaves the page. It also keeps its row while its
+  // own sheet is open, and while a change to it is not saved, so Try again stays in reach.
+  const waiting = (item: DraftMeta): DraftMeta[] => {
+    const held = placeOf(item);
+    if ((held.status !== 'filed' && held.status !== 'archived') || item.id === datesFor || store.failedOf(item.id)) return [item];
+    return typeof item.nextDate === 'string' && item.nextDate >= today ? [{ ...item, dueDate: null }] : [];
   };
-  const rows = liveOf(items).filter(waits).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));
+  const rows = liveOf(items).flatMap(waiting).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));
 
   if (rows.length === 0) {
     return (

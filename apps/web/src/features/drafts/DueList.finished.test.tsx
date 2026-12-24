@@ -39,6 +39,15 @@ describe('a finished draft on Due', () => {
     expect(screen.queryByText('Invented finished plea')).toBeNull();
   });
 
+  it('filed, with a hearing still to come, it stays under that date and is not called overdue', () => {
+    const filed = (id: string, title: string, nextDate: string) => ({ ...meta(id, title, 'filed'), nextDate });
+    render(<DueList items={[filed('d1', 'Invented heard plea', '2026-12-10'), filed('d2', 'Invented listed plea', '2026-12-28')]}
+      today={TODAY} onOpen={vi.fn()} />);
+    expect(screen.queryByText('Invented heard plea')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Invented listed plea' })).toBeInTheDocument();
+    expect(screen.queryByText(/Overdue/)).toBeNull();
+  });
+
   it('marked as filed in its own sheet, it leaves when the sheet closes and the keyboard goes to the heading', async () => {
     render(<Harness />);
     await fileFirst();
