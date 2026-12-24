@@ -7,7 +7,10 @@ import type { IsoDateTime } from './types'
 
 export type WordChoice = 'hide' | 'ask'
 export interface WordChoiceMark { choice: WordChoice; at: IsoDateTime }
-export interface PersonNameChoices { words: Record<string, WordChoiceMark>; confirmedAliases: string[] }
+/** The advocate went through this person's spellings, under the name (folded) the person had then. `seen`: the proposed
+ *  spellings (folded) that were on screen, so one that turns up later asks for a new check. */
+export interface SpellingsMark { at: IsoDateTime; name: string; seen?: string[] }
+export interface PersonNameChoices { words: Record<string, WordChoiceMark>; confirmedAliases: string[]; checked?: SpellingsMark }
 export interface CaseNameChoices {
   caseId: string
   people: Record<string, PersonNameChoices>
@@ -26,7 +29,7 @@ const dictOf = <T>(entries: Iterable<readonly [string, T]>): Record<string, T> =
   Object.fromEntries([...entries].sort(([a], [b]) => byText(a, b)))
 
 const ITEM_KEYS: readonly string[] = ['caseId', 'people', 'papers']
-const PERSON_KEYS: readonly string[] = ['words', 'confirmedAliases']
+const PERSON_KEYS: readonly string[] = ['words', 'confirmedAliases', 'checked']
 const MARK_KEYS: readonly string[] = ['choice', 'at']
 
 const textOf = (value: unknown): string => {
@@ -104,6 +107,22 @@ const pickMark = (x: WordChoiceMark, y: WordChoiceMark, now = Date.now()): WordC
   return withMarkExtras(primary, other)
 }
 
+const readChecked = (value: unknown): SpellingsMark | null => {
+  if (!isPlain(value) || !hasOwn(value, 'at') || !hasOwn(value, 'name')) return null
+  if (!isTime(value.at) || typeof value.name !== 'string' || value.name === '') return null
+  const { seen: rawSeen, ...rest } = value
+  const seen = Array.isArray(rawSeen) ? rawSeen.filter((one): one is string => typeof one === 'string' && one !== '') : null
+  return { ...rest, at: value.at, name: value.name, ...(seen === null ? {} : { seen }) }
+}
+
+/** Two devices: the later check wins. At the same instant the choice does not depend on which side is given first. */
+const pickChecked = (x: SpellingsMark | undefined, y: SpellingsMark | undefined): SpellingsMark | undefined => {
+  if (x === undefined || y === undefined) return x ?? y
+  const apart = Date.parse(x.at) - Date.parse(y.at)
+  if (apart !== 0) return apart > 0 ? x : y
+  return textOf(x) >= textOf(y) ? x : y
+}
+
 const readPerson = (value: unknown): PersonNameChoices | null => {
   if (!isPlain(value)) return null
   if (!hasOwn(value, 'words') || !isPlain(value.words)) return null
@@ -127,7 +146,9 @@ const readPerson = (value: unknown): PersonNameChoices | null => {
     }
   }
   // A damaged list of spellings reads as an empty one, so the person's word choices are still kept.
-  return { ...value, words: dictOf(words), confirmedAliases } as unknown as PersonNameChoices
+  const { checked: rawChecked, ...rest } = value
+  const checked = readChecked(rawChecked)
+  return { ...rest, words: dictOf(words), confirmedAliases, ...(checked === null ? {} : { checked }) } as unknown as PersonNameChoices
 }
 
 const readLeaves = (value: unknown): PaperLeaves | null => {
@@ -281,6 +302,37 @@ export const withConfirmedAlias = (
   }))
 }
 
+/** Marks the person's spellings as checked under the name the person has now. */
+export const withSpellingsChecked = (
+  item: CaseNameChoices | null | undefined,
+  person: { id: string; name: string },
+  at: IsoDateTime,
+  caseId?: string,
+  seen?: readonly string[],
+): CaseNameChoices => {
+  if (!isTime(at)) throw new TypeError('A check needs a valid time')
+  if (typeof person.id !== 'string' || person.id === '') throw new TypeError('A check needs a person id')
+  const name = typeof person.name === 'string' ? foldName(person.name) : ''
+  if (name === '') throw new TypeError('A check needs a name')
+  const words = seen === undefined ? {} : { seen: [...new Set(seen.map(foldName).filter((one) => one !== ''))].sort(byText) }
+  return withPerson(baseFor(item, caseId), person.id, (held) =>
+    ({ ...held, checked: { at: laterThan(at, held.checked?.at), name, ...words } }))
+}
+
+/** True while the spellings were checked under this very name: a person renamed since is to be checked again. `shown`:
+ *  the spellings proposed now; one that was not seen at the check asks for a new one. */
+export const spellingsChecked = (
+  item: CaseNameChoices | null | undefined,
+  person: { id: string; name: string },
+  shown: readonly string[] = [],
+): boolean => {
+  const read = readNameChoices(item)
+  const checked = read === null ? undefined : personOfItem(read, person.id)?.checked
+  if (checked === undefined || typeof person.name !== 'string' || checked.name !== foldName(person.name)) return false
+  const seen = new Set(checked.seen ?? [])
+  return shown.every((one) => foldName(one) === '' || seen.has(foldName(one)))
+}
+
 /** Two devices: the union of confirmed aliases; for each word the later choice wins, on a tie 'hide'.
  *  Two items of different cases are refused. */
 export const mergeNameChoices = (
@@ -317,7 +369,8 @@ export const mergeNameChoices = (
       (two ?? {}) as unknown as Record<string, unknown>,
       PERSON_KEYS,
     )
-    people.set(id, { ...extras, words: dictOf(words), confirmedAliases: aliases } as unknown as PersonNameChoices)
+    const checked = pickChecked(one?.checked, two?.checked)
+    people.set(id, { ...extras, words: dictOf(words), confirmedAliases: aliases, ...(checked === undefined ? {} : { checked }) } as unknown as PersonNameChoices)
   }
   const extras = mergeExtra(
     (left ?? {}) as unknown as Record<string, unknown>,

@@ -68,8 +68,8 @@ function Harness({ port, text, matter, people = PEOPLE }: { port: NameChoicesPor
     <UiLangProvider value="en">
       <button type="button" onClick={send}>send</button>
       {nq.open.length === 0 ? null : (
-        <NameQuestionsCard open={nq.open} storageRefused={nq.storageRefused} onHide={nq.onHide} onLeave={nq.onLeave}
-          onHideAll={nq.onHideAll} onCancel={nq.onCancel} />
+        <NameQuestionsCard open={nq.open} answeredBefore={nq.answeredBefore} storageRefused={nq.storageRefused} onHide={nq.onHide} onLeave={nq.onLeave}
+          onHideAll={nq.onHideAll} paperOnly={nq.paperOnly} onCancel={nq.onCancel} />
       )}
       {nq.error === null ? null : <p role="alert">{nq.error}</p>}
     </UiLangProvider>
@@ -93,7 +93,7 @@ describe('useNameQuestions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     expect(screen.getByRole('dialog', { name: 'Is this a person in your case?' })).toBeVisible();
     expect(sent).toEqual([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saves).toHaveLength(1);
     expect(saves[0]!.people.p1!.words.tandakar!.choice).toBe('hide');
@@ -108,6 +108,30 @@ describe('useNameQuestions', () => {
     expect(saves).toHaveLength(1);
     const read = readNameChoices(item());
     expect(read?.papers?.m1?.tandakar?.length).toBeGreaterThan(0);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('promises to hide in the case only what the case keeps, and in this paper anything else', () => {
+    setup('मिरेल टंडाकर signed it.');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(screen.getAllByRole('button', { name: /^Hide in this paper: / }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Hide in this case: / })).toBeNull();
+    cleanup();
+    setup('Tandakar signed it.');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(screen.getByRole('button', { name: 'Hide in this case: Tandakar' })).toBeVisible();
+  });
+
+  it('says that a word was left before when a new sentence brings it back', async () => {
+    const { textRef } = setup('Notice to Mirel Tandakar was served. Tandakar signed it.');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(screen.queryByText(/^You left this word before/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Tandakar' }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toHaveLength(1);
+    textRef.current = 'Notice to Mirel Tandakar was served. Tandakar signed it. Later Tandakar left the shop.';
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(screen.getByText(/^You left this word before/)).toBeVisible();
     expect(sent).toHaveLength(1);
   });
 
@@ -133,7 +157,7 @@ describe('useNameQuestions', () => {
   it('a failed save sends nothing and says so in plain words', async () => {
     const { saves } = setup('Tandakar signed.', null, true);
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saves).toEqual([]);
     expect(sent).toEqual([]);
@@ -150,7 +174,7 @@ describe('useNameQuestions', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sent).toEqual([]);
     expect(screen.getByRole('heading', { level: 3, name: 'Quenby' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Quenby' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Quenby' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sent).toEqual(['Quenby signed.']);
   });
@@ -160,7 +184,7 @@ describe('useNameQuestions', () => {
     const press = screen.getByRole('button', { name: 'send' });
     fireEvent.click(press);
     fireEvent.click(press);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sent).toHaveLength(1);
   });
@@ -173,7 +197,7 @@ describe('useNameQuestions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     expect(screen.getByRole('dialog')).toBeVisible();
     expect(sent).toEqual([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sent).toEqual(['Tandakar signed.']);
   });
@@ -182,7 +206,7 @@ describe('useNameQuestions', () => {
     const { item } = setup('Tandakar signed.', null, false, true);
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     expect(screen.getByText(/could not be saved on this device/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(sent).toEqual(['Tandakar signed.']);
@@ -220,7 +244,7 @@ describe('useNameQuestions', () => {
       const heading = dialog.querySelector('h3')?.textContent ?? ''
       expect(heading, text).not.toBe('')
       const action = i % 3
-      if (action === 0) fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Hide ${heading}$`) }))
+      if (action === 0) fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Hide in this case: ${heading}$`) }))
       else if (action === 1) fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Leave ${heading}$`) }))
       else fireEvent.click(screen.getByRole('button', { name: 'Hide all' }))
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -234,7 +258,7 @@ describe('useNameQuestions', () => {
   it('keeps an answer pressed while another one is being saved', async () => {
     const { saves, matterRef } = setup('Notice to Tandakar was served. Sorvath signed it.');
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this case: Tandakar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leave Sorvath' }));
     await waitFor(() => { expect(sent).toHaveLength(1); });
     expect(saves).toHaveLength(2);

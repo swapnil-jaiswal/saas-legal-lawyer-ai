@@ -86,6 +86,14 @@ describe('PeopleSpellings', () => {
     expect(screen.queryByText('People and spellings')).toBeNull();
   });
 
+  it('says when a check is kept for this session only', () => {
+    show({ onChecked: vi.fn(async () => true) });
+    expect(screen.queryByText(/kept for this session only/)).toBeNull();
+    cleanup();
+    show({ onChecked: vi.fn(async () => true), storageRefused: true });
+    expect(screen.getByText(/kept for this session only/)).toBeVisible();
+  });
+
   it('shows no part when the case has no hidden person', () => {
     show({ people: [{ ...personOf('p1', 'Visible Person'), hide: [{ id: 'h1', value: false, after: [], at: AT, device: 'dev-a' }] }] });
     expect(screen.queryByText('People and spellings')).toBeNull();

@@ -4,7 +4,7 @@ import { caseRecordOf, personOf } from '@arzi/core/caseFixtures';
 import { readCaseRecord } from '@arzi/core/caseState';
 import {
   emptyNameChoices, mergeNameChoices, nameChoicesOfRecord, readNameChoices, withConfirmedAlias,
-  withConfirmedAliases, withWordChoice, wordChoiceOf, type CaseNameChoices,
+  withConfirmedAliases, withSpellingsChecked, withWordChoice, spellingsChecked, wordChoiceOf, type CaseNameChoices,
 } from './nameChoices';
 import { checkBackupPayload } from './backup';
 import { foldName } from './caseNameForms';
@@ -349,5 +349,38 @@ describe('the word is folded on write and read', () => {
     const merged = mergeNameChoices(left, right);
     expect(Object.keys(merged.people.p1!.words)).toEqual([k('Sharma')]);
     expect(merged.people.p1!.words[k('Sharma')]).toEqual({ choice: 'hide', at: LATER });
+  });
+});
+
+describe('the check of a person\'s spellings', () => {
+  const mirel = { id: 'p1', name: 'Mirel Tandakar' };
+  it('holds until the person is renamed, and another change of the person keeps it', () => {
+    expect(spellingsChecked(null, mirel)).toBe(false);
+    const item = withConfirmedAlias(withSpellingsChecked(null, mirel, AT, 'c1'), 'p1', 'Mirel T.');
+    expect(spellingsChecked(roundTrip(item) as CaseNameChoices, { ...mirel, name: 'mirel  tandakar' })).toBe(true);
+    expect(spellingsChecked(item, { ...mirel, name: 'Mirel Tandekar' })).toBe(false);
+    expect(spellingsChecked(item, { ...mirel, id: 'p2' })).toBe(false);
+  });
+  it('merges to the later check from either side, and keeps the check only one device has', () => {
+    const old = withSpellingsChecked(emptyNameChoices('c1'), mirel, EARLIER);
+    const renamed = withSpellingsChecked(emptyNameChoices('c1'), { id: 'p1', name: 'Mirel Tandekar' }, LATER);
+    expect(mergeNameChoices(old, renamed)).toEqual(mergeNameChoices(renamed, old));
+    expect(mergeNameChoices(old, renamed).people.p1!.checked).toEqual({ at: LATER, name: k('Mirel Tandekar') });
+    expect(spellingsChecked(mergeNameChoices(choice('p1', 'Mirel', 'hide', AT), old), mirel)).toBe(true);
+    const tie = withSpellingsChecked(emptyNameChoices('c1'), { id: 'p1', name: 'Mirel Tandekar' }, EARLIER);
+    expect(mergeNameChoices(old, tie)).toEqual(mergeNameChoices(tie, old));
+  });
+  it('asks for a new check when a spelling turns up that was not on screen', () => {
+    const item = roundTrip(withSpellingsChecked(null, mirel, AT, 'c1', ['Mirell Tandakar', ''])) as CaseNameChoices;
+    expect(spellingsChecked(item, mirel, ['mirell  tandakar'])).toBe(true);
+    expect(spellingsChecked(item, mirel, ['Mirell Tandakar', 'Mirel Tandaker'])).toBe(false);
+    expect(spellingsChecked(withSpellingsChecked(null, mirel, AT, 'c1'), mirel, ['Mirell'])).toBe(false);
+  });
+  it('a damaged check reads as none and loses nothing else', () => {
+    const item = choice('p1', 'Mirel', 'hide', AT);
+    for (const checked of [null, 'yes', {}, { at: 'never', name: 'x' }, { at: AT, name: '' }]) {
+      const read = readNameChoices({ ...item, people: { p1: { ...item.people.p1, checked } } });
+      expect(read).toEqual(item);
+    }
   });
 });

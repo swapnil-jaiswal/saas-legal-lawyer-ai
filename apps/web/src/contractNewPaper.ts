@@ -51,6 +51,8 @@ export interface StartPaperDeps {
   read(): Promise<DraftRecord | null>;
   /** Writes the new draft under a new id and answers that id, or null when it was not written. */
   create(form: PaperForm, startBody: MatterBodyV1): Promise<string | null>;
+  /** The id the source's case goes by when it is not the source's own (CaseHost.rootId). */
+  rootId?: string;
 }
 export type StartPaperFailure = 'not_saved' | 'not_found' | 'not_readable' | 'not_created';
 export type StartPaperResult = { ok: true; id: string } | { ok: false; reason: StartPaperFailure };

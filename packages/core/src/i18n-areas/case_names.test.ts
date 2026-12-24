@@ -45,7 +45,7 @@ describe('caseNamesWords', () => {
   it('holds the title, the plain line, the buttons and the last line verbatim', () => {
     expect(caseNamesWords['case_names.title']!.en).toBe('Is this a person in your case?');
     expect(caseNamesWords['case_names.nothing_sent']!.en).toBe('Nothing is sent until every word is answered.');
-    expect(caseNamesWords['case_names.hide']!.en).toBe('Hide');
+    expect(caseNamesWords['case_names.hide']!.en).toBe('Hide in this case');
     expect(caseNamesWords['case_names.leave']!.en).toBe('Leave');
     expect(caseNamesWords['case_names.hide_all']!.en).toBe('Hide all');
     expect(caseNamesWords['case_names.cancel']!.en).toBe('Cancel');

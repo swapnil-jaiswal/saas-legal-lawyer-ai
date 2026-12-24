@@ -7,7 +7,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import { hiddenPeople } from '@arzi/core/casePeople';
 import { foldName, wordsOfForms } from '@arzi/core/caseNameForms';
 import { soundKeysOf, strictSoundKeysOf } from '@arzi/core/caseSoundKeys';
-import { readNameChoices, type CaseNameChoices, type WordChoice } from '@arzi/core/nameChoices';
+import { readNameChoices, spellingsChecked, type CaseNameChoices, type WordChoice } from '@arzi/core/nameChoices';
 import type { T } from '../../contractNext';
 import { SpellingsRow } from '../caseNames/SpellingsRow';
 import type { SpellingsRowWord } from '../caseNames/SpellingsRow';
@@ -22,6 +22,10 @@ export interface PeopleSpellingsProps {
   onConfirm(personId: string, spelling: string): Promise<boolean>;
   onAdd(personId: string, spelling: string): Promise<boolean>;
   onChoice(personId: string, word: string, choice: WordChoice): Promise<boolean>;
+  /** True when this device keeps the answers for this session only. */
+  storageRefused?: boolean;
+  /** The advocate has checked this person's spellings, with these proposed ones on screen. */
+  onChecked?(personId: string, name: string, seen: readonly string[]): Promise<boolean>;
 }
 
 const WORD = /[\p{L}\p{M}\p{N}']+/gu;
@@ -111,6 +115,14 @@ export const proposalsFor = (
   return out;
 };
 
+/** Every spelling Arzi looks for, the person's name first. */
+const formsOf = (person: CasePerson, choices: CaseNameChoices | null): string[] => uniqueSpellings([person.name,
+  ...(person.aliases ?? []), ...(readNameChoices(choices)?.people[person.id]?.confirmedAliases ?? [])]);
+
+/** True while the advocate's check still covers this person: the same name, and no proposed spelling they have not seen. */
+export const isSpellingChecked = (person: CasePerson, papers: readonly DraftRecord[], choices: CaseNameChoices | null): boolean =>
+  spellingsChecked(choices, person, proposalsFor(person, papers, formsOf(person, choices)));
+
 const choiceOf = (choices: CaseNameChoices | null, personId: string, foldedWord: string): WordChoice => {
   const read = readNameChoices(choices);
   const words = read?.people[personId]?.words ?? {};
@@ -140,7 +152,7 @@ const displayForms = (forms: readonly string[]): Map<string, string> => {
 };
 
 export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, choices, ready, onConfirm, onAdd,
-  onChoice }) => {
+  onChoice, onChecked, storageRefused = false }) => {
   const headingId = useId();
   const [refused, setRefused] = useState(false);
   const hidden = useMemo(() => hiddenPeople(people), [people]);
@@ -156,12 +168,12 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
 
   return (
     <section className="case-page__people" aria-labelledby={headingId}>
-      <h2 id={headingId} className="section-title">{t('case_names.people_spellings')}</h2>
+      <h2 id={headingId} tabIndex={-1} className="section-title">{t('case_names.people_spellings')}</h2>
       {refused ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
+      {storageRefused ? <p role="status">{t('case_names.not_saved_device')}</p> : null}
       {hidden.map((person) => {
         const confirmedAliases = readNameChoices(choices)?.people[person.id]?.confirmedAliases ?? [];
-        const forms = uniqueSpellings([person.name, ...(person.aliases ?? []), ...confirmedAliases]);
-        const confirmed = forms;
+        const confirmed = formsOf(person, choices);
         const proposals = proposalsFor(person, papers, confirmed);
         const sourceAliases = [person.name, ...(person.aliases ?? []), ...confirmedAliases];
         const { words, notLookedForAlone } = wordsOfForms({ id: person.id, name: person.name, aliases: sourceAliases });
@@ -182,6 +194,8 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
             onConfirm={(spelling) => { void press(() => onConfirm(person.id, spelling)); }}
             onAdd={(spelling) => press(() => onAdd(person.id, spelling))}
             onChoice={(word, choice) => { void press(() => onChoice(person.id, word, choice)); }}
+            checked={spellingsChecked(choices, person, proposals)}
+            {...(onChecked === undefined ? {} : { onChecked: () => press(() => onChecked(person.id, person.name, proposals)) })}
           />
         );
       })}

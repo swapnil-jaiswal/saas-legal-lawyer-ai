@@ -97,4 +97,10 @@ describe('startPaper', () => {
     expect(await startPaper(FORM, CHOICE, setup({ read: async () => record({}) }).deps)).toEqual({ ok: true, id: 'made' });
     expect(build.mock.calls[0]?.[0]).toMatchObject({ source: emptyMatter() });
   });
+  it('puts a paper made from a copy into the case that the copy goes by', async () => {
+    build.mockReturnValue({ ...BUILT, caseLink: { root: 'old', sourceDraftId: 'old' } });
+    const { deps, create } = setup({ rootId: 'first' });
+    await startPaper(FORM, CHOICE, deps);
+    expect(create.mock.calls[0]?.[1].caseLink).toEqual({ root: 'first', sourceDraftId: 'old' });
+  });
 });

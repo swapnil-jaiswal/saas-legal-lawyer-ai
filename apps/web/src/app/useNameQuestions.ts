@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { hiddenPeople } from '@arzi/core/casePeople';
+import { foldName, wordsOfForms } from '@arzi/core/caseNameForms';
 import type { OpenNameWord, PaperLeaves } from '@arzi/core/caseNameDecisions';
 import { withLeave } from '@arzi/core/caseNameDecisions';
 import type { CaseNameChoices } from '@arzi/core/nameChoices';
@@ -35,6 +36,10 @@ export interface NameQuestionsOptions {
 
 export interface NameQuestions {
   open: OpenNameWord[];
+  /** The open words that were left in this paper before: they stand in other sentences too. */
+  answeredBefore: string[];
+  /** The open words the case keeps no choice for, so Hide holds in this paper only. */
+  paperOnly: string[];
   error: string | null;
   /** True when the answers could not be saved on this device and are kept in memory for this session only. */
   storageRefused: boolean;
@@ -53,6 +58,7 @@ interface Pending {
 export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
   const { port, active, caseId, paperId, people, now, saveFailedText } = o;
   const [open, setOpen] = useState<OpenNameWord[]>([]);
+  const [answeredBefore, setAnsweredBefore] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [memoryOnly, setMemoryOnly] = useState(false);
   const pendingRef = useRef<Pending | null>(null);
@@ -102,9 +108,12 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     if (pendingRef.current !== null) return true;
     setError(null);
     pendingRef.current = { open: words, retry };
+    const left = names().leaves;
+    setAnsweredBefore(words.filter((row) => row.place === undefined && Object.hasOwn(left, row.word)
+      && (left[row.word] ?? []).length > 0).map((row) => row.word));
     setOpen(words);
     return true;
-  }, []);
+  }, [names]);
 
   const gate = useMemo<NameGate>(() => ({ names, ask }), [names, ask]);
 
@@ -113,6 +122,16 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     const namesWant = new Set(row.people);
     return hidden.filter((person) => namesWant.has(person.name)).map((person) => person.id);
   }, [people]);
+
+  // The case keeps a choice for a single word of a person's known spellings. A row made of anything else, such as the
+  // whole name in another script, is hidden in this paper and asked about again in the next one.
+  const paperOnly = useMemo<string[]>(() => {
+    const known = new Set(hiddenPeople(people ?? []).flatMap((person) =>
+      wordsOfForms({ id: person.id, name: person.name, aliases: person.aliases }).words
+        .map((word) => JSON.stringify([person.name, foldName(word)]))));
+    return open.filter((row) => row.place === undefined
+      && !row.people.some((name) => known.has(JSON.stringify([name, foldName(row.word)])))).map((row) => row.word);
+  }, [open, people]);
 
   /** Takes answered rows off the card. The held action goes on once, when no row is left. */
   const dropWords = useCallback((words: readonly string[]): void => {
@@ -218,5 +237,5 @@ export const useNameQuestions = (o: NameQuestionsOptions): NameQuestions => {
     setError(null);
   }, []);
 
-  return { open, error, storageRefused: memoryOnly || port?.storageRefused === true, gate, onHide, onLeave, onHideAll, onCancel };
+  return { open, answeredBefore, paperOnly, error, storageRefused: memoryOnly || port?.storageRefused === true, gate, onHide, onLeave, onHideAll, onCancel };
 };

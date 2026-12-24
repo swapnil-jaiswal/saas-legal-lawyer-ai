@@ -38,6 +38,42 @@ afterEach(() => {
 });
 
 describe('SpellingsRow', () => {
+  it('says beside the single words that a paper keeps hiding what it already hides', () => {
+    show();
+    expect(screen.getByText('A paper that already hides a word keeps hiding it, whatever you choose here.')).toBeVisible();
+    cleanup();
+    show({ words: [] });
+    expect(screen.queryByText(/keeps hiding it/)).toBeNull();
+  });
+
+  it('asks for the check only where it can be kept, and waits for a spelling still in the box', () => {
+    show();
+    expect(screen.queryByRole('button', { name: /I have checked/ })).toBeNull();
+    cleanup();
+    const onChecked = vi.fn();
+    show({ onChecked });
+    const button = screen.getByRole('button', { name: 'I have checked these spellings: Kamal Sagar' });
+    fireEvent.change(screen.getByLabelText('Add a spelling'), { target: { value: 'K. Sagar' } });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription('Add the spelling you typed, or clear the box, before you finish the check.');
+    fireEvent.change(screen.getByLabelText('Add a spelling'), { target: { value: '' } });
+    fireEvent.click(button);
+    expect(onChecked).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that the spellings are checked and gives the keyboard to the heading, never to a button', () => {
+    const onChecked = vi.fn();
+    const ui = (checked: boolean) => <SpellingsRow {...base({ onChecked, checked })} />;
+    const { rerender } = render(ui(false));
+    const button = screen.getByRole('button', { name: /I have checked/ });
+    button.focus();
+    fireEvent.click(button);
+    rerender(ui(true));
+    expect(screen.getByText('Spellings checked')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /I have checked/ })).toBeNull();
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
+  });
+
   it('shows the person name, proposed spellings with Confirm and the confirmed ones', () => {
     const props = show();
     expect(screen.getByRole('heading', { level: 3, name: 'Spellings for Kamal Sagar' })).toBeVisible();

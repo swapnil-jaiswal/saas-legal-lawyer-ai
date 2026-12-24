@@ -3,7 +3,7 @@ import type { CasePerson } from '@arzi/core/caseTypes';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import type { CaseNameChoices } from '@arzi/core/nameChoices';
 import { paperStateOf } from '@arzi/core/caseMembership';
-import { decideNames, sentenceKeyOf, type NameDecision, type OpenNameWord, type PaperLeaves } from '@arzi/core/caseNameDecisions';
+import { decideNames, sentenceKeyOf, type NameDecision, type OpenNameWord, type PaperLeaves, type PlaceSource } from '@arzi/core/caseNameDecisions';
 import { devanagariRunsForHidden, latinRunsForHidden, withCaseNames } from '@arzi/core/caseWords';
 import { hiddenPeople } from '@arzi/core/casePeople';
 import { foldName } from '@arzi/core/caseNameForms';
@@ -17,37 +17,43 @@ const NOT_TEXT_KEYS: ReadonlySet<string> = new Set([
   'key', 'annexure', 'status', 'kind', 'authorityId', 'passageId', 'docId',
 ]);
 
-const collectStrings = (value: unknown, key: string | null, out: string[]): void => {
+/** The fields of a request that hold the words of a judgment, or the pages of a document being read. */
+const SOURCE_KEYS: Readonly<Record<string, PlaceSource>> = { authorities: 'judgment', passages: 'judgment', passage: 'judgment', pages: 'document' };
+const sourceAt = (key: string, above: PlaceSource): PlaceSource =>
+  (Object.prototype.hasOwnProperty.call(SOURCE_KEYS, key) ? SOURCE_KEYS[key] as PlaceSource : above);
+
+interface TextAt { text: string; where: PlaceSource }
+const collectStrings = (value: unknown, key: string | null, out: TextAt[], where: PlaceSource = 'draft'): void => {
   if (typeof value === 'string') {
-    if (key === null || !NOT_TEXT_KEYS.has(key)) out.push(value);
+    if (key === null || !NOT_TEXT_KEYS.has(key)) out.push({ text: value, where });
     return;
   }
   if (Array.isArray(value)) {
-    for (const item of value) collectStrings(item, key, out);
+    for (const item of value) collectStrings(item, key, out, where);
     return;
   }
   if (value !== null && typeof value === 'object') {
-    for (const [itemKey, item] of Object.entries(value)) collectStrings(item, itemKey, out);
+    for (const [itemKey, item] of Object.entries(value)) collectStrings(item, itemKey, out, sourceAt(itemKey, where));
   }
 };
 
 /** Every string the built request carries that can hold free text: the whole body is walked, so a support-check
  *  passage, an authority title or a passage text is read like any other field. Only ids, keys and enum values are
  *  left out. */
-const requestTexts = (request: unknown): string[] => {
-  const out: string[] = [];
+const requestTexts = (request: unknown): TextAt[] => {
+  const out: TextAt[] = [];
   collectStrings(request, null, out);
-  return [...new Set(out.filter((text) => text.trim() !== ''))];
+  return out.filter((one) => one.text.trim() !== '');
 };
 
 const MAX_PASSES = 4;
 type Piece = NameDecision['places'][number];
 
 /** The words of the found pieces that the map would leave readable: a gap between what the finder and the masker read. */
-const uncovered = (texts: readonly string[], pieces: readonly Piece[], map: MaskMap): string[] => {
+const uncovered = (texts: readonly string[], pieces: readonly Piece[], map: MaskMap): { text: string; textIndex: number }[] => {
   if (pieces.length === 0) return [];
   const hidden = hiddenPlaces(texts, map);
-  const left: string[] = [];
+  const left: { text: string; textIndex: number }[] = [];
   for (const piece of pieces) {
     const text = texts[piece.textIndex] as string;
     const places = hidden[piece.textIndex] ?? [];
@@ -59,7 +65,7 @@ const uncovered = (texts: readonly string[], pieces: readonly Piece[], map: Mask
       // A lone initial can't be hidden by itself: the whole piece is offered instead.
       const alone = Array.from(word[0].replace(/[^\p{L}]/gu, '')).length < 2;
       const whole = alone ? wholeWordsAt(text, piece.start, piece.end) : wholeWordsAt(text, start, end);
-      if (!left.includes(whole)) left.push(whole);
+      if (!left.some((one) => one.text === whole && one.textIndex === piece.textIndex)) left.push({ text: whole, textIndex: piece.textIndex });
     }
   }
   return left;
@@ -83,10 +89,16 @@ const lettersApart = (text: string, name: string): { start: number; end: number 
   return match === null ? null : { start: match.index, end: match.index + match[0].length };
 };
 
-const placeRow = (piece: string, tried: ReadonlySet<string>, words: readonly string[] = [piece]): OpenNameWord => ({
-  word: foldName(piece), shown: piece, people: [], visibleParty: null, sentences: [], joined: [...words], place: piece,
+const placeRow = (piece: string, tried: ReadonlySet<string>, where: PlaceSource, words: readonly string[] = [piece]): OpenNameWord => ({
+  word: foldName(piece), shown: piece, people: [], visibleParty: null, sentences: [], joined: [...words], place: piece, where,
   ...(words.every((word) => tried.has(word)) ? { stuck: true as const } : {}),
 });
+
+/** The same words stand in a second text too. A text the advocate can't change is the one to tell. */
+const alsoAt = (rows: readonly OpenNameWord[], word: string, where: PlaceSource): void => {
+  const row = rows.find((one) => one.word === word && one.where === 'draft');
+  if (row !== undefined) row.where = where;
+};
 
 /** The words of a name that still stand in a text when another part of it is hidden already. */
 const wordsLeft = (text: string, name: string): string[] => {
@@ -99,9 +111,10 @@ const wordsLeft = (text: string, name: string): string[] => {
 
 /** The places the last check would refuse, read before anything is sent. The case's own names are looked for whether
  *  or not the finder saw them, so a spelling it misses is asked about and never sent. */
-const refusedRows = (i: { request: unknown; map: MaskMap; have: Set<string>; tried: ReadonlySet<string> }): OpenNameWord[] => {
+const refusedRows = (i: { request: unknown; map: MaskMap; have: Set<string>; tried: ReadonlySet<string>;
+  open: readonly OpenNameWord[] }): OpenNameWord[] => {
   const rows: OpenNameWord[] = [];
-  const visit = (value: unknown): void => {
+  const visit = (value: unknown, where: PlaceSource): void => {
     if (typeof value === 'string') {
       for (const hit of findUnmaskedPlaces(value, i.map)) {
         const at = hit.piece === null ? -1 : value.indexOf(hit.piece);
@@ -110,14 +123,20 @@ const refusedRows = (i: { request: unknown; map: MaskMap; have: Set<string>; tri
         const piece = found !== null ? wholeWordsAt(value, found.start, found.end)
           : words.length > 0 ? words.join(' ') : hit.piece ?? hit.name;
         const word = foldName(piece);
-        if (word === '' || i.have.has(word)) continue;
+        if (word === '') continue;
+        if (i.have.has(word)) {
+          alsoAt([...i.open, ...rows], word, where);
+          continue;
+        }
         i.have.add(word);
-        rows.push(placeRow(piece, i.tried, words.length > 0 ? words : [piece]));
+        rows.push(placeRow(piece, i.tried, where, words.length > 0 ? words : [piece]));
       }
-    } else if (Array.isArray(value)) value.forEach(visit);
-    else if (value !== null && typeof value === 'object') Object.values(value).forEach(visit);
+    } else if (Array.isArray(value)) value.forEach((item) => visit(item, where));
+    else if (value !== null && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) visit(item, sourceAt(key, where));
+    }
   };
-  visit(maskDeep(i.request, i.map));
+  visit(maskDeep(i.request, i.map), 'draft');
   return rows;
 };
 
@@ -173,7 +192,16 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
   // never in the request. Every text read here (for the rows and their sentence keys) is read the same way.
   const shownTexts = (req: unknown, parties: readonly Party[]): string[] => {
     const map = buildMaskMapFromParties([...parties]);
-    return [...new Set(requestTexts(req).map((text) => unmask(text, map)))];
+    return [...new Set(requestTexts(req).map((one) => unmask(one.text, map)))];
+  };
+  const sourcesOf = (req: unknown, parties: readonly Party[], texts: readonly string[]): PlaceSource[] => {
+    const map = buildMaskMapFromParties([...parties]);
+    const held = new Map<string, PlaceSource>();
+    for (const one of requestTexts(req)) {
+      const text = unmask(one.text, map);
+      if (held.get(text) === undefined || held.get(text) === 'draft') held.set(text, one.where);
+    }
+    return texts.map((text) => held.get(text) ?? 'draft');
   };
   const added: string[] = [];
   if (i.names !== undefined) {
@@ -231,13 +259,19 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
     const have = new Set(open.flatMap((row) => [row.word, ...row.joined.map(foldName)]));
     open.push(...otherScriptRows({ texts, people: i.people, parties: partiesOf(matter), leaves: names.leaves, have }));
     const tried = new Set(hideWords);
+    // Words that stand both in the draft and in a judgment can't all be changed by the advocate, so the other text counts.
+    const sources = sourcesOf(request, partiesOf(matter), texts);
     for (const piece of uncovered(texts, decision.places, mapWith([], leave))) {
-      const row = placeRow(piece, tried);
-      if (row.word === '' || have.has(row.word)) continue;
+      const row = placeRow(piece.text, tried, sources[piece.textIndex] ?? 'draft');
+      if (row.word === '') continue;
+      if (have.has(row.word)) {
+        alsoAt(open, row.word, row.where ?? 'draft');
+        continue;
+      }
       have.add(row.word);
       open.push(row);
     }
-    open.push(...refusedRows({ request, map: mapWith(decision.watch, leave), have, tried }));
+    open.push(...refusedRows({ request, map: mapWith(decision.watch, leave), have, tried, open: [...open] }));
     return { matter, request, added, open, leave };
   }
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {

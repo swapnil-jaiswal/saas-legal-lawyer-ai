@@ -9,6 +9,8 @@ export interface NameChoicesPort {
   item: CaseNameChoices | null;
   /** True when this device refused storage: answers are kept in memory for this session only. */
   storageRefused?: boolean;
+  /** False while Drive is asked for the first time: another device's answers may still come. Absent counts as true. */
+  driveAsked?: boolean;
   /** Saves on this device first, then in Drive. Resolves once this device holds it; rejects when it does not. */
   save(change: (item: CaseNameChoices | null) => CaseNameChoices): Promise<void>;
 }

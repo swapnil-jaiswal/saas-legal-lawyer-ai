@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { caseRecordOf, matterOf, paperOf, personOf } from '@arzi/core/caseFixtures';
 import { linkPaper } from '@arzi/core/caseMembership';
-import { readNameChoices, type CaseNameChoices } from '@arzi/core/nameChoices';
+import { readNameChoices, spellingsChecked, type CaseNameChoices } from '@arzi/core/nameChoices';
 import type { NameChoicesPort } from '../../drafting/nameChoicesPort';
 import { RegisterView } from './RegisterView';
 import { world } from './testHost';
@@ -94,4 +94,15 @@ it('shows the not-saved line and keeps the choices as they were when the save fa
   render(<RegisterView host={w.host()} paper={w.paper()} guard={(action) => { action(); }} onDeleted={vi.fn()} nameChoices={port} />);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm कमल सागर' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The register could not be saved. Try again.');
+});
+
+it('keeps the check of the spellings under the name the advocate saw', async () => {
+  const w = makeWorld();
+  const { held } = withPort(w);
+  fireEvent.click(screen.getByRole('button', { name: 'I have checked these spellings: Kamal Sagar' }));
+  await waitFor(() => expect(screen.getByText('Spellings checked')).toBeVisible());
+  expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar' })).toBe(true);
+  expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar Rao' })).toBe(false);
+  expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar' }, ['Kamaal Sagar', 'कमल सागर'])).toBe(true);
+  expect(spellingsChecked(held.item, { id: 'p1', name: 'Kamal Sagar' }, ['Kamal Saagar'])).toBe(false);
 });
