@@ -236,8 +236,9 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         const afterCaret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
         const baseBefore = baseOf.current.get(field) ?? beforeCaretWord(before, caretBefore)
         baseOf.current.set(field, edit.text)
-        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
         writeField(field, edit.text, afterCaret, true)
+        // Set after the write: the field takes the focus back from the button there, which ends older offers.
+        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
       } catch {
         // A hostile field keeps its text.
       }

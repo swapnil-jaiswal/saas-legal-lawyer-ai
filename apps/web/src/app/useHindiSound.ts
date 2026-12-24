@@ -350,13 +350,17 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
       try {
         if (isField(field) === false) return
         const before = field.value
-        const edit = hindiSoundEdit(before, caretOf(field), options)
+        const caretBefore = caretOf(field)
+        const edit = hindiSoundEdit(before, caretBefore, options)
         if (edit === null || typeof edit !== 'object' || typeof edit.text !== 'string') return
         if (edit.text === before) return
         const caret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
+        const stateBefore = freshState(before, caretBefore)
         stateOf.current.set(field, freshState(edit.text, caret))
-        undoOf.current.delete(field)
         writeField(field, edit.text, caret, true)
+        // The button can turn a whole field of English into letters, so one undo takes it back. Set after the write:
+        // the field takes the focus back from the button there, which ends older offers.
+        undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret: caret, stateBefore })
       } catch {
         // A hostile field, a converted value that is not text, a document that is gone: the field keeps its text.
       }
