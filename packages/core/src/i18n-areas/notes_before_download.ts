@@ -70,6 +70,78 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'The text speaks of one petitioner, and this draft has more than one.',
     hi: 'पाठ में एक याचिकाकर्ता है, जबकि इस मसौदे में एक से अधिक याचिकाकर्ता हैं।',
   },
+  'notes_before_download.kind.party_count.one_appellant': {
+    en: 'The text speaks of appellants, and this draft has one appellant.',
+    hi: 'पाठ में अपीलार्थियों की बात है, जबकि इस मसौदे में एक ही अपीलार्थी है।',
+  },
+  'notes_before_download.kind.party_count.many_appellants': {
+    en: 'The text speaks of one appellant, and this draft has more than one.',
+    hi: 'पाठ में एक अपीलार्थी है, जबकि इस मसौदे में एक से अधिक अपीलार्थी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_applicant': {
+    en: 'The text speaks of applicants, and this draft has one applicant.',
+    hi: 'पाठ में आवेदकों की बात है, जबकि इस मसौदे में एक ही आवेदक है।',
+  },
+  'notes_before_download.kind.party_count.many_applicants': {
+    en: 'The text speaks of one applicant, and this draft has more than one.',
+    hi: 'पाठ में एक आवेदक है, जबकि इस मसौदे में एक से अधिक आवेदक हैं।',
+  },
+  'notes_before_download.kind.party_count.one_opposite_party': {
+    en: 'The text speaks of opposite parties, and this draft has one opposite party.',
+    hi: 'पाठ में प्रत्यर्थियों की बात है, जबकि इस मसौदे में एक ही प्रत्यर्थी है।',
+  },
+  'notes_before_download.kind.party_count.many_opposite_parties': {
+    en: 'The text speaks of one opposite party, and this draft has more than one.',
+    hi: 'पाठ में एक प्रत्यर्थी है, जबकि इस मसौदे में एक से अधिक प्रत्यर्थी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_respondent': {
+    en: 'The text speaks of respondents, and this draft has one respondent.',
+    hi: 'पाठ में प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रतिवादी है।',
+  },
+  'notes_before_download.kind.party_count.many_respondents': {
+    en: 'The text speaks of one respondent, and this draft has more than one.',
+    hi: 'पाठ में एक प्रतिवादी है, जबकि इस मसौदे में एक से अधिक प्रतिवादी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_proforma_respondent': {
+    en: 'The text speaks of proforma respondents, and this draft has one proforma respondent.',
+    hi: 'पाठ में प्रपत्र प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रपत्र प्रतिवादी है।',
+  },
+  'notes_before_download.kind.party_count.many_proforma_respondents': {
+    en: 'The text speaks of one proforma respondent, and this draft has more than one.',
+    hi: 'पाठ में एक प्रपत्र प्रतिवादी है, जबकि इस मसौदे में एक से अधिक प्रपत्र प्रतिवादी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_plaintiff': {
+    en: 'The text speaks of plaintiffs, and this draft has one plaintiff.',
+    hi: 'पाठ में वादियों की बात है, जबकि इस मसौदे में एक ही वादी है।',
+  },
+  'notes_before_download.kind.party_count.many_plaintiffs': {
+    en: 'The text speaks of one plaintiff, and this draft has more than one.',
+    hi: 'पाठ में एक वादी है, जबकि इस मसौदे में एक से अधिक वादी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_defendant': {
+    en: 'The text speaks of defendants, and this draft has one defendant.',
+    hi: 'पाठ में प्रतिवादियों की बात है, जबकि इस मसौदे में एक ही प्रतिवादी है।',
+  },
+  'notes_before_download.kind.party_count.many_defendants': {
+    en: 'The text speaks of one defendant, and this draft has more than one.',
+    hi: 'पाठ में एक प्रतिवादी है, जबकि इस मसौदे में एक से अधिक प्रतिवादी हैं।',
+  },
+  'notes_before_download.kind.party_count.one_sender': {
+    en: 'The text speaks of senders, and this draft has one sender.',
+    hi: 'पाठ में प्रेषकों की बात है, जबकि इस मसौदे में एक ही प्रेषक है।',
+  },
+  'notes_before_download.kind.party_count.many_senders': {
+    en: 'The text speaks of one sender, and this draft has more than one.',
+    hi: 'पाठ में एक प्रेषक है, जबकि इस मसौदे में एक से अधिक प्रेषक हैं।',
+  },
+  'notes_before_download.kind.party_count.one_addressee': {
+    en: 'The text speaks of addressees, and this draft has one addressee.',
+    hi: 'पाठ में प्राप्तकर्ताओं की बात है, जबकि इस मसौदे में एक ही प्राप्तकर्ता है।',
+  },
+  'notes_before_download.kind.party_count.many_addressees': {
+    en: 'The text speaks of one addressee, and this draft has more than one.',
+    hi: 'पाठ में एक प्राप्तकर्ता है, जबकि इस मसौदे में एक से अधिक प्राप्तकर्ता हैं।',
+  },
   'notes_before_download.kind.party_address': {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',

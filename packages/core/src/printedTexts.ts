@@ -23,6 +23,7 @@ import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { paragraphLabels } from './paragraphLabels';
+import { hindiHeading, printLanguageOf } from './hindiPrint';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -325,14 +326,17 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // the builder leaves out (no revision in force, or a printOnlyWithText section with nothing to print) contributes no
   // heading, so a placeholder in that heading is not a printed text. The title is the one the builder chooses: a
   // variant answer first, then the template title (empty for no heading), then the definition title.
+  const hindiDraft = printLanguageOf(m) === 'hi';
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = template?.sectionTitles?.[sectionId];
-    if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
-    const fromDefinition = definition.sections.find((section) => section.key === sectionId)?.title;
-    return fromDefinition === undefined || fromDefinition.trim() === '' ? null : fromDefinition;
+    const english = fromTemplate !== undefined
+      ? (fromTemplate.trim() === '' ? null : fromTemplate)
+      : (definition.sections.find((section) => section.key === sectionId)?.title ?? null);
+    if (english === null || english.trim() === '' || !hindiDraft) return english;
+    return hindiHeading(english, sectionId) ?? english;
   };
   const draftedText = (sectionId: SectionId): boolean => {
     const revision = revisionInForce(m.sections[sectionId]);
@@ -364,7 +368,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       }
     }
     if (printsListOfDates(definition, template) && printedChronology(m).length > 0) {
-      const title = template?.sectionTitles?.list_of_dates ?? template?.listOfDates?.title;
+      const rawTitle = template?.sectionTitles?.list_of_dates ?? template?.listOfDates?.title;
+      const title = typeof rawTitle === 'string' && hindiDraft
+        ? (hindiHeading(rawTitle, 'list_of_dates') ?? rawTitle) : rawTitle;
       if (typeof title === 'string' && hasVisibleText(title)) {
         out.push({ place: 'Section heading, list_of_dates', section: 'Headings', text: title,
           sectionId: 'list_of_dates', itemId: 'list_of_dates_heading', checked: false, refsResolved: false });
@@ -491,8 +497,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   ];
   // A part heading is printed as it stands, so a placeholder-like text in one is read by the checks too.
   printedBlocks.forEach((block, at) => {
-    const heading = block?.heading;
-    if (typeof heading === 'string' && hasVisibleText(heading)) {
+    const rawHeading = block?.heading;
+    if (typeof rawHeading === 'string' && hasVisibleText(rawHeading)) {
+      const heading = hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading;
       out.push({ place: `Template heading, line ${String(at + 1)}`, section: 'Headings', text: heading,
         sectionId: 'headings', itemId: `template_heading_${String(at + 1)}`, checked: false });
     }

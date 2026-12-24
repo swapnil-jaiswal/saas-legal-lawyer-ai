@@ -95,8 +95,11 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     }
     case 'date_order':
       return whyWord(t, note.detail)
-    case 'party_count':
-      return t(`notes_before_download.kind.party_count.${note.detail === 'many_petitioners' ? 'many_petitioners' : 'one_petitioner'}`)
+    case 'party_count': {
+      const key = `notes_before_download.kind.party_count.${note.detail}`
+      return t(Object.hasOwn(UI_CATALOGUE, key) ? key
+        : `notes_before_download.kind.party_count.${note.detail === 'many_petitioners' ? 'many_petitioners' : 'one_petitioner'}`)
+    }
     case 'party_address':
       return t('notes_before_download.kind.party_address')
     case 'deponent_particulars':

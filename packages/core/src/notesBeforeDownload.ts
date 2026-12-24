@@ -29,6 +29,7 @@ import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
+import { hindiSideLabel } from './hindiPrint'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
 
@@ -235,26 +236,101 @@ const identifies = (texts: readonly string[], what: ReferenceWhat): boolean => {
     family.word.test(sentence) && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
 }
 
-// The words a party count is spoken in. The English plural and its Hindi forms; the English singular never matches
-// 'petitioners', because a word edge cannot fall before the s.
-const PETITIONERS = /\bpetitioners\b|याचिकाकर्तागण|याचिकाकर्ताओं|याचिकाकर्ताएँ|याचीगण|याचियों/iu
-const PETITIONER = /\bpetitioner\b/giu
-const HINDI_PETITIONER = /याचिकाकर्ता(?![\p{L}\p{M}\p{N}])/gu
-// A numbered petitioner is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
+// The words a party count is spoken in: one family for each side the document prints. The English plural and its
+// Hindi forms; the English singular never matches 'petitioners', because a word edge cannot fall before the s.
+type SideRole = 'petitioner' | 'respondent' | 'proforma_respondent'
+interface SideWords {
+  role: SideRole
+  singularDetail: string
+  pluralDetail: string
+  singular: RegExp
+  plural: RegExp
+  hindiSingular: RegExp
+  hindiPlural: RegExp
+}
+const REGEX_EDGE = '[\\p{L}\\p{N}]'
+const escapeWord = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const pluralLabel = (label: string): string => {
+  const match = /^(.*?)([A-Za-z]+)$/.exec(label)
+  if (match === null) return label
+  const head = match[1] ?? ''
+  const word = match[2] ?? ''
+  if (/[^aeiouAEIOU]y$/.test(word)) return `${head}${word.slice(0, -1)}ies`
+  if (/(?:s|x|z|ch|sh)$/i.test(word)) return `${head}${word}es`
+  return `${head}${word}s`
+}
+const detailSlug = (label: string): string =>
+  label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+// A Hindi side word's plural forms: गण, and the direct/oblique plural the word takes by its ending.
+const HINDI_PLURAL_EXTRA: Readonly<Record<string, readonly string[]>> = {
+  'याचिकाकर्ता': ['याचिकाकर्तागण', 'याचिकाकर्ताओं', 'याचिकाकर्ताएँ', 'याचीगण', 'याचियों'],
+}
+const hindiPlurals = (word: string): string[] => {
+  const forms = new Set<string>(HINDI_PLURAL_EXTRA[word] ?? [])
+  forms.add(`${word}गण`)
+  if (word.endsWith('ा')) {
+    const stem = word.slice(0, -1)
+    forms.add(`${stem}ाओं`)
+    forms.add(`${stem}ाएँ`)
+  } else if (word.endsWith('ी')) {
+    forms.add(`${word.slice(0, -1)}ियों`)
+  } else {
+    forms.add(`${word}ों`)
+  }
+  return [...forms]
+}
+const sideWordsOf = (role: SideRole, label: string): SideWords => {
+  const english = label.trim()
+  const englishPlural = pluralLabel(english)
+  const hindi = hindiSideLabel(role, english)
+  const proforma = /^respondent$/i.test(english) ? '(?<!\\bproforma\\s)(?<!औपचारिक\\s)(?<!प्रपत्र\\s)' : ''
+  const wordEdges = (source: string, flags: string): RegExp =>
+    new RegExp(`(?<!${REGEX_EDGE})${source}(?!${REGEX_EDGE})`, flags)
+  const pluralWords = [englishPlural, ...hindiPlurals(hindi)]
+  const plural = new RegExp(`(?<!${REGEX_EDGE})(?:${pluralWords.map(escapeWord).join('|')})(?!${REGEX_EDGE})`, 'giu')
+  return {
+    role,
+    singularDetail: detailSlug(english),
+    pluralDetail: detailSlug(englishPlural),
+    singular: wordEdges(`${proforma}${escapeWord(english)}`, 'giu'),
+    plural,
+    hindiSingular: wordEdges(`${proforma}${escapeWord(hindi)}`, 'gu'),
+    hindiPlural: plural,
+  }
+}
+const sidesOf = (document: DocumentId): SideWords[] => {
+  const definition = definitionFor(document)
+  const declared = definition?.parties ?? [
+    { role: 'petitioner' as const, label: 'Petitioner' }, { role: 'respondent' as const, label: 'Respondent' },
+  ]
+  const out: SideWords[] = []
+  const seen = new Set<string>()
+  for (const side of declared) {
+    if (side.role !== 'petitioner' && side.role !== 'respondent' && side.role !== 'proforma_respondent') continue
+    if (seen.has(side.role)) continue
+    seen.add(side.role)
+    out.push(sideWordsOf(side.role, side.label))
+  }
+  return out
+}
+// A numbered party is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
 const PETITIONER_NUMBERED = /^\s*\.?\s*(?:nos?\.?|no\.?|\d)/iu
 const HINDI_NUMBERED = /^\s*(?:सं\.?|संख्या|क्रमांक|\d)/u
 
-const speaksOfPetitioners = (text: string): boolean => PETITIONERS.test(text)
+const speaksOfPlural = (text: string, side: SideWords): boolean => {
+  side.plural.lastIndex = 0
+  return side.plural.test(text)
+}
 
 // True when the singular is used of the whole side somewhere in the text: 'the petitioner', but not 'the petitioner No. 2'.
-const speaksOfOnePetitioner = (text: string): boolean => {
-  for (const match of text.matchAll(PETITIONER)) {
-    const rest = text.slice(match.index + match[0].length)
-    if (!PETITIONER_NUMBERED.test(rest)) return true
-  }
-  for (const match of text.matchAll(HINDI_PETITIONER)) {
-    const rest = text.slice(match.index + match[0].length)
-    if (!HINDI_NUMBERED.test(rest)) return true
+const speaksOfOne = (text: string, side: SideWords): boolean => {
+  for (const matcher of [side.singular, side.hindiSingular]) {
+    matcher.lastIndex = 0
+    for (const match of text.matchAll(matcher)) {
+      const rest = text.slice((match.index ?? 0) + match[0].length)
+      const numbered = matcher === side.singular ? PETITIONER_NUMBERED : HINDI_NUMBERED
+      if (!numbered.test(rest)) return true
+    }
   }
   return false
 }
@@ -468,8 +544,10 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
   printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
-  const petitioners = register.filter((party) => party.role === 'petitioner' && party.name.trim() !== '')
-  const one = petitioners.length === 1
+  const sides = sidesOf(document).map((side) => ({
+    ...side,
+    count: register.filter((party) => party.role === side.role && party.name.trim() !== '').length,
+  }))
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
   const printedNames = new Set(printed
@@ -479,12 +557,14 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
     for (const text of place.texts) {
       // The party count is spoken about in the paper's prose, so a name stands no place for it.
       if (place.sectionId === 'cause_title' && printedNames.has(place.itemId)) continue
-      if (one && speaksOfPetitioners(text)) {
-        out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId, 'one_petitioner', text))
-        continue
-      }
-      if (!one && speaksOfOnePetitioner(text)) {
-        out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId, 'many_petitioners', text))
+      for (const side of sides) {
+        if (side.count === 1 && speaksOfPlural(text, side)) {
+          out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId,
+            `one_${side.singularDetail}`, text))
+        } else if (side.count > 1 && speaksOfOne(text, side)) {
+          out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId,
+            `many_${side.pluralDetail}`, text))
+        }
       }
     }
   }
