@@ -1143,8 +1143,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const holdsNoCase = readCaseLink(caseBody.caseLink) === null && paperStateOf(caseBody) === null;
   // While the drafts are still being read, or can't be, nobody knows whether others were made from it: nothing goes.
   const hostUnread = holdsNoCase && (caseHost === undefined ? p.caseRegisterOn === true : caseHost.caseId === UNREAD_CASE);
-  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === draftId && caseRecord !== 'missing'
+  const hostRoot = holdsNoCase && caseHost !== undefined && caseHost.caseId === (caseHost.rootId ?? draftId) && caseRecord !== 'missing'
     && !(typeof caseRecord === 'object' && caseRecord !== null && caseRecord.deleted);
+  // A second copy of a paper of a case holds words of that case, also when it says nothing of it: nothing goes from it.
+  const copiedRecord = caseHost?.copiedCase?.record;
+  const hostCopy = holdsNoCase && copiedRecord !== undefined && copiedRecord !== 'missing' && !(copiedRecord?.deleted ?? false);
   // The marks of the name guard count only while the paper stands in a case and the switch is on.
   const matter = useMemo(() => {
     if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
@@ -1179,7 +1182,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // People of the open case record for a paper linked to a case (caseLink). A paper with no link behaves as today.
   // The paper a case began with carries no link of its own, only its state in the case, so either one counts.
   const caseLink = readCaseLink((matter as unknown as Record<string, unknown>).caseLink);
-  const inCase = hostUnread || hostRoot || standsInCase(matter as unknown as Record<string, unknown>);
+  const inCase = hostUnread || hostRoot || hostCopy || standsInCase(matter as unknown as Record<string, unknown>);
   const caseRecordReady = caseRecord !== undefined && caseRecord !== null && caseRecord !== 'missing'
     && typeof caseRecord === 'object';
   const casePeople = caseSwitchOn && inCase && caseRecordReady ? caseRecord.people : null;

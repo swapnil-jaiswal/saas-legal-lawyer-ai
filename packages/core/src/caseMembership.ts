@@ -1,9 +1,10 @@
 // C1: which papers make a case. Pure. Contract: caseTypes.ts, decisions 1 and 2.
-// Once F1 is joined, the piece takes the root through caseOf from './newPaperCase' and never repeats its rule.
+// The root of a paper is rootOfPaper: caseOf from './newPaperCase', and for the copy kept of a deleted paper the root of
+// that paper, whose place it takes.
 import type { CaseItemLink, CaseMatter, CasePaperState, EntryContent, PaperRecord } from './caseTypes'
 import { CONFLICT_COPY_SUFFIX, isConflictCopyOf } from './conflictCopies'
 import { withoutGuardMarks } from './hiddenWords'
-import { caseOf, readCaseLink } from './newPaperCase'
+import { readCaseLink } from './newPaperCase'
 
 const ENTRY_KINDS: readonly string[] = ['fact', 'date', 'order']
 const FLAG_CHOICES: readonly string[] = ['use_new', 'keep', 'add_new', 'take_out']
@@ -58,10 +59,29 @@ export const standsInCase = (body: Record<string, unknown>): boolean => {
 export const withPaperState = (matter: CaseMatter, state: CasePaperState): CaseMatter =>
   ({ ...(matter as Record<string, unknown>), caseRegister: state }) as unknown as CaseMatter
 
-/** A conflict copy, new or old (conflictCopies.ts), is never a paper of a case. */
-const isCopy = (record: PaperRecord, all: readonly PaperRecord[]): boolean => {
+/** The draft a conflict copy came from, by the id it stores, or undefined. */
+const storedOriginal = (record: PaperRecord, all: readonly PaperRecord[]): PaperRecord | undefined => {
   const stored = (record.meta as { conflictOf?: unknown }).conflictOf
-  if (isNonEmptyString(stored)) return true
+  return isNonEmptyString(stored) && stored !== record.meta.id ? all.find((one) => one.meta.id === stored) : undefined
+}
+
+// A copy of a copy is followed this far, so records that name each other never loop.
+const MAX_STEPS = 20
+
+/** The deleted paper whose place this copy took, or undefined. A deleted draft stays in the store with its words. */
+const replacedBy = (record: PaperRecord, all: readonly PaperRecord[]): PaperRecord | undefined => {
+  const original = storedOriginal(record, all)
+  return original?.meta.deleted === true ? original : undefined
+}
+
+/** A conflict copy, new or old (conflictCopies.ts), is no paper of a case while the draft it came from is there. Once
+ *  that draft is deleted, the copy takes its place. */
+const isCopy = (record: PaperRecord, all: readonly PaperRecord[], steps = MAX_STEPS): boolean => {
+  const stored = (record.meta as { conflictOf?: unknown }).conflictOf
+  if (isNonEmptyString(stored)) {
+    const original = replacedBy(record, all)
+    return original === undefined || steps === 0 || isCopy(original, all, steps - 1)
+  }
   if (!record.meta.title.endsWith(CONFLICT_COPY_SUFFIX)) return false
   const base = record.meta.title.slice(0, -CONFLICT_COPY_SUFFIX.length)
   for (const draft of all) {
@@ -72,14 +92,35 @@ const isCopy = (record: PaperRecord, all: readonly PaperRecord[]): boolean => {
   return false
 }
 
+const linkOf = (record: PaperRecord) => readCaseLink((record.body as Record<string, unknown> | null)?.caseLink)
+
+/** The id a paper's case goes by: the root of its link, else the paper's own id. A copy that took the place of a deleted
+ *  paper goes by that paper's root, and so do the papers made from the copy. */
+export const rootOfPaper = (record: PaperRecord, all: readonly PaperRecord[], steps = MAX_STEPS): string => {
+  const link = linkOf(record)
+  const next = link === null ? replacedBy(record, all) : all.find((one) => one.meta.id === link.root)
+  const own = link?.root ?? record.meta.id
+  if (next === undefined || steps === 0) return own
+  if (link !== null && (linkOf(next) !== null || replacedBy(next, all) === undefined)) return own
+  return rootOfPaper(next, all, steps - 1)
+}
+
+/** Whether the paper stands in a case by its own words, or by those of the deleted paper whose place it took. */
+const standing = (record: PaperRecord, all: readonly PaperRecord[], steps = MAX_STEPS): 'in' | 'taken_out' | null => {
+  const state = paperStateOf(record.body as Record<string, unknown>)?.state
+  if (state !== undefined) return state
+  if (linkOf(record) !== null) return 'in'
+  const before = replacedBy(record, all)
+  return before === undefined || steps === 0 ? null : standing(before, all, steps - 1)
+}
+
 /** The case of a paper, or null for a deleted draft, a conflict copy (conflictCopies.ts) and a paper taken out. A
  *  standalone draft answers its own id. */
 export const caseIdOfPaper = (record: PaperRecord, all: readonly PaperRecord[]): string | null => {
   if (record.meta.deleted === true) return null
   if (isCopy(record, all)) return null
-  const state = paperStateOf(record.body as Record<string, unknown>)
-  if (state?.state === 'taken_out') return null
-  return caseOf(record)
+  if (standing(record, all) === 'taken_out') return null
+  return rootOfPaper(record, all)
 }
 
 /** The live papers of a case, in the order given. */
@@ -91,15 +132,31 @@ export type JoinRefusal = 'in_a_case' | 'has_papers' | 'conflict_copy' | 'delete
 export const joinRefusal = (record: PaperRecord, all: readonly PaperRecord[]): JoinRefusal | null => {
   if (record.meta.deleted === true) return 'deleted'
   if (isCopy(record, all)) return 'conflict_copy'
-  const body = isRecord(record.body) ? record.body : {}
-  const state = paperStateOf(body)
-  if (state?.state === 'in') return 'in_a_case'
-  const link = readCaseLink(body.caseLink)
-  if (link !== null && state?.state !== 'taken_out') return 'in_a_case'
+  if (standing(record, all) === 'in') return 'in_a_case'
+  const root = linkOf(record) === null ? rootOfPaper(record, all) : record.meta.id
+  // Two copies of one deleted paper make no case by themselves: the other paper has to stand in it by its own words.
   const rooted = all.some((other) =>
-    other.meta.id !== record.meta.id && caseIdOfPaper(other, all) === record.meta.id)
+    other.meta.id !== record.meta.id && standing(other, all) === 'in' && caseIdOfPaper(other, all) === root)
   if (rooted) return 'has_papers'
   return null
+}
+
+/** The case of the draft a conflict copy came from, while that draft is there: the copy itself is in no case, but it
+ *  holds words of one. Null for a paper that is no copy, and for the copy of a paper that stands alone. */
+export const caseOfCopy = (record: PaperRecord, all: readonly PaperRecord[], steps = MAX_STEPS): string | null => {
+  if (!isCopy(record, all) || steps === 0) return null
+  const stored = (record.meta as { conflictOf?: unknown }).conflictOf
+  const original = storedOriginal(record, all) ?? (isNonEmptyString(stored) ? undefined
+    : all.find((one) => one.meta.deleted !== true && isConflictCopyOf({ id: one.meta.id, title: one.meta.title }, record, all)))
+  if (original === undefined) {
+    // The draft is not in the store at all. Papers that were made from it still tell its case.
+    return isNonEmptyString(stored) && all.some((one) => standing(one, all) === 'in' && caseIdOfPaper(one, all) === stored)
+      ? stored : null
+  }
+  const there = original.meta.deleted === true ? { ...original, meta: { ...original.meta, deleted: false } } : original
+  if (isCopy(there, all)) return caseOfCopy(there, all, steps - 1)
+  const refusal = joinRefusal(there, all)
+  return refusal === 'in_a_case' || refusal === 'has_papers' ? caseIdOfPaper(there, all) : null
 }
 
 /** Links a paper. caseId equal to draftId: the first paper, no caseLink written. Otherwise caseLink is

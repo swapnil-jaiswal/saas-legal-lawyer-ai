@@ -1,6 +1,6 @@
 // Wiring: the store, the sync and the writes of the case register. Contract: ../contractCaseRegister.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { caseOf } from '@arzi/core/newPaperCase';
+import { rootOfPaper } from '@arzi/core/caseMembership';
 import { translate } from '@arzi/core/i18n';
 import type { CaseRecord } from '@arzi/core/caseTypes';
 import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
@@ -528,7 +528,7 @@ export const useCaseRegister = (input: {
   const papers = useMemo<readonly DraftRecord[]>(() => {
     if (deps === undefined || accountKey === null || caseId === null) return [];
     try {
-      return drafts.filter((draft) => caseOf(draft) === caseId);
+      return drafts.filter((draft) => rootOfPaper(draft, drafts) === caseId);
     } catch {
       return [];
     }

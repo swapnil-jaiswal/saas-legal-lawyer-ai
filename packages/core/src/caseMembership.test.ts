@@ -1,7 +1,7 @@
 // C1: which papers make a case.
 import { describe, expect, it } from 'vitest'
 import { linkOf, matterOf, paperOf, versionOf } from './caseFixtures'
-import { caseIdOfPaper, joinRefusal, linkPaper, paperStateOf, papersOfCase, takeOutPaper, undoTakeOut, withoutCase, withPaperState } from './caseMembership'
+import { caseIdOfPaper, caseOfCopy, joinRefusal, linkPaper, paperStateOf, papersOfCase, rootOfPaper, takeOutPaper, undoTakeOut, withoutCase, withPaperState } from './caseMembership'
 
 const child = (id: string, root = 'd1', extra: Record<string, unknown> = {}) =>
   paperOf(id, matterOf({ caseLink: { root, sourceDraftId: root }, ...extra }))
@@ -54,5 +54,63 @@ describe('joining', () => {
   it('reads a damaged state without throwing', () => {
     expect(paperStateOf({ caseRegister: 'broken' })).toBeNull()
     expect(paperStateOf({ caseRegister: { version: 1, state: 'in', links: [{ itemId: 4 }] } })).toEqual({ version: 1, state: 'in', links: [] })
+  })
+})
+
+describe('the copy kept of a paper', () => {
+  const IN = { caseRegister: { version: 1, state: 'in', links: [] } }
+  const copyOf = (id: string, of: string, extra: Record<string, unknown> = {}) => {
+    const one = paperOf(id, matterOf(extra), { title: `Invented paper ${of} (conflict copy)` })
+    return { ...one, meta: { ...one.meta, conflictOf: of } }
+  }
+  const gone = (one: ReturnType<typeof paperOf>) => ({ ...one, meta: { ...one.meta, deleted: true } })
+
+  it.each([['with the state in', IN], ['with no words of its case', {}]])(
+    'takes the place of the deleted first paper of the case (%s)', (_what, extra) => {
+      const copy = copyOf('c1', 'd1', extra)
+      const all = [gone(paperOf('d1', matterOf(extra))), child('d2'), copy]
+      expect(ids(papersOfCase('d1', all))).toEqual(['d2', 'c1'])
+      expect(joinRefusal(copy, all)).toBe('caseRegister' in extra ? 'in_a_case' : 'has_papers')
+      expect(caseOfCopy(copy, all)).toBeNull()
+    })
+  it('takes the place of a deleted linked paper, also when the link came after the copy was typed', () => {
+    const link = { caseLink: { root: 'd1', sourceDraftId: 'd1' } }
+    expect(caseIdOfPaper(copyOf('c1', 'd2', link), [paperOf('d1'), gone(child('d2')), copyOf('c1', 'd2', link)])).toBe('d1')
+    const plain = copyOf('c1', 'd2')
+    expect(joinRefusal(plain, [paperOf('d1'), gone(child('d2')), plain])).toBe('in_a_case')
+    expect(caseIdOfPaper(plain, [paperOf('d1'), gone(child('d2')), plain])).toBe('d1')
+  })
+  it('is in no case while the paper is there, but its case is known', () => {
+    const copy = copyOf('c1', 'd1')
+    const all = [paperOf('d1'), child('d2'), copy]
+    expect(joinRefusal(copy, all)).toBe('conflict_copy')
+    expect(caseOfCopy(copy, all)).toBe('d1')
+    const old = paperOf('c2', matterOf(), { title: 'Invented paper d1 (conflict copy)' })
+    expect(caseOfCopy(old, [paperOf('d1'), child('d2'), old])).toBe('d1')
+  })
+  it('of a paper that stands alone stays free, deleted or not, also beside a second copy', () => {
+    const [one, two] = [copyOf('c1', 'x'), copyOf('c2', 'x')]
+    const left = [gone(paperOf('x')), one, two]
+    expect(joinRefusal(one, left)).toBeNull()
+    expect(caseOfCopy(one, left)).toBeNull()
+    expect(caseOfCopy(one, [paperOf('x'), one])).toBeNull()
+  })
+  it('of a copy goes by the first draft, and records that name each other end', () => {
+    const second = copyOf('c2', 'c1', IN)
+    const all = [gone(paperOf('d1', matterOf(IN))), gone(copyOf('c1', 'd1', IN)), child('d2'), second]
+    expect(caseIdOfPaper(second, all)).toBe('d1')
+    expect(joinRefusal(second, [paperOf('d1', matterOf(IN)), gone(copyOf('c1', 'd1', IN)), second])).toBe('conflict_copy')
+    const [a, b] = [gone(copyOf('a', 'b')), gone(copyOf('b', 'a'))]
+    expect(() => [rootOfPaper(a, [a, b]), joinRefusal({ ...a, meta: { ...a.meta, deleted: false } }, [a, b]), caseOfCopy(a, [a, b])]).not.toThrow()
+  })
+  it('gives the papers made from it its own case', () => {
+    const copy = copyOf('c1', 'd1', IN)
+    const all = [gone(paperOf('d1', matterOf(IN))), copy, child('d5', 'c1')]
+    expect(ids(papersOfCase('d1', all))).toEqual(['c1', 'd5'])
+  })
+  it('of a paper that was taken out stays out', () => {
+    const out = { caseRegister: { version: 1, state: 'taken_out', links: [] } }
+    const copy = copyOf('c1', 'd1')
+    expect(caseIdOfPaper(copy, [gone(paperOf('d1', matterOf(out))), child('d2'), copy])).toBeNull()
   })
 })
