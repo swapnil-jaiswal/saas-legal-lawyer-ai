@@ -245,6 +245,8 @@ const NO_PASSAGES: PassagesState = { texts: {}, reads: {}, loaded: false };
 const NO_STATES: ReadonlyMap<string, ConfirmationState> = new Map();
 /** The self-check state is the confirmation state: missing, lapsed or current, by the same rule. */
 type SelfState = ConfirmationState;
+/** One list for every render without a self-check, so nothing downstream reads it as a change. */
+const NO_SELF_CHECKED: readonly string[] = [];
 const NO_SELF_STATES: ReadonlyMap<string, SelfState> = new Map();
 const NO_SIDES: ReadonlyMap<string, IkSide> = new Map();
 const NO_READS: ReadonlyMap<string, PassageRead> = new Map();
@@ -1885,7 +1887,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     ikNotConnected,
     // With the owner setting off nothing of a self-check is handed to the export gate at all: a blocked citations row
     // then names the places that really stop the file, instead of naming a place a setting no longer frees.
-    selfCheckedCitations: live === null || !selfCheckSetting.enabled ? [] : live.selfCheckedCitations,
+    selfCheckedCitations: live === null || !selfCheckSetting.enabled ? NO_SELF_CHECKED : live.selfCheckedCitations,
     outcomeOf,
     recordOf,
     selfCheckCitation,

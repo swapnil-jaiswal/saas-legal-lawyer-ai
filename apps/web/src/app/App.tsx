@@ -2541,6 +2541,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const sourceId = openRecord?.meta.id ?? null;
     if (current === null || sourceId === null || sessionSub === null) return;
     const seq = ++newPaperSeq.current;
+    // Safari leaves the focus where it was when a button is clicked, and that may be a text box: only a button counts.
+    newPaperOpenerRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
     setNewPaperNotice(null);
     // The open draft must stay the source through every await: switching or closing it drops this open request.
     const stillOnSource = (): boolean => seq === newPaperSeq.current && openVisitDraftRef.current === sourceId;
@@ -2607,8 +2609,21 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     });
   }, [drafts.account, openRecord, sessionSub, flushOpenDraft, t]);
 
+  // Cancel and Escape give the keyboard back to the button that opened the form, else to the draft's More button. It
+  // waits for the form to go, because everything behind the form takes no focus while it is open.
+  const newPaperOpenerRef = useRef<HTMLElement | null>(null);
+  const newPaperCancelled = useRef(false);
+  useEffect(() => {
+    if (newPaperFlow !== null || !newPaperCancelled.current) return;
+    newPaperCancelled.current = false;
+    const opener = newPaperOpenerRef.current;
+    if (opener !== null && opener.isConnected) opener.focus();
+    if (opener !== null && document.activeElement === opener) return;
+    draftPageRef.current?.querySelector<HTMLElement>('[aria-haspopup="true"]')?.focus();
+  }, [newPaperFlow]);
   const closeNewPaper = useCallback((): void => {
     newPaperSeq.current += 1;
+    newPaperCancelled.current = true;
     newPaperBusyRef.current = false;
     setNewPaperBusy(false);
     setNewPaperFlow(null);

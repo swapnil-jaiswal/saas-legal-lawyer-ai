@@ -60,7 +60,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   sworn_basis: 'A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that says "Not set" in the sections named here.',
   revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
-  impugned_order_missing: 'Tick which annexure is the impugned order or decree in the annexure list, then export again.',
+  impugned_order_missing: 'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.',
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
   format_unconfirmed: 'The format has not been confirmed. Confirm it in the template, then export again.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',

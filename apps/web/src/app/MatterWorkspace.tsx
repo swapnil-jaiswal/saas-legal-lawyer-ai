@@ -172,6 +172,9 @@ import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
 import { DraftToolButtons, DraftToolPanel, draftToolsFor, readDraftTools } from './DraftTools';
 import type { DraftTool } from './DraftTools';
+import { useSettled } from './useSettled';
+import { undoneFactDelete } from './undoFactDelete';
+import type { FactDelete } from './undoFactDelete';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -2159,16 +2162,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       parts: (document: CaseDocument, template: CourtTemplateV1) => buildDocxParts(document, template, draftSettings) };
   }, [draftSettings]);
 
+  // The checks and the notes stand on Check and download, the details on Draft: none is on screen in the Brief. While
+  // the Brief is in front they wait for a pause in the typing; on every other tab they read the draft as it stands.
+  const { gateFor, selfCheckedCitations } = authorities;
+  const toCheck = useMemo(() => ({ settledMatter: matter, checkedMatter: printedMatter, gateFor, selfCheckedCitations }),
+    [matter, printedMatter, gateFor, selfCheckedCitations]);
+  // A panel over the Brief (the vakalatnama, the final Word check) and a download still waiting for its margins write or
+  // read a file, so they always get the draft as it stands.
+  const fileAtWork = draftTool !== null || exportWaitingRef.current.size > 0 || exportWakeRef.current;
+  const checked = useSettled(toCheck, stage === 'brief' && !fileAtWork);
+  const { settledMatter, checkedMatter } = checked;
+  const citationGate = useMemo(() => checked.gateFor(document), [checked, document]);
   const rawExporter = useExport({
-    matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
+    matter: checkedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
     paperSize, onPaperSize, margins: savedMarginOverride, onMargins: writeMargins,
-    citationGate: authorities.gateFor(document), importPending: importer.open,
+    citationGate, importPending: importer.open,
     importWaiting: importer.pending,
     // The citations the advocate checked himself, so the download checks say who checked them and the court paper
     // still prints no note at all.
-    selfCheckedCitations: authorities.selfCheckedCitations,
+    selfCheckedCitations: checked.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
     ...(registerBlocks === undefined ? {} : { registerBlocks }),
   });
@@ -2181,7 +2195,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
   // are written through the workspace's own autosave, so undo and the Drive sync behave as they do everywhere else.
   const annexureChecks = useAnnexureWarnings({
-    matter, update: autosave.editWith, template: exporter.template, format: formatNumber,
+    matter: settledMatter, update: autosave.editWith, template: exporter.template, format: formatNumber,
   });
 
   // N13: the notes an advocate reads before the download. Nothing here stops a file that is free today and nothing
@@ -2190,8 +2204,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // fingerprint of the words it was read in, so it stays left until that text changes and travels with the draft.
   const notesLeft = useMemo(() => readLeftNotes(matter), [matter]);
   const everyNote = useMemo(() => notesBeforeDownload({
-    matter, document: exporter.documentId, template: exporter.template, left: [],
-  }), [matter, exporter.documentId, exporter.template]);
+    matter: settledMatter, document: exporter.documentId, template: exporter.template, left: [],
+  }), [settledMatter, exporter.documentId, exporter.template]);
   const openNotes = useMemo(() => everyNote.filter((note) => !noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leftNotesHeld = useMemo(() => everyNote.filter((note) => noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leaveNote = useCallback((note: DownloadNote): void => {
@@ -2554,17 +2568,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // the list sits above.
   const factDetailGaps = useMemo(() => {
     if (document !== 'petition') return [];
-    const inForce = revisionInForce(matter.sections.facts);
+    const inForce = revisionInForce(settledMatter.sections.facts);
     const drafted = inForce === null ? '' : inForce.paragraphs.map((paragraph) => paragraph.text).join('\n\n');
     return detailGaps({
-      facts: matter.facts,
-      notes: matter.bareFacts,
+      facts: settledMatter.facts,
+      notes: settledMatter.bareFacts,
       draft: drafted,
-      listOfDates: listOfDates(matter).map((row) => `${row.dateText} ${row.event}`),
-      heldNames: matter.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
-      leftOut: matter.leftOutDetails ?? [],
+      listOfDates: listOfDates(settledMatter).map((row) => `${row.dateText} ${row.event}`),
+      heldNames: settledMatter.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
+      leftOut: settledMatter.leftOutDetails ?? [],
     });
-  }, [document, matter]);
+  }, [document, settledMatter]);
 
   const onLeaveOutDetail = useCallback((gap: DetailGap): void => {
     edit({ ...matter, leftOutDetails: [...(matter.leftOutDetails ?? []), leftOutEntry(gap)] });
@@ -2769,6 +2783,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const read = all.filter((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)).length;
     return read === 0 ? 'none' : read === all.length ? 'full' : 'partial';
   }, [documentChoices]);
+  // The fact deleted last, with the sections as they stood before: Undo gives them back their status.
+  const factDeleteRef = useRef<FactDelete | null>(null);
   const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
   const placeOfContradiction = (contradiction: Contradiction): string =>
@@ -3108,7 +3124,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
             ];
             const next = { ...matter, facts, chronology };
-            edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
+            const gone = matter.facts.find((old) => !facts.some((fact) => fact.id === old.id));
+            const undone = change.facts === undefined ? null : undoneFactDelete(factDeleteRef.current, matter, facts);
+            const after = undone !== null ? { ...next, sections: undone }
+              : changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed');
+            if (changedIds.length > 0) {
+              factDeleteRef.current = gone === undefined ? null : { fact: gone, before: matter.sections, after };
+            }
+            edit(after);
           }}
         />
       ),
