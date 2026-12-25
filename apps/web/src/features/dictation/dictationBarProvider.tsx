@@ -428,8 +428,13 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const handleRecoveredTaken = useCallback((): void => {
     onRecoveredTakenRef.current?.()
   }, [])
-  const handleDraining = useCallback((): void => {
-    // The guard reads this state directly; a sending piece is already counted by the phase.
+  // True while words are still on their way. The guard counts them by the phase, but switch-off leaves a review with
+  // a piece not yet answered, and an Insert then would clear the bar without it.
+  const [draining, setDraining] = useState(false)
+  const drainingRef = useRef(false)
+  const handleDraining = useCallback((owed: boolean): void => {
+    drainingRef.current = owed
+    setDraining(owed)
   }, [])
 
   // The bar reads the sound level (OP M2), and gap timings
@@ -1159,9 +1164,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   // Inserting text already in the bar needs no service, so Insert stays open after dictation is switched off
   // (NEW-1, OP M3); the target must still exist and be visible.
+  // A part still on its way (switch-off leaves one in review) would be dropped by the Insert that clears the bar.
   const canInsert =
     phase === 'review' &&
     gaps.length === 0 &&
+    !draining &&
     targetEntry !== undefined &&
     targetInfo !== null &&
     targetInfo.visible &&
@@ -1204,6 +1211,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
+    if (drainingRef.current) return
     const entry = entriesRef.current.get(currentTarget.boxKey)
     if (entry === undefined) return
     const r = entry.registration
@@ -1251,6 +1259,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
+    if (drainingRef.current) return
     const entry = entriesRef.current.get(currentTarget.boxKey)
     if (entry === undefined) return
     const r = entry.registration

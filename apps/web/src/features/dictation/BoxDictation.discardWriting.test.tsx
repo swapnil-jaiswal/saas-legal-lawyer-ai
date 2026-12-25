@@ -62,3 +62,24 @@ describe('Discard while the last words are still being written', () => {
     expect(barNow().phase).not.toBe('listening')
   })
 })
+
+describe('Insert after dictation is switched off with words still on their way', () => {
+  it('waits for them instead of writing without them', async () => {
+    const view = render(harnessTree({ children: <Box /> }))
+    focusBox('Fact 1')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await reply(0, ok('first words'))
+    await emitPiece()
+    await act(async () => {
+      view.rerender(harnessTree({ status: { enabled: false, secondsLeftToday: 0 }, children: <Box /> }))
+    })
+    expect(barNow().phase).toBe('review')
+    expect(barNow().canInsert).toBe(false)
+    await act(async () => barNow().insert())
+    await reply(1, ok('last words'))
+    expect(barNow().canInsert).toBe(true)
+    await act(async () => barNow().insert())
+    expect((screen.getByLabelText('Fact 1') as HTMLTextAreaElement).value).toBe('first words last words')
+  })
+})
