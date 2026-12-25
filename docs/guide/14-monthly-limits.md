@@ -48,6 +48,7 @@ The rest of the app still works. An authority you already added stays in the lis
 
 - "Loading usage…" while the numbers are read.
 - "Usage is not available yet." before the first answer arrives.
+
 When the count cannot be read, a line at the top of the screen says "The relay cannot check your usage right now. Your drafts are safe on this device." and offers "Try again".
 
 A meter that cannot be read never stops your work. It only means the numbers are not on screen.
