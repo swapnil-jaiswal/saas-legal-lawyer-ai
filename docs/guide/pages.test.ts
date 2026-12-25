@@ -580,7 +580,7 @@ export const PAGES: readonly PageSpec[] = [
       'Create and open draft',
       'Other document types',
       'Document type',
-      'Title',
+      'Case title',
       'Interim relief application',
       'Not yet confirmed',
       'Applicant',
