@@ -862,7 +862,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // one leaves the focus where the advocate put it.
   const headerRef = useRef<HTMLDivElement | null>(null);
   const wide = useWide();
-  const { edits, guard, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef);
+  // Set from drafting.busy further down, where the drafting hook is made.
+  const [answerDue, setAnswerDue] = useState(false);
+  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue);
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -1699,6 +1701,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     nameGate: nameQuestions.gate,
     openExtractPreview: () => { setPreviewOpen(true); },
   });
+  const sectionDue = drafting.busy !== null;
+  useEffect(() => { setAnswerDue(sectionDue); }, [sectionDue]);
 
   const authorities = useAuthorities({
     matterId: draftId,
@@ -3384,7 +3388,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DraftToolButtons t={t} tools={draftTools} onOpen={openDraftTool} />
             {p.headerActions}
           </>
-        )} onClose={() => guard(close)}
+        )} onClose={() => leave(close)}
         onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}
         metaBadge={definition.confirmed ? null : (
           // A definition nobody has confirmed says so, on every screen of its draft, on the type line.

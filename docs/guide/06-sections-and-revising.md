@@ -19,7 +19,7 @@ On a laptop the stage opens as "Reading view": the petition on paper, the sectio
 
 ## Drafting a section
 
-Press "Draft this section". The section is drafted from the matter, the template and the answers you gave. Keep the draft open until the answer arrives.
+Press "Draft this section". The section is drafted from the matter, the template and the answers you gave. Keep the draft open until the answer arrives. You can look at other screens meanwhile. If you try to close the draft, open another one or close the browser tab, the app asks first; if you leave, the answer is lost. Signing out does not ask: it stops the draft at once.
 
 The words come back masked on the way out and are put back in your browser on the way in. Nothing of the section is sent with a real name in it.
 

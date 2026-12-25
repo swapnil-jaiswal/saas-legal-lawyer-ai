@@ -15,7 +15,7 @@ vi.mock('./MatterWorkspace', async () => {
   const React = await import('react');
   type P = {
     draftId: string;
-    unsavedGuardRef: React.RefObject<{ guard(action: () => void): boolean; isAsking(): boolean; pending(): readonly string[] } | null>;
+    unsavedGuardRef: React.RefObject<{ guard(action: () => void): boolean; isAsking(): boolean; dropLeaving(): void; pending(): readonly string[] } | null>;
     onStage: (stage: string) => void;
     onClose: () => void;
   };
@@ -29,6 +29,7 @@ vi.mock('./MatterWorkspace', async () => {
             return true;
           },
           isAsking: (): boolean => false,
+          dropLeaving: (): void => undefined,
           pending: (): readonly string[] => ['paragraph:facts:p7'],
         };
         p.unsavedGuardRef.current = handle;
