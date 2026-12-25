@@ -1,5 +1,6 @@
 // Hindi letters by sound: the rule table and one word of them (piece S4B-1). Pure.
 // The table and the scheme's words are data; the decisions behind them are in hindiSoundTypes.ts.
+import { knownHindiWord } from './hindiSoundKnownWords'
 import type { HindiSoundScheme, HindiSoundSchemeRow, HindiSoundWordFn } from './hindiSoundTypes'
 
 // U+094D joins two consonants; U+0964 is the danda of a full stop.
@@ -194,6 +195,8 @@ const opensWithLongYa = (tokens: readonly SoundToken[]): boolean => {
  */
 export const hindiSoundWord: HindiSoundWordFn = (roman) => {
   if (!ONE_WORD.test(roman)) return roman
+  const known = knownHindiWord(roman)
+  if (known !== null) return known
   const tokens = soundsOf(roman)
   const longYatra = opensWithLongYa(tokens)
   let out = ''

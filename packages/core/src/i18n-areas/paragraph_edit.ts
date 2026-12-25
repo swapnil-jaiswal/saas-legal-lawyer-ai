@@ -7,6 +7,10 @@ export const paragraphEditWords: UiCatalogue = {
   'paragraph_edit.edit': { en: 'Edit', hi: 'संपादित करें' },
   'paragraph_edit.save': { en: 'Save', hi: 'सहेजें' },
   'paragraph_edit.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  'paragraph_edit.changed_since': {
+    en: 'This paragraph was changed after you began to edit it. Save replaces its present words with yours. They are:',
+    hi: 'आपके संपादन शुरू करने के बाद यह अनुच्छेद बदला गया है। सहेजने पर आपके शब्द इसके अभी के शब्दों की जगह ले लेंगे। वे शब्द ये हैं:', // translator: check
+  },
   'paragraph_edit.undo': { en: 'Undo', hi: 'पूर्ववत करें' },
   // The mark on words the advocate wrote or changed in this app, so the card never shows a model text as its own.
   'paragraph_edit.edited_by_you': { en: 'Edited by you', hi: 'आपने संपादित किया' },

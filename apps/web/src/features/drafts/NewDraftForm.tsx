@@ -113,6 +113,8 @@ const focusableIn = (root: HTMLElement): HTMLElement[] =>
 // open says whether the shell shows the panel now (it stays mounted while closed, so a half-typed title is kept).
 export type NewDraftFormOwnProps = NewDraftFormProps & {
   defaultDraftLanguage?: 'en' | 'hi';
+  /** The court a new paper of a case starts on: the source's, when the form offers it. */
+  defaultCourt?: CourtTemplateId;
   onClose?: () => void;
   open?: boolean;
   // F1 "New paper from this case": absent, the form is exactly the version it was before.
@@ -130,6 +132,7 @@ export const NewDraftForm = ({
   defaultDocType,
   setPaperFor,
   defaultDraftLanguage = 'en',
+  defaultCourt,
   t = englishT,
   onClose,
   open = true,
@@ -239,7 +242,7 @@ export const NewDraftForm = ({
   const [ownLanguage, setOwnLanguage] = useState<'en' | 'hi' | null>(null);
   const draftLanguage = ownLanguage ?? defaultDraftLanguage;
   // The court template of a writ petition, Lucknow Bench to begin with. Stay and other documents keep no court choice.
-  const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(DEFAULT_COURT_TEMPLATE_ID);
+  const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(defaultCourt ?? DEFAULT_COURT_TEMPLATE_ID);
   const showCourt = docType === undefined || docType === 'petition';
   // F1: the ticks and roles of the tick list. A change of paper type starts them again and keeps the typed title.
   // Each party starts on the role shown in its row: a stored role that was never chosen starts as "Role not chosen",

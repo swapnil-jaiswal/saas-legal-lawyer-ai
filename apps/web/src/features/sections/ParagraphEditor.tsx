@@ -114,6 +114,17 @@ const choiceStyle: CSSProperties = { marginTop: 8 };
 // (which unmounts this card) does not lose them. Paragraph ids repeat across sections (Facts and Grounds may both
 // hold a p1), so the section is part of every key. They are never sent anywhere, and Save or Cancel clears them.
 const pendingEdits = new Map<string, string>();
+// The stored words each unfinished edit began from: other words stored since (another tab, another device, a redraft)
+// are named before a save replaces them.
+const pendingFrom = new Map<string, string>();
+const holdPending = (key: string, typed: string, stored: string): void => {
+  if (!pendingEdits.has(key)) pendingFrom.set(key, stored);
+  pendingEdits.set(key, typed);
+};
+const dropPending = (key: string): void => {
+  pendingEdits.delete(key);
+  pendingFrom.delete(key);
+};
 
 // The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
 const draftScope = (): string => {
@@ -128,6 +139,7 @@ const pendingKey = (sectionId: string | undefined, paragraphId: string): string 
 /** Clears unfinished words held in the browser. For tests and for a fresh session of the same page. */
 export const resetPendingParagraphEdits = (): void => {
   pendingEdits.clear();
+  pendingFrom.clear();
 };
 
 /** Whether unfinished words are held in the browser for this paragraph of this section in the open draft. */
@@ -227,7 +239,7 @@ export const ParagraphEditor = ({
     storedBefore.current = paragraph.text;
     if (before === paragraph.text) return;
     const key = pendingKey(sectionId, paragraph.id);
-    if (pendingEdits.get(key)?.trim() === before.trim()) pendingEdits.delete(key);
+    if (pendingEdits.get(key)?.trim() === before.trim()) dropPending(key);
   }, [sectionId, paragraph.id, paragraph.text]);
   // Closed by the workspace: nothing is open here in the same render, so the two views never hold one box at once.
   const typing = open === false ? null : held;
@@ -309,6 +321,9 @@ export const ParagraphEditor = ({
   const boxKey = paragraphBoxKey(sectionId, paragraph.id);
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
   const pending = typing !== null && typing.trim() !== paragraph.text.trim();
+  // Other words were stored in this paragraph after the edit began: Save would replace them, so a line says so first.
+  const began = pendingFrom.get(key);
+  const changedSince = pending && began !== undefined && began.trim() !== paragraph.text.trim();
   // The bar is dictating into this box (listening, writing, or holding text for Insert): closing the box now would
   // leave that text without the box it was meant for.
   const bar = useDictationBar();
@@ -347,7 +362,7 @@ export const ParagraphEditor = ({
     setCiteAsk(null);
     setCiteUndone(false);
     unsavedStore?.report(unsavedId, null);
-    pendingEdits.delete(key);
+    dropPending(key);
     setAsking(false);
     setTyping(null);
     onOpenChangeRef.current?.(false);
@@ -375,7 +390,7 @@ export const ParagraphEditor = ({
     if (text === paragraph.text.trim()) {
       setProblem(false);
       setCiteAsk(null);
-      pendingEdits.delete(key);
+      dropPending(key);
       return true;
     }
     // A stored mark no longer whole, broken citation code, or a new mark naming no known passage stops every way of
@@ -397,7 +412,7 @@ export const ParagraphEditor = ({
     // Held by the workspace: it keeps the snapshot its own write returned, for this view and the other.
     if (!undoHeld) setUndo(before);
     setProblem(false);
-    pendingEdits.delete(key);
+    dropPending(key);
     return true;
   };
 
@@ -445,7 +460,7 @@ export const ParagraphEditor = ({
     setCiteAsk(null);
     selectAfter.current = { start: 0, end: 0 };
     setTyping(paragraph.text);
-    pendingEdits.delete(key);
+    dropPending(key);
     setCiteUndone(true);
   };
 
@@ -567,7 +582,7 @@ export const ParagraphEditor = ({
           if (disabled) return;
           const value = event.target.value;
           setTyping(value);
-          pendingEdits.set(key, value);
+          holdPending(key, value, paragraph.text);
           // Changed words answer the question about a citation afresh: the next Save reads them again.
           setCiteAsk(null);
           setCiteUndone(false);
@@ -609,13 +624,19 @@ export const ParagraphEditor = ({
         <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.marks_kept')}</p>
         <p className="paragraph-editor__note" style={blockNoteStyle}>{t('paragraph_edit.lapse_note')}</p>
       </div>
+      {changedSince ? (
+        <div data-changed-since="">
+          <p role="alert" style={problemStyle}>{t('paragraph_edit.changed_since')}</p>
+          <p style={{ ...bodyStyle, margin: '4px 0 0' }} data-present-words="">{render(paragraph.text)}</p>
+        </div>
+      ) : null}
       <div style={rowStyle}>
         <BoxDictation
           boxRef={textRef}
           value={typing}
           onChange={(next) => {
             setTyping(next);
-            pendingEdits.set(key, next);
+            holdPending(key, next, paragraph.text);
           }}
           boxKey={boxKey}
           disabled={disabled}

@@ -12,7 +12,8 @@ import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
-import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import type { CourtTemplateId } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
@@ -765,6 +766,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     parties: CarryListProps['parties'];
     docType?: DocTypeId;
     sourceLanguage: 'en' | 'hi';
+    /** The court format of the source, when the new-draft form offers it. */
+    sourceCourt?: CourtTemplateId;
     accountKey: string;
     generation: number;
     store: DraftStore;
@@ -2605,6 +2608,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       })),
       ...(docType === undefined ? {} : { docType }),
       sourceLanguage: matter.draftLanguage === 'hi' ? 'hi' : 'en',
+      ...(matter.templateId === DELHI_HC_COURT_TEMPLATE_ID ? { sourceCourt: DELHI_HC_COURT_TEMPLATE_ID } : {}),
       accountKey: sessionSub,
       generation: current.generation,
       store: current.store,
@@ -3288,6 +3292,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     <NewDraftForm
       key={`new-paper-${newPaperFlow.token}`}
       defaultDraftLanguage={newPaperFlow.sourceLanguage}
+      {...(newPaperFlow.sourceCourt === undefined ? {} : { defaultCourt: newPaperFlow.sourceCourt })}
       onCreate={() => undefined}
       open
       onClose={closeNewPaper}
