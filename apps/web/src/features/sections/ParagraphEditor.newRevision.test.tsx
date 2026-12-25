@@ -132,3 +132,41 @@ describe('a stored paragraph that ends in white space', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
+
+describe('words stored in the paragraph after the edit began', () => {
+  const note = (): string => document.querySelector('[data-changed-since]')?.textContent ?? '';
+  const present = (): string | null => document.querySelector('[data-present-words]')?.textContent ?? null;
+
+  it('are named above Save, also after the box was closed and opened again, and never for the advocate\'s own typing', async () => {
+    const view = render(<Editor text={OLD} open />);
+    fireEvent.change(box(), { target: { value: MINE } });
+    expect(note()).toBe('');
+    view.rerender(<Editor text={NEW} open />);
+    await settle();
+    expect(box().value).toBe(MINE);
+    expect(note()).toContain('changed after you began to edit it');
+    expect(present()).toBe(NEW);
+    view.unmount();
+    render(<Editor text={NEW} open />);
+    await settle();
+    expect(box().value).toBe(MINE);
+    expect(present()).toBe(NEW);
+  });
+
+  it('are named no more once the edit is given up or the old words are back', async () => {
+    const view = render(<Editor text={OLD} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(box(), { target: { value: MINE } });
+    view.rerender(<Editor text={NEW} />);
+    view.rerender(<Editor text={OLD} />);
+    await settle();
+    expect(note()).toBe('');
+    view.rerender(<Editor text={NEW} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(box(), { target: { value: MINE } });
+    expect(note()).toBe('');
+  });
+});

@@ -747,15 +747,32 @@ export const shushaCommit = (
   return { text: result, caret: run.start + converted.length, changed: result !== field }
 }
 
+// Beside Hindi that is already Unicode, a word of Devanagari, digits and plain punctuation alone is that Hindi, not
+// Shusha keys: "(क)", "डॉ." and a lone "?" stay. A word with an English letter or one of Shusha's own extended
+// characters ("É", "³") is still read as typed keys.
+// The rupee sign, the bullet, the ellipsis and the two joiners are no Shusha keys either.
+const PLAIN = '\\u200C-\\u200D\\u0021-\\u0040\\u005B-\\u0060\\u007B-\\u007E\\u20B9\\u2022\\u2026'
+const NO_KEY_WORD = new RegExp('(?<!\\S)((?=\\S*[\\u0900-\\u097F])'
+  + `[\\u0900-\\u097F${PLAIN}\\u2013\\u2014\\u2018\\u2019\\u201C\\u201D]+|[${PLAIN}]+)(?!\\S)`)
+
 /** Converts the whole field and keeps the caret before the same text (the switch's convert button). */
 export const shushaEdit = (text: string, caret: number): ShushaTyped => {
   const field = typeof text === 'string' ? text : ''
   const raw = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : 0
   const place = raw < 0 ? 0 : raw > field.length ? field.length : raw
-  const converted = shushaToUnicode(field)
+  const pieces = field.split(/[\u0900-\u097F]/.test(field) ? NO_KEY_WORD : /(?!)/)
+  let converted = ''
+  let caretAt = 0
+  let from = 0
+  pieces.forEach((piece, at) => {
+    const convert = (part: string): string => (at % 2 === 1 ? part : shushaToUnicode(part))
+    if (place > from) caretAt = converted.length + convert(piece.slice(0, place - from)).length
+    converted += convert(piece)
+    from += piece.length
+  })
   return {
     text: converted,
-    caret: shushaToUnicode(field.slice(0, place)).length,
+    caret: caretAt,
     changed: converted !== field,
   }
 }

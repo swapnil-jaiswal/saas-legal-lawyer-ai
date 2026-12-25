@@ -538,4 +538,16 @@ describe('New paper from this case: wiring', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(more).toHaveFocus());
   });
+
+  it('starts a new writ from a Delhi High Court case on that court, and any other on the Lucknow Bench', async () => {
+    renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody({ templateId: 'delhi-hc' }))]);
+    await openFirstDraft();
+    const form = within(await openNewPaperForm());
+    expect((form.getByRole('radio', { name: /Delhi High Court/ }) as HTMLInputElement).checked).toBe(true);
+    cleanup();
+    renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody())]);
+    await openFirstDraft();
+    const other = within(await openNewPaperForm());
+    expect((other.getByRole('radio', { name: /Lucknow/ }) as HTMLInputElement).checked).toBe(true);
+  });
 });

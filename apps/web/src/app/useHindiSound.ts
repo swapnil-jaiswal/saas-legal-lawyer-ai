@@ -433,13 +433,15 @@ export const useHindiSound = (store: HindiSoundStore): HindiSoundTyping => {
         const state = stateOf.current.get(field)
         if (state !== undefined) {
           const prev = state.value
-          const expected = caret < prev.length ? prev.slice(0, caret) + prev.slice(caret + 1) : prev
-          if (expected === text && caret >= state.runStart && caret < state.runEnd) {
+          // One letter, or a selection, taken out at the caret: the whole of it must lie inside the run.
+          const gone = prev.length - text.length
+          if (gone > 0 && prev.slice(0, caret) + prev.slice(caret + gone) === text &&
+            caret >= state.runStart && caret + gone <= state.runEnd) {
             stateOf.current.set(field, {
               value: text,
               base: state.base,
               runStart: state.runStart,
-              runEnd: Math.max(state.runStart, state.runEnd - 1),
+              runEnd: state.runEnd - gone,
             })
             return
           }
