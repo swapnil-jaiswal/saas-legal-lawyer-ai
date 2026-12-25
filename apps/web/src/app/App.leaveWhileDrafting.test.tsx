@@ -51,7 +51,7 @@ const unloadAsks = (): boolean => {
   return event.defaultPrevented;
 };
 
-const startDrafting = async (first: MatterBodyV1 = body) => {
+const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false) => {
   const fake = fakeStore([record({ id: 'd1', title: 'Invented first draft' }, first),
     record({ id: 'd2', title: 'Invented second draft' }, emptyMatter())]);
   render(<App auth={fakeAuth(sessionA).auth} relay={fakeRelay({ ok: true, data: meOk })}
@@ -62,6 +62,10 @@ const startDrafting = async (first: MatterBodyV1 = body) => {
       getIdToken: () => sessionA.idToken, fetchImpl: model }} />);
   await wait();
   await goTo('Drafts');
+  if (secondFirst) {
+    await press(button('Invented second draft'));
+    await goTo('Drafts');
+  }
   await press(button('Invented first draft'));
   await press(screen.getByRole('tab', { name: 'Draft' }));
   await press(button('Edit sections'));
@@ -145,11 +149,27 @@ describe('leaving while a section is being drafted', () => {
     expect(aborted).toBe(true);
   }, 20_000);
 
-  it('asks on the browser Back button; Stay here keeps the draft and the call', async () => {
-    const { rows } = await startDrafting();
-    await act(async () => { window.history.back(); await new Promise((r) => setTimeout(r, 200)); });
+  it('asks when the browser goes Back to another draft; Stay here keeps the draft and the call', async () => {
+    const { rows } = await startDrafting(body, true);
+    await act(async () => { window.history.go(-3); await new Promise((r) => setTimeout(r, 200)); });
     expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
     await press(button('Stay here'));
+    expect(aborted).toBe(false);
+    await answer();
+    expect(texts(rows, 'd1')).toContain(ANSWER);
+  }, 20_000);
+
+  it('does not ask when the draft stays open: its own row again, or Back to another stage of it', async () => {
+    const { rows } = await startDrafting();
+    await goTo('Drafts');
+    await press(button('Invented first draft'));
+    expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
+    await press(screen.getByRole('tab', { name: /^Draft/ }));
+    expect(window.location.hash).toBe('#/draft/d1/draft');
+    await press(screen.getByRole('tab', { name: 'Brief' }));
+    await act(async () => { window.history.back(); await new Promise((r) => setTimeout(r, 200)); });
+    expect(window.location.hash).toBe('#/draft/d1/draft');
+    expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
     expect(aborted).toBe(false);
     await answer();
     expect(texts(rows, 'd1')).toContain(ANSWER);

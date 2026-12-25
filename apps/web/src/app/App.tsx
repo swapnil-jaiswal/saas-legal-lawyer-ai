@@ -1809,8 +1809,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // of its own. `accepted` runs once the press is taken (at once, before the question opens or the action runs), so a
   // caller's own state change (the list a draft was opened from, a closed delete question) never follows a refused
   // press (review 23).
+  // `leaves` says that the move closes the open draft, so the answer of a section being drafted is asked about too.
   const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list',
-    accepted?: () => void): boolean => {
+    accepted?: () => void, leaves = false): boolean => {
     const handle = unsavedGuard.current;
     // The unsaved-words question is already open (review 20, review 23): the first question stays and this press is
     // refused before anything else happens, even when no edit is pending any more. No sheet closes, no place is held,
@@ -1818,7 +1819,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // refused Back or Forward takes the browser back to the entry of the place still shown, as Keep editing would, so
     // the address keeps following the app; the move the first question will replay is left as it was.
     if (handle !== null && handle.isAsking()) {
-      if (!handle.guard(proceed, refuse)) {
+      if (!handle.guard(proceed, refuse, leaves)) {
         if (by === 'place') navHandleRef.current?.returnToShown(true);
         refuse();
         return false;
@@ -1826,7 +1827,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return true;
     }
     accepted?.();
-    if (handle === null || handle.pending().length === 0) {
+    if (handle === null || handle.pending(leaves).length === 0) {
       proceed();
       return true;
     }
@@ -1853,7 +1854,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             if (arrived) proceed();
             else endHold(true);
           });
-        }, () => { endHold(true); });
+        }, () => { endHold(true); }, leaves);
       };
       // The question opens once the browser is back on the entry shown, so its address and the answer's replay agree.
       const nav = navHandleRef.current;
@@ -1865,7 +1866,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     handle.guard(proceed, () => {
       refuse();
       focusWorkspaceIfLost();
-    });
+    }, leaves);
     return true;
   }, [endHold]);
 
@@ -2069,7 +2070,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       };
       // Another draft abandons the open one: unfinished edits are answered first, then dictation, then the flush. The
       // same draft pressed again in a list (or its Continue) starts it over on its first step, so it asks too.
-      askUnsaved(run, () => undefined, by, accepted);
+      askUnsaved(run, () => undefined, by, accepted, id !== from);
     },
     [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t, askUnsaved, endHold, notifySwitchSaving],
   );
@@ -2886,7 +2887,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           notifySwitchSaving();
         });
       };
-      askUnsaved(leave, () => undefined, 'place');
+      askUnsaved(leave, () => undefined, 'place', undefined, true);
       return;
     }
     // An old tab id in the address (#/draft/<id>/sections) lands on its stage and the address is put on the stage's
@@ -2992,7 +2993,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           notifySwitchSaving();
         });
       };
-      askUnsaved(leave, () => { navHandleRef.current?.syncAddress(); });
+      askUnsaved(leave, () => { navHandleRef.current?.syncAddress(); }, 'list', undefined, true);
       return;
     }
     setView('drafts');

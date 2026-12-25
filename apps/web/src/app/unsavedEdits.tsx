@@ -48,11 +48,14 @@ export interface UnsavedGuardHandle {
    * Runs `action` once every pending edit is saved or discarded; `onKeep` runs when the advocate keeps editing.
    * Answers false, running neither, when the unsaved-words question is already open: the first question stays, this
    * action is refused and the advocate is told to answer the open question first.
+   * `leaves` says that the action closes the draft, which drops the answer of a section being drafted: that is asked
+   * about too, after the unfinished edits. A move inside the draft, and Sign out, leave it false.
    */
-  guard(action: () => void, onKeep?: () => void): boolean;
+  guard(action: () => void, onKeep?: () => void, leaves?: boolean): boolean;
   /** Whether the unsaved-words question is open now. A caller asks this before any side effect of its own. */
   isAsking(): boolean;
-  pending(): readonly string[];
+  /** What the guard would ask about; with `leaves`, the answer still on its way as well. */
+  pending(leaves?: boolean): readonly string[];
 }
 
 export const UnsavedEditsContext = createContext<UnsavedEdits | null>(null);
@@ -118,17 +121,15 @@ const refusedLineStyle: CSSProperties = { margin: '4px 0 8px' };
 
 /** What handle.pending() names while a section is being drafted, so the app asks the guard before it leaves. */
 const ANSWER_DUE = 'drafting';
-// Signing out stops the request at once and is not asked about: on a shared computer it must not wait. The app asks the
-// same guard for it, so the press is how it is told apart.
-const SIGN_OUT = '.app-layout__signout, .settings-account__signout';
 
 /**
  * For the workspace: `guard(action)` runs the action, or first shows `choice` while any edit is unsaved. When
  * `handleRef` is given, the workspace exposes the guard through it while mounted.
  *
  * `answerDue` is true while a section is being drafted. Leaving the draft drops that paid answer, so `leave(action)`
- * (Close) and the app's handle ask first, after the unfinished edits, and closing the tab asks too. `guard` itself,
- * for a change of stage inside the draft, does not ask. Neither does Sign out.
+ * (Close) and the app's handle, told that its action leaves the draft, ask first, after the unfinished edits, and
+ * closing the tab asks too. `guard` itself, for a change of stage inside the draft, does not ask. Neither does Sign
+ * out: on a shared computer it must not wait.
  */
 export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>, answerDue = false):
   { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void, only?: (id: string) => boolean): boolean;
@@ -203,21 +204,10 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   }, [t]);
   const isAsking = useCallback((): boolean => askingRef.current !== null || leavingRef.current !== null, []);
 
-  // Whether the last press on the page was Sign out.
-  const signingOut = useRef(false);
-  useEffect(() => {
-    const note = (event: Event): void => {
-      signingOut.current = event.target instanceof Element && event.target.closest(SIGN_OUT) !== null;
-    };
-    document.addEventListener('click', note, true);
-    return () => document.removeEventListener('click', note, true);
-  }, []);
-
   // The unfinished edits are answered first; then, if the answer is still on its way, whether to lose it.
   const guardLeaving = useCallback((action: () => void, onKeep?: () => void): boolean => {
-    const signOut = signingOut.current;
     return guard(() => {
-      if (signOut || !dueRef.current) {
+      if (!dueRef.current) {
         action();
         return;
       }
@@ -249,11 +239,14 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   // The app's handle: one stable object for the life of the workspace, emptied when the workspace goes away.
   useEffect(() => {
     if (handleRef === undefined) return undefined;
-    const handle: UnsavedGuardHandle = { guard: guardLeaving, isAsking,
-      pending: () => (dueRef.current && !signingOut.current ? [...edits.pending(), ANSWER_DUE] : edits.pending()) };
+    const handle: UnsavedGuardHandle = {
+      guard: (action, onKeep, leaves = false) => (leaves ? guardLeaving(action, onKeep) : guard(action, onKeep)),
+      isAsking,
+      pending: (leaves = false) => (leaves && dueRef.current ? [...edits.pending(), ANSWER_DUE] : edits.pending()),
+    };
     handleRef.current = handle;
     return () => { if (handleRef.current === handle) handleRef.current = null; };
-  }, [handleRef, guardLeaving, isAsking, edits]);
+  }, [handleRef, guard, guardLeaving, isAsking, edits]);
 
   // Closing or reloading the tab while an edit is pending: the browser asks first.
   useEffect(() => {
