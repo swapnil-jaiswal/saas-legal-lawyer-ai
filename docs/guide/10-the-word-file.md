@@ -25,7 +25,7 @@ These come from the court format and they print as they are. They are a to-do fo
 - "Document": "Petition" or "Stay application".
 - "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres. A new draft for the Lucknow Bench starts on "Legal (F.S.)" and "A4" stays in the list for a draft you want on A4.
 
-Changing either one changes only the file in your hand. The matter is untouched.
+The paper size is kept with the draft. Neither choice changes the words of the matter.
 
 ## Margins
 
@@ -35,7 +35,7 @@ A margin you change is kept with the draft. To go back to the court format, pres
 
 ## "Download"
 
-The stage opens with a verdict line, then the list of checks under "Before the file is written" and a receipt after the file is written. For a petition or a stay application, "Download Word file" has the file name under it, then a line about where the draft is saved with a "Back up" button. For the other document types the line "File name:" stands above two buttons, "Back up first" and "Download Word file".
+For a petition or a stay application the stage opens with a verdict line, then the "Document" list and "Download Word file" with the file name under it, then a line about where the draft is saved with a "Back up" button. The paper size, the margins and the checks under "Before the file is written" come lower down. For the other document types the checks come first and the line "File name:" stands above two buttons, "Back up first" and "Download Word file".
 
 - "Back up" or "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
 - "Download Word file" writes the file. While it is off, the line under it says why.

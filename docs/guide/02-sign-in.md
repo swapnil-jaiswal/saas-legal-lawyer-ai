@@ -4,10 +4,11 @@ The app opens on a sign-in screen. It works for the accounts the office has appr
 
 ## The screen you see first
 
-The heading is "Sign in to Arzi". Below it is one line and one button.
+The heading is "Sign in to Arzi". Below it are these, in this order.
 
 - "Use the Google account the office has approved for you."
-- The button is Google's own sign-in button. Choose the account there.
+- Google's own sign-in button. Choose the account there.
+- "Names are masked before anything leaves this device."
 
 While the app is reading your earlier session you see "Checking your session...". Then either the button appears or the app opens.
 
@@ -35,7 +36,7 @@ An account that was approved on this device once opens at once, even without a c
 
 If Google's sign-in cannot start, the screen says "Google sign-in could not start. Check the connection and reload the page.". Reload the page, then press the button again.
 
-If you are signed out in the middle of work, the app says "You are signed out. Sign in again to carry on.". Sign in again. Your drafts are on this device and in your Drive, so nothing is lost.
+If you are signed out in the middle of work, the app says "You are signed out. Sign in again to carry on.". Sign in again. Your drafts stay on this device, so nothing is lost.
 
 ## The top of every screen
 

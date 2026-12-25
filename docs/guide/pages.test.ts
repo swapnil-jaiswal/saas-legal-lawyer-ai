@@ -1111,11 +1111,12 @@ describe('the dictate page', () => {
   const hindiAt = text.indexOf('## हिंदी में');
   const hindi = text.slice(hindiAt, text.indexOf('Next:', hindiAt));
 
-  it('tells the advocate to choose the language in the workspace header before pressing Dictate, not while it records', () => {
-    const choose = text.indexOf('choose the language in the workspace header before you start');
+  it('says the language list is in the dictation bar, not the header, and is locked while it records', () => {
+    const bar = text.indexOf('The bar that opens while you dictate holds the language list');
     const press = text.indexOf('Press "Dictate"');
-    expect(choose).toBeGreaterThanOrEqual(0);
-    expect(press).toBeGreaterThan(choose);
+    expect(bar).toBeGreaterThanOrEqual(0);
+    expect(press).toBeGreaterThan(bar);
+    expect(text).not.toContain('choose the language in the workspace header');
     expect(text).toContain('cannot be changed while Arzi records');
   });
 

@@ -4,14 +4,16 @@ An annexure is a paper you attach to the petition. The app numbers them and chec
 
 ## The list in the "Annexures" step
 
-Each annexure is a row with six parts. The list sits in the "Brief" stage, on the step "Annexures" and the check on it is in the "Check and download" stage.
+Each annexure is a row with these parts. The list sits in the "Brief" stage, on the step "Annexures" and the check on it is in the "Check and download" stage.
 
 - Its number, given by the court format. It is not typed by you.
 - "Description": what the paper is, in your words.
-- The application it is filed with: "Main petition" or an application that can be filed with this draft.
+- "Filed with": "Main petition" or an application that can be filed with this draft.
 - "Date": the date on the paper, if it has one.
 - "Attached": a tick when the file is with you.
 - "Scanned": a tick when the paper is a picture and its text was never read.
+
+Some document types add a tick, "This is the impugned order or decree".
 
 Press "Add annexure" for the next one. "Move up" and "Move down" set the order and "Remove" takes one away. An empty list says "No annexures yet".
 
@@ -59,7 +61,7 @@ The "Settings" view has a panel for registry defect checks where you can change 
 
 ## Gaps are warnings, not blocks
 
-A gap in the annexure check is a warning to read. It does not stop the download. The block that stops a file comes from an unconfirmed citation, a sworn paragraph with no basis, a half done import or a format that cannot be read.
+A gap in the annexure check is a warning to read. It does not stop the download. A line marked "Blocked" does stop it, such as a citation that is not confirmed or a sworn paragraph with no basis.
 
 A missing annexure can cost you a trip to the registry, so read the panel before you download.
 
