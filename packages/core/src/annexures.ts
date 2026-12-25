@@ -50,7 +50,7 @@ const LETTER_OR_DIGIT = /[\p{L}\p{M}\p{N}]/u
 
 // The words and digits of a label, in one case and with the digits read as Latin ones: two labels name the same
 // annexure exactly when this is the same for both, and the label itself is never changed by the comparison.
-const labelIdentity = (label: string): string => labelKey(labelWords(label).join(''))
+export const labelIdentity = (label: string): string => labelKey(labelWords(label).join(''))
 // A word of a label as it may be written: a run of punctuation inside it is read as itself or as a gap, so the label
 // the template prints and the way the advocate writes it in a sentence are read alike. "P/1", "P-1", "P.1" and "P 1"
 // are one label, and the full stop a pattern puts before the number may be written or left out, with the gap before

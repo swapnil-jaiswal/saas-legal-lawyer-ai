@@ -98,6 +98,9 @@ describe('Undo of a removed annexure', () => {
     await userEvent.click(removes()[1]!);
     rerender(view(list));
     expect(undo()).not.toBeNull();
+    // The same number, also when the other device wrote it another way.
+    rerender(view([row(1), { ...row(3), label: 'EXHIBIT Q-२' }]));
+    expect(undo()).toBeNull();
     rerender(view([row(1), { ...row(3), label: labelOf(2) }]));
     expect(undo()).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();

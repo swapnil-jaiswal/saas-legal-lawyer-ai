@@ -7,7 +7,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import { formatNumber } from '@arzi/core/numbering';
-import { annexureLabelMaker, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
+import { annexureLabelMaker, labelIdentity, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
 import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
@@ -340,7 +340,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   // Not offered while the text names the annexures and another row carries the removed number, for example because the
   // list was numbered again on another device: the row could come back only by taking that paper's number.
   const removed = lastRemoved !== null && labelsInForce && lastRemoved.row.label !== ''
-    && annexures.some((annexure) => annexure.label === lastRemoved.row.label) ? null : lastRemoved;
+    && annexures.some((annexure) => labelIdentity(annexure.label) === labelIdentity(lastRemoved.row.label)) ? null : lastRemoved;
   const removedNote = useRef<HTMLLIElement | null>(null);
   const focusNote = useRef(false);
   const focusRestored = useRef<{ list: Element; at: number } | null>(null);
