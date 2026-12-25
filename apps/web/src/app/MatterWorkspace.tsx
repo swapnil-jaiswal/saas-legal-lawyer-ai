@@ -849,6 +849,14 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
   );
 }
 
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+/** Whether at least half of the words of `part` stand in `whole`, whatever their capitals and punctuation. */
+const mostlyFrom = (part: string, whole: string): boolean => {
+  const held = new Set(wordsOf(whole));
+  const words = wordsOf(part);
+  return words.filter((word) => held.has(word)).length * 2 >= words.length;
+};
+
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose,
@@ -2449,7 +2457,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     }
     // Not after a split whose new paragraph has since been changed, where the old words held what was moved there:
     // Undo would keep the changed paragraph and put its old words back here as well, printing them twice.
-    if ((held.before.added ?? []).some((part) => held.before.text.includes(part.text)
+    if ((held.before.added ?? []).some((part) => mostlyFrom(part.text, held.before.text)
       && current.paragraphs.some((one) => one.id === part.id && one.text !== part.text))) {
       return null;
     }

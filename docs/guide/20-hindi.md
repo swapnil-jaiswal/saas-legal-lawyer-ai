@@ -60,7 +60,7 @@ Treat a Hindi screen label as unfinished until that check is done. A Hindi word 
 
 The app does not offer a legacy font such as Shusha. There is no box for a font in "Settings", and no draft is set in one.
 
-With "Type Hindi with English letters" on, a word typed as it sounds becomes Hindi when the word ends. About 150 common words that English letters cannot spell are known by their usual spelling: "mein" gives में, "nahin" gives नहीं and "sankhya" gives संख्या. Read the Hindi before you go on, because other words with such letters need a correction by hand.
+With "Type Hindi with English letters" on, a word typed as it sounds becomes Hindi when the word ends. About 140 common words that English letters cannot spell are known by their usual spelling: "mein" gives में, "nahin" gives नहीं and "sankhya" gives संख्या. Read the Hindi before you go on, because other words with such letters need a correction by hand.
 
 Shusha keys is a different choice: a keyboard layout switch ("Type Hindi with Shusha keys"), not a font. It lets an advocate type with the Shusha typewriter key positions, and the app still stores the draft in Unicode Devanagari. Turn it on in "Settings" or beside the typing switch on the drafting screen, or press Alt and J. It is off by default, and turning it on turns the by-sound switch off.
 

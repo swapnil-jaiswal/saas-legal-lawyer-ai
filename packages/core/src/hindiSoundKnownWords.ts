@@ -5,7 +5,7 @@
 export const KNOWN_HINDI_ROWS: readonly (readonly [string, string])[] = [
   // Small words
   ['में', 'mein men'], ['मैं', 'main'], ['हैं', 'hain'], ['हूँ', 'hoon hun'], ['नहीं', 'nahin nahiin naheen'],
-  ['यहाँ', 'yahan yahaan'], ['वहाँ', 'vahaan wahan'], ['जहाँ', 'jahan jahaan'], ['कहाँ', 'kahan kahaan'],
+  ['यहाँ', 'yahan yahaan'], ['वहाँ', 'vahaan wahaan'], ['जहाँ', 'jahan jahaan'], ['कहाँ', 'kahan kahaan'],
   ['हाँ', 'haan'], ['इन्हें', 'inhen inhein'], ['उन्हें', 'unhen unhein'], ['जिन्हें', 'jinhen jinhein'],
   ['उन्होंने', 'unhone unhonne'], ['इन्होंने', 'inhone inhonne'], ['जिन्होंने', 'jinhone jinhonne'],
   ['क्योंकि', 'kyonki kyunki'], ['क्यों', 'kyon kyun'], ['दोनों', 'donon'], ['लोगों', 'logon'], ['एवं', 'evam'],
@@ -37,7 +37,7 @@ export const KNOWN_HINDI_ROWS: readonly (readonly [string, string])[] = [
   ['पंचायत', 'panchayat'], ['गाँव', 'gaanv gaon'], ['पाँच', 'paanch'],
   ['माँग', 'maang'], ['जाँच', 'jaanch janch'], ['चोट', 'chot'], ['चोटें', 'choten chotein'], ['घटना', 'ghatna ghatnaa'],
   ['घंटा', 'ghanta'], ['घंटे', 'ghante'], ['टिप्पणी', 'tippani'], ['हटाना', 'hatana'], ['हटाया', 'hataya'],
-  ['ज़मानत', 'zamanat'], ['ज़मीन', 'zameen zamin'], ['ज़िला', 'zila'], ['ज़िलाधिकारी', 'ziladhikari'],
+  ['ज़मानत', 'zamanat'], ['ज़मीन', 'zameen'], ['ज़िला', 'zila'], ['ज़िलाधिकारी', 'ziladhikari'],
   ['ऋण', 'rin'], ['प्राण', 'praan'], ['क्षण', 'kshan'], ['दक्षिण', 'dakshin'],
   ['निर्माण', 'nirman nirmaan'], ['अपहरण', 'apaharan apharan'], ['हरण', 'haran'], ['अतिक्रमण', 'atikraman'],
   ['स्थानांतरण', 'sthanantaran'], ['कंपनी', 'kampani'], ['बैंक', 'baink'],

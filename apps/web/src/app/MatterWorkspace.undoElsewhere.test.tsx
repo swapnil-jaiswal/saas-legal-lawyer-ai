@@ -115,9 +115,9 @@ describe('Undo of a split after the new paragraph was edited', () => {
   const texts = (): string[] => revisionInForce((theirsStore.rows.get('d1')!.body as MatterBodyV1).sections.facts)!
     .paragraphs.map((p) => p.text);
 
-  it('is not offered when it would print the moved words twice', async () => {
+  it.each(['service in 2001.', 'Service in 2001.', 'Service, in 2001'])('is not offered when it would print the moved words twice: %s', async (moved) => {
     await start();
-    await save('The petitioner joined\n\nservice in 2001.', 0);
+    await save(`The petitioner joined\n\n${moved}`, 0);
     await save('Service began in 2001.', 1);
     const undo = sheetRegion('Facts').queryByRole('button', { name: 'Undo paragraph A' });
     if (undo !== null) await press(undo);

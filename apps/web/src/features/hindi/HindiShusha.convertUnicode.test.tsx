@@ -2,6 +2,7 @@
 // All names, numbers and citations here are invented.
 import { describe, expect, it } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { shushaEdit, shushaToUnicode } from '@arzi/core/hindiShusha'
 import { createHindiShushaStore } from '../../lib/hindiShushaStore'
 import { useHindiShusha } from '../../app/useHindiShusha'
 
@@ -26,5 +27,14 @@ describe('the Shusha convert button and Hindi already in the box', () => {
 
   it('converts the pasted Shusha words beside it', () => {
     expect(converted('उ.प्र. राज्य (क) iktaba rama.\nnyaayaalaya')).toBe('उ.प्र. राज्य (क) किताब राम।\nन्यायालय')
+  })
+
+  it('still reads keys that are not English letters, and keeps quotation marks round Hindi', () => {
+    expect(converted('याची É. 5000')).toBe(`याची ${shushaToUnicode('É.')} 5000`)
+    expect(converted('“(क)” iktaba')).toBe('“(क)” किताब')
+  })
+
+  it('keeps the caret behind the same letters', () => {
+    expect(shushaEdit('राम &ana', 'राम &'.length).caret).toBe(4 + shushaToUnicode('&').length)
   })
 })
