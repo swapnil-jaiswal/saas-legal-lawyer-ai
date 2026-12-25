@@ -25,6 +25,10 @@ describe('the Shusha convert button and Hindi already in the box', () => {
     expect(converted(old)).toBe(old)
   })
 
+  it.each(['राम ₹5,000/-', 'राम (क)…', '(राज्\u200cय) है', '• (क) राम'])('leaves %s as it is', (old) => {
+    expect(converted(old)).toBe(old)
+  })
+
   it('converts the pasted Shusha words beside it', () => {
     expect(converted('उ.प्र. राज्य (क) iktaba rama.\nnyaayaalaya')).toBe('उ.प्र. राज्य (क) किताब राम।\nन्यायालय')
   })

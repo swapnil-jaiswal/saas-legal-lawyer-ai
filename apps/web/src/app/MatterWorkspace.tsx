@@ -854,7 +854,7 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M
 const mostlyFrom = (part: string, whole: string): boolean => {
   const held = new Set(wordsOf(whole));
   const words = wordsOf(part);
-  return words.filter((word) => held.has(word)).length * 2 >= words.length;
+  return whole.includes(part) || words.filter((word) => held.has(word)).length * 2 >= words.length;
 };
 
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
