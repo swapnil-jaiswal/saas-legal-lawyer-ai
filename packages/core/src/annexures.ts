@@ -621,21 +621,22 @@ const queryFor = (status: E.AnnexureStatus, label: string): string | null => {
 // A Hindi mark in a sentence, "अनुलग्नक 2" or "संलग्नक संख्या २", read for the check before download ONLY: numbering and
 // renumbering read no number from it, and no sentence is ever rewritten. It is read only where the marks of the court
 // format are an annexure word and a plain number, and only when what stands around the number leaves no doubt. A list,
-// a range, a letter or sub-mark, a count ("5 पृष्ठ", "कुल अनुलग्नक 5", "संलग्नक: 3") and a date give nothing.
+// a range, a letter or sub-mark, a count ("5 पृष्ठ", "कुल अनुलग्नक 5", "याचिका के साथ अनुलग्नक 5 हैं"), a date and an
+// annexure of another paper ("प्रति शपथपत्र का अनुलग्नक 2") give nothing.
 const PLAIN_MARK = /^(?:annexure|annex\.?|अनुलग्नक|संलग्नक)[\s.:\-\u2013\u2014]*(?:no\.?|संख्या|क्रमांक|सं\.?)?[\s.:\-\u2013\u2014]*1$/iu
 const SPACE = '[ \\t\\u00a0]'
 // What may follow the number. Anything not named here leaves the mark unread.
 const HINDI_AFTER = [
-  `${SPACE}*\\.?\\s*$`,
-  '\\s*[।;)\\]\'"\\u2019\\u201D?!]',
-  '\\s*:(?!\\s*\\d)',
-  '\\s*,(?!\\s*(?:\\d|और|तथा|एवं|व\\s|या))',
-  `${SPACE}+\\((?![^\\s)]{1,2}\\))`,
-  '\\s+(?:(?:के|का|की|में|पर|को|है|देखें|देखिए|द्वारा|संलग्न)|से(?!\\s*(?:\\d|लेकर|अधिक|ज़्यादा|ज्यादा|कम))'
-    + '|(?:और|तथा|एवं|व|या)(?!\\s*\\d))(?![\\p{L}\\p{M}])',
+  `${SPACE}{0,3}\\.?\\s{0,3}$`,
+  '\\s{0,3}[।;)\\]\'"\\u2019\\u201D?!]',
+  '\\s{0,3}:(?!\\s{0,3}\\d)',
+  '\\s{0,3},(?!\\s{0,3}(?:\\d|और|तथा|एवं|व\\s|या))',
+  `${SPACE}{1,3}\\((?![^\\s)]{1,2}\\))`,
+  '\\s{1,3}(?:(?:के|का|की|में|पर|को|देखें|देखिए|द्वारा)|से(?!\\s{0,3}(?:\\d|लेकर|अधिक|ज़्यादा|ज्यादा|कम))'
+    + '|(?:और|तथा|एवं|व|या)(?!\\s{0,3}\\d))(?![\\p{L}\\p{M}])',
 ].join('|')
-const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!कुल${SPACE}+)(?:अनुलग्नक|संलग्नक)`
-  + `(?:${SPACE}*(?:संख्या|क्रमांक|सं\\.?|नं\\.?)${SPACE}*[:\\-\\u2013]?${SPACE}*|${SPACE}*[-\\u2010\\u2011\\u2013]${SPACE}*|${SPACE}+)`
+const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!(?:कुल|का|के|की|साथ|में)${SPACE}{1,3})(?:अनुलग्नक|संलग्नक)`
+  + `(?:${SPACE}{0,3}(?:संख्या|क्रमांक|सं\\.?|नं\\.?)${SPACE}{0,3}[:\\-\\u2013]?${SPACE}{0,3}|${SPACE}{0,3}[-\\u2010\\u2011\\u2013]${SPACE}{0,3}|${SPACE}{1,3})`
   + `([1-9]\\d{0,2})(?=${HINDI_AFTER})`, 'gu')
 
 // The places that name, in a Hindi mark, a number that no row of the list carries. Nothing where a row's own number

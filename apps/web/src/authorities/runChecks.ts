@@ -49,6 +49,14 @@ type RunChecksDeps = Parameters<RunChecks>[1] & { liveMatter?: () => M.MatterBod
   /** The request already on its way for one judgment, if any: it is waited for, never made a second time beside it. */
   pendingDocument?(docId: string): Promise<unknown> | undefined };
 
+/** How long a check waits for a request it did not make. One that never answers must not hold the checks for good. */
+export const PENDING_WAIT_MS = 30_000;
+const settledOr = (pending: Promise<unknown>, ms: number): Promise<void> => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms);
+  const done = (): void => { clearTimeout(timer); resolve(); };
+  pending.then(done, done);
+});
+
 /** A claim or passage that still shows part of a name or a number is not sent until its exact tick covers it. */
 export const CHANGED_SUPPORT_REASON = 'The names of the matter changed while this check was waiting, so support was not checked. Check support again.';
 export const HELD_SUPPORT_REASON = 'Part of a party\'s name or a number is still visible in the claim or the passage, so support was not checked. Tick the box and check support again.';
@@ -170,7 +178,8 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const load = async (docId: string): Promise<Loaded> => {
     const known = loaded.get(docId);
     if (known) return known;
-    await deps.pendingDocument?.(docId);
+    const pending = deps.pendingDocument?.(docId);
+    if (pending !== undefined) await settledOr(pending, PENDING_WAIT_MS);
     const cached = deps.cache.get(docId);
     if (cached) {
       const held = readEnvelope(cached.meta);

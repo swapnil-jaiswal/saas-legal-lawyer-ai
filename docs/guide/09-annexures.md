@@ -15,7 +15,7 @@ Each annexure is a row with six parts. The list sits in the "Brief" stage, on th
 
 Press "Add annexure" for the next one. "Move up" and "Move down" set the order and "Remove" takes one away. An empty list says "No annexures yet".
 
-After "Remove" the list says "The annexure was removed." and offers "Undo delete". It brings back the annexure removed last, with its number, its place, its words and its ticks. The offer lasts until you remove another one, number the list again or leave the step.
+After "Remove" the list says "The annexure was removed." and offers "Undo delete". It brings back the annexure removed last, with its number, its place, its words and its ticks. The offer lasts until you remove another one, number the list again or leave the draft.
 
 ## Numbering and order
 

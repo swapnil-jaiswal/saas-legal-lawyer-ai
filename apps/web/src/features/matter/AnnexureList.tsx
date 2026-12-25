@@ -335,8 +335,12 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   }, [annexures]);
 
   // The annexure removed last is held until the next removal, until the list is numbered again (its number may then
-  // belong to another paper) or until this step is left; the draft itself holds nothing of it.
-  const [removed, setRemoved] = useState<RemovedRow | null>(null);
+  // belong to another paper) or until the draft is left; the draft itself holds nothing of it.
+  const [lastRemoved, setRemoved] = useState<RemovedRow | null>(null);
+  // Not offered while the text names the annexures and another row carries the removed number, for example because the
+  // list was numbered again on another device: the row could come back only by taking that paper's number.
+  const removed = lastRemoved !== null && labelsInForce && lastRemoved.row.label !== ''
+    && annexures.some((annexure) => annexure.label === lastRemoved.row.label) ? null : lastRemoved;
   const removedNote = useRef<HTMLLIElement | null>(null);
   const focusNote = useRef(false);
   const focusRestored = useRef<{ list: Element; at: number } | null>(null);
@@ -347,7 +351,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     if (!focusNote.current) return;
     focusNote.current = false;
     removedNote.current?.focus();
-  }, [removed]);
+  }, [lastRemoved]);
 
   const remove = (row: Annexure, index: number, button: HTMLButtonElement) => {
     // The pressed button goes with its row. The keyboard goes to the note in its place, whose next stop is Undo, and

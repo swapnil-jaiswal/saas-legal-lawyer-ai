@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { Annexure } from '@arzi/core/matter';
 import type { CourtTemplate } from '@arzi/core/template';
 import { highestNumber, numberAnnexures } from '@arzi/core/annexures';
+import type { AnnexureReference } from '@arzi/core/annexures';
 import { UiLangProvider } from '../../i18n/language';
 import { AnnexureList } from './AnnexureList';
 
@@ -85,6 +86,21 @@ describe('Undo of a removed annexure', () => {
     expect(undo()).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     expect(screen.getByDisplayValue('Made-up paper 2').closest('li')).toHaveFocus();
+  });
+
+  it('is withdrawn when the list numbered on another device gives the number to another paper', async () => {
+    const references = [{ label: labelOf(2), place: 'facts', sectionId: null, paragraphId: null }] as unknown as AnnexureReference[];
+    let list = START;
+    const onChange = (next: Annexure[]): void => { list = next; };
+    const view = (annexures: Annexure[]) => (
+      <AnnexureList annexures={annexures} used={3} template={template} references={references} onChange={onChange} />);
+    const { rerender } = render(view(list));
+    await userEvent.click(removes()[1]!);
+    rerender(view(list));
+    expect(undo()).not.toBeNull();
+    rerender(view([row(1), { ...row(3), label: labelOf(2) }]));
+    expect(undo()).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('speaks Hindi', async () => {

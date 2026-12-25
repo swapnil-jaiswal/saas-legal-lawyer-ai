@@ -18,8 +18,8 @@ const missing = (text: string, pattern = 'Annexure {n}', labels?: string[]): str
     .filter((item) => item.status === 'referenced_not_listed').map((item) => item.label)
 
 describe('a Hindi mark that names a missing annexure', () => {
-  it.each(['अनुलग्नक 2 देखें।', 'प्रति अनुलग्नक संख्या 2 है।', 'संलग्नक २', 'आदेश (अनुलग्नक-2) पारित हुआ।', 'अनुलग्नक सं. 2 के रूप में',
-    'अनुलग्नक क्रमांक २ पर', 'अनुलग्नक 2, जो आदेश की प्रति है।', 'अनुलग्नक 2 से स्पष्ट है', 'अनुलग्नक 1 तथा अनुलग्नक 2 संलग्न हैं।',
+  it.each(['अनुलग्नक 2 देखें।', 'प्रति अनुलग्नक संख्या 2 में है।', 'संलग्नक २', 'आदेश (अनुलग्नक-2) पारित हुआ।', 'अनुलग्नक सं. 2 के रूप में',
+    'अनुलग्नक क्रमांक २ पर', 'अनुलग्नक 2, जो आदेश की प्रति है।', 'अनुलग्नक 2 से स्पष्ट है', 'अनुलग्नक 1 तथा अनुलग्नक 2 देखें।',
     'संलग्नक संख्या: 2 का अवलोकन करें', 'अनुलग्नक 2 (पृष्ठ 5) देखें', 'अनुलग्नक 2.'])('is reported: %s', (text) => {
     expect(missing(text)).toEqual(['Annexure 2'])
   })
@@ -40,6 +40,9 @@ describe('a Hindi mark that names a missing annexure', () => {
     // A page, a paragraph, a count or a date after the word.
     'अनुलग्नक पृष्ठ 2', 'अनुलग्नक के पैरा 2 में', 'यह अनुलग्नक 5 पृष्ठों का है', 'अनुलग्नक 2 पन्ने', 'अनुलग्नक 12 मई 2020 का है',
     'अनुलग्नक 12.03.2020', 'कुल अनुलग्नक 5 है', 'अनुलग्नक 5 हैं', 'संलग्नक: 3', 'संलग्नक 3 प्रतियों में', 'संलग्नक\n1. आदेश की प्रति',
+    'याचिका के साथ अनुलग्नक 5 संलग्न हैं', 'इस याचिका में अनुलग्नक 3 है', 'आदेश के साथ संलग्नक 3 है', 'अनुलग्नक 3 संलग्न हैं',
+    // An annexure of another paper.
+    'प्रति शपथपत्र का अनुलग्नक 2 देखें', 'रिट याचिका के अनुलग्नक 7 पर', 'नियमावली के अनुलग्नक 3 के अनुसार',
     'संलग्नक 2. आदेश की प्रति', 'अनुलग्नक 2020 का', 'अनुलग्नक 0 है', 'अनुलग्नक 2 से अधिक', 'अनुलग्नक\n2 पृष्ठ',
   ])('gives no report: %j', (text) => {
     expect(missing(text)).toEqual([])
@@ -62,5 +65,11 @@ describe('a Hindi mark that names a missing annexure', () => {
     const report = checkAnnexures(body('अनुलग्नक 1 देखें और अनुलग्नक 2 देखें'), template('Annexure {n}'), (n) => String(n))
     expect(report.items.map((item) => [item.status, item.referencedIn.length])).toEqual(
       [['listed_not_referenced', 0], ['referenced_not_listed', 1]])
+  })
+
+  it('reads a long run of spaces quickly', () => {
+    const started = performance.now()
+    expect(missing(`अनुलग्नक संख्या${' '.repeat(50_000)}क`)).toEqual([])
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 })

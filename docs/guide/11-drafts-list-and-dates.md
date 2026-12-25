@@ -4,7 +4,7 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 ## The "Due" view
 
-"Due" lists every draft in five groups, by the day it is read: "Overdue", "Today", "This week", "Later" and "No date set". A draft is placed by its "Due date" or its "Next date", whichever is sooner, with the soonest first in each group. The next seven days from today are "This week". A draft with neither date goes last, under "No date set". The top of the view offers the draft you edited last. If that one falls under "Later", it is not listed a second time.
+"Due" lists every draft in five groups, by the day it is read: "Overdue", "Today", "This week", "Later" and "No date set". A draft is placed by its "Due date" or its "Next date", whichever is sooner, with the soonest first in each group. The next seven days from today are "This week". A draft with neither date goes last, under "No date set". The top of the view offers the draft you edited last.
 
 Each row is a title you press to open the draft, with its court and type and its dates written in words, never as numbers alone. A due date and a next date each have a line of their own.
 
