@@ -11,6 +11,7 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { useT } from '../i18n/language';
 import { announce } from '../ui/announce';
 import { UnsavedChoice } from '../ui/UnsavedChoice';
+import { LeaveDraftingChoice } from '../ui/LeaveDraftingChoice';
 
 /**
  * save() answers whether the words were stored; false (refused) keeps the edit open and the guarded action unrun.
@@ -115,13 +116,23 @@ const ALL = (): boolean => true;
 
 const refusedLineStyle: CSSProperties = { margin: '4px 0 8px' };
 
+/** What handle.pending() names while a section is being drafted, so the app asks the guard before it leaves. */
+const ANSWER_DUE = 'drafting';
+// Signing out stops the request at once and is not asked about: on a shared computer it must not wait. The app asks the
+// same guard for it, so the press is how it is told apart.
+const SIGN_OUT = '.app-layout__signout, .settings-account__signout';
+
 /**
  * For the workspace: `guard(action)` runs the action, or first shows `choice` while any edit is unsaved. When
  * `handleRef` is given, the workspace exposes the guard through it while mounted.
+ *
+ * `answerDue` is true while a section is being drafted. Leaving the draft drops that paid answer, so `leave(action)`
+ * (Close) and the app's handle ask first, after the unfinished edits, and closing the tab asks too. `guard` itself,
+ * for a change of stage inside the draft, does not ask. Neither does Sign out.
  */
-export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>):
+export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>, answerDue = false):
   { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void, only?: (id: string) => boolean): boolean;
-    isAsking(): boolean; choice: ReactNode } {
+    leave(action: () => void): void; isAsking(): boolean; choice: ReactNode } {
   const t = useT();
   const entries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -130,6 +141,12 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const [saveNote, setSaveNote] = useState<{ id: string; text: string } | null>(null);
   const askingRef = useRef<Asking | null>(asking);
   askingRef.current = asking;
+  const dueRef = useRef(answerDue);
+  dueRef.current = answerDue;
+  // The leave-while-drafting question, when it is open.
+  const [leaving, setLeaving] = useState<Pick<Asking, 'action' | 'onKeep' | 'from'> & { refused?: boolean } | null>(null);
+  const leavingRef = useRef(leaving);
+  leavingRef.current = leaving;
 
   // Stable for the life of the workspace: effects and providers may hold on to it.
   const edits = useMemo<UnsavedEdits>(() => ({
@@ -163,6 +180,13 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       }
       return false;
     }
+    const due = leavingRef.current;
+    if (due !== null) {
+      announce(t('design_n.answer_open_question_first'));
+      leavingRef.current = { ...due, refused: true };
+      setLeaving(leavingRef.current);
+      return false;
+    }
     setSaveNote(null);
     const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
     if (first === undefined) {
@@ -177,20 +201,64 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     setAsking(next);
     return true;
   }, [t]);
-  const isAsking = useCallback((): boolean => askingRef.current !== null, []);
+  const isAsking = useCallback((): boolean => askingRef.current !== null || leavingRef.current !== null, []);
+
+  // Whether the last press on the page was Sign out.
+  const signingOut = useRef(false);
+  useEffect(() => {
+    const note = (event: Event): void => {
+      signingOut.current = event.target instanceof Element && event.target.closest(SIGN_OUT) !== null;
+    };
+    document.addEventListener('click', note, true);
+    return () => document.removeEventListener('click', note, true);
+  }, []);
+
+  // The unfinished edits are answered first; then, if the answer is still on its way, whether to lose it.
+  const guardLeaving = useCallback((action: () => void, onKeep?: () => void): boolean => {
+    const signOut = signingOut.current;
+    return guard(() => {
+      if (signOut || !dueRef.current) {
+        action();
+        return;
+      }
+      const active = typeof document === 'undefined' ? null : document.activeElement;
+      leavingRef.current = { action, onKeep, from: active instanceof HTMLElement ? active : null };
+      setLeaving(leavingRef.current);
+    }, onKeep);
+  }, [guard]);
+  const leave = useCallback((action: () => void): void => { guardLeaving(action); }, [guardLeaving]);
+  const answerLeave = (go: boolean): void => {
+    const ask = leavingRef.current;
+    if (ask === null) return;
+    leavingRef.current = null;
+    setLeaving(null);
+    if (go) {
+      ask.action();
+      return;
+    }
+    if (ask.from !== null && shownControl(ask.from)) ask.from.focus();
+    ask.onKeep?.();
+  };
+  // The answer arrived while the question was open: there is nothing left to lose, so it goes and the draft stays.
+  const answerLeaveRef = useRef(answerLeave);
+  answerLeaveRef.current = answerLeave;
+  useEffect(() => {
+    if (!answerDue) answerLeaveRef.current(false);
+  }, [answerDue]);
 
   // The app's handle: one stable object for the life of the workspace, emptied when the workspace goes away.
   useEffect(() => {
     if (handleRef === undefined) return undefined;
-    const handle: UnsavedGuardHandle = { guard, isAsking, pending: edits.pending };
+    const handle: UnsavedGuardHandle = { guard: guardLeaving, isAsking,
+      pending: () => (dueRef.current && !signingOut.current ? [...edits.pending(), ANSWER_DUE] : edits.pending()) };
     handleRef.current = handle;
     return () => { if (handleRef.current === handle) handleRef.current = null; };
-  }, [handleRef, guard, isAsking, edits]);
+  }, [handleRef, guardLeaving, isAsking, edits]);
 
   // Closing or reloading the tab while an edit is pending: the browser asks first.
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (entries.current.size === 0) return;
+      if (entries.current.size === 0 && !dueRef.current) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -302,7 +370,11 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const notice = saveNote === null ? null : (
     <p role="alert" className="muted" style={refusedLineStyle} data-save-blocked-note="">{saveNote.text}</p>
   );
-  const choice = asking === null ? notice : (
+  const leaveChoice = leaving === null ? null : (
+    <LeaveDraftingChoice refused={leaving.refused === true} onStay={() => answerLeave(false)}
+      onLeave={() => answerLeave(true)} />
+  );
+  const choice = leaveChoice !== null ? leaveChoice : asking === null ? notice : (
     <>
       <UnsavedChoice
         key={asking.turn}
@@ -326,5 +398,5 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     </>
   );
 
-  return { edits, guard, isAsking, choice };
+  return { edits, guard, leave, isAsking, choice };
 }
