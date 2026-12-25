@@ -1,6 +1,7 @@
 // The typed particulars of the vakalatnama, kept in the draft's fieldValues under FIELD_PREFIX so they save and sync
 // with the draft. A field never stored starts from the draft; a field stored blank stays blank.
 import type { MatterBodyV1, Party, PartyRole } from '../matter'
+import { indiaDayOf } from '../indiaTime'
 import { docAnswerOf } from '../docAnswers'
 import { isHiddenWord } from '../hiddenWords'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
@@ -130,14 +131,17 @@ const isUnder18On = (born: { year: number; month: number; day: number }, today: 
   return age < 18
 }
 
+// A day (YYYY-MM-DD) is taken as written; an instant is read as the day on India's clock, whatever clock this machine
+// keeps. A Date handed over is already a calendar day of the caller's.
 const todayDateOf = (today: Date | string): Date => {
   if (typeof today !== 'string') return today
-  const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today.trim())
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(today.trim()) ? today.trim() : indiaDayOf(new Date(today))
+  const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '')
   return found === null ? new Date(today) : new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]))
 }
 
 /** A non-blank age value that looks like a date of birth but cannot be read as one, or lies in the future. */
-export const isAgeUnknown = (p: Party, today: Date | string = new Date()): boolean => {
+export const isAgeUnknown = (p: Party, today: Date | string = new Date().toISOString()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
   const day = todayDateOf(today)
@@ -146,7 +150,7 @@ export const isAgeUnknown = (p: Party, today: Date | string = new Date()): boole
   return looksLikeDate(latin)
 }
 
-export const isMinor = (p: Party, today: Date | string = new Date()): boolean => {
+export const isMinor = (p: Party, today: Date | string = new Date().toISOString()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
   const birthToday = todayDateOf(today)
@@ -178,7 +182,7 @@ export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null =>
 
 // The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
 export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields,
-  today: Date | string = new Date()): Party[] =>
+  today: Date | string = new Date().toISOString()): Party[] =>
   vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p, today)
     && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
