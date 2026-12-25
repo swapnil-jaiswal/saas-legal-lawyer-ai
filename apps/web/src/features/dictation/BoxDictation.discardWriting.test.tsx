@@ -63,6 +63,18 @@ describe('Discard while the last words are still being written', () => {
   })
 })
 
+it('does not say that words are on their way when a part is missing and waits for Retry', async () => {
+  render(harnessTree({ children: <Box /> }))
+  focusBox('Fact 1')
+  await clickNamed('Dictate')
+  await emitPiece()
+  await clickNamed('Stop')
+  await reply(0, { ok: false, error: 'timed_out' })
+  expect(barNow().phase).toBe('review')
+  expect(barNow().gaps).toHaveLength(1)
+  expect(barNow().wordsDue).toBe(false)
+})
+
 describe('Insert after dictation is switched off with words still on their way', () => {
   it('waits for them instead of writing without them', async () => {
     const view = render(harnessTree({ children: <Box /> }))

@@ -551,7 +551,7 @@ const AFTER_WORD = /^[\p{L}\p{M}\p{N}.,;:!?)\]%”’"।]$/u
 const ENDS_APART = /(?:[%)”’]|\S")$/
 // "plaintiffs’" before "s" is one word, and so is "18%" or "138(2)" before a bracket, a dash or a stroke.
 const wantsSpaceAfter = (insert: string, after: string): boolean =>
-  ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/u.test(after)
+  ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/iu.test(after)
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
