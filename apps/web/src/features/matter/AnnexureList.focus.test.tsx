@@ -1,4 +1,4 @@
-// Delete and the second press of Number again take the pressed button away: the keyboard stays in the list. Invented data.
+// Remove and the second press of Number again take the pressed button away: the keyboard stays in the list. Invented data.
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -23,20 +23,20 @@ const press = async (button: HTMLElement): Promise<void> => {
 };
 
 describe('the keyboard in the list of annexures', () => {
-  it('goes to the next row, then to the last row, then to the list, and a held Enter removes one annexure only', async () => {
+  it('goes to the note where the row stood, and a held Enter removes one annexure only', async () => {
     render(<Harness start={[row(1), row(2), row(3)]} />);
-    const rowOf = (at: number) => removes()[at]!.closest('li');
+    const note = () => screen.getByRole('status').closest('li');
     removes()[1]!.focus();
     await userEvent.keyboard('{Enter>4/}');
     expect(screen.queryByDisplayValue('Made-up paper 2')).toBeNull();
     expect(removes()).toHaveLength(2);
-    expect(rowOf(1)).toHaveFocus();
+    expect(note()).toHaveFocus();
     await press(removes()[1]!);
     expect(removes()).toHaveLength(1);
-    expect(rowOf(0)).toHaveFocus();
+    expect(note()).toHaveFocus();
     await press(removes()[0]!);
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add annexure' }).closest('.card')).toHaveFocus();
+    expect(note()).toHaveFocus();
   });
 
   it('goes to the list after Number again, and an ordinary change leaves it alone', async () => {

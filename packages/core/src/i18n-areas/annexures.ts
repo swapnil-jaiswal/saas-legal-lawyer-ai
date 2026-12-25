@@ -27,6 +27,8 @@ export const annexuresWords: UiCatalogue = {
   'annexures.list.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
   'annexures.list.remove': { en: 'Remove', hi: 'हटाएँ' },
   'annexures.list.add': { en: 'Add annexure', hi: 'अनुलग्नक जोड़ें' },
+  // translator: check
+  'annexures.list.removed': { en: 'The annexure was removed.', hi: 'अनुलग्नक हटा दिया गया।' },
   'annexures.list.labels_in_force': {
     en: 'The numbers stay as they are, because the text refers to them.',
     hi: 'अंक वैसे ही रहेंगे, क्योंकि पाठ में उनका ज़िक्र है।',
