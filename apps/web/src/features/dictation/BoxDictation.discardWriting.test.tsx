@@ -76,9 +76,11 @@ describe('Insert after dictation is switched off with words still on their way',
     })
     expect(barNow().phase).toBe('review')
     expect(barNow().canInsert).toBe(false)
+    expect(barNow().wordsDue).toBe(true)
     await act(async () => barNow().insert())
     await reply(1, ok('last words'))
     expect(barNow().canInsert).toBe(true)
+    expect(barNow().wordsDue).toBe(false)
     await act(async () => barNow().insert())
     expect((screen.getByLabelText('Fact 1') as HTMLTextAreaElement).value).toBe('first words last words')
   })
@@ -113,6 +115,16 @@ describe('dictated words that begin or end with a sign or a quotation mark', () 
     ['section 138', '(2)', 'section 138(2)'],
   ])('joins %s and %s', (before, words, joined) => {
     expect(insertDictatedText(before, before.length, before.length, words).value).toBe(joined)
+  })
+  it.each([
+    ['section 13', '(1)', '(ia) of the Act'], ['section 138', '(2)', '/142'], ['Exhibit ', '(P-1)', '/2020'],
+    ['धारा 138', '(2)', '(क)'], ['from ', '18%', '–24%'], ['the ', 'plaintiffs’', 's case'],
+  ])('adds none beside a bracket, a stroke or a dash: %s + %s + %s', (before, words, next) => {
+    expect(insertDictatedText(`${before}${next}`, before.length, before.length, words).value).toBe(before + words + next)
+  })
+  it('keeps a range and a closing mark joined', () => {
+    expect(insertDictatedText('₹500–', 5, 5, '₹5,000').value).toBe('₹500–₹5,000')
+    expect(insertDictatedText('to pay', 6, 6, '". Then').value).toBe('to pay". Then')
   })
   it('leaves a space before the next word', () => {
     expect(insertDictatedText('only', 0, 0, 'Rs. 500 (in words)').value).toBe('Rs. 500 (in words) only')

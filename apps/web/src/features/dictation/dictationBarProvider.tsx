@@ -1165,6 +1165,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   // Inserting text already in the bar needs no service, so Insert stays open after dictation is switched off
   // (NEW-1, OP M3); the target must still exist and be visible.
   // A part still on its way (switch-off leaves one in review) would be dropped by the Insert that clears the bar.
+  const wordsDue = phase === 'review' && draining
   const canInsert =
     phase === 'review' &&
     gaps.length === 0 &&
@@ -1426,6 +1427,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       newest,
       gaps,
       canInsert,
+      wordsDue,
       canUndo,
       undoSerial,
       undoLabel,
@@ -1456,6 +1458,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       newest,
       gaps,
       canInsert,
+      wordsDue,
       canUndo,
       undoSerial,
       undoLabel,

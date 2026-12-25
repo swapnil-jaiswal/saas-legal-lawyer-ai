@@ -6,7 +6,7 @@ There is one "Dictate" button for the whole draft: in the workspace header on a 
 
 ## How to use it
 
-You do not pick a language before you start. The first time, Arzi takes the language of the draft, and after that the one you chose last. The bar that opens while you dictate holds the language list: "English", "Hindi (beta)" or "Mixed". It is one choice for the whole draft and cannot be changed while Arzi records, so change it after you press "Stop". "Mixed" is sent as Hindi, so English words may come back in Devanagari letters.
+You do not pick a language before you start. The first time, Arzi takes the language of the draft, and after that the one you chose last. The bar that opens while you dictate holds the language list: "English", "Hindi (beta)" or "Mixed". It is one choice for the whole draft and cannot be changed while Arzi records, so change it when the bar says "Ready to review". "Mixed" is sent as Hindi, so English words may come back in Devanagari letters.
 
 Press "Dictate". The first time, a notice opens: "Before you start". It says that your speech is sent in short parts through Arzi's server to its speech service to be turned into text. It also says "Arzi does not store the sound." and "Names you speak are not masked in the sound." The notice says that Arzi's server counts the seconds used each day and that the speech service handles the sound under its own terms. It also says that personal words you save for dictation are kept in this browser and sent with each dictated piece. Press "Continue" to allow the microphone, or "Not now" to go back.
 

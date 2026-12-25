@@ -55,6 +55,8 @@ export interface DictationBarState {
   gaps: DictationBarGap[];
   // Insert is allowed only after Stop, with every gap retried or dropped and a target that still exists.
   canInsert: boolean;
+  /** A review still waits for words on their way (dictation switched off meanwhile): Insert opens when they are in. */
+  wordsDue?: boolean;
   // One-step undo of the last insert, only while the box still holds exactly the inserted value.
   canUndo: boolean;
   // Counts Inserts, so a second Insert in a row (canUndo stays true) is still seen as new. Optional for fakes.
