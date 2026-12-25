@@ -83,3 +83,23 @@ describe('Insert after dictation is switched off with words still on their way',
     expect((screen.getByLabelText('Fact 1') as HTMLTextAreaElement).value).toBe('first words last words')
   })
 })
+
+describe('Discard while a missing part is being tried again', () => {
+  it('leaves the next recording on screen when the old retry answers', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('Fact 1')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await clickNamed('Stop')
+    await reply(0, { ok: false, error: 'timed_out' })
+    const gap = barNow().gaps[0]!
+    await act(async () => barNow().retry(gap.id))
+    await act(async () => barNow().discard())
+    await clickNamed('Dictate')
+    await reply(1, ok('old words'))
+    expect(barNow().phase).toBe('listening')
+    const stops = speech.stopCount
+    await clickNamed('Stop')
+    expect(speech.stopCount).toBe(stops + 1)
+  })
+})

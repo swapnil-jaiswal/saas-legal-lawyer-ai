@@ -882,7 +882,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         await chainRef.current.catch(() => undefined);
       } finally {
         syncDraining();
-        settlePhase();
+        // Discard or a new recording meanwhile has its own screen: an old retry must not settle it.
+        if (generationRef.current === generation) settlePhase();
       }
     },
     [sendSegment, setPhaseSafe, settlePhase, syncDraining],
