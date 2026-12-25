@@ -7,7 +7,7 @@ A "Counter affidavit" is the reply of a respondent to a writ petition. It opens 
 1. Press "+ New draft". With no drafts yet, the form is already open.
 2. Choose "Other document types".
 3. Choose "Counter affidavit" in the "Document type" list.
-4. Give the draft a "Title" and press "Create and open draft".
+4. Give the draft a "Case title" and press "Create and open draft".
 
 The type is fixed for the life of the draft. The layout is a placeholder that no advocate has confirmed yet, so the screen shows "Not yet confirmed" on every stage of the draft.
 

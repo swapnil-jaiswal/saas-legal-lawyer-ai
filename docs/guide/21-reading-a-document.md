@@ -2,7 +2,11 @@
 
 The reading panel reads one document and gives you a working note on it. Open a draft, then press "Read a document".
 
-The file is opened in your browser. You choose a PDF, a Word file or a text file. A document may have up to 150 pages. A longer file is refused with a plain line and nothing is sent.
+The file is opened in your browser. You choose a PDF, a Word file or a text file. A document may have up to 150 pages and 25 MB. A longer or larger file is refused with a plain line and nothing is sent.
+
+A PDF locked with a password is not read. Remove the password and choose it again. A scan has no text the app can read.
+
+For a document of more than 50 pages the app may stop after "Confirm and send" and show what the reading is likely to cost. "Read the document" goes ahead and "Choose another" sends nothing.
 
 ## A summary or a review
 
@@ -47,6 +51,10 @@ When all 15 units of the month are used, "Confirm" stays off. A line says "All s
 A follow-up answer shows your question as you typed it. Under it, "Text as it was sent" opens folded and shows the masked text that left the browser.
 
 If a run fails, the error line says so. The earlier result stays below it under its own line: "This is the earlier result. The last run failed, so nothing here has changed."
+
+## A reading that stops
+
+A limit can stop a long reading part way. The parts already read are kept and the result says how many. After an hourly or daily limit, press "Go on" at the time shown. Only the missing parts are sent. Keep the document open for this. After a reload, or after you read another document, choose it again and it is read from the start.
 
 ## The limits of the note
 

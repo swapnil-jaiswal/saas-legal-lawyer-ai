@@ -8,9 +8,9 @@ The register sits on the "Brief" step "Parties". It carries one line of its own:
 
 Each party has seven fields.
 
-- "Name": the name as the cause title should print it.
+- "Name as it should appear in court": the name as the cause title should print it.
 - "Other spellings of this name": every other way that party is written in the order or the facts, behind "Address and other details" in the party's sheet.
-- "Role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
+- "Choose the role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
 - "Description": a short note for you, such as the office the person holds.
 - "Age", "Parentage (for example son of ...)" and "Address": fill these in for the deponent. They print in the opening line of the affidavit and nowhere else and they never leave your browser for a draft.
 
@@ -22,7 +22,7 @@ Every name and every alias in the register is replaced by a token before the tex
 
 A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Other spellings of this name". Read the masked text before you send it: that is the check that counts.
 
-You can see the exact result on the sheet headed "This is what will be sent", opened by "Review masked text". Under "Masked text" it has two parts. "Readable view" names each hidden name by its role. "Exact text that will be sent" shows the tokens as they leave the browser.
+You can see the exact result on the sheet headed "This is what will be sent", opened by "Check what will be sent". Under "Masked text" it has two parts. "Readable view" names each hidden name by its role. "Exact text that will be sent" shows the tokens as they leave the browser.
 
 ## What is not hidden
 

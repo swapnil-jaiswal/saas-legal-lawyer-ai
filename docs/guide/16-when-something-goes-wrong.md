@@ -40,6 +40,7 @@ The "Check and download" stage will not write a file while a line under "Before 
 
 - A citation: confirm it under "Citations" in the "Authorities" stage.
 - A sworn paragraph: set its "Basis".
+- "Filed under" or "Required answers": press the repair button on the line and fill the box.
 - An import: wait for the text to finish being read.
 - The format: the office has to fix it.
 

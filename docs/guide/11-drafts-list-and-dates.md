@@ -4,15 +4,14 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 ## The "Due" view
 
-"Due" lists every draft in five groups, by the day it is read: "Overdue", "Today", "This week", "Later" and "No date set". A draft is placed by its "Due date" or its "Next date", whichever is sooner, with the soonest first in each group. The next seven days from today are "This week". A draft with neither date goes last, under "No date set".
+"Due" lists every draft in five groups, by the day it is read: "Overdue", "Today", "This week", "Later" and "No date set". A draft is placed by its "Due date" or its "Next date", whichever is sooner, with the soonest first in each group. The next seven days from today are "This week". A draft with neither date goes last, under "No date set". The top of the view offers the draft you edited last. If that one falls under "Later", it is not listed a second time.
 
-Each row is a title you press to open the draft, with its type and court, when it was last edited and its dates written in words, never as numbers alone.
+Each row is a title you press to open the draft, with its court and type and its dates written in words, never as numbers alone. A due date and a next date each have a line of their own.
 
-- "Overdue" when that date has passed, in red with the word and the date.
-- "Due today".
-- "Due tomorrow".
-- Due in 6 days and so on.
+- The due date line says how near it is: today, tomorrow or in 6 days.
+- "Overdue" when the due date has passed, in red with the word and the date.
 - "Urgent" for a draft you marked as urgent.
+- "Add date" on a row with no date and "Change dates" on the others. The dates open in a panel, so you stay on "Due".
 
 An empty list says "Nothing due". The app opens on this view, so it is also the one you see after signing in.
 
@@ -20,11 +19,11 @@ An empty list says "Nothing due". The app opens on this view, so it is also the 
 
 "Drafts" shows every draft, newest first. With no draft yet, the form for a new draft is already open. After that, press "+ New draft" to open it.
 
-The form asks for "Title" (the name you will recognise later), a "Document type" (three choices: "Writ petition", "Stay application only" and "Other document types"), a "Draft language" ("English" or "हिन्दी") and "Paper size" (the paper the file is written for). Press "Create and open draft"; the new draft opens itself on its "Overview". An empty title gives "Enter a title before creating the draft.".
+The form asks for "Case title" (the name you will recognise later) and a "Document type" (three choices: "Writ petition", "Stay application only" and "Other document types"). Under "More choices" are "Draft language" ("English" or "हिन्दी") and "Paper size" (the paper the file is written for). Press "Create and open draft"; the new draft opens itself on its "Overview". An empty title gives "Enter a title before creating the draft.".
 
 ## Finding a draft
 
-With eight drafts or more, a box labelled "Search" stands above the list. It looks in the title, the party names, the case number, the court, the type of document and the diary notes. Type one or more words.
+With eight drafts or more, a box labelled "Search" stands above the list. It looks in the title, the party names, the case number, the court, the type of document, the row's note and the diary notes. Type one or more words. A case number typed as 1234 of 2024 also finds 1234/2024.
 
 The "Filters" button shows how many filters are on. It opens "What kind of document", "When is the next date" and "Finished or not". "Clear search and filters" shows every draft again. When nothing fits, the list says "No draft matches the search and the filters.".
 
@@ -32,9 +31,9 @@ The search works in your browser. What you type is not stored or sent.
 
 ## The five fields on a draft
 
-A row of the list reads as a plain row: the title, the status, the due date, a mark for "Urgent", the next date and the note, all in words. Press anywhere on the row to open the draft.
+A row of the list reads as a plain row, all in words. It has the title, the type, the court and when it was last edited. Then come the status, the due date, a mark for "Urgent", the next date and the note. Press anywhere on the row to open the draft.
 
-To change them, press "Edit dates" inside the row. Five fields open and a change is saved as you make it.
+To change them, press "Dates" on the row. Five fields open and a change is saved as you make it.
 
 - "Status": "In progress", "Ready", "Filed" or "Archived". An archived draft is greyed and its word "Archived" shows beside the title.
 - "Due date": the date the work is due, if it has one. The "Due" view reads this and "Next date", whichever is sooner.
@@ -58,7 +57,7 @@ While the cursor is in the list, the rows keep their order, so a date you are ty
 
 A first row, "Next date and note saved with the draft", shows when the draft already has a next date or an order note as you open it. It has no boxes. The date in this row can be one that the diary filled earlier, so do not read it as a second listing.
 
-The latest next date in the diary fills the draft's "Next date" under "Edit dates". The latest is the entry with the latest date of hearing that names a next date. It fills the box only when the draft has no next date of its own. The diary keeps the date it filled current. When no entry names a next date any more, it clears the date it filled. If you type a next date yourself, or clear it, the diary leaves it alone. The app does not work out any date from a hearing date.
+The latest next date in the diary fills the draft's "Next date" under "Dates". The latest is the entry with the latest date of hearing that names a next date. It fills the box only when the draft has no next date of its own. The diary keeps the date it filled current. When no entry names a next date any more, it clears the date it filled. If you type a next date yourself, or clear it, the diary leaves it alone. The app does not work out any date from a hearing date.
 
 ## Damaged drafts
 
@@ -102,7 +101,7 @@ The Back and Forward buttons move between the views and drafts you have visited.
 
 Two drafts may share a title, so the title is not the identity. The date on the file name, the note and the due date are what tell them apart.
 
-Give a new draft a title with the party and the year in it, such as Bail plea, Zorvan Quillfeather 2031. It is the title that names the Word file.
+Give a new draft a "Case title" with the party and the year in it, such as Bail plea, Zorvan Quillfeather 2031. It is the title that names the Word file.
 
 ## What the dates are not
 
