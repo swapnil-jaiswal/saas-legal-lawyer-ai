@@ -6,9 +6,9 @@ There is one "Dictate" button for the whole draft: in the workspace header on a 
 
 ## How to use it
 
-Open a draft and choose the language in the workspace header before you start: "English", "Hindi (beta)" or "Mixed". The language choice is one for the whole draft and cannot be changed while Arzi records. "Mixed" is sent as Hindi, so English words may come back in Devanagari letters.
+You do not pick a language before you start. The first time, Arzi takes the language of the draft, and after that the one you chose last. The bar that opens while you dictate holds the language list: "English", "Hindi (beta)" or "Mixed". It is one choice for the whole draft and cannot be changed while Arzi records, so change it when the bar says "Ready to review". "Mixed" is sent as Hindi, so English words may come back in Devanagari letters.
 
-Press "Dictate". The first time, a notice opens: "Before you start". It says that your speech is sent in short parts through Arzi's server to its speech service to be turned into text. It also says "Arzi does not store the sound." and "Names you speak are not masked in the sound." The notice says that Arzi's server counts the seconds used each day and that the speech service handles the sound under its own terms. Press "Continue" to allow the microphone, or "Not now" to go back.
+Press "Dictate". The first time, a notice opens: "Before you start". It says that your speech is sent in short parts through Arzi's server to its speech service to be turned into text. It also says "Arzi does not store the sound." and "Names you speak are not masked in the sound." The notice says that Arzi's server counts the seconds used each day and that the speech service handles the sound under its own terms. It also says that personal words you save for dictation are kept in this browser and sent with each dictated piece. Press "Continue" to allow the microphone, or "Not now" to go back.
 
 Then speak. While Arzi records, a bar says "Listening" and has a "Stop" button. After you press "Stop", it says "Writing what you said…" and then "Ready to review".
 
@@ -24,6 +24,6 @@ When the day's time is used up, the line says "Your time for dictation today is 
 
 ## हिंदी में
 
-"Dictate" का बटन तभी दिखता है जब ऑफ़िस ने बोलकर लिखना चालू किया हो। बटन दबाने से पहले भाषा चुनिए; रिकॉर्ड होते समय भाषा नहीं बदली जाती। "Mixed" हिंदी में भेजा जाता है, इसलिए अंग्रेज़ी शब्द देवनागरी अक्षरों में आ सकते हैं। आपकी बात छोटे हिस्सों में पाठ बनती है और "Dictated text to check" के खाने में दिखती है। "Insert" दबाने पर ही पाठ आपके मसौदे में जाता है। अंक, तिथियाँ, धाराएँ और नाम जाँच लें। जो आप बोलते हैं वह नाम छिपाने के नियम से नहीं छिपता। Arzi आवाज़ संग्रहीत नहीं करता। जो हिस्सा नहीं बन सका, उसके सेकंड भी गिने जाते हैं।
+"Dictate" का बटन तभी दिखता है जब ऑफ़िस ने बोलकर लिखना चालू किया हो। भाषा की सूची बोलकर लिखने वाली पट्टी में है; रिकॉर्ड होते समय भाषा नहीं बदली जाती। "Mixed" हिंदी में भेजा जाता है, इसलिए अंग्रेज़ी शब्द देवनागरी अक्षरों में आ सकते हैं। आपकी बात छोटे हिस्सों में पाठ बनती है और "Dictated text to check" के खाने में दिखती है। "Insert" दबाने पर ही पाठ आपके मसौदे में जाता है। अंक, तिथियाँ, धाराएँ और नाम जाँच लें। जो आप बोलते हैं वह नाम छिपाने के नियम से नहीं छिपता। Arzi आवाज़ संग्रहीत नहीं करता। जो हिस्सा नहीं बन सका, उसके सेकंड भी गिने जाते हैं।
 
 Next: [the monthly limits](14-monthly-limits.md).

@@ -545,6 +545,13 @@ const isWordChar = (ch: string | undefined): boolean =>
 const isSpace = (ch: string | undefined): boolean => ch !== undefined && /\s/.test(ch)
 const OPENS = /^[([{"'“‘/-]$/
 const CLOSES = /^[.,;:!?)\]}>»"'”’।॥]$/
+// A rupee sign or an opening quotation mark starts a new word; a bracket does not ("138(2)").
+const STARTS_APART = /^(?:[₹“‘]|"(?=[\p{L}\p{M}\p{N}₹]))/u
+const AFTER_WORD = /^[\p{L}\p{M}\p{N}.,;:!?)\]%”’"।]$/u
+const ENDS_APART = /(?:[%)”’]|\S")$/
+// "plaintiffs’" before "s" is one word, and so is "18%" or "138(2)" before a bracket, a dash or a stroke.
+const wantsSpaceAfter = (insert: string, after: string): boolean =>
+  ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/iu.test(after)
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
@@ -565,10 +572,10 @@ export const insertDictatedText = (
   // An even number of double marks before the words means that the last one closes.
   const prevCloses = /[^\s([{/“‘:=–—"'-]["']$/.test(before) && (prevChar !== '"' || (before.split('"').length - 1) % 2 === 0)
   const nextOpens = nextChar === '"' && isWordChar(after[1])
-  if (prevChar !== undefined && !isSpace(prevChar) && (!OPENS.test(prevChar) || prevCloses) && isWordChar(insert[0])) {
+  if (prevChar !== undefined && !isSpace(prevChar) && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
     insert = ` ${insert}`
   }
-  if (nextChar !== undefined && !isSpace(nextChar) && (!CLOSES.test(nextChar) || nextOpens) && isWordChar(insert[insert.length - 1])) {
+  if (nextChar !== undefined && !isSpace(nextChar) && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }
   return { value: before + insert + after, caret: before.length + insert.length }

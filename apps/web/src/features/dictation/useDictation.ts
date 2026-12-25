@@ -651,6 +651,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const finishRecording = useCallback(async (awaitTail = true): Promise<void> => {
     if (finishingRef.current !== null) return finishingRef.current;
+    const own: { task?: Promise<void> } = {};
     const task = (async () => {
       const finishingGeneration = generationRef.current;
       const endedAt = (nowRef.current ?? Date.now)();
@@ -678,17 +679,24 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         if (stoppedAsFailedRef.current?.generation === tailGeneration) stoppedAsFailedRef.current = null;
       }
       await chainRef.current.catch(() => undefined);
+      // A newer recording has started meanwhile (Discard while writing, say): its microphone and screen are its
+      // own, so this older ending must not settle them.
+      if (finishingRef.current !== own.task) {
+        syncDraining();
+        return;
+      }
       // The recording has ended: the local countdown was only an estimate, so go back to the relay's own figure.
       updateSeconds(relaySecondsRef.current);
       syncDraining();
       settlePhase();
       reportNoSpeech(finishingGeneration, endedAt);
     })();
+    own.task = task;
     finishingRef.current = task;
     try {
       await task;
     } finally {
-      finishingRef.current = null;
+      if (finishingRef.current === task) finishingRef.current = null;
     }
   }, [clearTimer, reportNoSpeech, setPhaseSafe, settlePhase, syncDraining, updateSeconds]);
   finishRecordingRef.current = finishRecording;
@@ -714,6 +722,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    // An earlier recording still waiting for its words no longer answers for this one: Stop must end this one.
+    finishingRef.current = null;
     // DS L1: the per-box path resets the timeline on each start; a session that keeps one timeline (bar)
     // continues from the end of the earlier recordings.
     if (deps.resetTimeline !== false) {
@@ -872,7 +882,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         await chainRef.current.catch(() => undefined);
       } finally {
         syncDraining();
-        settlePhase();
+        // Discard or a new recording meanwhile has its own screen: an old retry must not settle it.
+        if (generationRef.current === generation) settlePhase();
       }
     },
     [sendSegment, setPhaseSafe, settlePhase, syncDraining],

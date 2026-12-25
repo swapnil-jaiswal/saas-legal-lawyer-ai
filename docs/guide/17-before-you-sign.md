@@ -29,7 +29,7 @@ One page, nineteen lines. Read it with the file open in front of you, before you
 
 ## The file
 
-14. The "Citation checks" panel says "Citation checks passed" and not "Download blocked" and you have read every "Warning".
+14. In the "Authorities" stage the "Citation checks" panel says "Citation checks passed" and not "Download blocked". In "Check and download" you have read every "Warning".
 15. In Microsoft Word you updated the fields and the index page numbers match the body.
 16. The paper size is the one the court wants and the page numbers in the footer are right.
 

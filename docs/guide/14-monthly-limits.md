@@ -8,7 +8,7 @@ The first line counts drafts, for example "3 of 20 drafts used, 17 left".
 
 The second line has the same shape and ends with the words summaries and reviews used.
 
-Both numbers come from the office and are read from the relay each time you sign in or finish a step. There is no setting on your side.
+Both numbers come from the office and are read from the relay each time you sign in or finish a step. There is no setting on your side. A line at the top of the screen may also speak of a limit, as [your allowance](32-your-allowance.md) explains.
 
 ## What the draft count counts
 
@@ -48,7 +48,8 @@ The rest of the app still works. An authority you already added stays in the lis
 
 - "Loading usage…" while the numbers are read.
 - "Usage is not available yet." before the first answer arrives.
-- "The relay cannot check your usage right now. Your drafts are safe on this device." when the count could not be read.
+
+When the count cannot be read, a line at the top of the screen says "The relay cannot check your usage right now. Your drafts are safe on this device." and offers "Try again".
 
 A meter that cannot be read never stops your work. It only means the numbers are not on screen.
 

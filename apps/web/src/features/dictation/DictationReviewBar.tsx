@@ -382,7 +382,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = () => {
 
       {errorMessage !== null ? <p className="dictation-bar__error">{errorMessage}</p> : null}
 
-      {phase === 'writing' ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
+      {phase === 'writing' || bar.wordsDue ? <p className="dictation-bar__writing">{t('dictation.bar.writing')}</p> : null}
 
       {narrow && targetLabel !== null ? (
         <p className="dictation-bar__into">{t('dictation.bar.into', { label: targetLabel })}</p>
