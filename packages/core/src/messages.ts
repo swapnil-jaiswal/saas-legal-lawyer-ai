@@ -57,7 +57,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 
   // Export gate items, each naming the step that clears it.
   citations: 'Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.',
-  sworn_basis: 'A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that says "Not set" in the sections named here.',
+  sworn_basis: 'A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that still shows "Choose…" in the sections named here.',
   revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
   impugned_order_missing: 'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.',
