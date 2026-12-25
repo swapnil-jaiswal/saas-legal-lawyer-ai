@@ -1813,6 +1813,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list',
     accepted?: () => void, leaves = false): boolean => {
     const handle = unsavedGuard.current;
+    handle?.dropLeaving();
     // The unsaved-words question is already open (review 20, review 23): the first question stays and this press is
     // refused before anything else happens, even when no edit is pending any more. No sheet closes, no place is held,
     // the draft is not brought in front; the guard says to answer the open question first (on screen and aloud). A
@@ -2782,6 +2783,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // anything here: no question is closed, no switch is cancelled and the same-stage shortcut below never releases
     // the held place. The guard refuses it and the browser returns to the entry of the place still shown, so the
     // first question's own move is the one its answer replays.
+    unsavedGuard.current?.dropLeaving();
     if (unsavedGuard.current?.isAsking() === true) {
       askUnsaved(() => undefined, () => undefined, 'place');
       return;

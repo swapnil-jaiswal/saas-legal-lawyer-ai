@@ -5,8 +5,7 @@ import { useT } from '../i18n/language';
 import { announce } from './announce';
 import './unsavedChoice.css';
 
-export function LeaveDraftingChoice({ refused, onStay, onLeave }:
-  { refused: boolean; onStay(): void; onLeave(): void }) {
+export function LeaveDraftingChoice({ onStay, onLeave }: { onStay(): void; onLeave(): void }) {
   const t = useT();
   const id = useId();
   const stayRef = useRef<HTMLButtonElement | null>(null);
@@ -22,7 +21,6 @@ export function LeaveDraftingChoice({ refused, onStay, onLeave }:
         <button type="button" ref={stayRef} onClick={onStay}>{t('stagesix_unsaved.stay')}</button>
         <button type="button" className="unsaved-choice__discard" onClick={onLeave}>{t('stagesix_unsaved.leave')}</button>
       </div>
-      {refused ? <p className="muted">{t('design_n.answer_open_question_first')}</p> : null}
     </div>
   );
 }

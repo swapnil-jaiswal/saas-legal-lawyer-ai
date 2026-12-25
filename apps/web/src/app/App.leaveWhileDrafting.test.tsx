@@ -52,12 +52,14 @@ const unloadAsks = (): boolean => {
 };
 
 const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false) => {
+  const kept = new Map<string, string>();
   const fake = fakeStore([record({ id: 'd1', title: 'Invented first draft' }, first),
     record({ id: 'd2', title: 'Invented second draft' }, emptyMatter())]);
   render(<App auth={fakeAuth(sessionA).auth} relay={fakeRelay({ ok: true, data: meOk })}
     openStore={async () => fake.store} deviceIdFor={() => DEVICE} startSync={fakeStartSync().startSync}
     clientId="test-client-id" today={() => '2026-12-12'} now={() => NOW} newId={(() => { let n = 0; return () => `new-${String(++n)}`; })()}
-    approval={createApprovalStore({ getItem: () => null, setItem: () => undefined, removeItem: () => undefined })}
+    approval={createApprovalStore({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); },
+      removeItem: (key) => { kept.delete(key); } })}
     workspace={{ templates: [DEFAULT_TEMPLATE], relayBaseUrl: 'https://relay.example.com',
       getIdToken: () => sessionA.idToken, fetchImpl: model }} />);
   await wait();
@@ -137,6 +139,7 @@ describe('leaving while a section is being drafted', () => {
     await answer();
     expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
     expect(texts(rows, 'd1')).toContain(ANSWER);
+    expect(window.location.hash).toContain('#/draft/d1/');
     await goTo('Drafts');
     await press(button('Invented second draft'));
     expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
@@ -146,6 +149,35 @@ describe('leaving while a section is being drafted', () => {
     await startDrafting();
     await press(screen.getAllByRole('button', { name: /^Sign out$/ })[0]!);
     expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
+    expect(aborted).toBe(true);
+  }, 20_000);
+
+  it('does not hold Sign out up while the question is open, from another view too', async () => {
+    await startDrafting();
+    await press(document.querySelector('.draft-header__back')!);
+    expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
+    await goTo('Due');
+    await press(screen.getAllByRole('button', { name: /^Sign out$/ })[0]!);
+    expect(aborted).toBe(true);
+  }, 20_000);
+
+  it('asks anew for the next move, and about words typed while it was open', async () => {
+    const drafted = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p1', text: 'An invented fact.', factIds: ['f1'], basis: 'records' as const }] }] };
+    await startDrafting({ ...body, sections: { facts: drafted } });
+    await press(document.querySelector('.draft-header__back')!);
+    const facts = within(screen.getByRole('region', { name: 'Facts' }));
+    fireEvent.change(facts.getByRole('textbox'), { target: { value: 'Shorter, please.' } });
+    await press(button(LEAVE));
+    expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
+    expect(aborted).toBe(false);
+    await press(button('Keep editing'));
+    expect(aborted).toBe(false);
+    await press(document.querySelector('.draft-header__back')!);
+    await press(button('Discard changes'));
+    expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
+    await press(button(LEAVE));
     expect(aborted).toBe(true);
   }, 20_000);
 

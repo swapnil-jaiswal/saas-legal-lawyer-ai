@@ -54,6 +54,11 @@ export interface UnsavedGuardHandle {
   guard(action: () => void, onKeep?: () => void, leaves?: boolean): boolean;
   /** Whether the unsaved-words question is open now. A caller asks this before any side effect of its own. */
   isAsking(): boolean;
+  /**
+   * Takes back the question about an answer still on its way, as Stay would. That question holds nothing: every new
+   * move takes it back first and is then asked about for itself, so it can't keep Sign out waiting.
+   */
+  dropLeaving(): void;
   /** What the guard would ask about; with `leaves`, the answer still on its way as well. */
   pending(leaves?: boolean): readonly string[];
 }
@@ -145,9 +150,17 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const dueRef = useRef(answerDue);
   dueRef.current = answerDue;
   // The leave-while-drafting question, when it is open.
-  const [leaving, setLeaving] = useState<Pick<Asking, 'action' | 'onKeep' | 'from'> & { refused?: boolean } | null>(null);
+  const [leaving, setLeaving] = useState<Pick<Asking, 'action' | 'onKeep' | 'from'> | null>(null);
   const leavingRef = useRef(leaving);
   leavingRef.current = leaving;
+
+  const dropLeaving = useCallback((): void => {
+    const due = leavingRef.current;
+    if (due === null) return;
+    leavingRef.current = null;
+    setLeaving(null);
+    due.onKeep?.();
+  }, []);
 
   // Stable for the life of the workspace: effects and providers may hold on to it.
   const edits = useMemo<UnsavedEdits>(() => ({
@@ -181,13 +194,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       }
       return false;
     }
-    const due = leavingRef.current;
-    if (due !== null) {
-      announce(t('design_n.answer_open_question_first'));
-      leavingRef.current = { ...due, refused: true };
-      setLeaving(leavingRef.current);
-      return false;
-    }
+    dropLeaving();
     setSaveNote(null);
     const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
     if (first === undefined) {
@@ -201,18 +208,19 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     askingRef.current = next;
     setAsking(next);
     return true;
-  }, [t]);
-  const isAsking = useCallback((): boolean => askingRef.current !== null || leavingRef.current !== null, []);
+  }, [t, dropLeaving]);
+  const isAsking = useCallback((): boolean => askingRef.current !== null, []);
 
   // The unfinished edits are answered first; then, if the answer is still on its way, whether to lose it.
   const guardLeaving = useCallback((action: () => void, onKeep?: () => void): boolean => {
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    const from = active instanceof HTMLElement ? active : null;
     return guard(() => {
       if (!dueRef.current) {
         action();
         return;
       }
-      const active = typeof document === 'undefined' ? null : document.activeElement;
-      leavingRef.current = { action, onKeep, from: active instanceof HTMLElement ? active : null };
+      leavingRef.current = { action, onKeep, from };
       setLeaving(leavingRef.current);
     }, onKeep);
   }, [guard]);
@@ -223,7 +231,8 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     leavingRef.current = null;
     setLeaving(null);
     if (go) {
-      ask.action();
+      // Words typed while the question was open are asked about before the draft closes.
+      guard(ask.action, ask.onKeep);
       return;
     }
     if (ask.from !== null && shownControl(ask.from)) ask.from.focus();
@@ -242,11 +251,12 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     const handle: UnsavedGuardHandle = {
       guard: (action, onKeep, leaves = false) => (leaves ? guardLeaving(action, onKeep) : guard(action, onKeep)),
       isAsking,
+      dropLeaving,
       pending: (leaves = false) => (leaves && dueRef.current ? [...edits.pending(), ANSWER_DUE] : edits.pending()),
     };
     handleRef.current = handle;
     return () => { if (handleRef.current === handle) handleRef.current = null; };
-  }, [handleRef, guard, guardLeaving, isAsking, edits]);
+  }, [handleRef, guard, guardLeaving, dropLeaving, isAsking, edits]);
 
   // Closing or reloading the tab while an edit is pending: the browser asks first.
   useEffect(() => {
@@ -364,7 +374,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     <p role="alert" className="muted" style={refusedLineStyle} data-save-blocked-note="">{saveNote.text}</p>
   );
   const leaveChoice = leaving === null ? null : (
-    <LeaveDraftingChoice refused={leaving.refused === true} onStay={() => answerLeave(false)}
+    <LeaveDraftingChoice onStay={() => answerLeave(false)}
       onLeave={() => answerLeave(true)} />
   );
   const choice = leaveChoice !== null ? leaveChoice : asking === null ? notice : (
