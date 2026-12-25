@@ -19,7 +19,7 @@ The line under the buttons says the one thing that matters: "Keep the password s
 
 ## What is in the backup
 
-Every draft of the account: the parties, the facts, the answers, the sections, the annexures and the metadata.
+Every draft of the account: the parties, the facts, the answers, the sections, the annexures and the metadata. The file also holds your case registers if you keep any, your registry defect checks and your report order.
 
 It is not in the backup: the text of a judgment, the Word files you downloaded and the password itself.
 

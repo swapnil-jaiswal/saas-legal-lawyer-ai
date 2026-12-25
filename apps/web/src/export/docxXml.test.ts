@@ -355,7 +355,7 @@ describe('buildDocxParts: required attributes and child order (ECMA-376)', () =>
     Relationships: [], Relationship: ['Id', 'Type', 'Target'],
     'w:document': [], 'w:body': [], 'w:p': [], 'w:pPr': [], 'w:pStyle': ['w:val'], 'w:keepNext': [],
     'w:pageBreakBefore': [], 'w:spacing': ['w:after', 'w:line', 'w:lineRule'], 'w:ind': ['w:firstLine'],
-    'w:jc': ['w:val'], 'w:r': [], 'w:rPr': [], 'w:b': [], 'w:i': [], 'w:t': [],
+    'w:jc': ['w:val'], 'w:r': [], 'w:rPr': [], 'w:b': [], 'w:bCs': [], 'w:i': [], 'w:iCs': [], 'w:t': [],
     'w:bookmarkStart': ['w:id', 'w:name'], 'w:bookmarkEnd': ['w:id'],
     'w:tbl': [], 'w:tblPr': [], 'w:tblW': ['w:w', 'w:type'], 'w:tblLayout': ['w:type'], 'w:tblGrid': [],
     'w:gridCol': ['w:w'], 'w:tr': [], 'w:trPr': [], 'w:tblHeader': [], 'w:tc': [], 'w:tcPr': [],

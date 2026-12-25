@@ -640,7 +640,8 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
     `${attr('w:cs', script)}${attr('w:eastAsia', font)}/>`;
   // w:lang sits after w:szCs in the schema order; bidi only describes the complex-script runs.
   const langMark = `<w:lang${attr('w:bidi', BIDI_LANGUAGE)}/>`;
-  const onOff = (tag: 'w:b' | 'w:i', on: boolean): string => (on ? `<${tag}/>` : `<${tag} w:val="0"/>`);
+  // A style that is bold or slanted says so for Devanagari too: a heading's runs carry no marks of their own.
+  const onOff = (tag: 'w:b' | 'w:i', on: boolean): string => (on ? `<${tag}/><${tag}Cs/>` : `<${tag} w:val="0"/>`);
   // rPr children in schema order: rFonts, b, i, color, sz, szCs, lang.
   const runProps = (size: number, bold: boolean, italic: boolean): string => `<w:rPr>${fonts}${onOff('w:b', bold)}`
     + `${onOff('w:i', italic)}<w:color w:val="auto"/><w:sz${attr('w:val', size)}/><w:szCs${attr('w:val', size)}/>`

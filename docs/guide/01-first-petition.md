@@ -14,7 +14,7 @@ The full account rules are on [signing in and the approved list](02-sign-in.md).
 
 ## Minutes 2 to 4: start the draft
 
-The app opens on "Due". Choose "Drafts", fill in "Title", pick a "Document type" (the choices are "Writ petition", "Stay application only" and "Other document types") and a "Draft language", then choose "Paper size".
+The app opens on "Due". Choose "Drafts", fill in "Case title", pick a "Document type" (the choices are "Writ petition", "Stay application only" and "Other document types") and, under "More choices", the "Draft language" and "Paper size" if you want others.
 
 Press "Create and open draft". The new draft opens itself on its "Overview".
 
@@ -22,7 +22,7 @@ The draft has four stages: "Brief", "Draft", "Authorities" and "Check and downlo
 
 ## Minutes 4 to 8: paste the order and the facts
 
-The "Brief" stage opens on "Overview". Open the step "The order and the facts". The order box has two choices, "Type or paste" and "Choose a file". Paste the text of the order under "Impugned order". Type the facts you are willing to swear to under "Bare facts", one event per line.
+The "Brief" stage opens on "Overview". Open the step "The order and the facts". Paste the text of the order under "Impugned order", or press "Upload the order" to bring it in from a file. Type the facts you are willing to swear to under "Bare facts", one event per line.
 
 Then open the step "Parties" and add the parties. Press "Add party"; a side sheet opens with "Name as it should appear in court" (the field is "Name") and "Choose the role". If a party is written in two ways, open "Address and other details" and put the other spellings under "Other spellings of this name" with "Add another spelling". Press "Close" when the party is done.
 
@@ -30,7 +30,7 @@ Open the step "Questions about the case". The app asks its questions; on a lapto
 
 ## Minutes 8 to 10: read the masked text
 
-On the step "The order and the facts" press "Review masked text". A sheet headed "This is what will be sent" opens. Under "Masked text", the part "Exact text that will be sent" is what leaves your browser.
+On the step "The order and the facts" press "Check what will be sent". A sheet headed "This is what will be sent" opens. Under "Masked text", the part "Exact text that will be sent" is what leaves your browser.
 
 Read it. Check that no name is still in plain view. If a heading says "Names not masked", add those names to the register. The app then makes the preview again by itself.
 
@@ -40,7 +40,7 @@ When the text looks right, press "Confirm and send" on the sheet.
 
 Open the stage "Draft". It opens as "Reading view", the petition on paper; press "Edit sections" for the cards. Each section that the drafting step writes has a "Draft this section" button. The parts the app builds itself, such as the cause title, have none.
 
-Read every paragraph. To change one, type an instruction in "Revision instruction" and press "Revise". A new revision is made and the old one is kept.
+Read every paragraph. To change one, type an instruction in "Tell Arzi what to change" and press "Redraft". A new revision is made and the old one is kept.
 
 When a section reads as you want it, press "Approve". The button then reads "Approved".
 

@@ -18,7 +18,7 @@ The Drive lines under "Settings" say where the work has got to. At the foot of "
 
 - "Not synced yet" until the first copy is up.
 - "Syncing…" while it runs. The button reads the same word and cannot be pressed.
-- A time, such as the line Last synced and a date in UTC. UTC is used so the same words appear on every device.
+- A time, such as the line Last synced with the date and time in India time, marked IST.
 - "Offline. Drafts will sync when the connection returns.".
 - "Sync failed. Your drafts are safe on this device, try again.".
 

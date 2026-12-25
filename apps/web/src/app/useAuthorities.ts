@@ -1634,6 +1634,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       } as Parameters<RunChecks>[0],
         { ik: checkingIk, cache: heldForRun, model, build, core, now, signal, newId,
           liveMatter: () => matterRef.current,
+          // Open, and the read of the stored passages, may be asking for a judgment these checks need.
+          pendingDocument: (docId: string) => fetching.current.get(docId),
           ...(guardTextsOption === undefined ? {} : {
             guardTexts: (texts: readonly string[]) => guardTextsRef.current?.(texts) ?? null }),
           ...(caseBlockedMessage === null ? {} : { caseBlockedMessage }) } as Parameters<RunChecks>[1]);

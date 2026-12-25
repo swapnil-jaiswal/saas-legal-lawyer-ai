@@ -4,7 +4,7 @@ This page is about the boxes on the "Brief" step "The order and the facts" (the 
 
 ## The order box
 
-The step is headed "The order and the facts". Above the order box are two choices, "Type or paste" and "Choose a file". Under them sit one line of help and the two boxes.
+The step is headed "The order and the facts". Under the heading sit one line of help and the two boxes. "Upload the order" stands beside "Impugned order".
 
 - "Impugned order": paste the text of the order you are challenging.
 - "Bare facts": type the facts of your case, in your own words.
@@ -26,11 +26,13 @@ The list of dates is on the "Brief" step "Check facts and dates". Each row has a
 
 The file prints the words in "Date as written" when that box is filled. When it is empty, the file prints the calendar date, in the date style of the draft.
 
+A row deleted by mistake comes back with "Undo delete".
+
 If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021. With other words in the box, or a full stop at the end, the app does not compare the two.
 
 ## Bringing the text in from a file
 
-With "Choose a file" chosen, "Import text" stands under the order box. It reads a Word file, a text file or a PDF. The accepted types are .txt, .docx and .pdf.
+Press "Upload the order". On a laptop a panel opens under the order box. On a phone your file chooser opens too. It reads a Word file, a text file or a PDF. The accepted types are .txt, .docx and .pdf.
 
 1. Paste the text into "Paste text" and press "Import pasted text". Blank space on its own is not imported.
 2. Or press "Choose a file" and pick the file. A Word file, a text file or a PDF is read in this browser.
@@ -51,7 +53,7 @@ A page with no readable text gives no words. That includes a blank page and a pi
 
 ## Before you can send
 
-The "Review masked text" button on this step is offered only when two things are true.
+The "Check what will be sent" button on this step is offered only when two things are true.
 
 - The register has at least one party. Until then you see "Add at least one party to the register.".
 - The masked preview in your hand still matches the text in the boxes.
@@ -60,7 +62,7 @@ A party is added on the step "Parties" with "Add party". The page [the parties a
 
 ## What the app does with the text
 
-The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the sheet headed "This is what will be sent", opened by "Review masked text". Names in the register are replaced by tokens and the tokens are put back before you read a section.
+The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the sheet headed "This is what will be sent", opened by "Check what will be sent". Names in the register are replaced by tokens and the tokens are put back before you read a section.
 
 Open the order text again as often as you like. An edit after the preview was made means the preview has to be made again before anything is sent.
 

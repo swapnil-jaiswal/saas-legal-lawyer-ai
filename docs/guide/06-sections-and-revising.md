@@ -14,24 +14,22 @@ On a laptop the stage opens as "Reading view": the petition on paper, the sectio
 
 - A section the drafting step writes has a "Draft this section" button.
 - A section the app builds itself, such as the cause title and the list of dates, has none. Its parts come from the register, the facts and the format.
-- A section the drafting step writes says "Not drafted yet" while it is empty. A section the app builds itself says "The app fills this in from the Brief when the file is made.".
+- A section the drafting step writes says "No draft yet" on its card while it is empty. A section the app builds itself says "The app fills this in from the Brief when the file is made.".
+- On the paper, an empty section is one row. Its button, "Draft" and the section's name, opens the card.
 
 ## Drafting a section
 
-Press "Draft this section". The section is drafted from the matter, the template and the answers you gave.
+Press "Draft this section". The section is drafted from the matter, the template and the answers you gave. Keep the draft open until the answer arrives.
 
 The words come back masked on the way out and are put back in your browser on the way in. Nothing of the section is sent with a real name in it.
 
 ## Revising a section
 
-Under a drafted section there are two controls and two buttons.
+Under a drafted section there is a box, "Tell Arzi what to change". Write what you want: shorter, add the date, drop the third ground. Then press "Redraft" and a new revision is made.
 
-1. "Revision" chooses which version you are reading. Revision 1 is the first.
-2. "Revision instruction" is the box for what you want changed: shorter, add the date, drop the third ground.
+"Redraft" is held back while the box is empty. If the section holds words you typed yourself, the app asks first: "Go ahead" or "Keep my words".
 
-Press "Revise" and a new revision is made. The earlier revisions stay in the list. The last 20 are kept; after that the oldest one drops off. Choose an older one in "Revision" to go back to it.
-
-"Revise" is held back while the instruction box is empty.
+Once a section has two revisions, "Earlier versions" appears. Press it and choose one in "Revision". The last 20 are kept. Then the oldest one drops off, but never the one you were reading. Going back to an older version does not clear a "Stale" badge.
 
 ## Approving a section
 

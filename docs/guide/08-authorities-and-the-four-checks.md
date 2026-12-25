@@ -40,7 +40,7 @@ Press "Check citations" and the app reads the draft for citations. Each citation
 
 - "Identity": is this the judgment the citation names, with the right court, year and number? The answers are "Found", "Found but details differ", "Not found", "Lookup failed" or "Not checked yet".
 - "Exact quotation": does the quoted words match the judgment text word for word? The answers are "Matches", "Does not match", "Not checked (source text unavailable)" or "Not applicable (no quotation)".
-- "Support for the point": does the marked passage carry the proposition the sentence makes? The answers are "Supports", "Does not support" or "Not checked yet". Press "Check support" for this one, or "Check all" for every citation at once. "See what is sent" shows the words before they leave.
+- "Support for the point": does the marked passage carry the proposition the sentence makes? The answers are "Supports", "Does not support" or "Not checked yet". Press "Check support" for this one, or "Check all citations" for every citation at once. "See what is sent" shows the words before they leave.
 - "Later judicial treatment": the app shows the row and says "Not checked by the app".
 
 Then it asks you to "Confirm" a citation you have read against its passage. Once confirmed, the line reads "You confirmed this proposition against the passage above.". If the passage changes later the citation shows "Lapsed", with the advice to read the passage again and confirm once more.

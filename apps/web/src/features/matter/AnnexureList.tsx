@@ -3,11 +3,11 @@
 // file and the workspace and this list never number an annexure differently.
 import { isIsoDate } from '@arzi/core/drafts';
 import { LAST_DATE } from '../shared/lastDate';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import { formatNumber } from '@arzi/core/numbering';
-import { annexureLabelMaker, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
+import { annexureLabelMaker, labelIdentity, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
 import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
@@ -56,6 +56,27 @@ const noteStyle: CSSProperties = { margin: '8px 0', fontSize: 'var(--small-text,
 
 const placeListStyle: CSSProperties = { margin: '4px 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
 
+// Whether the keyboard pressed the button. An older browser that does not know the selector reads as no.
+const byKeyboard = (button: HTMLButtonElement): boolean => {
+  try {
+    return button.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+};
+
+// The annexure removed last, and the ids of the rows that stood above it.
+interface RemovedRow { row: Annexure; above: string[] }
+// Where it belongs now: under the nearest row that stood above it and is still there, else at the top. Rows that came,
+// went or moved in the meantime therefore do not lose it its place.
+const placeAmong = (rows: readonly Annexure[], above: readonly string[]): number => {
+  for (let i = above.length - 1; i >= 0; i -= 1) {
+    const at = rows.findIndex((row) => row.id === above[i]);
+    if (at >= 0) return at + 1;
+  }
+  return 0;
+};
+
 let sequence = 0;
 
 // Ids for annexures the advocate adds here. The workspace keeps whatever id arrives, so it only has to be unique.
@@ -90,7 +111,7 @@ interface AnnexureRowProps {
   onApplication(application: string): void;
   onImpugned(ticked: boolean): void;
   onMove(by: -1 | 1): void;
-  onRemove(): void;
+  onRemove(button: HTMLButtonElement): void;
 }
 
 const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, defaultApplication, askImpugned,
@@ -214,7 +235,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
           <Icon name="arrow-down" size={16} />
           {t('annexures.list.move_down')}
         </button>
-        <button type="button" style={buttonStyle} onClick={onRemove}>
+        <button type="button" style={buttonStyle} onClick={(event) => onRemove(event.currentTarget)}>
           <Icon name="trash-2" size={16} />
           {t('annexures.list.remove')}
         </button>
@@ -303,24 +324,61 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     emitStructure(next);
   };
 
-  // The pressed button goes away with Remove and with the second press of Number again. The keyboard then goes to the
-  // row that took the place, else to the last row, else to the list as a whole, never to the top of the page. It goes
-  // to no button: an Enter held too long would remove the next annexure too.
+  // The pressed button goes away with the second press of Number again. The keyboard then goes to the list as a whole,
+  // never to the top of the page.
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const focusNext = useRef<number | 'list' | null>(null);
+  const focusList = useRef(false);
   useEffect(() => {
-    const next = focusNext.current;
-    if (next === null) return;
-    focusNext.current = null;
-    const rows = rootRef.current?.querySelectorAll<HTMLElement>('[data-annexure-row]') ?? [];
-    const row = next === 'list' ? undefined : rows[Math.min(next, rows.length - 1)];
-    (row ?? rootRef.current)?.focus();
+    if (!focusList.current) return;
+    focusList.current = false;
+    rootRef.current?.focus();
   }, [annexures]);
 
-  const remove = (id: string) => {
-    focusNext.current = annexures.findIndex((annexure) => annexure.id === id);
-    emitStructure(annexures.filter((annexure) => annexure.id !== id));
+  // The annexure removed last is held until the next removal, until the list is numbered again (its number may then
+  // belong to another paper) or until the draft is left; the draft itself holds nothing of it.
+  const [lastRemoved, setRemoved] = useState<RemovedRow | null>(null);
+  // Not offered while the text names the annexures and another row carries the removed number, for example because the
+  // list was numbered again on another device: the row could come back only by taking that paper's number.
+  const removed = lastRemoved !== null && labelsInForce && lastRemoved.row.label !== ''
+    && annexures.some((annexure) => labelIdentity(annexure.label) === labelIdentity(lastRemoved.row.label)) ? null : lastRemoved;
+  const removedNote = useRef<HTMLLIElement | null>(null);
+  const focusNote = useRef(false);
+  const focusRestored = useRef<{ list: Element; at: number } | null>(null);
+  useEffect(() => {
+    const restored = focusRestored.current;
+    focusRestored.current = null;
+    if (restored !== null) (restored.list.children[restored.at] as HTMLElement | undefined)?.focus();
+    if (!focusNote.current) return;
+    focusNote.current = false;
+    removedNote.current?.focus();
+  }, [lastRemoved]);
+
+  const remove = (row: Annexure, index: number, button: HTMLButtonElement) => {
+    // The pressed button goes with its row. The keyboard goes to the note in its place, whose next stop is Undo, and
+    // never to another Remove: an Enter held too long would remove the next annexure too.
+    focusNote.current = byKeyboard(button);
+    setRemoved({ row, above: annexures.slice(0, index).map((annexure) => annexure.id) });
+    emitStructure(annexures.filter((annexure) => annexure.id !== row.id));
   };
+
+  const undoRemove = (button: HTMLButtonElement) => {
+    if (removed === null) return;
+    const at = placeAmong(annexures, removed.above);
+    const list = removedNote.current?.parentElement ?? null;
+    if (list !== null && byKeyboard(button)) focusRestored.current = { list, at };
+    setRemoved(null);
+    if (!annexures.some((annexure) => annexure.id === removed.row.id)) {
+      emitStructure([...annexures.slice(0, at), removed.row, ...annexures.slice(at)]);
+    }
+  };
+  const noteAt = (at: number) => (removed === null || placeAmong(annexures, removed.above) !== at ? null : (
+    <li ref={removedNote} tabIndex={-1} style={{ ...cardStyle, ...buttonRowStyle, alignItems: 'center' }}>
+      <span role="status">{t('annexures.list.removed')}</span>
+      <button type="button" style={buttonStyle} onClick={(event) => undoRemove(event.currentTarget)}>
+        {t('facts.undo_delete')}
+      </button>
+    </li>
+  ));
 
   const add = () => emitStructure([
     ...annexures,
@@ -336,7 +394,8 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     setToCheck(references.filter((reference) =>
       renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
     setAskedOnce(false);
-    focusNext.current = 'list';
+    focusList.current = true;
+    setRemoved(null);
     onChange(renumbered.annexures, true);
   };
 
@@ -344,11 +403,13 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     <div ref={rootRef} tabIndex={-1} className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
-      ) : (
+      ) : null}
+      {annexures.length === 0 && removed === null ? null : (
         <ul style={listStyle}>
           {annexures.map((annexure, index) => (
+            <Fragment key={annexure.id}>
+            {noteAt(index)}
             <AnnexureRow
-              key={annexure.id}
               annexure={annexure}
               canMoveUp={index > 0}
               canMoveDown={index < annexures.length - 1}
@@ -359,9 +420,11 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
               onPatch={(change) => patch(annexure.id, change)}
               onApplication={(application) => setApplication(annexure.id, application)}
               onMove={(by) => move(index, by)}
-              onRemove={() => remove(annexure.id)}
+              onRemove={(button) => remove(annexure, index, button)}
             />
+            </Fragment>
           ))}
+          {noteAt(annexures.length)}
         </ul>
       )}
       <button type="button" style={buttonStyle} onClick={add}>
