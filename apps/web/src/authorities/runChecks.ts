@@ -45,7 +45,9 @@ type RunChecksDeps = Parameters<RunChecks>[1] & { liveMatter?: () => M.MatterBod
    *  when nothing may be sent. Absent: the register map is built from the parties as before. */
   guardTexts?: (texts: readonly string[]) => MaskMap | null;
   /** Plain sentence shown as the row's reason while the linked case record cannot be read or is loading. */
-  caseBlockedMessage?: string | null };
+  caseBlockedMessage?: string | null;
+  /** The request already on its way for one judgment, if any: it is waited for, never made a second time beside it. */
+  pendingDocument?(docId: string): Promise<unknown> | undefined };
 
 /** A claim or passage that still shows part of a name or a number is not sent until its exact tick covers it. */
 export const CHANGED_SUPPORT_REASON = 'The names of the matter changed while this check was waiting, so support was not checked. Check support again.';
@@ -168,6 +170,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const load = async (docId: string): Promise<Loaded> => {
     const known = loaded.get(docId);
     if (known) return known;
+    await deps.pendingDocument?.(docId);
     const cached = deps.cache.get(docId);
     if (cached) {
       const held = readEnvelope(cached.meta);
