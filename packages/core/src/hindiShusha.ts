@@ -747,15 +747,25 @@ export const shushaCommit = (
   return { text: result, caret: run.start + converted.length, changed: result !== field }
 }
 
+// Beside Hindi that is already Unicode, a word with no English letter is that Hindi and its punctuation, not Shusha
+// keys: "(क)", "डॉ." and a lone "?" stay. A word that mixes Devanagari and letters is still read as typed keys.
+const NO_LETTER_WORD = /(?<!\S)([^\sA-Za-z]+)(?!\S)/
+
 /** Converts the whole field and keeps the caret before the same text (the switch's convert button). */
 export const shushaEdit = (text: string, caret: number): ShushaTyped => {
   const field = typeof text === 'string' ? text : ''
   const raw = typeof caret === 'number' && Number.isFinite(caret) ? Math.trunc(caret) : 0
   const place = raw < 0 ? 0 : raw > field.length ? field.length : raw
-  const converted = shushaToUnicode(field)
+  const hindiAlready = /[\u0900-\u097F]/.test(field)
+  const convert = (part: string): string =>
+    part
+      .split(hindiAlready ? NO_LETTER_WORD : /(?!)/)
+      .map((piece, at) => (at % 2 === 1 ? piece : shushaToUnicode(piece)))
+      .join('')
+  const converted = convert(field)
   return {
     text: converted,
-    caret: shushaToUnicode(field.slice(0, place)).length,
+    caret: convert(field.slice(0, place)).length,
     changed: converted !== field,
   }
 }
