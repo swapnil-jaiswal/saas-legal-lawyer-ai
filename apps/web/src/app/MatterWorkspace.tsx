@@ -2404,20 +2404,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // than in an editor: a save on the paper closes and unmounts its editor, and the Undo is still offered beside the
   // paragraph's "Edit paragraph" on the paper and on its card. A later save of the paragraph replaces it, Undo uses
   // it, and a redraft (a new revision in force) drops it.
-  const [undos, setUndos] = useState<ReadonlyMap<string, { before: ParagraphSnapshot; rev: number }>>(() => new Map());
+  // `after`: the words that save left in the paragraph. Undo is offered only while they still stand: words stored over
+  // them since (another tab, another device) would be replaced by it and could not be had back.
+  const [undos, setUndos] = useState<ReadonlyMap<string, { before: ParagraphSnapshot; rev: number; after: string }>>(
+    () => new Map());
   const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): ParagraphSnapshot | null => {
     let before: ParagraphSnapshot | null = null;
     let rev = 0;
+    let after = '';
     const changed = autosave.editWith((current) => {
       const outcome = editParagraph(current, { sectionId, paragraphId, text, at: now() });
       if (!outcome.ok) return current;
       before = outcome.before;
       rev = revisionInForce(current.sections[sectionId])?.rev ?? 0;
+      after = revisionInForce(outcome.matter.sections[sectionId])?.paragraphs
+        .find((one) => one.id === paragraphId)?.text ?? '';
       return outcome.matter;
     });
     const kept: ParagraphSnapshot | null = changed ? before : null;
     if (kept !== null) {
-      setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev }));
+      setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev, after }));
     }
     return kept;
   }, [autosave, now]);
@@ -2437,7 +2443,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     if (held === undefined) return null;
     // Only while the revision the save went into is still in force and still holds the paragraph.
     const current = revisionInForce(matter.sections[sectionId as SectionId]);
-    if (current === null || current.rev !== held.rev || !current.paragraphs.some((one) => one.id === paragraphId)) {
+    if (current === null || current.rev !== held.rev
+      || !current.paragraphs.some((one) => one.id === paragraphId && one.text === held.after)) {
       return null;
     }
     return held.before;
@@ -2447,7 +2454,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // not bring back an Undo of words the advocate has since left behind.
   useEffect(() => {
     setUndos((map) => {
-      let next: Map<string, { before: ParagraphSnapshot; rev: number }> | null = null;
+      let next: Map<string, { before: ParagraphSnapshot; rev: number; after: string }> | null = null;
       for (const [key, held] of map) {
         const [sectionId = '', paragraphId = ''] = key.split('\u0000');
         const current = revisionInForce(matter.sections[sectionId as SectionId]);
