@@ -50,4 +50,29 @@ describe('the overdue badge of a drafts list row', () => {
     );
     expect(screen.getByText('Overdue', shown)).toBeInTheDocument();
   });
+
+  // Due, Week and the Tracker go by the nearer of the two dates; the list must not stay silent about the same draft.
+  it.each([[null], ['2026-12-20']])('is shown when the next date has passed and the due date is %s', (dueDate) => {
+    render(
+      <DraftsList drafts={[meta({ dueDate, nextDate: '2026-12-11' })]} today="2026-12-12"
+        onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />,
+    );
+    expect(screen.getByText('Overdue', shown)).toBeInTheDocument();
+  });
+
+  it.each(['filed', 'archived'] as const)('is not shown for a %s draft whose next date has passed', (status) => {
+    render(
+      <DraftsList drafts={[meta({ status, dueDate: null, nextDate: '2026-12-11' })]} today="2026-12-12"
+        onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />,
+    );
+    expect(screen.queryByText('Overdue', shown)).not.toBeInTheDocument();
+  });
+
+  it('is not shown for a next date of today', () => {
+    render(
+      <DraftsList drafts={[meta({ dueDate: null, nextDate: '2026-12-12' })]} today="2026-12-12"
+        onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />,
+    );
+    expect(screen.queryByText('Overdue', shown)).not.toBeInTheDocument();
+  });
 });

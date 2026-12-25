@@ -94,7 +94,7 @@ const docTypeShort = (docType: string | undefined, t: T): string | null => {
 };
 
 // Compares two YYYY-MM-DD dates as UTC midnights, so the result does not depend on the
-// browser's time zone.
+// browser's time zone. A row is overdue when either of its dates has gone, as in Due, Week and the Tracker.
 const isOverdue = (dueDate: string | null, today: string): boolean => {
   if (!dueDate) return false;
   const due = Date.parse(`${dueDate}T00:00:00Z`);
@@ -162,7 +162,8 @@ const DraftRow = ({
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}> {t('status.archived')}</span>
           ) : null}
-          {draft.status !== 'filed' && draft.status !== 'archived' && isOverdue(draft.dueDate, today) ? (
+          {draft.status !== 'filed' && draft.status !== 'archived'
+            && (isOverdue(draft.dueDate, today) || isOverdue(draft.nextDate, today)) ? (
             <span className="badge badge--danger" style={dueBadgeStyle}>
               <Icon name="triangle-alert" size={18} />
               {t('tracker.overdue')}
