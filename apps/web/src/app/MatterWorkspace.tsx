@@ -2447,6 +2447,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       || !current.paragraphs.some((one) => one.id === paragraphId && one.text === held.after)) {
       return null;
     }
+    // Not after a split whose new paragraph has since been changed, where the old words held what was moved there:
+    // Undo would keep the changed paragraph and put its old words back here as well, printing them twice.
+    if ((held.before.added ?? []).some((part) => held.before.text.includes(part.text)
+      && current.paragraphs.some((one) => one.id === part.id && one.text !== part.text))) {
+      return null;
+    }
     return held.before;
   }, [undos, matter.sections]);
 

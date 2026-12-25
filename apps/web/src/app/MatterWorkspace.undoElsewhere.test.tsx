@@ -39,17 +39,6 @@ const newId = (): string => 'id-1';
 const now = (): string => NOW;
 const templates = [DEFAULT_TEMPLATE];
 
-let rows: Map<string, DraftRecord>;
-const mount = () => {
-  const fake = fakeStore([record({ id: 'd1' }, matter())]);
-  rows = fake.rows;
-  return render(
-    <MatterWorkspace draftId="d1" store={fake.store} deviceId={DEVICE} templates={templates}
-      relayBaseUrl="https://relay.example.com" getIdToken={getIdToken} accountKey="sub-0001"
-      fetchImpl={relay} now={now} newId={newId} onRelayCall={noRelayCall} onClose={noRelayCall} />,
-  );
-};
-const stored = (): MatterBodyV1 => rows.get('d1')?.body as MatterBodyV1;
 
 const wait = async (ms = 20): Promise<void> => {
   await act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -114,5 +103,33 @@ describe('Undo of a paragraph after another tab changed it', () => {
     expect(sheet().getByText(/a line added in the other tab/)).toBeTruthy();
     expect(sheetRegion('Facts').queryByRole('button', { name: /^Undo/ })).toBeNull();
     expect(text()).toBe('My own facts. And a line added in the other tab.');
+  });
+});
+
+describe('Undo of a split after the new paragraph was edited', () => {
+  const save = async (value: string, edit: number): Promise<void> => {
+    await press(sheetRegion('Facts').getAllByRole('button', { name: /^Edit paragraph/ })[edit] as HTMLElement);
+    fireEvent.change(boxIn('Facts'), { target: { value } });
+    await press(sheetRegion('Facts').getByRole('button', { name: 'Save' }));
+  };
+  const texts = (): string[] => revisionInForce((theirsStore.rows.get('d1')!.body as MatterBodyV1).sections.facts)!
+    .paragraphs.map((p) => p.text);
+
+  it('is not offered when it would print the moved words twice', async () => {
+    await start();
+    await save('The petitioner joined\n\nservice in 2001.', 0);
+    await save('Service began in 2001.', 1);
+    const undo = sheetRegion('Facts').queryByRole('button', { name: 'Undo paragraph A' });
+    if (undo !== null) await press(undo);
+    await wait(1100);
+    expect(texts()).toEqual(['The petitioner joined', 'Service began in 2001.']);
+  });
+
+  it('is still offered when the new paragraph holds only words typed after the old ones', async () => {
+    await start();
+    await save(`${FACTS_P1}\n\nA second paragraph.`, 0);
+    await save('A second paragraph, longer.', 1);
+    const undos = sheetRegion('Facts').getAllByRole('button', { name: /^Undo/ });
+    expect(undos).toHaveLength(2);
   });
 });
