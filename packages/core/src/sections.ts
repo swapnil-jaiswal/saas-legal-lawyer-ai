@@ -67,7 +67,8 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     chronology: m.chronology.filter((c) => c.status === 'confirmed')
       .map((c) => ({ id: c.id, dateText: c.dateText, event: c.event, annexure: c.annexureId })),
     annexures: m.annexures.map((a) => ({ id: a.id, label: a.label, description: a.description })),
-    interview: m.interview.map((i) => ({ key: i.key, answer: i.answer })),
+    // An answer marked "Not applicable" keeps its words on screen but is not sent: no paper prints it either.
+    interview: m.interview.map((i) => ({ key: i.key, answer: i.notApplicable ? '' : i.answer })),
     // The stored date is ISO and carries no court date style; an empty string means the date is unknown.
     impugnedOrder: m.impugnedOrder
       ? { dateText: m.impugnedOrder.date ?? '', authority: m.impugnedOrder.authority, text: m.impugnedOrder.text }
