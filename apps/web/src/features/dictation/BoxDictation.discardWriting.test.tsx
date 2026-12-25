@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BoxDictation } from './BoxDictation'
+import { BoxDictation, insertDictatedText } from './BoxDictation'
 import { barNow, clickNamed, emitPiece, focusBox, harnessTree, ok, reply, resetSpeech, speech } from './barTestKit'
 import { DICTATION_NOTICE_KEY } from './dictationText'
 
@@ -101,5 +101,21 @@ describe('Discard while a missing part is being tried again', () => {
     const stops = speech.stopCount
     await clickNamed('Stop')
     expect(speech.stopCount).toBe(stops + 1)
+  })
+})
+
+describe('dictated words that begin or end with a sign or a quotation mark', () => {
+  it.each([
+    ['the sum of', '₹5,000', 'the sum of ₹5,000'],
+    ['He said', '“मैं दूँगा”', 'He said “मैं दूँगा”'],
+    ['He said', '"I will pay"', 'He said "I will pay"'],
+    ['(', '₹5,000', '(₹5,000'],
+    ['section 138', '(2)', 'section 138(2)'],
+  ])('joins %s and %s', (before, words, joined) => {
+    expect(insertDictatedText(before, before.length, before.length, words).value).toBe(joined)
+  })
+  it('leaves a space before the next word', () => {
+    expect(insertDictatedText('only', 0, 0, 'Rs. 500 (in words)').value).toBe('Rs. 500 (in words) only')
+    expect(insertDictatedText('per annum', 0, 0, '18%').value).toBe('18% per annum')
   })
 })
