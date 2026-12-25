@@ -751,7 +751,7 @@ export const shushaCommit = (
 // Shusha keys: "(क)", "डॉ." and a lone "?" stay. A word with an English letter or one of Shusha's own extended
 // characters ("É", "³") is still read as typed keys.
 // The rupee sign, the bullet, the ellipsis and the two joiners are no Shusha keys either.
-const PLAIN = '\\u0021-\\u0040\\u005B-\\u0060\\u007B-\\u007E\\u20B9\\u2022\\u2026\\u200C\\u200D'
+const PLAIN = '\\u200C-\\u200D\\u0021-\\u0040\\u005B-\\u0060\\u007B-\\u007E\\u20B9\\u2022\\u2026'
 const NO_KEY_WORD = new RegExp('(?<!\\S)((?=\\S*[\\u0900-\\u097F])'
   + `[\\u0900-\\u097F${PLAIN}\\u2013\\u2014\\u2018\\u2019\\u201C\\u201D]+|[${PLAIN}]+)(?!\\S)`)
 
