@@ -415,6 +415,13 @@ const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
   return out
 }
 
+// The texts of a matter that can name an annexure: every text the documents print, and every text the advocate typed
+// that a draft repeats.
+const referenceTexts = (m: M.MatterBodyV1): ReferenceText[] => {
+  const own = m.docTypeId === undefined || m.docTypeId === 'petition' || m.docTypeId === 'stay' ? [] : [m.docTypeId]
+  return [...['petition', 'stay', ...own].flatMap((document) => printedReferences(m, document)), ...typedReferences(m)]
+}
+
 // The scan every caller shares: every text the documents print, and every text the advocate typed that a draft
 // repeats, read the way the file prints them. The list, the numbering, the import of a PDF and the check all read this
 // one list, so no place can number an annexure differently.
@@ -422,8 +429,7 @@ export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => st
   const scan = labelScan(labelOf)
   const references: AnnexureReference[] = []
   if (scan === null) return references
-  const own = m.docTypeId === undefined || m.docTypeId === 'petition' || m.docTypeId === 'stay' ? [] : [m.docTypeId]
-  const texts = [...['petition', 'stay', ...own].flatMap((document) => printedReferences(m, document)), ...typedReferences(m)]
+  const texts = referenceTexts(m)
   const seen = new Set<string>()
   const word = annexureWord(labelOf)
   for (const text of texts) {
@@ -612,6 +618,46 @@ const queryFor = (status: E.AnnexureStatus, label: string): string | null => {
   }
 }
 
+// A Hindi mark in a sentence, "अनुलग्नक 2" or "संलग्नक संख्या २", read for the check before download ONLY: numbering and
+// renumbering read no number from it, and no sentence is ever rewritten. It is read only where the marks of the court
+// format are an annexure word and a plain number, and only when what stands around the number leaves no doubt. A list,
+// a range, a letter or sub-mark, a count ("5 पृष्ठ", "कुल अनुलग्नक 5", "संलग्नक: 3") and a date give nothing.
+const PLAIN_MARK = /^(?:annexure|annex\.?|अनुलग्नक|संलग्नक)[\s.:\-\u2013\u2014]*(?:no\.?|संख्या|क्रमांक|सं\.?)?[\s.:\-\u2013\u2014]*1$/iu
+const SPACE = '[ \\t\\u00a0]'
+// What may follow the number. Anything not named here leaves the mark unread.
+const HINDI_AFTER = [
+  `${SPACE}*\\.?\\s*$`,
+  '\\s*[।;)\\]\'"\\u2019\\u201D?!]',
+  '\\s*:(?!\\s*\\d)',
+  '\\s*,(?!\\s*(?:\\d|और|तथा|एवं|व\\s|या))',
+  `${SPACE}+\\((?![^\\s)]{1,2}\\))`,
+  '\\s+(?:(?:के|का|की|में|पर|को|है|देखें|देखिए|द्वारा|संलग्न)|से(?!\\s*(?:\\d|लेकर|अधिक|ज़्यादा|ज्यादा|कम))'
+    + '|(?:और|तथा|एवं|व|या)(?!\\s*\\d))(?![\\p{L}\\p{M}])',
+].join('|')
+const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!कुल${SPACE}+)(?:अनुलग्नक|संलग्नक)`
+  + `(?:${SPACE}*(?:संख्या|क्रमांक|सं\\.?|नं\\.?)${SPACE}*[:\\-\\u2013]?${SPACE}*|${SPACE}*[-\\u2010\\u2011\\u2013]${SPACE}*|${SPACE}+)`
+  + `([1-9]\\d{0,2})(?=${HINDI_AFTER})`, 'gu')
+
+// The places that name, in a Hindi mark, a number that no row of the list carries. Nothing where a row's own number
+// cannot be told (no label, or a label in letters): that row may be the one the mark names.
+const hindiMarksNotListed = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
+  if (!PLAIN_MARK.test(latinDigits(labelOf(1)).trim())) return []
+  const listed = new Set<number>()
+  for (const annexure of annexureRows(m)) {
+    const number = /(\d+)\D*$/.exec(latinDigits(rowLabel(annexure)))?.[1]
+    if (number === undefined) return []
+    listed.add(Number(number))
+  }
+  const out: AnnexureReference[] = []
+  for (const { text, place, sectionId, paragraphId } of referenceTexts(m)) {
+    for (const match of latinDigits(text.replace(/\p{Default_Ignorable_Code_Point}+/gu, '')).matchAll(HINDI_MARK)) {
+      const n = Number(match[1])
+      if (n <= LABEL_SCAN_TO && !listed.has(n)) out.push({ label: labelOf(n), place, sectionId, paragraphId })
+    }
+  }
+  return out
+}
+
 export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemplateV1, format) => {
   const { labelPattern, style } = t.annexures
   const labelOf = annexureLabelMaker(labelPattern, format, style)
@@ -620,12 +666,15 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   // of dates, the annexure list and the texts the advocate typed. The places are kept by the words and digits of the
   // label, so a number written in Devanagari digits is the same number as the template's Latin one.
   const places = new Map<string, AnnexureReference[]>()
-  for (const reference of annexureReferences(m, labelOf)) {
+  for (const reference of [...annexureReferences(m, labelOf), ...hindiMarksNotListed(m, labelOf)]) {
     if (reference.label === '') continue
     const identity = labelIdentity(reference.label)
     const found = places.get(identity)
     if (found === undefined) places.set(identity, [reference])
-    else found.push(reference)
+    // One place counts once per label, also when it writes the mark in both languages.
+    else if (!found.some((one) => one.place === reference.place && one.paragraphId === reference.paragraphId)) {
+      found.push(reference)
+    }
   }
   // The report points at a section and a paragraph; a place outside the body is still counted as a place that names the
   // label, and the plain words of its place are shown by the list, so it adds no pointer here.
