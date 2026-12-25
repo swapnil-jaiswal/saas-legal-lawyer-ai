@@ -42,6 +42,12 @@ export interface UnsavedEdits {
   pending(): readonly string[];
 }
 
+/**
+ * The advocate stays. `withdrawn` is true when nobody answered: the question about an answer on its way was taken back
+ * by another move or by the answer itself, so what is in front and where the keyboard is stay as they are.
+ */
+export type OnKeep = (withdrawn?: boolean) => void;
+
 /** What the workspace hands the app: the same guard its own stage changes and Close go through. */
 export interface UnsavedGuardHandle {
   /**
@@ -51,11 +57,11 @@ export interface UnsavedGuardHandle {
    * `leaves` says that the action closes the draft, which drops the answer of a section being drafted: that is asked
    * about too, after the unfinished edits. A move inside the draft, and Sign out, leave it false.
    */
-  guard(action: () => void, onKeep?: () => void, leaves?: boolean): boolean;
+  guard(action: () => void, onKeep?: OnKeep, leaves?: boolean): boolean;
   /** Whether the unsaved-words question is open now. A caller asks this before any side effect of its own. */
   isAsking(): boolean;
   /**
-   * Takes back the question about an answer still on its way, as Stay would. That question holds nothing: every new
+   * Takes back the question about an answer still on its way. That question holds nothing: every new
    * move takes it back first and is then asked about for itself, so it can't keep Sign out waiting.
    */
   dropLeaving(): void;
@@ -109,7 +115,7 @@ export const shownControl = (element: HTMLElement): boolean =>
 
 interface Asking {
   action: () => void;
-  onKeep: (() => void) | undefined;
+  onKeep: OnKeep | undefined;
   /** The control that held the keyboard when the choice opened, for Keep editing to give it back. */
   from: HTMLElement | null;
   /** Bumped for each further edit asked about, so the choice is read out and focused again. */
@@ -137,7 +143,7 @@ const ANSWER_DUE = 'drafting';
  * out: on a shared computer it must not wait.
  */
 export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>, answerDue = false):
-  { edits: UnsavedEdits; guard(action: () => void, onKeep?: () => void, only?: (id: string) => boolean): boolean;
+  { edits: UnsavedEdits; guard(action: () => void, onKeep?: OnKeep, only?: (id: string) => boolean): boolean;
     leave(action: () => void): void; isAsking(): boolean; choice: ReactNode } {
   const t = useT();
   const entries = useRef(new Map<string, UnsavedEntry>());
@@ -159,7 +165,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     if (due === null) return;
     leavingRef.current = null;
     setLeaving(null);
-    due.onKeep?.();
+    due.onKeep?.(true);
   }, []);
 
   // Stable for the life of the workspace: effects and providers may hold on to it.
@@ -180,7 +186,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   // runs at once when none of those is pending, whatever else is, unless a question is open.
   // Answers false only when it refused the action because a question was already open; true when the action ran or
   // the question about it opened.
-  const guard = useCallback((action: () => void, onKeep?: () => void, only?: (id: string) => boolean): boolean => {
+  const guard = useCallback((action: () => void, onKeep?: OnKeep, only?: (id: string) => boolean): boolean => {
     // A question is already open: the first is kept and this second action is refused, neither run nor kept, whatever
     // it is scoped to and whether or not any edit is still pending (review 23). A line beside the open question says
     // so, and the announcer reads it, so the advocate knows why nothing happened.
@@ -212,7 +218,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const isAsking = useCallback((): boolean => askingRef.current !== null, []);
 
   // The unfinished edits are answered first; then, if the answer is still on its way, whether to lose it.
-  const guardLeaving = useCallback((action: () => void, onKeep?: () => void): boolean => {
+  const guardLeaving = useCallback((action: () => void, onKeep?: OnKeep): boolean => {
     const active = typeof document === 'undefined' ? null : document.activeElement;
     const from = active instanceof HTMLElement ? active : null;
     return guard(() => {
@@ -238,12 +244,15 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     if (ask.from !== null && shownControl(ask.from)) ask.from.focus();
     ask.onKeep?.();
   };
-  // The answer arrived while the question was open: there is nothing left to lose, so it goes and the draft stays.
+  // The answer arrived while the question was open: there is nothing left to lose, so it goes and the draft stays. The
+  // keyboard moves only when it was on the question itself.
   const answerLeaveRef = useRef(answerLeave);
   answerLeaveRef.current = answerLeave;
   useEffect(() => {
-    if (!answerDue) answerLeaveRef.current(false);
-  }, [answerDue]);
+    if (answerDue) return;
+    if (document.activeElement?.closest('.unsaved-choice')) answerLeaveRef.current(false);
+    else dropLeaving();
+  }, [answerDue, dropLeaving]);
 
   // The app's handle: one stable object for the life of the workspace, emptied when the workspace goes away.
   useEffect(() => {

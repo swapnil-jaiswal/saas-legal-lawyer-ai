@@ -1855,7 +1855,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             if (arrived) proceed();
             else endHold(true);
           });
-        }, () => { endHold(true); }, leaves);
+        }, (withdrawn) => { endHold(withdrawn !== true); }, leaves);
       };
       // The question opens once the browser is back on the entry shown, so its address and the answer's replay agree.
       const nav = navHandleRef.current;
@@ -1864,9 +1864,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return true;
     }
     if (!frontNowRef.current) setDraftInFront(true);
-    handle.guard(proceed, () => {
+    handle.guard(proceed, (withdrawn) => {
       refuse();
-      focusWorkspaceIfLost();
+      if (withdrawn !== true) focusWorkspaceIfLost();
     }, leaves);
     return true;
   }, [endHold]);

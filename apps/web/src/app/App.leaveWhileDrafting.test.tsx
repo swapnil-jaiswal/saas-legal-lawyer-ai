@@ -51,6 +51,12 @@ const unloadAsks = (): boolean => {
   return event.defaultPrevented;
 };
 
+// The body with one drafted section more, whose instruction box can hold an unfinished edit.
+const FACTS_TOO: MatterBodyV1 = { ...body, sections: { facts: {
+  sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: 'p1', text: 'An invented fact.', factIds: ['f1'], basis: 'records' }] }] } } };
+
 const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false) => {
   const kept = new Map<string, string>();
   const fake = fakeStore([record({ id: 'd1', title: 'Invented first draft' }, first),
@@ -162,10 +168,7 @@ describe('leaving while a section is being drafted', () => {
   }, 20_000);
 
   it('asks anew for the next move, and about words typed while it was open', async () => {
-    const drafted = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
-      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
-        paragraphs: [{ id: 'p1', text: 'An invented fact.', factIds: ['f1'], basis: 'records' as const }] }] };
-    await startDrafting({ ...body, sections: { facts: drafted } });
+    await startDrafting(FACTS_TOO);
     await press(document.querySelector('.draft-header__back')!);
     const facts = within(screen.getByRole('region', { name: 'Facts' }));
     fireEvent.change(facts.getByRole('textbox'), { target: { value: 'Shorter, please.' } });
@@ -179,6 +182,30 @@ describe('leaving while a section is being drafted', () => {
     expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
     await press(button(LEAVE));
     expect(aborted).toBe(true);
+  }, 20_000);
+
+  it('keeps the draft in front when a Back was asked about from the list and another move follows', async () => {
+    await startDrafting(FACTS_TOO, true);
+    await goTo('Drafts');
+    await act(async () => { window.history.go(-4); await new Promise((r) => setTimeout(r, 200)); });
+    expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
+    const facts = within(screen.getByRole('region', { name: 'Facts' }));
+    fireEvent.change(facts.getByRole('textbox'), { target: { value: 'Shorter, please.' } });
+    await press(screen.getAllByRole('button', { name: /^Sign out$/ })[0]!);
+    // getByRole finds only what is not hidden: the question about the typed words is on screen.
+    expect(button('Discard changes')).toBeTruthy();
+    await press(button('Discard changes'));
+    expect(aborted).toBe(true);
+  }, 20_000);
+
+  it('leaves the keyboard in the field being typed in when the answer arrives', async () => {
+    await startDrafting(FACTS_TOO);
+    await press(document.querySelector('.draft-header__back')!);
+    const box = within(screen.getByRole('region', { name: 'Facts' })).getByRole('textbox');
+    box.focus();
+    await answer();
+    expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
+    expect(document.activeElement).toBe(box);
   }, 20_000);
 
   it('asks when the browser goes Back to another draft; Stay here keeps the draft and the call', async () => {
@@ -208,10 +235,7 @@ describe('leaving while a section is being drafted', () => {
   }, 20_000);
 
   it('asks about an unfinished edit first, then about the answer', async () => {
-    const drafted = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
-      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
-        paragraphs: [{ id: 'p1', text: 'An invented fact.', factIds: ['f1'], basis: 'records' as const }] }] };
-    await startDrafting({ ...body, sections: { facts: drafted } });
+    await startDrafting(FACTS_TOO);
     const facts = within(screen.getByRole('region', { name: 'Facts' }));
     fireEvent.change(facts.getByRole('textbox'), { target: { value: 'Shorter, please.' } });
     await goTo('Drafts');
