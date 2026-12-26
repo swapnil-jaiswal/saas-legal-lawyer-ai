@@ -34,6 +34,8 @@ Sign in on the new device, open "Backup" and go to the panel headed "Import a ba
 
 A draft that is the same on both sides is left alone. A draft with a newer save in the backup is brought up to date. A draft changed in both places is kept twice, the second time as a copy, so no work is lost.
 
+The registry defect checks and the order of law reports in the backup replace those on this device. When that changes something, a line at the top of the screen says "Your registry defect checks were taken from the backup." or "The order of law reports was taken from the backup.".
+
 If a draft in the backup has no paper size, the draft already on this device keeps the size it has. When neither the backup nor this device has a size, the draft is restored on A4 and the panel says "No paper size was saved for {titles}, so A4 was used. You can change the paper size on the Check and download stage.".
 
 The messages you may see are these.

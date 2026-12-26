@@ -61,8 +61,8 @@ export const backupWords: UiCatalogue = {
   },
   // The question before a restore. {file} is the advocate's own file name.
   'backup.import_question': {
-    en: 'Add the drafts in {file} to this device? A draft that is already here is updated when the backup holds a newer save of it. If both were changed, yours is kept as a second copy.',
-    hi: '{file} के मसौदे इस डिवाइस में जोड़ें? जो मसौदा यहाँ पहले से है, वह तब बदला जाता है जब बैकअप में उसकी नई प्रति हो। यदि दोनों बदले हैं, तो आपका मसौदा दूसरी प्रति के रूप में रखा जाता है।',
+    en: 'Add the drafts in {file} to this device? A draft that is already here is updated when the backup holds a newer save of it. If both were changed, yours is kept as a second copy. The registry defect checks and the order of law reports in the backup replace yours.',
+    hi: '{file} के मसौदे इस डिवाइस में जोड़ें? जो मसौदा यहाँ पहले से है, वह तब बदला जाता है जब बैकअप में उसकी नई प्रति हो। यदि दोनों बदले हैं, तो आपका मसौदा दूसरी प्रति के रूप में रखा जाता है। बैकअप में सहेजी गई रजिस्ट्री दोषों की जाँचें और विधि रिपोर्टों का क्रम आपकी मौजूदा सेटिंग की जगह लेंगे।',
   },
   'backup.import_yes': { en: 'Yes, add these drafts', hi: 'हाँ, ये मसौदे जोड़ें' },
   'backup.import_cancel': { en: 'Cancel', hi: 'रद्द करें' },
@@ -117,6 +117,17 @@ export const backupWords: UiCatalogue = {
   'backup.removed_many': {
     en: '{count} drafts were removed because the backup holds later deletions of them: {titles}.',
     hi: '{count} मसौदे हटा दिए गए, क्योंकि बैकअप में उनका बाद का हटाया जाना दर्ज है: {titles}।',
+  },
+  // The device settings in the file replaced different ones on this device. Said only when something changed.
+  // translator: check
+  'backup.checks_replaced': {
+    en: 'Your registry defect checks were taken from the backup.',
+    hi: 'रजिस्ट्री दोषों की जाँचें बैकअप से ली गईं।',
+  },
+  // translator: check
+  'backup.report_order_replaced': {
+    en: 'The order of law reports was taken from the backup.',
+    hi: 'विधि रिपोर्टों का क्रम बैकअप से लिया गया।',
   },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',

@@ -4,8 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { encryptBackup } from '@arzi/core/backup';
+import { emptyCase } from '@arzi/core/caseEntries';
+import { translate } from '@arzi/core/i18n';
 import type { BackupPayload } from '@arzi/core/types';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import type { ComponentProps } from 'react';
 import { App } from './App';
 import type { ApprovalStore } from './approval';
 import { createApprovalStore } from './approval';
@@ -37,7 +40,7 @@ const approvalStore = (): ApprovalStore => {
   });
 };
 
-const renderApp = (store = fakeStore().store) => {
+const renderApp = (store = fakeStore().store, extra: Partial<ComponentProps<typeof App>> = {}) => {
   const sync = fakeStartSync();
   let n = 0;
   render(
@@ -52,6 +55,7 @@ const renderApp = (store = fakeStore().store) => {
       now={() => NOW}
       newId={() => `new-${(n += 1)}`}
       approval={approvalStore()}
+      {...extra}
       workspace={{
         templates: [DEFAULT_TEMPLATE],
         relayBaseUrl: 'https://relay.example.com',
@@ -63,20 +67,21 @@ const renderApp = (store = fakeStore().store) => {
   return { store };
 };
 
-const goToBackup = async (): Promise<void> => {
+const goToBackup = async (lang: 'en' | 'hi'): Promise<void> => {
   const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
-  await userEvent.click(within(nav).getByRole('button', { name: 'Backup' }));
+  await userEvent.click(within(nav).getByRole('button', { name: translate(lang, 'nav.backup') }));
 };
 
-const importBackup = async (payload: BackupPayload): Promise<void> => {
+const importBackup = async (payload: BackupPayload, lang: 'en' | 'hi' = 'en'): Promise<void> => {
+  const word = (key: string): string => translate(lang, key);
   const backup = await encryptBackup(payload, PASSWORD, { iterations: 1000 });
-  await goToBackup();
-  await userEvent.upload(await screen.findByLabelText('Backup file'),
+  await goToBackup(lang);
+  await userEvent.upload(await screen.findByLabelText(word('backup.file_label')),
     new File([JSON.stringify(backup)], 'arzi.backup.json'));
-  await userEvent.type(screen.getByLabelText('Backup password'), PASSWORD);
-  await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Yes, add these drafts' }));
-  await vi.waitFor(() => expect(screen.getByLabelText('Backup password')).toHaveValue(''));
+  await userEvent.type(screen.getByLabelText(word('backup.import_password_label')), PASSWORD);
+  await userEvent.click(screen.getByRole('button', { name: word('backup.import_button') }));
+  await userEvent.click(await screen.findByRole('button', { name: word('backup.import_yes') }));
+  await vi.waitFor(() => expect(screen.getByLabelText(word('backup.import_password_label'))).toHaveValue(''));
 };
 
 beforeEach(() => {
@@ -97,6 +102,15 @@ describe('defect checks in backup files', () => {
     renderApp();
     await importBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [], defectChecks: IN_FILE });
     await vi.waitFor(() => expect(getDefectSettings()).toEqual(IN_FILE));
+    expect(await screen.findByText('Your registry defect checks were taken from the backup.')).toBeVisible();
+  });
+
+  it('says nothing about settings when the file holds the same ones', async () => {
+    saveDefectSettings(ON_DEVICE);
+    renderApp();
+    await importBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [], defectChecks: ON_DEVICE });
+    expect(await screen.findByText('Imported 0 drafts.')).toBeVisible();
+    expect(screen.queryByText('Your registry defect checks were taken from the backup.')).toBeNull();
   });
 
   it('leaves this device\'s defect checks untouched when the draft restore fails', async () => {
@@ -114,6 +128,16 @@ describe('defect checks in backup files', () => {
     await vi.waitFor(() => expect(fake.store.replaceIf).toHaveBeenCalled());
     expect(getDefectSettings()).toEqual(ON_DEVICE);
     expect(readReportOrder()).not.toEqual([...PREFERRED]);
+  });
+
+  it('says it wholly in Hindi on a Hindi screen when the case registers could not be restored', async () => {
+    window.localStorage.setItem('arzi.uiLang', 'hi');
+    saveDefectSettings(ON_DEVICE);
+    renderApp(undefined, { caseRegister: { openStore: async () => { throw new Error('invented store failure'); } } });
+    await importBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [], defectChecks: IN_FILE, 
+      cases: [emptyCase('c1', 'Invented case', { at: NOW, device: DEVICE, newId: () => 'n1' })] }, 'hi');
+    const line = await screen.findByText(/रजिस्ट्री दोषों की जाँचें बैकअप से ली गईं/);
+    expect(line.textContent).not.toMatch(/The backup was restored/);
   });
 
   it('leaves this device\'s defect checks untouched when an older backup has none', async () => {

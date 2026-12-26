@@ -39,6 +39,18 @@ const openPanel = async (): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
 };
 
+describe('CaseDiaryPanel words typed in the order, court and to do boxes', () => {
+  it('keeps the space before the next word after a word is rubbed out', async () => {
+    render(<LivePanel initial={[entry()]} />);
+    await openPanel();
+    for (const name of ['Order in short', 'Court or judge', 'What is to be done']) {
+      const box = screen.getByLabelText(name) as HTMLTextAreaElement;
+      await userEvent.type(box, 'Case adjourned today{Backspace>5/}on costs');
+      expect(box.value).toBe('Case adjourned on costs');
+    }
+  });
+});
+
 describe('CaseDiaryPanel date typed key by key', () => {
   it('keeps the stored hearing day when the box reports an unfinished date', async () => {
     render(<LivePanel initial={[entry({ hearingDate: '2026-04-02' })]} />);
@@ -103,5 +115,18 @@ describe('CaseDiaryPanel date typed key by key', () => {
     }
     fireEvent.change(box, { target: { value: '2027-12-12' } });
     expect(screen.getByTestId('stored').textContent).toBe('[["e1","2027-12-12",null]]');
+  });
+
+  it('keeps both stored days when a fifth digit is typed into a year', async () => {
+    render(<LivePanel initial={[entry({ hearingDate: '2026-04-02', nextDate: '2026-05-20' })]} />);
+    await openPanel();
+    for (const name of ['Date of hearing', 'Next date']) {
+      const box = screen.getByLabelText(name) as HTMLInputElement;
+      expect(box.max).toBe('9999-12-31');
+      fireEvent.change(box, { target: { value: '20266-05-20' } });
+      fireEvent.blur(box);
+    }
+    expect(screen.getByTestId('stored').textContent).toBe('[["e1","2026-04-02","2026-05-20"]]');
+    expect((screen.getByLabelText('Next date') as HTMLInputElement).value).toBe('2026-05-20');
   });
 });

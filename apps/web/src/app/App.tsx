@@ -1653,19 +1653,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // is still open; a failed or partial restore changes no setting, so an older file cannot overwrite what this
       // device wrote later. The defect checks come back when the file holds them, the report order cleaned on the way
       // in; an older file leaves this device's as they are.
+      // A setting that really changed is said, because the one this device held is gone.
+      const settingsNow = (): [string, string] => [JSON.stringify(getDefectSettings()), readReportOrder().join()];
+      const [checksBefore, orderBefore] = settingsNow();
       if (isOpen(store) && outcome.failed === 0) {
         if (payload.defectChecks !== undefined) saveDefectSettings(payload.defectChecks);
         if (payload.settings?.reportOrder !== undefined) writeReportOrder(payload.settings.reportOrder);
       }
+      const [checksAfter, orderAfter] = settingsNow();
+      const settingsNote = [
+        ...(checksAfter === checksBefore ? [] : [t('backup.checks_replaced')]),
+        ...(orderAfter === orderBefore ? [] : [t('backup.report_order_replaced')]),
+      ];
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
-      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
-      else if (isOpen(store) && restored !== undefined && restored !== null && restored.restored + restored.deleted > 0) {
-        setRestoreNotice([
-          ...(restored.restored > 0 ? [t('case_register.restored', { count: restored.restored })] : []),
-          ...(restored.deleted > 0 ? [t('case_register.stays_deleted', { count: restored.deleted })] : []),
-        ].join('. '));
-      } else if (isOpen(store) && casesLeft) setRestoreNotice(t('case_register.not_restored_off'));
+      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) {
+        // Said whole it is put into the language of the screen where it is shown; joined to others it must be here.
+        setRestoreNotice(settingsNote.length === 0 ? PART_OF_BACKUP_LOST
+          : [showInLang(t, PART_OF_BACKUP_LOST), ...settingsNote].join(' '));
+      }
+      else if (isOpen(store)) {
+        const registers = [
+          ...((restored?.restored ?? 0) > 0 ? [t('case_register.restored', { count: restored?.restored ?? 0 })] : []),
+          ...((restored?.deleted ?? 0) > 0 ? [t('case_register.stays_deleted', { count: restored?.deleted ?? 0 })] : []),
+        ].join('. ');
+        const notes = [
+          ...(registers === '' ? [] : [settingsNote.length === 0 ? registers : `${registers}.`]),
+          ...(casesLeft ? [t('case_register.not_restored_off')] : []),
+          ...settingsNote,
+        ];
+        if (notes.length > 0) setRestoreNotice(notes.join(' '));
+      }
       return {
         imported: outcome.imported,
         conflictCopies: outcome.conflictCopies,

@@ -21,6 +21,8 @@ import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@ar
 import { diaryWord } from '@arzi/core/caseDiaryMessages'
 import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
 import type { UiLang } from '@arzi/core/signaturesNext'
+import { isIsoDate } from '@arzi/core/drafts'
+import { LAST_DATE } from '../shared/lastDate'
 import { useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { EmptyState } from '../../ui/EmptyState';
@@ -88,7 +90,8 @@ const useTyped = (stored: string): [string, (next: string) => void] => {
   const [seen, setSeen] = useState(stored)
   if (stored !== seen) {
     setSeen(stored)
-    setTyped(stored)
+    // The entry stores words trimmed. That trim alone must not take the space the next word is typed after.
+    if (stored !== typed.trim()) setTyped(stored)
   }
   return [typed, setTyped]
 }
@@ -111,6 +114,9 @@ interface EntryRowProps {
  */
 const isPartialYear = (value: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) && Number(value.slice(0, 4)) < 1000
+
+/** A box value that is no day to store: a year still being typed, or one with more than four digits. */
+const isUnstorable = (value: string): boolean => isPartialYear(value) || (value !== '' && !isIsoDate(value))
 
 const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
   const word = (key: DiaryKey): string => diaryWord(lang, key)
@@ -139,6 +145,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
           <input
             id={hearingId}
             type="date"
+            max={LAST_DATE}
             style={control}
             value={hearing}
             aria-describedby={dateBoxDescribedBy(hearingId, hearing)}
@@ -147,7 +154,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
               const badInput = event.target.validity?.badInput === true
               setHearing(value)
               // An unfinished or impossible date stays in the box and saves nothing, so the stored day stands.
-              if ((value === '' && badInput) || isPartialYear(value)) return
+              if ((value === '' && badInput) || isUnstorable(value)) return
               onChange(entry.id, { hearingDate: value === '' ? null : value })
             }}
             onBlur={(event) => {
@@ -160,7 +167,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
                 if ((entry.hearingDate ?? '') !== '') onChange(entry.id, { hearingDate: null })
                 return
               }
-              if (badInput || isPartialYear(value)) setHearing(entry.hearingDate ?? '')
+              if (badInput || isUnstorable(value)) setHearing(entry.hearingDate ?? '')
             }}
           />
           <DateWords id={hearingId} value={hearing} />
@@ -172,6 +179,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
           <input
             id={nextId}
             type="date"
+            max={LAST_DATE}
             style={control}
             value={next}
             aria-describedby={dateBoxDescribedBy(nextId, next)}
@@ -179,7 +187,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
               const value = event.target.value
               const badInput = event.target.validity?.badInput === true
               setNext(value)
-              if ((value === '' && badInput) || isPartialYear(value)) return
+              if ((value === '' && badInput) || isUnstorable(value)) return
               onChange(entry.id, { nextDate: value === '' ? null : value })
             }}
             onBlur={(event) => {
@@ -192,7 +200,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
                 if ((entry.nextDate ?? '') !== '') onChange(entry.id, { nextDate: null })
                 return
               }
-              if (badInput || isPartialYear(value)) setNext(entry.nextDate ?? '')
+              if (badInput || isUnstorable(value)) setNext(entry.nextDate ?? '')
             }}
           />
           <DateWords id={nextId} value={next} />

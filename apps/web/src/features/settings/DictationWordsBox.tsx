@@ -8,6 +8,7 @@ import type { LanguageSettingsProps } from '../../contractNext';
 import {
   clearStoredWords,
   countWords,
+  dictationWordsStorageKey,
   loadStoredWords,
   personalWordsAccount,
   sanitizeWordsText,
@@ -39,9 +40,22 @@ export const DictationWordsBox: FC<DictationWordsBoxProps> = ({ t }) => {
     setText(loadStoredWords(accountKey));
   }, [accountKey]);
 
+  // Words saved in another tab show here too, so the next keystroke never writes an old list over them.
+  useEffect(() => {
+    if (accountKey === null) return;
+    const follow = (event: StorageEvent): void => {
+      if (event.key === null || event.key === dictationWordsStorageKey(accountKey)) {
+        setText(loadStoredWords(accountKey));
+      }
+    };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [accountKey]);
+
   const onChange = (raw: string): void => {
     // Only the allowed characters are kept; the box never takes more than 40 words or 400 characters.
-    const next = sanitizeWordsText(raw);
+    // A Hindi joiner inside a word is dropped, not turned into the space that would cut the word in two.
+    const next = sanitizeWordsText(raw.replace(/[\u200C\u200D]/g, ''));
     if (next.length > DICTATION_WORDS_MAX_CHARS || countWords(next) > DICTATION_WORDS_MAX_COUNT) return;
     setText(next);
     saveStoredWords(next, accountKey);

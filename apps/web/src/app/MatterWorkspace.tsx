@@ -116,7 +116,7 @@ import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
-import { answerQuestionGroup, dismissQuestionGroup } from '../features/questions/questionGroups';
+import { answerQuestionGroup, dismissQuestionGroup, groupQuestions } from '../features/questions/questionGroups';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
@@ -2975,7 +2975,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       requestReveal('head');
     } else goStage(target.stage);
   }, [goStage, requestReveal]);
-  const openQuestionCount = matter.questions.filter((question) => question.status === 'open').length
+  // One question asked for several sections is one card in the panel, so it counts once.
+  const openQuestionCount = groupQuestions(matter.questions.filter((question) => question.status === 'open')).length
     + matterContradictions.length;
   // The next court date the overview shows: the newest stored meta, with the live diary applied the same way the save
   // applies it, so a hearing added or removed while the draft is open shows at once. A hand-set date is kept as it is.

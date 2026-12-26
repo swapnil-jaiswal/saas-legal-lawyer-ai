@@ -189,16 +189,20 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
     if (addingId === id) setAddingId(null);
   };
 
-  const openEdit = (id: string) => {
-    returnFocusId.current = null;
-    setAddingId(null);
-    setEditingId(id);
-  };
-
   // A party that Add just made and that holds nothing typed yet.
   const blankNew = (party: Party): boolean => party.id === addingId && party.roleChosen === false
     && [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', ...party.aliases]
       .every((text) => text.trim() === '');
+
+  const openEdit = (id: string) => {
+    // On a laptop another row can be opened while the new one is still blank: the blank one goes, as on Close.
+    if (ordered.some((party) => party.id !== id && blankNew(party))) {
+      emit(ordered.filter((party) => party.id === id || !blankNew(party)));
+    }
+    returnFocusId.current = null;
+    if (id !== addingId) setAddingId(null);
+    setEditingId(id);
+  };
 
   const closeEdit = () => {
     // Cancel on a new party leaves no row only while every field is still blank: closing the sheet of the party Add
