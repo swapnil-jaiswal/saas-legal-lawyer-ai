@@ -158,12 +158,17 @@ export const useExport = (o: ExportOptions): ExportState => {
   // The warning lines belong to the file that was made, so a change of document in the draft clears them. Choosing
   // another document here clears them at once, and a change made elsewhere (a note that opens this document) clears
   // them on the next render.
+  // The reason a file was not made belongs to that file in the same way.
   const onDocument = o.onDocument;
+  const shownDocument = useRef(documentId);
   useEffect(() => {
+    shownDocument.current = documentId;
     setExportWarnings([]);
+    setError(null);
   }, [documentId]);
   const chooseDocument = useCallback((document: DocumentId): void => {
     setExportWarnings([]);
+    setError(null);
     onDocument(document);
   }, [onDocument]);
 
@@ -339,7 +344,8 @@ export const useExport = (o: ExportOptions): ExportState => {
         setLastExportAt(at);
         // Kept, not thrown away: the file has been saved, so the advocate needs to hear what it still needs
         // before it is filed. One line per kind, plain words, never a detail.
-        setExportWarnings(warningLines(outcome.warnings, message));
+        // A file that is finished after another document was chosen says nothing under that one.
+        if (shownDocument.current === documentId) setExportWarnings(warningLines(outcome.warnings, message));
         setError(null);
       } else {
         setError(reasonText(outcome.reason, message, buildFailed));
@@ -350,7 +356,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       busyRef.current = false;
       setBusy(false);
     });
-  }, [steps, inputAt, now, message, buildFailed]);
+  }, [steps, inputAt, now, message, buildFailed, documentId]);
 
   return {
     documentId,

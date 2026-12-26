@@ -110,6 +110,33 @@ describe('useExport warnings', () => {
     await waitFor(() => { expect(result.current.exportWarnings).toEqual([]) })
   })
 
+  const mountDocuments = (steps: Parameters<RunExport>[1]) => renderHook(({ documentId }: { documentId: 'petition' | 'stay' }) =>
+    useExport({
+      matter: emptyMatter(), title: 'Invented writ', labels: new Map(), documentId,
+      onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps,
+    }), { initialProps: { documentId: 'petition' } })
+
+  it('does not leave the failure of one document standing under another', async () => {
+    const { result, rerender } = mountDocuments({ ...stepsWith([]), write: () => { throw new Error('invented failure') } })
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.error).not.toBeNull() })
+    rerender({ documentId: 'stay' })
+    expect(result.current.error).toBeNull()
+  })
+
+  it('puts no line of a file finished late under the document chosen meanwhile', async () => {
+    let finish: () => void = () => undefined
+    const saved = new Promise<void>((resolve) => { finish = resolve })
+    const { result, rerender } = mountDocuments({ ...stepsWith(warnings), save: () => saved } as never)
+    act(() => { result.current.onExport() })
+    rerender({ documentId: 'stay' })
+    await act(async () => { finish(); await saved })
+    await waitFor(() => { expect(result.current.busy).toBe(false) })
+    expect(result.current.exportWarnings).toEqual([])
+  })
+
   it('keeps the last lines when a later export is blocked', async () => {
     let blocked = false
     const steps: Parameters<RunExport>[1] = {
