@@ -184,3 +184,43 @@ describe('a diary stored damaged on one side', () => {
     expect(ids(merged?.body.diary)).toEqual(['e1', 'e2'])
   })
 })
+
+describe('the same hearing written over on both devices', () => {
+  const written = (over: Partial<DiaryEntry>, device: string, at: string): DraftRecord =>
+    record({ versions: { d0: 1, [device]: 1 }, revision: 2, updatedAt: at },
+      { diary: [entry({ createdAt: NOW, updatedAt: at, ...over })] })
+  const first = written({ orderNote: 'गवाह अनुपस्थित, जिरह टली।' }, 'd1', A)
+  const second = written({ orderNote: 'Invented witness examined in part.' }, 'd2', B)
+
+  it('keeps the words the join leaves out in a conflict copy, whichever side is named first', () => {
+    for (const [left, right] of [[first, second], [second, first]] as const) {
+      const merged = mergeDrafts(left, right, NOW, () => 'copy-1')
+      expect(readDiary(merged.record?.body.diary)[0]?.orderNote).toBe('Invented witness examined in part.')
+      expect(readDiary(merged.conflictCopy?.body.diary)[0]?.orderNote).toBe('गवाह अनुपस्थित, जिरह टली।')
+    }
+  })
+
+  it('keeps a next date that the other side replaced', () => {
+    const merged = mergeDrafts(written({ nextDate: '2026-08-14' }, 'd1', A), written({ nextDate: '2026-05-20' }, 'd2', B),
+      NOW, () => 'copy-1')
+    expect(readDiary(merged.conflictCopy?.body.diary)[0]?.nextDate).toBe('2026-08-14')
+  })
+
+  it('makes no copy when the later words still hold the earlier ones', () => {
+    const merged = mergeDrafts(written({ orderNote: 'Adjourned.' }, 'd1', A),
+      written({ orderNote: 'Adjourned. Costs imposed.' }, 'd2', B), NOW, () => 'copy-1')
+    expect(merged.conflictCopy).toBeNull()
+  })
+})
+
+describe('the words left out of a join are on the newer draft', () => {
+  it('copies them too, when that draft also has a later hearing of its own', () => {
+    const at = (note: string): DiaryEntry => entry({ createdAt: NOW, updatedAt: note === 'Older note.' ? A : B, orderNote: note })
+    const newerDraft = record({ versions: { d1: 2 }, revision: 2, updatedAt: '2031-03-01T10:00:09.000Z' },
+      { diary: [at('Older note.'), entry({ id: 'e9' })] })
+    const olderDraft = record({ versions: { d2: 2 }, revision: 2, updatedAt: B }, { diary: [at('Later note.')] })
+    const merged = mergeDrafts(newerDraft, olderDraft, NOW, () => 'copy-1')
+    expect(readDiary(merged.record?.body.diary).map((one) => one.orderNote)).toEqual(['Later note.', ''])
+    expect(readDiary(merged.conflictCopy?.body.diary).map((one) => one.orderNote)).toEqual(['Older note.', ''])
+  })
+})

@@ -325,6 +325,28 @@ const damagedRemovals = (value: unknown): Set<string> => {
 }
 
 /**
+ * The joined diary with every version the join left out put back in its place, or null when nothing was left out.
+ *
+ * Both devices can write over the same hearing, and the later stamp takes the whole entry. A version counts as left out
+ * when the kept entry no longer holds its words or its dates. An entry never edited is the text the other side started
+ * from, and a removed one holds words the advocate took away, so neither counts. Either record may hold such a version,
+ * the newer one too, so the list is built from both.
+ */
+const leftOutDiary = (local: DraftRecord, remote: DraftRecord, joined: readonly DiaryEntry[]): DiaryEntry[] | null => {
+  const kept = new Map(joined.map((entry) => [entry.id, entry]))
+  const left = new Map<string, DiaryEntry>()
+  for (const entry of [...readDiary(local.body.diary), ...readDiary(remote.body.diary)]) {
+    const held = kept.get(entry.id)
+    if (held === undefined || entry.removedAt !== null || entry.updatedAt === entry.createdAt) continue
+    if ((['orderNote', 'courtOrJudge', 'toDo'] as const).some((field) => !held[field].includes(entry[field]))
+      || (['hearingDate', 'nextDate'] as const).some((field) => entry[field] !== null && entry[field] !== held[field])) {
+      left.set(entry.id, entry)
+    }
+  }
+  return left.size === 0 ? null : joined.map((entry) => left.get(entry.id) ?? entry)
+}
+
+/**
  * The diary the two records' entries join to, or null when the records differ in anything but the diary.
  *
  * Two devices that each add a hearing while apart once cost one of them a conflict copy of the whole draft. When the
@@ -425,8 +447,9 @@ export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResu
 
   const winner = localWins ? local : remote
   const loser = localWins ? remote : local
-  // Both devices added a hearing and nothing else changed: the diaries join, and no copy is made. The next date is then
-  // the one the joined diary names (caseDiaryTracker.ts), which writes nothing over a date the advocate set by hand.
+  // Both devices added a hearing and nothing else changed: the diaries join, and a copy is made only when both had
+  // written over the same hearing, so that the words the join left out are kept. The next date is then the one the
+  // joined diary names (caseDiaryTracker.ts), which writes nothing over a date the advocate set by hand.
   const joined = joinedDiary(local, remote)
   if (joined !== null) {
     const versions = maxVector(localVersions, remoteVersions)
@@ -438,10 +461,12 @@ export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResu
     const remoteTyped = typedNextDate(remote.meta)
     const dateSource: DiaryMetaNextDate = localTyped !== remoteTyped ? (localTyped ? local.meta : remote.meta) : winner.meta
     const meta = withNextDateOf(winner.meta, nextDatePatch(dateSource, joined) ?? dateSource)
+    const leftOut = leftOutDiary(local, remote, joined)
     return {
       winner: localWins ? 'local' : 'remote',
       record: withVector({ ...winner, meta, body: { ...cloneJson(winner.body), diary: joined } }, versions),
-      conflictCopy: null,
+      conflictCopy: leftOut === null ? null
+        : conflictCopyOf({ ...loser, body: { ...loser.body, diary: leftOut } }, now, newId),
     }
   }
   // The winner keeps the saves both sides made, so its own count is not rolled back. Two writers sharing a
