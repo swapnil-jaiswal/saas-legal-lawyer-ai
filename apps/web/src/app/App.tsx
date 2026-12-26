@@ -1667,7 +1667,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       ];
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
-      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice([PART_OF_BACKUP_LOST, ...settingsNote].join(' '));
+      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) {
+        // Said whole it is put into the language of the screen where it is shown; joined to others it must be here.
+        setRestoreNotice(settingsNote.length === 0 ? PART_OF_BACKUP_LOST
+          : [showInLang(t, PART_OF_BACKUP_LOST), ...settingsNote].join(' '));
+      }
       else if (isOpen(store)) {
         const registers = [
           ...((restored?.restored ?? 0) > 0 ? [t('case_register.restored', { count: restored?.restored ?? 0 })] : []),
