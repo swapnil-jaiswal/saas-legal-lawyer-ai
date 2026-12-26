@@ -18,13 +18,22 @@ const underLines = (typed: string): string[] => {
     now: '2031-04-05T09:00:00.000Z', newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
   return doc.sections.flatMap((s) => s.blocks).flatMap((b) => (b.kind === 'paragraph'
-    ? [b.runs.map((r) => r.text).join('')] : [])).filter((line) => /^under\b/i.test(line))
+    ? [b.runs.map((r) => r.text).join('')] : [])).filter((line) => /^(?:under\b|u\/)/i.test(line))
 }
 
 describe('the UNDER line', () => {
   it('does not say UNDER twice when the answer already begins with it', () => {
     expect(underLines('Under Section 5 of the Made-up Act')).toEqual(['UNDER Section 5 of the Made-up Act'])
     expect(underLines('under: Order XLI Rule 5')).toEqual(['UNDER Order XLI Rule 5'])
+  })
+
+  it('does not say it twice before sub-sections, provisions or "U/s"', () => {
+    expect(underLines('Under sub-section (1) of section 5')).toEqual(['UNDER sub-section (1) of section 5'])
+    expect(underLines('Under Sub Rule (2) of Rule 9')).toEqual(['UNDER Sub Rule (2) of Rule 9'])
+    expect(underLines('under the provisions of the Made-up Act')).toEqual(['UNDER the provisions of the Made-up Act'])
+    expect(underLines('under provisions of the Made-up Act')).toEqual(['UNDER provisions of the Made-up Act'])
+    expect(underLines('U/s 5 of the Made-up Act')).toEqual(['U/s 5 of the Made-up Act'])
+    expect(underLines('u/s. 5 of the Made-up Act')).toEqual(['u/s. 5 of the Made-up Act'])
   })
 
   it('keeps an answer that only starts with the same letters', () => {

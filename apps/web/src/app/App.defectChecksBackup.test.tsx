@@ -97,6 +97,15 @@ describe('defect checks in backup files', () => {
     renderApp();
     await importBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [], defectChecks: IN_FILE });
     await vi.waitFor(() => expect(getDefectSettings()).toEqual(IN_FILE));
+    expect(await screen.findByText('Your registry defect checks and the order of law reports were taken from the backup.')).toBeVisible();
+  });
+
+  it('says nothing about settings when the file holds the same ones', async () => {
+    saveDefectSettings(ON_DEVICE);
+    renderApp();
+    await importBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [], defectChecks: ON_DEVICE });
+    expect(await screen.findByText('Imported 0 drafts.')).toBeVisible();
+    expect(screen.queryByText('Your registry defect checks and the order of law reports were taken from the backup.')).toBeNull();
   });
 
   it('leaves this device\'s defect checks untouched when the draft restore fails', async () => {

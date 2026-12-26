@@ -49,6 +49,18 @@ afterEach(() => {
 });
 
 describe('document type questions in the workspace', () => {
+  it('counts one question asked for two sections once, as the panel shows it', async () => {
+    const ask = (id: string, sectionId: 'facts' | 'grounds', text: string) => ({ id, origin: 'draft' as const, sectionId, text,
+      factKey: null, status: 'open' as const, answer: null, createdAt: NOW, answeredAt: null });
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, { ...emptyMatter(), questions: [
+      ask('q1', 'facts', 'When was the notice served?'), ask('q2', 'grounds', 'When was the notice served?'),
+      ask('q3', 'facts', 'Who signed the order?')] } as never)]);
+    mount(store);
+    await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull());
+    fireEvent.click(await screen.findByRole('tab', { name: 'Draft' }));
+    await waitFor(() => expect(document.querySelector('.questions-in-draft__head')?.textContent).toMatch(/\b2\b/));
+  });
+
   it('shows the yes/no question, saves the answer and changes the Document tab title', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented substitution', docType: SUBSTITUTION }, { ...emptyMatter() })]);
     mount(store);
