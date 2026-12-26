@@ -145,6 +145,13 @@ const datesIn = (source: string): FoundDate[] => {
   return found
 }
 
+// "1.2.24" or "01/02/24" typed in a row of the list: the day it names, in either century. Read from the list alone, so
+// it can only take a warning away; a two-figure year in the text of a section is still left unread.
+const SHORT_YEAR = /(?<![\d./])(\d{1,2})([./])(\d{1,2})\2(\d{2})(?![\d./]*\d)/g
+const shortYearDates = (dateText: string): string[] => [...plain(dateText).matchAll(SHORT_YEAR)].flatMap((match) =>
+  [1900, 2000].flatMap((century) =>
+    normaliseDate(century + numberAt(match, 4), numberAt(match, 3), numberAt(match, 1)) ?? []))
+
 // A section date is supported when the chronology the list prints holds it, in either its machine date or its written
 // form. A row that never reaches the page is no date of the list.
 const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
@@ -152,6 +159,7 @@ const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
   for (const entry of printedChronology(m)) {
     const written = datesIn(entry.dateText)
     for (const date of written) known.add(date.iso)
+    if (entry.date === null) for (const iso of shortYearDates(entry.dateText)) known.add(iso)
     if (entry.date !== null) {
       for (const date of datesIn(entry.date)) known.add(date.iso)
     }
