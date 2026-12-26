@@ -102,13 +102,18 @@ const timeOrZero = (value: IsoDateTime | null): number => (value === null ? 0 : 
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+const LAST_STAMP = Date.parse('9999-12-31T23:59:59.999Z')
+
 /**
  * The stamp of a change to a stored entry: the clock's, but always later than the entry it was made from. That entry
  * may carry the stamp of a device whose clock runs ahead, and the merge would then take the old entry over this change,
  * bringing back a removed hearing.
  */
-const stampAfter = (held: DiaryEntry, now: IsoDateTime): IsoDateTime =>
-  timeOf(held.updatedAt) > Date.parse(now) ? new Date(timeOf(held.updatedAt) + 1).toISOString() : now
+const stampAfter = (held: DiaryEntry, now: IsoDateTime): IsoDateTime => {
+  const before = timeOf(held.updatedAt)
+  // Past the year 9999 a stamp can't be read back, and the entry would be dropped with it.
+  return before > Date.parse(now) && before < LAST_STAMP ? new Date(before + 1).toISOString() : now
+}
 
 /**
  * Text cut to its limit, and trimmed at both ends. The cut lands on a whole character: when the last place kept would

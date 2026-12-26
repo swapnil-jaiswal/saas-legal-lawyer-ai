@@ -15,11 +15,16 @@ const kinds = (dateText: string, text: string): string[] => findContradictions({
 } as unknown as MatterBodyV1, DEFAULT_TEMPLATE, () => 'x').map((one) => one.kind)
 
 describe('a two-figure year in the list of dates', () => {
-  it.each(['1.2.24', '01/02/24', '१.२.२४'])('supports the written date: %s', (dateText) => {
+  it.each(['1.2.24', '01/02/24', '१.२.२४', 'Dated 1.2.24'])('supports the written date: %s', (dateText) => {
     expect(kinds(dateText, 'The order was passed on 1 February 2024.')).toEqual([])
   })
 
   it('still reports another day', () => {
     expect(kinds('1.2.24', 'The order was passed on 2 February 2024.')).toEqual(['date_not_in_chronology'])
   })
+
+  it.each([['1.2.24', '1 February 1924'], ['Order in Case No. 5/12/23', '5 December 2023'], ['Rs. 1.5.20 lakh paid', '1 May 2020']])(
+    'takes no date from another century or from other figures: %s', (dateText, said) => {
+      expect(kinds(dateText, `The order was passed on ${said}.`)).toEqual(['date_not_in_chronology'])
+    })
 })

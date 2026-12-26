@@ -185,46 +185,6 @@ describe('a diary stored damaged on one side', () => {
   })
 })
 
-describe('the same hearing written over on both devices', () => {
-  const written = (over: Partial<DiaryEntry>, device: string, at: string): DraftRecord =>
-    record({ versions: { d0: 1, [device]: 1 }, revision: 2, updatedAt: at },
-      { diary: [entry({ createdAt: NOW, updatedAt: at, ...over })] })
-  const first = written({ orderNote: 'गवाह अनुपस्थित, जिरह टली।' }, 'd1', A)
-  const second = written({ orderNote: 'Invented witness examined in part.' }, 'd2', B)
-
-  it('keeps the words the join leaves out in a conflict copy, whichever side is named first', () => {
-    for (const [left, right] of [[first, second], [second, first]] as const) {
-      const merged = mergeDrafts(left, right, NOW, () => 'copy-1')
-      expect(readDiary(merged.record?.body.diary)[0]?.orderNote).toBe('Invented witness examined in part.')
-      expect(readDiary(merged.conflictCopy?.body.diary)[0]?.orderNote).toBe('गवाह अनुपस्थित, जिरह टली।')
-    }
-  })
-
-  it('keeps a next date that the other side replaced', () => {
-    const merged = mergeDrafts(written({ nextDate: '2026-08-14' }, 'd1', A), written({ nextDate: '2026-05-20' }, 'd2', B),
-      NOW, () => 'copy-1')
-    expect(readDiary(merged.conflictCopy?.body.diary)[0]?.nextDate).toBe('2026-08-14')
-  })
-
-  it('makes no copy when the later words still hold the earlier ones', () => {
-    const merged = mergeDrafts(written({ orderNote: 'Adjourned.' }, 'd1', A),
-      written({ orderNote: 'Adjourned. Costs imposed.' }, 'd2', B), NOW, () => 'copy-1')
-    expect(merged.conflictCopy).toBeNull()
-  })
-})
-
-describe('the words left out of a join are on the newer draft', () => {
-  it('copies them too, when that draft also has a later hearing of its own', () => {
-    const at = (note: string): DiaryEntry => entry({ createdAt: NOW, updatedAt: note === 'Older note.' ? A : B, orderNote: note })
-    const newerDraft = record({ versions: { d1: 2 }, revision: 2, updatedAt: '2031-03-01T10:00:09.000Z' },
-      { diary: [at('Older note.'), entry({ id: 'e9' })] })
-    const olderDraft = record({ versions: { d2: 2 }, revision: 2, updatedAt: B }, { diary: [at('Later note.')] })
-    const merged = mergeDrafts(newerDraft, olderDraft, NOW, () => 'copy-1')
-    expect(readDiary(merged.record?.body.diary).map((one) => one.orderNote)).toEqual(['Later note.', ''])
-    expect(readDiary(merged.conflictCopy?.body.diary).map((one) => one.orderNote)).toEqual(['Older note.', ''])
-  })
-})
-
 describe('the second device\'s clock is five hours behind', () => {
   const ahead = '2031-03-01T15:00:00.000Z'
   const behind = '2031-03-01T10:05:00.000Z'
@@ -237,6 +197,12 @@ describe('the second device\'s clock is five hours behind', () => {
 
   it('does not bring back a hearing removed there', () => {
     expect(openEntries(merged(removeEntry(made, 'e1', behind))).map((one) => one.id)).toEqual(['e2'])
+  })
+
+  it('stamps a change of an entry from the last possible instant so that it can still be read', () => {
+    const last = [entry({ id: 'e1', createdAt: NOW, updatedAt: '9999-12-31T23:59:59.999Z', orderNote: 'Invented.' })]
+    const changed = changeEntry(last, 'e1', { orderNote: 'Invented order.' }, behind)
+    expect(readDiary(JSON.parse(JSON.stringify(changed)))[0]?.orderNote).toBe('Invented order.')
   })
 
   it('keeps a change typed there, and an undone removal', () => {

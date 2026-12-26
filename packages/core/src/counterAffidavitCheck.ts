@@ -74,7 +74,7 @@ const laterNumber = (text: string): RegExpExecArray | null => {
 const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
 // A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
 const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)(?![a-z])/i;
-const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस|अभ्यावेदन|प्रतिवेदन)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस|अभ्यावेदन|(?<!इस\s+)प्रतिवेदन)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
 // "paragraph 11 of the representation", "of the said report": the paragraph of a paper named right after the number.
 const OTHER_PAPER = /^\s*(?:of|in)\s+(?:(?:the|a|an|his|her|their|said|aforesaid|aforementioned)\s+){0,3}(?:representation|letter|report|decision)(?![a-z])/i;
 // "the reply" alone may be the whole counter affidavit, and not only its para-wise part.
