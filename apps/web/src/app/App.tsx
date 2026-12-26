@@ -1654,16 +1654,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // device wrote later. The defect checks come back when the file holds them, the report order cleaned on the way
       // in; an older file leaves this device's as they are.
       // A setting that really changed is said, because the one this device held is gone.
-      const settingsNow = (): string => JSON.stringify([getDefectSettings(), readReportOrder()]);
-      const settingsBefore = settingsNow();
+      const settingsNow = (): [string, string] => [JSON.stringify(getDefectSettings()), readReportOrder().join()];
+      const [checksBefore, orderBefore] = settingsNow();
       if (isOpen(store) && outcome.failed === 0) {
         if (payload.defectChecks !== undefined) saveDefectSettings(payload.defectChecks);
         if (payload.settings?.reportOrder !== undefined) writeReportOrder(payload.settings.reportOrder);
       }
-      const settingsNote = settingsNow() === settingsBefore ? [] : [t('backup.settings_replaced')];
+      const [checksAfter, orderAfter] = settingsNow();
+      const settingsNote = [
+        ...(checksAfter === checksBefore ? [] : [t('backup.checks_replaced')]),
+        ...(orderAfter === orderBefore ? [] : [t('backup.report_order_replaced')]),
+      ];
       // The account may have changed while the drafts were written: a restore of the
       // account that was left says nothing on the next account's screen.
-      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice(PART_OF_BACKUP_LOST);
+      if (isOpen(store) && (outcome.failed > 0 || (restored?.failed ?? 0) > 0)) setRestoreNotice([PART_OF_BACKUP_LOST, ...settingsNote].join(' '));
       else if (isOpen(store)) {
         const registers = [
           ...((restored?.restored ?? 0) > 0 ? [t('case_register.restored', { count: restored?.restored ?? 0 })] : []),

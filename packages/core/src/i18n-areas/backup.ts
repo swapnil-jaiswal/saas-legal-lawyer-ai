@@ -120,9 +120,14 @@ export const backupWords: UiCatalogue = {
   },
   // The device settings in the file replaced different ones on this device. Said only when something changed.
   // translator: check
-  'backup.settings_replaced': {
-    en: 'Your registry defect checks and the order of law reports were taken from the backup.',
-    hi: 'रजिस्ट्री दोषों की जाँचें और विधि रिपोर्टों का क्रम बैकअप से लिए गए।',
+  'backup.checks_replaced': {
+    en: 'Your registry defect checks were taken from the backup.',
+    hi: 'रजिस्ट्री दोषों की जाँचें बैकअप से ली गईं।',
+  },
+  // translator: check
+  'backup.report_order_replaced': {
+    en: 'The order of law reports was taken from the backup.',
+    hi: 'विधि रिपोर्टों का क्रम बैकअप से लिया गया।',
   },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
