@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe('document type questions in the workspace', () => {
   it('counts one question asked for two sections once, as the panel shows it', async () => {
-    const ask = (id: string, sectionId: 'facts' | 'grounds', text: string) => ({ id, origin: 'draft' as const, sectionId, text,
+    const ask = (id: string, sectionId: 'facts' | 'grounds', text: string) => ({ id, origin: 'model' as const, sectionId, text,
       factKey: null, status: 'open' as const, answer: null, createdAt: NOW, answeredAt: null });
     const { store } = fakeStore([record({ id: 'd1', title: 'Invented petition' }, { ...emptyMatter(), questions: [
       ask('q1', 'facts', 'When was the notice served?'), ask('q2', 'grounds', 'When was the notice served?'),
