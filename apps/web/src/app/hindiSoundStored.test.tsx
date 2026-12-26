@@ -141,12 +141,12 @@ describe('Hindi typed by sound in a field the workspace saves by itself', () => 
 
     const court = where.getByRole('textbox', { name: 'Court or judge' }) as HTMLTextAreaElement
     await typeInto(court, 'nyayalaya ')
-    // The diary trims the words it stores, so the space that finished the word is not kept: the letters are Devanagari.
-    expect(court.value).toBe('न्यायालय')
+    // The diary stores trimmed words, but the box keeps the space, so the next word does not join this one.
+    expect(court.value).toBe('न्यायालय ')
 
     const toDo = where.getByRole('textbox', { name: 'What is to be done' }) as HTMLTextAreaElement
     await typeInto(toDo, 'aadesh ')
-    expect(toDo.value).toBe('आदेश')
+    expect(toDo.value).toBe('आदेश ')
 
     // The date boxes are boxes of their own kind, which the switch never reads, and the words beside them never move them.
     const hearing = where.getByLabelText('Date of hearing') as HTMLInputElement
