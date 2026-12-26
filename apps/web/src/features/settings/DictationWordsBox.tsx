@@ -8,6 +8,7 @@ import type { LanguageSettingsProps } from '../../contractNext';
 import {
   clearStoredWords,
   countWords,
+  dictationWordsStorageKey,
   loadStoredWords,
   personalWordsAccount,
   sanitizeWordsText,
@@ -37,6 +38,18 @@ export const DictationWordsBox: FC<DictationWordsBoxProps> = ({ t }) => {
   // Another account, or a sign-out, never leaves the box showing the words of the one before it.
   useEffect(() => {
     setText(loadStoredWords(accountKey));
+  }, [accountKey]);
+
+  // Words saved in another tab show here too, so the next keystroke never writes an old list over them.
+  useEffect(() => {
+    if (accountKey === null) return;
+    const follow = (event: StorageEvent): void => {
+      if (event.key === null || event.key === dictationWordsStorageKey(accountKey)) {
+        setText(loadStoredWords(accountKey));
+      }
+    };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
   }, [accountKey]);
 
   const onChange = (raw: string): void => {
