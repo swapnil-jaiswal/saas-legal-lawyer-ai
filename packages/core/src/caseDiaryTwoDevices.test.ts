@@ -3,7 +3,7 @@
 // the workspace (the take up, caseDiaryMerge.ts). Also the one date an advocate cleared by hand, which the diary must
 // never hand back. Made-up words only.
 import { describe, expect, it } from 'vitest'
-import { readDiary } from './caseDiary'
+import { addEntry, changeEntry, openEntries, readDiary, removeEntry, undoRemove } from './caseDiary'
 import type { DiaryEntry } from './caseDiary'
 import { mergeDiary } from './caseDiaryMerge'
 import { nextDatePatch } from './caseDiaryTracker'
@@ -222,5 +222,27 @@ describe('the words left out of a join are on the newer draft', () => {
     const merged = mergeDrafts(newerDraft, olderDraft, NOW, () => 'copy-1')
     expect(readDiary(merged.record?.body.diary).map((one) => one.orderNote)).toEqual(['Later note.', ''])
     expect(readDiary(merged.conflictCopy?.body.diary).map((one) => one.orderNote)).toEqual(['Older note.', ''])
+  })
+})
+
+describe('the second device\'s clock is five hours behind', () => {
+  const ahead = '2031-03-01T15:00:00.000Z'
+  const behind = '2031-03-01T10:05:00.000Z'
+  const made = addEntry([], { hearingDate: '2026-04-02', orderNote: 'Invented order.', nextDate: null, courtOrJudge: '', toDo: '' },
+    ahead, () => 'e1')
+  const other = record({ versions: { d0: 1, d1: 1 }, revision: 2, updatedAt: ahead },
+    { diary: [...made, entry({ id: 'e2', createdAt: ahead, updatedAt: ahead })] })
+  const merged = (diary: DiaryEntry[]): DiaryEntry[] => readDiary(mergeDrafts(
+    record({ versions: { d0: 1, d2: 1 }, revision: 2, updatedAt: behind }, { diary }), other, NOW, () => 'copy-1').record?.body.diary)
+
+  it('does not bring back a hearing removed there', () => {
+    expect(openEntries(merged(removeEntry(made, 'e1', behind))).map((one) => one.id)).toEqual(['e2'])
+  })
+
+  it('keeps a change typed there, and an undone removal', () => {
+    const changed = changeEntry(made, 'e1', { orderNote: 'गवाह अनुपस्थित।' }, behind)
+    expect(merged(changed)[0]?.orderNote).toBe('गवाह अनुपस्थित।')
+    const undone = undoRemove(removeEntry(changed, 'e1', behind), 'e1', behind)
+    expect(merged(undone)[0]?.removedAt).toBeNull()
   })
 })
