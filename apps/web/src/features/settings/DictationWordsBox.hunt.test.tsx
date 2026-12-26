@@ -31,4 +31,11 @@ describe('DictationWordsBox, hunted', () => {
     fireEvent.change(box(), { target: { value: `${box().value}\nKalpitganj` } });
     expect(window.localStorage.getItem(KEY)).toBe('Invented Nagar\nNamunapur\nKalpitganj');
   });
+
+  it('keeps a Hindi word typed or pasted with a joiner as one word', () => {
+    render(<DictationWordsBox t={t} />);
+    fireEvent.change(box(), { target: { value: 'श्रीवास्\u200Dतव\nअर्\u200Cजुनगंज' } });
+    expect(box().value).toBe('श्रीवास्तव\nअर्जुनगंज');
+    expect(window.localStorage.getItem(KEY)).toBe('श्रीवास्तव\nअर्जुनगंज');
+  });
 });

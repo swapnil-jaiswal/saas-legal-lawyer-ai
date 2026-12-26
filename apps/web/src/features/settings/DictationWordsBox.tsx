@@ -54,7 +54,8 @@ export const DictationWordsBox: FC<DictationWordsBoxProps> = ({ t }) => {
 
   const onChange = (raw: string): void => {
     // Only the allowed characters are kept; the box never takes more than 40 words or 400 characters.
-    const next = sanitizeWordsText(raw);
+    // A Hindi joiner inside a word is dropped, not turned into the space that would cut the word in two.
+    const next = sanitizeWordsText(raw.replace(/[\u200C\u200D]/g, ''));
     if (next.length > DICTATION_WORDS_MAX_CHARS || countWords(next) > DICTATION_WORDS_MAX_COUNT) return;
     setText(next);
     saveStoredWords(next, accountKey);
