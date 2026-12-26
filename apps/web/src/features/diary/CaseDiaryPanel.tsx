@@ -88,7 +88,8 @@ const useTyped = (stored: string): [string, (next: string) => void] => {
   const [seen, setSeen] = useState(stored)
   if (stored !== seen) {
     setSeen(stored)
-    setTyped(stored)
+    // The entry stores words trimmed. That trim alone must not take the space the next word is typed after.
+    if (stored !== typed.trim()) setTyped(stored)
   }
   return [typed, setTyped]
 }

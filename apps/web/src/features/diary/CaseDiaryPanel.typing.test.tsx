@@ -39,6 +39,18 @@ const openPanel = async (): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
 };
 
+describe('CaseDiaryPanel words typed in the order, court and to do boxes', () => {
+  it('keeps the space before the next word after a word is rubbed out', async () => {
+    render(<LivePanel initial={[entry()]} />);
+    await openPanel();
+    for (const name of ['Order in short', 'Court or judge', 'What is to be done']) {
+      const box = screen.getByLabelText(name) as HTMLTextAreaElement;
+      await userEvent.type(box, 'Case adjourned today{Backspace>5/}on costs');
+      expect(box.value).toBe('Case adjourned on costs');
+    }
+  });
+});
+
 describe('CaseDiaryPanel date typed key by key', () => {
   it('keeps the stored hearing day when the box reports an unfinished date', async () => {
     render(<LivePanel initial={[entry({ hearingDate: '2026-04-02' })]} />);
