@@ -357,7 +357,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
     // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
-    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?)(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedule|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम)(?![\p{L}\p{M}]))/iu, '')}` : undefined;
+    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?)(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम)(?![\p{L}\p{M}]))/iu, '')}` : undefined;
 
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);

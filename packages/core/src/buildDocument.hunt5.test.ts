@@ -36,6 +36,8 @@ describe('the UNDER line', () => {
     expect(underLines('U/A 226 of the Made-up Act')).toEqual(['U/A 226 of the Made-up Act'])
     expect(underLines('U/Section 5 of the Made-up Act')).toEqual(['U/Section 5 of the Made-up Act'])
     expect(underLines('Under proviso to section 5')).toEqual(['UNDER proviso to section 5'])
+    expect(underLines('Under Schedules I and II')).toEqual(['UNDER Schedules I and II'])
+    expect(underLines('U/Schedule II')).toEqual(['U/Schedule II'])
     expect(underLines('u/s. 5 of the Made-up Act')).toEqual(['u/s. 5 of the Made-up Act'])
   })
 

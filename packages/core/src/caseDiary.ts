@@ -102,6 +102,19 @@ const timeOrZero = (value: IsoDateTime | null): number => (value === null ? 0 : 
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+const LAST_STAMP = Date.parse('9999-12-31T23:59:59.999Z')
+
+/**
+ * The stamp of a change to a stored entry: the clock's, but always later than the entry it was made from. That entry
+ * may carry the stamp of a device whose clock runs ahead, and the merge would then take the old entry over this change,
+ * bringing back a removed hearing.
+ */
+const stampAfter = (held: DiaryEntry, now: IsoDateTime): IsoDateTime => {
+  const before = timeOf(held.updatedAt)
+  // Past the year 9999 a stamp can't be read back, and the entry would be dropped with it.
+  return before > Date.parse(now) && before < LAST_STAMP ? new Date(before + 1).toISOString() : now
+}
+
 /**
  * Text cut to its limit, and trimmed at both ends. The cut lands on a whole character: when the last place kept would
  * hold the first half of a surrogate pair, that place is left out instead, so no half of a character is ever stored.
@@ -268,7 +281,7 @@ export const changeEntry: ChangeDiaryEntryFn = (entries, id, patch, now) => {
     courtOrJudge: patchedText(patch.courtOrJudge, held.courtOrJudge, DIARY_TEXT_MAX),
     toDo: patchedText(patch.toDo, held.toDo, DIARY_TEXT_MAX),
     createdAt: held.createdAt,
-    updatedAt: now,
+    updatedAt: stampAfter(held, now),
     removedAt: null,
   }
   // Nothing named differs from what is stored: no word changed, so no stamp moves and no merge is won.
@@ -285,7 +298,8 @@ export const removeEntry: RemoveDiaryEntryFn = (entries, id, now) => {
   if (held === undefined) throw new Error(`unknown diary entry: ${id}`)
   if (held.removedAt !== null) return sameList(entries)
   const list = [...entries]
-  list[index] = copyEntry(held, { removedAt: now, updatedAt: now })
+  const stamp = stampAfter(held, now)
+  list[index] = copyEntry(held, { removedAt: stamp, updatedAt: stamp })
   return list
 }
 
@@ -296,7 +310,7 @@ export const undoRemove: UndoRemoveFn = (entries, id, now) => {
   if (held === undefined) throw new Error(`unknown diary entry: ${id}`)
   if (held.removedAt === null) return sameList(entries)
   const list = [...entries]
-  list[index] = copyEntry(held, { removedAt: null, updatedAt: now })
+  list[index] = copyEntry(held, { removedAt: null, updatedAt: stampAfter(held, now) })
   return list
 }
 

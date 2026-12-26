@@ -74,7 +74,11 @@ const laterNumber = (text: string): RegExpExecArray | null => {
 const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
 // A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
 const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)(?![a-z])/i;
-const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस|अभ्यावेदन|(?<!इस\s+)प्रतिवेदन)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
+// "paragraph 11 of the representation", "of the said report": the paragraph of a paper named right after the number.
+const OTHER_PAPER = /^\s*(?:of|in)\s+(?:(?:the|a|an|his|her|their|said|aforesaid|aforementioned)\s+){0,3}(?:representation|letter|report|decision)(?![a-z])/i;
+// "the reply" alone may be the whole counter affidavit, and not only its para-wise part.
+const BARE_REPLY = /^\s*(?:of|in|from)\s+(?:the\s+)?reply\b/i;
 const DATE_THING = /^\s*(?:dated|on|w\.e\.f\.?|अंकित|दिनांक)\b/i;
 const PRELIMINARY_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:preliminary\s+submissions?|प्रारंभिक\s+(?:बातें|बातों|प्रस्तुतियाँ|प्रस्तुतियों|प्रस्तुति))\b/i;
 const PARAWISE_AFTER = /^\s*(?:of|in|from)\s+(?:the\s+)?(?:para[\s-]?wise(?:\s+reply)?|parawise\s+reply|reply|पैरा[\s-]?वार\s+(?:उत्तर|जवाब))\b/i;
@@ -156,7 +160,7 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
   }
   if (spans.length === 0) return null;
   const after = rest.slice(cursor, cursor + 120);
-  if (OTHER_THING.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after)) return null;
+  if (OTHER_THING.test(after) || OTHER_PAPER.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after)) return null;
   // "I have read the counter affidavit, paragraphs 1 to 40 of this rejoinder": the numbers are this paper's own.
   const ownPaper = checked.ownAfter?.test(after) === true || checked.ownBefore?.test(before) === true;
   if (!ownPaper && (checked.otherAfter?.test(after) === true || checked.otherBefore?.test(before) === true)) return null;
@@ -193,6 +197,12 @@ export const counterAffidavitVerificationWarnings = (
     const before = working.slice(Math.max(0, match.index - 60), match.index);
     const mention = parseAfter(working.slice(match.index + match[0].length, match.index + match[0].length + 500), before, checked);
     if (mention === null) continue;
+    // Every paragraph the parts print, called "the reply": the whole paper is meant.
+    const after = working.slice(match.index + match[0].length, match.index + match[0].length + 500);
+    const named = new Set(mention.spans.flatMap((span) => all.filter((value) => value >= span.lo && value <= span.hi)));
+    const wholePaper = named.size === all.length && mention.spans.every((span) => covers(all, span))
+      && BARE_REPLY.test(after.slice(after.search(/\s+(?:of|in|from)\s/i)));
+    if (wholePaper) continue;
     const allowed = mention.part === PARA_WISE ? paraWise : mention.part === PRELIMINARY ? preliminary : all;
     if (mention.spans.some((span) => !covers(allowed, span))) { stale = true; break; }
   }
