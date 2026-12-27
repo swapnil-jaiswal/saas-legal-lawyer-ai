@@ -206,14 +206,16 @@ const datesOf = (text: string): string[] => {
 // the family of an identifying sentence are the same table, so a reference and its identification can never disagree.
 type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter'
 
-// "कोई आदेश", "अन्य निर्देश या आदेश", "कोई नोटिस": no one order or notice is meant, so there is none to date. Hindi has no
-// "the", so the bare word is a reference everywhere else.
-const NOT_ONE_MEANT = String.raw`(?:कोई|अन्य|ऐसा|ऐसे|उचित|समुचित|उपयुक्त)(?:\s+भी)?\s+(?:निर्देश\s*(?:या|अथवा|एवं|व|\/)\s*)?`
+// "कोई आदेश", "अथवा अन्य निर्देश या आदेश", "उचित आदेश": no one order or notice is meant, so there is none to date. "ऐसा आदेश"
+// and "उक्त अन्य आदेश" point at one. Hindi has no "the", so the bare word is a reference everywhere else.
+const NOT_ONE_MEANT = String.raw`(?:(?:कोई(?:\s{1,5}भी)?|या|अथवा|एवं)\s{1,5}अन्य|कोई(?:\s{1,5}भी)?|(?<!\p{M}|\p{L})(?:उचित|समुचित))(?:\s{1,5}(?:उचित|समुचित|उपयुक्त))?\s{1,5}(?:निर्देश\s{0,5}(?:या|अथवा|एवं|व|\/)\s{0,5})?`
+// "ऐसा आदेश पारित करे": the order asked for, in a prayer.
+const ASKED_FOR = String.raw`(?<=(?:ऐसा|ऐसे)\s{1,5})(?:आदेश|नोटिस)\s{1,5}(?:पारित|जारी)\s{1,5}कर(?:े|ने)`
 const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[] = [
   { what: 'order', word: /\borders?\b|आदेश/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_ONE_MEANT})आदेश`, 'u') },
+    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})आदेश`, 'u') },
   { what: 'notice', word: /\bnotices?\b|नोटिस|सूचना/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|(?<!${NOT_ONE_MEANT})नोटिस`, 'iu') },
+    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})नोटिस`, 'iu') },
   { what: 'judgment', word: /\bjudg?ments?\b|निर्णय|फैसला/iu,
     phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|निर्णय/iu },
   { what: 'application', word: /\bapplications?\b|आवेदन|प्रार्थनापत्र/iu,
@@ -622,17 +624,18 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
 
 // A place left to fill in the words of a drafted paragraph: a bracketed stand-in or a ruled blank. "XXX" is not read:
 // it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
-const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|date|name|amount|place|address|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
-const RULED_BLANK = /_{3,}|_{2,}[./-]_{2,}/u
+const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
+// A rule inside a word is a file name, an email address or a number hidden on purpose, not a blank.
+const RULED_BLANK = /(?<![\p{L}\p{N}_])_{3,}(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
 // Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
 // given yet, a signing line, and the day and month written by hand when the paper is signed.
 const BLANKS_FOR_LATER: readonly RegExp[] = [
-  /(?:\bnos?\b\.?|\bnumber|संख्या|सं\.|क्रमांक)\s*[:：]?\s*_{2,}/giu,
-  /_{2,}\s*(?:of|\/)\s*(?:19|20|२०|१९)[0-9०-९]{2}/giu,
-  /(?:\bplace|\bdate|\bdated|\bsignature|स्थान|दिनांक|हस्ताक्षर)\s*[:：]\s*_{2,}/giu,
-  /(?:_{2,}(?:st|nd|rd|th)?\s*)?\bday\s+of\s+_{2,}(?:[\s,]*(?:19|20)[0-9_]{2})?/giu,
+  /(?:\bnos?\b\.?|\bnumber|संख्या|सं\.|क्रमांक)\s{0,5}[:：]?\s{0,5}_{2,}/giu,
+  /(?<![_/.-])_{2,}\s{0,5}(?:of|\/)\s{0,5}(?:19|20|२०|१९)[0-9०-९]{2}/giu,
+  /(?:\bplace|\bdate|\bdated|\bsignature|स्थान|दिनांक|हस्ताक्षर)\s{0,5}[:：]\s{0,5}_{2,}/giu,
+  /(?:(?<!_)_{2,}(?:st|nd|rd|th)?\s{0,5})?\bday\s{1,5}of\s{1,5}_{2,}(?:[\s,]*(?:19|20)[0-9_]{2})?/giu,
   /\bdated\s+this\s+_{2,}(?:\s+at\s+_{2,})?|\bverified\s+at\s+_{2,}/giu,
-  /(?:\b(?:advocate|counsel)\s+for\b[^;\n_]{0,60}?|अधिवक्ता)\s*[:：]?\s*_{2,}/giu,
+  /(?:\b(?:advocate|counsel)\s+for\b[^;\n_]{0,60}?|अधिवक्ता)\s{0,5}[:：]?\s{0,5}_{2,}/giu,
 ]
 const holdsBlank = (text: string): boolean => STAND_IN_BLANK.test(text)
   || RULED_BLANK.test(BLANKS_FOR_LATER.reduce((rest, later) => rest.replace(later, ' '), text))

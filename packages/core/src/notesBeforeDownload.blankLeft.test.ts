@@ -23,6 +23,8 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'The notice was issued on __.__.2031.',
     'The claim is for Rs. _______ only.',
     'It was signed by [insert name of officer].',
+    'It was heard on __/__/2031.',
+    'The order of [ date of order ] was passed.',
     'आदेश दिनांक ______ को पारित किया गया।',
     'आदेश [दिनांक] को पारित किया गया।',
   ])('notes %s', (text) => {
@@ -43,9 +45,17 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'Advocate for Respondent No. 1: ______',
     'याचिकाकर्ता के अधिवक्ता ____',
     'रिट याचिका संख्या ______ / 2031 में अंतरिम राहत माँगी गई है।',
+    'The order is in order_copy___final.pdf, sent from a___b@example.com.',
+    'The account ____1234 was closed.',
     'The account XXXXXXXX1234 was frozen.',
   ])('says nothing of %s', (text) => {
     expect(blanks('facts', text)).toEqual([])
+  })
+
+  it('reads a very long run in no time', () => {
+    const start = performance.now()
+    blanks('facts', `x${'_'.repeat(50_000)}y no ${' '.repeat(50_000)}z कोई${' '.repeat(50_000)}आदेश`)
+    expect(performance.now() - start).toBeLessThan(1500)
   })
 
   it('leaves the affidavit and the verification alone', () => {
