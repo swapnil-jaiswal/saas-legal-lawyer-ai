@@ -206,11 +206,14 @@ const datesOf = (text: string): string[] => {
 // the family of an identifying sentence are the same table, so a reference and its identification can never disagree.
 type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter'
 
+// "कोई आदेश", "अन्य निर्देश या आदेश", "कोई नोटिस": no one order or notice is meant, so there is none to date. Hindi has no
+// "the", so the bare word is a reference everywhere else.
+const NOT_ONE_MEANT = String.raw`(?:कोई|अन्य|ऐसा|ऐसे|उचित|समुचित|उपयुक्त)(?:\s+भी)?\s+(?:निर्देश\s*(?:या|अथवा|एवं|व|\/)\s*)?`
 const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[] = [
   { what: 'order', word: /\borders?\b|आदेश/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|आदेश/u },
+    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_ONE_MEANT})आदेश`, 'u') },
   { what: 'notice', word: /\bnotices?\b|नोटिस|सूचना/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|नोटिस/iu },
+    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|(?<!${NOT_ONE_MEANT})नोटिस`, 'iu') },
   { what: 'judgment', word: /\bjudg?ments?\b|निर्णय|फैसला/iu,
     phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|निर्णय/iu },
   { what: 'application', word: /\bapplications?\b|आवेदन|प्रार्थनापत्र/iu,
