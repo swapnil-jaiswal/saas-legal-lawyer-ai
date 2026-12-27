@@ -22,9 +22,7 @@ const markOf = (meta: DraftMeta, entry: DiaryEntry): DiaryMark | null => {
   const mark: unknown = (marks as Record<string, unknown>)[entry.id]
   if (!Array.isArray(mark)) return null
   const [device, count, stamp] = mark as unknown[]
-  if (typeof device !== 'string' || typeof count !== 'number' || stamp !== entry.updatedAt) return null
-  // A mark the record's own versions don't cover was not made in this draft.
-  return Object.hasOwn(meta.versions, device) && (meta.versions[device] ?? 0) >= count ? [device, count, stamp] : null
+  return typeof device === 'string' && typeof count === 'number' && stamp === entry.updatedAt ? [device, count, stamp] : null
 }
 
 const withMarks = (meta: DraftMeta, marks: readonly (readonly [string, DiaryMark])[]): DraftMeta => {
@@ -56,9 +54,9 @@ export const joinDiaryMarks = (meta: DraftMeta, joined: readonly DiaryEntry[], a
 /** A draft of its own (a conflict copy) starts its versions again, so the marks of the draft it came from say nothing. */
 export const withoutDiaryMarks = (meta: DraftMeta): DraftMeta => withMarks(meta, [])
 
-/** Text that went on from the other: the same words, with more after them. */
+/** Text that went on from the other: the same words, with more after them. An empty text says nothing to keep. */
 const goesOn = (held: string, text: string): boolean =>
-  held === text || (held.startsWith(text) && /^\s/u.test(held.slice(text.length)))
+  text === '' || held === text || (held.startsWith(text) && /^\s/u.test(held.slice(text.length)))
 
 const holdsAll = (held: DiaryEntry, entry: DiaryEntry): boolean =>
   (['orderNote', 'courtOrJudge', 'toDo'] as const).every((field) => goesOn(held[field], entry[field]))

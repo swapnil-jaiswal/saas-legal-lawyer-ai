@@ -56,6 +56,13 @@ describe('the same hearing written over on two devices', () => {
 })
 
 describe('a hearing only one device changed', () => {
+  it('makes no copy for a field one device cleared while the other went on writing', () => {
+    const base = save(both, 'd1', 2, (list) => changeEntry(list, 'e1', { toDo: 'File reply.' }, at(2)))
+    const cleared = save(base, 'd1', 5, (list) => changeEntry(list, 'e1', { toDo: '' }, at(5)))
+    const longer = save(base, 'd2', 6, (list) => changeEntry(list, 'e1', { orderNote: 'Ajourned for reply. Costs.' }, at(6)))
+    expect(merge(cleared, longer).conflictCopy).toBeNull()
+  })
+
   const added = save(both, 'd2', 7, (list) => addEntry(list, hearing({ orderNote: 'Next.' }), at(7), () => 'e2'))
 
   it('is joined without a copy, also after many rounds', () => {
