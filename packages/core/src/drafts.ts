@@ -8,6 +8,7 @@ import { sanitizeReadings } from './reading/readingResult'
 import { sha256Mark } from './hash'
 import { readDiary } from './caseDiary'
 import { mergeDiary } from './caseDiaryMerge'
+import { joinDiaryMarks, leftOutOfJoin, withoutDiaryMarks } from './diaryWriters'
 import { nextDatePatch } from './caseDiaryTracker'
 import { validateMarginOverride } from './margins'
 
@@ -273,7 +274,7 @@ const sameContent = (a: DraftRecord, b: DraftRecord): boolean => canonicalJson(a
 
 // A record's body, and its meta, without the case diary and the one value that diary fills. Two devices that each added
 // a hearing hold the same draft's text in every other field: they differ only here.
-const WITHOUT_DIARY = new Set(['versions', 'revision', 'updatedAt', 'nextDate', 'nextDateFrom'])
+const WITHOUT_DIARY = new Set(['versions', 'revision', 'updatedAt', 'nextDate', 'nextDateFrom', 'diaryBy'])
 const beyondTheDiary = (record: DraftRecord): string => canonicalJson({
   // The form the record is stored in is compared too: two devices that read the draft with different builds differ in
   // something that is not the diary, and that difference keeps the copy rule every other field has.
@@ -373,7 +374,7 @@ const withVector = (record: DraftRecord, versions: Record<DeviceId, number>): Dr
 const conflictCopyOf = (loser: DraftRecord, now: IsoDateTime, newId: () => string): DraftRecord => {
   const id = newId()
   const meta = {
-    ...loser.meta,
+    ...withoutDiaryMarks(loser.meta),
     id,
     title: `${loser.meta.title} (conflict copy)`,
     versions: { [id]: 1 },
@@ -425,8 +426,9 @@ export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResu
 
   const winner = localWins ? local : remote
   const loser = localWins ? remote : local
-  // Both devices added a hearing and nothing else changed: the diaries join, and no copy is made. The next date is then
-  // the one the joined diary names (caseDiaryTracker.ts), which writes nothing over a date the advocate set by hand.
+  // Both devices added a hearing and nothing else changed: the diaries join, and a copy is made only when both had
+  // written over the same hearing (diaryWriters.ts), so the words the join left out are kept. The next date is then the
+  // one the joined diary names (caseDiaryTracker.ts), which writes nothing over a date the advocate set by hand.
   const joined = joinedDiary(local, remote)
   if (joined !== null) {
     const versions = maxVector(localVersions, remoteVersions)
@@ -437,11 +439,14 @@ export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResu
     const localTyped = typedNextDate(local.meta)
     const remoteTyped = typedNextDate(remote.meta)
     const dateSource: DiaryMetaNextDate = localTyped !== remoteTyped ? (localTyped ? local.meta : remote.meta) : winner.meta
-    const meta = withNextDateOf(winner.meta, nextDatePatch(dateSource, joined) ?? dateSource)
+    const meta = joinDiaryMarks(withNextDateOf(winner.meta, nextDatePatch(dateSource, joined) ?? dateSource),
+      joined, local.meta, remote.meta)
+    const leftOut = leftOutOfJoin(local, remote, joined)
     return {
       winner: localWins ? 'local' : 'remote',
       record: withVector({ ...winner, meta, body: { ...cloneJson(winner.body), diary: joined } }, versions),
-      conflictCopy: null,
+      conflictCopy: leftOut === null ? null
+        : conflictCopyOf({ ...loser, body: { ...loser.body, diary: leftOut } }, now, newId),
     }
   }
   // The winner keeps the saves both sides made, so its own count is not rolled back. Two writers sharing a

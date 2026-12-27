@@ -31,6 +31,8 @@ export interface DraftMeta {
   // (the advocate typed it). A draft stored by another build may hold another word, or none: both are read as the
   // advocate's own and are never an error, so a hand-edited backup opens and saves as before (caseDiaryTracker
   // reads the exact word 'diary' alone). This type is what this build writes; the reader takes any string.
+  // Which save wrote each entry of the case diary (diaryWriters.ts). Absent in a draft no diary was saved in since.
+  diaryBy?: import('./diaryWriters').DiaryMarks;
   createdAt: IsoDateTime; updatedAt: IsoDateTime;
   // Local only: set when a backup restore brings a draft back where this device had no record. The first sync lets
   // the restored draft win once over a deletion made before the restore, then removes the marker. Older builds ignore

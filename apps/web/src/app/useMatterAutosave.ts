@@ -50,6 +50,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
@@ -325,7 +326,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       Promise<DraftRecord | null> => {
       if (droppedRef.current) return null;
       if (copy !== null) {
-        const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen };
+        const next = markDiarySave(copy, { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen }, deviceId);
         if (!await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next)) return null;
         wroteRef.current.set(next.meta.id, next);
         return next;
@@ -334,7 +335,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       const id = newId();
       const first: DraftRecord = {
         schemaVersion: 1,
-        meta: { ...from.meta, id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
+        meta: { ...withoutDiaryMarks(from.meta), id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
           createdAt: at, updatedAt: at, deleted: false, conflictOf: from.meta.id },
         body: screen,
       };
@@ -455,7 +456,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // A change back to what is already stored needs no write.
         if (sameBody(snapshot, base.body)) continue;
 
-        const next: DraftRecord = { ...base, meta: bumpVersion(base.meta, deviceId, now()), body: snapshot };
+        const next = markDiarySave(base, { ...base, meta: bumpVersion(base.meta, deviceId, now()), body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
         // second tab sharing this device id. replaceIf compares the counts alone, so a write on these counts would
         // put this editor's words over that one in silence. It is met as another editor's change instead, below.
