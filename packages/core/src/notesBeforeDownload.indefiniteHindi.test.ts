@@ -24,6 +24,7 @@ describe('notesBeforeDownload: a Hindi order or notice that is no particular one
     'ऐसा अन्य आदेश पारित करे।',
     'तथा अन्य आदेश पारित करने की कृपा करें।',
     'ऐसा आदेश पारित किया जाए।',
+    'माननीय न्यायालय ऐसे आदेश पारित करें।',
     'याचिकाकर्ता को कोई नोटिस नहीं दिया गया।',
   ])('says nothing of %s', (text) => {
     expect(undefinedOnes(text)).toEqual([])
@@ -36,6 +37,9 @@ describe('notesBeforeDownload: a Hindi order or notice that is no particular one
     ['ऐसा आदेश पूर्णतः मनमाना है।', 'order'],
     ['ऐसे आदेश को निरस्त किया जाए।', 'order'],
     ['ऐसा आदेश पारित करने में अधिकारी ने त्रुटि की।', 'order'],
+    ['ऐसा आदेश पारित किया जाना अवैध है।', 'order'],
+    ['ऐसा आदेश पारित किया जा चुका है।', 'order'],
+    ['ऐसा आदेश जारी करेगा।', 'order'],
     ['उक्त अन्य आदेश अवैध है।', 'order'],
     ['उपयुक्त आदेश से क्षुब्ध होकर याचिका प्रस्तुत है।', 'order'],
     ['अनुचित आदेश निरस्त किया जाए।', 'order'],
