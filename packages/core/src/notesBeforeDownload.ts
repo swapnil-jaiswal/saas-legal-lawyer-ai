@@ -43,6 +43,7 @@ export type NoteKind =
   | 'party_count'           // one petitioner but "petitioners", or the other way round
   | 'party_address'         // a printed party with no address in the register
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
+  | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -616,6 +617,35 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
   return out
 }
 
+// A place left to fill in the words of a drafted paragraph: a bracketed stand-in or a ruled blank. "XXX" is not read:
+// it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
+const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|date|name|amount|place|address|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
+const RULED_BLANK = /_{3,}|_{2,}[./-]_{2,}/u
+// Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
+// given yet, a signing line, and the day and month written by hand when the paper is signed.
+const BLANKS_FOR_LATER: readonly RegExp[] = [
+  /(?:\bnos?\b\.?|\bnumber|संख्या|सं\.|क्रमांक)\s*[:：]?\s*_{2,}/giu,
+  /_{2,}\s*(?:of|\/)\s*(?:19|20|२०|१९)[0-9०-९]{2}/giu,
+  /(?:\bplace|\bdate|\bdated|\bsignature|स्थान|दिनांक|हस्ताक्षर)\s*[:：]\s*_{2,}/giu,
+  /(?:_{2,}(?:st|nd|rd|th)?\s*)?\bday\s+of\s+_{2,}(?:[\s,]*(?:19|20)[0-9_]{2})?/giu,
+  /\bdated\s+this\s+_{2,}(?:\s+at\s+_{2,})?|\bverified\s+at\s+_{2,}/giu,
+  /(?:\b(?:advocate|counsel)\s+for\b[^;\n_]{0,60}?|अधिवक्ता)\s*[:：]?\s*_{2,}/giu,
+]
+const holdsBlank = (text: string): boolean => STAND_IN_BLANK.test(text)
+  || RULED_BLANK.test(BLANKS_FOR_LATER.reduce((rest, later) => rest.replace(later, ' '), text))
+
+// Only the paragraphs a drafting step wrote are read. The affidavit and the verification are left out: their blanks are
+// filled in by hand before the oath, and the app's own parts print such blanks on purpose.
+const blankNotes = (document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
+  const drafted = new Set<string>((definitionFor(document)?.sections ?? [])
+    .filter((section) => section.source === 'model' && !section.sworn).map((section) => section.key))
+  return placesOf(printed).filter((place) => drafted.has(place.sectionId)).flatMap((place) => {
+    const text = place.texts.find(holdsBlank)
+    return text === undefined ? []
+      : [noteOf(document, 'blank_left', place.place, place.sectionId, place.itemId, 'blank', text)]
+  })
+}
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -625,6 +655,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   // The printed text of every part is built once for the whole list, not once in each reader.
   const printed = printedTexts(m, input.document, input.template)
   return [
+    ...blankNotes(input.document, printed),
     ...partNotes(m, input.document, input.template),
     ...referenceNotes(m, input.document, printed),
     ...dateFormNotes(input.document, printed),
