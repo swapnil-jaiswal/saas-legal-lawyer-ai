@@ -31,9 +31,10 @@ const restore = (store: DraftStore, drafts: DraftRecord[]) => {
   });
 };
 
-const fakeDrive = (initial: DraftRecord[]) => {
+// createdAt: when Drive itself received each file, by Drive's clock.
+const fakeDrive = (initial: DraftRecord[], createdAt: string[] = []) => {
   const files = initial.map((record, index) => ({
-    file: { fileId: `f${index + 1}`, draftId: record.meta.id, revision: record.meta.revision, updatedAt: record.meta.updatedAt } as RemoteDraftFile,
+    file: { fileId: `f${index + 1}`, draftId: record.meta.id, revision: record.meta.revision, updatedAt: record.meta.updatedAt, createdAt: createdAt[index] } as RemoteDraftFile & { createdAt?: string },
     record,
   }));
   const uploaded: DraftRecord[] = [];
@@ -148,6 +149,29 @@ describe('a draft brought back by a restore and its first sync', () => {
 
     expect(rows.get('d2')?.meta.deleted).toBe(true);
     expect([...rows.values()].map((one) => one.meta.id)).toEqual(['d2']);
+  });
+
+  it('keeps the restored draft when a fast clock stamped a deletion that Drive already held', async () => {
+    const { store, rows } = fakeStore([]);
+    await restore(store, [saved]);
+    // Stamped a day ahead by the deleting device, but Drive received the file before the restore.
+    const { drive, uploaded } = fakeDrive([goneAt(DELETED_AFTER)], [DELETED_BEFORE]);
+
+    await sync(store, drive);
+
+    expect(rows.get('d2')?.meta.deleted).toBe(false);
+    expect(rows.get('d2')?.body.note).toBe('invented note');
+    expect(uploaded).toHaveLength(1);
+  });
+
+  it('lets a deletion that reached Drive after the restore remove the draft', async () => {
+    const { store, rows } = fakeStore([]);
+    await restore(store, [saved]);
+    const { drive } = fakeDrive([goneAt(DELETED_AFTER)], [DELETED_AFTER]);
+
+    await sync(store, drive);
+
+    expect(rows.get('d2')?.meta.deleted).toBe(true);
   });
 
   it('behaves as before when an old local draft has no restore marker', async () => {

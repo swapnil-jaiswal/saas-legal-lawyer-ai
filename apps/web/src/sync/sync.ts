@@ -13,7 +13,8 @@ import { DriveAccountError, UnreadableDraftError, type RemoteDraftFile, type Syn
 
 /** A Drive file and the record it held when this run downloaded it. */
 interface DownloadedFile {
-  file: RemoteDraftFile;
+  /** createdAt, where Drive's listing gives it, is when Drive received the file, by Drive's own clock. */
+  file: RemoteDraftFile & { createdAt?: string };
   record: DraftRecord;
 }
 
@@ -377,9 +378,14 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       let restoredWin = false;
       if (local !== null && restoredAt !== null) {
         const restoreMs = Date.parse(restoredAt);
-        const deletedAt = fresh
-          .filter((record) => record.meta.deleted)
-          .map((record) => Date.parse(record.meta.updatedAt));
+        // A deletion cannot be later than the moment Drive received its file, so a deleting device whose clock runs
+        // ahead does not make an earlier deletion look like one made after the restore.
+        const deletedAt = fresh.flatMap((record, index) => {
+          if (!record.meta.deleted) return [];
+          const stamped = Date.parse(record.meta.updatedAt);
+          const received = Date.parse(downloaded[index]?.file.createdAt ?? '');
+          return [Number.isFinite(received) && !(stamped <= received) ? received : stamped];
+        });
         const beforeRestore = deletedAt.some((at) => Number.isFinite(at) && at <= restoreMs);
         const afterRestore = deletedAt.some((at) => !Number.isFinite(at) || at > restoreMs);
         restoredWin = beforeRestore && !afterRestore;

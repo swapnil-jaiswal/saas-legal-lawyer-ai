@@ -94,6 +94,13 @@ describe('createDriveApi', () => {
     expect(files).toEqual([{ fileId: 'f1', draftId: 'd1', revision: 3, updatedAt: '2026-12-02T10:00:00.000Z' }]);
   });
 
+  it('asks Drive when it received each file and lists that beside the draft', async () => {
+    const fetchImpl = driveFetch(() => json({ files: [{ ...fileResource('f1'), createdTime: '2026-12-05T10:00:00.000Z' }] }));
+    const files = await api(fetchImpl).listRemote();
+    expect(new URL(call(fetchImpl).url).searchParams.get('fields')).toContain('createdTime');
+    expect(files[0]).toMatchObject({ fileId: 'f1', createdAt: '2026-12-05T10:00:00.000Z' });
+  });
+
   it('uploads a new file as a multipart POST into appDataFolder', async () => {
     const fetchImpl = driveFetch(() => json(fileResource('f2')));
     await api(fetchImpl).upload(record);
