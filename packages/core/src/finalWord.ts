@@ -31,6 +31,9 @@ const isSigningChunk = (text: string): boolean => {
     return parts.length > 1 && parts.every((part) => SIGNING_WORDS.has(part))
   })
 }
+// The label of a side as the court format prints it, behind an ellipsis on a line of its own ("…Petitioner(s)"): the
+// ellipsis leads to the label and is no place to fill.
+const SIDE_LEADER = /^(?:…|\.{3})\s*(?:petitioner|respondent|proforma respondent|appellant|applicant|opposite party|persons? to be added|याचिकाकर्ता|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)\s*(?:\((?:s|es|ies|गण)\))?$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
@@ -528,7 +531,7 @@ const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = f
 }
 
 const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
-  if (SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) return []
+  if ((SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) || SIDE_LEADER.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
   // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported, and so is a leading blank
