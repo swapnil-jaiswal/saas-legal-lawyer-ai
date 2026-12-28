@@ -120,6 +120,8 @@ export const sectionsWords: UiCatalogue = {
     hi: 'ऐप इसे फ़ाइल बनाते समय सार से भर देता है।',
   },
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
+  // The reason a changed fact leaves in the record, which keeps it in English.
+  'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
   'sections.generate': { en: 'Generate', hi: 'तैयार करें' },
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },
   // The number is the record's own and is written as it is.
