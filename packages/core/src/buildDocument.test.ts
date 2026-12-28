@@ -778,6 +778,19 @@ describe('buildCaseDocument: the wording the template sets around a drafted sect
         'Invented affidavit paragraph.', 'DEPONENT'])
   })
 
+  it('leaves a verification paragraph too long to keep whole free of the signature block', () => {
+    const flags = (length: number): boolean[] => {
+      const m = fullMatter()
+      m.sections.verification = sec('verification', [['v1', 'x'.repeat(length)]])
+      const blocks = build({ m, d: realDeps() }).sections.find((s) => s.sectionId === 'verification')?.blocks ?? []
+      const lines = blocks.flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b]))
+      return lines.slice(lines.findIndex((b) => b.runs.map((r) => r.text).join('').startsWith('xx'))).map((b) => b.keepWithNext)
+    }
+    expect(flags(1_200)).toEqual([true, true, true, false])
+    // The place, the date and DEPONENT still keep together.
+    expect(flags(1_201)).toEqual([false, true, true, false])
+  })
+
   it('ends the printed verification with the signature, after the template lines it prints', () => {
     const texts = sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'verification')
     expect(texts[0]).toContain('VERIFICATION')
