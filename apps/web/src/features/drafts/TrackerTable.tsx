@@ -59,9 +59,16 @@ const titleButtonStyle: CSSProperties = {
 
 const badgeStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', marginTop: 2 };
 
-// A due date already gone reads in the alert colour, and one that is today is picked out without adding a word.
+// The row is overdue when either of its dates has gone; the word stands beside the date that has, never beside the other.
+// Finished business (filed or archived) is never overdue, as in the list of drafts.
+const hasGone = (row: TrackerRow, date: IsoDate | null, today: IsoDate): boolean =>
+  row.overdue && row.meta.status !== 'filed' && row.meta.status !== 'archived' && date !== null && date < today;
+
+const goneStyle: CSSProperties = { ...cellStyle, color: 'var(--danger)', fontWeight: 600 };
+
+// A date already gone reads in the alert colour, and a due date that is today is picked out without adding a word.
 const dueCellStyle = (row: TrackerRow, today: IsoDate): CSSProperties => {
-  if (row.overdue) return { ...cellStyle, color: 'var(--danger)', fontWeight: 600 };
+  if (hasGone(row, row.meta.dueDate, today)) return goneStyle;
   if (row.meta.dueDate !== null && row.meta.dueDate === today) return { ...cellStyle, fontWeight: 700 };
   return cellStyle;
 };
@@ -156,9 +163,14 @@ export const TrackerTable = ({ t, rows, today, onOpen }: Omit<TrackerTableProps,
               <td style={dueCellStyle(row, today)} data-label={labelOf('due')}>
                 {/* The draft's own due date, never the nearer of the two dates the row is sorted by. */}
                 <span className="figures">{row.meta.dueDate ?? ''}</span>
-                {row.overdue ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
+                {hasGone(row, row.meta.dueDate, today)
+                  ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>
-              <td style={cellStyle} data-label={labelOf('next_date')}><span className="figures">{row.meta.nextDate ?? ''}</span></td>
+              <td style={hasGone(row, row.meta.nextDate, today) ? goneStyle : cellStyle} data-label={labelOf('next_date')}>
+                <span className="figures">{row.meta.nextDate ?? ''}</span>
+                {hasGone(row, row.meta.nextDate, today)
+                  ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
+              </td>
               <td style={cellStyle} data-label={labelOf('order_note')}>{row.meta.orderNote}</td>
             </tr>
           ))}

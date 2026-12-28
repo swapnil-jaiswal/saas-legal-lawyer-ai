@@ -150,7 +150,15 @@ export const weekView: WeekViewFn = (drafts, today) => {
     .sort(compareRows)
   const days = Array.from({ length: 7 }, (_, offset) => {
     const date = day === null ? '' : addDays(monday, offset)
-    return { date, rows: rows.filter((row) => row.due === date) }
+    // A draft stands on the day of each of its two dates, so a court date never leaves its day because the work
+    // date is earlier. On the day of the later one the row carries that date, and is late only if that day has gone.
+    const onDay = rows.flatMap((row) => {
+      if (day === null) return []
+      if (row.due === date) return [row]
+      if (row.meta.dueDate !== date && row.meta.nextDate !== date) return []
+      return [{ ...row, due: date, overdue: date < day }]
+    })
+    return { date, rows: onDay }
   })
   return { monday, sunday, overdue: rows.filter((row) => monday !== '' && row.due < monday), days }
 }
