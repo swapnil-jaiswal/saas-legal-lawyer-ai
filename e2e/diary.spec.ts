@@ -78,9 +78,8 @@ test('the diary of a draft stays with the draft and never reaches the relay', as
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
   const tracked = page.getByRole('row', { name: new RegExp(TITLE) });
   await expect(tracked).toHaveCount(1);
-  // The Due column shows the earlier of the due date and the next date, so the row holds the same day twice: only the
-  // Next date cell is the one this test names.
-  await expect(tracked.getByRole('cell', { name: NEXT, exact: true })).toBeVisible();
+  // The sixth cell is Next date. A day already gone reads with the word Overdue beside it.
+  await expect(tracked.getByRole('cell').nth(5)).toContainText(NEXT);
 
   // Nothing that left the browser carried the order note or the next step: the entries are client facts.
   for (const request of world.sent) {
@@ -106,7 +105,7 @@ test('a next date shows in the tracker at once when the draft is left through th
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
   const tracked = page.getByRole('row', { name: new RegExp(TITLE) });
   await expect(tracked).toHaveCount(1);
-  await expect(tracked.getByRole('cell', { name: NEXT, exact: true }).first()).toBeVisible();
+  await expect(tracked.getByRole('cell').nth(5)).toContainText(NEXT);
   expect(world.escaped).toEqual([]);
 });
 
