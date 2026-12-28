@@ -3,7 +3,7 @@
 // mask code (final polish). Controlled: every change leaves through onChange and nothing
 // here keeps a copy of a name. Every party's name and aliases are always masked ([[PARTY_<n>]], n = 1.. over all
 // parties by order), so the row shows the label code gives it and there is no control to turn that off.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import type { PartyRegisterProps } from '../../contract';
@@ -111,22 +111,24 @@ interface PartyRowProps {
 
 const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   const t = useT();
+  const rowId = useId();
   const unchosen = roleText === null;
   return (
     <li className="party-row" data-role-chosen={unchosen ? 'false' : 'true'} style={cardStyle}>
-      <span className={unchosen ? 'party-row__role party-row__role--pending' : 'party-row__role'} style={roleStyle}>
+      <span id={`${rowId}-role`} className={unchosen ? 'party-row__role party-row__role--pending' : 'party-row__role'} style={roleStyle}>
         {roleText ?? t('design_ff.role_not_chosen')}
       </span>
       <div className="party-row__main" style={rowMainStyle}>
         <div className="party-row__names" style={namesStyle}>
-          <span className="party-row__name" style={nameStyle}>{party.name}</span>
+          <span id={`${rowId}-name`} className="party-row__name" style={nameStyle}>{party.name}</span>
           {/* Every party is masked; the row says so in a brass chip and the sheet shows the code. */}
           <span className="party-row__masked" style={maskStyle}>
             <Icon name="eye-off" size={14} />
             {t('design_p.masked')}
           </span>
         </div>
-        <button id={`party-edit-${party.id}`} type="button" ref={editRef} style={editStyle} onClick={onEdit}>
+        <button id={`party-edit-${party.id}`} type="button" ref={editRef} style={editStyle} onClick={onEdit}
+          aria-describedby={party.name.trim() === '' ? `${rowId}-role` : `${rowId}-role ${rowId}-name`}>
           <Icon name="pencil" size={16} />
           {t('stagesix_parties.edit')}
         </button>

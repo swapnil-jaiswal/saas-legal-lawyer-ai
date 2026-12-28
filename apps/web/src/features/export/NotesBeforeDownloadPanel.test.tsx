@@ -180,3 +180,13 @@ describe('the notes before a download', () => {
     expect(screen.getByRole('region', { name: 'Notes you left' })).toBeInTheDocument()
   })
 })
+
+describe('the "Leave blank" buttons', () => {
+  it('are each described by their own note and its place', () => {
+    renderPanel({ notes: [note(), note({ key: 'second', place: 'Facts, paragraph 3' })] })
+    const buttons = screen.getAllByRole('button', { name: 'Leave blank' })
+    const sentence = 'A reference to the order with no date and no number in the paper.'
+    expect(buttons[0]).toHaveAccessibleDescription(`${sentence} Grounds, paragraph 2`)
+    expect(buttons[1]).toHaveAccessibleDescription(`${sentence} Facts, paragraph 3`)
+  })
+})

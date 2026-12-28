@@ -268,3 +268,13 @@ describe('SectionCard, the ask before a redraft', () => {
     expect(onRevise).not.toHaveBeenCalled();
   });
 });
+
+describe('SectionCard buttons that sound alike', () => {
+  it('each "Draft this section" is described by its own section heading', () => {
+    setup({ sections: {} });
+    for (const name of ['Grounds', 'Affidavit']) {
+      const button = card(name).getByRole('button', { name: 'Draft this section' });
+      expect(button).toHaveAccessibleDescription(name);
+    }
+  });
+});

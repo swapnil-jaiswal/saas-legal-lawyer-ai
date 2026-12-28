@@ -42,4 +42,27 @@ describe('AuthoritiesPanel: the focus', () => {
     expect(given.onRemove).toHaveBeenCalledWith('a1');
     expect(screen.getByRole('heading', { level: 2, name: 'Authorities' })).toHaveFocus();
   });
+
+  it('goes to the results heading when Next page is pressed', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-width'), addEventListener: () => {}, removeEventListener: () => {} }));
+    const user = userEvent.setup();
+    const hit = { docId: '1', title: 'Tandakar v. State', court: 'Test court', date: '2020-01-01', citation: null, snippet: 'words' };
+    const given = { ...props(), onSearch: vi.fn(async () => ({ ok: true as const, data: { costMicroUsd: 0, hits: [hit],
+      attribution: { text: 'Test source', url: 'https://example.com/a' },
+      permissions: { allowModelTransfer: true, allowSessionCache: true } } })) };
+    render(<AuthoritiesPanel {...given} />);
+    await user.type(screen.getByRole('searchbox'), 'transfer');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.click(await screen.findByRole('button', { name: 'Next page' }));
+    expect(screen.getByRole('heading', { name: 'Search results' })).toHaveFocus();
+  });
+
+  it('goes to the link box when Add link is pressed, which is disabled while it runs', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-width'), addEventListener: () => {}, removeEventListener: () => {} }));
+    const user = userEvent.setup();
+    render(<AuthoritiesPanel {...props()} onAddLink={vi.fn(() => new Promise<never>(() => {}))} />);
+    await user.type(screen.getByRole('textbox', { name: 'Indian Kanoon link' }), 'https://indiankanoon.org/doc/1/');
+    await user.click(screen.getByRole('button', { name: 'Add link' }));
+    expect(screen.getByRole('textbox', { name: 'Indian Kanoon link' })).toHaveFocus();
+  });
 });

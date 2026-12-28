@@ -120,7 +120,8 @@ const sheetIdOf = (state: unknown): number | null => {
 /** Whether the entry the browser is on is a sheet's own entry. */
 export const isSheetEntry = (state: unknown): boolean => sheetIdOf(state) !== null;
 
-interface OpenSheet { id: number; href: string; onBack: () => void }
+// `href` is null once a new place was written over the sheet's entry: then no pop is the sheet's alone.
+interface OpenSheet { id: number; href: string | null; onBack: () => void }
 let sheetSeq = 0;
 // The sheet whose entry is in the trail, while it is open.
 let openSheet: OpenSheet | null = null;
@@ -177,8 +178,13 @@ export const whenSheetSettled = (run: () => void): void => {
 /** Whether a step back over a closed sheet's entry is under way. */
 export const sheetBackPending = (): boolean => backPending !== null;
 
-/** The app wrote a new place over a sheet's entry: that entry is gone, so nothing steps back over it. */
+/**
+ * The app wrote a new place over a sheet's entry: that entry is gone, so nothing steps back over it. A sheet still open
+ * (the "More" menu, left open while a tab was chosen by keyboard) still closes on the next Back, but that Back is the
+ * app's own move too: it leads to another place, which the screen has to show.
+ */
 export const sheetEntryOverwritten = (): void => {
+  if (openSheet !== null) openSheet.href = null;
   if (releasing !== null) clearTimeout(releasing.timer);
   releasing = null;
   sheetHere = null;

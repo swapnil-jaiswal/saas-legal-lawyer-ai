@@ -24,6 +24,7 @@ import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
 import { RelayFaultNotice } from '../../ui/RelayFaultNotice';
 import { Icon } from '../../ui/Icon';
+import { announce } from '../../ui/announce';
 
 /** The identity badges. 'pending' is what the list shows until the lookup answers. Keys: the words are read at render. */
 const IDENTITY_KEYS: Record<AuthorityEntry['identity'], string> = {
@@ -206,6 +207,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const queryRef = useRef<HTMLInputElement>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const linkRef = useRef<HTMLInputElement>(null);
   // Each search that found judgments raises this count, so the same scroll and blur run after every one of them.
   const [landAtResults, setLandAtResults] = useState(0);
   const landedAt = useRef(0);
@@ -267,6 +269,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         setResults(answer.data);
         setPage(wantedPage);
         if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
+        // The list is drawn silently: a screen reader is told what arrived.
+        const found = answer.data.hits.length;
+        announce(found > 0 ? `${t('authorities.search.results')}: ${found}`
+          : t(wantedPage === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results'));
       } else if (!(answer.code === 'unmasked_name' && answer.message === '' && answer.retryable)) {
         // A held query is answered once the name card is done: nothing is shown as a refusal here.
         setSearchError(searchErrorLine(answer, [t('case_register.missing'), t('case_register.send_unread')]));
@@ -298,7 +304,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
     landedAt.current = landAtResults;
     const heading = resultsHeadingRef.current;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
-      document.activeElement.blur();
+      // The heading brings no keyboard up: the focus Next page gave it stays.
+      if (document.activeElement !== heading) document.activeElement.blur();
     } else {
       queryRef.current?.blur();
     }
@@ -363,6 +370,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       setLinkError({ key: 'authorities.link.empty' });
       return;
     }
+    // Add link is disabled while it runs, and a disabled button drops the focus. A touch screen is left alone.
+    if (wide && !touch) linkRef.current?.focus();
     setAddingLink(true);
     try {
       const answer = await onAddLink(url);
@@ -468,7 +477,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
 
       {results && !(searchError && results.hits.length === 0) ? (
         <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.results}-heading`}>
-          <h3 id={`${ids.results}-heading`} ref={resultsHeadingRef} className="section-title" style={sectionHeadingStyle}>
+          <h3 id={`${ids.results}-heading`} ref={resultsHeadingRef} tabIndex={-1} className="section-title" style={sectionHeadingStyle}>
             <Icon name="file-text" size={18} />
             {t('authorities.search.results')}
           </h3>
@@ -507,7 +516,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                     return;
                   }
                   setHitNotice(null);
-                  void onAddHit(hit);
+                  void (async () => {
+                    await onAddHit(hit);
+                    announce(t('authorities.link.added'));
+                  })();
                 }}>
                   {t('authorities.search.add')}
                 </button>
@@ -526,7 +538,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           {results.hits.length === 0 ? null : (
             <button type="button"
               disabled={searching || (shown.current.text === query && held !== null && !checked.checked)}
-              onClick={() => void runSearch(shown.current.text, page + 1, tickFor(shown.current))}>
+              onClick={() => {
+                // Next page is disabled while it runs and would drop the focus: the new results start at the heading.
+                resultsHeadingRef.current?.focus({ preventScroll: true });
+                void runSearch(shown.current.text, page + 1, tickFor(shown.current));
+              }}>
               {t('authorities.search.next_page')}
             </button>
           )}
@@ -546,6 +562,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           </label>
           <input
             id={ids.link}
+            ref={linkRef}
             style={controlStyle}
             type="text"
             value={link}

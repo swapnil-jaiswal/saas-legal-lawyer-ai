@@ -9,6 +9,7 @@ import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
 import { Icon } from '../../ui/Icon';
+import { announce } from '../../ui/announce';
 import { orderCitationText } from '@arzi/core/reportOrder';
 import { useReportOrder } from '../settings/reportOrderStore';
 
@@ -143,7 +144,8 @@ const selectionOffsets = (container: HTMLElement): { start: number; end: number 
   before.setEnd(range.startContainer, range.startOffset);
   const start = before.toString().length;
   const selected = range.toString();
-  if (selected.length === 0) return null;
+  // A blank line or a run of spaces is no passage.
+  if (selected.trim() === '') return null;
   return { start, end: start + selected.length };
 };
 
@@ -197,6 +199,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   const t = useT();
   const [reportOrder] = useReportOrder();
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
   const showsText = status === 'ready' && text !== null;
   // Whether a passage of the text is selected. Marking is the next step only while one is, so the panel reads the
@@ -214,6 +217,14 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
     document.addEventListener('selectionchange', read);
     return () => document.removeEventListener('selectionchange', read);
   }, [showsText]);
+  // The mark that was asked for is stored a moment later: the row it adds is what is announced.
+  const asked = useRef<{ id: string; count: number } | null>(null);
+  useEffect(() => {
+    const press = asked.current;
+    if (press === null || press.id !== authority.id || passages.length <= press.count) return;
+    asked.current = null;
+    announce(`${t('authorities.viewer.marked')}: ${passages.length}`);
+  }, [authority.id, passages.length, t]);
   const spans = showsText ? markedSpans(text.length, passages) : [];
   const notice = statusKey(status);
 
@@ -224,6 +235,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
     if (!container) return;
     const offsets = selectionOffsets(container);
     if (!offsets) return;
+    asked.current = { id: authority.id, count: passages.length };
     onMark(offsets.start, offsets.end);
   };
 
@@ -239,7 +251,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
           {t('polish_q.back_to', { section: backTo.section, n: backTo.paragraph })}
         </button>
       )}
-      <h2 id={headingId} className="section-title" style={{ margin: '0 0 4px', overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="section-title" style={{ margin: '0 0 4px', overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>
         <Icon name="scale" size={18} />
         {authority.title}
       </h2>
@@ -256,7 +268,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
       ) : null}
 
       {status === 'lookup_failed' ? (
-        <button type="button" onClick={onRetry}>
+        <button type="button" onClick={() => { headingRef.current?.focus({ preventScroll: true }); onRetry(); }}>
           {t('authorities.viewer.retry')}
         </button>
       ) : null}

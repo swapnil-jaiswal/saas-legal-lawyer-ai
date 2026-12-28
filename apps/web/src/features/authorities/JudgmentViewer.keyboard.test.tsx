@@ -16,3 +16,15 @@ describe('JudgmentViewer: the focus after Remove passage', () => {
     expect(screen.getByRole('region', { name: 'Judgment text' })).toHaveFocus();
   });
 });
+
+describe('JudgmentViewer: the focus after Try again', () => {
+  it('goes to the judgment heading, because the button goes away while it loads', async () => {
+    const onRetry = vi.fn();
+    render(<JudgmentViewer authority={{ id: 'au1', ikDocId: '77', title: 'Quillfeather v. Tandakar', citation: 'Test citation',
+      court: 'Test court', date: null, fetchedAt: '2026-01-01T00:00:00.000Z' }} text={null} status="lookup_failed"
+      passages={[]} attribution={null} onMark={vi.fn()} onRemovePassage={vi.fn()} onRetry={onRetry} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Quillfeather v. Tandakar' })).toHaveFocus();
+  });
+});

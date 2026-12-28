@@ -121,6 +121,24 @@ describe('a sheet entry beside useNavHistory', () => {
     expect(onPlace).toHaveBeenCalledWith(PLACE_ENTRY);
   });
 
+  it('a place written while the sheet stays open: the next Back closes it and shows the page behind', async () => {
+    const { onPlace, rerender } = mountOnEntry();
+    const onBack = vi.fn();
+    const release = pushSheetEntry(onBack);
+    // The "More" menu is left open and another tab is chosen by keyboard.
+    rerender({ place: PLACE_SECTIONS });
+    expect(isSheetEntry(window.history.state)).toBe(false);
+
+    await goBack();
+    expect(window.location.hash).toBe('#/draft/draft_A1/entry');
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(onPlace).toHaveBeenCalledWith(PLACE_ENTRY);
+    release();
+    await tick();
+    expect(window.location.hash).toBe('#/draft/draft_A1/entry');
+  });
+
   it('Forward onto the entry a closed sheet left moves nothing', async () => {
     const { onPlace } = mountOnEntry();
     const onBack = vi.fn();

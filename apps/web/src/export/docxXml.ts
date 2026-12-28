@@ -171,6 +171,7 @@ interface Ctx {
   readonly t: CourtTemplateV1;
   readonly bookmarks: ReadonlySet<string>;   // the bookmark names the body places, so a page field always has a target
   readonly textWidth: number;                // page width less the margins, in twips; 0 when the template names no paper
+  readonly textHeight: number;               // page height less the margins, in twips; 0 when the template names no paper
   readonly keep: KeepPlan;                   // the signature blocks, kept whole (see below)
   readonly party: ReadonlySet<DocParagraph>; // the numbered party lines that take a hanging indent
   readonly partyPrefix: ReadonlyMap<DocParagraph, string>; // the number and its stop as typed on a memo party line
@@ -431,7 +432,9 @@ function keepPlan(doc: CaseDocument): KeepPlan {
     // where the template gives it no heading, its one drafted paragraph can be the only block before the closing run,
     // and the place, the date and the deponent's line must still be kept with it. The verification part is the one part
     // that carries drafted text, so it is read the same way.
-    const draftedInto = section.part === null || section.part === 'verification_block';
+    // A section with no part and no section of the matter (the typed particulars of an appeal) is all body text: its
+    // later lines are no signature block.
+    const draftedInto = (section.part === null && section.sectionId !== null) || section.part === 'verification_block';
     const opensAfterMatter = draftedInto && start === 1 && precedes.kind === 'paragraph' && precedes.bookmark !== null;
     if (start < 2 && !opensAfterMatter) continue;
     keep(blocks.slice(start), precedes);
@@ -471,7 +474,7 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
   return `<w:p><w:pPr>${props}</w:pPr>${content}</w:p>`;
 }
 
-function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): string {
+function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx, keepNext: boolean): string {
   const value = cell.value;
   let content: string;
   if ('pageRef' in value && !ctx.bookmarks.has(value.pageRef)) {
@@ -486,7 +489,7 @@ function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): 
   } else {
     content = textRun(value.text, cell.bold, false);
   }
-  const props = `<w:pStyle${attr('w:val', STYLE_CELL)}/><w:jc${attr('w:val', just(align))}/>`;
+  const props = `<w:pStyle${attr('w:val', STYLE_CELL)}/>${keepNext ? '<w:keepNext/>' : ''}<w:jc${attr('w:val', just(align))}/>`;
   return `<w:tc><w:tcPr><w:tcW${attr('w:w', widthPct)} w:type="pct"/></w:tcPr>`
     + `<w:p><w:pPr>${props}</w:pPr>${content}</w:p></w:tc>`;
 }
@@ -511,6 +514,32 @@ interface TableSettings { readonly borders?: boolean }
 const tableBordersOn = (t: CourtTemplateV1): boolean =>
   (t as CourtTemplateV1 & { tables?: TableSettings }).tables?.borders === true;
 
+// A row is kept on one page only while it is sure to fit: Word cuts off what runs past the page in a row that may not
+// break. Its height is reckoned high, from the page, the margins, the letter size and the width of each column, and it
+// may take half the page at most, which leaves room for capitals, short lines and a header row printed again above it.
+const CELL_SIDE_MARGINS = 216;       // Word's own space beside the text of a cell, left and right, in twips
+const LETTER_WIDTH_EM = 0.55;
+const LINE_HEIGHT_EM = 1.5;          // a line of Devanagari stands higher than one of Latin letters
+const NARROW_LETTERS_PER_LINE = 8;   // below this most words end their line, so every word is counted as one more
+// The text as wide as it can print: a tab reaches to the next stop, and a few letters are twice as wide as the rest.
+const reckoned = (line: string): string => line.replace(/\t/g, 'x'.repeat(10)).replace(/[mwMW@%—]/g, 'xx');
+const keepsRowWhole = (row: DocTable['rows'][number], columnTwips: readonly number[], ctx: Ctx): boolean => {
+  const em = ctx.t.body.fontSizePt * TWENTIETHS_PER_POINT;
+  const linesThatFit = Math.floor(ctx.textHeight / 2 / (em * LINE_HEIGHT_EM));
+  return row.cells.every((cell, at) => {
+    if (!('text' in cell.value) || cell.value.text === '') return linesThatFit >= 1;
+    const perLine = Math.max(1, Math.floor(((columnTwips[at] ?? 0) - CELL_SIDE_MARGINS) / (em * LETTER_WIDTH_EM)));
+    const lines = cell.value.text.split(/\r\n|[\r\n\u2028\u2029]/).map(reckoned).reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine))
+      + (perLine < NARROW_LETTERS_PER_LINE ? line.split(' ').length : 0), 0);
+    return lines <= linesThatFit;
+  });
+};
+
+// A heading inside a table: a bold first cell and nothing beside it. It keeps with the row under it, so it never
+// stands alone at the foot of a page.
+const isGroupRow = (row: DocTable['rows'][number]): boolean => row.cells.length > 1 && row.cells.every((cell, at) =>
+  'text' in cell.value && (at === 0 ? cell.bold && cell.value.text !== '' : !cell.bold && cell.value.text === ''));
+
 function tableXml(tbl: DocTable, ctx: Ctx): string {
   const widths = tbl.columns.map((column) => Math.round(column.widthPct * PCT_PER_WHOLE));
   const twipWidths = gridWidths(tbl.columns.map((column) => column.widthPct), ctx.textWidth);
@@ -519,10 +548,11 @@ function tableXml(tbl: DocTable, ctx: Ctx): string {
   const grid = twipWidths.length === 0 ? '<w:tblGrid/>'
     : `<w:tblGrid>${twipWidths.map((width) => `<w:gridCol${attr('w:w', width)}/>`).join('')}</w:tblGrid>`;
   const rows = tbl.rows.map((row) => {
-    const rowProps = row.header ? '<w:trPr><w:tblHeader/></w:trPr>' : '';
+    const flags = (keepsRowWhole(row, twipWidths, ctx) ? '<w:cantSplit/>' : '') + (row.header ? '<w:tblHeader/>' : '');
+    const rowProps = flags === '' ? '' : `<w:trPr>${flags}</w:trPr>`;
     const cells = row.cells.map((cell, index) => {
       const column = tbl.columns[index];
-      return cellXml(cell, column === undefined ? 'left' : column.align, widths[index] ?? 0, ctx);
+      return cellXml(cell, column === undefined ? 'left' : column.align, widths[index] ?? 0, ctx, isGroupRow(row));
     }).join('');
     return `<w:tr>${rowProps}${cells}</w:tr>`;
   }).join('');
@@ -801,8 +831,9 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   const spec = paperSpec(doc, t);
   const pageMar = pageMargins(doc, t, spec);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
+  const textHeight = spec === null ? 0 : twips(spec.heightMm) - twips(pageMar.topMm) - twips(pageMar.bottomMm);
   const memo = classifyMemoParties(doc);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc),
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, textHeight, keep: keepPlan(doc),
     party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),
     nextBookmarkId: 1 };
 
