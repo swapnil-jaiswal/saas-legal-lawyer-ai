@@ -63,6 +63,7 @@ describe('a name that is there in some other way', () => {
     // Short for a longer name, or the longer name of a short one.
     ['Kanpur Electricity Supply Company', 'KESCO'], ['उत्तर प्रदेश पावर कारपोरेशन लिमिटेड', 'यूपीपीसीएल को'],
     ['The Oriental Insurance Company Limited', 'OICL'], ['Suresh Rai', 'Advocate S. Ray'], ['Riya Roy', 'Ria Ray'],
+    ['Vishwanath Tiwari', 'my client Vishvanath Tivari'], ['Awadhesh Kumar', 'Avadhesh Kr.'], ['Saraswati Devi', 'Sarasvati'],
     ['SBI', 'the Branch Manager, State Bank of India'], ['B.S.N.L.', 'Bharat Sanchar Nigam Limited'],
     ['Life Insurance Corporation of India', 'the Branch Manager, LIC, Hazratganj'],
     ['भारतीय स्टेट बैंक', 'शाखा प्रबंधक, एसबीआई'], ['भारतीय जीवन बीमा निगम', 'एलआईसी को'],
