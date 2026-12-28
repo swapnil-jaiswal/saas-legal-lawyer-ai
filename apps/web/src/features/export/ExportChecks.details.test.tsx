@@ -178,3 +178,33 @@ describe('the places where a placeholder is still in the text', () => {
     expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(detail)
   })
 })
+
+describe('the count of broken paragraph references', () => {
+  const lines = (count: number): readonly string[] => {
+    const at = '2099-01-01T00:00:00Z'
+    const text = Array.from({ length: count }, (_, n) => `See {{para:gone-${String(n)}}}.`).join(' ')
+    const matter: MatterBodyV1 = {
+      kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+      questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      sections: { facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null, revisions: [
+        { rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id: 'f-1', text, factIds: [], basis: null }] }] } },
+    }
+    const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up', revision: 1 } as CourtTemplateV1
+    const gate = exportGate({ matter, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: { items: [], complete: true }, importPending: false, defects: [] })
+    return gate.items.find((one) => one.id === 'refs_missing')?.detail ?? []
+  }
+
+  it.each([[1, 'export_panel.detail.references_one'], [2, 'export_panel.detail.references_many']])(
+    'reads %i broken reference in Hindi with the section named in Hindi', (count, key) => {
+      const detail = lines(count)
+      expect(detail).toEqual([`Facts: ${String(count)} ${count === 1 ? 'reference' : 'references'}`])
+      renderHindi(<ExportChecks gate={gateOf([item('refs_missing', 'block', detail)])} gateText={gateText} />)
+      const list = screen.getByRole('list', { name: words('export_panel.places.refs_missing', 'hi') })
+      expect(within(list).getByRole('listitem').textContent).toBe(
+        words(key, 'hi', { section: words('sections.title.facts', 'hi'), count: String(count) }))
+      expect(within(list).getByRole('listitem').textContent).not.toMatch(/[A-Za-z]/)
+    })
+})

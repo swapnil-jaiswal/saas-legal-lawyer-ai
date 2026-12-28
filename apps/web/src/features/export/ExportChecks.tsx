@@ -123,6 +123,9 @@ const PLACEHOLDER_KEY: readonly (readonly [string, string])[] = [
   [`: ${PLACEHOLDER_TEXT.marker}`, 'export_panel.detail.marker_left'],
 ];
 
+/** One line of the broken references check: the section it stands in and the count. */
+const REFERENCE_COUNT = /^(.+): (\d+) references?$/;
+
 /**
  * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
  * (only a section key is read as its heading), and a Hindi screen names the case details in the words of the Entry form,
@@ -140,6 +143,11 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   }
   const repair = PARTY_ROLE_REPAIR.exec(label);
   if (repair !== null) return t('design_k3.choose_role_for', { party: repair[1] ?? '' });
+  const references = REFERENCE_COUNT.exec(label);
+  if (references !== null) {
+    return t(Number(references[2]) === 1 ? 'export_panel.detail.references_one' : 'export_panel.detail.references_many',
+      { section: shownLabel(lang, t, references[1] ?? ''), count: references[2] ?? '' });
+  }
   const numbers = VERIFICATION_NUMBERS.exec(label);
   if (numbers !== null) {
     const raw = numbers[2] === 'none' ? t('export_panel.detail.no_numbers') : (numbers[2] ?? '');

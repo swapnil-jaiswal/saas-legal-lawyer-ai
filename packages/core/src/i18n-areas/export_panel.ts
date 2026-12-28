@@ -135,6 +135,9 @@ export const exportPanelWords: UiCatalogue = {
     en: '{place}: a placeholder is still in the text here. Write the words out, or remove it.',
     hi: '{place}: यहाँ पाठ में अब भी एक रिक्त-चिह्न है। शब्द पूरे लिखें, या इसे हटा दें।',
   },
+  // One line of the broken references check: the section and how many of its references would print blank.
+  'export_panel.detail.references_one': { en: '{section}: {count} reference', hi: '{section}: {count} संदर्भ' },
+  'export_panel.detail.references_many': { en: '{section}: {count} references', hi: '{section}: {count} संदर्भ' },
   'export_panel.detail.no_numbers': { en: 'none', hi: 'कोई नहीं' },
   // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the
   // Brief (parties.case.*), so a Hindi screen never lists English field names. The one detail that is not a field
