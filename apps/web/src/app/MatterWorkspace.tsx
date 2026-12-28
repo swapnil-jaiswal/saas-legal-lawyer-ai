@@ -2887,12 +2887,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const factDeleteRef = useRef<FactDelete | null>(null);
   const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
+  // Each document is numbered once for a state of the draft, not once for every contradiction on every render.
+  // The draft and the template are not read inside: a change of either starts an empty store.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const labelsByHome = useMemo(() => new Map<DocumentId, ReadonlyMap<string, string>>(), [matter, template]);
   const placeOfContradiction = (contradiction: Contradiction): string =>
     contradiction.sectionIds.map((sectionId) => {
       const name = sectionName(t, sectionId);
       const home = ALL_CATALOGUE.find((spec) => spec.id === sectionId)?.document;
       if (home === undefined) return name;
-      const numbers = paragraphLabels(matter, home, template.numbering);
+      const numbers = labelsByHome.get(home) ?? paragraphLabels(matter, home, template.numbering);
+      labelsByHome.set(home, numbers);
       const own = new Set((revisionInForce(matter.sections[sectionId])?.paragraphs ?? []).map((one) => one.id));
       const found = contradiction.paragraphIds.filter((id) => own.has(id)).map((id) => numbers.get(id))
         .filter((label): label is string => label !== undefined).map((label) => label.replace(/\.$/, ''));
