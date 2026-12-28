@@ -360,3 +360,35 @@ test('the Reading | Edit switch keeps the focus across the laptop breakpoint', a
   await expect(page.locator('.paper-sheet__bar').getByRole('button', { name: 'Reading view' })).toBeFocused();
   expect(await page.evaluate<string>('document.activeElement ? document.activeElement.tagName : ""')).toBe('BUTTON');
 });
+
+test('on a phone, Back with the More menu of a draft open closes the menu and leaves the draft open', async ({ page }) => {
+  await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented menu Back writ');
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  const remove = page.getByRole('button', { name: 'Delete this draft' });
+  const brief = page.getByRole('tab', { name: 'Brief', exact: true });
+
+  await more.click();
+  await expect(remove).toBeVisible();
+  await page.goBack();
+  await expect(remove).toBeHidden();
+  await expect(brief).toHaveAttribute('aria-selected', 'true');
+
+  // The delete question inside the menu goes with the menu: it is asked afresh next time.
+  await more.click();
+  await remove.click();
+  await page.goBack();
+  await more.click();
+  await expect(remove).toBeVisible();
+
+  // Closed by its own button, the menu leaves no dead step: one Back goes to the drafts list.
+  await more.click();
+  await expect(remove).toBeHidden();
+  await expect(brief).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
+});
