@@ -1938,6 +1938,23 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     expect(screen.queryByText(reason)).toBeNull();
   });
 
+  it('says that a paragraph was left out also when another one came', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] was dismissed.', factIds: ['f1'] },
+      { id: 'new-2', text: 'The petitioner paid Rs 9,00,000 as costs.', factIds: ['f1'] }], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Draft');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(/The section was drafted\..*A paragraph was left out because it gave an amount that your facts do not hold/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open the questions' })).toBeTruthy();
+  });
+
   it('counts a citation taken out in the status and warns in the export checks', async () => {
     const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
     const f = modelFetch({ paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] was dismissed. (2019) 4 XYZ 210.',

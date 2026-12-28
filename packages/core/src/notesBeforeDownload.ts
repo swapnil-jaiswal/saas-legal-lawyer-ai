@@ -30,6 +30,7 @@ import { paperChoicesOf } from './paperChoices'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
 import { hindiSideLabel } from './hindiPrint'
+import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
 
@@ -43,6 +44,7 @@ export type NoteKind =
   | 'party_count'           // one petitioner but "petitioners", or the other way round
   | 'party_address'         // a printed party with no address in the register
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
+  | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
@@ -225,6 +227,18 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
   { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
+
+// On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
+// Another notice is meant only where a word points away from it, or where the paper answers one.
+const ANOTHER_NOTICE = new RegExp([
+  String.raw`\b(?:impugned|said|aforesaid|aforementioned|(?:the|your)\s+(?:previous|earlier|first))\s+(?:legal\s+)?notices?\b`,
+  String.raw`\b(?:reply|response)\s+to\s+(?:the|your)\s+(?:legal\s+)?notices?\b`,
+  String.raw`\bthe\s+(?:legal\s+)?notices?\s+(?:under\s+reply|referred\s+to|(?:sent|issued|received)\s+by|of\s+your\s+client)\b`,
+  // "बिना पूर्व सूचना" and "वाद से पूर्व नोटिस" speak of no notice that was given.
+  '(?<!(?:से|बिना|किसी)\\s+)(?:पूर्व|पहले|पहला|पिछले|पिछला)(?:\\s+(?:भी|ही|में))?\\s+(?:(?:विधिक|कानूनी)\\s+)?नोटिस',
+  '(?:प्रश्नगत|उक्त|पूर्वोक्त|उपरोक्त|उपर्युक्त|उत्तराधीन|भेजा\\s+गया|भेजे\\s+गए)\\s+(?:(?:विधिक|कानूनी)\\s+)?(?:नोटिस|सूचना)',
+  '(?:आपके|आपका|आपकी)\\s+(?:(?:विधिक|कानूनी)\\s+)?नोटिस',
+].join('|'), 'iu')
 
 // A sentence of a paper, cut at the same stops as every other reading of a sentence in the core (sentences.ts).
 const sentencesOf = (text: string): string[] => splitSentences(asciiDigits(text))
@@ -441,6 +455,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
+  const isNotice = definitionFor(document)?.family === 'notice'
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -452,7 +467,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
-        if (!family.phrase.test(plain)) continue
+        if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
@@ -599,6 +614,21 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
   return out
 }
 
+// A notice prints no block of sender or addressee: a party the drafted words never name is named nowhere in the file.
+const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
+  if (definitionFor(document)?.family !== 'notice' || !sectionHasText(m, 'notice_body')) return []
+  const text = printed.filter((one) => one.section !== 'Headings'
+    && (one.sectionId === 'notice_subject' || one.sectionId === 'notice_body')).map((one) => one.text).join('\n')
+  const out: Draft[] = []
+  ;[...realParties(m.parties)].sort(byRegisterOrder).forEach((party, at) => {
+    if (party.roleChosen === false || (party.role !== 'petitioner' && party.role !== 'respondent')) return
+    if (!nameIsMissingFrom([party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])], text)) return
+    out.push(noteOf(document, 'party_unnamed', `Party register, row ${String(at + 1)}`, PARTY_REGISTER_PLACE, party.id,
+      party.role === 'petitioner' ? 'sender' : 'addressee', `${party.name}\u001f${text}`))
+  })
+  return out
+}
+
 // The deponent's three particulars that print in the affidavit's opening line, each as a blank when the register entry
 // does not hold it. The note points at the register row the blank is filled in at, or at the register where no party
 // matches the deponent's printed name.
@@ -670,6 +700,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...dateFormNotes(input.document, printed),
     ...dateOrderNotes(m, input.document, input.template, printed),
     ...partyNotes(m, input.document, printed),
+    ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
   ]
 }

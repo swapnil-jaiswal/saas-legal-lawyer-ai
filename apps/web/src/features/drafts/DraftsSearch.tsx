@@ -235,12 +235,17 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   // A row whose Dates form is open stays, under the search and filters it answered when it was opened: rewriting its
   // note or a date must not take the box away mid-word. It goes when Dates closes or the search or a filter changes.
   const [datesRows, setDatesRows] = useState<ReadonlySet<string>>(new Set())
-  const onDates = useCallback((id: string, open: boolean): void => setDatesRows((held) => {
-    const next = new Set(held)
-    if (open) next.add(id)
-    else next.delete(id)
-    return next
-  }), [])
+  // The row whose Dates was closed while the keyboard was in a row: if that row leaves the list, so does its button.
+  const closedRef = useRef<string | null>(null)
+  const onDates = useCallback((id: string, open: boolean): void => {
+    if (!open && document.activeElement?.closest('.draft-row')) closedRef.current = id
+    setDatesRows((held) => {
+      const next = new Set(held)
+      if (open) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
   const answeredRef = useRef(new Map<string, string>())
   const shown = useMemo(() => {
     const asked = JSON.stringify([query, docType, nextDate, state])
@@ -253,6 +258,14 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
     return live.filter((draft) => ids.has(draft.id)
       || (datesRows.has(draft.id) && answeredRef.current.get(draft.id) === asked))
   }, [entries, live, query, docType, nextDate, state, today, datesRows])
+
+  // The keyboard goes to the search box then, as after Clear, and is not dropped on the page.
+  useEffect(() => {
+    const id = closedRef.current
+    closedRef.current = null
+    if (id === null || shown.some((draft) => draft.id === id)) return
+    if (document.activeElement === document.body) searchRef.current?.focus()
+  }, [datesRows, shown])
 
   const narrowed = query.trim() !== '' || docType !== '' || nextDate !== '' || state !== ''
   const clear = (): void => {

@@ -96,12 +96,13 @@ const LEFT_OUT_PHRASES: readonly { code: LeftOutReason; phrase: string; word: st
   { code: 'citation_marker', phrase: 'A citation marker was removed because it could not be checked:', word: 'workspace.msg.left_out.citation_marker' },
 ];
 
-const leftOutKeys = (sent: MatterBodyV1, answer: MatterBodyV1): string[] => {
+const leftOutKeys = (sent: MatterBodyV1, answer: MatterBodyV1, withoutCitations = false): string[] => {
   const known = new Set(sent.questions.map((question) => question.id));
   const keys: string[] = [];
   for (const question of answer.questions) {
     if (known.has(question.id)) continue;
     if (question.origin !== 'grounding' && question.origin !== 'citation') continue;
+    if (withoutCitations && question.origin === 'citation') continue;
     // The code the leaving-out place wrote decides the reason; an old question without one is read by its words.
     const hit = (question.leftOutReason === undefined ? undefined
       : LEFT_OUT_PHRASES.find((entry) => entry.code === question.leftOutReason))
@@ -861,8 +862,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
               ? t(count === 1 ? SECTION_DRAFTED_STALE_CITATION_ONE : SECTION_DRAFTED_STALE_CITATION_MANY,
                 { count })
               : t(count === 1 ? SECTION_DRAFTED_CITATION_ONE : SECTION_DRAFTED_CITATION_MANY, { count });
-          setStatus(text);
-          setStatusTab(count > 0 ? 'questions' : null);
+          // A part of the answer left out is said beside the part that came: the section is shorter than it was written.
+          // The count of removed citations already speaks of its own kind.
+          const parts = leftOutKeys(sending.basedOn, answer, count > 0);
+          setStatus([text, ...parts.map((key) => t(key))].join(' '));
+          setStatusTab(count > 0 || parts.length > 0 ? 'questions' : null);
         } else if (leftOut.length > 0) {
           // Every paragraph was left out: say the reason that stands on the Questions tab, instead of only that
           // nothing new came back.

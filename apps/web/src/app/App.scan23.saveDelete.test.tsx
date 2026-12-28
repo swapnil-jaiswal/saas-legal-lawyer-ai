@@ -115,3 +115,32 @@ describe('Delete right after typing', () => {
     expect(screen.queryByText(/then delete again/i)).toBeNull();
   }, 20_000);
 });
+
+describe('Delete when another tab has deleted the draft and the words went on in a copy', () => {
+  const pressDelete = async (): Promise<void> => {
+    const menu = await screen.findByRole('button', { name: 'More' });
+    if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+  };
+
+  it('opens the copy and asks again, and only then deletes the copy', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    renderApp(fake);
+    await openDraft();
+    const held = fake.rows.get('d1') as DraftRecord;
+    fake.rows.set('d1', { ...held, meta: { ...held.meta, deleted: true, versions: { 'dev-other': 9 }, revision: 9 } });
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: TYPED } });
+    await waitFor(() => expect(fake.rows.get('new-1')?.body.bareFacts).toBe(TYPED), { timeout: 5_000 });
+
+    await pressDelete();
+    expect(await screen.findByText(/Look at the new version, then delete again/)).toBeVisible();
+    await waitFor(() => expect(screen.getByLabelText('Bare facts')).toHaveValue(TYPED));
+    expect(fake.rows.get('new-1')?.meta.deleted).toBe(false);
+    expect(fake.store.remove).not.toHaveBeenCalled();
+
+    await pressDelete();
+    await waitFor(() => expect(fake.rows.get('new-1')?.meta.deleted).toBe(true));
+    expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
+  }, 20_000);
+});

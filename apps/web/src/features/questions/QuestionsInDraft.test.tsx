@@ -76,6 +76,19 @@ describe('QuestionsInDraft', () => {
     expect(container.querySelector('#hidden-answer')).not.toBeVisible();
   });
 
+  it('still opens at count 0 when there are answered questions to read', async () => {
+    const Answered = () => {
+      const [open, setOpen] = useState(false);
+      return <QuestionsInDraft count={0} answered={2} open={open} onToggle={setOpen}><p>Body</p></QuestionsInDraft>;
+    };
+    render(<Answered />);
+    const head = screen.getByRole('button', { name: 'No open questions' });
+    expect(head).toBeEnabled();
+    await userEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Body')).toBeVisible();
+  });
+
   it('reads the heading in Hindi with the count', () => {
     renderHindi(<QuestionsInDraft count={3} open onToggle={noop}><p>Body</p></QuestionsInDraft>);
     expect(screen.getByRole('button', { name: 'प्रश्न (3)' })).toHaveAttribute('aria-expanded', 'true');

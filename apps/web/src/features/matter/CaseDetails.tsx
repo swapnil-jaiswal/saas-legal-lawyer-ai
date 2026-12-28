@@ -158,7 +158,14 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   // and the case number does not ask them here: a blank one of the three is hidden, and one that already holds
   // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
   const needed = new Set(neededCaseDetailsFor(docType).map(({ field }) => field));
-  const fields = FIELDS.filter(({ field }) =>
+  // The stay application's number and the earlier-petition declaration print only in a writ petition and its stay
+  // application. Another paper is not asked for them, but shows one it already holds, and keeps showing it while the
+  // screen is open so that changing it does not take the box away.
+  const writ = docType === 'petition' || docType === 'stay';
+  const held = useRef({ number: false, earlier: false });
+  if (!isBlank('applicationNumber')) held.current.number = true;
+  if (chosen !== '') held.current.earlier = true;
+  const fields = FIELDS.filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
     !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || !isBlank(field)
     // Finding 4 (review 2): the field open for change stays while it is cleared, so the box under the keyboard
     // is never unmounted as its text goes blank.
@@ -278,32 +285,34 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
         </div>
       ) : null}
 
-      <fieldset style={choiceSetStyle}>
-        <legend style={labelStyle}>{t('parties.case.earlier')}</legend>
-        <span className="muted" style={hintStyle} id={choiceHintId}>
-          {t('parties.case.earlier_hint')}
-        </span>
-        {EARLIER_PETITION_CHOICES.map((choice) => {
-          const choiceId = `${id}-earlier-${choice.value === '' ? 'unanswered' : choice.value}`;
-          return (
-            <div style={choiceRowStyle} key={choice.labelKey}>
-              <input
-                id={choiceId}
-                style={radioStyle}
-                type="radio"
-                name={`${id}-earlier`}
-                value={choice.value}
-                checked={chosen === choice.value}
-                aria-describedby={choiceHintId}
-                onChange={() => setEarlierPetition(choice.value)}
-              />
-              <label style={choiceLabelStyle} htmlFor={choiceId}>
-                {t(choice.labelKey)}
-              </label>
-            </div>
-          );
-        })}
-      </fieldset>
+      {writ || held.current.earlier ? (
+        <fieldset style={choiceSetStyle}>
+          <legend style={labelStyle}>{t('parties.case.earlier')}</legend>
+          <span className="muted" style={hintStyle} id={choiceHintId}>
+            {t('parties.case.earlier_hint')}
+          </span>
+          {EARLIER_PETITION_CHOICES.map((choice) => {
+            const choiceId = `${id}-earlier-${choice.value === '' ? 'unanswered' : choice.value}`;
+            return (
+              <div style={choiceRowStyle} key={choice.labelKey}>
+                <input
+                  id={choiceId}
+                  style={radioStyle}
+                  type="radio"
+                  name={`${id}-earlier`}
+                  value={choice.value}
+                  checked={chosen === choice.value}
+                  aria-describedby={choiceHintId}
+                  onChange={() => setEarlierPetition(choice.value)}
+                />
+                <label style={choiceLabelStyle} htmlFor={choiceId}>
+                  {t(choice.labelKey)}
+                </label>
+              </div>
+            );
+          })}
+        </fieldset>
+      ) : null}
     </section>
   );
 };

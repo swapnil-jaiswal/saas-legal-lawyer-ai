@@ -1133,12 +1133,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The time of the last stored change, shown by the save badge on the clock in India. The record's own stamp
   // covers a draft opened after an earlier save; every write this workspace makes moves it through onSaved.
   const [storedAt, setStoredAt] = useState<string | null>(initial.meta.updatedAt ?? null);
-  const initialId = initial.meta.id;
   const noteSaved = useCallback((written: DraftRecord): void => {
     setStoredAt(written.meta.updatedAt ?? null);
-    if (written.meta.id === initialId) ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
+    ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
-  }, [patchMeta, initialId]);
+  }, [patchMeta]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
@@ -3155,6 +3154,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             stay={matter.stay}
             onStayChange={(stay) => edit({ ...matter, stay })}
             {...(ownAsks === null ? {} : { asks: ownAsks })}
+            {...(askingPaper === null ? {} : { paper: askingPaper.id })}
           />
           {(stayDocument ? definitionFor('stay') : definition) === null ? null : (
             <DocQuestionsPanel
@@ -3715,7 +3715,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             documentIds={documentChoices.map((choice) => choice.id)}
             onTakeParagraph={onTakeParagraph}
           />
-          <QuestionsInDraft count={openQuestionCount} open={questionsOpen} onToggle={setQuestionsOpen}>
+          <QuestionsInDraft count={openQuestionCount}
+            answered={matter.questions.filter((question) => question.status === 'answered').length} open={questionsOpen} onToggle={setQuestionsOpen}>
             <QuestionsPanel
               questions={matter.questions}
               contradictions={matterContradictions}

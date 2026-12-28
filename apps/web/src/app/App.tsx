@@ -2462,7 +2462,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const store = account.store;
     const stages = stageStore;
     const sub = sessionSub;
-    void drafts.removeDraft(id).then(async () => {
+    void drafts.removeDraft(id).then(async (outcome) => {
+      if (outcome === 'moved') {
+        if (isOpen(store)) setDeleteFailedTick((tick) => tick + 1);
+        return;
+      }
       let gone: boolean;
       try {
         const record = await store.get(id);

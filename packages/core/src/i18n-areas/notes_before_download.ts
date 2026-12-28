@@ -130,6 +130,14 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'The text speaks of one addressee, and this draft has more than one.',
     hi: 'पाठ में एक प्राप्तकर्ता है, जबकि इस मसौदे में एक से अधिक प्राप्तकर्ता हैं।',
   },
+  'notes_before_download.kind.party_unnamed.sender': {
+    en: 'The text of the notice does not name this sender.',
+    hi: 'नोटिस के पाठ में इस प्रेषक का नाम नहीं है।',
+  },
+  'notes_before_download.kind.party_unnamed.addressee': {
+    en: 'The text of the notice does not name this addressee.',
+    hi: 'नोटिस के पाठ में इस प्राप्तकर्ता का नाम नहीं है।',
+  },
   'notes_before_download.kind.blank_left': {
     en: 'A blank is still to be filled in here.',
     hi: 'यहाँ एक खाली जगह अभी भरनी बाकी है।',
