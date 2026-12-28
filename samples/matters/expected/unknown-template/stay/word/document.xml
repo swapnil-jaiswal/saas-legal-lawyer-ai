@@ -21,8 +21,8 @@
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="867"/>
-        <w:gridCol w:w="4680"/>
-        <w:gridCol w:w="1733"/>
+        <w:gridCol w:w="4593"/>
+        <w:gridCol w:w="1820"/>
         <w:gridCol w:w="1386"/>
       </w:tblGrid>
       <w:tr>
@@ -47,7 +47,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2700" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -63,7 +63,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
