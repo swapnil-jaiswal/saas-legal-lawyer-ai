@@ -85,7 +85,10 @@ export const partiesWords: UiCatalogue = {
   'parties.register.age': { en: 'Age', hi: 'आयु' },
   'parties.register.parentage': { en: 'Parentage (for example son of ...)', hi: 'माता-पिता का नाम (जैसे पुत्र श्री ...)' },
   'parties.register.address': { en: 'Address', hi: 'पता' },
-  'parties.register.particulars_hint': { en: 'These print only in the deponent\'s affidavit line.', hi: 'केवल शपथपत्र में छपता है।' },
+  'parties.register.particulars_hint': {
+    en: 'Description and address print under the party\'s name in the memo of parties, where the paper has one. Age, parentage and address print in the deponent\'s affidavit line.',
+    hi: 'काग़ज़ में पक्षकारों का ज्ञापन हो तो विवरण और पता वहाँ पक्षकार के नाम के नीचे छपते हैं। आयु, पिता या पति का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं।',
+  },
   'parties.case.place': { en: 'Place', hi: 'स्थान' },
   'parties.case.place_hint': { en: 'The place written above the signature.', hi: 'हस्ताक्षर के ऊपर लिखा गया स्थान।' },
   'parties.case.date': { en: 'Date', hi: 'दिनांक' },
