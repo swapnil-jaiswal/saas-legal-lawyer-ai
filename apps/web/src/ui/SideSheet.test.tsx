@@ -294,3 +294,22 @@ describe('sideSheet.css', () => {
     expect(css).toMatch(/\.side-sheet__close\s*\{[^}]*min-height:\s*44px/);
   });
 });
+
+describe('SideSheet closing onto a button that went off', () => {
+  it('gives the focus to the heading above the button, never to nothing', () => {
+    const Page = ({ open, busy }: { open: boolean; busy: boolean }) => (
+      <>
+        <div>
+          <h2>The order and the facts</h2>
+          <button type="button" disabled={busy}>Check what will be sent</button>
+        </div>
+        <SideSheet open={open} title="Preview" onClose={() => undefined} closeLabel="Close">{body}</SideSheet>
+      </>
+    );
+    const view = render(<Page open={false} busy={false} />);
+    screen.getByRole('button', { name: 'Check what will be sent' }).focus();
+    view.rerender(<Page open busy={false} />);
+    view.rerender(<Page open={false} busy />);
+    expect(screen.getByRole('heading', { name: 'The order and the facts' })).toHaveFocus();
+  });
+});

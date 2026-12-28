@@ -44,6 +44,24 @@ const focusableIn = (root: HTMLElement): HTMLElement[] =>
     element.tabIndex >= 0 && !element.hasAttribute('disabled') && element.getAttribute('aria-hidden') !== 'true' &&
     !isHiddenElement(element));
 
+/**
+ * Gives the focus back to the opener. An opener that went off while the sheet was open (Confirm and send turns the
+ * button that opened the preview off until the answer is in) cannot take it: the nearest heading above it does.
+ */
+const returnFocus = (opener: HTMLElement): void => {
+  if (!opener.matches(':disabled')) {
+    opener.focus();
+    return;
+  }
+  for (let node = opener.parentElement; node !== null && node !== document.body; node = node.parentElement) {
+    const heading = node.querySelector<HTMLElement>('h1, h2, h3');
+    if (heading === null) continue;
+    heading.tabIndex = -1;
+    heading.focus();
+    return;
+  }
+};
+
 /** Whether the opener has gone: removed, marked hidden, styled out, or laid out with no box at all. */
 const openerIsHidden = (opener: HTMLElement): boolean => {
   if (!document.contains(opener) || isHiddenElement(opener)) return true;
@@ -88,7 +106,7 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
       // The background must be focusable again before the focus returns to the opener.
       for (const element of inertedRef.current) element.removeAttribute('inert');
       inertedRef.current = [];
-      if (opener !== null && document.contains(opener)) opener.focus();
+      if (opener !== null && document.contains(opener)) returnFocus(opener);
       openerRef.current = null;
     };
   }, [open]);
