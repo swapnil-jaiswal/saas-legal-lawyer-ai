@@ -171,6 +171,7 @@ interface Ctx {
   readonly t: CourtTemplateV1;
   readonly bookmarks: ReadonlySet<string>;   // the bookmark names the body places, so a page field always has a target
   readonly textWidth: number;                // page width less the margins, in twips; 0 when the template names no paper
+  readonly textHeight: number;               // page height less the margins, in twips; 0 when the template names no paper
   readonly keep: KeepPlan;                   // the signature blocks, kept whole (see below)
   readonly party: ReadonlySet<DocParagraph>; // the numbered party lines that take a hanging indent
   readonly partyPrefix: ReadonlyMap<DocParagraph, string>; // the number and its stop as typed on a memo party line
@@ -513,15 +514,24 @@ interface TableSettings { readonly borders?: boolean }
 const tableBordersOn = (t: CourtTemplateV1): boolean =>
   (t as CourtTemplateV1 & { tables?: TableSettings }).tables?.borders === true;
 
-// A row is kept on one page unless it is so long that it might not fit on one: Word cuts off what runs past the page
-// in a row that may not break.
-// The characters are those of a column as wide as the table: a narrow column holds fewer in the same height.
-const WHOLE_ROW_MAX_CHARS = 1000;
-const WHOLE_ROW_MAX_LINES = 12;
-const keepsRowWhole = (row: DocTable['rows'][number], columns: DocTable['columns']): boolean =>
-  row.cells.every((cell, at) => !('text' in cell.value)
-    || (cell.value.text.length * 100 <= WHOLE_ROW_MAX_CHARS * (columns[at]?.widthPct ?? 100)
-      && cell.value.text.split('\n').length <= WHOLE_ROW_MAX_LINES));
+// A row is kept on one page only while it is sure to fit: Word cuts off what runs past the page in a row that may not
+// break. Its height is reckoned high, from the page, the margins, the letter size and the width of each column, and it
+// may take half the page at most, which leaves room for capitals, short lines and a header row printed again above it.
+const CELL_SIDE_MARGINS = 216;       // Word's own space beside the text of a cell, left and right, in twips
+const LETTER_WIDTH_EM = 0.55;
+const LINE_HEIGHT_EM = 1.5;          // a line of Devanagari stands higher than one of Latin letters
+const NARROW_LETTERS_PER_LINE = 8;   // below this most words end their line, so every word is counted as one more
+const keepsRowWhole = (row: DocTable['rows'][number], columnTwips: readonly number[], ctx: Ctx): boolean => {
+  const em = ctx.t.body.fontSizePt * TWENTIETHS_PER_POINT;
+  const linesThatFit = Math.floor(ctx.textHeight / 2 / (em * LINE_HEIGHT_EM));
+  return row.cells.every((cell, at) => {
+    if (!('text' in cell.value) || cell.value.text === '') return linesThatFit >= 1;
+    const perLine = Math.max(1, Math.floor(((columnTwips[at] ?? 0) - CELL_SIDE_MARGINS) / (em * LETTER_WIDTH_EM)));
+    const lines = cell.value.text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine))
+      + (perLine < NARROW_LETTERS_PER_LINE ? line.split(' ').length : 0), 0);
+    return lines <= linesThatFit;
+  });
+};
 
 // A heading inside a table: a bold first cell and nothing beside it. It keeps with the row under it, so it never
 // stands alone at the foot of a page.
@@ -536,7 +546,7 @@ function tableXml(tbl: DocTable, ctx: Ctx): string {
   const grid = twipWidths.length === 0 ? '<w:tblGrid/>'
     : `<w:tblGrid>${twipWidths.map((width) => `<w:gridCol${attr('w:w', width)}/>`).join('')}</w:tblGrid>`;
   const rows = tbl.rows.map((row) => {
-    const flags = (keepsRowWhole(row, tbl.columns) ? '<w:cantSplit/>' : '') + (row.header ? '<w:tblHeader/>' : '');
+    const flags = (keepsRowWhole(row, twipWidths, ctx) ? '<w:cantSplit/>' : '') + (row.header ? '<w:tblHeader/>' : '');
     const rowProps = flags === '' ? '' : `<w:trPr>${flags}</w:trPr>`;
     const cells = row.cells.map((cell, index) => {
       const column = tbl.columns[index];
@@ -819,8 +829,9 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   const spec = paperSpec(doc, t);
   const pageMar = pageMargins(doc, t, spec);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
+  const textHeight = spec === null ? 0 : twips(spec.heightMm) - twips(pageMar.topMm) - twips(pageMar.bottomMm);
   const memo = classifyMemoParties(doc);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc),
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, textHeight, keep: keepPlan(doc),
     party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),
     nextBookmarkId: 1 };
 

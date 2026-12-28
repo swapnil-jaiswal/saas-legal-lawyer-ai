@@ -71,19 +71,24 @@ describe('a table row', () => {
   });
 });
 
-describe('a table row in a narrow column', () => {
-  it('may break sooner, because the same words stand higher there', () => {
-    const words = 'narrow words '.repeat(15);
-    const { doc, template } = builtOf('first_appeal', {});
-    const rowWith = (widthPct: number): string => {
-      const columns = [widthPct, 100 - widthPct].map((width) => ({ label: '', widthPct: width, align: 'left' as const }));
-      const row = { header: false, cells: [{ value: { text: words }, bold: false }, { value: { text: 'x' }, bold: false }] };
-      const table = { kind: 'table' as const, id: 'narrow', columns, rows: [row], bookmark: null };
-      const sections = doc.sections.map((section, at) => (at === 0 ? { ...section, blocks: [table] } : section));
-      return rowsOf(written({ doc: { ...doc, sections }, template })).find((found) => found.includes('narrow words')) ?? '';
-    };
-    expect(rowWith(10)).not.toContain('w:cantSplit');
-    expect(rowWith(60)).toContain('w:cantSplit');
+describe('how long a table row may be to stay whole', () => {
+  const { doc, template } = builtOf('first_appeal', {});
+  const rowWith = (letters: number, widthPct: number, marginMm: number, fontSizePt = 14): string => {
+    const text = 'x'.repeat(letters);
+    const columns = [widthPct, 100 - widthPct].map((width) => ({ label: '', widthPct: width, align: 'left' as const }));
+    const row = { header: false, cells: [{ value: { text }, bold: false }, { value: { text: 'y' }, bold: false }] };
+    const table = { kind: 'table' as const, id: 'one', columns, rows: [row], bookmark: null };
+    const sections = doc.sections.map((section, at) => (at === 0 ? { ...section, blocks: [table] } : section));
+    const margins = { topMm: marginMm, bottomMm: marginMm, leftMm: marginMm, rightMm: marginMm };
+    return rowsOf(written({ doc: { ...doc, sections, margins } as CaseDocument,
+      template: { ...template, body: { ...template.body, fontSizePt } } })).find((found) => found.includes(text)) ?? '';
+  };
+
+  it('is less in a narrow column, with wide margins and in large letters', () => {
+    expect(rowWith(300, 60, 25)).toContain('w:cantSplit');
+    expect(rowWith(300, 10, 25)).not.toContain('w:cantSplit');
+    expect(rowWith(300, 60, 60)).not.toContain('w:cantSplit');
+    expect(rowWith(300, 60, 25, 28)).not.toContain('w:cantSplit');
   });
 });
 
