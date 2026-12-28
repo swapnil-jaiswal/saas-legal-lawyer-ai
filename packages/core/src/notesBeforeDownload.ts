@@ -231,10 +231,12 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
 // On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
 // Another notice is meant only where a word points away from it, or where the paper answers one.
 const ANOTHER_NOTICE = new RegExp([
-  String.raw`\b(?:impugned|said|aforesaid|aforementioned|previous|earlier|prior|first|last)\s+(?:legal\s+)?notices?\b`,
+  String.raw`\b(?:impugned|said|aforesaid|aforementioned|(?:the|your)\s+(?:previous|earlier|first))\s+(?:legal\s+)?notices?\b`,
   String.raw`\b(?:reply|response)\s+to\s+(?:the|your)\s+(?:legal\s+)?notices?\b`,
-  String.raw`\bthe\s+(?:legal\s+)?notices?\s+(?:under\s+reply|referred\s+to|(?:sent|issued)\s+by)\b`,
-  '(?:प्रश्नगत|उक्त|पूर्वोक्त|उपरोक्त|उत्तराधीन|पूर्व|पिछले|पिछला|पहले(?:\\s+(?:भी|ही))?|भेजा\\s+गया|भेजे\\s+गए)\\s+(?:(?:विधिक|कानूनी)\\s+)?(?:नोटिस|सूचना)',
+  String.raw`\bthe\s+(?:legal\s+)?notices?\s+(?:under\s+reply|referred\s+to|(?:sent|issued|received)\s+by|of\s+your\s+client)\b`,
+  // "बिना पूर्व सूचना" and "वाद से पूर्व नोटिस" speak of no notice that was given.
+  '(?<!(?:से|बिना|किसी)\\s+)(?:पूर्व|पहले|पहला|पिछले|पिछला)(?:\\s+(?:भी|ही|में))?\\s+(?:(?:विधिक|कानूनी)\\s+)?नोटिस',
+  '(?:प्रश्नगत|उक्त|पूर्वोक्त|उपरोक्त|उपर्युक्त|उत्तराधीन|भेजा\\s+गया|भेजे\\s+गए)\\s+(?:(?:विधिक|कानूनी)\\s+)?(?:नोटिस|सूचना)',
   '(?:आपके|आपका|आपकी)\\s+(?:(?:विधिक|कानूनी)\\s+)?नोटिस',
 ].join('|'), 'iu')
 

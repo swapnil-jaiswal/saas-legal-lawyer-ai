@@ -19,6 +19,8 @@ describe('a notice that speaks of itself', () => {
     'नोटिस की एक प्रति मेरे कार्यालय में सुरक्षित है।',
     'A copy of the notice is retained in my office.',
     'Within fifteen days of receipt of the notice, pay.',
+    'You vacated without prior notice.', 'You gave no previous notice of the increase.', 'This is the last notice to you before suit.',
+    'बिना पूर्व सूचना के हटाया गया।', 'बिना किसी पूर्व नोटिस के बिजली काटी गई।', 'वाद दायर करने से पूर्व नोटिस देना आवश्यक है।',
     'If the amount demanded in the notice is not paid, my client will sue.',
   ])('%s', (text) => { expect(fires(text)).toBe(false) })
 
@@ -29,6 +31,7 @@ describe('a notice that speaks of itself', () => {
     'उक्त विधिक नोटिस तामील हुआ।', 'प्रश्नगत नोटिस अवैध है।', 'आपके नोटिस के कथन अस्वीकार हैं।',
     'The notice under reply is misconceived.', 'I refer to the notice sent by your advocate.',
     'The notice referred to above was duly served.', 'The earlier notice was returned unserved.',
+    'The notice of your client is misconceived.', 'पहला नोटिस तामील हुआ।', 'पूर्व में नोटिस दिया गया था।', 'उपर्युक्त नोटिस अवैध है।',
     'पूर्व नोटिस का उत्तर नहीं दिया गया।', 'उपरोक्त नोटिस तामील हुआ।', 'मेरे मुवक्किल ने पहले भी नोटिस भेजा था।',
     'आपके अधिवक्ता द्वारा भेजे गए नोटिस का उत्तर यह है।',
   ])('another notice with no date is still noted: %s', (text) => { expect(fires(text)).toBe(true) })

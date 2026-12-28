@@ -48,10 +48,12 @@ const soundsAlike = (name: string, word: string): boolean => (name.length >= 3 &
 
 const joinedPairs = (words: readonly string[]): string[] => words.slice(1).map((word, at) => `${words[at] ?? ''}${word}`)
 
-const COURTESIES = new Set('shri shree sri smt mr mrs ms miss messrs dr prof adv advocate श्री श्रीमती सुश्री कुमारी डॉ मेसर्स मैसर्स'.split(' '))
+const COURTESIES = new Set('shri shree sri smt mr mrs ms miss messrs dr prof श्री श्रीमती सुश्री कुमारी डॉ मेसर्स मैसर्स'.split(' '))
+// Short words of any notice that could pass for a name or for initials ("and" for Anand Narain Das).
+const NO_INITIALS = new Set('the and for you your his her him has had was are not but any all our out who may per due its pay act she they them this that'.split(' '))
 const LINKS = new Set(['of', 'and', 'the', 'for'])
 // A bank or a corporation is written in Hindi by the names of its English letters ("एसबीआई"): not worked out here.
-const HINDI_INSTITUTION = /बैंक|निगम|बीमा|बोर्ड|प्राधिकरण|परिषद|सरकार|आयोग|विभाग|समिति|संस्थान|विश्वविद्यालय/u
+const HINDI_INSTITUTION = /बैंक|निगम|बीमा|बोर्ड|प्राधिकरण|परिषद|सरकार|कारपोरेशन|कॉरपोरेशन|कॉर्पोरेशन|कार्पोरेशन|रेलवे|आयोग|विभाग|समिति|संस्थान|विश्वविद्यालय/u
 
 /** A courtesy followed by a word with the first letter of the name: "Mrs. Ray" for Anita Roy. */
 const greetedAlike = (words: readonly string[], telling: readonly string[]): boolean => words.some((word, at) =>
@@ -73,7 +75,7 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
   if (script === null) return false
   const words = wordsOf(text)
   const said = [...words, ...joinedPairs(words)]
-  const heard = words.map(sound)
+  const heard = words.filter((word) => !NO_INITIALS.has(word)).map(sound)
   // Two words read as one ("Ram Kumar", "Ramkumar") count only in full: a part of them is chance ("Sir/Madam").
   const together = joinedPairs(words).map(sound)
   const letters = spelledOut(words)
@@ -111,7 +113,9 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
       // Some or all of the initials, spelt out: "L.I.C." for a name of four words.
       if (initials.length >= 2 && letters.some((run) => run.includes(initials)
         || (run.length >= 3 && initials.startsWith(run)))) return false
-      if (initials.length >= 3 && words.some((word) => word.length >= 3 && initials.startsWith(word))) return false
+      // "LIC" for a name of four words, and "KESCO" with a letter or two more.
+      if (initials.length >= 3 && words.some((word) => word.length >= 3 && !NO_INITIALS.has(word)
+        && (initials.startsWith(word) || (word.startsWith(initials) && word.length <= initials.length + 2)))) return false
     }
   }
   return told
