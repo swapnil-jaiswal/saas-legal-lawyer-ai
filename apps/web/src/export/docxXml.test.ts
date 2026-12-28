@@ -714,12 +714,30 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     const flags = flagsOf(withClosingLines(['Place: Lucknow', 'Date: 01-02-2099', 'MADAN TANDAKAR']));
     // heading, the paragraph before, then the three lines of the block
     expect(flags.map((f) => has(f, 'w:keepLines'))).toEqual([false, false, true, true, true]);
-    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([true, false, true, true, false]);
+    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([true, true, true, true, false]);
   });
 
   it('leaves at least two lines of the paragraph before it on the same page', () => {
     const flags = flagsOf(withClosingLines(['Place: Lucknow', 'Date: 01-02-2099']));
     expect(flags.map((f) => has(f, 'w:widowControl'))).toEqual([false, true, false, false]);
+  });
+
+  it('never lets the advocate block go to a page without the lines before it', () => {
+    // widowControl only splits a paragraph well. Without keepNext the block moves to the next page by itself.
+    const base = doc();
+    const line = (id: string, text: string, align: 'justify' | 'right'): DocBlock =>
+      ({ kind: 'paragraph', id, label: null, runs: [run(text)], align, keepWithNext: false, bookmark: null });
+    const d = part(buildDocxParts({ ...base, sections: [
+      { id: 's1', sectionId: 'facts', part: null, startOnNewPage: false,
+        blocks: [line('p1', 'Mirel Tandakar last paragraph.', 'justify')] },
+      { id: 's2', sectionId: null, part: 'advocate_block', startOnNewPage: false,
+        blocks: [line('a1', 'Zorvan Quillfeather', 'right'), line('a2', 'Place: Lucknow', 'right')] },
+    ] }, template()), 'word/document.xml');
+    const [before, first, last] = els(d, 'w:p') as [Element, Element, Element];
+    expect([before, first, last].map((p) => els(p, 'w:keepNext').length)).toEqual([1, 1, 0]);
+    // The paragraph before stays a body paragraph: its own spacing and first-line indent.
+    expect(at(els(before, 'w:spacing'), 0).getAttribute('w:line')).not.toBe(at(els(first, 'w:spacing'), 0).getAttribute('w:line'));
+    expect(at(els(before, 'w:ind'), 0).getAttribute('w:firstLine')).not.toBe('0');
   });
 
   it('keeps the signature of a section the template gives no heading', () => {
@@ -729,7 +747,7 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     for (const where of ['verification_block', null]) {
       const flags = flagsOf(withoutHeading(where, lines));
       expect(flags.map((f) => has(f, 'w:keepLines')), String(where)).toEqual([false, true, true, true]);
-      expect(flags.map((f) => has(f, 'w:keepNext')), String(where)).toEqual([false, true, true, false]);
+      expect(flags.map((f) => has(f, 'w:keepNext')), String(where)).toEqual([true, true, true, false]);
       expect(flags.map((f) => has(f, 'w:widowControl')), String(where)).toEqual([true, false, false, false]);
     }
   });
@@ -778,8 +796,8 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     const flags = flagsIn(withClosingLines(['Place: Lucknow', 'Date: 01-02-2099', 'Signature', 'DEPONENT',
       'Through counsel']), small);
     expect(flags.filter((f) => has(f, 'w:keepLines')).length).toBe(5);
-    // The heading keeps with what follows it, and the four lines of the block keep with the one after them.
-    expect(flags.filter((f) => has(f, 'w:keepNext')).length).toBe(5);
+    // The heading keeps with what follows it, as do the paragraph before the block and its first four lines.
+    expect(flags.filter((f) => has(f, 'w:keepNext')).length).toBe(6);
     expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
   });
 
@@ -803,7 +821,7 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
       ] }] };
     const flags = flagsOf(built);
     expect(flags.map((f) => has(f, 'w:keepLines'))).toEqual([false, true, true, true, true]);
-    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([false, true, true, true, false]);
+    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([true, true, true, true, false]);
     expect(flags.map((f) => has(f, 'w:widowControl'))).toEqual([true, false, false, false, false]);
   });
 

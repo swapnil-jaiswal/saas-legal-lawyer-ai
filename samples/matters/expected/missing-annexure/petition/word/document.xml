@@ -1057,6 +1057,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Body"/>
+        <w:keepNext/>
         <w:keepLines/>
         <w:widowControl/>
         <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
