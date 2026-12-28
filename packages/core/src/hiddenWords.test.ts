@@ -330,7 +330,9 @@ describe('no hidden word changes anything', () => {
   // The request body above is unchanged, so the hidden-words rule still gives byte-identical output for the same paper.
   // Re-taken after 0b5baa52 gave the stay application its own verification clause (intended): the stay part now prints
   // that clause. The request body above did not change; the counter-affidavit words (457ef58b) are not in the document.
-  const V15_DOC_SHA = '09f9e19fb5002f340344761ba8149e2dad1c484f015d200a44e9dee9104006dd'
+  // Re-taken for the wider annexure columns of the index and the list of dates (intended): with the old widths put back
+  // the digest was the old one.
+  const V15_DOC_SHA = '1d5ee0cdb916d9a2938e50d5294a2601ac799f830ee76579d0d52cd53c7b4728'
 
   it('gives the byte-identical request body of a matter without hidden words', () => {
     const m = oldMatter()
