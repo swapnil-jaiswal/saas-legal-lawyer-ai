@@ -39,20 +39,20 @@ const rowMainStyle: CSSProperties = {
   overflowWrap: 'anywhere',
 };
 
-// The name and its chip share the row's free width; the name gives way (wrapping inside itself) so the chip and Edit
-// keep their place on the same line at 375 px. Its basis is in em: with large text (200%) Edit moves to the next line
-// instead of squeezing the name into a column of single letters.
+// The name and its chip share the row's free width; the name gives way (wrapping between its words) so the chip and
+// Edit keep their place on the same line at 375 px. The pair is never narrower than the name's longest word and the
+// chip: when those do not fit beside Edit (Hindi on a 360 px phone), Edit moves to the next line, and only a word wider
+// than the whole row is cut. Its basis is in em, so large text (200%) moves Edit down in the same way.
 const namesStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
   flex: '1 1 9em',
-  minWidth: 0,
   maxWidth: '100%',
-  overflowWrap: 'anywhere',
+  overflowWrap: 'break-word',
 };
 
-const nameStyle: CSSProperties = { fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', flex: '0 1 auto' };
+const nameStyle: CSSProperties = { fontWeight: 600, minWidth: 0, overflowWrap: 'break-word', flex: '0 1 auto' };
 
 // The masking chip: the crossed-eye icon of the send sheet and the word, in the brass of the mask tokens.
 const maskStyle: CSSProperties = {

@@ -341,6 +341,35 @@ const doubleText = async (page: Page): Promise<void> => {
 const widthOf = (page: Page, selector: string): Promise<number> =>
   page.evaluate<number>(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width`);
 
+test('in Hindi on a 360px phone a word of a party name is not broken to make room for the chip and Edit', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPhone(page, 'Invented Hindi phone parties writ');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await addParty(page, NAME_A, 'Petitioner');
+  await page.evaluate("localStorage.setItem('arzi.uiLang','hi')");
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
+  const fold = page.locator('button[aria-expanded]', { hasText: /^\s*पक्षकार/ }).first();
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  await expect(page.locator('.party-row__name')).toBeVisible();
+  // One line box for each word: a word cut in two has two.
+  const lines = await page.evaluate<number[]>(`(() => {
+    const text = document.querySelector('.party-row__name').firstChild;
+    let at = 0;
+    return text.textContent.split(' ').map((word) => {
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + word.length);
+      at += word.length + 1;
+      return range.getClientRects().length;
+    });
+  })()`);
+  expect(lines).toEqual([1, 1]);
+  const edit = await page.locator('li.party-row button').boundingBox();
+  expect(edit?.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(360);
+});
+
 test('at 200% text on a 360px phone a party name keeps a readable width, not a column of letters', async ({ page }) => {
   test.setTimeout(90_000);
   await openPhone(page, 'Invented large text parties writ');
