@@ -206,6 +206,9 @@ export const CalendarFilePanel = ({
             const key = keyOf(item);
             // The row's place in the list, never the case id: two ids can share a normalised form (Sol, design PR 73).
             const box = `${id}-date-${index}`;
+            // Among several drafts a date alone names none, so the screen says whose it is. The file is not changed.
+            const owner = cases.length > 1 ? cases.find((one) => one.id === item.caseId) : undefined;
+            const whose = owner === undefined ? '' : ` — ${(owner.namedReference ?? '').trim() || owner.reference}`;
             return (
               <label key={key} style={choiceRow} htmlFor={box}>
                 <input
@@ -216,7 +219,7 @@ export const CalendarFilePanel = ({
                   style={choiceBox}
                 />
                 <span className="figures" style={choiceWords}>
-                  {`${item.date} (${say(`calendar.kind.${item.kind}`)})`}
+                  {`${item.date} (${say(`calendar.kind.${item.kind}`)})${whose}`}
                 </span>
               </label>
             );
