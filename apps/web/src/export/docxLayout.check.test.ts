@@ -635,11 +635,13 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
   };
   const blocks = signatureBlocks(built.doc);
   const closing = closingVerificationBlocks(built.doc);
-  // The paragraph before a block keeps with it, so a signature never stands alone on a page. That paragraph can be the
-  // last line of the block before: the deponent's line keeps with the advocate's block that follows it.
+  // The paragraph before a block keeps with it, so a signature never stands alone on a page. The last line of
+  // another block does not hold the two together: the deponent's block and the advocate's could outgrow a page.
+  const blockLines = new Set([...blocks, ...closing].flat());
   const leads = new Set([...blocks, ...closing].flatMap((block) => {
     const at = model.indexOf(block[0] as DocParagraph);
-    return at > 0 ? [model[at - 1] as DocParagraph] : [];
+    const lead = at > 0 ? model[at - 1] as DocParagraph : undefined;
+    return lead === undefined || blockLines.has(lead) ? [] : [lead];
   }));
   for (const block of blocks) {
     const elements = block.map((paragraph) => elementOf.get(paragraph));
@@ -650,7 +652,7 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
       const p = element as Element;
       expect(keepLines(p), `${where}: line ${at + 1} keeps its own lines together`).toBe(true);
       expect(hasIn(p, 'w:keepNext'), `${where}: line ${at + 1} keeps with the line after it`)
-        .toBe(at < elements.length - 1 || leads.has(block[at] as DocParagraph));
+        .toBe(at < elements.length - 1);
     }
     // The paragraph before the block keeps at least two of its lines with the block.
     const first = block[0] as DocParagraph;
@@ -660,7 +662,7 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     expect(hasIn(beforeElement as Element, 'w:widowControl'),
       `${where}: the paragraph before it keeps two lines with it`).toBe(true);
     expect(hasIn(beforeElement as Element, 'w:keepNext'), `${where}: the paragraph before it goes where it goes`)
-      .toBe(true);
+      .toBe(leads.has(before as DocParagraph));
   }
   // Nothing else carries these flags, so a block cannot be half-flagged and the check cannot pass on an empty find.
   // A heading that is a line of a block is counted with the block, not with the section headings. The closing

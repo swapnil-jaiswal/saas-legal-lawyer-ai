@@ -24,6 +24,9 @@ describe('the Overview line of names', () => {
     expect(partiesLineOf([party('Zorvan Quillfeather', 'petitioner', 1, { roleChosen: false }),
       party('Mirel Tandakar', 'petitioner', 2, { roleChosen: false })], 'versus', false))
       .toBe('Zorvan Quillfeather, Mirel Tandakar');
+    expect(partiesLineOf([party('Zorvan Quillfeather', 'petitioner', 1), party('Mirel Tandakar', 'respondent', 1),
+      party('Kavren Solwick', 'petitioner', 2, { roleChosen: false })], 'versus', false))
+      .toBe('Zorvan Quillfeather versus Mirel Tandakar; Kavren Solwick');
     expect(partiesLineOf([party('  ', 'petitioner', 1)], 'versus', false)).toBeNull();
     expect(partiesLineOf([party('Zorvan Quillfeather', 'petitioner', 1)], 'versus', false)).toBe('Zorvan Quillfeather');
   });

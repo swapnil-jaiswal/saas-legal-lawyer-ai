@@ -356,9 +356,10 @@ const paragraphIndent = (p: DocParagraph, ctx: Ctx): string => {
 interface KeepPlan {
   readonly lines: ReadonlySet<DocParagraph>;   // keepLines: the paragraph's own lines stay on one page
   readonly next: ReadonlySet<DocParagraph>;    // keepNext: the paragraph stays on the page of the one after it
-  // The paragraph before a block: keepNext with widowControl, so its last two lines go where the block goes and a
-  // signature never stands alone on a page. It keeps its own spacing and indent, so it is not one of `next`.
-  readonly widow: ReadonlySet<DocParagraph>;
+  readonly widow: ReadonlySet<DocParagraph>;   // widowControl: two lines of it stay with what follows
+  // The paragraph before a block that also carries keepNext, so a signature never stands alone on a page. It keeps its
+  // own spacing and indent, so it is not one of `next`.
+  readonly lead: ReadonlySet<DocParagraph>;
 }
 
 // A block line is a paragraph or a heading of the template: both carry paragraph properties, a table and a page break
@@ -371,10 +372,16 @@ const isBlockLine = (block: DocBlock): block is DocParagraph =>
 // stay with the block. A block is never measured: Word breaks one that is longer than a page where the page ends, so the
 // flags do no harm there, and a size worked out here could only be wrong for some font. Nothing is asked of a table or of
 // a page break, which carry no paragraph property of their own.
+// The longest paragraph that keeps with the block after it. A longer one would take too much of its page along, and one
+// longer than a page would tear the block apart.
+const LEAD_MAX_CHARS = 1_200;
+const lengthOf = (p: DocParagraph): number => p.runs.reduce((sum, one) => sum + one.text.length, 0);
+
 function keepPlan(doc: CaseDocument): KeepPlan {
   const lines = new Set<DocParagraph>();
   const next = new Set<DocParagraph>();
   const widow = new Set<DocParagraph>();
+  const lead = new Set<DocParagraph>();
   const keep = (block: readonly DocBlock[], precedes: DocBlock | null): void => {
     if (block.length === 0) return;
     for (const [at, item] of block.entries()) {
@@ -385,7 +392,11 @@ function keepPlan(doc: CaseDocument): KeepPlan {
       const following = block[at + 1];
       if (following !== undefined && isBlockLine(following)) next.add(item);
     }
-    if (precedes !== null && isBlockLine(precedes)) widow.add(precedes);
+    if (precedes === null || !isBlockLine(precedes)) return;
+    widow.add(precedes);
+    // The last line of another block, the deponent's before the advocate's, does not hold the two blocks together: the
+    // chain could grow longer than a page.
+    if (!lines.has(precedes) && lengthOf(precedes) <= LEAD_MAX_CHARS) lead.add(precedes);
   };
   let lastPrinted: DocParagraph | null = null;   // the last paragraph of the section before this one
   for (const section of doc.sections) {
@@ -425,7 +436,7 @@ function keepPlan(doc: CaseDocument): KeepPlan {
     if (start < 2 && !opensAfterMatter) continue;
     keep(blocks.slice(start), precedes);
   }
-  return { lines, next, widow };
+  return { lines, next, widow, lead };
 }
 
 // pPr children in schema order: pStyle, keepNext, keepLines, pageBreakBefore, widowControl, pBdr, spacing, ind, jc,
@@ -437,7 +448,7 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
   // The signature block is set single-spaced: its lines are signed, not spaced out like the body text.
   const kept = ctx.keep.lines.has(p) || ctx.keep.next.has(p);
   const props = `<w:pStyle${attr('w:val', heading ? STYLE_HEADING : STYLE_BODY)}/>`
-    + (p.keepWithNext || ctx.keep.next.has(p) || ctx.keep.widow.has(p) ? '<w:keepNext/>' : '')
+    + (p.keepWithNext || ctx.keep.next.has(p) || ctx.keep.lead.has(p) ? '<w:keepNext/>' : '')
     + (ctx.keep.lines.has(p) ? '<w:keepLines/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
     + (ctx.keep.widow.has(p) ? '<w:widowControl/>' : '')

@@ -735,6 +735,13 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     ] }, template()), 'word/document.xml');
     const [before, first, last] = els(d, 'w:p') as [Element, Element, Element];
     expect([before, first, last].map((p) => els(p, 'w:keepNext').length)).toEqual([1, 1, 0]);
+    // One that would take most of its page along keeps nothing.
+    const long = part(buildDocxParts({ ...base, sections: [
+      { id: 's1', sectionId: 'facts', part: null, startOnNewPage: false,
+        blocks: [line('p1', 'Mirel Tandakar was heard. '.repeat(60), 'justify')] },
+      { id: 's2', sectionId: null, part: 'advocate_block', startOnNewPage: false, blocks: [line('a1', 'Zorvan Quillfeather', 'right')] },
+    ] }, template()), 'word/document.xml');
+    expect(els(at(els(long, 'w:p'), 0), 'w:keepNext')).toHaveLength(0);
     // The paragraph before stays a body paragraph: its own spacing and first-line indent.
     expect(at(els(before, 'w:spacing'), 0).getAttribute('w:line')).not.toBe(at(els(first, 'w:spacing'), 0).getAttribute('w:line'));
     expect(at(els(before, 'w:ind'), 0).getAttribute('w:firstLine')).not.toBe('0');

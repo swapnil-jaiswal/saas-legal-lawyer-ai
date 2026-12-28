@@ -14,7 +14,9 @@ export const partiesLineOf = (parties: readonly Party[], versus: string, otherPe
     side(['petitioner']),
     side(otherPersonIsASide ? ['respondent', 'proforma_respondent', 'other_person'] : ['respondent', 'proforma_respondent']),
   ].filter((names) => names !== '');
-  if (sides.length > 0) return sides.join(` ${versus} `);
+  // A party whose side is still to be chosen stands apart: the line claims no side for it, and does not hide it.
+  const unchosen = named.filter((party) => party.roleChosen === false).map((party) => party.name.trim()).join(', ');
+  if (sides.length > 0) return `${sides.join(` ${versus} `)}${unchosen === '' ? '' : `; ${unchosen}`}`;
   // No side is chosen yet: the names alone, which claim no side.
   return named.length === 0 ? null : named.map((party) => party.name.trim()).join(', ');
 };

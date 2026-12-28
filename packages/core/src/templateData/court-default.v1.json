@@ -74,19 +74,19 @@
       {
         "key": "description",
         "label": "Particulars",
-        "widthPct": 55,
+        "widthPct": 54,
         "align": "left"
       },
       {
         "key": "annexure",
         "label": "Annexure",
-        "widthPct": 18,
+        "widthPct": 20,
         "align": "center"
       },
       {
         "key": "page",
         "label": "Page No.",
-        "widthPct": 17,
+        "widthPct": 16,
         "align": "center"
       }
     ]
@@ -103,13 +103,13 @@
       {
         "key": "description",
         "label": "Event",
-        "widthPct": 57,
+        "widthPct": 55,
         "align": "left"
       },
       {
         "key": "annexure",
         "label": "Annexure",
-        "widthPct": 18,
+        "widthPct": 20,
         "align": "center"
       }
     ]
