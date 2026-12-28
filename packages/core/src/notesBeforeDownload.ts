@@ -357,7 +357,8 @@ const UP_TO_BEFORE = /\b(?:till|until|upto|up\s+to)\s+(?:the\s+)?$/iu
 const UP_TO_AFTER = /^\s*तक(?![\p{L}\p{M}])/u
 const onlyRunsTo = (sentence: string): boolean => {
   const folded = fold(sentence)
-  return writtenDates(folded).every((span) => UP_TO_BEFORE.test(folded.slice(0, span.start))
+  const dates = writtenDates(folded)
+  return dates.length > 0 && dates.every((span) => UP_TO_BEFORE.test(folded.slice(0, span.start))
     || UP_TO_AFTER.test(folded.slice(span.end)))
 }
 // A date being fixed for later is not a hearing that already happened: 'the matter is listed on 12.03.2027'.

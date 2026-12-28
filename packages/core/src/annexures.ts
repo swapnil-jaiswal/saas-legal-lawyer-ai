@@ -639,21 +639,22 @@ const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!(?:कुल|का|
   + `(?:${SPACE}{0,3}(?:संख्या|क्रमांक|सं\\.?|नं\\.?)${SPACE}{0,3}[:\\-\\u2013]?${SPACE}{0,3}|${SPACE}{0,3}[-\\u2010\\u2011\\u2013]${SPACE}{0,3}|${SPACE}{1,3})`
   + `([1-9]\\d{0,2})(?=${HINDI_AFTER})`, 'gu')
 
-// The places that name, in a Hindi mark, a number that no row of the list carries. Nothing where a row's own number
-// cannot be told (no label, or a label in letters): that row may be the one the mark names.
-const hindiMarksNotListed = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
+// The places that name a number in a Hindi mark, under the label of the row that carries it, or under the court format's
+// label where no row does. Nothing where a row's own number cannot be told (no label, or a label in letters): that row
+// may be the one the mark names.
+const hindiMarks = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
   if (!PLAIN_MARK.test(latinDigits(labelOf(1)).trim())) return []
-  const listed = new Set<number>()
+  const listed = new Map<number, string>()
   for (const annexure of annexureRows(m)) {
     const number = /(\d+)\D*$/.exec(latinDigits(rowLabel(annexure)))?.[1]
     if (number === undefined) return []
-    listed.add(Number(number))
+    if (!listed.has(Number(number))) listed.set(Number(number), rowLabel(annexure))
   }
   const out: AnnexureReference[] = []
   for (const { text, place, sectionId, paragraphId } of referenceTexts(m)) {
     for (const match of latinDigits(text.replace(/\p{Default_Ignorable_Code_Point}+/gu, '')).matchAll(HINDI_MARK)) {
       const n = Number(match[1])
-      if (n <= LABEL_SCAN_TO && !listed.has(n)) out.push({ label: labelOf(n), place, sectionId, paragraphId })
+      if (n <= LABEL_SCAN_TO) out.push({ label: listed.get(n) ?? labelOf(n), place, sectionId, paragraphId })
     }
   }
   return out
@@ -667,7 +668,7 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   // of dates, the annexure list and the texts the advocate typed. The places are kept by the words and digits of the
   // label, so a number written in Devanagari digits is the same number as the template's Latin one.
   const places = new Map<string, AnnexureReference[]>()
-  for (const reference of [...annexureReferences(m, labelOf), ...hindiMarksNotListed(m, labelOf)]) {
+  for (const reference of [...annexureReferences(m, labelOf), ...hindiMarks(m, labelOf)]) {
     if (reference.label === '') continue
     const identity = labelIdentity(reference.label)
     const found = places.get(identity)

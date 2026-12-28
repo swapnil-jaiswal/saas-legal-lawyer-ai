@@ -61,10 +61,12 @@ describe('a Hindi mark that names a missing annexure', () => {
     expect(annexureReferences(body('अनुलग्नक 2 देखें'), labelOf).map((r) => r.label)).toEqual([''])
   })
 
-  it('points at the sentence, and leaves a listed row as it was', () => {
+  it('points at the sentence, and counts it for the row that carries the number', () => {
     const report = checkAnnexures(body('अनुलग्नक 1 देखें और अनुलग्नक 2 देखें'), template('Annexure {n}'), (n) => String(n))
     expect(report.items.map((item) => [item.status, item.referencedIn.length])).toEqual(
-      [['listed_not_referenced', 0], ['referenced_not_listed', 1]])
+      [['attached', 1], ['referenced_not_listed', 1]])
+    expect(checkAnnexures(body('संलग्नक संख्या 1 देखें। कुल संलग्नक 2 हैं।', ['Annexure 1', 'Annexure 2']),
+      template('Annexure {n}'), (n) => String(n)).items.map((item) => item.status)).toEqual(['attached', 'listed_not_referenced'])
   })
 
   it('reads a long run of spaces quickly', () => {
