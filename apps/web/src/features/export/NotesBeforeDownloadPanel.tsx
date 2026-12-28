@@ -102,6 +102,9 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     }
     case 'party_address':
       return t('notes_before_download.kind.party_address')
+    case 'party_unnamed':
+      return t(note.detail === 'sender' ? 'notes_before_download.kind.party_unnamed.sender'
+        : 'notes_before_download.kind.party_unnamed.addressee')
     case 'blank_left':
       return t('notes_before_download.kind.blank_left')
     case 'deponent_particulars':

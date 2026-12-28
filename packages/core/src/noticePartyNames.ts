@@ -1,0 +1,97 @@
+// Is a party's name anywhere in the text of a notice? A notice prints no block of sender or addressee, so the drafted
+// words are the only place a name can stand. This answers "no" only on a clear case: every doubt reads as "there".
+// The name counts as there when any one telling word of it (or of an alias) is in the text, in any order, spelling of
+// the same sound, or as initials. Where the text holds even one letter of another script than the name, nothing is
+// said: the name may be written in that script, and no transliteration is attempted.
+
+// Words that name nobody: courtesies, relations, the form of a firm and the office a notice goes through.
+const EMPTY_WORDS = new Set(('shri shree sri smt mr mrs miss messrs dr prof adv advocate km kumari late son daughter wife widow '
+  + 'the and of its his her through proprietor proprietress partner partners director managing manager authorised '
+  + 'authorized signatory pvt private ltd limited llp company '
+  + 'श्री श्रीमती सुश्री कुमारी डॉ स्व स्वर्गीय पुत्र पुत्री पत्नी विधवा मेसर्स मैसर्स और एवं तथा का की के द्वारा प्रबंधक निदेशक '
+  + 'भागीदार प्राइवेट लिमिटेड कंपनी').split(' '))
+
+const DEVANAGARI = /\p{Script=Devanagari}/u
+const ANY_LETTER = /\p{L}/gu
+
+/** The script every letter of the value is in, or null where there is no letter or more than one script. */
+const scriptOf = (value: string): 'latin' | 'devanagari' | null => {
+  const letters = value.match(ANY_LETTER) ?? []
+  if (letters.length === 0) return null
+  if (letters.every((letter) => /\p{Script=Latin}/u.test(letter))) return 'latin'
+  return letters.every((letter) => DEVANAGARI.test(letter)) ? 'devanagari' : null
+}
+
+const wordsOf = (value: string): string[] =>
+  (value.normalize('NFKD').replace(/[\u0300-\u036f\u093c]/g, '').toLowerCase().replace(/\bm\/s\b/g, ' ').replace(/['’]s(?!\p{L})/gu, '').replace(/['’]/g, '')
+    .match(/[\p{L}\p{M}]+/gu) ?? []).map((word) => (/^(md|mohd|mohamm?[ae]d|muhamm?[ae]d)$/.test(word) ? 'mohammed' : word))
+
+/** How a word sounds, roughly: Mohammed and Mohd, Aggarwal and Agrawal, Chaudhary and Choudhury read alike. */
+const sound = (word: string): string => (DEVANAGARI.test(word)
+  // A half nasal and the dot above a letter are two ways of writing one sound ("पाण्डेय", "पांडे").
+  ? word.replace(/[ङञणनम]\u094d/g, '').replace(/ेय$/, '').replace(/\p{M}/gu, '').replace(/[शष]/g, 'स').replace(/ब/g, 'व').replace(/ण/g, 'न')
+  : word.replace(/ph/g, 'f').replace(/x/g, 'ks').replace(/ck|[cq]/g, 'k').replace(/z/g, 'j').replace(/b/g, 'v')
+    .replace(/^[aeiou]/, 'a').replace(/(?!^)[aeiouwyh]/g, ''))
+  .replace(/(.)\1+/gu, '$1')
+
+/** One letter added, dropped or changed at most. */
+const oneApart = (a: string, b: string): boolean => {
+  if (Math.abs(a.length - b.length) > 1) return false
+  let at = 0
+  while (at < a.length && at < b.length && a[at] === b[at]) at += 1
+  return a.slice(at + 1) === b.slice(at + 1) || a.slice(at + 1) === b.slice(at) || a.slice(at) === b.slice(at + 1)
+}
+
+// A sound of one or two letters is shared by too many ordinary words ("Das" and "days"): only the word itself counts.
+const soundsAlike = (name: string, word: string): boolean => (name.length >= 3 && word.startsWith(name)
+  && word.length - name.length <= 2) || (Math.min(name.length, word.length) >= 5 && oneApart(name, word))
+
+const joinedPairs = (words: readonly string[]): string[] => words.slice(1).map((word, at) => `${words[at] ?? ''}${word}`)
+
+/** The runs of single letters in the text, joined: "R. K. S." reads "rks". */
+const spelledOut = (words: readonly string[]): string[] =>
+  words.map((word) => (/^\p{L}\p{M}*$/u.test(word) ? word : ' ')).join('').split(' ').filter((run) => run.length > 1)
+
+/**
+ * True only when the text clearly does not hold this party's name. `names` is the name as typed and its aliases.
+ * False for a name with no telling word, and for a text that is not wholly in the script of the name.
+ */
+export const nameIsMissingFrom = (names: readonly string[], text: string): boolean => {
+  const script = scriptOf(text)
+  if (script === null) return false
+  const words = wordsOf(text)
+  const said = [...words, ...joinedPairs(words)]
+  const heard = words.map(sound)
+  // Two words read as one ("Ram Kumar", "Ramkumar") count only in full: a part of them is chance ("Sir/Madam").
+  const together = joinedPairs(words).map(sound)
+  const letters = spelledOut(words)
+  let told = false
+  for (const name of names) {
+    if (name.trim() === '') continue
+    if (scriptOf(name) !== script) return false
+    const own = wordsOf(name)
+    // A two-letter name ("Om") is too short to compare by sound, but the word itself in the text still counts.
+    if (own.some((word) => word.length >= 2 && !EMPTY_WORDS.has(word) && said.includes(word))) return false
+    const telling = own.filter((word) => !EMPTY_WORDS.has(word) && word.length >= (script === 'latin' ? 3 : 2))
+    if (telling.length === 0) continue
+    told = true
+    const written = [...telling, ...joinedPairs(own)]
+    if (written.some((one) => said.includes(one))) return false
+    if (written.map(sound).some((one) => heard.some((word) => soundsAlike(one, word))
+      || (one.length >= 3 && together.includes(one)))) return false
+    // Short sounds with other vowels ("Gita", "Geeta"): alike only where both words are of four letters or more.
+    const long = (list: readonly string[]): string[] => list.filter((one) => one.length >= 4).map(sound)
+    const longHeard = long(words)
+    if (long(written).some((one) => one.length >= 2 && longHeard.includes(one))) return false
+    // Initials of the whole name, with and without its small words and the form of the firm.
+    const forms = [own, own.filter((word) => !EMPTY_WORDS.has(word))]
+    for (const form of forms) {
+      const initials = form.map((word) => word[0] ?? '').join('')
+      // Some or all of the initials, spelt out: "L.I.C." for a name of four words.
+      if (initials.length >= 2 && letters.some((run) => run.includes(initials)
+        || (run.length >= 3 && initials.startsWith(run)))) return false
+      if (initials.length >= 3 && words.includes(initials)) return false
+    }
+  }
+  return told
+}
