@@ -32,8 +32,8 @@ export interface TrackerOptions { docTypes: DocTypeId[]; courts: string[] }
 // Deleted drafts never appear. Filed and archived drafts appear only when the filter asks for that status.
 // Sorted: urgent first, then due date ascending (no due date last), then title, then id.
 export type TrackerRowsFn = (drafts: readonly TrackedMeta[], filter: TrackerFilter, today: IsoDate) => TrackerRow[]
-// Open drafts only (not deleted, not filed, not archived). A draft is placed on the day of its due date; one whose due
-// date is before Monday goes to overdue; one after Sunday is left out. Rows inside a day sort as in trackerRows.
+// Open drafts only (not deleted, not filed, not archived). A draft is placed on the day of each of dueDate and nextDate
+// that falls in the week; one whose nearer date is before Monday also goes to overdue. Rows sort as in trackerRows.
 export type WeekViewFn = (drafts: readonly TrackedMeta[], today: IsoDate) => WeekView
 // The distinct values present in live drafts, sorted; courts trimmed, first spelling kept, blanks dropped.
 export type TrackerOptionsFn = (drafts: readonly TrackedMeta[]) => TrackerOptions
