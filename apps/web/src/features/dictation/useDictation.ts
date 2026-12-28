@@ -852,7 +852,12 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           (id === undefined || segment.id === id),
       );
       if (failed.length === 0) return;
-      if (aliveRef.current) setNoSpeech(false);
+      // The error line belongs to the last answer: these replies, and any part still failed, set it afresh.
+      forcedPausedRef.current = false;
+      if (aliveRef.current) {
+        setNoSpeech(false);
+        setError(null);
+      }
       const generation = generationRef.current;
       setPhaseSafe('finishing');
       for (const segment of failed) {

@@ -2,7 +2,7 @@
 // number, the court, the type of document and the diary notes; three selects narrow by type, by the next date and by
 // finished or not. Everything happens in this browser: the words are held in this component's own state and never
 // stored, sent, or written anywhere. The list itself is the version 1 list, drawn from what answers the search.
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { DraftMeta, DraftStatus, IsoDate } from '@arzi/core/types'
 import type { MetaPatch } from '../../contract'
@@ -232,14 +232,27 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), [entries])
 
   const live = useMemo(() => drafts.filter((draft) => !draft.deleted), [drafts])
+  // A row whose Dates form is open stays, under the search and filters it answered when it was opened: rewriting its
+  // note or a date must not take the box away mid-word. It goes when Dates closes or the search or a filter changes.
+  const [datesRows, setDatesRows] = useState<ReadonlySet<string>>(new Set())
+  const onDates = useCallback((id: string, open: boolean): void => setDatesRows((held) => {
+    const next = new Set(held)
+    if (open) next.add(id)
+    else next.delete(id)
+    return next
+  }), [])
+  const answeredRef = useRef(new Map<string, string>())
   const shown = useMemo(() => {
+    const asked = JSON.stringify([query, docType, nextDate, state])
     const ids = new Set(searchDraftIds(entries, query, {
       ...(docType === '' ? {} : { docType }),
       ...(nextDate === '' ? {} : { nextDate }),
       ...(state === '' ? {} : { state }),
     }, today))
-    return live.filter((draft) => ids.has(draft.id))
-  }, [entries, live, query, docType, nextDate, state, today])
+    for (const id of ids) answeredRef.current.set(id, asked)
+    return live.filter((draft) => ids.has(draft.id)
+      || (datesRows.has(draft.id) && answeredRef.current.get(draft.id) === asked))
+  }, [entries, live, query, docType, nextDate, state, today, datesRows])
 
   const narrowed = query.trim() !== '' || docType !== '' || nextDate !== '' || state !== ''
   const clear = (): void => {
@@ -267,11 +280,13 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       // The account has no draft at all: the list says so in its own words, as it always has.
       <DraftsList drafts={drafts} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
     ) : !enough ? (
-      <DraftsList drafts={live} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
+      <DraftsList drafts={live} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t}
+        onDates={onDates} />
     ) : shown.length === 0 ? (
       <p className="muted" style={{ margin: 0 }} role="status">{t('draft_search.none')}</p>
     ) : (
-      <DraftsList drafts={shown} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
+      <DraftsList drafts={shown} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t}
+        onDates={onDates} />
     )
 
   // Decision 13: the search stays in sight, and every other filter folds behind one heading that counts the filters

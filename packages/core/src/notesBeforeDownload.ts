@@ -321,7 +321,10 @@ const sidesOf = (document: DocumentId): SideWords[] => {
   return out
 }
 // A numbered party is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
-const PETITIONER_NUMBERED = /^\s*\.?\s*(?:nos?\.?|no\.?|\d)/iu
+const PETITIONER_NUMBERED = /^\s*\.?\s*(?:nos?\.?|no\.?|\d)|^[-\u2013](?:nos?\.?\s*)?\d/iu
+// "the first petitioner", "each petitioner", "प्रत्येक याचिकाकर्ता": one of the side is meant, and the word before says so.
+// "पहले", "एक", "at first" and "one" are left out: they also mean "earlier" and "a".
+const ONE_OF_SIDE = /(?<![\p{L}\p{M}\p{N}])(?:the\s+(?:said\s+)?(?:first|second|third|fourth|fifth|\d{1,2}(?:st|nd|rd|th))|each|every|either|neither|other|another|प्रथम|पहला|पहली|द्वितीय|दूसरा|दूसरी|दूसरे|तृतीय|तीसरा|तीसरी|तीसरे|प्रत्येक|हर|अन्य)\s+$/iu
 const HINDI_NUMBERED = /^\s*(?:सं\.?|संख्या|क्रमांक|\d)/u
 
 const speaksOfPlural = (text: string, side: SideWords): boolean => {
@@ -336,7 +339,7 @@ const speaksOfOne = (text: string, side: SideWords): boolean => {
     for (const match of text.matchAll(matcher)) {
       const rest = text.slice((match.index ?? 0) + match[0].length)
       const numbered = matcher === side.singular ? PETITIONER_NUMBERED : HINDI_NUMBERED
-      if (!numbered.test(rest)) return true
+      if (!numbered.test(rest) && !ONE_OF_SIDE.test(text.slice(0, match.index ?? 0))) return true
     }
   }
   return false

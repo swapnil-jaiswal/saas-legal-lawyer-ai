@@ -74,6 +74,19 @@ const Box = ({ initial = 'Hello' }: { initial?: string }) => {
 }
 
 describe('insertDictatedText', () => {
+  it('adds no space between a dictated figure and the stroke or percent sign after the blank', () => {
+    const filled = (marked: string, words: string): string => {
+      const at = marked.indexOf('|')
+      return insertDictatedText(marked.slice(0, at) + marked.slice(at + 1), at, at, words).value
+    }
+    expect(filled('Misc. No. |/2024', '45')).toBe('Misc. No. 45/2024')
+    expect(filled('a sum of Rs. |/- only', '500')).toBe('a sum of Rs. 500/- only')
+    expect(filled('a sum of Rs|/-', '500')).toBe('a sum of Rs 500/-')
+    expect(filled('interest at |% per annum', '18')).toBe('interest at 18% per annum')
+    expect(filled('ब्याज |% वार्षिक', '१८')).toBe('ब्याज १८% वार्षिक')
+    expect(filled('the |% share', 'remaining')).toBe('the remaining % share')
+  })
+
   it('adds one space where words would touch on both sides', () => {
     expect(insertDictatedText('HelloWorld', 5, 5, 'big')).toEqual({ value: 'Hello big World', caret: 10 })
   })

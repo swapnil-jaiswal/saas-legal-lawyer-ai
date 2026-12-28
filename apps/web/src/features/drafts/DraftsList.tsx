@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
 import { indiaDayOf } from '@arzi/core/indiaTime';
@@ -12,6 +12,9 @@ import { Icon } from '../../ui/Icon';
 
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
+
+// Told when a row's Dates form opens, and when it closes or goes away.
+type DatesOpened = (id: string, open: boolean) => void;
 
 // The words of the list come from the catalogue: the `t` a caller binds, or the one of the interface language around
 // the list, which reads in English when nothing sets it.
@@ -135,7 +138,9 @@ const DraftRow = ({
   onUpdateMeta,
   t,
   lang,
+  onDates,
 }: {
+  onDates?: DatesOpened;
   draft: DraftMeta;
   today: string;
   statuses: DraftStatus[];
@@ -152,6 +157,12 @@ const DraftRow = ({
   const datesButtonId = `${fieldId}-dates-button`;
   const datesBodyId = `${fieldId}-dates-body`;
   const titleId = `${fieldId}-title`;
+
+  useEffect(() => {
+    if (!datesOpen) return undefined;
+    onDates?.(draft.id, true);
+    return () => onDates?.(draft.id, false);
+  }, [datesOpen, draft.id, onDates]);
 
   return (
     <li className="draft-row" style={cardStyle}>
@@ -244,7 +255,8 @@ const DraftRow = ({
   );
 };
 
-export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT }: Omit<DraftsListProps, 'onOpen'> & { onOpen: OpenDraft }) => {
+export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT, onDates }: Omit<DraftsListProps, 'onOpen'> & {
+  onOpen: OpenDraft; onDates?: DatesOpened }) => {
   // A caller that binds the catalogue keeps that binding; otherwise the list reads in the interface language.
   const fromLang = useT();
   const t = boundT ?? fromLang;
@@ -278,6 +290,7 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
           onUpdateMeta={onUpdateMeta}
           t={t}
           lang={lang}
+          onDates={onDates}
         />
       ))}
     </ul>

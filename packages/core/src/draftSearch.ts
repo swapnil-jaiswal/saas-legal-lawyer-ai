@@ -19,9 +19,12 @@ const NUKTA = '\u093C'
 // A zero width space, a zero width non-joiner, a zero width joiner and a byte order mark: none of them is a word.
 const INVISIBLE = new Set(['\u200B', '\u200C', '\u200D', '\uFEFF'])
 
+// A phone and a word processor write ’ where a keyboard writes ': "D’Souza" and "D'Souza" are one name.
+const APOSTROPHES = new Set(['\u2018', '\u2019', '\u02BC'])
+
 /**
  * A text as the search compares it: no capitals, the digits of Devanagari read as the digits of Latin, a nukta letter
- * read as its plain letter, no zero width mark, one space between words.
+ * read as its plain letter, a curly apostrophe read as the straight one, no zero width mark, one space between words.
  *
  * The text is decomposed first (NFD), so क़ stored either as one letter or as क and a nukta reads the same; the nukta
  * is then dropped, and both spellings and the plain क answer to one search word.
@@ -36,7 +39,7 @@ export const foldSearchText = (text: string): string => {
       out += String(digit)
       continue
     }
-    out += char
+    out += APOSTROPHES.has(char) ? "'" : char
   }
   return out.toLowerCase().replace(/\s+/g, ' ').trim()
 }

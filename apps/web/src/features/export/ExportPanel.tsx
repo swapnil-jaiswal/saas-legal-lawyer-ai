@@ -186,6 +186,10 @@ export const ExportPanel: FC<ExportPanelProps & {
     }
     previousExport.current = lastExportAt;
   }, [lastExportAt, fileNamePreview]);
+  // A download that fails takes the earlier receipt away: "Download started" must never stand beside the error.
+  useEffect(() => {
+    if (error !== null) setReceipt(null);
+  }, [error]);
   // The notes fold on a phone only while anything blocks and there is a count and a panel to fold; the heading is
   // handed to the fold only when the fold is really drawn (review 24, Sol 2 and DeepSeek m2).
   const foldNotes = phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null;
@@ -286,7 +290,9 @@ export const ExportPanel: FC<ExportPanelProps & {
             onPaperSize={onPaperSize}
           />
           {marginDefaults === undefined || marginDefaults === null || onMargins === undefined ? null : (
+            /* Keyed by the document: what was half typed in one document's boxes never stands in the other's. */
             <MarginFields
+              key={documentId}
               value={margins ?? null}
               defaults={marginDefaults}
               outOfRange={marginNotes}

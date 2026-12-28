@@ -7,7 +7,7 @@ import { cancelTokenRequest } from './driveToken';
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const ABOUT_URL = 'https://www.googleapis.com/drive/v3/about';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
-const LIST_FIELDS = 'nextPageToken,files(id,name,appProperties)';
+const LIST_FIELDS = 'nextPageToken,files(id,name,appProperties,createdTime)';
 const WRITE_FIELDS = 'id,name,appProperties';
 const PAGE_SIZE = 1000;
 // A listing that keeps handing back the same page must not loop forever.
@@ -21,6 +21,7 @@ interface DriveFileResource {
   id?: string;
   name?: string;
   appProperties?: Record<string, string>;
+  createdTime?: string;
 }
 
 interface DriveFilePage {
@@ -44,7 +45,7 @@ const failure = async (action: string, response: Response): Promise<Error> => {
 
 // Files without our three properties were not written by this app; the folder is
 // private to it, so anything else there is ignored rather than trusted.
-const toRemoteFile = (file: DriveFileResource): RemoteDraftFile | null => {
+const toRemoteFile = (file: DriveFileResource): (RemoteDraftFile & { createdAt?: string }) | null => {
   const fileId = file.id;
   const draftId = file.appProperties?.draftId;
   const revisionText = file.appProperties?.revision;
@@ -52,7 +53,9 @@ const toRemoteFile = (file: DriveFileResource): RemoteDraftFile | null => {
   if (!fileId || !draftId || revisionText === undefined || !updatedAt) return null;
   const revision = Number(revisionText);
   if (!Number.isInteger(revision) || revision < 0) return null;
-  return { fileId, draftId, revision, updatedAt };
+  // createdTime is when Drive received the file, by Drive's own clock. updatedAt is the saving device's clock.
+  const createdAt = file.createdTime;
+  return { fileId, draftId, revision, updatedAt, ...(createdAt ? { createdAt } : {}) };
 };
 
 const isDraftRecord = (value: unknown): value is DraftRecord => {

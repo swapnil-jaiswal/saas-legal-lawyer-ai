@@ -547,3 +547,31 @@ describe('hearingSheet over 200 invented drafts of every live document type in b
     }
   })
 })
+
+describe('the court and number a paper asks for as its own questions', () => {
+  const sheetFor = (docTypeId: string, extra: Record<string, unknown> = {}) => hearingSheet({
+    matter: { ...emptyMatter(), docTypeId, docAnswers: { court: 'Court of the Civil Judge, Sampurnagar',
+      suit_number: 'Suit No. 45 of 2030', main_case: 'Writ Petition No. 77 of 2030' }, ...extra } as MatterBodyV1,
+    title: 'Invented', nextDate: null, orderNote: '', courtName: 'High Court', labelOf: (n) => `Annexure ${n}`, chosen: null,
+  })
+
+  it('takes an injunction application court and suit number from the answers its cause title prints', () => {
+    const sheet = sheetFor('injunction_application')
+    expect(sheet.court).toBe('Court of the Civil Judge, Sampurnagar')
+    expect(sheet.caseNumber).toBe('Suit No. 45 of 2030')
+    expect(sheet.missing).not.toContain('case_number')
+  })
+
+  it('names the pending case of an application filed in one, unless the case details hold a number', () => {
+    for (const id of ['other_party_application', 'interim_order_application', 'interim_relief_application']) {
+      expect(sheetFor(id).caseNumber).toBe('Writ Petition No. 77 of 2030')
+      expect(sheetFor(id, { caseDetails: { caseNumber: '12 of 2030' } }).caseNumber).toBe('12 of 2030')
+      expect(sheetFor(id).court).toBe('High Court')
+    }
+  })
+
+  it('leaves a paper that asks neither as it was', () => {
+    const sheet = sheetFor('petition')
+    expect([sheet.court, sheet.caseNumber]).toEqual(['High Court', ''])
+  })
+})

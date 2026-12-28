@@ -277,8 +277,10 @@ test.describe('the check of the final Word file', () => {
     await choose(page, field, { name: 'plain-invented.docx', mimeType: DOCX, buffer: Buffer.from('Invented plain words, not a zip file.') });
     await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.not_read'));
 
-    await choose(page, field, { name: 'old-invented.doc', mimeType: 'application/msword', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) });
-    await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.not_docx'));
+    await choose(page, field, { name: 'old-invented.doc', mimeType: 'application/msword', buffer: Buffer.concat([
+      Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.from('WordDocument', 'utf16le'),
+      Buffer.from([0xec, 0xa5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])]) });
+    await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.old_doc'));
 
     await choose(page, field, { name: 'empty-invented.docx', mimeType: DOCX, buffer: Buffer.alloc(0) });
     await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.not_read'));
