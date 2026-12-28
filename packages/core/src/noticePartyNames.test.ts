@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyMatter } from './matterOps'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, Party } from './matter'
 import { notesBeforeDownload } from './notesBeforeDownload'
 import { nameIsMissingFrom } from './noticePartyNames'
@@ -32,6 +34,12 @@ describe('a notice that never names a party', () => {
   it('names only the one of two addressees who is left out', () => {
     const body = 'My client Shri Z. Quillfeather calls upon Brackenfold Traders to pay within 15 days.'
     expect(unnamed(notice(body, [sender, first, second]))).toEqual(['addressee Party register, row 3'])
+  })
+
+  it('reads the same texts when the file has its court layout', () => {
+    const notes = notesBeforeDownload({ matter: notice('Pay within 15 days.', [sender]), document: 'notice_ni_138',
+      template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1 })
+    expect(notes.map((note) => note.kind)).toContain('party_unnamed')
   })
 
   it('is quiet on a paper that is not a notice, and on an empty notice', () => {
