@@ -79,6 +79,7 @@ import { extractQuotations } from '@arzi/core/quotation';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
+import type { ModelClient } from '../contract';
 import { buildOutgoing } from '../drafting/outgoing';
 import { extractMaskMap, extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
@@ -1029,6 +1030,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     return { call: (body: Parameters<typeof inner.call>[0]) => ifCurrent(body, () => inner.call(body)) };
   }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
+  // The drafting calls have an abort of their own, so "Stop waiting" stops that request and no other. The signal is
+  // made before the call is held for the register, so a call stopped meanwhile never goes out.
+  const draftingAbort = useRef<AbortController | null>(null);
+  const draftingModel = useMemo(() => ({ call: (body: Parameters<ModelClient['call']>[0]) => {
+    const own = new AbortController();
+    draftingAbort.current = own;
+    const close = (): void => { own.abort(); };
+    signal.addEventListener('abort', close);
+    if (signal.aborted) close();
+    const inner = createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(),
+      fetchImpl: (input, init) => fetchImpl(input, { ...init, signal: own.signal }) });
+    return ifCurrent(body, () => inner.call(body)).finally(() => { signal.removeEventListener('abort', close); });
+  } }), [relayBaseUrl, fetchImpl, signal, binding, ifCurrent]);
+  const abortDrafting = useCallback((): void => { draftingAbort.current?.abort(); }, []);
+
   const ik = useMemo(() => {
     const inner = createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
     const wrap = <T,>(call: () => Promise<T>): Promise<T> => call().then((result) => {
@@ -1691,7 +1707,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     runSectionFn: runSection,
     runExtractFn: runExtract,
     core: draftingCore,
-    client: model,
+    client: draftingModel,
+    abortRequest: abortDrafting,
     deps: { build, now, newId },
     passageText: (authorityId, passageId) => passageLookup.current?.passageFor(authorityId, passageId) ?? null,
     passageState: (authorityId, passageId) => passageLookup.current?.passageStateOf(authorityId, passageId) ?? 'unread',
@@ -2923,6 +2940,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const lines = [...(statusShown === null ? [] : [showInLang(t, statusShown)]),
     ...(draftingSpec === undefined ? [] : [t('sections.drafting_named', { section: titleInLang(t, draftingSpec.title) })])];
   const statusLine = lines.length === 0 ? null : lines.join(' ');
+  // The button goes with the press, so the keyboard is put on the notice that says what happened.
+  const faultRef = useRef<HTMLDivElement>(null);
+  const [gaveUp, setGaveUp] = useState(0);
+  useEffect(() => { if (gaveUp > 0) faultRef.current?.focus(); }, [gaveUp]);
+  const stopWaiting = drafting.stopWaiting;
+  const onStopWaiting = stopWaiting === null ? undefined : (): void => {
+    stopWaiting();
+    setGaveUp((n) => n + 1);
+  };
   // The line stands until the advocate opens the place it names or acts on the matter it points at: then it is
   // cleared, so a result already read or acted on is never read again as the newest one. The Entry tab is the facts
   // step of Brief now, the Sections and Questions tabs are the Draft stage.
@@ -3504,14 +3530,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       ) : null}
 
       {notice !== null ? <p ref={noticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
-      {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
+      {drafting.fault === null ? null : <div ref={faultRef} tabIndex={-1}><RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
         // A Try again after a failed section draft waits for the papers too. An extraction is not drafting: it goes on.
         if (lastDraftPress.current === 'section' && papersBlocks.length > 0) {
           setPapersNoticeOn(true);
           return;
         }
         if (drafting.retryFault() === 'preview') setPreviewOpen(true);
-      }} />}
+      }} /></div>}
       {papersNoticeOn && papersBlocks.length > 0 ? (
         <div role="alert" id="papers-block" style={noticeStyle}>
           <p style={{ margin: 0 }}>{t('reference_papers.block_heading')}</p>
@@ -3521,8 +3547,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           <button type="button" onClick={() => { goStage('brief'); setPapersFocus((n) => n + 1); }}>{t('reference_papers.block_show')}</button>
         </div>
       ) : null}
-      <p role="status" aria-label={t('workspace.last_request_label')} style={statusLine === null ? statusEmptyStyle : statusStyle}>
+      <p role="status" aria-label={t('workspace.last_request_label')} style={statusLine === null && onStopWaiting === undefined ? statusEmptyStyle : statusStyle}>
         {statusLine}
+        {onStopWaiting === undefined ? null : (
+          <>
+            {' '}
+            <button type="button" style={{ minHeight: 44 }} onClick={onStopWaiting}>{t('sections.stop_waiting')}</button>
+          </>
+        )}
         {statusShown !== null && drafting.statusTab !== null ? (
           <>
             {' '}
@@ -3640,6 +3672,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               render={renderText}
               baseParagraphs={baseParagraphs}
               busy={drafting.busy}
+              onStopWaiting={onStopWaiting}
               error={drafting.error === null ? null : showInLang(t, drafting.error)}
               instructions={drafting.instructions}
               onGenerate={onGenerateSection}

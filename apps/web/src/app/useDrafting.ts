@@ -246,6 +246,8 @@ export interface DraftingOptions {
   refreshMe?(): void;
   /** The workspace's own signal: aborted on close and on an account change. */
   signal?: AbortSignal;
+  /** Aborts the request this hook has on the way, when the advocate stops waiting for a section. */
+  abortRequest?: () => void;
   /**
    * The workspace's unsaved-edits store (decision 6.6). A typed revision instruction that is not yet sent or kept is
    * reported to it, so a change of stage, Close, a switch of draft and closing the tab ask first. Absent: nothing is
@@ -365,12 +367,19 @@ export interface Drafting {
   refreshPreview(): void;
   /** Sends the previewed body, byte for byte. */
   confirmSend(): Promise<void>;
+  /** Set once a section has been waited for too long: frees it and drops its answer, whenever that comes. */
+  stopWaiting: (() => void) | null;
   /** Sends nothing and drops the preview. */
   cancelPreview(): void;
   extract(): Promise<void>;
   clearStatus(): void;
   clearError(): void;
 }
+
+// "Stop waiting" is offered only this long after a section request goes out. The relay gives up on the model after its
+// timeoutMs, 120 seconds in wrangler.toml, so a slow good answer is still on its way until then; the rest is room for
+// the upload, the relay's own steps and the download.
+const STOP_WAITING_AFTER_MS = 150_000;
 
 /**
  * The marked passages a request leaves out of itself, as a reason and a count for each: nothing the model was not
@@ -461,7 +470,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
   const t = useT();
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
-    currentLine, editLine, refreshMe, signal, docType: chosenDocType, unsaved = null, keptStore = null,
+    currentLine, editLine, refreshMe, signal, abortRequest, docType: chosenDocType, unsaved = null, keptStore = null,
     people = null, caseBlockedMessage = null, applyGuardedMatter, nameGate } = o;
   const nameGateRef = useRef(nameGate);
   nameGateRef.current = nameGate;
@@ -699,6 +708,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     clearStatus();
   }, [clearStatus]);
 
+  // The clock is read on each tick, not counted by one long timer: timers stand still while a laptop sleeps.
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    setWaitedLong(false);
+    if (busy === null) return undefined;
+    const from = Date.now();
+    const tick = setInterval(() => { if (Date.now() - from >= STOP_WAITING_AFTER_MS) setWaitedLong(true); }, 1000);
+    return () => clearInterval(tick);
+  }, [busy]);
+  // Gives up the section request on the way; set while there is one.
+  const giveUp = useRef<(() => void) | null>(null);
+  const stopWaiting = useCallback((): void => { giveUp.current?.(); }, []);
+
   const confirmSend = useCallback(async (): Promise<void> => {
     clearStatus();
     const sending = preview;
@@ -776,7 +798,24 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = true;
     setBusy(sending.sectionId);
     setError(null);
+    // A preview left open across "Stop waiting" must not be sent beneath that call's notice.
+    setFault(null);
     const sent = { sent: false };
+    // Once given up, this call touches nothing more: not the matter, and not the state of a call made after it.
+    let givenUp = false;
+    giveUp.current = () => {
+      givenUp = true;
+      giveUp.current = null;
+      abortRequest?.();
+      running.current = false;
+      setBusy(null);
+      // A "wait for the section" line is no longer true.
+      setError(null);
+      // The request may have reached the model, so the notice says the app cannot tell whether it counted.
+      faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
+      setFault(relayFault('model', 'upstream_timeout'));
+      refreshMe?.();
+    };
     let result;
     try {
       result = await runSectionFn({
@@ -795,6 +834,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         retry: () => { void confirmSendRef.current(); },
       }, depsOf(sent));
     } catch {
+      if (givenUp) return;
+      giveUp.current = null;
       if (!stopped()) {
         if (sent.sent) {
           // The request reached the client before something on the app side threw: the answer was lost, so the app
@@ -811,6 +852,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       running.current = false;
       return;
     }
+    if (givenUp) return;
+    giveUp.current = null;
     refreshMe?.();
     running.current = false;
     setBusy(null);
@@ -909,7 +952,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
-    applyGuardedMatter]);
+    applyGuardedMatter, abortRequest]);
   confirmSendRef.current = confirmSend;
 
   const extract = useCallback(async (): Promise<void> => {
@@ -1015,6 +1058,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,
+    stopWaiting: busy !== null && waitedLong ? stopWaiting : null,
     generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearStatus, clearError,
   };
 };

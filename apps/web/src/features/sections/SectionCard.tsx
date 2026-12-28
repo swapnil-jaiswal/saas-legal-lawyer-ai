@@ -107,6 +107,8 @@ export interface SectionCardProps {
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
   render(text: string): string;
   busy: boolean;
+  /** Given once the section has been waited for too long: the button beside the waiting words. */
+  onStopWaiting?: () => void;
   // What the advocate has typed towards a revision of this section. It is the workspace's, so it outlives a
   // card that is unmounted by a change of tab or document.
   instruction: string;
@@ -150,6 +152,7 @@ export const SectionCard = ({
   labels,
   render,
   busy,
+  onStopWaiting,
   instruction,
   onGenerate,
   onRevise,
@@ -412,6 +415,9 @@ export const SectionCard = ({
             {t('stagesix_paper.draft_section')}
           </button>
           {busy ? <span className="muted" style={emptyStyle}>{t('sections.drafting_now')}</span> : null}
+          {busy && onStopWaiting !== undefined
+            ? <button type="button" style={{ minHeight: 44 }} onClick={onStopWaiting}>{t('sections.stop_waiting')}</button>
+            : null}
           {needsFact ? (
             <>
               <span className="muted" style={emptyStyle}>{t('workspace.msg.confirm_fact_first')}</span>

@@ -50,6 +50,8 @@ const actionStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center
 export interface SectionsScreenInstructionProps {
   instructions?: Readonly<Partial<Record<ModelSectionId, string>>>;
   onInstruction?(sectionId: ModelSectionId, text: string): void;
+  /** Given once a section has been waited for too long. */
+  onStopWaiting?: () => void;
 }
 
 /**
@@ -125,6 +127,7 @@ export const SectionsScreen = ({
   labels,
   render,
   busy,
+  onStopWaiting,
   error,
   instructions,
   onGenerate,
@@ -325,6 +328,7 @@ export const SectionsScreen = ({
               labels={labels}
               render={render}
               busy={busy === spec.id}
+              onStopWaiting={onStopWaiting}
               instruction={instructionOf(spec.id)}
               onGenerate={() => {
                 if (isModelSection(spec)) onGenerate(spec.id);
