@@ -190,6 +190,7 @@ import type { Authorities } from './useAuthorities';
 import { createAccountBinding } from './accountBinding';
 import { createIkSessionScope } from '../authorities/ikSession';
 import { useWide } from '../ui/useWide';
+import { pushSheetEntry } from './navHistory';
 import { StageStepper } from './workspace/StageStepper';
 import './workspace/draftHeader.css';
 import { FirstDraftNote } from '../ui/FirstDraftNote';
@@ -498,6 +499,15 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
     setOpen(false);
     onMenuClosed?.();
   }, [onMenuClosed]);
+  // Below 1024 px the open menu has its own history entry, as a side sheet has: the phone's Back closes the menu and
+  // the draft stays open.
+  const wide = useWide();
+  const closeMenuRef = useRef(closeMenu);
+  closeMenuRef.current = closeMenu;
+  useEffect(() => {
+    if (!open || wide) return undefined;
+    return pushSheetEntry(() => closeMenuRef.current());
+  }, [open, wide]);
   // A press outside the menu closes it. Escape closes it and puts the focus back on its button.
   useEffect(() => {
     if (!open) return undefined;
