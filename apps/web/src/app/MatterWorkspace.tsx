@@ -108,6 +108,7 @@ import { ChequeDatesBox } from '../features/chequeDates/ChequeDatesBox';
 import { readChequeDatesSetting } from '../features/chequeDates/chequeDatesSetting';
 import { chequeDates } from '@arzi/core/cheque/rules';
 import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
+import { partiesLineOf } from '../features/entry/partiesLine';
 import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
 import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
 import { DocSuggestions } from '../features/doctype/DocSuggestions';
@@ -2947,8 +2948,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const extraStatus = useMemo(() => ({ diaryCount: diaryEntries.length }), [diaryEntries.length]);
   const namedParties = useMemo(() => realParties(matter.parties).filter((party) => party.name.trim() !== ''),
     [matter.parties]);
-  const partiesLine = namedParties.length === 0 ? null : namedParties
-    .map((party) => party.name.trim()).join(` ${t('stagesix_wiring.parties_versus')} `);
+  const partiesLine = partiesLineOf(namedParties, t('stagesix_wiring.parties_versus'),
+    definition?.parties.some((party) => party.role === 'other_person') === true);
   const docSections = useMemo(() => ALL_CATALOGUE.filter((spec) => spec.document === document), [document]);
   const sectionsDrafted = docSections.filter((spec) => {
     const inForce = revisionInForce(matter.sections[spec.id]);
