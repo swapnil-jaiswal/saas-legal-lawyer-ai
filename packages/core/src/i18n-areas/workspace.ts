@@ -362,4 +362,25 @@ export const workspaceWords: UiCatalogue = {
     en: 'Google sign-in could not start. Check the connection and reload the page.',
     hi: 'Google से साइन इन शुरू नहीं हो सका। कनेक्शन जाँचें और पेज फिर से लोड करें।',
   },
+  // The banner lines useDrafts keeps in English; the screen finds them by that line.
+  'workspace.drafts.store_unavailable': {
+    en: 'The drafts saved on this device could not be opened. Try again.',
+    hi: 'इस डिवाइस पर सहेजे गए मसौदे खोले नहीं जा सके। फिर कोशिश करें।',
+  },
+  'workspace.drafts.list_unreadable': {
+    en: 'The drafts on this device could not be read. Try again.',
+    hi: 'इस डिवाइस के मसौदे पढ़े नहीं जा सके। फिर कोशिश करें।',
+  },
+  'workspace.drafts.new_draft_lost': {
+    en: 'Your new draft could not be saved. Try again.',
+    hi: 'आपका नया मसौदा सहेजा नहीं जा सका। फिर कोशिश करें।',
+  },
+  'workspace.drafts.delete_failed': {
+    en: 'The draft could not be deleted. Try again.',
+    hi: 'मसौदा हटाया नहीं जा सका। फिर कोशिश करें।',
+  },
+  'workspace.drafts.draft_changed': {
+    en: 'This draft changed after you opened it. Look at the new version, then delete again.',
+    hi: 'आपके खोलने के बाद यह मसौदा बदल गया। नया रूप देख लें, फिर दोबारा हटाएँ।',
+  },
 }
