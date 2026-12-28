@@ -10,6 +10,7 @@ import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/ex
 import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
 import { MARGIN_OVERRIDE_KEYS, marginRangeProblem, parseMarginText } from '@arzi/core/margins';
+import { PLACEHOLDER_TEXT } from '@arzi/core/exportGate';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -116,6 +117,12 @@ const PARTY_ROLE_REPAIR = /^Choose a role for (.+)$/;
 /** One line of the counter affidavit's paragraph-number warning: a part name and its present numbers. */
 const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the writ petition): (.+)$/;
 
+/** The catalogue key of each sentence the placeholder check writes after the place. */
+const PLACEHOLDER_KEY: readonly (readonly [string, string])[] = [
+  [`: ${PLACEHOLDER_TEXT.citation_removed}`, 'export_panel.detail.citation_removed'],
+  [`: ${PLACEHOLDER_TEXT.marker}`, 'export_panel.detail.marker_left'],
+];
+
 /**
  * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
  * (only a section key is read as its heading), and a Hindi screen names the case details in the words of the Entry form,
@@ -124,6 +131,8 @@ const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the w
 export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   const heading = SECTION_TITLE_OF_KEY.get(label);
   if (lang === 'en') return heading ?? label;
+  const placeholder = PLACEHOLDER_KEY.find(([sentence]) => label.endsWith(sentence));
+  if (placeholder !== undefined) return t(placeholder[1], { place: label.slice(0, -placeholder[0].length) });
   const count = ROLE_NOT_PRINTED.exec(label);
   if (count !== null) {
     return t(Number(count[1]) === 1 ? 'export_panel.detail.role_not_printed_one' : 'export_panel.detail.role_not_printed_many',

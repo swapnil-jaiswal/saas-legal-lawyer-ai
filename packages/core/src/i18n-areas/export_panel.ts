@@ -125,6 +125,16 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Para-wise reply to the writ petition: {numbers}',
     hi: 'रिट याचिका का पैरा-वार उत्तर: {numbers}',
   },
+  // The line under a placeholder check: the place the check names, then what to do there. The English sentences are the
+  // check's own, word for word (exportGate.ts PLACEHOLDER_TEXT).
+  'export_panel.detail.citation_removed': {
+    en: '{place}: a citation was taken out here. Write the sentence without it, or add the judgment.',
+    hi: '{place}: यहाँ से एक उद्धरण हटाया गया है। वाक्य उसके बिना लिखें, या निर्णय जोड़ें।',
+  },
+  'export_panel.detail.marker_left': {
+    en: '{place}: a placeholder is still in the text here. Write the words out, or remove it.',
+    hi: '{place}: यहाँ पाठ में अब भी एक रिक्त-चिह्न है। शब्द पूरे लिखें, या इसे हटा दें।',
+  },
   'export_panel.detail.no_numbers': { en: 'none', hi: 'कोई नहीं' },
   // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the
   // Brief (parties.case.*), so a Hindi screen never lists English field names. The one detail that is not a field

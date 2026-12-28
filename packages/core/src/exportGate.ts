@@ -471,7 +471,7 @@ function exParteReasonGaps(m: MatterBodyV1, definition: DocTypeDefinition | null
 
 // What each placeholder prints as, and what the advocate can do about it. The words are fixed phrases: never a value
 // from the matter and never a name.
-const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
+export const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
   citation_removed: 'a citation was taken out here. Write the sentence without it, or add the judgment.',
   marker: 'a placeholder is still in the text here. Write the words out, or remove it.',
 };

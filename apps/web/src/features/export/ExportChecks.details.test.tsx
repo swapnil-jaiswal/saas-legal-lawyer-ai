@@ -7,6 +7,9 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
+import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
+import { exportGate } from '@arzi/core/exportGate'
+import type { MatterBodyV1 } from '@arzi/core/matter'
 import { renderHindi } from '../../i18n/testing'
 import { ExportChecks } from './ExportChecks'
 
@@ -134,5 +137,44 @@ describe('the sections to open for a missing basis', () => {
       words('sections.title.affidavit_in_support', 'hi'),
     ])
     expect(within(list).queryByText('Facts')).not.toBeInTheDocument()
+  })
+})
+
+describe('the places where a placeholder is still in the text', () => {
+  const lines = (): readonly string[] => {
+    const at = '2099-01-01T00:00:00Z'
+    const text = 'Zorvan says [citation removed] and { court } here.'
+    const matter: MatterBodyV1 = {
+      kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+      questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      sections: { facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null, revisions: [
+        { rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id: 'f-1', text, factIds: [], basis: null }] }] } },
+    }
+    const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up', revision: 1 } as CourtTemplateV1
+    const gate = exportGate({ matter, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: { items: [], complete: true }, importPending: false, defects: [] })
+    return gate.items.find((one) => one.id === 'placeholder_left')?.detail ?? []
+  }
+
+  it('says what to do in Hindi on a Hindi screen, keeping the place the check names', () => {
+    const detail = lines()
+    expect(detail).toHaveLength(2)
+    renderHindi(<ExportChecks gate={gateOf([item('placeholder_left', 'block', detail)])} gateText={gateText} />)
+    const list = screen.getByRole('list', { name: words('export_panel.places.placeholder_left', 'hi') })
+    const shown = within(list).getAllByRole('listitem').map((row) => row.textContent ?? '')
+    for (const row of shown) {
+      expect(row.startsWith('Facts, paragraph 1: ')).toBe(true)
+      expect(row.slice('Facts, paragraph 1: '.length)).not.toMatch(/[A-Za-z]/)
+    }
+    expect(new Set(shown).size).toBe(2)
+  })
+
+  it('reads in English exactly as the check reports it', () => {
+    const detail = lines()
+    render(<ExportChecks gate={gateOf([item('placeholder_left', 'block', detail)])} gateText={gateText} />)
+    const list = screen.getByRole('list', { name: words('export_panel.places.placeholder_left', 'en') })
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(detail)
   })
 })
