@@ -73,15 +73,15 @@ describe('a table row', () => {
 
 describe('how long a table row may be to stay whole', () => {
   const { doc, template } = builtOf('first_appeal', {});
-  const rowWith = (letters: number, widthPct: number, marginMm: number, fontSizePt = 14): string => {
-    const text = 'x'.repeat(letters);
+  const rowWith = (letters: number | string, widthPct: number, marginMm: number, fontSizePt = 14): string => {
+    const text = typeof letters === 'string' ? letters : 'x'.repeat(letters);
     const columns = [widthPct, 100 - widthPct].map((width) => ({ label: '', widthPct: width, align: 'left' as const }));
     const row = { header: false, cells: [{ value: { text }, bold: false }, { value: { text: 'y' }, bold: false }] };
     const table = { kind: 'table' as const, id: 'one', columns, rows: [row], bookmark: null };
     const sections = doc.sections.map((section, at) => (at === 0 ? { ...section, blocks: [table] } : section));
     const margins = { topMm: marginMm, bottomMm: marginMm, leftMm: marginMm, rightMm: marginMm };
     return rowsOf(written({ doc: { ...doc, sections, margins } as CaseDocument,
-      template: { ...template, body: { ...template.body, fontSizePt } } })).find((found) => found.includes(text)) ?? '';
+      template: { ...template, body: { ...template.body, fontSizePt } } })).find((found) => found.includes('>x')) ?? '';
   };
 
   it('is less in a narrow column, with wide margins and in large letters', () => {
@@ -89,6 +89,12 @@ describe('how long a table row may be to stay whole', () => {
     expect(rowWith(300, 10, 25)).not.toContain('w:cantSplit');
     expect(rowWith(300, 60, 60)).not.toContain('w:cantSplit');
     expect(rowWith(300, 60, 25, 28)).not.toContain('w:cantSplit');
+  });
+
+  it('counts every line break, tab and wide letter', () => {
+    for (const end of ['\n', '\r', '\u2028']) expect(rowWith(`x${end}`.repeat(60), 60, 25)).not.toContain('w:cantSplit');
+    expect(rowWith('x\t'.repeat(200), 60, 25)).not.toContain('w:cantSplit');
+    expect(rowWith(`x${'mW'.repeat(150)}`, 60, 25)).not.toContain('w:cantSplit');
   });
 });
 

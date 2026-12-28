@@ -521,13 +521,15 @@ const CELL_SIDE_MARGINS = 216;       // Word's own space beside the text of a ce
 const LETTER_WIDTH_EM = 0.55;
 const LINE_HEIGHT_EM = 1.5;          // a line of Devanagari stands higher than one of Latin letters
 const NARROW_LETTERS_PER_LINE = 8;   // below this most words end their line, so every word is counted as one more
+// The text as wide as it can print: a tab reaches to the next stop, and a few letters are twice as wide as the rest.
+const reckoned = (line: string): string => line.replace(/\t/g, 'x'.repeat(10)).replace(/[mwMW@%—]/g, 'xx');
 const keepsRowWhole = (row: DocTable['rows'][number], columnTwips: readonly number[], ctx: Ctx): boolean => {
   const em = ctx.t.body.fontSizePt * TWENTIETHS_PER_POINT;
   const linesThatFit = Math.floor(ctx.textHeight / 2 / (em * LINE_HEIGHT_EM));
   return row.cells.every((cell, at) => {
     if (!('text' in cell.value) || cell.value.text === '') return linesThatFit >= 1;
     const perLine = Math.max(1, Math.floor(((columnTwips[at] ?? 0) - CELL_SIDE_MARGINS) / (em * LETTER_WIDTH_EM)));
-    const lines = cell.value.text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine))
+    const lines = cell.value.text.split(/\r\n|[\r\n\u2028\u2029]/).map(reckoned).reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine))
       + (perLine < NARROW_LETTERS_PER_LINE ? line.split(' ').length : 0), 0);
     return lines <= linesThatFit;
   });
