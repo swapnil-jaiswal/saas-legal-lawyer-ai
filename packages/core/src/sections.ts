@@ -65,7 +65,10 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
     chronology: m.chronology.filter((c) => c.status === 'confirmed')
-      .map((c) => ({ id: c.id, dateText: c.dateText, event: c.event, annexure: c.annexureId })),
+      // A date chosen only in the calendar travels as it is stored, like the order's date below: the list of dates
+      // prints it, so the draft is told it too.
+      .map((c) => ({ id: c.id, dateText: hasVisibleText(c.dateText) ? c.dateText : c.date ?? '', event: c.event,
+        annexure: c.annexureId })),
     annexures: m.annexures.map((a) => ({ id: a.id, label: a.label, description: a.description })),
     // An answer marked "Not applicable" keeps its words on screen but is not sent: no paper prints it either.
     interview: m.interview.map((i) => ({ key: i.key, answer: i.notApplicable ? '' : i.answer })),

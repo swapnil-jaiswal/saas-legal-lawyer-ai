@@ -11,8 +11,8 @@ Each party has seven fields.
 - "Name as it should appear in court": the name as the cause title should print it.
 - "Other spellings of this name": every other way that party is written in the order or the facts, behind "Address and other details" in the party's sheet.
 - "Choose the role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
-- "Description": a short note for you, such as the office the person holds.
-- "Age", "Parentage (for example son of ...)" and "Address": fill these in for the deponent. They print in the opening line of the affidavit and nowhere else and they never leave your browser for a draft.
+- "Description": who the party is, such as the office the person holds. It prints under the party's name in the memo of parties, where the paper has one, and the drafting request carries it. Do not write a private note here.
+- "Age", "Parentage (for example son of ...)" and "Address": fill in all three for the deponent. They print in the opening line of the affidavit. An address also prints under that party's name in the memo of parties, where the paper has one. These three never leave your browser for a draft.
 
 Press "Add party" for the next one. "Move up" and "Move down" set the order of the parties and "Remove" takes one away. With no party added you see "No parties yet".
 

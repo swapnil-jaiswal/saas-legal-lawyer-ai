@@ -135,6 +135,10 @@ export const citationsWords: UiCatalogue = {
     en: 'Every citation in the text is on the authorities list and confirmed.',
     hi: 'पाठ में हर हवाला प्राधिकार सूची में है और पुष्ट है।',
   },
+  'citations.gate_allowed_self_note': {
+    en: 'Every citation in the text is confirmed or was checked by you. The app did not check the ones you checked yourself.',
+    hi: 'पाठ का हर हवाला पुष्ट है या आपने स्वयं जाँचा है। जिन्हें आपने जाँचा, उन्हें ऐप ने नहीं जाँचा।',
+  },
   'citations.gate_blocked_note': {
     en: 'Download stays blocked until each citation is confirmed against a passage from the identified judgment.',
     hi: 'जब तक हर हवाले की पुष्टि पहचाने गए निर्णय के किसी अंश के सामने नहीं हो जाती, डाउनलोड रुका रहेगा।',
