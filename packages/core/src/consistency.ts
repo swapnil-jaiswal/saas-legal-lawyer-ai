@@ -325,7 +325,11 @@ interface Occluder { start: number; end: number }
 // passed over, so an unusual way of naming a party with the wrong role is still flagged.
 const POINTING_WORDS: ReadonlySet<string> = new Set(['to', 'by', 'against', 'with', 'from', 'before', 'of', 'for', 'on', 'upon',
   'at', 'after', 'and', 'or', 'nor', 'that', 'than', 'between', 'through', 'towards', 'unto', 'over', 'when', 'while', 'if', 'because',
-  'met', 'sued', 'told', 'gave', 'paid', 'saw', 'beat', 'sent', 'sold', 'left', 'heard', 'took', 'threw', 'sought', 'wrote', 'hit', 'let'])
+  'met', 'sued', 'told', 'gave', 'paid', 'saw', 'beat', 'sent', 'sold', 'left', 'hear', 'heard', 'took', 'threw', 'sought', 'wrote', 'hit', 'let',
+  // These open a clause of their own: "a representation which the respondent ignored".
+  'which', 'whom', 'where', 'whereas', 'although', 'though', 'until', 'unless', 'how', 'what', 'why'])
+// "but", "so" and "yet" open one only after a comma: "not a stranger but the respondent" still names a role.
+const CLAUSE_AFTER_COMMA = /[,;]\s*(?:but|so|yet)$/u
 // Words in "-ed" that describe a party and are no verb between two persons.
 const DESCRIBING_ED = /^(?:aggrieved|(?:above|afore|under|said)?-?named|aforementioned|abovementioned|undersigned|deceased|accused|termed|styled|referred|arrayed|impleaded|aged|retired|married|described|so-called)$/u
 // Words between that word and the role or the name: "to the said petitioner", "met Shri X".
@@ -334,8 +338,10 @@ const LEADING_WORDS = /(?:(?<![\p{L}\p{N}])(?:the|a|an|said|sole|only|present|or
 /** The words between end with a preposition or a verb that points at somebody else: "sent a notice to the", "heard". */
 const pointsElsewhere = (between: string): boolean => {
   // Only a plain English word in small letters counts: after a comma, a bracket, a quotation mark or a name nothing does.
-  const last = /(?<![\p{L}\p{M}\p{N}/'’-])[a-z]+$/u.exec(between.replace(LEADING_WORDS, '').trimEnd())?.[0]
+  const words = between.replace(LEADING_WORDS, '').trimEnd()
+  const last = /(?<![\p{L}\p{M}\p{N}/'’-])[a-z]+$/u.exec(words)?.[0]
   if (last === undefined) return false
+  if (CLAUSE_AFTER_COMMA.test(words)) return true
   // "X called the petitioner" is a call; "X (called the petitioner)" and "hereinafter called the petitioner" are names.
   if (last === 'called') return /^\s+called\b/u.test(between)
   return POINTING_WORDS.has(last) || (last.length > 4 && last.endsWith('ed') && !DESCRIBING_ED.test(last))
