@@ -4,7 +4,7 @@ The app asks rather than guesses. Every gap it finds becomes a question in the "
 
 ## Where the questions come from
 
-- The seven topics of the interview in the "Brief" step "Questions about the case": territorial jurisdiction, maintainability and alternative remedy, delay, earlier proceedings, necessary parties, urgency and the deponent's authority.
+- The seven topics of the interview in the "Brief" step "Questions about the case": territorial jurisdiction, maintainability and alternative remedy, delay, earlier proceedings, necessary parties, urgency and the deponent's authority. A legal notice is not asked about maintainability and alternative remedy or the deponent's authority.
 - A question of the document type itself, asked on the same step for some types.
 - A fact that a section needs and the two boxes do not carry.
 - A date missing from the list of dates.
@@ -44,7 +44,7 @@ The interview shows one topic at a time, with "Previous topic" and "Next topic" 
 
 "Show full form" puts every topic on one page, for the days you would rather type it all at once. "Show interview" goes back to one at a time.
 
-The same Brief step also has "Stay sought" and "Interim relief" for the stay application. Both are kept with the matter and the stay is drafted from them.
+The same Brief step also has "Stay sought" and "Interim relief" for the stay application. Both are kept with the matter and the stay is drafted from them. A legal notice and an affidavit of evidence do not ask for them. A draft that already holds an answer to a question left out this way still shows it, so you can read and change it.
 
 ## Questions a document type asks
 

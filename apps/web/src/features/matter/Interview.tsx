@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
+import type { DocTypeId } from '@arzi/core/doctype';
+import { interviewAsksStay, interviewAsksTopic } from '@arzi/core/interviewTopics';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
@@ -170,11 +172,30 @@ const WideTopicAsk = ({ title, question, boxId, boxKey, stored, last, onAnswer, 
 
 // The seven-topic interview with a full-form switch. Answers and stay choices are controlled by
 // the workspace: the component only reports what the advocate typed or ticked, with the topic key.
-export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange, asks }: InterviewProps) => {
+export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange, asks, paper = 'petition' }:
+InterviewProps & {
+  /** The kind of paper asked about: a topic that cannot apply to it is left out unless the draft already holds it. */
+  paper?: DocTypeId;
+}) => {
   const t = useT();
   const fieldId = useId();
   const reliefRef = useRef<HTMLTextAreaElement | null>(null);
-  const [index, setIndex] = useState(0);
+  // The topic on screen is held by its key: a topic that joins the list (another copy brought an answer for it) must
+  // not change the question under the advocate's hands.
+  const [topicAt, setTopicAt] = useState<InterviewKey>(TOPICS[0].topic);
+  // Whatever the draft holds is shown, so it can be read and changed: an entry is there once a topic was typed in or
+  // ticked, and stays after it is emptied.
+  const topics = TOPICS.filter((entry) => interviewAsksTopic(paper, entry.topic)
+    || answers.some((given) => given.key === entry.topic));
+  const index = Math.max(0, topics.findIndex((entry) => entry.topic === topicAt));
+  const setIndex = (next: number): void => {
+    const entry = topics[next];
+    if (entry !== undefined) setTopicAt(entry.topic);
+  };
+  // Once shown, the stay boxes stay while the screen is open, so emptying one does not take it away mid-word.
+  const stayHeld = useRef(false);
+  if (stay.sought || stay.interimRelief !== '') stayHeld.current = true;
+  const askStay = interviewAsksStay(paper) || stayHeld.current;
   const wide = useWide();
   const oneAtATime = wide && mode === 'interview';
 
@@ -184,13 +205,13 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
     if (boxKey === 'interview:stay:interim_relief') return true
     const match = /^interview:([a-z_]+):answer$/.exec(boxKey)
     if (match === null) return false
-    const at = TOPICS.findIndex((entry) => entry.topic === match[1])
+    const at = topics.findIndex((entry) => entry.topic === match[1])
     if (at < 0) return false
     setIndex(at)
     return true
   })
 
-  const current = TOPICS[index] ?? TOPICS[0];
+  const current = topics[index] ?? TOPICS[0];
 
   // A step that takes the focused control away still keeps the keyboard in the interview. "Answer later" goes with
   // its topic, so the next question's answer box takes the focus; a Next that reaches the last topic and is drawn
@@ -207,10 +228,10 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
     if (box instanceof HTMLElement) box.focus();
   }, [index, fieldId]);
   const stepNext = (): void => {
-    const next = Math.min(TOPICS.length - 1, index + 1);
+    const next = Math.min(topics.length - 1, index + 1);
     if (next === index) return;
     setIndex(next);
-    if (next === TOPICS.length - 1) previousRef.current?.focus();
+    if (next === topics.length - 1) previousRef.current?.focus();
   };
   const stepPrevious = (): void => {
     const next = Math.max(0, index - 1);
@@ -252,7 +273,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   };
 
   const goTo = (next: number): void => {
-    setIndex(Math.max(0, Math.min(TOPICS.length - 1, next)));
+    setIndex(Math.max(0, Math.min(topics.length - 1, next)));
   };
 
   // Item 12, on a wide screen: one topic per screen as a real question.
@@ -271,12 +292,12 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         stored={stored}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
         onLater={() => {
-          const next = TOPICS[index + 1];
+          const next = topics[index + 1];
           if (next === undefined) return;
           boxToFocus.current = `${fieldId}-${next.topic}`;
           setIndex(index + 1);
         }}
-        last={index === TOPICS.length - 1}
+        last={index === topics.length - 1}
         onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: stored?.notApplicable !== true })}
       />
     );
@@ -308,7 +329,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         oneAtATime ? (
           <div style={{ marginTop: 12 }}>
             <nav aria-label={t('stagesix_questions.topics_label')} style={topicRowStyle}>
-              {TOPICS.map((entry, at) => (
+              {topics.map((entry, at) => (
                 <button
                   key={entry.topic}
                   type="button"
@@ -325,7 +346,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
               <button type="button" ref={previousRef} onClick={stepPrevious} disabled={index === 0}>
                 {t('stagesix_questions.previous_topic')}
               </button>
-              <button type="button" ref={nextRef} onClick={stepNext} disabled={index === TOPICS.length - 1}>
+              <button type="button" ref={nextRef} onClick={stepNext} disabled={index === topics.length - 1}>
                 {t('stagesix_questions.next_topic')}
               </button>
             </div>
@@ -333,7 +354,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         ) : (
           <div style={{ marginTop: 12 }}>
             <p className="muted" style={progressStyle}>
-              {t('interview.topic_of', { current: index + 1, total: TOPICS.length })}
+              {t('interview.topic_of', { current: index + 1, total: topics.length })}
             </p>
             {renderTopic(current)}
             <div style={buttonRowStyle}>
@@ -344,7 +365,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
                 type="button"
                 ref={nextRef}
                 onClick={stepNext}
-                disabled={index === TOPICS.length - 1}
+                disabled={index === topics.length - 1}
               >
                 {t('interview.next')}
               </button>
@@ -352,41 +373,43 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           </div>
         )
       ) : (
-        <div style={{ marginTop: 12 }}>{TOPICS.map(renderTopic)}</div>
+        <div style={{ marginTop: 12 }}>{topics.map(renderTopic)}</div>
       )}
 
-      <fieldset style={cardStyle}>
-        <legend style={legendStyle}>{t('interview.stay')}</legend>
-        <div style={checkRowStyle}>
-          <input
-            id={stayFieldId}
-            type="checkbox"
-            style={checkBoxStyle}
-            checked={stay.sought}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => onStayChange({ sought: event.target.checked, interimRelief: stay.interimRelief })}
-          />
-          <label style={checkLabelStyle} htmlFor={stayFieldId}>
-            {t('interview.stay_sought')}
-          </label>
-        </div>
-        <div style={{ marginTop: 8 }}>
-          <label style={labelStyle} htmlFor={reliefId}>
-            {t('interview.interim_relief')}
-          </label>
-          <textarea
-            id={reliefId}
-            ref={reliefRef}
-            style={controlStyle}
-            rows={3}
-            value={stay.interimRelief}
-            onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onStayChange({ sought: stay.sought, interimRelief: event.target.value })}
-          />
-          <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
-            onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
-            boxKey="interview:stay:interim_relief"
-            label={t('interview.interim_relief')} tab="brief" />
-        </div>
-      </fieldset>
+      {askStay ? (
+        <fieldset style={cardStyle}>
+          <legend style={legendStyle}>{t('interview.stay')}</legend>
+          <div style={checkRowStyle}>
+            <input
+              id={stayFieldId}
+              type="checkbox"
+              style={checkBoxStyle}
+              checked={stay.sought}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => onStayChange({ sought: event.target.checked, interimRelief: stay.interimRelief })}
+            />
+            <label style={checkLabelStyle} htmlFor={stayFieldId}>
+              {t('interview.stay_sought')}
+            </label>
+          </div>
+          <div style={{ marginTop: 8 }}>
+            <label style={labelStyle} htmlFor={reliefId}>
+              {t('interview.interim_relief')}
+            </label>
+            <textarea
+              id={reliefId}
+              ref={reliefRef}
+              style={controlStyle}
+              rows={3}
+              value={stay.interimRelief}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onStayChange({ sought: stay.sought, interimRelief: event.target.value })}
+            />
+            <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
+              onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
+              boxKey="interview:stay:interim_relief"
+              label={t('interview.interim_relief')} tab="brief" />
+          </div>
+        </fieldset>
+      ) : null}
     </div>
   );
 };
