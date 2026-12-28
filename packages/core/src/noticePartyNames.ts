@@ -69,6 +69,30 @@ const firstLetters = (words: readonly string[]): string => words.map((word) => w
 const spelledOut = (words: readonly string[]): string[] =>
   words.map((word) => (/^\p{L}\p{M}*$/u.test(word) ? word : ' ')).join('').split(' ').filter((run) => run.length > 1)
 
+// Short sounds with other vowels ("Gita", "Geeta"): alike only where both words are of four letters or more.
+const longSounds = (list: readonly string[]): string[] => list.filter((one) => one.length >= 4).flatMap(sounds)
+
+const readText = (text: string) => {
+  const words = wordsOf(text)
+  const pairs = joinedPairs(words)
+  return {
+    words,
+    said: new Set([...words, ...pairs]),
+    heard: [...new Set(words.filter((word) => !NO_INITIALS.has(word)).flatMap(sounds))],
+    // Two words read as one ("Ram Kumar", "Ramkumar") count only in full: a part of them is chance ("Sir/Madam").
+    together: new Set(pairs.flatMap(sounds)),
+    longHeard: new Set(longSounds(words)),
+    letters: spelledOut(words),
+    inFull: [firstLetters(words), firstLetters(words.filter((word) => !LINKS.has(word)))],
+  }
+}
+// The parties of one notice are looked for one after the other in the same text: it is read once for all of them.
+let lastRead: { text: string; read: ReturnType<typeof readText> } | null = null
+const heardIn = (text: string): ReturnType<typeof readText> => {
+  if (lastRead?.text !== text) lastRead = { text, read: readText(text) }
+  return lastRead.read
+}
+
 /**
  * True only when the text clearly does not hold this party's name. `names` is the name as typed and its aliases.
  * False for a name with no telling word, and for a text that is not wholly in the script of the name.
@@ -76,13 +100,7 @@ const spelledOut = (words: readonly string[]): string[] =>
 export const nameIsMissingFrom = (names: readonly string[], text: string): boolean => {
   const script = scriptOf(text)
   if (script === null) return false
-  const words = wordsOf(text)
-  const said = [...words, ...joinedPairs(words)]
-  const heard = words.filter((word) => !NO_INITIALS.has(word)).flatMap(sounds)
-  // Two words read as one ("Ram Kumar", "Ramkumar") count only in full: a part of them is chance ("Sir/Madam").
-  const together = joinedPairs(words).flatMap(sounds)
-  const letters = spelledOut(words)
-  const inFull = [firstLetters(words), firstLetters(words.filter((word) => !LINKS.has(word)))]
+  const { words, said, heard, together, longHeard, letters, inFull } = heardIn(text)
   let told = false
   for (const name of names) {
     if (name.trim() === '') continue
@@ -94,7 +112,7 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
     if (short.length >= 2 && short.length <= 6 && short === short.toUpperCase() && short !== short.toLowerCase()
       && inFull.some((letters) => letters.includes(short.toLowerCase()))) return false
     // A two-letter name ("Om") is too short to compare by sound, but the word itself in the text still counts.
-    if (own.some((word) => word.length >= 2 && !EMPTY_WORDS.has(word) && said.includes(word))) return false
+    if (own.some((word) => word.length >= 2 && !EMPTY_WORDS.has(word) && said.has(word))) return false
     const telling = own.filter((word) => !EMPTY_WORDS.has(word) && word.length >= (script === 'latin' ? 3 : 2))
     if (telling.length === 0) continue
     if (greetedAlike(words, telling)) return false
@@ -106,13 +124,10 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
       && telling.slice(1).some((one) => one[0] === words[at + 1]?.[0]))) return false
     told = true
     const written = [...telling, ...joinedPairs(own)]
-    if (written.some((one) => said.includes(one))) return false
+    if (written.some((one) => said.has(one))) return false
     if (written.flatMap(sounds).some((one) => heard.some((word) => soundsAlike(one, word))
-      || (one.length >= 3 && together.includes(one)))) return false
-    // Short sounds with other vowels ("Gita", "Geeta"): alike only where both words are of four letters or more.
-    const long = (list: readonly string[]): string[] => list.filter((one) => one.length >= 4).flatMap(sounds)
-    const longHeard = long(words)
-    if (long(written).some((one) => one.length >= 2 && longHeard.includes(one))) return false
+      || (one.length >= 3 && together.has(one)))) return false
+    if (longSounds(written).some((one) => one.length >= 2 && longHeard.has(one))) return false
     // Initials of the whole name, with and without its small words and the form of the firm.
     const forms = [own, own.filter((word) => !LINKS.has(word)), own.filter((word) => !EMPTY_WORDS.has(word))]
     for (const form of forms) {
