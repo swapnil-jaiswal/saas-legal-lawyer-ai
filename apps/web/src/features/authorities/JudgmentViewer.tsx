@@ -9,6 +9,7 @@ import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
 import { Icon } from '../../ui/Icon';
+import { announce } from '../../ui/announce';
 import { orderCitationText } from '@arzi/core/reportOrder';
 import { useReportOrder } from '../settings/reportOrderStore';
 
@@ -214,6 +215,14 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
     document.addEventListener('selectionchange', read);
     return () => document.removeEventListener('selectionchange', read);
   }, [showsText]);
+  // The mark that was asked for is stored a moment later: the row it adds is what is announced.
+  const asked = useRef<{ id: string; count: number } | null>(null);
+  useEffect(() => {
+    const press = asked.current;
+    if (press === null || press.id !== authority.id || passages.length <= press.count) return;
+    asked.current = null;
+    announce(`${t('authorities.viewer.marked')}: ${passages.length}`);
+  }, [authority.id, passages.length, t]);
   const spans = showsText ? markedSpans(text.length, passages) : [];
   const notice = statusKey(status);
 
@@ -224,6 +233,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
     if (!container) return;
     const offsets = selectionOffsets(container);
     if (!offsets) return;
+    asked.current = { id: authority.id, count: passages.length };
     onMark(offsets.start, offsets.end);
   };
 

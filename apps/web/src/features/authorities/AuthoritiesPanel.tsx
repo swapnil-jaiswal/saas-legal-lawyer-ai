@@ -24,6 +24,7 @@ import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
 import { RelayFaultNotice } from '../../ui/RelayFaultNotice';
 import { Icon } from '../../ui/Icon';
+import { announce } from '../../ui/announce';
 
 /** The identity badges. 'pending' is what the list shows until the lookup answers. Keys: the words are read at render. */
 const IDENTITY_KEYS: Record<AuthorityEntry['identity'], string> = {
@@ -267,6 +268,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         setResults(answer.data);
         setPage(wantedPage);
         if (answer.data.hits.length > 0) setLandAtResults((count) => count + 1);
+        // The list is drawn silently: a screen reader is told what arrived.
+        const found = answer.data.hits.length;
+        announce(found > 0 ? `${t('authorities.search.results')}: ${found}`
+          : t(wantedPage === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results'));
       } else if (!(answer.code === 'unmasked_name' && answer.message === '' && answer.retryable)) {
         // A held query is answered once the name card is done: nothing is shown as a refusal here.
         setSearchError(searchErrorLine(answer, [t('case_register.missing'), t('case_register.send_unread')]));
@@ -507,7 +512,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                     return;
                   }
                   setHitNotice(null);
-                  void onAddHit(hit);
+                  void (async () => {
+                    await onAddHit(hit);
+                    announce(t('authorities.link.added'));
+                  })();
                 }}>
                   {t('authorities.search.add')}
                 </button>
