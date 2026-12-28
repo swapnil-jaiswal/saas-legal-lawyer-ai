@@ -11,11 +11,12 @@
 // 'block'), and the Word template prints a blank rule for any detail it does not have (packages/core/src/parts.ts,
 // placeholderValues). So no field is strictly required by the gate; advocate name, court and bench sit under
 // "Needed for the file" because they are what the file is headed and signed by, and the rest can be filled in on the
-// printed page by hand.
+// printed page by hand. A detail the document type's file has no place for stands under "This paper does not print
+// these": the drafts list still reads the court from here.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
-import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from '@arzi/core/neededCaseDetails';
+import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 
@@ -122,6 +123,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   const headingId = `${id}-heading`;
   const neededHeadingId = `${id}-needed`;
   const laterHeadingId = `${id}-later`;
+  const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
   const chosen = chosenEarlierPetition(details);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -158,6 +160,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   // and the case number does not ask them here: a blank one of the three is hidden, and one that already holds
   // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
   const needed = new Set(neededCaseDetailsFor(docType).map(({ field }) => field));
+  const unprinted = unprintedCaseDetailsFor(docType);
   // The stay application's number and the earlier-petition declaration print only in a writ petition and its stay
   // application. Another paper is not asked for them, but shows one it already holds, and keeps showing it while the
   // screen is open so that changing it does not take the box away.
@@ -166,7 +169,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   if (!isBlank('applicationNumber')) held.current.number = true;
   if (chosen !== '') held.current.earlier = true;
   const fields = FIELDS.filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
-    !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || !isBlank(field)
+    !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || unprinted.has(field) || !isBlank(field)
     // Finding 4 (review 2): the field open for change stays while it is cleared, so the box under the keyboard
     // is never unmounted as its text goes blank.
     || editing?.field === field);
@@ -236,10 +239,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
     if (editing?.field === field) return !editing.inGroup;
     return !isBlank(field);
   });
-  const groupFields = (isNeeded: boolean) =>
-    fields.filter(({ field }) => (NEEDED.has(field) && needed.has(field)) === isNeeded && inGroup(field));
+  const groupFields = (isNeeded: boolean) => fields.filter(({ field }) => !unprinted.has(field)
+    && (NEEDED.has(field) && needed.has(field)) === isNeeded && inGroup(field));
   const neededFields = groupFields(true);
   const laterFields = groupFields(false);
+  const unprintedFields = fields.filter(({ field }) => unprinted.has(field) && inGroup(field));
 
   return (
     <section className="card" style={pageStyle} aria-labelledby={headingId}>
@@ -281,6 +285,15 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
           <h3 id={laterHeadingId} style={groupHeadingStyle}>{t('stagesix_entry.later')}</h3>
           <div className="form-grid" style={{ alignItems: 'end' }}>
             {laterFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
+          </div>
+        </div>
+      ) : null}
+
+      {unprintedFields.length > 0 ? (
+        <div role="group" aria-labelledby={unprintedHeadingId}>
+          <h3 id={unprintedHeadingId} style={groupHeadingStyle}>{t('stagesix_entry.unprinted')}</h3>
+          <div className="form-grid" style={{ alignItems: 'end' }}>
+            {unprintedFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
           </div>
         </div>
       ) : null}

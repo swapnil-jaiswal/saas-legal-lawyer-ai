@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { ALL_DEFINITIONS } from './doctypes'
 import { DETAIL_LABELS } from './printedTexts'
-import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from './neededCaseDetails'
+import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from './neededCaseDetails'
 
 const ALL_FIELDS = DETAIL_LABELS.map(({ field }) => field)
 
@@ -12,10 +12,23 @@ describe('neededCaseDetailsFor', () => {
     expect(ALL_DEFINITIONS).toHaveLength(23)
   })
 
-  it('asks for every detail except court, bench and case number only when the type asks them as cause-title questions', () => {
+  // Notices carry no cause title and no oath; appeals and the replication print no typed name of a deponent.
+  const NOTICES = ['notice_tpa_106', 'notice_ni_138']
+  const NO_DEPONENT = [...NOTICES, 'replication', 'first_appeal', 'second_appeal', 'fafo', 'special_appeal']
+
+  it('names the details a file has no place for', () => {
+    for (const { id } of ALL_DEFINITIONS) {
+      expect([...unprintedCaseDetailsFor(id)], id).toEqual([
+        ...(NOTICES.includes(id) ? CAUSE_TITLE_DETAIL_FIELDS : []), ...(NO_DEPONENT.includes(id) ? ['deponent'] : [])])
+    }
+    expect(unprintedCaseDetailsFor('not_a_shipped_type').size).toBe(0)
+  })
+
+  it('asks for every detail the file prints, except court, bench and case number when the type asks them as cause-title questions', () => {
     for (const definition of ALL_DEFINITIONS) {
       const replaced = definition.causeTitleQuestions !== undefined
-      const expected = replaced ? ALL_FIELDS.filter((field) => !CAUSE_TITLE_DETAIL_FIELDS.includes(field)) : ALL_FIELDS
+      const expected = ALL_FIELDS.filter((field) => !(replaced && CAUSE_TITLE_DETAIL_FIELDS.includes(field))
+        && !unprintedCaseDetailsFor(definition.id).has(field))
       expect(neededCaseDetailsFor(definition.id).map(({ field }) => field), definition.id).toEqual(expected)
       // Labels travel with their fields, in the order the Entry form asks them.
       expect(neededCaseDetailsFor(definition.id)).toEqual(
@@ -31,8 +44,8 @@ describe('neededCaseDetailsFor', () => {
       .toEqual(['advocateName', 'advocateEnrolment', 'counselFor', 'deponent', 'place', 'date'])
   })
 
-  it('keeps every field for the replication and the evidence affidavit', () => {
-    for (const id of ['replication', 'evidence_affidavit', 'petition', 'stay']) {
+  it('keeps every field for the evidence affidavit', () => {
+    for (const id of ['evidence_affidavit', 'petition', 'stay']) {
       expect(neededCaseDetailsFor(id).map(({ field }) => field), id).toEqual(ALL_FIELDS)
     }
   })
