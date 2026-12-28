@@ -42,6 +42,7 @@ export const s2CiteWords: UiCatalogue = {
     en: 'Some citations were checked by you, not by the app. The court paper does not say so.',
     hi: 'कुछ हवाले आपने जाँचे, ऐप ने नहीं। अदालत के कागज़ में यह नहीं लिखा जाता।',
   },
+  's2cite.checklist.self_checked_one': { en: '1 citation checked by you, not by the app', hi: '1 हवाला आपने जाँचा, ऐप ने नहीं' },
   's2cite.checklist.self_checked': { en: '{count} citations checked by you, not by the app', hi: '{count} हवाले आपने जाँचे, ऐप ने नहीं' },
 
   // Indian Kanoon not connected, and the credit.

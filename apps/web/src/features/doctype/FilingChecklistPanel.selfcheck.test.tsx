@@ -48,7 +48,7 @@ describe('FilingChecklistPanel with a count of self-checked citations', () => {
     render(<FilingChecklistPanel docTypeId="a_type_from_a_later_build" checked={[]} onChange={() => undefined}
       selfCheckedCount={1} />);
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-    expect(screen.getByText(w('s2cite.checklist.self_checked', 1))).toBeInTheDocument();
+    expect(screen.getByText(w('s2cite.checklist.self_checked_one', 1))).toBeInTheDocument();
   });
 
   it('reads in Hindi with the count in it and no English left', () => {

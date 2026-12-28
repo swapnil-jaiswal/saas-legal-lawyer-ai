@@ -9,6 +9,10 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.add_to_case': { en: 'Add to a case', hi: 'किसी मुकदमे में जोड़ें' },
   'case_register.take_out': { en: 'Take out of this case', hi: 'इस मुकदमे से निकालें' },
   'case_register.take_out_undo': { en: 'Put back into this case', hi: 'इस मुकदमे में वापस रखें' },
+  'case_register.join_confirm_one': {
+    en: "Join '{paper}' to the case '{case}' with 1 paper",
+    hi: "'{paper}' को मुकदमे '{case}' में जोड़ें, जिसमें 1 मसौदा है",
+  },
   'case_register.join_confirm': {
     en: "Join '{paper}' to the case '{case}' with {count} papers",
     hi: "'{paper}' को मुकदमे '{case}' में जोड़ें, जिसमें {count} मसौदे हैं",
@@ -77,7 +81,7 @@ export const caseRegisterWords: UiCatalogue = {
   'case_register.delete': { en: 'Delete this case', hi: 'यह मुकदमा मिटाएँ' },
   'case_register.delete_confirm': {
     en: "Delete the register of '{case}' with {entries} entries and unlink {papers} papers on all devices? The papers stay.",
-    hi: "'{case}' का रजिस्टर {entries} प्रविष्टियों सहित मिटाएँ और सभी डिवाइसों पर {papers} मसौदे अलग करें? मसौदे बने रहेंगे।",
+    hi: "'{case}' का रजिस्टर मिटाएँ (प्रविष्टियाँ: {entries}) और सभी डिवाइसों पर मसौदे अलग करें (मसौदे: {papers})? मसौदे बने रहेंगे।",
   },
   'case_register.take_heading': { en: 'From the case register', hi: 'मुकदमे के रजिस्टर से' },
   'case_register.take_intro': {
@@ -205,7 +209,7 @@ export const caseRegisterWords: UiCatalogue = {
   // translator: check
   'case_register.restored': {
     en: 'Restored {count} case registers from the backup',
-    hi: 'बैकअप से {count} मुकदमों के रजिस्टर वापस लाए गए',
+    hi: 'बैकअप से वापस लाए गए रजिस्टर: {count}',
   },
   // translator: check
   'case_register.order_finality.final': { en: 'Final', hi: 'अंतिम' },
