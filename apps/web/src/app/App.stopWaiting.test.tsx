@@ -36,7 +36,9 @@ const model = (async (_url: unknown, init?: RequestInit) => {
   return new Response(JSON.stringify({ task: req.task, requestId: req.requestId, truncated: false,
     usage: { model: 'm', promptVersion: 'v', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
     drafts: { used: 1, limit: 10, remaining: 9 },
-    output: { paragraphs: [{ id: 'm1', text: ANSWER, factIds: ['f1'] }], questions: [] } }), { status: 200 });
+    output: req.task === 'extract'
+      ? { facts: [{ text: ANSWER, quote: 'The notice was served.' }], chronology: [], questions: [] }
+      : { paragraphs: [{ id: 'm1', text: ANSWER, factIds: ['f1'] }], questions: [] } }), { status: 200 });
 }) as unknown as typeof fetch;
 
 const wait = async (ms = 30): Promise<void> => {
@@ -213,5 +215,65 @@ describe('Stop waiting for a section whose answer never comes', () => {
     expect(hindi).toHaveLength(2);
     await press(hindi[0]!);
     expect(screen.getByRole('alert').textContent).toContain(translate('hi', 'relay_fault.model.counted.unknown'));
+  }, 20_000);
+});
+
+describe('Stop waiting while the facts are read out of the order', () => {
+  const READ: MatterBodyV1 = { ...body, bareFacts: 'The notice was served.' };
+  const stored = (rows: ReturnType<typeof fakeStore>['rows']): string => JSON.stringify(rows.get('d1')?.body);
+  const read = async () => {
+    const fake = fakeStore([record({ id: 'd1', title: 'Invented first draft' }, READ),
+      record({ id: 'd2', title: 'Invented second draft' }, emptyMatter())]);
+    render(<App auth={fakeAuth(sessionA).auth} relay={fakeRelay({ ok: true, data: meOk })}
+      openStore={async () => fake.store} deviceIdFor={() => DEVICE} startSync={fakeStartSync().startSync}
+      clientId="test-client-id" today={() => '2026-12-12'} now={() => NOW} newId={(() => { let n = 0; return () => `new-${n += 1}`; })()}
+      approval={createApprovalStore(localStorage)}
+      workspace={{ templates: [DEFAULT_TEMPLATE], relayBaseUrl: 'https://relay.example.com',
+        getIdToken: () => sessionA.idToken, fetchImpl: model }} />);
+    await wait();
+    await goTo('Drafts');
+    await press(button('Invented first draft'));
+    await press(button('Check what will be sent'));
+    await press(button('Confirm and send'));
+    expect(calls).toBe(1);
+    return fake;
+  };
+
+  it('is offered only late, frees the reading, says the count is not known, and a late answer writes nothing', async () => {
+    const { rows } = await read();
+    const late = release;
+    await pass(140_000);
+    expect(stops()).toHaveLength(0);
+    await pass(10_000);
+    expect(stops()).toHaveLength(1);
+    expect(aborted).toBe(false);
+    await press(stops()[0]!);
+    expect(aborted).toBe(true);
+    expect(stops()).toHaveLength(0);
+    const notice = screen.getByRole('alert');
+    expect(notice.textContent).toContain(translate('en', 'relay_fault.model.counted.unknown'));
+    expect(notice.textContent).toContain(translate('en', 'relay_fault.shared.timeout.happened'));
+    expect(document.activeElement?.contains(notice)).toBe(true);
+    expect((button('Check what will be sent') as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { late(); await vi.advanceTimersByTimeAsync(1_500); });
+    expect(stored(rows)).not.toContain(ANSWER);
+  }, 20_000);
+
+  it('the reading can be asked again, and the first answer arriving late touches neither call', async () => {
+    const { rows } = await read();
+    const late = release;
+    await pass(150_000);
+    await press(stops()[0]!);
+    await press(button('Try again'));
+    await press(button('Confirm and send'));
+    expect(calls).toBe(2);
+    const second = release;
+    await act(async () => { late(); await vi.advanceTimersByTimeAsync(1_500); });
+    expect(stored(rows)).not.toContain(ANSWER);
+    expect(stops()).toHaveLength(0);
+    expect((button('Check what will be sent') as HTMLButtonElement).disabled).toBe(true);
+    release = second;
+    await answer();
+    expect(stored(rows)).toContain(ANSWER);
   }, 20_000);
 });

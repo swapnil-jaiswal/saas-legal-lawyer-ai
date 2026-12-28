@@ -367,7 +367,8 @@ export interface Drafting {
   refreshPreview(): void;
   /** Sends the previewed body, byte for byte. */
   confirmSend(): Promise<void>;
-  /** Set once a section has been waited for too long: frees it and drops its answer, whenever that comes. */
+  /** Set once a section or a reading of facts has been waited for too long: frees it and drops its answer, whenever
+   *  that comes. */
   stopWaiting: (() => void) | null;
   /** Sends nothing and drops the preview. */
   cancelPreview(): void;
@@ -376,7 +377,7 @@ export interface Drafting {
   clearError(): void;
 }
 
-// "Stop waiting" is offered only this long after a section request goes out. The relay gives up on the model after its
+// "Stop waiting" is offered only this long after a section request or an extraction goes out. The relay gives up on the model after its
 // timeoutMs, 120 seconds in wrangler.toml, so a slow good answer is still on its way until then; the rest is room for
 // the upload, the relay's own steps and the download.
 const STOP_WAITING_AFTER_MS = 150_000;
@@ -710,14 +711,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   // The clock is read on each tick, not counted by one long timer: timers stand still while a laptop sleeps.
   const [waitedLong, setWaitedLong] = useState(false);
+  // Which call is waited for: the clock starts afresh for each.
+  const waitingFor = busy ?? (extracting ? 'extract' : null);
   useEffect(() => {
     setWaitedLong(false);
-    if (busy === null) return undefined;
+    if (waitingFor === null) return undefined;
     const from = Date.now();
     const tick = setInterval(() => { if (Date.now() - from >= STOP_WAITING_AFTER_MS) setWaitedLong(true); }, 1000);
     return () => clearInterval(tick);
-  }, [busy]);
-  // Gives up the section request on the way; set while there is one.
+  }, [waitingFor]);
+  // Gives up the model request on the way; set while there is one.
   const giveUp = useRef<(() => void) | null>(null);
   const stopWaiting = useCallback((): void => { giveUp.current?.(); }, []);
 
@@ -975,6 +978,20 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     // The version the answer belongs to, read now that the request is about to go out.
     const line = lineOf();
     const sentState = { sent: false };
+    // As for a section: once given up, this call touches nothing more.
+    let givenUp = false;
+    giveUp.current = () => {
+      givenUp = true;
+      giveUp.current = null;
+      abortRequest?.();
+      running.current = false;
+      extractingRef.current = false;
+      setExtracting(false);
+      setError(null);
+      faultCause.current = { kind: 'extract' };
+      setFault(relayFault('model', 'upstream_timeout'));
+      refreshMe?.();
+    };
     let result;
     try {
       result = await runExtractFn({ matterId, matter: sent, people, ...nameOf(),
@@ -984,6 +1001,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           else openPreview();
         } }, depsOf(sentState));
     } catch {
+      if (givenUp) return;
+      giveUp.current = null;
       if (!stopped()) {
         if (sentState.sent) {
           // The request reached the client before something on the app side threw: the answer was lost, so the app
@@ -1000,6 +1019,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       running.current = false;
       return;
     }
+    if (givenUp) return;
+    giveUp.current = null;
     refreshMe?.();
     setExtracting(false);
     extractingRef.current = false;
@@ -1031,7 +1052,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         setFault(relayFault('model', factsFaultCode(result.code, result.message)));
       }
     }
-  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus, people, caseBlockedMessage]);
+  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus, people, caseBlockedMessage,
+    abortRequest]);
   extractRef.current = extract;
 
   // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
@@ -1058,7 +1080,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,
-    stopWaiting: busy !== null && waitedLong ? stopWaiting : null,
+    stopWaiting: waitingFor !== null && waitedLong ? stopWaiting : null,
     generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearStatus, clearError,
   };
 };
