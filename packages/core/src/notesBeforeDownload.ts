@@ -666,7 +666,6 @@ const BLANKS_FOR_LATER: readonly RegExp[] = [
   /(?:\bnos?\b\.?|\bnumber|संख्या|सं\.|(?<![\p{L}\p{M}])सं[0०]|क्रमांक)\s{0,5}[:：\-–]?\s{0,5}_{2,}/giu,
   /(?<![_/.-])_{2,}\s{0,5}(?:of|\/)\s{0,5}(?:19|20|२०|१९)[0-9०-९]{2}/giu,
   /(?:\bplace|\bdate|\bdated|\bsignature|स्थान|दिनांक|हस्ताक्षर)\s{0,5}[:：]\s{0,5}_{2,}/giu,
-  /(?:\bsignature|\byours\s{1,5}(?:faithfully|truly|sincerely),?|हस्ताक्षर|भवदीय,?)\s{0,5}_{2,}/giu,
   /(?:(?<!_)_{2,}(?:st|nd|rd|th)?\s{0,5})?\bday\s{1,5}of\s{1,5}_{2,}(?:[\s,]*(?:19|20)[0-9_]{2})?/giu,
   /\bdated\s+this\s+_{2,}(?:\s+at\s+_{2,})?|\bverified\s+at\s+_{2,}/giu,
   /(?:\b(?:advocate|counsel)\s+for\b[^;\n_]{0,60}?|अधिवक्ता)\s{0,5}[:：]?\s{0,5}_{2,}/giu,
