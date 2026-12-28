@@ -80,13 +80,13 @@
       {
         "key": "annexure",
         "label": "Annexure",
-        "widthPct": 15,
+        "widthPct": 18,
         "align": "center"
       },
       {
         "key": "page",
         "label": "Page No.",
-        "widthPct": 20,
+        "widthPct": 17,
         "align": "center"
       }
     ]
@@ -103,13 +103,13 @@
       {
         "key": "description",
         "label": "Event",
-        "widthPct": 60,
+        "widthPct": 57,
         "align": "left"
       },
       {
         "key": "annexure",
         "label": "Annexure",
-        "widthPct": 15,
+        "widthPct": 18,
         "align": "center"
       }
     ]

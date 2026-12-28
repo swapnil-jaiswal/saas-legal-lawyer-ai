@@ -27,11 +27,15 @@ const WIRE: Readonly<Record<'summary' | 'review' | 'followup', ReadingWireTask>>
   followup: 'reading_followup',
 }
 
+/** The longest question the server takes (apps/relay/src/routes/reading.ts). */
+const MAX_QUESTION_CHARS = 1_000
+
 // The refusals raised in this browser carry a code from the same set the relay uses, so one screen reads one list.
 const REFUSED = {
   unmasked: 'A word in this document is still readable, so nothing was sent.',
   nothing_readable: 'Nothing in this document can be sent.',
   no_question: 'Ask a question first.',
+  question_too_long: 'The question is too long.',
   focus_too_long: 'The description of your case is too long.',
   network: 'Could not reach the relay',
   cut_off: 'The answer was cut off before its end.',
@@ -339,6 +343,8 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     if (ask === '') return refused('no_question', REFUSED.no_question)
     maskedQuestion = maskQuestion(ask, masked.map).text
     if (findUnmasked(maskedQuestion, masked.map).length > 0) return refused('unmasked', REFUSED.unmasked)
+    // Hiding a short name behind its mark makes the question longer: the server's limit holds for the hidden text.
+    if (maskedQuestion.length > MAX_QUESTION_CHARS) return refused('question_too_long', REFUSED.question_too_long)
   }
   const partIndex = task === 'followup' ? pickPartForQuestion(parts, ask) : 0
   const chosen: MaskedPage[] = task === 'followup' ? (parts[partIndex] ?? first) : []

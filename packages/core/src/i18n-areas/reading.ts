@@ -177,6 +177,10 @@ export const readingWords: UiCatalogue = {
     en: 'The description of your case is too long after names are hidden. Shorten it before sending.',
     hi: 'नाम छिपाने के बाद आपके मामले का विवरण बहुत लंबा हो गया है। भेजने से पहले इसे छोटा करें।',
   },
+  'reading.error.question_too_long': {
+    en: 'The question is too long after names are hidden. Shorten it and ask again.',
+    hi: 'नाम छिपाने के बाद प्रश्न बहुत लंबा हो गया है। इसे छोटा करके फिर पूछें।',
+  },
   // M2: the document cannot be sent in parts at all, so trying again cannot work. The number of pages that fit is
   // named (measured when the parts were planned); no Try again is offered for these two codes.
   'reading.error.too_many_parts': {

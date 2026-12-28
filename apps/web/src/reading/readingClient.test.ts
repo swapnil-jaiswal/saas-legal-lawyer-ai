@@ -53,6 +53,18 @@ describe('runReading', () => {
     expect(sent[0]?.docId).toBe(base.docId)
     expect(sent[0]?.question).not.toContain('Harbans')
   })
+  it('refuses a question that hiding the names makes longer than the server takes, before anything is sent', async () => {
+    const short = 'Bo Li'
+    const names = buildMaskMap([short])
+    const { t } = transport({ points: [] })
+    const approve = vi.fn(async () => true)
+    const question = `${`${short} paid. `.repeat(80)}`.trim()
+    expect(question.length).toBeLessThan(1_000)
+    expect(await runReading({ ...base, map: names, task: 'followup', question }, { transport: t, approve }))
+      .toMatchObject({ ok: false, stage: 'refused', code: 'question_too_long' })
+    expect(t.post).not.toHaveBeenCalled()
+    expect(approve).not.toHaveBeenCalled()
+  })
   it('output that is not the shape is bad_output, never an empty good result', async () => {
     const { t } = transport('free text')
     expect(await runReading({ ...base, task: 'summary' }, { transport: t, approve: async () => true }))
