@@ -497,7 +497,8 @@ export const CitationCheckPanel = ({
                   <p className="muted" style={hintStyle}>{showInLang(t, check.supportReason)}</p>
                 ) : null}
 
-                {!locatable && check.passageStatus !== 'lookup_failed' ? (
+                {/* A citation typed as plain text has no marked passage to look for, so nothing failed to be found. */}
+                {!locatable && check.passageStatus !== 'lookup_failed' && check.occurrence.authorityId !== '' ? (
                   <p className="muted" style={hintStyle}>{t('citations.hint.unlocatable')}</p>
                 ) : null}
 

@@ -81,4 +81,27 @@ describe('citation panel after the advocate’s own check', () => {
     expect(screen.queryByText(/on the authorities list and confirmed/)).toBeNull();
     expect(screen.getByText(/The app did not check the ones you checked yourself/)).toBeInTheDocument();
   });
+
+  it('does not tell him to replace a plain citation he checked, for want of a passage it never had', async () => {
+    panel(await selfChecked());
+    expect(screen.queryByText(/cannot locate this passage/)).toBeNull();
+  });
+
+  it('does not say so about a plain citation of a judgment confirmed by hand either', async () => {
+    const s = setup(matterFor(`Relied on ${CITE} here.`));
+    const a = () => s.hook.result.current.authorities;
+    await act(async () => { await a().confirmManually(CITE, { passage: 'An invented passage.', paragraphNumber: '12',
+      sourceUrl: 'https://example.com/judgment/1', affirmed: true }); });
+    await waitFor(() => expect(a().gate.allowed).toBe(true));
+    panel(a());
+    expect(screen.queryByText(/cannot locate this passage/)).toBeNull();
+  });
+
+  it('still says it for a marked passage that is not there', async () => {
+    const s = setup(matterFor('Relied on {{cite:a-1#p1}} here.', [{ source: 'search', addedAt: AT, identity: 'found',
+      passages: [], authority: { id: 'a-1', ikDocId: '4242', title: 'Zq v. State', citation: CITE, court: 'Zq Court',
+        date: null, fetchedAt: AT } }]));
+    panel(s.hook.result.current.authorities);
+    expect(screen.getByText(/cannot locate this passage/)).toBeInTheDocument();
+  });
 });
