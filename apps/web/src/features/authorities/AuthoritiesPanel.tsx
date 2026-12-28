@@ -207,6 +207,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const queryRef = useRef<HTMLInputElement>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const linkRef = useRef<HTMLInputElement>(null);
   // Each search that found judgments raises this count, so the same scroll and blur run after every one of them.
   const [landAtResults, setLandAtResults] = useState(0);
   const landedAt = useRef(0);
@@ -303,7 +304,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
     landedAt.current = landAtResults;
     const heading = resultsHeadingRef.current;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
-      document.activeElement.blur();
+      // The heading brings no keyboard up: the focus Next page gave it stays.
+      if (document.activeElement !== heading) document.activeElement.blur();
     } else {
       queryRef.current?.blur();
     }
@@ -368,6 +370,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       setLinkError({ key: 'authorities.link.empty' });
       return;
     }
+    // Add link is disabled while it runs, and a disabled button drops the focus. A touch screen is left alone.
+    if (wide && !touch) linkRef.current?.focus();
     setAddingLink(true);
     try {
       const answer = await onAddLink(url);
@@ -473,7 +477,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
 
       {results && !(searchError && results.hits.length === 0) ? (
         <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.results}-heading`}>
-          <h3 id={`${ids.results}-heading`} ref={resultsHeadingRef} className="section-title" style={sectionHeadingStyle}>
+          <h3 id={`${ids.results}-heading`} ref={resultsHeadingRef} tabIndex={-1} className="section-title" style={sectionHeadingStyle}>
             <Icon name="file-text" size={18} />
             {t('authorities.search.results')}
           </h3>
@@ -534,7 +538,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           {results.hits.length === 0 ? null : (
             <button type="button"
               disabled={searching || (shown.current.text === query && held !== null && !checked.checked)}
-              onClick={() => void runSearch(shown.current.text, page + 1, tickFor(shown.current))}>
+              onClick={() => {
+                // Next page is disabled while it runs and would drop the focus: the new results start at the heading.
+                resultsHeadingRef.current?.focus({ preventScroll: true });
+                void runSearch(shown.current.text, page + 1, tickFor(shown.current));
+              }}>
               {t('authorities.search.next_page')}
             </button>
           )}
@@ -554,6 +562,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           </label>
           <input
             id={ids.link}
+            ref={linkRef}
             style={controlStyle}
             type="text"
             value={link}

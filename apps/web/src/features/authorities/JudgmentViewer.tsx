@@ -198,6 +198,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   const t = useT();
   const [reportOrder] = useReportOrder();
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
   const showsText = status === 'ready' && text !== null;
   // Whether a passage of the text is selected. Marking is the next step only while one is, so the panel reads the
@@ -249,7 +250,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
           {t('polish_q.back_to', { section: backTo.section, n: backTo.paragraph })}
         </button>
       )}
-      <h2 id={headingId} className="section-title" style={{ margin: '0 0 4px', overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="section-title" style={{ margin: '0 0 4px', overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>
         <Icon name="scale" size={18} />
         {authority.title}
       </h2>
@@ -266,7 +267,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
       ) : null}
 
       {status === 'lookup_failed' ? (
-        <button type="button" onClick={onRetry}>
+        <button type="button" onClick={() => { headingRef.current?.focus({ preventScroll: true }); onRetry(); }}>
           {t('authorities.viewer.retry')}
         </button>
       ) : null}
