@@ -56,6 +56,13 @@ export function UnsavedChoice({ onSave, onKeep, onDiscard, label, kind, count = 
   }, [spoken]);
   return (
     <div ref={groupRef} role="group" aria-labelledby={sentenceId}
+      // Escape closes the question with the answer that loses nothing.
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onKeep();
+      }}
       aria-describedby={[about === null ? null : aboutId, blockedWords === null ? null : blockedId].filter((id) => id !== null).join(' ') || undefined}
       className="callout callout--warn unsaved-choice">
       <p id={sentenceId} className="unsaved-choice__text">{sentence}</p>
