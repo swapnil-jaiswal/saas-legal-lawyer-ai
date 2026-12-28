@@ -467,3 +467,13 @@ describe('PartyRegister: the age, parentage and address of a party', () => {
     expect(within(box).getByRole('textbox', { name: 'Address' })).toHaveValue('');
   });
 });
+
+describe('PartyRegister Edit buttons', () => {
+  it('each "Edit" is described by the role and name on its own row', () => {
+    setup([zorvan, mirel, { ...mirel, id: 'p3', order: 3, name: '' }]);
+    const described = ['Petitioner 1 Zorvan Quillfeather', 'Respondent 1 Mirel Tandakar', 'Respondent 2'];
+    items().forEach((item, index) => {
+      expect(within(item).getByRole('button', { name: 'Edit' })).toHaveAccessibleDescription(described[index]!);
+    });
+  });
+});

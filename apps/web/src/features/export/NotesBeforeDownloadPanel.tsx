@@ -150,19 +150,21 @@ export const noteAnchor = (note: DownloadNote): string => {
 
 const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => void; onLeave?: (note: DownloadNote) => void;
   onRestore?: (note: DownloadNote) => void }> = ({ note, t, onOpen, onLeave, onRestore }) => {
+  const rowId = useId()
   const sentence = noteSentence(t, note)
   const place = notePlace(t, note)
   // The grey place line is dropped where the sentence already names that place ("This part is empty: Verification.").
   const placeRepeats = place !== '' && sentence.includes(place)
   return (
     <li style={itemStyle}>
-      <span style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{sentence}</span>
-      {placeRepeats ? null : <span className="muted" style={placeStyle}>{place}</span>}
+      <span id={`${rowId}-note`} style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{sentence}</span>
+      {placeRepeats ? null : <span id={`${rowId}-place`} className="muted" style={placeStyle}>{place}</span>}
       <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
         {t('polish_q2.notes.edit', { target: place })}
       </button>
       {onLeave === undefined ? null : (
-        <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}>
+        <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}
+          aria-describedby={placeRepeats ? `${rowId}-note` : `${rowId}-note ${rowId}-place`}>
           {t('polish_q2.notes.leave_blank')}
         </button>
       )}

@@ -311,7 +311,7 @@ export const SectionCard = ({
       {/* Paper only where there is drafted text to read on it: an empty section stays one short row. */}
       <div className={draft === undefined ? undefined : 'sheet'} style={{ marginBottom: canGenerate ? 12 : 0 }}>
         <div style={headerStyle}>
-          <h2 className="section-title" style={draft === undefined ? titleStyle : paperTitleStyle}>
+          <h2 id={`${fieldId}-title`} className="section-title" style={draft === undefined ? titleStyle : paperTitleStyle}>
             {titleInLang(t, spec.title)}
           </h2>
           {stale ? (
@@ -409,7 +409,7 @@ export const SectionCard = ({
       {canGenerate ? (
         <div style={buttonRowStyle}>
           <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
-            style={iconButtonStyle}
+            style={iconButtonStyle} aria-describedby={`${fieldId}-title`}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
             {t('stagesix_paper.draft_section')}
