@@ -245,8 +245,10 @@ const unlistedKey = (count: number): string => (count === 0
   ? 'citations.unlisted.none'
   : count === 1 ? 'citations.unlisted.one' : 'citations.unlisted.many');
 
-type CheckPanelProps = Omit<CitationCheckPanelProps, 'onRecheck'> & {
+type CheckPanelProps = Omit<CitationCheckPanelProps, 'onRecheck' | 'gate'> & {
   onRecheck(key: string, confirmed?: string): void;
+  /** `selfChecked`: the citations that pass only because the advocate checked them. */
+  gate: CitationCheckPanelProps['gate'] & { selfChecked?: readonly string[] };
 } & SupportControls & { selfCheck?: SelfCheckControls };
 
 export const CitationCheckPanel = ({
@@ -579,7 +581,9 @@ export const CitationCheckPanel = ({
         <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
         <p style={textStyle}>{t(unlistedKey(gate.unlisted), { count: gate.unlisted })}</p>
         {nothingToCheck ? null : gate.allowed ? (
-          <p style={textStyle}>{t('citations.gate_allowed_note')}</p>
+          /* A citation the advocate checked himself is neither confirmed by the app nor always on the list. */
+          <p style={textStyle}>{t((gate.selfChecked?.length ?? 0) > 0
+            ? 'citations.gate_allowed_self_note' : 'citations.gate_allowed_note')}</p>
         ) : (
           <p style={textStyle}>{t('citations.gate_blocked_note')}</p>
         )}
