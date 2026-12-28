@@ -366,7 +366,9 @@ test('in Hindi on a 360px phone a word of a party name is not broken to make roo
   })()`);
   expect(lines).toEqual([1, 1]);
   const edit = await page.locator('li.party-row button').boundingBox();
-  expect(edit?.height).toBeGreaterThanOrEqual(44);
+  // The browser gives a height as bottom less top, so a button of 44 can come as 43.99997 where its row stands between
+  // two pixels: a hundredth of a pixel is as fine as this reads.
+  expect(Math.round((edit?.height ?? 0) * 100) / 100).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(360);
 });
 
