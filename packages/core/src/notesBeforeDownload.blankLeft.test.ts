@@ -28,6 +28,8 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'It was heard on __/__/2031.',
     'The order of [ date of order ] was passed.',
     'आदेश दिनांक ______ को पारित किया गया।',
+    'आवेदन के साथ रु0 ______ जमा किए गए।',
+    'उनकी आयु ____ वर्ष है और वे अनुसं0 ______ में रहते हैं।',
     'आदेश [दिनांक] को पारित किया गया।',
   ])('notes %s', (text) => {
     expect(blanks('facts', text)).toEqual(['facts'])
@@ -47,6 +49,10 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'Advocate for Respondent No. 1: ______',
     'याचिकाकर्ता के अधिवक्ता ____',
     'रिट याचिका संख्या ______ / 2031 में अंतरिम राहत माँगी गई है।',
+    // "सं0" and "सं०" are "संख्या" written short, and the number may follow a hyphen.
+    'रिट याचिका सं0 ______ सन् 2031 में अंतरिम राहत माँगी गई है।',
+    'वाद सं० ______ विचाराधीन है।',
+    'प्रार्थनापत्र संख्या- ____ वर्ष 2031',
     'The order is in order_copy___final.pdf, not in order___two.pdf.',
     'The account ____1234 was closed.',
     'The account XXXXXXXX1234 was frozen.',
