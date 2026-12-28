@@ -364,7 +364,7 @@ const HINDI_RELATION = /^\s+(?:से\s|(?:का|की|के)\s+(?:पित�
 // "X runs a shop, but the respondent sealed it": a clause of its own when a verb follows. "X, though the respondent, was not
 // heard" and "X is not a stranger, but the respondent." name a role.
 const NEW_CLAUSE = /(?:,\s*(?:but|so|yet)|\b(?:although|though|where))\s+(?:the\s+)?(?:said\s+)?$/u
-const ACTS_NEXT = /^\s+(?!(?:herein|hereinafter|in|of|to|and|or|no|nos|by|at|on|for|from|who|whose|which|named|aforesaid)\b)(?:(?:never|then|also|later|only|still|himself|herself|itself)\s+)?(?:[a-z]+(?:ed|es|s)|has|had|have|was|is|did|does|will|would|could|can|may|must|shall|should|made|took|gave|came|went|sent|told|said|kept|held|sold|paid|put|cut|left|knew|saw|got|chose|broke|wrote|began)\b/u
+const ACTS_NEXT = /^\s+(?:(?:never|then|also|later|only|still|himself|herself|itself)\s+)?(?:(?!impleaded|arrayed|described|named|aged|referred|mentioned)[a-z]+ed\b(?!\s+(?:in|at|as|by|to|here|above|below)\b)|(?:has|had|have|was|is|did|does|will|would|could|can|may|must|shall|should|made|took|gave|came|went|sent|told|said|kept|held|sold|paid|put|cut|left|knew|saw|got|chose|broke|wrote|began|claims|says|sits|knows|wants)\b)/u
 
 const describesName = (text: string, hit: Occluder, mention: RoleMention): boolean => {
   if (mention.end <= hit.start) {

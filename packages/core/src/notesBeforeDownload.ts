@@ -353,19 +353,6 @@ const HINDI_TILL_DATE = /(?<![\p{L}\p{N}])\d[\d./-]*\s*तक(?![\p{L}\p{N}])/u
 const HINDI_STILL_VALID = /(?<![\p{L}\p{N}\p{M}])(?:वैध|प्रभावी)(?![\p{L}\p{N}])\s+(?:हैं|है)(?![\p{L}\p{N}\p{M}])(?!\s+या\s+नहीं)/u
 const VALID_TILL = /\b(?:till|until|upto|up\s+to|expires?|expiry)\b|(?<![\p{L}\p{N}])तक(?![\p{L}\p{N}])/u
 const VALID_THING = /\b(?:licen[cs]e|lease|stay|permit|registration|approval|sanction|order)\b|लाइसेंस|अनुज्ञा|पट्टा|स्थगन|रोक|वैधता/u
-// "till 30 June 2031", "30 जून 2031 तक": every date the sentence names is the day something runs to, not a day it happened.
-const UP_TO_BEFORE = /\b(?:till|until|upto|up\s+to)\s+(?:the\s+)?$/iu
-const UP_TO_AFTER = /^\s*तक(?![\p{L}\p{M}])/u
-// Only for a stay, a seal or a term that is said to run; a hearing that went on, or an order not passed, is a past event.
-const A_TERM = /\b(?:stay(?:s|ed|ing)?|seal(?:s|ed|ing)?|restrain(?:s|ed|ing)?|extend(?:s|ed|ing)?|suspend(?:s|ed|ing)?|valid|in\s+force|operat(?:es|ed|ive))\b|स्थगन|स्थगित|रोक|सील|बढ़ा|प्रभावी|निलंबित/iu
-const PAST_EVENT = /\b(?:heard|hearings?|arguments?|argued|not|no|never|when)\b|सुनवाई|बहस|नहीं|पारित/iu
-const onlyRunsTo = (sentence: string): boolean => {
-  const folded = fold(sentence)
-  if (!A_TERM.test(folded) || PAST_EVENT.test(folded)) return false
-  const dates = writtenDates(folded)
-  return dates.length > 0 && dates.every((span) => UP_TO_BEFORE.test(folded.slice(0, span.start))
-    || UP_TO_AFTER.test(folded.slice(span.end)))
-}
 // A date being fixed for later is not a hearing that already happened: 'the matter is listed on 12.03.2027'.
 const FOR_LATER = /\b(?:next|listed|posted|fixed|shall|will|is\s+to\s+be|would\s+be)\b|अगल[ीे]|तारीख|नियत|होगी|होगा/u
 const A_PROCEEDING = /\b(?:hearing|hearings|orders?|judg?ments?|arguments?)\b|सुनवाई|आदेश|निर्णय|बहस/iu
@@ -556,7 +543,7 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
       // Its last day is before the filing date only when every date the sentence names is before it: a sentence that
       // also gives the day the licence or lease began, or any later day, does not say a thing has run out.
       const allBefore = dates.every((date) => date < filing)
-      if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain) && !onlyRunsTo(sentence)) {
+      if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain)) {
         out.push(noteOf(document, 'date_order', one.place, one.sectionId, one.itemId,
           'hearing_after_filing', one.text))
         continue
