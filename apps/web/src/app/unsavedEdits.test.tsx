@@ -4,6 +4,7 @@
 // touches nothing; leaving the screen clears the report; and a reporter that builds a fresh entry on every render
 // reports once, never in a loop, while its reported entry still reaches the latest words.
 import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { UnsavedEditsContext, useReportUnsaved, useUnsavedGuard } from './unsavedEdits';
@@ -173,5 +174,20 @@ describe('useReportUnsaved', () => {
     expect(saves).toHaveLength(51);
     expect(saves[50]).toHaveBeenCalledTimes(1);
     expect(saves[0]).not.toHaveBeenCalled();
+  });
+});
+
+describe('the keyboard after the choice is answered', () => {
+  it.each(['Save changes', 'Discard changes'])('goes back to the control that was pressed (%s)', async (answer) => {
+    const Once = () => {
+      const [entry, setEntry] = useState<UnsavedEntry | null>(() => ({
+        save: () => { setEntry(null); return true; }, discard: () => setEntry(null) }));
+      return <Harness entry={entry} action={() => undefined} />;
+    };
+    render(<Once />);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await userEvent.click(screen.getByRole('button', { name: answer }));
+    expect(screen.queryByRole('group', { name: 'You have an unfinished edit.' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Leave' })).toHaveFocus();
   });
 });

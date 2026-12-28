@@ -335,6 +335,8 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     }
     askingRef.current = null;
     setAsking(null);
+    // The answered choice leaves the screen with its buttons: the keyboard goes back first, and the action may move it.
+    keepFocus(ask);
     ask.action();
   };
 
@@ -372,6 +374,8 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     }
     askingRef.current = null;
     setAsking(null);
+    // The answered choice leaves the screen with its buttons: the keyboard goes back first, and the action may move it.
+    keepFocus(ask);
     ask.action();
   };
 
