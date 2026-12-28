@@ -154,7 +154,8 @@ export interface DraftsApi {
   createDraft(input: NewDraftInput): Promise<string | null>;
   /** Writes the change; answers true once it is stored, false when it was not (the notice then says why). */
   updateMeta(id: string, patch: MetaPatch): Promise<boolean>;
-  removeDraft(id: string): Promise<void>;
+  /** Resolves to 'moved' when the words on screen live in a copy: nothing was deleted, and the copy is now open. */
+  removeDraft(id: string): Promise<'moved' | undefined>;
   connectDrive(): void;
   syncNow(): void;
   /** A confirmed Disconnect at Google: the sync session stops and the line says this device only. */
@@ -168,6 +169,16 @@ const damagedOf = async (store: DraftStore): Promise<UnreadableDraft[] | null> =
     return await store.unreadable();
   } catch {
     return null;
+  }
+};
+
+/** True when the store holds this draft no more, or only its tombstone. A store that cannot be read says nothing. */
+const isGone = async (store: DraftStore, id: string): Promise<boolean> => {
+  try {
+    const record = await store.get(id);
+    return record === null || record.meta.deleted;
+  } catch {
+    return false;
   }
 };
 
@@ -639,9 +650,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   );
 
   const removeDraft = useCallback(
-    async (id: string): Promise<void> => {
+    async (id: string): Promise<'moved' | undefined> => {
       const current = accountRef.current;
-      if (current === null) return;
+      if (current === null) return undefined;
 
       // The open draft is written first, so the words typed a moment ago are in the store. This tab's own last save
       // is then what the delete is checked against, because the list still holds the versions from before it. The
@@ -656,9 +667,19 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         } catch {
           saved = false;
         }
-        if (accountRef.current?.generation !== current.generation) return;
+        if (accountRef.current?.generation !== current.generation) return undefined;
         const mine = saved ? (ownSavedRef.current?.() ?? null) : null;
         if (mine !== null && mine.id === id) own = { ...mine.versions };
+        if (mine !== null && mine.id !== id && openIdRef.current === id && await isGone(current.store, id)) {
+          // Another tab deleted this draft and the words typed since stand in a copy. Deleting the old one again would
+          // look like a delete of what is on screen, so the copy is opened under its own name and the question is asked anew.
+          if (accountRef.current?.generation !== current.generation || openIdRef.current !== id) return undefined;
+          setOpenId(mine.id);
+          await reload();
+          if (accountRef.current?.generation !== current.generation) return undefined;
+          setNotice(DRAFT_CHANGED);
+          return 'moved';
+        }
       }
 
       // The versions the advocate saw. The store writes the tombstone only when the
@@ -675,16 +696,16 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       } else {
         try {
           const loaded = await current.store.get(id);
-          if (accountRef.current?.generation !== current.generation) return;
+          if (accountRef.current?.generation !== current.generation) return undefined;
           if (loaded === null) {
             setOpenId((open) => (open === id ? null : open));
             await reload();
-            return;
+            return undefined;
           }
           expected = { ...loaded.meta.versions };
         } catch {
           if (accountRef.current?.generation === current.generation) setNotice(DELETE_FAILED);
-          return;
+          return undefined;
         }
       }
 
@@ -693,21 +714,22 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         written = await current.store.remove(id, expected, current.deviceId, now());
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(DELETE_FAILED);
-        return;
+        return undefined;
       }
-      if (accountRef.current?.generation !== current.generation) return;
+      if (accountRef.current?.generation !== current.generation) return undefined;
 
       if (!written) {
         // The draft changed after the list was read: show the newer one and ask again.
         await reload();
-        if (accountRef.current?.generation !== current.generation) return;
+        if (accountRef.current?.generation !== current.generation) return undefined;
         setNotice(DRAFT_CHANGED);
-        return;
+        return undefined;
       }
 
       setOpenId((open) => (open === id ? null : open));
       setNotice(null);
       await reload();
+      return undefined;
     },
     [now, reload],
   );
