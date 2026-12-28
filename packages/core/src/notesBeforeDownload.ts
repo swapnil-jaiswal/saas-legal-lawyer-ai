@@ -228,6 +228,10 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
 ]
 
+// On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
+// Another notice is meant only where a word points away from it, or where the paper answers one.
+const ANOTHER_NOTICE = /\b(?:impugned|said|aforesaid|aforementioned)\s+(?:legal\s+)?notices?\b|\b(?:reply|response)\s+to\s+(?:the|your)\s+(?:legal\s+)?notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:(?:विधिक|कानूनी)\s+)?(?:नोटिस|सूचना)|(?:आपके|आपका|आपकी)\s+(?:(?:विधिक|कानूनी)\s+)?नोटिस/iu
+
 // A sentence of a paper, cut at the same stops as every other reading of a sentence in the core (sentences.ts).
 const sentencesOf = (text: string): string[] => splitSentences(asciiDigits(text))
 
@@ -443,6 +447,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
+  const isNotice = definitionFor(document)?.family === 'notice'
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -454,7 +459,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
-        if (!family.phrase.test(plain)) continue
+        if (!(isNotice && family.what === 'notice' ? ANOTHER_NOTICE : family.phrase).test(plain)) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
