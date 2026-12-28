@@ -373,9 +373,11 @@ describe('Hindi buildDocument', () => {
   })
 
   it('keeps every English draft byte for byte as before for every document type', () => {
+    // Re-taken for the wider annexure columns of the index and the list of dates: with the old widths put back every
+    // digest was the old one.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: '8469a32e9ad6fb72de4184035ee1e46a4817f898410d5924bfe8efb6d1763605',
-      stay: '0fef6189acc18e19cce8cd2e5a0945bf61811807969ac0038d3f5b9696e298ab',
+      petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
+      stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
       misc_application: '2d04f65db12073d1c26cbcc7c8abb0e3a1290030000e71f20efd31f8d7068b0b',
       condonation_application: '8bfaaf2326694d590194fd339c91ccd8bcff5a9725ee70579063d1ff624c7efd',
       early_hearing_application: '8fab995add71b1191acb9ff10f4afdb78fc3d878569e3978e98d5a660e283924',
@@ -391,10 +393,10 @@ describe('Hindi buildDocument', () => {
       replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: '71098990b3d191f03d000774d4eff8b9f21beaa63de561d45af7c6bb05fa4177',
-      second_appeal: '5937002549df31d85327e6023d50a43c611c2053470db69845b8e8e91d0d84fe',
-      fafo: 'fcfeb993e3533adef2aaa92720e824e34f0a0f1733122d538d49d7f0dc8c5b9e',
-      special_appeal: '1250a04662f3b3089baebd50ef7f86b97d9d872ae1f718e1c45bcad7f844207d',
+      first_appeal: 'cd23a91e7b117f5d40c35be30b9644fe2bd3e3004c50181889d98e922bda9698',
+      second_appeal: 'f4abb426f786c59df40cec6c9c71b4af88aa5901c39a8899fd22a0c474aa35a3',
+      fafo: '5c8982ca310209b5a8d270776471cb3618cfb87843ffa1cff2a216e0a6f93bb1',
+      special_appeal: '7e04f307e194cfbdfa18420dc8ab3f61db5f56c0854ef1718b108f1c2ce6f204',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
       counter_affidavit: 'bea9ab3cb6635be4f2d9fecff7127cc01c49fb0e9b8eb51ebbda9f261dcc4061',

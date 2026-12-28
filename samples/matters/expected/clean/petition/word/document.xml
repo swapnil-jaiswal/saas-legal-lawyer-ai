@@ -21,9 +21,9 @@
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="867"/>
-        <w:gridCol w:w="4766"/>
-        <w:gridCol w:w="1300"/>
-        <w:gridCol w:w="1733"/>
+        <w:gridCol w:w="4593"/>
+        <w:gridCol w:w="1820"/>
+        <w:gridCol w:w="1386"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -47,7 +47,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -63,7 +63,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -79,7 +79,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -116,7 +116,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -135,7 +135,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -146,7 +146,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -185,7 +185,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -204,7 +204,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -215,7 +215,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -254,7 +254,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -273,7 +273,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -284,7 +284,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -323,7 +323,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -342,7 +342,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -353,7 +353,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -392,7 +392,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -411,7 +411,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -422,7 +422,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -461,7 +461,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
+            <w:tcW w:w="2650" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -480,7 +480,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -499,7 +499,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
+            <w:tcW w:w="800" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -533,8 +533,8 @@
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="2167"/>
-        <w:gridCol w:w="5200"/>
-        <w:gridCol w:w="1299"/>
+        <w:gridCol w:w="4680"/>
+        <w:gridCol w:w="1819"/>
       </w:tblGrid>
       <w:tr>
         <w:tc>
@@ -555,7 +555,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3000" w:type="pct"/>
+            <w:tcW w:w="2700" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -571,7 +571,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
+            <w:tcW w:w="1050" w:type="pct"/>
           </w:tcPr>
           <w:p>
             <w:pPr>

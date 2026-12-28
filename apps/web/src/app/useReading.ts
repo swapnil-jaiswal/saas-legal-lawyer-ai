@@ -59,6 +59,8 @@ const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
 const RUN_REFERENCE_TOO_LONG = 'reading.error.reference_too_long'
 // P7: the focus of a summary became longer than the cap once names were hidden; nothing was sent.
 const RUN_FOCUS_TOO_LONG = 'reading.error.focus_too_long'
+// The question to ask is over the server's limit once names were hidden; nothing was sent.
+const RUN_QUESTION_TOO_LONG = 'reading.error.question_too_long'
 // M2: the document cannot be sent in parts at all, so the notice names the pages that fit and offers no Try again.
 const RUN_TOO_MANY_PARTS = 'reading.error.too_many_parts'
 const RUN_PAGE_TOO_LONG = 'reading.error.page_too_long'
@@ -457,6 +459,7 @@ const noticeFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RunNotic
   if (code === DOCUMENT_USED_UP) return { key: RUN_DOCUMENT_USED_UP, params: null }
   if (code === 'reference_too_long') return { key: RUN_REFERENCE_TOO_LONG, params: null }
   if (code === 'focus_too_long') return { key: RUN_FOCUS_TOO_LONG, params: null }
+  if (code === 'question_too_long') return { key: RUN_QUESTION_TOO_LONG, params: null }
   if (code === 'limit_reached') return { key: 'reading.limit_stopped_plain', params: null }
   return failedNotice()
 }

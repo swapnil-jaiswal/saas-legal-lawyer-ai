@@ -634,6 +634,15 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     return pPr !== null && els(pPr, name).length > 0;
   };
   const blocks = signatureBlocks(built.doc);
+  const closing = closingVerificationBlocks(built.doc);
+  // The paragraph before a block keeps with it, so a signature never stands alone on a page. The last line of
+  // another block does not hold the two together: the deponent's block and the advocate's could outgrow a page.
+  const blockLines = new Set([...blocks, ...closing].flat());
+  const leads = new Set([...blocks, ...closing].flatMap((block) => {
+    const at = model.indexOf(block[0] as DocParagraph);
+    const lead = at > 0 ? model[at - 1] as DocParagraph : undefined;
+    return lead === undefined || blockLines.has(lead) ? [] : [lead];
+  }));
   for (const block of blocks) {
     const elements = block.map((paragraph) => elementOf.get(paragraph));
     const words = block.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join(' ');
@@ -652,27 +661,27 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     expect(beforeElement, `${where}: the paragraph before it is in the file`).toBeDefined();
     expect(hasIn(beforeElement as Element, 'w:widowControl'),
       `${where}: the paragraph before it keeps two lines with it`).toBe(true);
+    expect(hasIn(beforeElement as Element, 'w:keepNext'), `${where}: the paragraph before it goes where it goes`)
+      .toBe(leads.has(before as DocParagraph));
   }
   // Nothing else carries these flags, so a block cannot be half-flagged and the check cannot pass on an empty find.
   // A heading that is a line of a block is counted with the block, not with the section headings. The closing
   // verification of an affidavit is counted beside the signature block, by the name closingVerificationBlocks gives
   // its lines: the drafted clause keeps with the run and every line of the run keeps its own lines together.
   const inBlock = new Set<DocParagraph>(blocks.flat());
-  const headings = model.filter((paragraph) => paragraph.kind === 'heading' && !inBlock.has(paragraph)).length;
-  const closing = closingVerificationBlocks(built.doc);
   const closingLines = closing.reduce((sum, block) => sum + block.length, 0);
   expect(els(doc, 'w:keepLines').length,
     `${tag}: keepLines on the signature block and on the verification block's closing lines (Place, Date and the deponent's line), and nowhere else`)
     .toBe(blocks.reduce((sum, block) => sum + block.length, 0) + closingLines);
   expect(els(doc, 'w:widowControl').length, `${tag}: widowControl before a block and nowhere else`)
     .toBe(blocks.length + closing.length);
+  const kept = new Set<DocParagraph>([
+    ...model.filter((paragraph) => (paragraph.kind === 'heading' && !inBlock.has(paragraph)) || paragraph.keepWithNext),
+    ...[...blocks, ...closing].flatMap((block) => block.slice(0, -1)),
+    ...leads,
+  ]);
   expect(els(doc, 'w:keepNext').length, `${tag}: keepNext on headings, inside the block and on the paragraph kept with it`)
-    .toBe(headings + blocks.reduce((sum, block) => sum + Math.max(0, block.length - 1), 0)
-      + blocks.filter((block) => {
-        const at = model.indexOf(block[0] as DocParagraph);
-        return at > 0 && model[at - 1]?.keepWithNext === true;
-      }).length
-      + closingLines);
+    .toBe(kept.size);
 
   // Every table starts at the margin and stays inside the text width.
   for (const table of els(doc, 'w:tbl')) {
