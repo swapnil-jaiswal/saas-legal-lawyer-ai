@@ -169,7 +169,7 @@ describe('CaseDetails in Hindi: case details by document type', () => {
     expect(within(needed).getAllByRole('textbox')).toHaveLength(1);
     const later = screen.getByRole('group', { name: 'Word में खाली छपेगा' });
     expect(within(later).getByRole('textbox', { name: 'स्थान' })).toBeInTheDocument();
-    expect(within(later).getAllByRole('textbox')).toHaveLength(6);
+    expect(within(later).getAllByRole('textbox')).toHaveLength(5);
     expect(englishLeft(container, ALLOWED)).toEqual([]);
   });
 

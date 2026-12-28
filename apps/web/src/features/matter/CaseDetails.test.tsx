@@ -267,10 +267,11 @@ describe('CaseDetails: case details by document type', () => {
     const later = screen.getByRole('group', { name: 'Will appear blank in Word' });
     expect(within(needed).getByRole('textbox', { name: 'Advocate name' })).toBeInTheDocument();
     expect(within(needed).getAllByRole('textbox')).toHaveLength(1);
-    for (const label of ['Stay application number', 'Advocate enrolment', 'Counsel for', 'Deponent', 'Place', 'Date']) {
+    for (const label of ['Advocate enrolment', 'Counsel for', 'Deponent', 'Place', 'Date']) {
       expect(within(later).getByRole('textbox', { name: label }), label).toBeInTheDocument();
     }
-    expect(within(later).getAllByRole('textbox')).toHaveLength(6);
+    // The stay application's number belongs to a writ petition's file alone.
+    expect(within(later).getAllByRole('textbox')).toHaveLength(5);
   });
 
   it('keeps a stored Court, Bench or Case number visible and editable under the optional part', async () => {
