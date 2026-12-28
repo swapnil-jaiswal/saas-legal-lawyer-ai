@@ -321,9 +321,10 @@ const sidesOf = (document: DocumentId): SideWords[] => {
   return out
 }
 // A numbered party is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
-const PETITIONER_NUMBERED = /^\s*[.\-\u2013]?\s*(?:nos?\.?|no\.?|\d)/iu
+const PETITIONER_NUMBERED = /^\s*\.?\s*(?:nos?\.?|no\.?|\d)|^[-\u2013](?:nos?\.?\s*)?\d/iu
 // "the first petitioner", "each petitioner", "प्रत्येक याचिकाकर्ता": one of the side is meant, and the word before says so.
-const ONE_OF_SIDE = /(?<![\p{L}\p{M}\p{N}])(?:first|second|third|fourth|fifth|\d{1,2}(?:st|nd|rd|th)|each|every|either|neither|one|other|another|प्रथम|पहला|पहली|पहले|द्वितीय|दूसरा|दूसरी|दूसरे|तृतीय|तीसरा|तीसरी|तीसरे|प्रत्येक|हर|अन्य|एक)\s+$/iu
+// "पहले", "एक", "at first" and "one" are left out: they also mean "earlier" and "a".
+const ONE_OF_SIDE = /(?<![\p{L}\p{M}\p{N}])(?:the\s+(?:said\s+)?(?:first|second|third|fourth|fifth|\d{1,2}(?:st|nd|rd|th))|each|every|either|neither|other|another|प्रथम|पहला|पहली|द्वितीय|दूसरा|दूसरी|दूसरे|तृतीय|तीसरा|तीसरी|तीसरे|प्रत्येक|हर|अन्य)\s+$/iu
 const HINDI_NUMBERED = /^\s*(?:सं\.?|संख्या|क्रमांक|\d)/u
 
 const speaksOfPlural = (text: string, side: SideWords): boolean => {
@@ -355,8 +356,12 @@ const VALID_THING = /\b(?:licen[cs]e|lease|stay|permit|registration|approval|san
 // "till 30 June 2031", "30 जून 2031 तक": every date the sentence names is the day something runs to, not a day it happened.
 const UP_TO_BEFORE = /\b(?:till|until|upto|up\s+to)\s+(?:the\s+)?$/iu
 const UP_TO_AFTER = /^\s*तक(?![\p{L}\p{M}])/u
+// Only for a stay, a seal or a term that is said to run; a hearing that went on, or an order not passed, is a past event.
+const A_TERM = /\b(?:stay(?:s|ed|ing)?|seal(?:s|ed|ing)?|restrain(?:s|ed|ing)?|extend(?:s|ed|ing)?|suspend(?:s|ed|ing)?|valid|in\s+force|operat(?:es|ed|ive))\b|स्थगन|स्थगित|रोक|सील|बढ़ा|प्रभावी|निलंबित/iu
+const PAST_EVENT = /\b(?:heard|hearings?|arguments?|argued|not|no|never|when)\b|सुनवाई|बहस|नहीं|पारित/iu
 const onlyRunsTo = (sentence: string): boolean => {
   const folded = fold(sentence)
+  if (!A_TERM.test(folded) || PAST_EVENT.test(folded)) return false
   const dates = writtenDates(folded)
   return dates.length > 0 && dates.every((span) => UP_TO_BEFORE.test(folded.slice(0, span.start))
     || UP_TO_AFTER.test(folded.slice(span.end)))

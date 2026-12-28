@@ -25,13 +25,15 @@ describe('one petitioner named out of several', () => {
   it.each([
     'The first petitioner is a tenant.', 'The second petitioner is his brother.', 'The 2nd petitioner is his brother.',
     'Each petitioner holds a licence.', 'Every petitioner was served.', 'Neither petitioner was heard.',
-    'One petitioner is a widow and the other petitioner is her son.', 'Petitioner-1 applied.',
+    'The other petitioner is her son.', 'Petitioner-1 applied.',
     'प्रथम याचिकाकर्ता किरायेदार है।', 'प्रत्येक याचिकाकर्ता ने आवेदन दिया।', 'दूसरे याचिकाकर्ता को सूचना नहीं मिली।',
   ])('raises no count note: %s', (text) => {
     expect(noted(text)).toEqual([])
   })
 
-  it.each(['The petitioner is a tenant.', 'At first the petitioner was not heard.', 'याचिकाकर्ता किरायेदार है।'])(
+  it.each(['The petitioner is a tenant.', 'At first the petitioner was not heard.', 'At first petitioner was not heard.',
+    'On day one petitioner paid the fee.', 'The petitioner - not having been heard - seeks relief.',
+    'इससे पहले याचिकाकर्ता ने आवेदन दिया था।', 'वहाँ एक याचिकाकर्ता की दुकान है।', 'याचिकाकर्ता किरायेदार है।'])(
     'still notes the singular for the whole side: %s', (text) => {
       expect(noted(text)).toEqual(['many_petitioners'])
     })

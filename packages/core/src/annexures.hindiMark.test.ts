@@ -69,6 +69,11 @@ describe('a Hindi mark that names a missing annexure', () => {
       template('Annexure {n}'), (n) => String(n)).items.map((item) => item.status)).toEqual(['attached', 'listed_not_referenced'])
   })
 
+  it('credits the row that ends in the number, never "1A"', () => {
+    const report = checkAnnexures(body('संलग्नक 1 देखें।', ['Annexure 1A', 'Annexure 1']), template('Annexure {n}'), (n) => String(n))
+    expect(report.items.map((item) => item.status)).toEqual(['listed_not_referenced', 'attached'])
+  })
+
   it('reads a long run of spaces quickly', () => {
     const started = performance.now()
     expect(missing(`अनुलग्नक संख्या${' '.repeat(50_000)}क`)).toEqual([])

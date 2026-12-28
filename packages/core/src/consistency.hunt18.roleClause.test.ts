@@ -44,6 +44,12 @@ describe('a role word in a clause of its own', () => {
     'Zorvan Quill, arrayed as the respondent, was not heard.',
     'The respondent Zorvan Quill was not heard.',
     'Zorvan Quill is not a stranger but the respondent.',
+    'Zorvan Quill is not a stranger, but the respondent.',
+    'Zorvan Quill is no stranger, but the respondent in the earlier suit.',
+    'Zorvan Quill, although the respondent herein, was not served.',
+    'Zorvan Quill, though the respondent, was never heard.',
+    'Zorvan Quill, yet the respondent, signed.',
+    'Zorvan Quill, where the respondent No. 1 herein, resides there.',
   ])('still reports a wrong role: %s', (text) => {
     expect(flagged(text)).toBe(true)
   })

@@ -327,9 +327,7 @@ const POINTING_WORDS: ReadonlySet<string> = new Set(['to', 'by', 'against', 'wit
   'at', 'after', 'and', 'or', 'nor', 'that', 'than', 'between', 'through', 'towards', 'unto', 'over', 'when', 'while', 'if', 'because',
   'met', 'sued', 'told', 'gave', 'paid', 'saw', 'beat', 'sent', 'sold', 'left', 'hear', 'heard', 'took', 'threw', 'sought', 'wrote', 'hit', 'let',
   // These open a clause of their own: "a representation which the respondent ignored".
-  'which', 'whom', 'where', 'whereas', 'although', 'though', 'until', 'unless', 'how', 'what', 'why'])
-// "but", "so" and "yet" open one only after a comma: "not a stranger but the respondent" still names a role.
-const CLAUSE_AFTER_COMMA = /[,;]\s*(?:but|so|yet)$/u
+  'which', 'whom', 'whereas', 'until', 'unless', 'how', 'what', 'why'])
 // Words in "-ed" that describe a party and are no verb between two persons.
 const DESCRIBING_ED = /^(?:aggrieved|(?:above|afore|under|said)?-?named|aforementioned|abovementioned|undersigned|deceased|accused|termed|styled|referred|arrayed|impleaded|aged|retired|married|described|so-called)$/u
 // Words between that word and the role or the name: "to the said petitioner", "met Shri X".
@@ -338,10 +336,8 @@ const LEADING_WORDS = /(?:(?<![\p{L}\p{N}])(?:the|a|an|said|sole|only|present|or
 /** The words between end with a preposition or a verb that points at somebody else: "sent a notice to the", "heard". */
 const pointsElsewhere = (between: string): boolean => {
   // Only a plain English word in small letters counts: after a comma, a bracket, a quotation mark or a name nothing does.
-  const words = between.replace(LEADING_WORDS, '').trimEnd()
-  const last = /(?<![\p{L}\p{M}\p{N}/'’-])[a-z]+$/u.exec(words)?.[0]
+  const last = /(?<![\p{L}\p{M}\p{N}/'’-])[a-z]+$/u.exec(between.replace(LEADING_WORDS, '').trimEnd())?.[0]
   if (last === undefined) return false
-  if (CLAUSE_AFTER_COMMA.test(words)) return true
   // "X called the petitioner" is a call; "X (called the petitioner)" and "hereinafter called the petitioner" are names.
   if (last === 'called') return /^\s+called\b/u.test(between)
   return POINTING_WORDS.has(last) || (last.length > 4 && last.endsWith('ed') && !DESCRIBING_ED.test(last))
@@ -365,6 +361,11 @@ const HINDI_CASE_AFTER_NAME = /^\s+(?:को|से|के|की|का)\s/u
 const HINDI_MADE = /^\s+(?:बनाया|बनाई|माना|कहा)(?![\p{L}\p{M}])/u
 const HINDI_RELATION = /^\s+(?:से\s|(?:का|की|के)\s+(?:पिता|माता|भाई|बहन|पुत्र|पुत्री|बेटा|बेटी|पत्नी|पति|चाचा|मामा|ससुर|सास|दामाद|पड़ोसी|मित्र|मकान\s*मालिक|किरायेदार|अधिवक्ता|वकील|नियोक्ता|कर्मचारी)(?![\p{L}\p{M}]))/u
 
+// "X runs a shop, but the respondent sealed it": a clause of its own when a verb follows. "X, though the respondent, was not
+// heard" and "X is not a stranger, but the respondent." name a role.
+const NEW_CLAUSE = /(?:,\s*(?:but|so|yet)|\b(?:although|though|where))\s+(?:the\s+)?(?:said\s+)?$/u
+const ACTS_NEXT = /^\s+(?!(?:herein|hereinafter|in|of|to|and|or|no|nos|by|at|on|for|from|who|whose|which|named|aforesaid)\b)(?:(?:never|then|also|later|only|still|himself|herself|itself)\s+)?(?:[a-z]+(?:ed|es|s)|has|had|have|was|is|did|does|will|would|could|can|may|must|shall|should|made|took|gave|came|went|sent|told|said|kept|held|sold|paid|put|cut|left|knew|saw|got|chose|broke|wrote|began)\b/u
+
 const describesName = (text: string, hit: Occluder, mention: RoleMention): boolean => {
   if (mention.end <= hit.start) {
     const between = text.slice(mention.end, hit.start)
@@ -378,7 +379,7 @@ const describesName = (text: string, hit: Occluder, mention: RoleMention): boole
   if (POSSESSIVE.test(rest) || HINDI_RELATION.test(rest) || HINDI_ACTOR_BETWEEN.test(between)) return false
   if (HINDI_CASE_AFTER_NAME.test(between) && !HINDI_MADE.test(rest)) return false
   if (AS_REASON.test(between) && VERB_NEXT.test(rest)) return false
-  if (pointsElsewhere(between)) return false
+  if (pointsElsewhere(between) || (NEW_CLAUSE.test(between) && ACTS_NEXT.test(rest))) return false
   // ", the petitioner": in apposition, or the start of the next clause.
   if (/,\s*(?:the\s+)?$/i.test(between) && !APPOSITION_CLOSES.test(rest)) {
     if (NAME_ENDS_CLAUSE.test(text.slice(0, hit.start))) return false

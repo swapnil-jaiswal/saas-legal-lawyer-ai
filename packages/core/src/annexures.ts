@@ -644,17 +644,21 @@ const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!(?:कुल|का|
 // may be the one the mark names.
 const hindiMarks = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
   if (!PLAIN_MARK.test(latinDigits(labelOf(1)).trim())) return []
-  const listed = new Map<number, string>()
+  const listed = new Set<number>()
+  // A label that ends in its number. "Annexure 1A" keeps a mark for 1 from being reported, and is not the row it names.
+  const rowOf = new Map<number, string>()
   for (const annexure of annexureRows(m)) {
     const number = /(\d+)\D*$/.exec(latinDigits(rowLabel(annexure)))?.[1]
     if (number === undefined) return []
-    if (!listed.has(Number(number))) listed.set(Number(number), rowLabel(annexure))
+    listed.add(Number(number))
+    if (/\d\s*$/.test(latinDigits(rowLabel(annexure))) && !rowOf.has(Number(number))) rowOf.set(Number(number), rowLabel(annexure))
   }
   const out: AnnexureReference[] = []
   for (const { text, place, sectionId, paragraphId } of referenceTexts(m)) {
     for (const match of latinDigits(text.replace(/\p{Default_Ignorable_Code_Point}+/gu, '')).matchAll(HINDI_MARK)) {
       const n = Number(match[1])
-      if (n <= LABEL_SCAN_TO) out.push({ label: listed.get(n) ?? labelOf(n), place, sectionId, paragraphId })
+      const label = rowOf.get(n) ?? (listed.has(n) ? '' : labelOf(n))
+      if (n <= LABEL_SCAN_TO && label !== '') out.push({ label, place, sectionId, paragraphId })
     }
   }
   return out

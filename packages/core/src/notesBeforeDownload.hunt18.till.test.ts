@@ -34,6 +34,9 @@ describe('a date up to which something runs', () => {
   it.each([
     'The order was passed on 30 June 2031.', 'दिनांक 30 जून 2031 को आदेश पारित हुआ।',
     'The order dated 30 June 2031 runs till 30 July 2031.',
+    'Arguments were heard till 30 June 2031.', 'The hearing continued up to 30 June 2031.',
+    'The order was not passed until 30 June 2031.', 'सुनवाई 30 जून 2031 तक चली।',
+    'आदेश 30 जून 2031 तक पारित नहीं हुआ।', 'Until 30 June 2031, when the order was passed, the shop was sealed.',
   ])('still notes a hearing or order dated after filing: %s', (text) => {
     expect(noted(text)).toContain('hearing_after_filing')
   })
