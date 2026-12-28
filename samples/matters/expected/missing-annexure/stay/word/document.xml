@@ -27,6 +27,7 @@
       </w:tblGrid>
       <w:tr>
         <w:trPr>
+          <w:cantSplit/>
           <w:tblHeader/>
         </w:trPr>
         <w:tc>

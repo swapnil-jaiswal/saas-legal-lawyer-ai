@@ -48,3 +48,21 @@ describe('the particulars of an appeal', () => {
     expect(new Set(props).size).toBe(1);
   });
 });
+
+const rowsOf = (xml: string): string[] => xml.match(/<w:tr>.*?<\/w:tr>/g) ?? [];
+
+describe('a table row', () => {
+  it('of ordinary length is never torn across two pages; a very long one may still break, so nothing is cut off', () => {
+    const long = 'long words '.repeat(200);
+    const xml = xmlOf('first_appeal', {
+      annexures: [{ id: 'a1', label: 'Annexure No. 1', description: 'A short invented letter', date: null,
+        attached: true, scanned: false },
+      { id: 'a2', label: 'Annexure No. 2', description: long, date: null, attached: true, scanned: false }],
+      sections: { facts: sectionOf('facts', 'Invented fact.') } as never,
+    });
+    const rows = rowsOf(xml);
+    expect(rows.find((row) => row.includes('A short invented letter'))).toContain('<w:trPr><w:cantSplit/></w:trPr>');
+    expect(rows.find((row) => row.includes('long words'))).not.toContain('w:cantSplit');
+    expect(rows[0]).toContain('<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>');
+  });
+});

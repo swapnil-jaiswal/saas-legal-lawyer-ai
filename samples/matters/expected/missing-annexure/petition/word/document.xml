@@ -27,6 +27,7 @@
       </w:tblGrid>
       <w:tr>
         <w:trPr>
+          <w:cantSplit/>
           <w:tblHeader/>
         </w:trPr>
         <w:tc>
@@ -95,6 +96,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -164,6 +168,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -233,6 +240,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -302,6 +312,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -371,6 +384,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -440,6 +456,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -510,6 +529,9 @@
         </w:tc>
       </w:tr>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="500" w:type="pct"/>
@@ -607,6 +629,9 @@
         <w:gridCol w:w="1819"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
             <w:tcW w:w="1250" w:type="pct"/>

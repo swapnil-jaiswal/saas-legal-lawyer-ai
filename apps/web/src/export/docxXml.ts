@@ -513,6 +513,13 @@ interface TableSettings { readonly borders?: boolean }
 const tableBordersOn = (t: CourtTemplateV1): boolean =>
   (t as CourtTemplateV1 & { tables?: TableSettings }).tables?.borders === true;
 
+// A row is kept on one page unless it is so long that it might not fit on one: Word cuts off what runs past the page
+// in a row that may not break.
+const WHOLE_ROW_MAX_CHARS = 600;
+const WHOLE_ROW_MAX_LINES = 12;
+const keepsRowWhole = (row: DocTable['rows'][number]): boolean => row.cells.every((cell) => !('text' in cell.value)
+  || (cell.value.text.length <= WHOLE_ROW_MAX_CHARS && cell.value.text.split('\n').length <= WHOLE_ROW_MAX_LINES));
+
 function tableXml(tbl: DocTable, ctx: Ctx): string {
   const widths = tbl.columns.map((column) => Math.round(column.widthPct * PCT_PER_WHOLE));
   const twipWidths = gridWidths(tbl.columns.map((column) => column.widthPct), ctx.textWidth);
@@ -521,7 +528,8 @@ function tableXml(tbl: DocTable, ctx: Ctx): string {
   const grid = twipWidths.length === 0 ? '<w:tblGrid/>'
     : `<w:tblGrid>${twipWidths.map((width) => `<w:gridCol${attr('w:w', width)}/>`).join('')}</w:tblGrid>`;
   const rows = tbl.rows.map((row) => {
-    const rowProps = row.header ? '<w:trPr><w:tblHeader/></w:trPr>' : '';
+    const flags = (keepsRowWhole(row) ? '<w:cantSplit/>' : '') + (row.header ? '<w:tblHeader/>' : '');
+    const rowProps = flags === '' ? '' : `<w:trPr>${flags}</w:trPr>`;
     const cells = row.cells.map((cell, index) => {
       const column = tbl.columns[index];
       return cellXml(cell, column === undefined ? 'left' : column.align, widths[index] ?? 0, ctx);
